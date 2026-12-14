@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { createOrigins } from '../../../../packages/identity/index.ts';
+import { createOrigins } from '@polyforge/identity/host';
 import { createStation } from '../../src/station.ts';
 import { later, stop } from '../../../../test/fixtures/teardown.ts';
 import { listener, useTable } from './files-listeners.ts';

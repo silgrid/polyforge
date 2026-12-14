@@ -1,6 +1,6 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-tools.css, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts, apps/desktop/src/shared/page-stream.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-tools.css, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/page-stream.ts
 import { expect, test } from '@playwright/test';
-import { agentEvent } from '../../../packages/contract/src/index.ts';
+import { agentEvent } from '@polyforge/contract';
 
 type Frame = { type: string } & Record<string, unknown>;
 declare global {

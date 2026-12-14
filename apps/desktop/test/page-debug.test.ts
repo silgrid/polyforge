@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readPageDebug, routeOf, trackedFetch } from '@polyforge/ui/kit/browser';
-import { idleTimeoutMs, loginStreams, onLoginStreams, PageStream, stallGraceMs } from '../src/shared/page-stream.ts';
-import type { ChannelListener } from '../src/shared/page-stream.ts';
-import { PiWeb } from '../src/shared/pi-web.ts';
-import { Workstation } from '../src/shared/workstation.ts';
+import { idleTimeoutMs, loginStreams, onLoginStreams, PageStream, stallGraceMs } from '@polyforge/ui/kit/browser';
+import type { ChannelListener } from '@polyforge/ui/kit/browser';
+import { PageTransport } from '@polyforge/ui/kit/requests';
+import type { PageClient } from '@polyforge/contract';
+import { Workstation } from '@polyforge/ui/session/connection';
 
 // The 调试 panel's bookkeeping of the page's own requests and event stream (shared/page-debug.ts): it records each
 // attempt and the stream's frames without changing how either goes, and keeps no path beyond its first /api/ segment.
@@ -31,10 +32,10 @@ test('a request path keeps only its first /api/ segment', { timeout: 5_000 }, ()
   assert.equal(routeOf('/api/a-very-long-segment-that-runs-past-thirty-two'), 'other');
 });
 
-test("a PiWeb request is in flight until its answer's headers, then counted; a failure, a timeout and an abort each leave", { timeout: 10_000 }, async () => {
+test("a page transport request is in flight until its answer's headers, then counted; a failure, a timeout and an abort each leave", { timeout: 10_000 }, async () => {
   const gate = Promise.withResolvers<Response>();
   let calls = 0;
-  const api = new PiWeb('http://host.test', true, (async () => { calls++; return gate.promise; }) as typeof fetch);
+  const api = new PageTransport('http://host.test', true, (async () => { calls++; return gate.promise; }) as typeof fetch);
   const before = counts();
   const opened = api.openStream(new AbortController().signal);
   await Promise.resolve();
@@ -47,7 +48,7 @@ test("a PiWeb request is in flight until its answer's headers, then counted; a f
   assert.equal(calls, 1);
 
   // No answer: the request fails as it did, counted as failed.
-  const failing = new PiWeb('http://host.test', true, (async () => { throw new TypeError('fetch failed'); }) as typeof fetch);
+  const failing = new PageTransport('http://host.test', true, (async () => { throw new TypeError('fetch failed'); }) as typeof fetch);
   const failedBefore = counts();
   await assert.rejects(failing.openStream(new AbortController().signal), /主机无响应/);
   assert.deepEqual(delta(failedBefore), { done: 0, failed: 1, timedOut: 0, inFlight: failedBefore.inFlight });
@@ -72,7 +73,7 @@ test("a PiWeb request is in flight until its answer's headers, then counted; a f
 
 test('bookkeeping that throws changes nothing: the request answers and the stream delivers', { timeout: 10_000 }, async t => {
   // The request's bookkeeping fails (its clock throws): the request answers as before.
-  const api = new PiWeb('http://host.test', true, (async () => Response.json({ sessions: [] })) as typeof fetch);
+  const api = new PageTransport('http://host.test', true, (async () => Response.json({ sessions: [] })) as typeof fetch);
   t.mock.method(Date, 'now', () => { throw new Error('clock gone'); });
   const response = await (api as unknown as { request(path: string, method: string, body: unknown, deadline: () => AbortSignal): Promise<Response> })
     .request('/api/sessions', 'GET', undefined, () => new AbortController().signal);
@@ -108,7 +109,7 @@ function pageStream(open?: (signal: AbortSignal) => Promise<ReadableStream<Uint8
       return body;
     }),
     streamCommand: async (_id: string, action: string, value: unknown) => { commands.push([action, value]); },
-  } as unknown as PiWeb;
+  } as unknown as PageClient;
   const ended: (string | undefined)[] = [];
   const stream = new PageStream(api, { opened: () => undefined, ended: lost => { ended.push(lost); } });
   return {

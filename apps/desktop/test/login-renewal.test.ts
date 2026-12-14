@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PiWeb } from '../src/shared/pi-web.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 import { loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
 // A lost login (the session cookie expired, the host key rotated) on a request of the page: the station answers 401 from
@@ -27,7 +27,7 @@ function expiringHost(handle: (url: URL, init: RequestInit) => Response) {
 
 test('a read that meets a lost login renews it once and is read again', async () => {
   const host = expiringHost(() => Response.json({ pfPresent: true, cards: [] }));
-  const api = new PiWeb(origin, 'browser', host.fetchImpl, host.relogin);
+  const api = new PageTransport(origin, 'browser', host.fetchImpl, host.relogin);
   assert.deepEqual(await api.jobs(), { jobs: [] });
   assert.equal(host.renewals(), 1);
   assert.deepEqual(host.served, ['GET /api/polyforge/cards']);
@@ -36,7 +36,7 @@ test('a read that meets a lost login renews it once and is read again', async ()
 test('a write the host refused at its login check is sent again once after the renewal, and applied once', async () => {
   const step = { id: 'merge', skippable: true, canOverrideModels: true, skip: true };
   const host = expiringHost(() => Response.json({ ok: true, result: { changed: true, posture: 'running', published: true, step } }));
-  const api = new PiWeb(origin, 'browser', host.fetchImpl, host.relogin);
+  const api = new PageTransport(origin, 'browser', host.fetchImpl, host.relogin);
   assert.equal((await api.jobOverride('wi_A1', 'lab', 'merge', { action: 'skip' })).changed, true);
   assert.equal(host.renewals(), 1);
   assert.deepEqual(host.served, ['POST /api/polyforge/override']);
@@ -51,7 +51,7 @@ test('a 401 that does not say the host did nothing, the login request itself, an
     return response();
   };
   // A write's 401 without `accepted: false`: whether the host acted is not known, so it is never repeated.
-  const bare = new PiWeb(origin, 'browser', answer(() => Response.json({ error: 'nope' }, { status: 401 })), relogin);
+  const bare = new PageTransport(origin, 'browser', answer(() => Response.json({ error: 'nope' }, { status: 401 })), relogin);
   await assert.rejects(bare.jobOverride('wi_A1', 'lab', 'merge', { action: 'skip' }), { status: 401 });
   assert.deepEqual([renewals, sent], [0, ['POST /api/polyforge/override']]);
   // A wrong key on /api/web-auth is the answer, not a lost login.
@@ -60,21 +60,21 @@ test('a 401 that does not say the host did nothing, the login request itself, an
   assert.deepEqual([renewals, sent], [0, ['POST /api/web-auth']]);
   // The host still refuses after the renewal: one renewal, one repeat, then the login's error.
   sent.length = 0;
-  const stuck = new PiWeb(origin, 'browser', answer(() => lost(false)), relogin);
+  const stuck = new PageTransport(origin, 'browser', answer(() => lost(false)), relogin);
   await assert.rejects(stuck.jobs(), { status: 401 });
   assert.deepEqual([renewals, sent], [1, ['GET /api/polyforge/cards', 'GET /api/polyforge/cards']]);
 });
 
 test('a renewal that fails leaves the request with the renewal\'s reason as its lost login', async () => {
   const host = expiringHost(() => Response.json({}));
-  const api = new PiWeb(origin, 'browser', host.fetchImpl, async () => { throw new Error('办公室 拒绝了密钥，请更新密钥。'); });
+  const api = new PageTransport(origin, 'browser', host.fetchImpl, async () => { throw new Error('办公室 拒绝了密钥，请更新密钥。'); });
   await assert.rejects(api.tasks(), { status: 401, message: '办公室 拒绝了密钥，请更新密钥。' });
   assert.deepEqual(host.served, []);
 });
 
 test('the event stream opens again after the renewal', async () => {
   const host = expiringHost(() => new Response('data: {"type":"stream","id":"s1"}\n\n', { headers: { 'content-type': 'text/event-stream' } }));
-  const api = new PiWeb(origin, 'browser', host.fetchImpl, host.relogin);
+  const api = new PageTransport(origin, 'browser', host.fetchImpl, host.relogin);
   const body = await api.openStream(new AbortController().signal);
   assert.match(await new Response(body).text(), /"stream"/);
   assert.deepEqual([host.renewals(), host.served], [1, ['GET /api/stream']]);

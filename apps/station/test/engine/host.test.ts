@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultMaxConcurrentJobs } from '../../../../packages/settings/src/index.ts';
+import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 
 const T = { timeout: 60_000 };
 const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url));

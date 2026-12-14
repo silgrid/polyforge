@@ -4,7 +4,7 @@
 // named by its dispatch instead of its pid.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
+import { TokenRegistry, type Claims } from '@polyforge/identity';
 import { asPfError } from '@polyforge/kernel';
 import { agentRefusal, guardRefusal, identify, stepOriginRefusal, taskOriginRefusal } from '@polyforge/identity';
 import { STATION_ROUTES } from '../../src/engine/station.ts';

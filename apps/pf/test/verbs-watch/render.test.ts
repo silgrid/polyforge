@@ -6,8 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GoRawJSON } from '../../../../packages/kernel/src/index.ts';
-import { type protocol } from '../../../../packages/contract/index.ts';
+import { GoRawJSON } from '@polyforge/kernel';
+import { type protocol } from '@polyforge/contract/host';
 import { formatOnce, stateLabel, StateQueued } from '../../src/verbs/watch/render.ts';
 import { leaseKeysText } from '../../src/shared/wi.ts';
 import { safeID } from '../../src/verbs/watch/decision.ts';

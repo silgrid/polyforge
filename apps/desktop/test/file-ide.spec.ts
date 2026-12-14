@@ -13,7 +13,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { readSessionFiles } from '../../../packages/files/src/index.ts';
+import { readSessionFiles } from '@polyforge/files';
 import { download as transfer } from '../../station/src/faces/files.ts';
 import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection } from '@polyforge/ui/kit/browser';
-import { loginStreams, onLoginStreams } from '../shared/page-stream.ts';
+import { loginStreams, onLoginStreams } from '@polyforge/ui/kit/browser';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-bar-state.ts';
 import type { BarState } from './connection-bar-state.ts';
 import { CloseIcon } from '@polyforge/ui/kit/components';

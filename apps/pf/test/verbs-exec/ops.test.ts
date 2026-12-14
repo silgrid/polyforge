@@ -11,7 +11,7 @@ const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milest
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubClient, type HubExchange } from '@polyforge/hub';
-import { cli as cliT, decode } from '../../../../packages/contract/index.ts';
+import { cli as cliT, decode } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';

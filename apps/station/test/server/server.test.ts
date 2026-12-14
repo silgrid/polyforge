@@ -10,7 +10,7 @@ import { lstat, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
+import { TokenRegistry, type Claims } from '@polyforge/identity';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import { DEFAULT_PROFILE, answerJSON, type Identity, type RouteRequest } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';

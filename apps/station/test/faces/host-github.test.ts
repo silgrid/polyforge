@@ -8,10 +8,10 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createGitHub } from '../../../../packages/host/index.ts';
+import { createGitHub } from '@polyforge/host/station';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '../../../../packages/session/index.ts';
-import { readConfig } from '../../../../packages/settings/index.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 test('the station serves the GitHub routes to a signed-in page only', async t => {

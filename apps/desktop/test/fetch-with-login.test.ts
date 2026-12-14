@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WriteRefused } from '../../../packages/contract/src/index.ts';
-import { PiWeb } from '../src/shared/pi-web.ts';
+import { WriteRefused } from '@polyforge/contract';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 import { loginFetch, loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
 // The pages that fetch on their own (work items, memory, the scope picker, AIHub, host update, settings) meet a lost
@@ -101,7 +101,7 @@ test('without a page renewal (a page with no transport) it is a plain fetch', as
 
 test('a session dialog answer whose login cannot be renewed is refused with the reason, never unknown', async () => {
   const host = expiringHost(() => Response.json({ success: true }));
-  const api = new PiWeb('https://work.example', 'browser', host.send, async () => { throw new Error(renewalText.declined); });
+  const api = new PageTransport('https://work.example', 'browser', host.send, async () => { throw new Error(renewalText.declined); });
   await assert.rejects(api.command('s1', { type: 'extension_ui_response', id: 'r1', confirmed: true }),
     (error: unknown) => error instanceof WriteRefused && error.message === renewalText.declined);
   assert.deepEqual(host.served, []);

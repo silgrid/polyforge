@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { go } from '../../../../packages/contract/index.ts';
+import { go } from '@polyforge/contract/host';
 import { emit, finish, finishAs, finishOrRaw, memoryHits, printJSON, printTable, renderMemories, truncate } from '../../src/render/index.ts';
 import { Sink } from './helpers.ts';
 

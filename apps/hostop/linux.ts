@@ -8,7 +8,7 @@ import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts
 import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 import type { AihubPlatform } from './aihub.ts';
 import { configFile } from '@polyforge/settings';
-import { releaseVersion } from '../../packages/contract/src/index.ts';
+import { releaseVersion } from '@polyforge/contract';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';

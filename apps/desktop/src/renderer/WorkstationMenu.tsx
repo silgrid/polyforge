@@ -2,7 +2,7 @@ import { Fragment, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, RefObject } from 'react';
 import type { AppHost, ClientWorkstation } from '../shared/client-app-bridge.ts';
 import { connectionSnapshot, subscribeConnection } from '@polyforge/ui/kit/browser';
-import { errorText } from '../../../../packages/contract/src/index.ts';
+import { errorText } from '@polyforge/contract';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { PhoneHosts } from './app-hosts.ts';
 import type { ClientHosts } from './client-workstations.ts';

@@ -4,7 +4,7 @@
 // never reaches the Cell's hub. A human session's request is forwarded as is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
+import { TokenRegistry, type Claims } from '@polyforge/identity';
 import { asPfError } from '@polyforge/kernel';
 import { guardRefusal, identify } from '@polyforge/identity';
 import { STATION_ROUTES } from '../../src/engine/station.ts';

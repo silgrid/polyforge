@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/HistorySkeleton.tsx, packages/ui/src/session/history-cache.ts, packages/ui/src/session/session-view.css, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/HistorySkeleton.tsx, packages/ui/src/session/history-cache.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 // The skeleton's fit runs at each width; state-only reads at 390 (history-open.ts); session-history-open.spec.ts on desktop.
 import { test } from '@playwright/test';
 import { composerLineBesideHistory, failedReadAndRetry, returnShowsLastContent, skeletonThenLatestRows } from './history-open.ts';

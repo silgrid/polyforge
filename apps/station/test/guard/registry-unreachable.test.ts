@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createBus } from '@polyforge/events';
 import { Guard, HubVerbs, runTools, Slots } from '@polyforge/execution';
-import { TokenRegistry, type Claims } from '../../../../packages/identity/src/index.ts';
+import { TokenRegistry, type Claims } from '@polyforge/identity';
 import { asPfError } from '@polyforge/kernel';
 import { guardRefusal, identify } from '@polyforge/identity';
 import { STATION_ROUTES } from '../../src/engine/station.ts';

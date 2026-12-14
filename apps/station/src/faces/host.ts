@@ -8,8 +8,8 @@ import { resolveHost } from '@polyforge/settings';
 import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
   type DebugSources, type FeedbackOps, type startResourceSampler } from '@polyforge/host/station';
 import { createAlerts, createTeam, type TeamHub } from '@polyforge/messaging/station';
-import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '../../../../packages/workspace/src/index.ts';
-import { maxWorkspaceShells } from '../../../../packages/files/src/index.ts';
+import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '@polyforge/workspace';
+import { maxWorkspaceShells } from '@polyforge/files';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
 import { HttpError, pfHttpError, readJson, writeError } from '../http.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';

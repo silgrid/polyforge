@@ -6,8 +6,8 @@ import { mergePreferences } from '@polyforge/ui/kit/state';
 import type { useDesktop } from '../useDesktop.tsx';
 
 export function SettingsPageView({ state, debugPanel }: { state: ReturnType<typeof useDesktop>; debugPanel: (active: boolean) => React.ReactNode }) {
-  const { transport, origin, setWorkspaceRead, workspaceRequest, settings, setSettings, clientState,
-    clientStore, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, connection, takeWorkspaces,
+  const { transport, origin, adoptWorkspaces, settings, setSettings, clientState,
+    clientStore, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, connection,
     loadWorkspaces, workspaceState, workspaceIndex, all, station, localStation, settingsScope,
     workstationSettings, sessionDefaults, managedConnections, usersAccess, connections,
     canCreate, openWorkspaceAdd, setTheme, signOut, refresh, newSession } = state;
@@ -102,16 +102,12 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       onRenameWorkspace={connection ? async (path, name) => {
         const index = await call(transport, 'renameWorkspace', { key: connection.key, path, name });
         onRefreshSettings?.();
-        ++workspaceRequest.current;
-        setWorkspaceRead({ key: connection.key, index, loading: false });
-        takeWorkspaces(connection.key, index, true);
+        adoptWorkspaces(connection.key, index);
       } : undefined}
       onSetWorkspaceDisabled={connection ? async (path, disabled) => {
         const index = await call(transport, 'setWorkspaceDisabled', { key: connection.key, path, disabled });
         onRefreshSettings?.();
-        ++workspaceRequest.current;
-        setWorkspaceRead({ key: connection.key, index, loading: false });
-        takeWorkspaces(connection.key, index, true);
+        adoptWorkspaces(connection.key, index);
       } : undefined}
       onDeregisterWorkspace={connection ? async path => {
         try { return await call(transport, 'deregisterWorkspace', { key: connection.key, path }); }

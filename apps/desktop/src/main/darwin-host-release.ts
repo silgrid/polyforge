@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { compareHostVersions, parseHostVersion } from '../../../../packages/contract/src/index.ts';
+import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
 // @ts-expect-error -- The packer's JavaScript verifier has no declarations.
 import { readNativeRelease } from '../../../station/bundle/native-layout.mjs';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';

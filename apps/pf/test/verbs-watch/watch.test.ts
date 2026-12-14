@@ -9,7 +9,7 @@ const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milest
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/hub';
-import type { protocol } from '../../../../packages/contract/index.ts';
+import type { protocol } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import type { EngineRequest } from '@polyforge/contract/host';
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';

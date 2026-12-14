@@ -1,13 +1,13 @@
-// carries: packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts, packages/ui/src/kit/transport.ts
+// carries: packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HostUnavailable } from '../../../packages/contract/src/index.ts';
-import type { Connection } from '../../../packages/contract/src/index.ts';
-import { PiWeb } from '../src/shared/pi-web.ts';
+import { HostUnavailable } from '@polyforge/contract';
+import type { Connection } from '@polyforge/contract';
+import { PageTransport } from '@polyforge/ui/kit/requests';
 import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
-import { bindingResult, initResult, projectCandidates, workspaceIndex } from '../../../packages/contract/src/index.ts';
-import { Workstation } from '../src/shared/workstation.ts';
+import { bindingResult, initResult, projectCandidates, workspaceIndex } from '@polyforge/contract';
+import { Workstation } from '@polyforge/ui/session/connection';
 
 const index = {
   root: '/workspace',
@@ -78,7 +78,7 @@ test('the transport maps workspace refusals to results', async () => {
     const [status, body] = replies.shift() ?? [200, {}];
     return Response.json(body, { status });
   };
-  const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [{ id: 's1', cwd: '/workspace/polyforge/sub', workspace: '/workspace/polyforge',
     general: false, createdAt: 3, modified: 5 }, { id: 's2', cwd: '/workspace', general: true },
     { id: 's3', cwd: '/workspace/gone', workspace: null, general: false, deletedWorkspace: 'gone' }], defaultCwd: '/workspace' }], [200, { available: true }]);
@@ -113,7 +113,7 @@ test('a failure between the page and the host service is told from the host\'s o
     if (reply === 'drop') throw new TypeError('fetch failed');
     return new Response(reply[1] || null, { status: reply[0], headers: { 'content-type': reply[2] } });
   };
-  const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
   replies.push([200, JSON.stringify({ enabled: false, authenticated: true }), 'application/json'],
     [200, JSON.stringify({ sessions: [], defaultCwd: '/workspace' }), 'application/json'], [200, JSON.stringify({ harnesses: [] }), 'application/json']);
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
@@ -137,7 +137,7 @@ test('a failure between the page and the host service is told from the host\'s o
   // The session list reads the same way, and the page's transport throws HostUnavailable for such a reply.
   replies.push([502, '', 'text/plain']);
   assert.deepEqual(await workstation.call('list', { key }), { ok: false, error: gateway(502), unavailable: true });
-  const transport = workstationTransport(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch));
+  const transport = workstationTransport(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch));
   replies.push([200, JSON.stringify({ enabled: false, authenticated: true }), 'application/json'],
     [200, JSON.stringify({ sessions: [], defaultCwd: '/workspace' }), 'application/json'], [200, JSON.stringify({ harnesses: [] }), 'application/json']);
   const page = await call(transport, 'connect', { address: 'https://station.test', auth: 'none', password: '' });
@@ -167,7 +167,7 @@ test('workspace writes use only the owner page routes and preserve refusal and u
     }
     return Response.json({});
   };
-  const workstation = new Workstation(addr => new PiWeb(addr, 'browser', fetch), () => {});
+  const workstation = new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {});
   const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;

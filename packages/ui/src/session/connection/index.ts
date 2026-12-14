@@ -1,13 +1,17 @@
-import { hostBackgroundFrame, hostBackgroundLost, connectionLink, type ConnectionLink,
-  noteWorkstation, type WorkstationDebug, TimedOut } from '@polyforge/ui/kit/requests';
+// The workstation connection (shared/workstation.ts until #572 T3E): the page's one connection to one host, the
+// sessions it lists, the watches and terminals on the page's event stream, and the topic subscriptions — the Transport
+// the shell and its panels call. The transport adapter that binds it to the page's own host is the desktop's
+// (renderer/workstation-transport.ts).
+import { hostBackgroundFrame, hostBackgroundLost } from '@polyforge/ui/kit/requests';
+import { connectionLink, type ConnectionLink } from '@polyforge/ui/kit/browser';
+import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/requests';
+import { onHostNotice, PageStream, terminalEvent } from '@polyforge/ui/kit/browser';
+import type { ChannelListener } from '@polyforge/ui/kit/browser';
 import type { Cursor as TopicCursor, Message } from '@polyforge/events';
-import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from '../../../../packages/contract/src/index.ts';
-import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Session, TerminalCommand, WorkspaceBinding } from '../../../../packages/contract/src/index.ts';
-import { jobDispatchChange } from '../../../../packages/contract/src/index.ts';
-import { onHostNotice, PageStream, terminalEvent } from './page-stream.ts';
-import type { ChannelListener } from './page-stream.ts';
-import { PiWeb } from './pi-web.ts';
-import { agentEvent, randomUuid, record } from '../../../../packages/contract/src/index.ts';
+import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
+import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Session, TerminalCommand, WorkspaceBinding } from '@polyforge/contract';
+import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
+import type { PageConnection } from '@polyforge/contract';
 
 
 const maxWatches = 4;
@@ -33,7 +37,7 @@ type TopicWatch = {
 };
 type Active = {
   key: string;
-  api: PiWeb;
+  api: PageConnection;
   /** The host's last harness snapshot (on connecting, then each harness request's); Claude Code runs only by it. */
   harnesses?: readonly HarnessInstallation[];
   sessions: Map<string, Session>;
@@ -85,7 +89,7 @@ function dialogAnswer(dialog: Dialog, answer: Answer): Answer {
 
 export class Workstation {
   private active?: Active;
-  private pending?: PiWeb;
+  private pending?: PageConnection;
   // A lost HTTP response is not permission to submit the same dialog again.
   private readonly attemptedAnswers = new Set<string>();
   private readonly forking = new Set<string>();
@@ -151,10 +155,10 @@ export class Workstation {
     return new Error('主机连接已切换。');
   }
 
-  private readonly makeApi: (address: string) => PiWeb;
+  private readonly makeApi: (address: string) => PageConnection;
   private readonly emit: (packet: EventPacket) => void;
 
-  constructor(makeApi: (address: string) => PiWeb, emit: (packet: EventPacket) => void) {
+  constructor(makeApi: (address: string) => PageConnection, emit: (packet: EventPacket) => void) {
     this.makeApi = makeApi;
     this.emit = emit;
     noteWorkstation(this);
@@ -198,7 +202,7 @@ export class Workstation {
   }
 
   /** A harness request on the connection `key`; its snapshot becomes the connection's. */
-  private async harnessRead(key: string, signal: AbortSignal, send: (api: PiWeb) => Promise<HarnessInstallations>) {
+  private async harnessRead(key: string, signal: AbortSignal, send: (api: PageConnection) => Promise<HarnessInstallations>) {
     const state = this.active;
     if (!state || state.key !== key) throw this.switched();
     signal.throwIfAborted();
@@ -381,7 +385,7 @@ export class Workstation {
         }
         if (state.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
         if (!previous && state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
-        // The replaced watch is closed first: the new one waits for that close (page-stream.ts).
+        // The replaced watch is closed first: the new one waits for that close (kit/browser 的 page-stream.ts).
         previous?.stream.close(previous.token);
         // The same token watching again after its watch was lost catches up from where it stood.
         const cursor = input.resume === true ? state.cursors.get(token) : undefined;
@@ -481,7 +485,7 @@ export class Workstation {
         try {
           await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...answer });
         } catch (error) {
-          // Refused at the host's login check (pi-web.ts command): it recorded nothing, so the answer may go again.
+          // Refused at the host's login check (the page client's command): it recorded nothing, so the answer may go again.
           if (error instanceof WriteRefused) this.attemptedAnswers.delete(attempt);
           throw error;
         }
@@ -491,7 +495,7 @@ export class Workstation {
   }
 
   /** A workspace action's request; undefined for any other action. */
-  private workspaceAction(api: PiWeb, action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
+  private workspaceAction(api: PageConnection, action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
     switch (action) {
       case 'workspaces': return api.workspaces(signal);
       case 'registerWorkspace':

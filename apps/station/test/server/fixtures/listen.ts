@@ -1,6 +1,6 @@
 // A station face in its own process (server.test.ts kills it -9 to leave a stale socket): listens on argv[2],
 // prints "ready", waits.
-import { TokenRegistry } from '../../../../../packages/identity/src/index.ts';
+import { TokenRegistry } from '@polyforge/identity';
 import { Router } from '@polyforge/identity';
 import { listenStation } from '../../../src/faces/socket.ts';
 

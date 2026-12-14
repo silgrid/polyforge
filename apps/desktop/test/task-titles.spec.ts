@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/RunPane.tsx, apps/desktop/src/renderer/RunFlyout.tsx, packages/workitem/src/work-items.ts
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/workitem/src/work-items.ts
 import { expect, test } from '@playwright/test';
 
 const tasks = [

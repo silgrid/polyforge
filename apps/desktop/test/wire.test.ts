@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '../../../packages/contract/src/index.ts';
-import { PiWeb } from '../src/shared/pi-web.ts';
-import { agentEvent, historyTool, message, randomUuid, sse } from '../../../packages/contract/src/index.ts';
-import { Workstation } from '../src/shared/workstation.ts';
+import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '@polyforge/contract';
+import { PageTransport } from '@polyforge/ui/kit/requests';
+import { agentEvent, historyTool, message, randomUuid, sse } from '@polyforge/contract';
+import { Workstation } from '@polyforge/ui/session/connection';
 import { call } from '@polyforge/ui/kit/browser';
-import type { Input, Transport } from '../../../packages/contract/src/index.ts';
+import type { Input, Transport } from '@polyforge/contract';
 
 test('capability defaults', () => {
   assert.equal(runtimeCapability('pi', 'unknown'), null);
@@ -125,7 +125,7 @@ test('transport binds authentication, disables redirects and rejects an incomple
     if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session', harness: 'pi' }] });
     return Response.json({ available: true });
   };
-  const ws = new Workstation(url => new PiWeb(url, false, fetchImpl), () => undefined);
+  const ws = new Workstation(url => new PageTransport(url, false, fetchImpl), () => undefined);
   const connection = await ws.call('connect', { address: 'https://host.local', auth: 'cookie', password: 'secret' });
   assert.ok(connection.ok && connection.value && typeof connection.value === 'object' && 'key' in connection.value);
   const { key, list } = connection.value;
@@ -151,7 +151,7 @@ test('randomUuid makes distinct RFC 4122 v4 ids without crypto.randomUUID (absen
 });
 
 test('a lost login on the jobs, the tasks, the running count or a dispatch change is the login\'s error, not a read or write failure', async () => {
-  const api = new PiWeb('https://work.example', false, async () => Response.json({}, { status: 401 }));
+  const api = new PageTransport('https://work.example', false, async () => Response.json({}, { status: 401 }));
   const expired = { status: 401, message: '主机认证失败或已过期，请重新连接。' };
   await assert.rejects(api.jobs(), expired);
   await assert.rejects(api.tasks(), expired);
@@ -164,7 +164,7 @@ test('a steer the runtime or the host refuses until its turn ends reads as such,
     ['claude-steer-not-ready', 'Claude 还没准备好接收插话；这一轮结束后自动发送。'], ['pi-compacting', '正在压缩上下文；压缩结束后自动发送。'],
     ['turn-ended', '这一轮刚结束；接着作为下一条消息自动发送。'], ['turn-starting', '这一轮还在启动，暂不能插话；这一轮结束后自动发送。'],
     ['turn-stopping', '这一轮正在停止；停止后自动发送。'], ['turn-busy', '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。']]) {
-    const api = new PiWeb('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
+    const api = new PageTransport('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
     await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
       (error: Error) => error instanceof TurnRefused && error.message === text);
   }

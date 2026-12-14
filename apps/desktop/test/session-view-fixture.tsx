@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Connection } from '../../../packages/contract/src/index.ts';
+import type { Connection } from '@polyforge/contract';
 import { browserTransport } from '../src/renderer/browser-transport.ts';
 import { call } from '@polyforge/ui/kit/browser';
 import { emptyComposer, SessionView, toggleReference } from '@polyforge/ui/session/pane';

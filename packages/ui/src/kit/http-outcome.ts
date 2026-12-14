@@ -5,8 +5,6 @@ export const validId = (value: unknown): value is string => typeof value === 'st
  */
 export const hostUnavailableText = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
 
-/** The request's own time ran out: the host may not have answered because the network is gone. */
-export class TimedOut extends Error {}
 /**
  * Whether a 401 says the host did nothing with the request, so the same request may go again after a new login: the
  * station answers 401 from its login check before any route runs (station.ts: the token check and authorizeRequest), a

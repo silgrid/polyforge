@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import type { EventPacket } from '../../../packages/contract/src/index.ts';
+import type { EventPacket } from '@polyforge/contract';
 import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
-import { PiWeb } from '../src/shared/pi-web.ts';
-import { Workstation } from '../src/shared/workstation.ts';
+import { PageTransport } from '@polyforge/ui/kit/requests';
+import { Workstation } from '@polyforge/ui/session/connection';
 
 const sessionIds = ['pi-a', 'claude-b', 'pi-c', 'pi-d', 'pi-e'];
 const address = 'https://station.example';
@@ -84,7 +84,7 @@ function fixture() {
     keys.push(new Headers(init.headers).get('idempotency-key'));
     return await mock.command() ?? Response.json({ success: true });
   };
-  const ws = new Workstation(origin => new PiWeb(origin, false, fetchImpl), packet => packets.push(packet));
+  const ws = new Workstation(origin => new PageTransport(origin, false, fetchImpl), packet => packets.push(packet));
   async function connect(origin = address) {
     const reply = await ws.call('connect', { address: origin, auth: 'none', password: '' });
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);

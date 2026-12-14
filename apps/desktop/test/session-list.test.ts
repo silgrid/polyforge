@@ -1,10 +1,10 @@
-// carries: packages/ui/src/kit/session-time.ts, apps/desktop/src/shared/pi-web.ts, apps/desktop/src/shared/workstation.ts
+// carries: packages/ui/src/kit/session-time.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 // The sidebar's session list: its time line (pi-web's relative time) and the transport's rename, archive, seen and delete.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Connection } from '../../../packages/contract/src/index.ts';
-import { PiWeb } from '../src/shared/pi-web.ts';
-import { Workstation } from '../src/shared/workstation.ts';
+import type { Connection } from '@polyforge/contract';
+import { PageTransport } from '@polyforge/ui/kit/requests';
+import { Workstation } from '@polyforge/ui/session/connection';
 import { absoluteTime, relativeTime } from '@polyforge/ui/kit/browser';
 
 test('the time line reads as pi-web\'s relative time, 刚刚 under a minute or ahead of this clock', () => {
@@ -25,7 +25,7 @@ test('the transport lists names, archive marks and message times, and renames, a
     const [status, body] = replies.shift() ?? [200, {}];
     return Response.json(body, { status });
   };
-  const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [
     { id: 's1', cwd: '/workspace', harness: 'pi', general: true, name: '发布检查', archived: false, lastMessageAt: 1_000, seenAt: 900 },
     { id: 's2', cwd: '/workspace', harness: 'pi', general: true, name: '旧会话', archived: true },

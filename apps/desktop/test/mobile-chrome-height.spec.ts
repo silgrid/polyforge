@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/work-items-view.css, packages/ui/src/session/session-view.css
+// carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-panes.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css
 // The phone's chrome 15% shorter (owner 2026-12-03, MOBH), once per phone width (playwright.config.ts phone-*), 844 px
 // tall: on a phone's touch screen the top bar, the session tab bar, every side panel's tab header and the work page's
 // 工单/任务 tabs keep 85% of their old height, in whole pixels, and their controls shrink with them yet stay 32 px

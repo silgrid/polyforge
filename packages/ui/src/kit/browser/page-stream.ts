@@ -1,9 +1,16 @@
-import { connectionSnapshot, retryConnections, subscribeConnection, probeRequests, notePageStream, noteStreamEnd,
-  type PageStreamDebug, type StreamEnd, validId } from '@polyforge/ui/kit/requests';
-import { errorText } from '../../../../packages/contract/src/index.ts';
-import type { Event } from '../../../../packages/contract/src/index.ts';
-import type { PiWeb } from './pi-web.ts';
-import { record, sse } from '../../../../packages/contract/src/index.ts';
+// The page's one event stream and its channels (shared/page-stream.ts until #572 T3E): every watched session and every
+// terminal is a channel on one SSE stream, ended and opened again by the connection bar's links, the page coming back
+// and the network changing.
+import { connectionSnapshot, retryConnections, subscribeConnection } from '../connection-status.ts';
+import { probeRequests } from '../request-links.ts';
+import { notePageStream, noteStreamEnd, type PageStreamDebug, type StreamEnd } from '../page-debug.ts';
+import { validId } from '../http-outcome.ts';
+import { errorText, record, sse } from '@polyforge/contract';
+import type { Event } from '@polyforge/contract';
+import type { PageClient } from '@polyforge/contract';
+
+/** What a stream needs of the page client: its event stream and the channels' short requests on it. */
+export type StreamApi = Pick<PageClient, 'openStream' | 'streamCommand'>;
 
 export type ChannelListener = {
   /** One event of the channel (`seq`: a session event's place in its journal); a throw ends the channel with the error's text. */
@@ -121,7 +128,7 @@ export class PageStream {
   private ended = false;
   // Ended by wakeStreams, as its watchdog would have.
   private expired = false;
-  private readonly api: PiWeb;
+  private readonly api: StreamApi;
   private readonly hooks: StreamHooks;
   // The 调试 panel's (debug(), page-debug.ts): only assigned as the stream goes. Each channel's action, by its listener.
   private readonly createdAt = Date.now();
@@ -132,7 +139,7 @@ export class PageStream {
   private streamId?: string;
   private readonly actions = new WeakMap<ChannelListener, 'watch' | 'shell' | 'topics'>();
 
-  constructor(api: PiWeb, hooks: StreamHooks) {
+  constructor(api: StreamApi, hooks: StreamHooks) {
     this.api = api;
     this.hooks = hooks;
     this.id.promise.catch(() => undefined);

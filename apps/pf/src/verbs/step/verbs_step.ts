@@ -7,7 +7,7 @@ import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
 import { api, compact, decode, rawMembers, replyString, trimSpace } from '@polyforge/contract/host';
 import { readError } from '../../shared/input.ts';
 import { replyFields } from '../../shared/response.ts';
-import { check as stepmemCheck } from '../../../../../packages/memory/src/index.ts';
+import { check as stepmemCheck } from '@polyforge/memory';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';

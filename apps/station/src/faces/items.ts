@@ -6,7 +6,7 @@ import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { createMemoryService, type MemorySource } from '@polyforge/memory/host';
 import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
-  type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '../../../../packages/workitem/index.ts';
+  type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/service';
 import type { WorkspaceScope } from '@polyforge/workspace';
 import type { WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';

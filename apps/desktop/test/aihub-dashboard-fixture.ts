@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 import type {
   AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardLive, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
   RowLive,
-} from '../../../packages/contract/src/index.ts';
+} from '@polyforge/contract';
 
 export const me = { id: 'usr_lin', displayName: '林', kind: 'human' as const };
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();

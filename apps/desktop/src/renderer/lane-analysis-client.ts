@@ -1,4 +1,4 @@
-import { record } from '../../../../packages/contract/src/index.ts';
+import { record } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 
 // The host's /api/workflow-analyses (apps/station/src/faces/lane-analysis.ts): the station's analysis record of one lane, as the page

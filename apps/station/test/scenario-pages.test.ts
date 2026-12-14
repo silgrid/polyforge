@@ -7,7 +7,7 @@ import { createBus } from '@polyforge/events';
 import { createMailbox, butlerAddress } from '@polyforge/messaging';
 import { formatLane } from '@polyforge/workflow';
 import { client, laneClient, ownerInbox, type CallRequest, type LaneFiles } from '@polyforge/contract';
-import { readConfig } from '../../../packages/settings/index.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../src/station.ts';
 import { scenario } from '../src/faces/scenario.ts';
 

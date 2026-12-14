@@ -15,7 +15,7 @@
 // plan as `@plan<TAB><key><TAB><value>` lines, a refusal as `deploy: FAILED at step N: <reason>`, and the last line
 // `deployed=<version> previous=<old>` (exit 0), `deployed=ROLLED_BACK …` (10) or `deployed=UNKNOWN …` (11).
 import type { SshResult } from './client-app-bridge.ts';
-import { releaseVersion } from '../../../../packages/contract/src/index.ts';
+import { releaseVersion } from '@polyforge/contract';
 import { REMOTE_MARKER, shellQuote } from './workstation-install.ts';
 
 /** The server directory of the upgrade's downloads, unpacked packages, run logs and the current run. */

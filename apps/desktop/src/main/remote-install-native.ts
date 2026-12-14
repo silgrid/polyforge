@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { deletedReason, NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
 import type { NativeAihubKind, NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
-import { isRecord } from '../../../../packages/contract/src/index.ts';
+import { isRecord } from '@polyforge/contract';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, rootSetupArgv, runSudo, uninstallProgram } from './native-ordinary-install.ts';
 import type { NativeHostCandidate, NativeHostSelection } from './native-host-catalogue.ts';

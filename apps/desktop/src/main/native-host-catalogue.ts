@@ -1,4 +1,4 @@
-import { compareReleaseVersions } from '../../../../packages/contract/src/index.ts';
+import { compareReleaseVersions } from '@polyforge/contract';
 import { channelsFrom } from '@polyforge/contract';
 import { channelOf, channelUrl, newestOnChannels, webFetch, type Channel } from './channel.ts';
 

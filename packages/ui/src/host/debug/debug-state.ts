@@ -159,7 +159,7 @@ export const loopbackHost = (hostname: string) => ['127.0.0.1', 'localhost', '::
 /**
  * The page's wiring this panel reads against: HTTP/1.1's connections per origin, when the connection bar shows a drop,
  * the event stream's heartbeat and idle timeout, and how the page's protocol is read — the desktop shell's own settings
- * (connection-bar-state.ts, shared/page-stream.ts), injected by the composition that mounts the panel.
+ * (connection-bar-state.ts, the page stream), injected by the composition that mounts the panel.
  */
 export type DebugWiring = {
   http1Connections: number;

@@ -10,7 +10,7 @@ import type { Browser, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 import { feedbackPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
-import type { FeedbackOps } from '../../../packages/host/index.ts';
+import type { FeedbackOps } from '@polyforge/host/station';
 import { HttpError, pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';

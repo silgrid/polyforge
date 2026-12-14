@@ -3,7 +3,7 @@
 import 'node:test';
 
 declare global {
-  /** Node 24's fetch (undici 7) takes a request cache mode; desktop/src/shared/pi-web.ts sets `no-store`. */
+  /** Node 24's fetch (undici 7) takes a request cache mode; the page transport (ui/kit requests/page-transport.ts) sets `no-store`. */
   interface RequestInit {
     cache?: 'default' | 'force-cache' | 'no-cache' | 'no-store' | 'only-if-cached' | 'reload';
   }

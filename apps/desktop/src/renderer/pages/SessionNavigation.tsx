@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Session } from '../../../../../packages/contract/src/index.ts';
+import type { Session } from '@polyforge/contract';
 import { BrandVersion, newsDescription } from '../BrandVersion.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';

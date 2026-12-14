@@ -1,26 +1,25 @@
-import { pageFetch, validId, hostUnavailableText, TimedOut, untouched, type Method,
-  probeTimeoutMs, requestAnswered, requestReporter, type RequestReporter, trackedFetch } from '@polyforge/ui/kit/requests';
-import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/contract';
-import type { InitResult, SessionCommands, WorkspaceIndex } from '@polyforge/contract';
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '@polyforge/contract';
-import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '@polyforge/contract';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '@polyforge/contract';
-import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '@polyforge/contract';
-import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '@polyforge/contract';
-import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '@polyforge/contract';
-import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from '@polyforge/contract';
+// The page's online calls (shared/pi-web.ts until #572 T3E): every /api route the page reads or writes, as typed
+// methods over client(transport) (client.ts) and the page operations (ops/http.ts pageOps) — the transport that signs
+// in, renews a lost login and times each attempt is the page's own (ui/kit requests/page-transport.ts).
+import type { Operation } from '../../op.ts';
+import { client } from '../../client.ts';
+import { pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces } from '../../ops/http.ts';
+import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../index.ts';
+import type { InitResult, SessionCommands, WorkspaceIndex } from '../../index.ts';
+import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused } from '../../index.ts';
+import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
+import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '../../index.ts';
+import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../index.ts';
+import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../index.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../index.ts';
+import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from '../../index.ts';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
+/** A page id as the routes take it: the host's own session, stream and task ids. */
+const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 // The side panel's lists: the host waits up to 65 s for a pf queue or task list on a slow link (listTimeout in
 // packages/workitem/src/work-items.ts), and the cards read pf ops status and each job's watch first (10 s each).
 const listReadTimeout = 100_000;
-
-/** `GET`/`POST /api/harnesses`: each harness's install (with why a failed one failed) and the chosen npm registry. */
-function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
-  // The page is served by this very host (main/index.ts), so its answer is the snapshot as the host wrote it.
-  const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
-  return { kind: 'snapshot', harnesses, ...(registry && { registry }), ...(piExtensions && { piExtensions }), ...(node && { node }) };
-}
 
 /** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
 const deliveryRefusals: Record<string, string> = {
@@ -38,8 +37,8 @@ const deliveryRefusals: Record<string, string> = {
   'turn-busy': '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。',
 };
 
-
-class HttpError extends Error {
+/** The host service answered, but not with what the request asked for: `status` and its JSON answer. */
+export class HttpError extends Error {
   readonly status: number;
   readonly payload: Record<string, unknown>;
   constructor(message: string, status: number, payload: Record<string, unknown>) {
@@ -64,7 +63,6 @@ const noAnswer = (error: unknown) => error instanceof HostUnavailable || error i
 /** A lost login: thrown as is, so the page shows its reconnect hint, never a read's or an answer's own failure. */
 const expired = (error: unknown): error is HttpError => error instanceof HttpError && error.status === 401;
 
-
 /** A lost login the host answered from its login check (`accepted: false`): it ran nothing of the request. */
 export const refusedAtLogin = (error: unknown): error is Error => expired(error) && error.payload.accepted === false;
 
@@ -85,181 +83,58 @@ function workspaceRefusal(error: unknown) {
   return new HttpError(detail || workspaceStatus[error.status] || error.message, error.status, error.payload);
 }
 
-/**
- * Signs the page's host in again after a lost login (renderer/host-login.ts); a rejection's message is why it could
- * not, and becomes the request's lost-login error.
- */
-type Relogin = () => Promise<void>;
+/** One request as the page transport takes it: `timeoutMs` each attempt's own time, `key` a write's request ID
+ *  (README「Request IDs」), `stream` the event stream's text/event-stream answer. */
+export type PageSend = (request: { method: string; path: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number;
+  stream?: boolean; key?: string }) => Promise<Response>;
+
+/** One page operation's inputs as the typed methods below take them. */
+type PageCall = {
+  params?: Record<string, string>;
+  query?: string | URLSearchParams;
+  body?: unknown;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  key?: string;
+  stream?: boolean;
+};
+
 type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
-const errorDetail = (error: unknown) => error instanceof Error ? error.message : String(error);
+/** `GET`/`POST /api/harnesses`: each harness's install (with why a failed one failed) and the chosen npm registry. */
+function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
+  // The page is served by this very host (main/index.ts), so its answer is the snapshot as the host wrote it.
+  const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
+  return { kind: 'snapshot', harnesses, ...(registry && { registry }), ...(piExtensions && { piExtensions }), ...(node && { node }) };
+}
 
-export class PiWeb {
-  private readonly lifetime = new AbortController();
-  private cookie = '';
-  readonly origin: string;
-  private readonly mode: boolean | 'browser';
-  private readonly fetchImpl: typeof fetch;
-  private readonly relogin?: Relogin;
-  // Its `request` link of the connection bar (request-links.ts): down while requests get no answer.
-  private link?: RequestReporter;
-
-  constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
-    this.origin = origin;
-    this.mode = mode;
-    // Each attempt is in the 调试 panel's count of the page's requests (page-debug.ts), up to its answer's headers.
-    this.fetchImpl = trackedFetch(fetchImpl);
-    this.relogin = relogin;
+/**
+ * The page's online calls, every route a typed method: `send` is the page transport (ui/kit requests/page-transport.ts),
+ * which expands no path of its own — client(transport) (client.ts) fills each operation's path parameters here.
+ */
+export class PageClient {
+  private readonly send: PageSend;
+  constructor(send: PageSend) {
+    this.send = send;
   }
 
-  close() {
-    this.lifetime.abort();
-    this.cookie = '';
-    this.link?.dispose();
-    this.link = undefined;
+  /** One operation's request: the transport times each attempt (`timeoutMs`), carries a write's request ID and renews a lost login. */
+  protected async raw(operation: Operation, input: PageCall = {}): Promise<Response> {
+    const expand = client<Response>(request => this.send({ ...request, timeoutMs: input.timeoutMs, key: input.key, stream: input.stream }));
+    return expand(operation, input);
   }
 
-  /** No answer: the request link goes down; its probe asks the host something cheap, so an idle page notices the way back. */
-  private unanswered(detail: string) {
-    if (this.lifetime.signal.aborted) return;
-    this.link ??= requestReporter(() => this.request('/api/web-auth', 'GET', undefined, () => AbortSignal.timeout(probeTimeoutMs))
-      .then(response => { void response.body?.cancel(); return true; }, () => false));
-    this.link.down(detail);
-  }
-
-  /**
-   * `deadline` gives each attempt its signal (a timeout starts with the attempt): a lost login renews once (`relogin`)
-   * and the request goes again when the 401 says the host did nothing (`untouched`); the time spent signing in again
-   * (a browser asks for the key) does not count. Never for /api/web-auth itself, whose 401 is a wrong key.
-   * A write carries its request ID (`key`, README「Request IDs」), the same on its repeat after a new login.
-   */
-  private async request(path: string, method: Method, body: unknown, deadline: () => AbortSignal, stream = false, renewed = false,
-    key = method === 'GET' ? undefined : randomUuid()): Promise<Response> {
-    const signal = deadline();
-    const headers = new Headers({ accept: stream ? 'text/event-stream' : 'application/json' });
-    if (this.cookie) headers.set('cookie', this.cookie);
-    if (body !== undefined) headers.set('content-type', 'application/json');
-    if (method === 'POST' && (path === '/api/workspaces/register' || path === '/api/workspaces/deregister')) {
-      headers.set('origin', this.origin);
-    }
-    if (key !== undefined) headers.set('idempotency-key', key);
-    let response: Response;
-    try {
-      response = await pageFetch(path, {
-        method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-        cache: 'no-store', redirect: 'error', credentials: this.mode ? 'same-origin' : 'omit',
-        ...(this.mode === 'browser' ? { mode: 'same-origin' } : {}),
-        signal: AbortSignal.any([signal, this.lifetime.signal]),
-      }, (url, init) => this.fetchImpl(this.origin + url, init));
-    } catch (error) {
-      if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
-      // The caller's own abort is not the network; the request's own timeout may be.
-      if (signal.aborted && (signal.reason as Error | undefined)?.name !== 'TimeoutError') throw new Error('主机请求超时或已取消。');
-      this.unanswered(errorDetail(error));
-      if (signal.aborted) throw new TimedOut('主机请求超时或已取消。', { cause: error });
-      throw new HostUnavailable('主机无响应，请检查地址、证书和代理；若已发送命令，先查看会话状态。', { cause: error });
-    }
-    const unavailable = (response.status === 502 || response.status === 503 || response.status === 504) &&
-      !(response.headers.get('content-type') ?? '').startsWith('application/json');
-    if (!unavailable) requestAnswered();
-    const contentType = response.headers.get('content-type') ?? '';
-    if (response.ok && contentType.startsWith(stream ? 'text/event-stream' : 'application/json')) return response;
-    const result = contentType.startsWith('application/json') ? record(await response.json().catch(() => null)) : {};
-    await response.body?.cancel().catch(() => undefined);
-    if (response.status === 401) {
-      const lost = new HttpError('主机认证失败或已过期，请重新连接。', 401, result);
-      if (renewed || !this.relogin || path === '/api/web-auth' || !untouched(method, result)) throw lost;
-      await this.renew(lost);
-      return this.request(path, method, body, deadline, stream, true, key);
-    }
-    // Only a login attempt is rate-limited; another 429 (a stream's watch or terminal limit) reads as the host's text.
-    if (response.status === 429 && path === '/api/web-auth') {
-      const retry = response.headers.get('retry-after') ?? '';
-      throw new Error(`主机限制了认证尝试。${/^\d+$/.test(retry) ? `请在 ${retry} 秒后重试。` : '请稍后重试。'}`);
-    }
-    if (response.ok) throw new Error('主机返回了无法识别的内容。');
-    // The host service answers every failure as JSON with its reason (station.ts); a 502/503/504 without one is a proxy
-    // in front of it (Caddy, tailscale serve) that could not reach it: the host restarting, or the network.
-    if ((response.status === 502 || response.status === 503 || response.status === 504) && !string(result.error).trim()) {
-      const text = hostUnavailableText(response.status);
-      this.unanswered(text);
-      throw new HostUnavailable(text);
-    }
-    const detail = string(result.error).slice(0, 2000) || (response.status === 403 ? '请检查主机允许的 Host 与访问设置。' : '');
-    throw new HttpError(`主机请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
-  }
-
-  /** Waits for the new login; a failed one is the request's lost login, with the reason. */
-  private async renew(lost: HttpError) {
-    const closed = Promise.withResolvers<never>();
-    const onClose = () => closed.reject(new Error('主机已断开。'));
-    this.lifetime.signal.addEventListener('abort', onClose, { once: true });
-    try {
-      await Promise.race([this.relogin!(), closed.promise]);
-    } catch (error) {
-      if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
-      throw new HttpError(error instanceof Error && error.message ? error.message : lost.message, 401, lost.payload);
-    } finally { this.lifetime.signal.removeEventListener('abort', onClose); }
-  }
-
-  /** `signal` aborts it beside its timeout; `key`: a write's own request ID (else a new one). */
-  private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal, key?: string) {
-    const response = await this.request(path, method, body,
-      () => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs), false, false,
-      method === 'GET' ? undefined : key ?? randomUuid());
+  /** One operation's JSON answer; a write carries its request ID (`key`, README「Request IDs」), the same on its repeat after a new login. */
+  protected async json(operation: Operation, input: PageCall = {}) {
+    const response = await this.raw(operation, { ...input, timeoutMs: input.timeoutMs ?? 25_000,
+      ...(input.key === undefined && operation.method !== 'GET' && { key: randomUuid() }) });
     return record(await response.json());
-  }
-
-  private async browserAuth() {
-    if (this.mode !== 'browser') throw new Error('此认证操作仅适用于浏览器。');
-    const status = await this.json('/api/web-auth', 'GET', undefined, 15_000);
-    if (typeof status.enabled !== 'boolean' || typeof status.authenticated !== 'boolean') {
-      throw new Error('主机未返回有效的认证状态。');
-    }
-    return { enabled: status.enabled, authenticated: status.authenticated };
-  }
-
-  async hasBrowserSession() {
-    return (await this.browserAuth()).authenticated;
-  }
-
-  async signOutBrowser() {
-    if (this.mode !== 'browser') throw new Error('此认证操作仅适用于浏览器。');
-    const result = await this.json('/api/web-auth', 'DELETE', undefined, 15_000);
-    if (result.ok !== true) throw new Error('退出主机登录失败。');
-  }
-
-  async authenticate(config: Config) {
-    if (config.auth === 'cookie') {
-      const response = await this.request('/api/web-auth', 'POST', { password: config.password }, () => AbortSignal.timeout(15_000));
-      if (record(await response.json()).ok !== true) throw new Error('主机 Cookie 登录未成功。');
-      if (!this.mode) {
-        const cookie = response.headers.getSetCookie().map(value => value.split(';', 1)[0])
-          .find(value => /^pi_web_session=[A-Za-z0-9_.%-]+$/.test(value));
-        if (!cookie) throw new Error('主机未返回会话 Cookie。');
-        this.cookie = cookie;
-      }
-    }
-    if (this.mode === 'browser') {
-      // Workstation's 'none' mode sends no credentials and reuses the browser session.
-      const status = await this.browserAuth();
-      if (!status.authenticated || (config.auth === 'cookie' && !status.enabled)) {
-        throw new Error('主机认证失败或已过期，请重新连接。');
-      }
-      return;
-    }
-    const status = await this.json('/api/web-auth');
-    if (typeof status.enabled !== 'boolean' || status.authenticated !== true || (config.auth !== 'none' && !status.enabled)) {
-      throw new Error('认证方式不匹配或主机未通过认证。');
-    }
-    if (config.auth === 'none' && status.enabled) throw new Error('该主机要求认证，请用 Cookie 登录。');
   }
 
   async harnessInstallations(signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations> {
     try {
-      const response = await this.request('/api/harnesses', harness ? 'POST' : 'GET',
-        harness ? { harness, ...(action && { action }) } : undefined, () => AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
-      const snapshot = harnessSnapshot(record(await response.json()));
+      const snapshot = harnessSnapshot(await this.json(harness ? pageHarnesses.write : pageHarnesses.read,
+        { signal, timeoutMs: 15_000, ...(harness ? { body: { harness, ...(action && { action }) } } : {}) }));
       if (harness && !snapshot.harnesses.some(row => row.id === harness)) throw new Error('主机未返回有效的 Harness 安装状态。');
       return snapshot;
     } catch (error) {
@@ -271,8 +146,7 @@ export class PiWeb {
   /** Chooses the npm registry the host installs and updates the harnesses from; a refusal reads as the host's reason. */
   async setHarnessRegistry(signal: AbortSignal, registry: string): Promise<HarnessInstallations> {
     try {
-      const response = await this.request('/api/harnesses', 'POST', { registry }, () => AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
-      return harnessSnapshot(record(await response.json()));
+      return harnessSnapshot(await this.json(pageHarnesses.write, { signal, timeoutMs: 15_000, body: { registry } }));
     } catch (error) {
       if (error instanceof HttpError) {
         if (error.status === 401) return { kind: 'expired' };
@@ -285,7 +159,7 @@ export class PiWeb {
 
   async list(): Promise<SessionList> {
     // The host's own answer: rows as it wrote them, renamed and grouped as the page reads them.
-    const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json('/api/sessions') as {
+    const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; workspace?: string | null;
         general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; seenAt?: number }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
@@ -300,22 +174,22 @@ export class PiWeb {
   }
 
   // Workspaces (/api/workspaces…). A refusal shows the workstation's own text; for a pf failure that is pf's text.
-  private async workspaceJson(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal) {
-    try { return await this.json(path, method, body, timeoutMs, signal); }
+  private async workspaceJson(operation: Operation, input: PageCall = {}) {
+    try { return await this.json(operation, input); }
     catch (error) { throw workspaceRefusal(error); }
   }
 
   /** The reply of a request whose 409/422 answers carry a result, not just an error. */
-  private async workspaceReply(path: string, method: Method, body: unknown, timeoutMs: number, statuses: readonly number[]) {
-    try { return { status: 200, payload: await this.json(path, method, body, timeoutMs) }; }
+  private async workspaceReply(operation: Operation, input: PageCall, statuses: readonly number[]) {
+    try { return { status: 200, payload: await this.json(operation, input) }; }
     catch (error) {
       if (error instanceof HttpError && statuses.includes(error.status)) return { status: error.status, payload: error.payload };
       throw workspaceRefusal(error);
     }
   }
 
-  private async nativeWorkspaceWrite<T>(action: 'register' | 'deregister', path: string, read: (value: unknown) => T, unknownText: string): Promise<T> {
-    try { return read(await this.workspaceJson(`/api/workspaces/${action}`, 'POST', { path }, 65_000)); }
+  private async nativeWorkspaceWrite<T>(operation: Operation, path: string, read: (value: unknown) => T, unknownText: string): Promise<T> {
+    try { return read(await this.workspaceJson(operation, { body: { path }, timeoutMs: 65_000 })); }
     catch (error) {
       if (error instanceof HttpError && (error.status < 500 || error.status === 503)) throw error;
       throw new CommandOutcomeUnknown(unknownText, { cause: error });
@@ -323,40 +197,41 @@ export class PiWeb {
   }
 
   registerWorkspace(path: string) {
-    return this.nativeWorkspaceWrite('register', path, workspaceRegistered, '无法确认工作空间是否已登记，请刷新后核对。');
+    return this.nativeWorkspaceWrite(pageWorkspaces.register, path, workspaceRegistered, '无法确认工作空间是否已登记，请刷新后核对。');
   }
 
   deregisterWorkspace(path: string) {
-    return this.nativeWorkspaceWrite('deregister', path, workspaceDeregistered, '无法确认工作空间是否已注销，请刷新后核对。');
+    return this.nativeWorkspaceWrite(pageWorkspaces.deregister, path, workspaceDeregistered, '无法确认工作空间是否已注销，请刷新后核对。');
   }
 
   async workspaces(signal?: AbortSignal): Promise<WorkspaceIndex> {
-    return workspaceIndex(await this.workspaceJson('/api/workspaces', 'GET', undefined, 25_000, signal));
+    return workspaceIndex(await this.workspaceJson(pageWorkspaces.read, { signal }));
   }
 
   async renameWorkspace(path: string, name: string): Promise<WorkspaceIndex> {
-    return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, name }));
+    return workspaceIndex(await this.workspaceJson(pageWorkspaces.patch, { body: { path, name } }));
   }
 
   /** 停用 or 启用: the registry only (pf's mappings and the folder stay). */
   async setWorkspaceDisabled(path: string, disabled: boolean): Promise<WorkspaceIndex> {
-    return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, disabled }));
+    return workspaceIndex(await this.workspaceJson(pageWorkspaces.patch, { body: { path, disabled } }));
   }
 
   async initWorkspace(path: string, profile: string | null): Promise<InitResult> {
-    return initResult(record(await this.workspaceJson('/api/workspaces/init', 'POST', { path, profile }, 125_000)).init);
+    return initResult(record(await this.workspaceJson(pageWorkspaces.init, { body: { path, profile }, timeoutMs: 125_000 })).init);
   }
 
   async workspaceProjects(profile: string, signal?: AbortSignal): Promise<ProjectCandidates> {
-    return projectCandidates(await this.workspaceJson(`/api/workspaces/projects?${new URLSearchParams({ profile })}`, 'GET', undefined, 65_000, signal));
+    return projectCandidates(await this.workspaceJson(pageWorkspaces.projects,
+      { query: new URLSearchParams({ profile }), timeoutMs: 65_000, signal }));
   }
 
   async bindWorkspace(input: WorkspaceBinding): Promise<BindingResult> {
     const { path, profile, projects, expectHash, release } = input;
     let reply;
     try {
-      reply = await this.workspaceReply('/api/workspaces/binding', 'PUT', { path, profile, projects, expectHash, ...(release ? { release } : {}) },
-        release ? 905_000 : 185_000, [409, 422]);
+      reply = await this.workspaceReply(pageWorkspaces.bind,
+        { body: { path, profile, projects, expectHash, ...(release ? { release } : {}) }, timeoutMs: release ? 905_000 : 185_000 }, [409, 422]);
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw new Error('无法确认项目配置是否已保存，请刷新后核对。', { cause: error });
@@ -368,7 +243,7 @@ export class PiWeb {
 
   async jobs(): Promise<Output<'jobs'>> {
     try {
-      return jobList(await this.json('/api/polyforge/cards', 'GET', undefined, listReadTimeout));
+      return jobList(await this.json(pageJobs.cards, { timeoutMs: listReadTimeout }));
     } catch (error) {
       // No answer is the connection bar's to say; the pane reads again once the connection is back.
       if (expired(error) || noAnswer(error)) throw error;
@@ -379,7 +254,7 @@ export class PiWeb {
   /** The side panel's running tasks: `pf task list` of every registered workspace's Cells (no workspace parameter). */
   async tasks(): Promise<Output<'tasks'>> {
     try {
-      return taskList(await this.json('/api/polyforge/tasks', 'GET', undefined, listReadTimeout));
+      return taskList(await this.json(pageJobs.tasks, { timeoutMs: listReadTimeout }));
     } catch (error) {
       if (expired(error) || noAnswer(error)) throw error;
       return { tasks: null, reason: '无法读取任务列表，请检查连接。' };
@@ -389,7 +264,7 @@ export class PiWeb {
   /** The top bar's count: one `pf ops status` on the workstation, no per-job watch. */
   async runningJobs(): Promise<number | null> {
     try {
-      return runningCount(await this.json('/api/polyforge/running'));
+      return runningCount(await this.json(pageJobs.running));
     } catch (error) {
       if (expired(error)) throw error;
       return null;
@@ -397,12 +272,11 @@ export class PiWeb {
   }
 
   async jobDetail(wi: string, profile: string): Promise<JobDetail | null> {
-    const params = new URLSearchParams({ wi, profile });
-    return jobDetail(await this.json(`/api/polyforge/watch?${params}`), wi, profile);
+    return jobDetail(await this.json(pageJobs.watch, { query: new URLSearchParams({ wi, profile }) }), wi, profile);
   }
 
   async jobDispatch(wi: string, profile: string): Promise<JobDispatchView> {
-    const view = jobDispatchView(await this.json(`/api/polyforge/override?${new URLSearchParams({ wi, profile })}`), wi);
+    const view = jobDispatchView(await this.json(pageJobs.readDispatch, { query: new URLSearchParams({ wi, profile }) }), wi);
     if (!view) throw new Error('主机返回了无效的派发设置。');
     return view;
   }
@@ -411,7 +285,7 @@ export class PiWeb {
     let data: Record<string, unknown>;
     try {
       // The host gives pf override 60 s. Time out the client slightly later.
-      data = await this.json('/api/polyforge/override', 'POST', { wi, profile, step, ...change }, 65_000);
+      data = await this.json(pageJobs.writeDispatch, { body: { wi, profile, step, ...change }, timeoutMs: 65_000 });
     } catch (error) {
       // Only the workstation's `outcome: 'refused'` says nothing was written.
       throw writeFailure(error);
@@ -425,8 +299,8 @@ export class PiWeb {
   /** `tail`: the rows a page holds, 1–200 as the host takes them. */
   async history(id: string, before?: string, tail = 50): Promise<History> {
     const response = before
-      ? await this.json(`/api/sessions/${id}/context?tail=${tail}&before=${encodeURIComponent(before)}`)
-      : await this.json(`/api/sessions/${id}?tail=${tail}`);
+      ? await this.json(pageSessions.context, { params: { id }, query: `tail=${tail}&before=${encodeURIComponent(before)}` })
+      : await this.json(pageSessions.read, { params: { id }, query: `tail=${tail}` });
     const context = record(response.context);
     if ((before ? response.before !== before : response.sessionId !== id) || !Array.isArray(context.messages)) {
       throw new Error('主机未返回此会话的历史。');
@@ -452,7 +326,7 @@ export class PiWeb {
   }
 
   async create(harness: Harness, cwd: string): Promise<Session> {
-    const response = await this.json('/api/agent/new', 'POST', { type: 'ensure_session', harness, cwd });
+    const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', harness, cwd } });
     if (response.success !== true || !validId(response.sessionId) || (harness === 'claude' && response.harness !== 'claude')) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }
@@ -462,7 +336,7 @@ export class PiWeb {
 
 
   async butlerSession(cell: string, project: string): Promise<Session> {
-    const rows = await this.json('/api/butler');
+    const rows = await this.json(pageButler.rows);
     const row = (Array.isArray(rows.rows) ? rows.rows : []).map(record).find(item => item.cell === cell && item.project === project);
     if (!row || !validId(row.sessionId) || typeof row.cwd !== 'string' || !row.cwd.trim()) throw new Error('主机没有这个项目的管家会话。');
     return { id: row.sessionId, harness: row.harness === 'claude' ? 'claude' : 'pi', cwd: row.cwd, title: `${project} 的管家`, archived: false,
@@ -475,7 +349,7 @@ export class PiWeb {
    */
   async deleteSession(id: string): Promise<void> {
     try {
-      await this.json(`/api/sessions/${id}`, 'DELETE', undefined, 15_000);
+      await this.json(pageSessions.remove, { params: { id }, timeoutMs: 15_000 });
     } catch (error) {
       throw writeFailure(error);
     }
@@ -488,7 +362,7 @@ export class PiWeb {
   async updateSession(id: string, change: { name: string } | { archived: boolean } | { seenAt: number }): Promise<string> {
     let response: Record<string, unknown>;
     try {
-      response = await this.json(`/api/sessions/${id}`, 'PATCH', change, 15_000);
+      response = await this.json(pageSessions.patch, { params: { id }, body: change, timeoutMs: 15_000 });
     } catch (error) {
       throw writeFailure(error);
     }
@@ -503,8 +377,8 @@ export class PiWeb {
   async deleteSessionWithHistory(id: string, removeWorktrees = false): Promise<void> {
     try {
       // Removing worktrees runs git for each (pi-worktree.ts): a large checkout takes a while.
-      await (removeWorktrees ? this.json(`/api/sessions/${id}/delete?worktrees=remove`, 'POST', undefined, 180_000)
-        : this.json(`/api/sessions/${id}/delete`, 'POST', undefined, 30_000));
+      await (removeWorktrees ? this.json(pageSessions.erase, { params: { id }, query: 'worktrees=remove', timeoutMs: 180_000 })
+        : this.json(pageSessions.erase, { params: { id }, timeoutMs: 30_000 }));
     } catch (error) {
       throw writeFailure(error);
     }
@@ -513,7 +387,7 @@ export class PiWeb {
   /** A new session holding the history before the user message of history row `entryId`. */
   async fork(id: string, entryId: string, harness: Harness): Promise<Session> {
     try {
-      const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'fork', entryId });
+      const response = await this.json(pageAgent.command, { params: { id }, body: { type: 'fork', entryId } });
       if (response.success !== true || !validId(response.sessionId) || response.sessionId === id ||
           response.harness !== harness || typeof response.cwd !== 'string' || !response.cwd.trim()) {
         throw new Error('主机未确认新会话。');
@@ -526,7 +400,7 @@ export class PiWeb {
   }
 
   async status(id: string): Promise<Lease> {
-    const response = await this.json(`/api/agent/${id}/lease`, 'POST');
+    const response = await this.json(pageAgent.lease, { params: { id } });
     if (response.success !== true || typeof response.running !== 'boolean') throw new Error('主机未返回会话运行状态。');
     // The lease keeps the statistics next to the usage (`usageStats`); the client reads them as one report.
     const usage = contextUsage({ ...record(response.contextUsage), stats: response.usageStats });
@@ -536,15 +410,11 @@ export class PiWeb {
       ...(background ? { background } : {}) };
   }
 
-  /** Pi background work by the host's task id (`BackgroundTask.detail`): `/api/sessions/<id>/background/<taskId>/…`. */
-  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'detach' | 'steer' | 'transcript' | 'worktree') {
-    return `/api/sessions/${id}/background/${encodeURIComponent(taskId)}/${part}`;
-  }
-
   /** At most 8 KiB of a task's log: its tail, or the bytes just before `before` (scrolling back). */
   async backgroundOutput(id: string, taskId: string, before?: number): Promise<BackgroundOutput> {
     const query = `maxBytes=8192${before === undefined ? '' : `&before=${before}`}`;
-    const output = backgroundOutput(await this.json(`${this.backgroundPath(id, taskId, 'output')}?${query}`, 'GET', undefined, 15_000));
+    const output = backgroundOutput(await this.json(pageSessions.backgroundOutput,
+      { params: { id, task: taskId }, query, timeoutMs: 15_000 }));
     if (!output) throw new Error('主机未返回这个任务的日志。');
     return output;
   }
@@ -552,7 +422,7 @@ export class PiWeb {
   /** The host checks the task's process before it signals it; a task already ended is refused, nothing stopped. */
   async stopBackground(id: string, taskId: string): Promise<void> {
     try {
-      await this.json(this.backgroundPath(id, taskId, 'stop'), 'POST', undefined, 15_000);
+      await this.json(pageSessions.stopBackground, { params: { id, task: taskId }, timeoutMs: 15_000 });
     } catch (error) {
       throw writeFailure(error, '停止结果未知，请稍后查看任务状态。');
     }
@@ -561,7 +431,7 @@ export class PiWeb {
   /** Claude answers whether it moved the sub-agent to the background. */
   async detachAgent(id: string, taskId: string): Promise<void> {
     try {
-      await this.json(this.backgroundPath(id, taskId, 'detach'), 'POST', undefined, 15_000);
+      await this.json(pageSessions.detachAgent, { params: { id, task: taskId }, timeoutMs: 15_000 });
     } catch (error) {
       throw writeFailure(error, '转到后台的结果未知，没有转话。');
     }
@@ -571,7 +441,7 @@ export class PiWeb {
   async steerBackground(id: string, taskId: string, message: string): Promise<void> {
     let response: Record<string, unknown>;
     try {
-      response = await this.json(this.backgroundPath(id, taskId, 'steer'), 'POST', { message }, 15_000);
+      response = await this.json(pageSessions.steerBackground, { params: { id, task: taskId }, body: { message }, timeoutMs: 15_000 });
     } catch (error) {
       throw writeFailure(error, '插话结果未知，请查看子会话记录核对。');
     }
@@ -579,14 +449,15 @@ export class PiWeb {
   }
 
   async backgroundTranscript(id: string, taskId: string): Promise<BackgroundTranscript> {
-    const transcript = backgroundTranscript(await this.json(`${this.backgroundPath(id, taskId, 'transcript')}?tail=100`, 'GET', undefined, 15_000), taskId);
+    const transcript = backgroundTranscript(await this.json(pageSessions.backgroundTranscript,
+      { params: { id, task: taskId }, query: 'tail=100', timeoutMs: 15_000 }), taskId);
     if (!transcript) throw new Error('主机未返回这个子 Agent 的会话记录。');
     return transcript;
   }
 
   /** The worktrees a session's sub-agents kept (`GET /api/sessions/<id>/worktrees`). */
   async sessionWorktrees(id: string): Promise<SubagentWorktreeState[]> {
-    const response = await this.json(`/api/sessions/${id}/worktrees`, 'GET', undefined, 30_000);
+    const response = await this.json(pageSessions.worktrees, { params: { id }, timeoutMs: 30_000 });
     const rows = Array.isArray(response.worktrees) ? response.worktrees.map(row => subagentWorktreeState(row, String(record(row).agentId))) : undefined;
     if (!rows || rows.some(row => !row)) throw new Error('主机未返回有效的子代理工作树列表。');
     return rows as SubagentWorktreeState[];
@@ -594,7 +465,7 @@ export class PiWeb {
 
   /** An isolated sub-agent's worktree as the host reads it now. */
   async subagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
-    const state = subagentWorktreeState(await this.json(this.backgroundPath(id, taskId, 'worktree'), 'GET', undefined, 30_000), taskId);
+    const state = subagentWorktreeState(await this.json(pageSessions.worktree, { params: { id, task: taskId }, timeoutMs: 30_000 }), taskId);
     if (!state) throw new Error('主机未返回这个子 Agent 的 worktree。');
     return state;
   }
@@ -603,7 +474,7 @@ export class PiWeb {
   async removeSubagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
     let response: Record<string, unknown>;
     try {
-      response = await this.json(this.backgroundPath(id, taskId, 'worktree'), 'POST', { action: 'remove' }, 120_000);
+      response = await this.json(pageSessions.removeWorktree, { params: { id, task: taskId }, body: { action: 'remove' }, timeoutMs: 120_000 });
     } catch (error) {
       throw writeFailure(error, '移除结果未知，请稍后重新查看 worktree 状态。');
     }
@@ -613,13 +484,13 @@ export class PiWeb {
   }
 
   async harnessOptions(id: string, catalog: boolean) {
-    const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'get_harness_options', catalog });
+    const response = await this.json(pageAgent.command, { params: { id }, body: { type: 'get_harness_options', catalog } });
     return parseHarnessOptions(response);
   }
 
   /** The session's commands for the 「/」 palette (host.ts commands). */
   async sessionCommands(id: string): Promise<SessionCommands> {
-    const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'get_commands' });
+    const response = await this.json(pageAgent.command, { params: { id }, body: { type: 'get_commands' } });
     if (!Array.isArray(response.commands)) throw new Error('主机未返回命令列表。');
     return { commands: sessionCommands(response.commands), ...(typeof response.unavailable === 'string' && response.unavailable
       ? { unavailable: response.unavailable.slice(0, 200) } : {}) };
@@ -629,7 +500,7 @@ export class PiWeb {
     const change = harnessChange(input);
     if (!change) throw new Error('请选择一个有效的模型或 Effort。');
     try {
-      const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'set_harness_options', change });
+      const response = await this.json(pageAgent.command, { params: { id }, body: { type: 'set_harness_options', change } });
       return parseHarnessOptions(response);
     } catch (error) {
       if (error instanceof HttpError && error.payload.accepted === false) throw error;
@@ -640,7 +511,7 @@ export class PiWeb {
   /** `requestId`: the command's request ID, the same when it goes again after its answer was lost (AnswerLost). */
   async command(id: string, command: Command, requestId?: string) {
     try {
-      const response = await this.json(`/api/agent/${id}`, 'POST', command, 25_000, undefined, requestId);
+      const response = await this.json(pageAgent.command, { params: { id }, body: command, key: requestId });
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
@@ -662,7 +533,7 @@ export class PiWeb {
 
   /** The page's one event stream (`GET /api/stream`); its first frame names it. */
   async openStream(signal: AbortSignal) {
-    const response = await this.request('/api/stream', 'GET', undefined, () => signal, true);
+    const response = await this.raw(pageStream.open, { signal, stream: true });
     if (!response.body) throw new Error('主机未返回事件流。');
     return response.body;
   }
@@ -670,6 +541,16 @@ export class PiWeb {
   /** A short request on the page's event stream: watch a session, a terminal command, or close a channel. */
   async streamCommand(stream: string, action: 'watch' | 'shell' | 'close', body: Record<string, unknown>) {
     if (!validId(stream)) throw new Error('事件流标识无效。');
-    await this.json(`/api/stream/${stream}/${action}`, 'POST', body, 15_000);
+    await this.json(pageStream[action], { params: { id: stream }, body, timeoutMs: 15_000 });
   }
 }
+
+/**
+ * A page client as a workstation connection holds it (session/connection.ts): its transport (ui/kit
+ * requests/page-transport.ts) signs in, renews a lost login, tracks the page's requests and closes itself.
+ */
+export type PageConnection = PageClient & {
+  readonly origin: string;
+  authenticate(config: Config): Promise<void>;
+  close(): void;
+};

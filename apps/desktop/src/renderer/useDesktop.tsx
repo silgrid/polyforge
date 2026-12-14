@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import { matchWorkspace } from '../../../../packages/contract/src/index.ts';
-import type { Workspace, WorkspaceIndex } from '../../../../packages/contract/src/index.ts';
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '../../../../packages/contract/src/index.ts';
-import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow } from '../../../../packages/contract/src/index.ts';
+import { matchWorkspace } from '@polyforge/contract';
+import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
+import { effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '@polyforge/contract';
+import type { Connection, Harness, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
@@ -11,12 +11,12 @@ import { clientApp, remoteInstallBridge, useClientWorkstations } from './client-
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import { useAfterOutage } from '@polyforge/ui/kit/browser';
-import { connectionLost, placeError } from '@polyforge/ui/kit/browser';
 import { butlerCount, useButlers } from '@polyforge/ui/execution';
 import type { WorkItemFocus } from '@polyforge/ui/workitem';
-import { emptyComposer, forkUnknownText } from '@polyforge/ui/session/pane';
-import type { ComposerState, ForkAttempt } from '@polyforge/ui/session/pane';
+import { emptyComposer } from '@polyforge/ui/session/pane';
+import type { ComposerState } from '@polyforge/ui/session/pane';
+import { useSessionList } from '@polyforge/ui/session/list';
+import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import { useWorkstationSettings } from './SettingsView.tsx';
 import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';
 import { useUpdateNews } from './update-watch.ts';
@@ -28,7 +28,6 @@ import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } 
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
 import { initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from '@polyforge/ui/session/model';
-import { usePoll } from '@polyforge/ui/kit/browser';
 import { useRunningJobs } from '@polyforge/ui/execution';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
@@ -37,24 +36,17 @@ import { filterSessions } from '@polyforge/ui/kit/browser';
 import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
-import { backgroundSessions, sessionActivity, sessionsInView, unread } from '@polyforge/ui/session/model';
+import { backgroundSessions, sessionActivity, sessionsInView } from '@polyforge/ui/session/model';
 import type { TeamQuoteInsertion } from '@polyforge/ui/messaging';
 import { installationLabels, useHarnessSetup } from '@polyforge/ui/settings';
 import { invalidateSessionOptions } from '@polyforge/ui/kit/browser';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
-import { setAppThemeSource, toast, useConfirmAction, useDocumentTheme } from '@polyforge/ui/kit/components';
+import { setAppThemeSource, toast, useDocumentTheme } from '@polyforge/ui/kit/components';
 import { sendQueue } from '@polyforge/ui/session/model';
 const autoSignInKey = 'polyforge.signInAgain';
-/** How often the sidebar reads the session list while the page is visible. */
-const listPollMs = 5_000;
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'native-remote' | 'workspace-add' | 'preview';
-/**
- * The workspace index of one connection; `index` stays while a reread runs or fails. `lost`: the last read got no answer
- * (the connection bar says so); it goes again once the connection is back.
- */
-type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; lost?: true; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
 /** A group of 已注销的工作空间: the sessions of one deleted workspace, by its name. */
@@ -137,9 +129,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [teamUnread, setTeamUnread] = useState(0);
   // Every session's background work as the host's frames report it, for the sidebar's and the tabs' marks.
   const hostWork = useSyncExternalStore(onHostBackground, hostBackground);
-  const [created, setCreated] = useState<Session[]>([]);
-  const createInFlight = useRef<symbol>(undefined);
-  const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
   const [dialog, setDialog] = useState<ShellDialog>();
   const nativeRemote = clientApp()?.nativeRemote;
@@ -156,23 +145,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     void nativeRemote?.available().then(available => { if (active) setNativeAvailable(available); }, () => {});
     return () => { active = false; };
   }, [nativeRemote]);
-  const [workspaceRead, setWorkspaceRead] = useState<WorkspaceRead>();
-  const workspaceRequest = useRef(0);
-  // The data views' workspace signal (useScope): bumped when an operation changed the workspaces, their Cell projects or
-  // a Cell's access, and when the workspace index read here changed. The views read again on it; none remounts.
-  const [workspaceRevision, setWorkspaceRevision] = useState(0);
-  const workspaceSeen = useRef<{ key?: string; signature?: string }>({});
-  const workspaceChanged = useRef(false);
+  // The workspace index read of the connection, and the data views' workspace signal (useScope): bumped when an
+  // operation changed the workspaces, their Cell projects or a Cell's access, and when that read changed. The views
+  // read again on it; none remounts. (ui/workspace)
+  const workspaces = useWorkspaceRead(transport, connected?.key);
+  const loadWorkspaces = workspaces.load;
+  const adoptWorkspaces = workspaces.adopt;
+  const workspaceRevision = workspaces.revision;
   // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
-  // A session the owner chose to delete for good — from its 「⋯」 menu, or a deleted workspace's read-only one from its
-  // 「×」 — (its confirmation), and the 已归档 list in the sidebar.
-  // 「删除会话」 asks first; a refusal stays in its dialog (ui/ConfirmAction.tsx).
-  const erasure = useConfirmAction<Session>();
-  const erasingSession = erasure.subject;
-  const erasing = erasure.busy;
-  // The worktrees its Pi sub-agents kept, listed in the confirmation, and whether they go with it.
-  const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
-  const [removeWorktrees, setRemoveWorktrees] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [addPath, setAddPath] = useState<string>();
   /** The workspace 添加工作空间 added over 设置: shown there once the add dialog closes. */
@@ -214,12 +194,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
   const focusPanel = useRef<SidePanel>(undefined);
   const [showFilter, setShowFilter] = useState(false);
-  const [forkAttempts, setForkAttempts] = useState(() => new Map<string, ForkAttempt>());
   const currentConnectionKey = useRef<string>(undefined);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState('');
-  const [listError, setListError] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
@@ -238,7 +215,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
   const focusNewSession = useRef<string>(undefined);
-  const request = useRef(0);
   const stationMenu = useRef<HTMLDetailsElement>(null);
   const autoSignIn = useRef<() => void>(undefined);
   // The Mac app menu's 「设置…」 (⌘,, S5) opens 设置 on its last page; the ref follows each render's openSettings.
@@ -252,29 +228,44 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // The password sign-in under way (connectWorkstation); 主机设置's ×/Esc drops it (closeConnect).
   const connectInFlight = useRef<symbol>(undefined);
 
+  // The session list's own state (ui/session): the 5 s poll, a new session, the deletes with their confirmation,
+  // archiving and the fork attempts. The list itself is the connection's; every change writes back through
+  // `patchConnection`, and a fork or a new session ends in the shell's own refresh.
+  const patchConnection = useCallback((key: string, update: (current: Connection) => Connection) => {
+    setConnection(current => current?.key === key ? update(current) : current);
+  }, []);
+  const panes = listPanes(layout.tree);
+  const onConversationPage = centerPage === 'conversation';
+  const narrow = viewport <= 700;
+  const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
+  // The workstation root: general conversations run there (GET /api/sessions defaultCwd).
+  const root = connected?.list.defaultCwd || workspaces.state?.index?.root || '/workspace';
+  const sessions = useSessionList({
+    transport, connection: connected, panes, inView, root, dispatchPanes, patchConnection, refresh,
+    currentConnectionKey,
+    onForked: (row, pane) => { openSession(row, pane); setFilter(''); },
+    onCreated: () => setFilter(''),
+  });
+  const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
+    keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiveSession, eraseSession, recordFork,
+    forkFrom, startSession, deleteUnused } = sessions;
+
   const clearConnection = useCallback(() => {
-    ++request.current;
+    sessions.reset();
     currentConnectionKey.current = undefined;
     clientStore.detach();
     setConnection(undefined);
     dispatchPanes({ type: 'reset' });
     setComposers(undefined);
     setTeamUnread(0);
-    setCreated([]);
-    createInFlight.current = undefined;
-    setCreating(false);
     setFilter('');
     setExpandedGroup(undefined);
     setGeneralExpanded(true);
     setWorkspacesExpanded(true);
-    ++workspaceRequest.current;
-    setWorkspaceRead(undefined);
+    workspaces.reset();
     restoredView.current = undefined;
     setRunningJobs(undefined);
-    setListError('');
-    setRefreshing(false);
     setShowArchived(false);
-    erasure.cancel();
   }, [clientStore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const expireConnection = useCallback((key: string) => {
@@ -333,52 +324,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (currentConnectionKey.current === connection?.key) setTeamUnread(count);
   }, [connection?.key]);
 
-  /**
-   * Takes a workspace index of connection `key`. The data views hear of it when it differs from the last one of the same
-   * connection (their first read is their own) or when `changed` says an operation changed what they read.
-   */
-  const takeWorkspaces = useCallback((key: string, index: WorkspaceIndex | undefined, changed: boolean) => {
-    const signature = index && JSON.stringify(index);
-    const seen = workspaceSeen.current;
-    if (signature !== undefined) workspaceSeen.current = { key, signature };
-    workspaceChanged.current = false;
-    if (changed || (signature !== undefined && seen.key === key && seen.signature !== signature)) setWorkspaceRevision(value => value + 1);
-  }, []);
-
-  /**
-   * Reads the workspace index; `changed` after an operation that changed the workspaces or a Cell. A later read that
-   * supersedes this one still carries the change. A read that got no answer reads again once the page's connection is
-   * back (useAfterOutage), with the recovery count it began with.
-   */
-  const workspaceOutage = useAfterOutage();
-  const loadWorkspaces = useCallback(async (key: string, changed = false) => {
-    const revision = ++workspaceRequest.current;
-    const before = workspaceOutage.count();
-    if (changed) workspaceChanged.current = true;
-    const keep = (current?: WorkspaceRead) => current?.key === key ? current.index : undefined;
-    setWorkspaceRead(current => ({ key, index: keep(current), loading: true }));
-    try {
-      const index = await call(transport, 'workspaces', { key });
-      if (workspaceRequest.current !== revision) return;
-      setWorkspaceRead({ key, index, loading: false });
-      takeWorkspaces(key, index, workspaceChanged.current);
-    } catch (error) {
-      if (workspaceRequest.current !== revision) return;
-      const lost = connectionLost(error);
-      if (lost) workspaceOutage.lost(before);
-      setWorkspaceRead(current => ({ key, index: keep(current), ...(lost ? { lost: true as const } : { error: errorText(error) }), loading: false }));
-      takeWorkspaces(key, undefined, workspaceChanged.current);
-    }
-  }, [transport, takeWorkspaces, workspaceOutage.count, workspaceOutage.lost]);
-
-  useEffect(() => {
-    if (connected?.key) void loadWorkspaces(connected.key);
-  }, [connected?.key, loadWorkspaces]);
-  const workspacesLost = workspaceRead?.lost ? workspaceRead.key : undefined;
-  useEffect(() => {
-    if (workspacesLost && workspacesLost === connected?.key) void loadWorkspaces(workspacesLost);
-  }, [workspaceOutage.again]);
-
   useEffect(() => {
     let current = true;
     // The saved state loads next to the login check: an existing login brings it back before
@@ -431,7 +376,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (showFilter) filterInput.current?.focus();
   }, [showFilter]);
 
-  const onConversationPage = centerPage === 'conversation';
   const memoryOpen = centerPage === 'memory';
   const workItemsOpen = centerPage === 'work-items';
   const workflowsOpen = centerPage === 'workflows';
@@ -462,15 +406,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   };
   /** A rail link's tooltip: only folded, where its name is not shown. */
   const railTitle = (name: string) => railFolded ? name : undefined;
-  const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
+  const workspaceState = workspaces.state;
   const workspaceIndex = workspaceState?.index;
   const removedWorkspaceLabel = '已注销';
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
   const runWorkspaces = useMemo(() => registered.filter(item => !item.disabled).map(item => item.path), [registered]);
 
-  // The workstation root: general conversations run there (GET /api/sessions defaultCwd).
-  const root = connection?.list.defaultCwd || workspaceIndex?.root || '/workspace';
   const listed = connection?.list.sessions ?? [];
   const sessionsById = new Map(listed.map(row => [row.id, row]));
   // The connection bar's 「N 条待发送」 opens the session whose message waits longest (send-queue.ts reveal).
@@ -490,7 +432,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const disabledPaths = new Set(registered.filter(item => item.disabled).map(item => item.path));
   const hidden = (row: Session) => Boolean(row.workspace && disabledPaths.has(row.workspace));
   const all = [...created.filter(row => !sessionsById.has(row.id)).map(placed), ...listed];
-  const panes = listPanes(layout.tree);
   const selected = panes.find(pane => pane.id === layout.selected);
   // The selected pane's session; a 网页 tab (WebTab.tsx) or a page tab shows none, so the session panels show nothing for it.
   const shownTab = selected?.tabs.find(row => row.id === selected.active);
@@ -510,10 +451,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(all.filter(row => !row.archived), sessionFilter, inUse);
   const term = filter.trim().toLowerCase();
   const matches = (row: Session) => !term || `${row.title} ${row.cwd} ${groupLabel(row)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
-  // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive (pi-web's
-  // selected session is never marked unread). The sidebar's rows and the panes' tabs read one mark per session id.
-  const narrow = viewport <= 700;
-  const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
+  // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive (the list
+  // state's selected session is never marked unread). The sidebar's rows and the panes' tabs read one mark per session id.
   const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
   // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
   // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
@@ -526,19 +465,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
   const archivedCount = all.filter(row => row.archived && !hidden(placed(row))).length;
   const archiveOpen = showArchived && archivedCount > 0;
-  // Deleting a running session stops it first (pi-web): its confirmation says so.
-  const erasingRunning = Boolean(erasingSession && (running.has(erasingSession.id) || awaiting.has(erasingSession.id)));
-  // A host that cannot list them leaves the confirmation as it was: nothing removed.
-  const erasingKey = erasingSession && erasingSession.harness === 'pi' && connection ? connection.key : undefined;
-  useEffect(() => {
-    setRemoveWorktrees(false);
-    if (!erasingSession || !erasingKey) return;
-    let live = true;
-    const { id } = erasingSession;
-    call(transport, 'sessionWorktrees', { key: erasingKey, id }).then(rows => { if (live) setErasingWorktrees({ id, rows }); }, () => undefined);
-    return () => { live = false; };
-  }, [erasingSession, erasingKey, transport]);
-  const keptWorktrees = erasingSession && erasingWorktrees?.id === erasingSession.id ? erasingWorktrees.rows : [];
   // With the last archived session restored or gone the list comes back, and the next archive does not reopen it.
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const workspaceRows = new Map<string, Session[]>(registered.filter(item => !item.disabled).map(item => [item.path, []]));
@@ -999,116 +925,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   /** Reads the session list and the workspaces again; `workspacesChanged` after an operation that changed the workspaces. */
   async function refresh(key: string, workspacesChanged = false) {
-    const revision = ++request.current;
-    setRefreshing(true);
-    setListError('');
     setJobsRevision(value => value + 1);
     void loadWorkspaces(key, workspacesChanged);
-    try {
-      const result = await call(transport, 'list', { key });
-      if (request.current !== revision) return;
-      takeList(key, result);
-    } catch (error) { if (request.current === revision) setListError(placeError(error)); }
-    finally { if (request.current === revision) setRefreshing(false); }
-  }
-
-  /** A session list read of connection `key`: the sidebar, the rows not listed yet and the open tabs follow it. */
-  function takeList(key: string, result: SessionList) {
-    const byId = new Map(result.sessions.map(row => [row.id, row]));
-    setConnection(current => current?.key === key ? { ...current, list: result } : current);
-    setCreated(current => current.filter(item => !byId.has(item.id)));
-    dispatchPanes({ type: 'refresh', rows: byId });
-  }
-
-  // Like pi-web's running poll (2.5 s), the sidebar reads the session list every 5 s while the page is visible, and at
-  // once when it shows again: a run another window started, its end and new messages show without a refresh. A session
-  // shown on this page reads it at once when it starts or stops running or waiting for an answer (SessionView
-  // onActivity), so a short reply's spinner shows too. A read that changed nothing changes nothing; a refresh started
-  // meanwhile wins.
-  const latestList = useRef<SessionList>(undefined);
-  latestList.current = connection?.list;
-  const takeListRef = useRef(takeList);
-  takeListRef.current = takeList;
-  async function readList(key: string, signal?: AbortSignal) {
-    const revision = request.current;
-    try {
-      const result = await call(transport, 'list', { key });
-      if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
-      // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
-      setListError('');
-      if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
-    } catch { /* the next read or a refresh tries again */ }
-  }
-  usePoll(async signal => {
-    if (connection?.key) await readList(connection.key, signal);
-  }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
-
-  /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
-  function patchSession(key: string, id: string, change: Partial<Session>) {
-    const update = (row: Session) => row.id === id ? { ...row, ...change } : row;
-    setConnection(current => current?.key === key
-      ? { ...current, list: { ...current.list, sessions: current.list.sessions.map(update) } } : current);
-    setCreated(current => current.map(update));
-    const tab = panes.flatMap(pane => pane.tabs).find(row => row.id === id && isSessionTab(row));
-    if (isSessionTab(tab) && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
-  }
-
-  // The messages of a session in view are seen: the host records how far (`seenAt`), so the green dot stays off on
-  // every page of this login, and a later message in a session out of view turns it on.
-  const seenSent = useRef(new Map<string, number>());
-  const inViewKey = [...inView].join(' ');
-  useEffect(() => {
-    if (!connection) return;
-    const { key } = connection;
-    for (const row of connection.list.sessions) {
-      if (!inView.has(row.id) || !unread(row)) continue;
-      const at = row.lastMessageAt!;
-      if ((seenSent.current.get(row.id) ?? 0) >= at) continue;
-      seenSent.current.set(row.id, at);
-      patchSession(key, row.id, { seenAt: at });
-      // A refused or lost write is tried again when a later list read still shows the row unread.
-      void call(transport, 'markSessionSeen', { key, id: row.id, at }).catch(() => {
-        if (seenSent.current.get(row.id) === at) seenSent.current.delete(row.id);
-      });
-    }
-  }, [connection?.key, connection?.list, inViewKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** 重命名 in place: the name the host lists shows at once; a refusal stays under the field (inline.tsx). */
-  async function renameSession(row: Session, name: string) {
-    if (!connection) return;
-    const key = connection.key;
-    const title = await call(transport, 'renameSession', { key, id: row.id, name });
-    if (currentConnectionKey.current === key) patchSession(key, row.id, { title });
-  }
-
-  /** 归档 (`archived`) or 恢复 a session; an open tab stays open, read only while archived. */
-  async function archiveSession(row: Session, archived: boolean) {
-    if (!connection) return;
-    const key = connection.key;
-    try {
-      await call(transport, 'archiveSession', { key, id: row.id, archived });
-      if (currentConnectionKey.current === key) patchSession(key, row.id, { archived });
-    } catch (error) {
-      if (currentConnectionKey.current === key) toast(`${archived ? '归档' : '恢复'}会话失败：${errorText(error)}`, { tone: 'error' });
-    }
-  }
-
-  /** Deletes a session for good after its confirmation: its tabs close and it leaves the lists. */
-  async function eraseSession(row: Session) {
-    if (!connection) return;
-    const key = connection.key;
-    try {
-      await call(transport, 'deleteSessionWithHistory', { key, id: row.id, ...(removeWorktrees && keptWorktrees.length ? { removeWorktrees: true } : {}) });
-    } catch (error) {
-      // Another host is shown by now: its page says nothing of this one's refusal.
-      if (currentConnectionKey.current !== key) return;
-      throw error;
-    }
-    if (currentConnectionKey.current !== key) return;
-    for (const pane of panes) if (pane.tabs.some(tab => tab.id === row.id)) dispatchPanes({ type: 'close-tab', pane: pane.id, id: row.id });
-    setCreated(current => current.filter(item => item.id !== row.id));
-    setConnection(current => current?.key === key
-      ? { ...current, list: { ...current.list, sessions: current.list.sessions.filter(item => item.id !== row.id) } } : current);
+    await sessions.refreshList(key);
   }
 
   // The session list refreshes by pulling past its top (wheel, trackpad or touch).
@@ -1119,49 +938,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setPulledRefresh(true);
     void refresh(connection.key).finally(() => setPulledRefresh(false));
   });
-
-  function recordFork(source: string, attempt?: ForkAttempt) {
-    setForkAttempts(current => {
-      const next = new Map(current);
-      if (attempt) next.set(source, attempt);
-      else next.delete(source);
-      return next;
-    });
-  }
-
-  /** 「新会话」 from a user message: a new session holding the history before it, opened in a new tab of the same pane. */
-  async function forkFrom(session: Session, pane: number, entryId: string) {
-    if (!connection) return;
-    const key = connection.key;
-    const source = session.id;
-    if (forkAttempts.has(source)) return;
-    recordFork(source, { phase: 'submitting', entryId });
-    let row: Session;
-    try {
-      // A rejected IPC call can also lose a reply after the POST was sent.
-      const reply = await transport.call('fork', { key, id: session.id, entryId }).catch(cause => {
-        throw new CommandOutcomeUnknown(forkUnknownText, { cause });
-      });
-      if (!reply.ok) {
-        if (reply.outcome === 'unknown') throw new CommandOutcomeUnknown(reply.error);
-        throw new Error(reply.error);
-      }
-      row = reply.value;
-    } catch (error) {
-      if (error instanceof CommandOutcomeUnknown) {
-        recordFork(source, { phase: 'unknown', entryId });
-        return;
-      }
-      recordFork(source);
-      throw error;
-    }
-    recordFork(source);
-    if (currentConnectionKey.current !== key) return;
-    setCreated(current => [row, ...current.filter(item => item.id !== row.id)]);
-    openSession(row, pane);
-    setFilter('');
-    void refresh(key);
-  }
 
   /** A new session's directory: the workspace of the pane's session, else the workstation root (design panes.js 'new-session'). */
   function contextCwd(pane: number) {
@@ -1183,37 +959,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       dispatchPanes({ type: 'open', row, pane, fallbackToSelected: true });
       updateSessionComposer(key, row.id, current => ({ ...current, draft }));
     });
-  }
-
-  /**
-   * Starts a session of `harness` in `cwd`. The workstation creates a session when asked (POST /api/agent/new), so its
-   * first message can only go to that session's Harness. The next session can start once this one is placed; the list
-   * is read again when `run`'s follow-up (which never throws) is done.
-   */
-  async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>) {
-    if (!connection || createInFlight.current) return;
-    const key = connection.key;
-    const attempt = Symbol();
-    createInFlight.current = attempt;
-    setCreating(true);
-    let followUp: void | Promise<void>;
-    try {
-      const row = { ...await call(transport, 'create', { key, cwd, harness }), title: cwd === root ? '新对话' : '新会话' };
-      if (currentConnectionKey.current !== key) return;
-      setCreated(current => [row, ...current]);
-      followUp = run(row, key);
-      setFilter('');
-    } catch (error) {
-      if (currentConnectionKey.current === key) toast(`新建会话失败：${errorText(error)}`, { tone: 'error' });
-      return;
-    } finally {
-      if (createInFlight.current === attempt) {
-        createInFlight.current = undefined;
-        setCreating(false);
-      }
-    }
-    await followUp;
-    if (currentConnectionKey.current === key) void refresh(key);
   }
 
   /** Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message. */
@@ -1258,18 +1003,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     });
   }
 
-  /** Deletes a session nobody used. It leaves the lists at once; the next list read shows it again if it stayed. */
-  async function deleteUnused(key: string, session: Session) {
-    setCreated(current => current.filter(item => item.id !== session.id));
-    setConnection(current => current?.key === key
-      ? { ...current, list: { ...current.list, sessions: current.list.sessions.filter(item => item.id !== session.id) } } : current);
-    try {
-      await call(transport, 'deleteSession', { key, id: session.id });
-    } catch (error) {
-      if (currentConnectionKey.current === key) toast(`空会话删除失败：${errorText(error)}`);
-    }
-  }
-
   /**
    * The sidebar's rows (SessionRows.tsx): `readOnly` rows (a deleted workspace's history) have no 「⋯」 menu, archived
    * ones (the 已归档 list) offer 恢复. Archiving and deleting wait until the session stops (pi-web hides archive then).
@@ -1284,16 +1017,16 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, updateNews, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    archiveSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, setWorkspaceRead,
-    workspaceRequest, setSettings, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
-    takeWorkspaces, all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
+    archiveSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,
+    setSettings, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
+    all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,
     composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasingSession,
     erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, chatSendKey, paneMinWidth, compact,
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
-    setCenterPage, conversations, request, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
+    setCenterPage, conversations, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
     attention, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, runWorkspaces, placed, panes,
     groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, sessionWorkspace, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,

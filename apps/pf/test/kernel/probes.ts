@@ -7,7 +7,7 @@
 // DAEMON-410) replay before the verb lanes land. Never shipped: the real
 // verbs are C2's (cancel), C5's (pause) and C6's (watch).
 
-import { api } from '../../../../packages/contract/index.ts';
+import { api } from '@polyforge/contract/host';
 import { escapeWorkItemRef } from '@polyforge/hub';
 import { commands, VerbMissingError, type Command, type Verb } from '../../src/kernel/index.ts';
 import { finishAs, finishLine } from '../../src/render/index.ts';

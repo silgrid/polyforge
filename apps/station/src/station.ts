@@ -3,9 +3,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { matchWorkspace, nameProviders } from '../../../packages/contract/src/index.ts';
-import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src/index.ts';
-import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, type DebugSources } from '../../../packages/host/index.ts';
+import { matchWorkspace, nameProviders } from '@polyforge/contract';
+import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
+import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from '@polyforge/session/service';
@@ -19,7 +19,7 @@ import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   hostPorts, isPreviewTarget, isFilesPath,
   maxUploadBytes, storeUpload,
-} from '../../../packages/files/src/index.ts';
+} from '@polyforge/files';
 import { sessionImageRoute } from './faces/history-images.ts';
 import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';

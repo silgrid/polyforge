@@ -4,7 +4,7 @@
 // decides; and the sessions in view, whose messages are seen as they arrive (no green dot).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Session } from '../../../packages/contract/src/index.ts';
+import type { Session } from '@polyforge/contract';
 import type { Pane } from '@polyforge/ui/session/model';
 import { backgroundSessions, sessionActivity, sessionsInView, unread } from '@polyforge/ui/session/model';
 import { hostBackground, hostBackgroundFrame, hostBackgroundLost } from '@polyforge/ui/kit/browser';

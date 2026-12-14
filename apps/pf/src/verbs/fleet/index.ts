@@ -1,4 +1,4 @@
-import { api, marshal } from '../../../../../packages/contract/index.ts';
+import { api, marshal } from '@polyforge/contract/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';

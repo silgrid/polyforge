@@ -1,6 +1,6 @@
 // The host's answers of GET/POST /api/sessions/<id>/permissions (apps/station permissions.ts), as the
 // browser tests stub them: each point worded for its harness, the presets, and which this host can start.
-import type { PermissionChoice, PermissionPreset, SessionPermissions } from '../../../packages/contract/src/index.ts';
+import type { PermissionChoice, PermissionPreset, SessionPermissions } from '@polyforge/contract';
 
 type Id = 'allow-all' | 'ask' | 'guard' | 'custom';
 const none: string[] = [];

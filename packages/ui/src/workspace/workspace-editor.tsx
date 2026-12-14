@@ -1,13 +1,8 @@
 import { useState } from 'react';
-import type { ProjectSettings, StepSettings } from '@polyforge/workspace';
+import type { Patch, ProjectSettings, Snapshot, StepSettings, Version, WorkspaceSection } from '@polyforge/workspace';
 import { Field, lines, Toggle } from '../kit/settings/field.tsx';
 
-// The host's config answers a write with its new CAS; an editor's next write carries it back (settings' config-file).
-type Version = { cas: string };
-type Snapshot<T> = Version & { value: T };
-type Patch<T> = { [K in keyof T]?: T[K] | null };
-// A workspace's section of the host's config, as this editor reads it (settings' config-file).
-type WorkspaceSection = { name: string; disabled?: boolean; project?: Record<string, ProjectSettings> };
+// An editor's write takes the section's patch and its last version; the host answers with the new one (config-file).
 type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
 type ProjectEdit = Edit<Omit<ProjectSettings, 'hub'>>;
 

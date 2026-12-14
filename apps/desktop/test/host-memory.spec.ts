@@ -1,4 +1,4 @@
-// carries: packages/ui/src/host/HostMemoryNotice.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/shared/page-stream.ts, packages/ui/src/kit/workstation-copy.ts
+// carries: packages/ui/src/host/HostMemoryNotice.tsx, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';

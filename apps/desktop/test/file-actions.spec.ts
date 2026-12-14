@@ -1,4 +1,4 @@
-// carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-entry.ts, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/shared/workstation.ts
+// carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-entry.ts, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/connection/index.ts
 // The file tree's row menu: a right click (a trackpad's two-finger press) or a row's 「⋯」 opens 新建文件, 新建文件夹,
 // 重命名, 删除, 复制路径 and 在终端打开; a name is typed in place, a delete is confirmed first and a name already taken
 // is refused where it was typed. A row lights up whole, as a sidebar row. The host's /api/sessions/<id>/file-entry is a
