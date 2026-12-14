@@ -11,16 +11,16 @@ export function localSessionToken(password: string): Promise<string> {
       headers: { origin: LOCAL_ORIGIN, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
     }, async res => {
       try {
-        if (res.statusCode !== 200 || res.headers['set-cookie']?.length !== 1) return failure();
-        const match = /^pi_web_session=([A-Za-z0-9_-]{43}); HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200$/.exec(res.headers['set-cookie'][0]);
-        if (!match) return failure();
+        if (res.statusCode !== 200) return failure();
+        const token = (res.headers['set-cookie'] ?? []).map(header => /^pi_web_session=([^;]+)/.exec(header)?.[1]).find(Boolean);
+        if (token === undefined) return failure();
         let text = '';
         for await (const chunk of res.setEncoding('utf8')) {
           text += chunk;
           if (text.length > 1024) return failure();
         }
         if (JSON.parse(text)?.ok !== true) return failure();
-        resolve(match[1]);
+        resolve(token);
       } catch { failure(); }
       finally { res.destroy(); }
     });

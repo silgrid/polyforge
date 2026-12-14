@@ -327,7 +327,7 @@ body and an optional `reply_to`.
 
 ## Follow-ups (跟进台账)
 
-`pf file followup list|add|claim|dismiss|import-memories` reads and writes
+`pf file followup list|add|claim|dismiss` reads and writes
 the follow-up ledger, an AIHub table of the items delivered work items leave
 for later. When to run which, and the owner-only rule for claiming and
 dismissing, is `verbs/followup.md`; the flags and the refusals are

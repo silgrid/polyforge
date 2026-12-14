@@ -1,8 +1,13 @@
 import { useContext } from 'react';
-import { feedbackMyIssuesUrl } from '../../shared/client-app-bridge.ts';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { Button, Empty, Help, PageHead, Section } from '@polyforge/ui/kit/components';
 import '../feedback/feedback.css';
+
+/**
+ * The signed-in user's own issues on GitHub, where a report's state lives. Keep in step with pf-core feedback MY_ISSUES_URL
+ * and the desktop's feedbackMyIssuesUrl (the page bundle imports neither).
+ */
+const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 
 /**
  * 设置 › 帮助与反馈: 「反馈问题」 opens the dialog with nothing preselected; 「我的反馈」 is the user's own issues on GitHub,

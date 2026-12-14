@@ -59,7 +59,11 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
     }, mailbox: {
       async resume(id) { calls.push(`mail ${id}`); },
       for() {
-        return { async send(_from, to, content) { calls.push(`ask ${to} ${content.text} ${JSON.stringify(content.ref)}`); return { id: 'q' }; } };
+        return {
+          async send(_from, to, content) { calls.push(`ask ${to} ${content.text} ${JSON.stringify(content.ref)}`); return { id: 'q' }; },
+          async inbox() { return []; },
+          async ack() {},
+        };
       },
     },
     dispatch: () => ({ env: { PF_STEP_TOKEN: 'fixture' }, revoke() { calls.push('revoke'); } }),

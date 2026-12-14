@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
-import { hostOpPath, isHostOpSource, isHostVersion } from './hostop-paths.ts';
+import { hostOpPath, isHostVersion } from './hostop-paths.ts';
+import { isHostOpSource } from '@polyforge/host';
 import type { HostOpTransport } from './hostop-transport.ts';
 
 // A channel digest comes from an envelope the main process verified; a dev digest from the trusted host's .sha256 file.

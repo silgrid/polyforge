@@ -10,7 +10,8 @@ import { compareHostVersions, parseHostVersion } from '../../../../packages/cont
 // @ts-expect-error -- The packer's JavaScript verifier has no declarations.
 import { readNativeRelease } from '../../../station/bundle/native-layout.mjs';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
-import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState, type HostOpSource } from './hostop-transport.ts';
+import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState } from './hostop-transport.ts';
+import type { HostOpSource } from '@polyforge/host';
 
 const platform = 'darwin/arm64';
 const tarName = (version: string) => `polyforge-host-${version}-darwin-arm64.tar`;

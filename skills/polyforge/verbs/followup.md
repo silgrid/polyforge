@@ -136,10 +136,8 @@ it as claimed by it.
 ## The old memory ledger
 
 Before the table, the ledger was `doc.track` memories titled
-`follow-up ledger: <project>#<seq>`. After the AIHub is upgraded, copy them
-once per project with `pf file followup import-memories --project P`
-(`--dry-run` counts only); running it again adds nothing, and the memories
-stay as they are. Never write a new ledger memory.
+`follow-up ledger: <project>#<seq>`; the memories stay as they are, and
+they are never the ledger again. Never write a new ledger memory.
 
 ## Worked example
 
