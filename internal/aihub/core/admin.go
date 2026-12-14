@@ -188,7 +188,7 @@ func (m *AdminManager) ListUsers() ([]api.User, int, error) {
 // the caller refines the keyword when total says more matched).
 const searchUsersCap = 20
 
-// SearchUsers is the user picker's search (polyforge#286): the human
+// SearchUsers is the user picker's search: the human
 // users whose display name contains q (case-insensitive for ASCII; any
 // other text matches as written), ordered by display name then id, as
 // id + display name + type only — at most searchUsersCap rows beside
@@ -220,7 +220,7 @@ func (m *AdminManager) SearchUsers(q string) ([]api.UserSummary, int, error) {
 	return out, total, rows.Err()
 }
 
-// Me answers the identity of userID for GET /api/v1/me (polyforge#286):
+// Me answers the identity of userID for GET /api/v1/me:
 // id, display name, user type and global role; the server adds the
 // calling key's project scope.
 func (m *AdminManager) Me(userID string) (*api.Me, error) {
@@ -448,7 +448,7 @@ func (m *AdminManager) machineCollisionError(machineID string) error {
 // registration gate's verdict, already evaluated by the server — the
 // gate's membership query cannot run from inside this transaction (the
 // single connection is held) — and is enforced here only on the two
-// registration acts (a fresh machine_id, and the claim of a legacy row
+// registration acts (a fresh machine_id, and the claim of a row
 // with no operator); a refresh ignores it (membership gates registration
 // only, spec R5). The refusal order stays: caller 403
 // (HeartbeatCallerCheck, then the in-transaction collision check),
@@ -478,7 +478,7 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 			return nil, m.machineCollisionError(req.MachineID)
 		}
 		if curOperator == "" {
-			// Claiming a NULL-operator legacy row is the registration act:
+			// Claiming a NULL-operator row is the registration act:
 			// the same gate, and the beat must be signed by a key it
 			// presents (the COALESCE hole is closed).
 			if registrationGate != nil {
@@ -590,14 +590,15 @@ func (m *AdminManager) insertMachineRow(tx *sql.Tx, req MachineHeartbeat, operat
 // caller after the commit).
 //
 // A bound key is never rewritten by a signed heartbeat (the only rebind is
-// an admin /rekey); a NULL-key legacy row binds the key that signed the
+// an admin /rekey); a row whose key is NULL
+// binds the key that signed the
 // binding beat. Role, launcher, capability and force are the operator's own
 // act. No loser path rewrites another operator's operator_id or public_key:
 // the collision check in HeartbeatAuthorized refuses first.
 //
 // An UNSIGNED heartbeat is refused (AUTH-401) and writes nothing, whatever
-// version it claims or the row stores: every daemon since v2.20.8 signs
-// its beats (polyforge#300 deleted the pre-signing transition).
+// version it claims or the row stores: every daemon the releases ship
+// signs its beats (no pre-signing heartbeat path exists).
 func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof HeartbeatProof, curRole, curSuperseded, curOperator, curPublicKey string, live any) (*HeartbeatResult, error) {
 	operator := curOperator
 	if operator == "" {
@@ -675,7 +676,7 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 	if req.Launcher != "" {
 		launcher = req.Launcher
 	}
-	// A bound key is never rewritten by a heartbeat; a legacy row (NULL)
+	// A bound key is never rewritten by a heartbeat; a row with no key (NULL)
 	// binds the key that signed this beat.
 	var bindKey any
 	if curPublicKey == "" {
@@ -791,7 +792,7 @@ func (m *AdminManager) Rekey(machineID, publicKey string) error {
 
 // ResolveHolder answers the machine currently holding wi (id or slug), its
 // freshness and capability. A running/blocked WI with no machine, or a
-// machine row that no longer exists, is CORE-410; an unknown WI is
+// machine row that has been deleted, is CORE-410; an unknown WI is
 // CORE-404.
 func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.HolderInfo, error) {
 	var id, status, machine, capJSON, lastHB string
@@ -930,8 +931,8 @@ type CreateProjectRequest = api.ProjectCreateRequest
 
 // CreateProject inserts a project and, in the same transaction, makes
 // creatorID — an existing user, the server's caller — its first
-// maintainer (polyforge#286: the creator manages the project's members
-// from the start).
+// maintainer, so the creator manages the project's members
+// from the start.
 func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string) (*api.Project, error) {
 	if !projectNameRe.MatchString(req.Name) {
 		return nil, Fail(api.ErrCoreBadInput, "", "project name must be 1-40 chars of [a-z0-9-_]")
@@ -994,7 +995,7 @@ func (m *AdminManager) GetProject(idOrName string) (*api.Project, error) {
 }
 
 // projectMembers answers the project's membership rows, each with the
-// member's display name and user type (polyforge#286), ordered by
+// member's display name and user type, ordered by
 // display name then id.
 func (m *AdminManager) projectMembers(projectID string) ([]api.ProjectMember, error) {
 	rows, err := m.db.Query(`SELECT pm.user_id, pm.role, u.display_name, u.kind
@@ -1053,7 +1054,7 @@ func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, inc
 // those project ids (a member's projects, or a scoped key's one
 // project), and a non-nil EMPTY set = nothing, answered without a query.
 // A deactivated project is hidden unless includeDeactivated is set
-// (polyforge#30: the default lists carry the active line only); the
+// (the default lists carry the active line only); the
 // total stays the true count of every project in the set, deactivated
 // ones included — the same page semantics a capped list already has.
 func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) ([]api.Project, int, error) {
@@ -1139,8 +1140,8 @@ type ProjectPatchRequest = api.ProjectPatchRequest
 // Removal runs AFTER the upsert loop, so an explicit removal wins when
 // the same user appears in both lists of one request. The whole patch is
 // one transaction: a refused entry (bad role, unknown user) leaves the
-// project exactly as it was. A project that has a maintainer keeps one
-// (polyforge#286): a patch that would leave it with none — removing or
+// project exactly as it was. A project that has a maintainer keeps one:
+// a patch that would leave it with none — removing or
 // demoting its last maintainer — answers CORE-409 LAST_MAINTAINER and
 // writes nothing, whoever asks (an admin too); a project that never had
 // a maintainer is not held to it.
@@ -1243,7 +1244,7 @@ func countMaintainers(tx *sql.Tx, projectID string) (int, error) {
 // Project hard delete
 
 // DeactivateProject moves the project to the deactivated state
-// (polyforge#30): the server then refuses every write that does work on
+// — the server then refuses every write that does work on
 // the project — creating or modifying work items, comments, submits and
 // claims, resume execution, memory writes — while its reads keep
 // answering under the existing permissions. Nothing is deleted. The

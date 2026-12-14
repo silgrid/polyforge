@@ -124,7 +124,7 @@ func parseInventory(raw string) ([]RepoDecl, error) {
 // it declared one — each name resolved to its URL from the project's
 // repos NOW, so the clone source is always the project's record — else
 // every repo of its project (WIs filed without an inventory keep the
-// pre-§4.6 behavior). A declared name the project no longer has refuses
+// pre-§4.6 behavior). A declared name the project does not have refuses
 // the claim (CORE-409 INVENTORY_REPO_GONE; the caller's transaction
 // rolls back, the WI stays queued).
 func claimReposTx(tx *sql.Tx, wiID, projectID string) ([]api.ProjectRepo, error) {

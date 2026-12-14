@@ -1,6 +1,6 @@
 package core
 
-// workstation_init.go — polyforge#176 (84-components-C): the combined
+// workstation_init.go: the combined
 // identity transaction behind `pf aihub init`. The four facts a boot
 // needs — the daily user, its API key, the local project and the
 // maintainer membership — are one all-or-nothing transaction, because
@@ -8,19 +8,20 @@ package core
 // interruption between them would leave a half-initialized hub (a user
 // without a key, a project without its member).
 //
-// The retry semantics are the ticket's settled Q2: the user is found by
+// The retry semantics: the user is found by
 // its fixed business identity (the email), never duplicated; the key
 // carries a fixed name, and a retry revokes the same-named unrevoked
 // keys before issuing a fresh one — the plaintext only exists once, at
 // issuance, so a retry that lost it simply reissues.
 //
-// polyforge#286 (the host's built-in AIHub, P0 G1): the role and the
+// The role and the
 // project are the caller's — the subcommand's defaults (the retired dist
 // workstation's) are a writer and the `workstation` project, the host's
 // built-in hub passes an admin and no project at all. The name keeps the
-// retired workstation's history; v0.3.0 removed `pf first-boot`.
+// retired workstation's history; the in-process `pf first-boot` caller
+// is gone.
 //
-// polyforge#286 dev.31: UserID pins the user's id (the built-in hub's
+// UserID pins the user's id (the built-in hub's
 // delete builds a new empty store for the same administrator, whom the
 // daemon's Cell is bound to): a created user gets it, a user found by the
 // email with another id — or the id held by another email — is refused

@@ -10,8 +10,8 @@ package core
 //     status==queued AND session_hash IS NULL AND bundle present AND no
 //     unfinished blockers (M1 joint gate). Idempotent on the session
 //     secret itself (D4): the holder's repeated claim answers the same
-//     claim; a secret that claimed the WI before but no longer holds it
-//     (superseded, force-ended, ended) answers CORE-403 STALE_SESSION.
+//     claim; a secret whose session was superseded, force-ended or
+//     ended answers CORE-403 STALE_SESSION.
 //   - Verify (POST .../session-verify): compare-only (B3): the hub stores
 //     only hex(sha256(session_id)); no state change, no secret echo.
 //   - Attach (POST .../session-attach): same-session resume of a paused
@@ -113,10 +113,10 @@ type WIView struct {
 	api.WorkItem
 	SessionPublic
 	RepoInventory []RepoDecl `json:"repo_inventory,omitempty"`
-	// WaitingFor (polyforge#161) is read-only and derived: the unfinished
+	// WaitingFor is read-only and derived: the unfinished
 	// blockers (status other than wrapped) of a QUEUED work item — its
 	// `blocks` blockers and, for a bundle-bound parent, its children
-	// (polyforge#77, via "child") — who it is waiting for. Never
+	// (via "child") — who it is waiting for. Never
 	// persisted, not a state; omitted when the WI waits on nobody.
 	WaitingFor []WaitingBlocker `json:"waiting_for,omitempty"`
 	// Comments is the append-only comment thread of this
@@ -128,7 +128,7 @@ type WIView struct {
 }
 
 // WaitingBlocker is one entry of the derived waiting_for list (the wire
-// shape, api.WaitingBlocker). Via (polyforge#77, additive) says why it
+// shape, api.WaitingBlocker). Via (additive) says why it
 // waits: "child" for a child of a bundle-bound parent; omitted for a
 // `blocks` dependency edge.
 type WaitingBlocker = api.WaitingBlocker
@@ -216,7 +216,7 @@ func resolveSessionMachine(q queryRower, machineID, callerID string) (string, er
 // The session secret is the replay key (D4): a claim whose answer was
 // lost is repeated with the same secret, and while that session holds the
 // WI the repeat answers the same claim, re-read from the row. A secret
-// that claimed this WI before but no longer holds it is refused
+// whose session was superseded or ended is refused
 // STALE_SESSION: a superseded or ended session never claims again.
 // An idempotency_key an older daemon still sends is an unknown body field
 // and ignored by the decoder.
@@ -377,8 +377,8 @@ func sessionClaimedBefore(q queryRower, wiID, fp string) (bool, error) {
 }
 
 // dependencyBlockedDetail is the DEPENDENCY_BLOCKED refusal text
-// (polyforge#161: failed/canceled blockers keep the dependent waiting;
-// polyforge#77: a bundle-bound parent waits for its children).
+// (failed/canceled blockers keep the dependent waiting;
+// a bundle-bound parent waits for its children).
 const dependencyBlockedDetail = "work item has an unfinished blocking dependency or child " +
 	"(only a done blocker releases; see waiting_for: remove an edge with `pf file dep rm`, " +
 	"detach a child with `pf file edit <child> --parent \"\"`)"
@@ -404,7 +404,7 @@ func diagnoseClaimGate(row *sessionRow) error {
 }
 
 // diagnoseClaimBundle is the gate's bundle leg (registration tickets never
-// execute, #17).
+// execute).
 func diagnoseClaimBundle(row *sessionRow) error {
 	if !row.BundleName.Valid || row.BundleName.String == "" {
 		return Fail(api.ErrCoreConflict, "NOT_CLAIMABLE",
@@ -560,7 +560,7 @@ func attachGate(q queryRower, wiID, sessionID string) (*sessionRow, error) {
 // ForceEnd is the admin/maintainer recovery door for a work item held by a
 // dead or stuck daemon: it ends the live session WITHOUT the holder's
 // secret, returning the WI to ready with the session row cleared. The old
-// holder is fenced by construction (its secret no longer matches any
+// holder is fenced by construction (its secret matches no
 // stored hash: git push -> GIT-401, session-end/pause/verify -> stale), and
 // any daemon then claims the ready WI through the ordinary claim path,
 // restoring progress from the capsule revision chain. Gate: running,

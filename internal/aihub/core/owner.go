@@ -59,7 +59,7 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 }
 
 // waitEdgesSQL is the ONE "runs after" relation every waiting judgment
-// reads (polyforge#77): the claim gate (unfinishedBlockers), the ready
+// reads: the claim gate (unfinishedBlockers), the ready
 // queue, waiting_for (waitingForBatch) and cycle detection (reachesTx).
 // A row is (blocked_id, blocker_id, via): a `blocks` dependency edge
 // (via "") or a child of a bundle-bound parent (via "child" — the parent
