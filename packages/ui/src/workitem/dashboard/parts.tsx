@@ -1,13 +1,13 @@
 // The AIHub 大盘's small shared parts: 「去设置 ›」, a later-release placeholder, a read's gap, a row's tags.
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
-import type { DashboardGap, Row } from '../../../../../packages/contract/src/index.ts';
+import type { DashboardGap, Row } from '@polyforge/contract';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import type { HostError } from '@polyforge/ui/kit/browser';
 import { FailureReason } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
-import { itemNumber, itemTitle } from '@polyforge/ui/kit/state';
+import { itemNumber, itemTitle } from './model.ts';
 
 /** Where a 「去设置 ›」 goes (v1 §8, v2 §10): the selected AIHub's connection or key, a project, 工作空间, 用户. */
 export type Jump = { to: 'aihub' } | { to: 'key' } | { to: 'project'; project?: string } | { to: 'workspaces' } | { to: 'users' };

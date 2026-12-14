@@ -3,8 +3,8 @@
 // 模型与 harness, seen 运维视角 or 只看我的. It only reads (GET
 // /api/dashboard*); every change is a jump — 「去设置 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CellRef } from '../../../../../packages/contract/src/index.ts';
-import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
+import type { CellRef } from '@polyforge/contract';
+import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
 import { aihubName, cellLabel, HostError } from '@polyforge/ui/kit/browser';
 import type { ClientState } from '@polyforge/ui/kit/state';
 import { menuClosing } from '@polyforge/ui/kit/browser';
@@ -14,8 +14,9 @@ import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 import { Button, EmptyState, ErrorDetail } from '@polyforge/ui/kit/components';
 import { ActivePage } from './ActivePage.tsx';
 import type { ActiveView } from './ActivePage.tsx';
-import { dashboardTabs, isDashboardStatus, lensHints, lensLabels, phoneTabs, shownLens, timeText } from '@polyforge/ui/kit/state';
-import type { ActiveTag, DashboardTab } from '@polyforge/ui/kit/state';
+import { dashboardTabs, isDashboardStatus, lensHints, lensLabels, phoneTabs, shownLens, timeText } from './model.ts';
+import type { ActiveTag } from './model.ts';
+import type { DashboardTab } from '@polyforge/ui/kit/state';
 import { OverviewPage } from './OverviewPage.tsx';
 import { ModelsPage } from './ModelsPage.tsx';
 import { GapNote, Loading, ReadError, SettingsJump, SettingsJumpContext } from './parts.tsx';

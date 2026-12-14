@@ -1,8 +1,8 @@
 // 项目 (design v1 §5.2, v2 §7 dev.30): every project the key may read, and one project's members, repos, latest work
 // items, where this host maps it and what of it runs now. Read-only: changes are 「去设置 › 项目」.
-import type { DashboardOverview, DashboardProjectDetail, ProjectRole, Row } from '../../../../../packages/contract/src/index.ts';
-import { statusLabel } from '../WorkStepPreview.tsx';
-import { countText } from '@polyforge/ui/kit/state';
+import type { DashboardOverview, DashboardProjectDetail, ProjectRole, Row } from '@polyforge/contract';
+import { statusLabel } from '../labels.tsx';
+import { countText } from './model.ts';
 import { GapNote, ItemName, Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 

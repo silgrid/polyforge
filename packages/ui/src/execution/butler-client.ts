@@ -1,8 +1,8 @@
 // The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
 // Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
 // reaches none of them.
-import { record } from '../../../../packages/contract/src/index.ts';
-import { isoTime, validStep } from '../../../../packages/contract/src/index.ts';
+import { record } from '@polyforge/contract';
+import { isoTime, validStep } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { client, ownerInbox } from '@polyforge/contract';
 import { sceneRequest } from '@polyforge/ui/kit/browser';
@@ -31,7 +31,6 @@ export type Handbook = {
   general: { text: string; modified: boolean; factoryUpdated: boolean };
 };
 
-export type RunOverride = { by: string; at: string };
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
@@ -96,7 +95,7 @@ export async function restoreHandbook(cell: string, project: string): Promise<Ha
   return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project } }) as Handbook;
 }
 
-export type RunSummary = { executor?: string; local?: boolean; overrides: Record<string, RunOverride> };
+export type RunSummary = { executor?: string; local?: boolean };
 
 export async function readRunSummary(wi: string, profile: string, signal: AbortSignal): Promise<RunSummary | undefined> {
   const { run } = await hostJson(`/api/polyforge/run?${new URLSearchParams({ wi, profile })}`, { signal });

@@ -71,16 +71,6 @@
 .run-flyout [aria-label="决定台账"] li { margin-block: 8px; }
 .run-flyout [aria-label="决定台账"] code { display: block; }
 .butler-ask-options textarea { width: 100%; font: inherit; color: inherit; background: var(--surface); }
-.run-table-wrap { overflow-x: auto; }
-.run-steps-table { width: 100%; border-collapse: collapse; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.run-steps-table th, .run-steps-table td { padding: 4px 6px 4px 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top; }
-.run-steps-table thead th { border-top: 0; color: var(--muted); font-weight: normal; }
-.run-steps-table tbody th { font-weight: var(--pf-ui-medium, 500); white-space: nowrap; }
-.run-step-live { color: var(--blue); }
-.run-chain { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.run-chain > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.run-chain small { color: var(--muted); }
-.run-chain-text { margin: 0; padding-inline-start: 2em; overflow-wrap: anywhere; }
 .run-log { max-height: 180px; margin: 0; padding: 6px 8px; overflow: auto; border-radius: 6px; background: var(--sub);
   font: calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono); white-space: pre; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

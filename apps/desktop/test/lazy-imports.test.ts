@@ -65,7 +65,7 @@ test('a view the page loads lazily is imported by value nowhere in the page\'s c
   const files = [...sources(src), ...sources(resolve(root, '../../packages/ui/src'))].map(file => ({ file, source: parse(file) }));
   const app = files.find(({ file }) => file === join(src, 'renderer/App.tsx'))!;
   const lazy = new Set(lazyModules(app.file, app.source));
-  assert.ok(lazy.size >= 5 && lazy.has(join(src, 'renderer/WorkItemsView.tsx')), 'App.tsx\'s lazyView() calls are read');
+  assert.ok(lazy.size >= 5 && lazy.has(fileURLToPath(import.meta.resolve('@polyforge/ui/workitem'))), 'App.tsx\'s lazyView() calls are read');
   for (const view of ['files', 'memory']) assert.ok(lazy.has(fileURLToPath(import.meta.resolve(`@polyforge/ui/${view}`))));
   const offences = files.flatMap(({ file, source }) => staticImports(file, source).filter(path => lazy.has(path))
     .map(path => `${relative(root, file)} imports ${relative(root, path)}, which App.tsx loads lazily`));

@@ -12,8 +12,8 @@ const bundle = (code: string) => buildSync({
 test('the owner sees decisions with evidence and the step session rows', async ({ page }) => {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle(`
-    import { RunPane } from '@polyforge/ui/execution';
-    root.render(<RunPane run={{wi:'demo-1',round:2,step:'verify',status:'needs_owner',awaiting:'owner'}}
+    import { RunDetail } from '@polyforge/ui/execution';
+    root.render(<RunDetail run={{wi:'demo-1',round:2,step:'verify',status:'needs_owner',awaiting:'owner'}}
       ledger={[{seq:1,change:{kind:'step.started',session:'s1',step:'verify'}},
       {seq:2,change:{kind:'decision',action:'park',why:'测试失败',evidence:['report.txt']}}]}
       readHistory={async () => ({hasMore:false,rows:[{kind:'message',message:{role:'assistant',text:'检查结果',entryId:'m1'}},
