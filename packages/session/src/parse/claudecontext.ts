@@ -1,5 +1,5 @@
-// claudecontext.ts — V: packages/session/src/adapters/claude.ts reportModel/reportUsage/reportContextWindow/
-// reportTotals/receiveContextUsage (polyforge#286 dev.29 HX1, F12; cut-list M1 "V 已有 usage 与 context 统计").
+// claudecontext.ts — what packages/session/src/adapters/claude.ts reportModel/reportUsage/reportContextWindow/
+// reportTotals/receiveContextUsage fold from the stream.
 //
 // What a Claude session's context holds and what it spent, folded from its stdout records: the latest top-level
 // request's input + both cache parts + reply (usedTokens), the window claude reports for the model in use, and the

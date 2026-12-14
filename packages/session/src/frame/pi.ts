@@ -1,6 +1,4 @@
-// pi.ts — Go: internal/polyforge/runtime/spawn.go piCommand, writeCommand, sendCommand, SendMessage, classify
-// (pi half), observeResponse; V: packages/session/src/adapters/pi.ts PiRuntime request/write/read/receive
-// (polyforge#286 dev.29 HX2, F12b).
+// pi.ts — the `pi --mode rpc` framing, what packages/session/src/adapters/pi.ts PiRuntime request/write/read/receive runs on.
 //
 // `pi --mode rpc`: stdin carries one JSON command per line ({"id","type",…}); stdout is the record
 // stream, whose `response` records repeat a command's id and type and say whether pi took it. Every stdout record

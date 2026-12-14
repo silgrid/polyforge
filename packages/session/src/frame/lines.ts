@@ -19,7 +19,7 @@ export class LineReader {
   readonly #max: number;
   #parts: Buffer[] = [];
   #size = 0;
-  // The line passed max + 1 bytes: overlong whatever ends it, so its bytes are no longer kept.
+  // The line passed max + 1 bytes: overlong whatever ends it, so its bytes are dropped whole.
   #dropping = false;
 
   constructor(maxBytes: number = MaxLineBytes) {

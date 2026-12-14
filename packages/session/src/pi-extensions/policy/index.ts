@@ -1,6 +1,6 @@
 /**
  * polyforge-policy: the access policy of a native Pi session whose authorization point is not "allow all"
- * (polyforge#286 dev.31 AUTH-PI; design auth-model §2.2; host protocol ../PROTOCOL.md §12).
+ * (host protocol ../PROTOCOL.md §12).
  *
  * Loaded with `pi -e <station>/pi-extensions/policy/index.ts`; PF_PI_POLICY carries the policy (compilePiSession's
  * PiPolicyConfig as JSON) — not a credential — and this extension

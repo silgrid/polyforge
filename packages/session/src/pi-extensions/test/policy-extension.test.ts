@@ -1,4 +1,4 @@
-// The policy extension as Pi drives it (polyforge#286 dev.31 AUTH-PI; design auth-model §2.2), with a fake `pi`: the
+// The policy extension as Pi drives it, with a fake `pi`: the
 // load refuses a missing or invalid policy, a confirmation goes through ctx.ui.confirm (RPC: extension_ui_request),
 // no UI or a subagent blocks instead of asking, and a subagent loads the same policy (its own worktree as its write
 // root).
