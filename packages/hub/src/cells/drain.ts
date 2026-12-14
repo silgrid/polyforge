@@ -362,7 +362,7 @@ async function persistConnection(core: HubCore, apiKey: string, pendingServer = 
 }
 
 /** Go safeIdle: no job record, no queued or in-flight submit, no admitted task. */
-export function safeIdle(core: HubCore): boolean {
+function safeIdle(core: HubCore): boolean {
   return core.ports.jobs().length === 0 && core.ports.queue.idle() && core.ports.tasksHeld() === 0;
 }
 
