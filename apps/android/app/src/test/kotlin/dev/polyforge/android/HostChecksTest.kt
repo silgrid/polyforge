@@ -93,7 +93,8 @@ class HostChecksTest {
     @Test(timeout = 10_000) fun anAnswerSettlesAtOnce() = runTest {
         for ((f, want) in listOf(
             HostApi.Failure.Refused("对外访问只放行此主机登录的 Tailscale 账号。") to "被拒绝 · D2：对外访问只放行此主机登录的 Tailscale 账号。",
-            HostApi.Failure.Tls() to "离线 · 主机的 HTTPS 证书无法验证，已拒绝连接。",
+            HostApi.Failure.Tls("https://pf.tail1.ts.net") to "离线 · 主机的 HTTPS 证书无法验证，已拒绝连接。",
+            HostApi.Failure.PinnedTls(PinnedCa.Verdict.OTHER_CERT) to "离线 · 主机的 HTTPS 证书换了，和配对时的不一样，已拒绝连接。请在主机上重新生成二维码配对。",
             HostApi.Failure.NotPolyforge(404) to "离线 · 这个地址不是 Polyforge 主机（HTTP 404）。",
             HostApi.Failure.Server(503, "主机正在关闭。") to "离线 · 主机正在关闭。",
         )) {

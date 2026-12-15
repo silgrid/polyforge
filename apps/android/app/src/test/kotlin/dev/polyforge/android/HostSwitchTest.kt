@@ -60,7 +60,8 @@ class HostSwitchTest {
     @Test fun aFailedLoginSaysWhy() {
         assertEquals("unreachable", HostSwitch.code(HostApi.Failure.Unreachable("连接被拒绝")))
         assertEquals("refused", HostSwitch.code(HostApi.Failure.Refused("Tailscale 账号不对")))
-        assertEquals("failed", HostSwitch.code(HostApi.Failure.Tls()))
+        assertEquals("failed", HostSwitch.code(HostApi.Failure.Tls("https://203.0.113.10:8443")))
+        assertEquals("failed", HostSwitch.code(HostApi.Failure.PinnedTls(PinnedCa.Verdict.OTHER_CERT)))
         assertEquals("failed", HostSwitch.code(HostApi.Failure.Server(503, "")))
         assertEquals("failed", HostSwitch.code(HostApi.Failure.RateLimited(30)))
         assertEquals("failed", HostSwitch.code(HostApi.Failure.TooOld()))

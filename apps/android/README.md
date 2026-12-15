@@ -65,7 +65,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   (`/preview/<port>/`, dev.31 PREVIEW; `Origins.isPreviewPage`, the Mac app's rule) opens in `PreviewActivity`: a WebView
   of its own, not exported, no bridge, no file access, no permission, no new window, with the host page's login (the
   global CookieManager) and the embedded node's proxy (process-wide); it stays on that host's `/preview/` pages, other
-  http(s) links go to a Custom Tab, a TLS error is refused as on the host page, back goes back and then closes
+  http(s) links go to a Custom Tab, a host with its certificate pinned is verified as the host page is, back goes back and then closes
   it; the render process the app's WebViews share going away closes it (the host page recovers as before). Before, a
   preview went to a Custom Tab, which had no login (and, through the embedded node, no way to the host).
 - **告警通知 (rc.2, `AlertWatch.kt` pure with JVM tests, `AlertPoller.kt`)**: while the app runs — in the foreground, or in
@@ -81,15 +81,30 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   then from the row. No push service: a phone whose process is gone hears nothing until the app runs again.
 - **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
   高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets; `paths` says how the node reaches each tailnet host — `direct`, `peer-relay` or `derp` with its region, online, the last handshake's age, bytes each way — never an address: `tsbridge/paths.go`).
-- **TLS**: every https host is verified against the system's roots alone (a remote host's ts.net address carries the
-  public certificate `tailscale serve` gets); the native client, the host page and the preview refuse any TLS error.
+- **主机自己签发的证书 (#580, `PinnedCa.kt`)**: a remote host serves HTTPS with the one certificate it signed itself.
+  Its pairing code is `…/app/pair#v1.<ticket>.<pin>`, `pin` that certificate's SHA-256 (base64url); before the ticket
+  leaves the phone the app reads the certificate (`GET /api/devices/ca`, `HostApi.hostCa`, over a connection that
+  verifies nothing and sends nothing secret) and keeps it only when its hash is the pin (else 「与二维码不符」, nothing
+  sent); `hosts.json` keeps it per host (`ca`, PEM). From then on that host — and only it — trusts exactly that
+  certificate, valid at the handshake; its hash is the whole decision, the host's name is never asked (a readdress
+  keeps it, so its SAN can name an old address): the native client through `HttpUrlTransport(Tls.Pinned)` (the host
+  name check skipped with it); the WebView in `onReceivedSslError`, where the certificate it hands over — or the
+  chain the server sends to a handshake of the shell's own (`readChain`) when it carried none — must be the pinned
+  one, and only then `proceed()`s (WebView remembers that for the host and that exact certificate). Any other
+  certificate, or an expired or not-yet-valid one, is refused with a sentence naming a way that works (re-pair from
+  a new code). 设置 → 主机证书 lists the pinned hosts with their fingerprints and 「移除信任」 (the host stays;
+  WebView forgets the chains it accepted; its next open verifies the system's roots, which refuse the certificate
+  it signs itself with). Not covered: a pinned host the embedded node would carry (its fetch verifies the system's
+  roots: `Failure.PinnedViaEmbedded`, use the phone's Tailscale app), and a typed address (「手动填写」 has no pin:
+  no trust on first use).
 - **S0 spike screen** (`app/src/s0`, `S0Activity` + self-check): debug build types only, opened from 设置 → S0 自检 or
   by `s0/run-s0.sh`.
 
 | Shell file (`app/src/main/kotlin/dev/polyforge/android/`) | What |
 |---|---|
 | `Origins.kt` | origins, the strict pairing-link parser (AH §3.1), manual address, navigation policy, 「明文」 rule |
-| `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code`; `HttpUrlTransport` (the system's roots) |
+| `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code`; `HttpUrlTransport` (system / pinned / reading TLS) |
+| `PinnedCa.kt` | a host's own certificate: parse, pin, the fingerprint-only check, the native client's pinned TLS, reading a server's chain |
 | `DeviceAuth.kt` | pair (QR / key), device login (one at a time), revoke, remove, which host's login the WebView holds (`holds`); `CookieJar` interface |
 | `PreviewActivity.kt` | a host's `/preview/<port>/` page in a WebView of its own (no bridge), with the host's login (rc.1 B4) |
 | `CredentialStore.kt`, `KeystoreBox.kt`, `HostStore.kt` | `cred-<id>.enc` (AES-256-GCM, AAD per host), `hosts.json`, both in noBackupFilesDir |
@@ -134,7 +149,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 ## Tests
 
 ```sh
-# JVM unit tests (credential store, URL/origin rules, pairing client against a fake host, policies, QR decoder)
+# JVM unit tests (credential store, URL/origin rules, pairing client against a fake host, policies, QR decoder;
+# the pinned certificate against keytool-made certificates and a local HTTPS server, TestPki.kt)
 unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./gradlew --offline :app:testDebugUnitTest
 # Redroid end to end against two real local stations (V service, throwaway state): pairing via the app's ZXing
 # decoder (Redroid has no camera), manual entry, switching (A→B→A without a device login), a preview in the preview

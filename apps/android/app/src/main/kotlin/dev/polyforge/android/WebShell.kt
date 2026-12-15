@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslCertificate
 import android.net.http.SslError
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -36,7 +38,11 @@ import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayInputStream
 import java.net.URI
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import kotlin.concurrent.thread
 
 /**
  * The one WebView that shows the active host's page (plan §2.2): policies, the origin-restricted bridge (§2.3), the
@@ -85,6 +91,15 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     /** The host whose page is loaded (its origin is the only one the bridge and navigation allow). */
     var hostId: String? = null; private set
     var activeOrigin: String? = null; private set
+    /** The active host's own certificate, pinned at pairing (PinnedCa, #580); null = the system's roots alone. */
+    private var activeCa: X509Certificate? = null
+    /**
+     * Pinned verdicts on the active host's certificates, by the served certificate's SHA-256, and the callbacks
+     * waiting on one being read (main thread only). After a refusal WebView asks again for every request; a new
+     * certificate asks once.
+     */
+    private val verdicts = HashMap<String, PinnedCa.Verdict>()
+    private val checking = HashMap<String, MutableList<(PinnedCa.Verdict?) -> Unit>>()
 
     private var script: ScriptHandler? = null
     private var listenerOrigin: String? = null
@@ -205,6 +220,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     fun load(host: Host) {
         hostId = host.id
         activeOrigin = host.origin
+        activeCa = host.pinnedCa
+        verdicts.clear()
         restrictTo(host.origin)
         clearHistoryAfterLoad = true
         pageProxy = null; backTaken = false
@@ -270,9 +287,19 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
 
     /** No host page any more (its host was removed or revoked). */
     fun unload() {
-        hostId = null; activeOrigin = null; pageProxy = null; backTaken = false; gen++
+        hostId = null; activeOrigin = null; activeCa = null; verdicts.clear(); pageProxy = null; backTaken = false; gen++
         view.loadUrl("about:blank")
         view.clearHistory()
+    }
+
+    /**
+     * The user removed a host's pinned certificate (设置 → 主机证书): WebView forgets every chain it was told to
+     * accept, and the page of that host, if shown, trusts nothing beyond the system's roots from now on.
+     */
+    fun forgetTrust(id: String) {
+        if (hostId == id) activeCa = null
+        verdicts.clear()
+        view.clearSslPreferences()
     }
 
     /** A message to the current document's bridge (CONN-BAR's connection state); dropped while no document has one. */
@@ -363,10 +390,30 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             events.mainFrameFailed("主机页面打不开（HTTP ${response.statusCode}）。", response.statusCode, false)
         }
 
-        /** TLS must validate end to end against the system's roots: every error is refused. */
+        /**
+         * TLS must validate end to end. A host paired with its own certificate (#580: it serves HTTPS with the one it
+         * signed itself) is the one exception, and only for its own origin (a WebSocket's wss:// counts as https): the
+         * certificate WebView received must be the pinned one, valid now (PinnedCa.verify, off the main thread; its
+         * hash is the whole decision, the host's name is not asked) — then proceed; WebView remembers it for that
+         * host and certificate. Everything else is refused as before.
+         */
         override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
-            navLog("ssl", error.url, "primary=${error.primaryError}")
-            refuse(handler, HostApi.Failure.Tls().message)
+            val origin = Origins.origin(httpForm(error.url))
+            val pinned = activeCa
+            navLog("ssl", error.url, "primary=${error.primaryError} pinned=${pinned != null}")
+            if (pinned == null || origin == null || origin != activeOrigin) {
+                refuse(handler, HostApi.Failure.Tls(activeOrigin ?: origin ?: "").message)
+                return
+            }
+            checkPinned(origin, leafOf(error), pinned) { verdict, fresh ->
+                navLog("ssl-pinned", null, "verdict=$verdict")
+                when {
+                    verdict == PinnedCa.Verdict.TRUSTED -> handler.proceed()
+                    !fresh -> handler.cancel() // said once already for this certificate
+                    verdict == null -> refuse(handler, "暂时无法核对主机的 HTTPS 证书（连不上主机），已拒绝连接。请重试。")
+                    else -> refuse(handler, PinnedCa.message(verdict))
+                }
+            }
         }
 
         /**
@@ -411,8 +458,58 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         events.mainFrameFailed(message, 0, true)
     }
 
+    /**
+     * PinnedCa's verdict on `leaf` for `origin`, answered on the main thread: a known one at once (`fresh` false),
+     * else after the check; a certificate the SslError did not carry is read from the server first, never kept
+     * (null = none could be read). Main thread only.
+     */
+    private fun checkPinned(origin: String, leaf: X509Certificate?, pinned: X509Certificate, done: (PinnedCa.Verdict?, Boolean) -> Unit) {
+        val key = leaf?.let(PinnedCa::pin)
+        if (key == null) { verifyPinned(origin, null, pinned, main) { v -> done(v, true) }; return }
+        verdicts[key]?.let { done(it, false); return }
+        checking[key]?.let { waiting -> waiting += { v -> done(v, false) }; return }
+        checking[key] = mutableListOf({ v -> done(v, true) })
+        verifyPinned(origin, leaf, pinned, main) { verdict ->
+            val waiting = checking.remove(key) ?: return@verifyPinned
+            if (verdict != null && activeCa == pinned) verdicts[key] = verdict
+            waiting.forEach { it(verdict) }
+        }
+    }
+
     companion object {
         const val TAG = "PF-SHELL"
+
+        /**
+         * PinnedCa's verdict on the certificate the host serves, read off the main thread, answered through `main`;
+         * null = no certificate to check. `leaf` is the one the SslError carried; without one (a WebView before API 29)
+         * the shell reads the chain the server sends with a handshake of its own. The host page's shell and the preview screen.
+         */
+        fun verifyPinned(origin: String, leaf: X509Certificate?, pinned: X509Certificate, main: Handler, done: (PinnedCa.Verdict?) -> Unit) {
+            val u = URI(origin)
+            val port = if (u.port < 0) (if (u.scheme == "https") 443 else 80) else u.port
+            thread(name = "pf-pinned-tls", isDaemon = true) {
+                val verdict = try { PinnedCa.verify(leaf ?: PinnedCa.readChain(u.host, port).first(), pinned) } catch (_: Exception) { null }
+                main.post { done(verdict) }
+            }
+        }
+
+        /** A WebSocket's URL in the form of the origin it belongs to (wss → https, ws → http). */
+        fun httpForm(url: String?): String? = when {
+            url == null -> null
+            url.startsWith("wss://", ignoreCase = true) -> "https://" + url.substring(6)
+            url.startsWith("ws://", ignoreCase = true) -> "http://" + url.substring(5)
+            else -> url
+        }
+
+        /**
+         * The server certificate an SslError carries: getX509Certificate (API 29+); before that the DER SslCertificate
+         * keeps in its saved state under "x509-certificate" (AOSP; the same bytes on API 35, Redroid spike).
+         */
+        fun leafOf(e: SslError): X509Certificate? = try {
+            if (Build.VERSION.SDK_INT >= 29) e.certificate.x509Certificate
+            else SslCertificate.saveState(e.certificate).getByteArray("x509-certificate")
+                ?.let { CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(it)) as X509Certificate }
+        } catch (_: Exception) { null }
 
         /** The boot marker as one object (PageLoad.Marker.parse); `root`: the page's #root (an error page has none). */
         const val BOOT_PROBE = "(function(){var d=document.documentElement,f=window.__pfFatal;return {boot:d.getAttribute('data-pf-boot')," +

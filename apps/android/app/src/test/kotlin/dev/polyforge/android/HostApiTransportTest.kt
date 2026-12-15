@@ -86,4 +86,16 @@ class HostApiTransportTest {
             }
         }
     }
+
+    /** A pinned host's TLS refusal keeps its reason (PinnedTlsException); one the embedded node would carry says so. */
+    @Test fun pinnedRefusalsMapToTheirFailures() {
+        for ((e, isIt) in listOf<Pair<PinnedTlsException, (HostApi.Failure) -> Boolean>>(
+            PinnedTlsException(PinnedCa.Verdict.OTHER_CERT) to { it is HostApi.Failure.PinnedTls },
+            PinnedTlsException(PinnedCa.Verdict.EXPIRED) to { it is HostApi.Failure.PinnedTls },
+            PinnedTlsException(null) to { it is HostApi.Failure.PinnedViaEmbedded },
+        )) {
+            val fl = (HostApi(origin, Transport { _, _, _, _, _ -> throw e }).probe() as HostApi.Result.Err).failure
+            assertTrue(e.verdict.toString(), isIt(fl))
+        }
+    }
 }
