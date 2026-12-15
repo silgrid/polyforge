@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -31,11 +31,16 @@ function fixture(t) {
   put('hostop.mjs', 'export {};');
   put('runtime/LICENSE', 'license');
   put('runtime/bin/node', 'node');
+  put('tailscale/tailscale', 'ts-cli');
+  put('tailscale/tailscaled', 'ts-daemon');
+  put('tailscale/LICENSE', 'tailscale license');
   put('pf-artifact/aihub', 'aihub');
-  function inputs(arch, out) {
-    return [cli, '--unsigned', '--arch', arch, '--version', version, '--min-client', '0.3.0-rc.4.dev.5',
-      '--pf-artifact', join(root, 'pf-artifact'), '--runtime', join(root, 'runtime'),
-      '--web', join(root, 'web'), '--hostop', join(root, 'hostop.mjs'), '--out', join(root, out)];
+  function inputs(arch, out, tailscale = true) {
+    const args = [cli, '--unsigned', '--arch', arch, '--version', version, '--min-client', '0.3.0-rc.4.dev.5',
+      '--pf-artifact', join(root, 'pf-artifact'), '--runtime', join(root, 'runtime')];
+    if (tailscale) args.push('--tailscale', join(root, 'tailscale'));
+    args.push('--web', join(root, 'web'), '--hostop', join(root, 'hostop.mjs'), '--out', join(root, out));
+    return args;
   }
   return { root, put, inputs, pack(arch = 'amd64', out = 'out') {
     const result = spawnSync(process.execPath, inputs(arch, out), { encoding: 'utf8' });
@@ -56,7 +61,11 @@ test('both Linux architectures package a directly usable version root with stabl
     mkdirSync(release);
     execFileSync('tar', ['-xf', archive, '-C', release]);
     assert.deepEqual(JSON.parse(readFileSync(join(release, '.release.json'), 'utf8')), { version, platform: `linux/${arch}`, commit, minClient: '0.3.0-rc.4.dev.5' });
-    assert.deepEqual(readdirSync(release).sort(), ['.release.json', 'bin', 'hostop', 'runtime', 'station', 'web', 'workflows']);
+    assert.deepEqual(readdirSync(release).sort(), ['.release.json', 'bin', 'hostop', 'runtime', 'station', 'tailscale', 'web', 'workflows']);
+    assert.deepEqual(readdirSync(join(release, 'tailscale')).sort(), ['LICENSE', 'tailscale', 'tailscaled']);
+    assert.equal(statSync(join(release, 'tailscale', 'tailscale')).mode & 0o111, 0o111);
+    assert.equal(statSync(join(release, 'tailscale', 'tailscaled')).mode & 0o111, 0o111);
+    assert.equal(readFileSync(join(release, 'tailscale', 'LICENSE'), 'utf8'), 'tailscale license');
     assert.ok(!readdirSync(join(release, 'station')).some(name => /^(launcher|migrate-v02|src.ts)$/.test(name)));
     const runtime = join(release, 'runtime/bin/node');
     writeFileSync(runtime, '#!/bin/sh\nprintf "%s\\n" "$@"\n');
@@ -82,7 +91,7 @@ test('Darwin arm64 packages pf-pty, and retention keeps three published dev pair
   const name = `polyforge-host-${version}-darwin-arm64.tar`;
   f.put(`out/${name}.sha256`, 'interrupted publication');
   function pack({ out = 'out', arch = 'arm64' } = {}) {
-    const args = [...f.inputs(arch, out), '--os', 'darwin', '--prune-dev'];
+    const args = [...f.inputs(arch, out, false), '--os', 'darwin', '--prune-dev'];
     return spawnSync(process.execPath, args, { encoding: 'utf8' });
   }
   const pty = f.put('pf-artifact/pf-pty', 'pty');
@@ -95,14 +104,29 @@ test('Darwin arm64 packages pf-pty, and retention keeps three published dev pair
   assert.deepEqual(readdirSync(dirname(archive)).sort(), [...linux, ...darwin.slice(2), 'unrelated.tar', name, `${name}.sha256`].sort());
   const members = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split('\n');
   assert.ok(members.includes('bin/pf-pty'));
+  assert.ok(!members.some(member => member.startsWith('tailscale/')));
 
   const invalidArch = pack({ arch: 'amd64', out: 'bad' });
   assert.notEqual(invalidArch.status, 0);
   assert.match(invalidArch.stderr, /architecture/);
   rmSync(pty);
-  const missing = spawnSync(process.execPath, [...f.inputs('arm64', 'bad'), '--os', 'darwin'], { encoding: 'utf8' });
+  const missing = spawnSync(process.execPath, [...f.inputs('arm64', 'bad', false), '--os', 'darwin'], { encoding: 'utf8' });
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /pf-pty/);
+});
+
+test('Linux requires the pinned Tailscale dir, exactly its three files; Darwin refuses one', { timeout: 30_000 }, t => {
+  const f = fixture(t);
+  const without = spawnSync(process.execPath, f.inputs('amd64', 'bad', false), { encoding: 'utf8' });
+  assert.notEqual(without.status, 0);
+  assert.match(without.stderr, /--tailscale/);
+  f.put('tailscale/extra', 'no');
+  const extra = spawnSync(process.execPath, f.inputs('amd64', 'bad'), { encoding: 'utf8' });
+  assert.notEqual(extra.status, 0);
+  assert.match(extra.stderr, /Expected --tailscale to hold exactly/);
+  const darwin = spawnSync(process.execPath, [...f.inputs('arm64', 'bad'), '--os', 'darwin'], { encoding: 'utf8' });
+  assert.notEqual(darwin.status, 0);
+  assert.match(darwin.stderr, /--tailscale/);
 });
 
 test('the shared AIHub\'s launch entries do not set the native AIHub opt-in', () => {
