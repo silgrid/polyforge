@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -6,6 +8,7 @@ import type { Duplex } from 'node:stream';
 import { matchWorkspace, nameProviders } from '@polyforge/contract';
 import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
 import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
+import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from '@polyforge/session/service';
@@ -68,6 +71,21 @@ function writeRoute(path: string): string {
   const [, api, ...rest] = path.split('/');
   if (api !== 'api') return 'other';
   return ['/api', ...rest.slice(0, 2).map(part => /^[a-z][a-z0-9-]{0,31}$/.test(part) ? part : ':id')].join('/');
+}
+
+/**
+ * The station's own TLS pair under <state>/host/tls, probed for readConfig's third argument: settings imports no host
+ * package, so the entry passes this, and readConfig turns a complete pair into https listeners on both servers.
+ */
+export function hostTlsProbe(state: string): { cert: string; key: string; found: 0 | 1 | 2 } {
+  const { cert, key } = hostTlsPaths(state);
+  return { cert, key, found: ((existsSync(cert) ? 1 : 0) + (existsSync(key) ? 1 : 0)) as 0 | 1 | 2 };
+}
+
+/** Reads the pair readConfig saw; one that went missing since is a boot failure that names the directory to fix. */
+function readTlsPair(tls: { cert: string; key: string }): { key: Buffer; cert: Buffer } {
+  try { return { key: readFileSync(tls.key), cert: readFileSync(tls.cert) }; }
+  catch { throw new Error(`Cannot read the station TLS pair under ${dirname(tls.cert)}.`); }
 }
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
@@ -961,7 +979,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const failure = pageFailure;
   // Only a preview's upgrade (a dev server's WebSocket) is one; any other request that asks for one is served as plain.
   // Node 24's shouldUpgradeCallback, which the @types/node 22 the check borrows does not declare: passed as a variable.
-  const serverOptions = { requestTimeout: 30_000, headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url) };
+  // A release with a TLS pair reads it now: readConfig saw both files, and one gone since fails the boot naming the dir.
+  const tls = config.native?.tls;
+  const serverOptions = { requestTimeout: 30_000, headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url),
+    ...(tls ? readTlsPair(tls) : {}) };
   const onRequest = (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
@@ -987,8 +1008,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       rawReply(socket, status, String(value.error));
     }
   };
-  const server = createServer(serverOptions, onRequest).on('upgrade', onUpgrade);
-  const previewServer = config.native ? createServer(serverOptions, onRequest).on('upgrade', onUpgrade) : undefined;
+  const server = (tls ? createHttpsServer(serverOptions, onRequest) : createServer(serverOptions, onRequest)).on('upgrade', onUpgrade);
+  const previewServer = config.native ?
+    (tls ? createHttpsServer(serverOptions, onRequest) : createServer(serverOptions, onRequest)).on('upgrade', onUpgrade) : undefined;
 
   async function close(): Promise<void> {
     if (closing) return;

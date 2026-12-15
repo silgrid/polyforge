@@ -5,6 +5,7 @@ import { EngineUsageError, parseEngineArgs, type EngineLaunch } from './engine/i
 import { readConfig } from '@polyforge/settings/service';
 import { withUserBin, errorText } from '@polyforge/kernel';
 import { production } from './production.ts';
+import { hostTlsProbe } from './station.ts';
 
 async function main(): Promise<void> {
   let launch: EngineLaunch | undefined;
@@ -24,7 +25,8 @@ async function main(): Promise<void> {
   if (releaseRoot && launch) launch.workflowsDir = join(releaseRoot, 'workflows');
   let config: ReturnType<typeof readConfig>;
   try {
-    config = { ...readConfig(process.env, releaseRoot), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)) };
+    // The release's TLS pair (<state>/host/tls) decides the https listeners readConfig describes.
+    config = { ...readConfig(process.env, releaseRoot, hostTlsProbe), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)) };
   } catch (error) {
     process.stderr.write(`${errorText(error)}\n`);
     process.exitCode = 1;
@@ -34,8 +36,16 @@ async function main(): Promise<void> {
   delete process.env.PF_STATION_PASSWORD;
   delete process.env.PI_CODING_AGENT_DIR;
   delete process.env.CLAUDE_CONFIG_DIR;
-  const station = production(config, launch, { env: withUserBin({ ...process.env }), home: homedir(),
-    cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`) }, launchIssue);
+  let station: ReturnType<typeof production>;
+  try {
+    station = production(config, launch, { env: withUserBin({ ...process.env }), home: homedir(),
+      cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`) }, launchIssue);
+  } catch (error) {
+    // A boot failure names its own cause (an unreadable TLS pair, a missing release file), not a generic sentence.
+    process.stderr.write(`${errorText(error)}\n`);
+    process.exitCode = 1;
+    return;
+  }
   process.once('SIGINT', () => void station.close());
   process.once('SIGTERM', () => void station.close());
   const listeners = [station.server, ...(station.previewServer ? [station.previewServer] : [])];
