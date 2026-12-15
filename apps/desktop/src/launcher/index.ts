@@ -43,7 +43,7 @@ window.polyforgeLauncher.onTheme(showTheme);
 function setBusy(value: boolean) {
   busy = value;
   for (const button of hostList.querySelectorAll<HTMLButtonElement>('button')) {
-    button.disabled = busy;
+    button.disabled = busy || button.dataset.inert === 'true';
   }
   for (const control of [nameInput, addressInput, keyInput, submit, nativeSetup]) control.disabled = busy;
 }
@@ -59,11 +59,18 @@ function badge(row: LauncherWorkstation) {
   return row.status === 'unchecked' ? '' : copy.settings.status[row.status];
 }
 
+/** This Mac's own row's button, by the row's phase: install while the host is absent, start while it is stopped. */
+const localLabel = { absent: '安装', stopped: '启动', running: '打开' } as const;
+/** A saved tailnet host this app can no longer reach: the row names it and offers only its removal. */
+const legacyMark = '旧版主机，需要迁移';
+const legacyRemove = '删除此条目';
+
 function renderHosts() {
   hostList.replaceChildren(...rows.map(row => {
     const item = document.createElement('li');
     const button = Object.assign(document.createElement('button'), { type: 'button', className: 'host', textContent: row.name });
     button.dataset.id = row.id;
+    if (row.local) button.textContent = localLabel[row.localPhase ?? 'running'];
     const hint = Object.assign(document.createElement('span'), {
       className: 'host-hint', id: `host-hint-${row.id}`, textContent: row.local ? copy.menu.localHint : row.origin,
     });
@@ -75,8 +82,23 @@ function renderHosts() {
       described.push(state.id);
       item.append(state);
     }
+    if (row.legacy) {
+      // A tailnet host: the row cannot be opened, so the name is inert and the badge column holds the mark with
+      // the only thing this Mac can still do with the entry — remove it.
+      button.dataset.inert = 'true';
+      const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools' });
+      const mark = Object.assign(document.createElement('span'), { className: 'badge', id: `host-status-${row.id}`, textContent: legacyMark });
+      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: legacyRemove });
+      remove.addEventListener('click', () => { void removeRow(row); });
+      tools.append(mark, remove);
+      described.push(mark.id);
+      item.append(tools);
+    } else if (row.local && row.localPhase !== 'running') {
+      button.addEventListener('click', () => { void localAction(row); });
+    } else {
+      button.addEventListener('click', () => { void open(row); });
+    }
     button.setAttribute('aria-describedby', described.join(' '));
-    button.addEventListener('click', () => { void open(row); });
     return item;
   }));
   hostsEmpty.hidden = rows.some(row => !row.local);
@@ -107,6 +129,31 @@ async function open(row: LauncherWorkstation) {
     showStatus(result.ok ? '' : result.message);
   } catch {
     showStatus(`无法打开${TERM.host}，请重试。`);
+  }
+}
+
+/** The local row's 安装/启动: the menu bar item's own operations, so both places behave the same. */
+async function localAction(row: LauncherWorkstation) {
+  if (busy) return;
+  const action = row.localPhase === 'absent' ? 'install' : 'start';
+  showStatus(action === 'install' ? `正在安装${TERM.host}…` : `正在启动${TERM.host}…`, true);
+  try {
+    const result = await window.polyforgeLauncher.localAction(action);
+    showStatus(result.ok ? '' : result.message);
+  } catch {
+    showStatus('无法操作本机主机，请重试。');
+  }
+}
+
+/** A legacy tailnet row's 「删除此条目」. */
+async function removeRow(row: LauncherWorkstation) {
+  if (busy) return;
+  showStatus(`正在移除 ${row.name}…`, true);
+  try {
+    const result = await window.polyforgeLauncher.removeWorkstation(row.id);
+    showStatus(result.ok ? '' : result.message);
+  } catch {
+    showStatus(`无法移除${TERM.host}，请重试。`);
   }
 }
 

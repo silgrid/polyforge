@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { test } from 'node:test';
+import type { IpcRenderer } from 'electron';
+import { launcherBridge } from '../src/launcher/preload-bridge.ts';
+import type { LauncherWorkstation } from '../src/launcher/bridge.ts';
+
+function fakeIpc() {
+  const sent: unknown[][] = [];
+  const ipc = Object.assign(new EventEmitter(), {
+    send(channel: string, ...args: unknown[]) { sent.push(['send', channel, ...args]); },
+    sendSync(channel: string) { sent.push(['sendSync', channel]); return false; },
+    invoke(channel: string, ...args: unknown[]) { sent.push(['invoke', channel, ...args]); return Promise.resolve(null); },
+  });
+  return { ipc: ipc as unknown as IpcRenderer, sent };
+}
+
+test('the launcher bridge reaches the main process through its own channels', async () => {
+  const { ipc, sent } = fakeIpc();
+  const bridge = launcherBridge(ipc);
+  await bridge.workstations();
+  await bridge.openWorkstation('local');
+  await bridge.addWorkstation({ name: '办公室', origin: 'https://host.example.com', key: 'k' });
+  await bridge.localAction('install');
+  await bridge.localAction('start');
+  await bridge.removeWorkstation('r-0123456789abcdef');
+  await bridge.forceQuit();
+  assert.deepEqual(sent, [
+    ['sendSync', 'launcher:theme'],
+    ['invoke', 'launcher:workstations'],
+    ['invoke', 'launcher:open-workstation', 'local'],
+    ['invoke', 'launcher:add-workstation', { name: '办公室', origin: 'https://host.example.com', key: 'k' }],
+    ['invoke', 'launcher:local-action', 'install'],
+    ['invoke', 'launcher:local-action', 'start'],
+    ['invoke', 'launcher:remove-workstation', 'r-0123456789abcdef'],
+    ['invoke', 'launcher:force-quit'],
+  ]);
+  // The native setup's own four channels.
+  await bridge.nativeSetup.identity();
+  await bridge.nativeSetup.connect({ host: 'h', port: 22, user: 'root', attempt: 'fixture-attempt' });
+  await bridge.nativeSetup.action('session', { action: 'check' });
+  await bridge.nativeSetup.close('session');
+  assert.deepEqual(sent.slice(-4), [
+    ['invoke', 'launcher:native-identity'],
+    ['invoke', 'launcher:native-connect', { host: 'h', port: 22, user: 'root', attempt: 'fixture-attempt' }],
+    ['invoke', 'launcher:native-action', 'session', { action: 'check' }],
+    ['invoke', 'launcher:native-close', 'session'],
+  ]);
+});
+
+test('the launcher\'s list, status, quit and theme arrive from the main process\'s channels', () => {
+  const { ipc } = fakeIpc();
+  const bridge = launcherBridge(ipc);
+  const heard: unknown[] = [];
+  bridge.onWorkstations(rows => heard.push(['rows', rows]));
+  bridge.onStatus((message, busy) => heard.push(['status', message, busy]));
+  bridge.onQuit(view => heard.push(['quit', view]));
+  bridge.onTheme(dark => heard.push(['theme', dark]));
+  const rows: LauncherWorkstation[] = [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'offline', localPhase: 'stopped' }];
+  ipc.emit('launcher:workstations-changed', {}, rows);
+  ipc.emit('launcher:status', {}, '正在启动主机…', true);
+  ipc.emit('launcher:quit-status', {}, { phase: 'stopping', seconds: 3, remote: false });
+  ipc.emit('launcher:theme', {}, true);
+  assert.deepEqual(heard, [
+    ['rows', rows],
+    ['status', '正在启动主机…', true],
+    ['quit', { phase: 'stopping', seconds: 3, remote: false }],
+    ['theme', true],
+  ]);
+});

@@ -6,10 +6,12 @@ import {
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ADD_WORKSTATION, FORCE_QUIT, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
+  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
+  THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
 import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
@@ -35,7 +37,7 @@ import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import { localSessionToken } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
-import { HostPartitions } from './host-proxy.ts';
+import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
 import { certSha256 } from './host-trust.ts';
 import type { Stage } from './host-stage.ts';
@@ -287,23 +289,29 @@ async function checkApp() {
 
 // ---- The host list ----
 
-/** Every host as `viewer`'s page sees it: this Mac's (while it runs) first, then the remote ones in the order added. */
+/** Every host as `viewer`'s page sees it: this Mac's own always named first, then the remote ones in the order added. */
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
-  const rows: ClientWorkstation[] = darwinLocal?.running ? [{
-    id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID, status: 'online',
+  // This Mac's own row is always there, whether it is installed and running or not: the launcher offers its
+  // 安装/启动/打开 by `localPhase`.
+  const rows: ClientWorkstation[] = supportsLocal ? [{
+    id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID,
+    status: darwinLocal?.running ? 'online' : 'offline',
+    localPhase: existsSync(darwinPaths.current) ? darwinLocal?.running ? 'running' : 'stopped' : 'absent',
   }] : [];
   for (const row of remotes.list()) {
     rows.push({
       id: row.id, local: false, name: row.name, origin: row.origin, current: viewer === row.id,
       status: statuses.get(row.id)?.status ?? 'unchecked',
       proxy: row.proxy ?? 'system',
+      // A host on a tailnet: this app has no node that reaches it any more, so the row only offers its removal.
+      ...(isTailnetOrigin(row.origin) && { legacy: true as const }),
     });
   }
   return rows;
 }
 
 function launcherRows(): LauncherWorkstation[] {
-  return workstationRows().map(({ id, local: own, name, origin, status }) => ({ id, local: own, name, origin, status }));
+  return workstationRows().map(({ current: _current, ...row }) => row);
 }
 
 function onLauncherPage() {
@@ -868,6 +876,34 @@ ipcMain.handle(ADD_WORKSTATION, (event, input: unknown) => {
   const { name, origin, key } = (input ?? {}) as Record<string, unknown>;
   return addHost({ name, origin, key });
 });
+// The local row's 安装/启动: the same install the menu bar item runs, or the supervisor's start of the installed host.
+ipcMain.handle(LOCAL_HOST.action, async (event, action: unknown): Promise<WorkstationResult> => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  if (!darwinLocal) return notFound();
+  if (action === 'install') {
+    darwinLocal.actions.install();
+    return { ok: true };
+  }
+  if (action === 'start') {
+    if (existsSync(darwinPaths.hostOp)) return { ok: false, code: 'busy', message: failText.busy };
+    await darwinLocal.supervise();
+    announce();
+    return { ok: true };
+  }
+  return notFound();
+});
+// A legacy tailnet row's 「删除此条目」: the same removal a host page's 管理 offers, asked first.
+ipcMain.handle(REMOVE_WORKSTATION.invoke, async (event, id: unknown): Promise<WorkstationResult> => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  await remotesLoaded;
+  const row = typeof id === 'string' ? remotes.get(id) : undefined;
+  if (!row) return notFound();
+  const settings = WORKSTATION_COPY.settings;
+  const ask = { type: 'warning' as const, message: settings.removeTitle(row.name), detail: settings.removeBody.join(' '),
+    buttons: ['取消', settings.removeConfirm], defaultId: 0, cancelId: 0 };
+  const answer = await (stage ? dialog.showMessageBox(stage.window, ask) : dialog.showMessageBox(ask));
+  return answer.response === 1 ? removeSaved(id) : { ok: true };
+});
 
 // ---- IPC: host pages ----
 
@@ -938,6 +974,18 @@ function forget(row: RemoteRecord) {
   const profile = workstationSession(row.origin, false, row.cert);
   void Promise.all([profile.clearStorageData(), profile.clearCache()])
     .catch(error => console.error('Cannot clear a removed host\'s data:', error));
+}
+
+/** Removes a saved remote host from this Mac: its record, key and page go; the host itself is untouched. */
+async function removeSaved(id: unknown): Promise<WorkstationResult> {
+  const row = typeof id === 'string' ? remotes.get(id) : undefined;
+  if (!row) return notFound();
+  if (row.id === currentId) return { ok: false, code: 'busy', message: failText.removeCurrent };
+  if (!await remotes.remove(row.id)) return notFound();
+  forget(row);
+  void remoteInstall.forget(row.id);
+  announce();
+  return { ok: true };
 }
 
 /**
@@ -1136,16 +1184,7 @@ handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
 });
 handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id) : notFound());
 handlePage(CLIENT_WORKSTATIONS.update, true, (_host, id, change, options) => updateHost(id, change, options));
-handlePage(CLIENT_WORKSTATIONS.remove, true, async (_host, id): Promise<WorkstationResult> => {
-  const row = typeof id === 'string' ? remotes.get(id) : undefined;
-  if (!row) return notFound();
-  if (row.id === currentId) return { ok: false, code: 'busy', message: failText.removeCurrent };
-  if (!await remotes.remove(row.id)) return notFound();
-  forget(row);
-  void remoteInstall.forget(row.id);
-  announce();
-  return { ok: true };
-});
+handlePage(CLIENT_WORKSTATIONS.remove, true, (_host, id) => removeSaved(id));
 // Any host page may sign its own host in again (a detached page can meet the expiry too); it reloads after unless asked not to.
 handlePage(CLIENT_WORKSTATIONS.signInAgain, false, (host, options) => signInAgain(host, options));
 
@@ -1237,6 +1276,7 @@ void app.whenReady().then(() => {
     try { tray = new Tray(menuBarImage()); } catch (error) { console.error('Cannot show the menu bar item:', error); }
     darwinLocal = darwinLocalHost({
       paths: darwinPaths,
+      changed: announce,
       tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
       notify: body => new Notification({ title: APP_NAME, body }).show(),
       confirm: async (message, confirm) => (await dialog.showMessageBox({ type: 'warning', message, buttons: ['取消', confirm], defaultId: 0, cancelId: 0 })).response === 1,

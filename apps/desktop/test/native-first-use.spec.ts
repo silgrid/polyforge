@@ -181,3 +181,91 @@ test('an ordinary account sends its sudo password once with the install and the 
     await rm(cache, { recursive: true, force: true });
   }
 });
+
+test('the launcher\'s local row offers 安装, 启动 and 打开 by its phase', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-local-row-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      const noop = () => {};
+      Object.assign(window, { launcherCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onQuit: noop, forceQuit: async () => ({ ok: true }),
+        onWorkstations: (listener: (rows: object[]) => void) => { Object.assign(window, { pushRows: listener }); },
+        workstations: async () => Reflect.get(window, 'rows') ?? [],
+        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+        addWorkstation: async () => ({ ok: true }),
+        localAction: async (action: string) => { calls.push(['local', action]); return { ok: true }; },
+        removeWorkstation: async (id: string) => { calls.push(['remove', id]); return { ok: true }; },
+        nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: true }), action: async () => ({ ok: true }), close: async () => {} },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    const push = (row: object) =>
+      page.evaluate(r => { (Reflect.get(window, 'pushRows') as (rows: object[]) => void)([r]); }, row);
+    const localRow = (phase: string) =>
+      ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'offline', localPhase: phase });
+    const calls = () => page.evaluate(() => Reflect.get(window, 'launcherCalls'));
+    // Not installed: the row offers the menu bar item's own install.
+    await push(localRow('absent'));
+    const install = page.getByRole('button', { name: '安装', exact: true });
+    await expect(install).toBeVisible();
+    await install.click();
+    await expect.poll(calls).toContainEqual(['local', 'install']);
+    // Installed but stopped: the row offers the supervisor's start.
+    await push(localRow('stopped'));
+    const start = page.getByRole('button', { name: '启动', exact: true });
+    await expect(start).toBeVisible();
+    await start.click();
+    await expect.poll(calls).toContainEqual(['local', 'start']);
+    // Running: the row opens the host like any other.
+    await push(localRow('running'));
+    const open = page.getByRole('button', { name: '打开', exact: true });
+    await expect(open).toBeVisible();
+    await open.click();
+    await expect.poll(calls).toContainEqual(['open', 'local']);
+    expect(await calls()).toEqual([['local', 'install'], ['local', 'start'], ['open', 'local']]);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('a saved tailnet row says it needs migrating and offers only its removal', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-legacy-row-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      const noop = () => {};
+      const local = { id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'online', localPhase: 'running' };
+      const legacy = { id: 'r-0123456789abcdef', local: false, name: '旧容器主机', origin: 'https://box.tail1234.ts.net', status: 'unchecked', legacy: true };
+      Object.assign(window, { launcherCalls: calls, rows: [local, legacy], polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onQuit: noop, forceQuit: async () => ({ ok: true }),
+        onWorkstations: (listener: (rows: object[]) => void) => { Object.assign(window, { pushRows: listener }); },
+        workstations: async () => Reflect.get(window, 'rows'),
+        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+        addWorkstation: async () => ({ ok: true }),
+        localAction: async (action: string) => { calls.push(['local', action]); return { ok: true }; },
+        removeWorkstation: async (id: string) => {
+          calls.push(['remove', id]);
+          Object.assign(window, { rows: [local] });
+          (Reflect.get(window, 'pushRows') as ((rows: object[]) => void) | undefined)?.([local]);
+          return { ok: true };
+        },
+        nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: true }), action: async () => ({ ok: true }), close: async () => {} },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await expect(page.getByText('旧版主机，需要迁移')).toBeVisible();
+    // The name cannot open the host; only the entry itself can be removed.
+    await expect(page.getByRole('button', { name: '旧容器主机', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: '删除此条目' }).click();
+    await expect(page.getByText('旧版主机，需要迁移')).toHaveCount(0);
+    const recorded = await page.evaluate(() => Reflect.get(window, 'launcherCalls'));
+    expect(recorded).toEqual([['remove', 'r-0123456789abcdef']]);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});

@@ -13,6 +13,13 @@ export const WORKSTATIONS_CHANGED = 'launcher:workstations-changed';
 export const OPEN_WORKSTATION = 'launcher:open-workstation';
 export const ADD_WORKSTATION = 'launcher:add-workstation';
 /**
+ * This Mac's own host row, always present in the launcher's list: the row's button installs or starts it by its
+ * `localPhase` — the same operations the menu bar item offers.
+ */
+export const LOCAL_HOST = { action: 'launcher:local-action' } as const;
+/** A legacy tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
+export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;
+/**
  * Whether the app shows dark colours (nativeTheme.shouldUseDarkColors, the source of the window background): read
  * synchronously at page load, then sent on each change. prefers-color-scheme does not follow nativeTheme on Linux.
  */
@@ -41,6 +48,10 @@ export type Launcher = {
   openWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   /** 「连接已有主机」: checks the address and key by signing in, saves the host, then opens it. */
   addWorkstation: (input: { name: string; origin: string; key: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
+  /** The local row's 安装/启动: the menu bar item's own install, or the supervisor's start of the installed host. */
+  localAction: (action: 'install' | 'start') => Promise<WorkstationResult>;
+  /** A legacy tailnet row's 「删除此条目」: removes the saved host from this Mac, asking first. */
+  removeWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   onStatus: (listener: (message: string, busy: boolean) => void) => void;
   /** The quit view's state (QUIT_STATUS) and its 「强制退出」 (FORCE_QUIT). */
   onQuit: (listener: (view: QuitView) => void) => void;
