@@ -5,7 +5,7 @@ usage() {
   echo 'Usage: tools/dev-build.sh host --min-client VERSION [--base-version VERSION] [--os linux|darwin] [--arch amd64|arm64]' >&2
   echo '       [--runtime-tarball FILE] [--hostop FILE] (Darwin requires --arch arm64 --runtime-tarball FILE --pf-pty FILE)' >&2
   echo '       tools/dev-build.sh client [--os linux|darwin] [--app-release VERSION] [--rcodesign FILE] [--dmg-tools DIR]' >&2
-  echo '       (client: the local dev client with the embedded Tailscale node; --os defaults to this machine;' >&2
+  echo '       (client: the local dev client; --os defaults to this machine;' >&2
   echo '        off macOS a darwin build needs --rcodesign/--dmg-tools or the RCODESIGN/PF_DMG_TOOLS variables)' >&2
   exit 2
 }
