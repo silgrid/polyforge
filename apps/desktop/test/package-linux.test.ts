@@ -19,6 +19,8 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   const cwd = mkdtempSync(join(tmpdir(), 'client-package-'));
   t.after(() => { rmSync(cwd, { recursive: true, force: true }); });
   const version = '0.3.0-rc.5';
+  const tsnode = join(cwd, 'tsnode');
+  writeFileSync(tsnode, 'embedded tailscale node');
   const electron = pkg.devDependencies.electron;
   const dist = 'node_modules/electron/dist';
   for (const dir of ['assets/linux', 'scripts', 'default-app', join(dist, 'resources')]) mkdirSync(join(cwd, dir), { recursive: true });
@@ -48,7 +50,7 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   `);
 
   const result = spawnSync('npm', ['run', 'package:linux'], { cwd, encoding: 'utf8', env: {
-    ...process.env, PATH: bins + delimiter + process.env.PATH,
+    ...process.env, PATH: bins + delimiter + process.env.PATH, PF_TSNODE: tsnode,
   } });
   assert.equal(result.status, 0, result.error?.message ?? `${result.stdout}\n${result.stderr}`);
   const artifact = `polyforge-client_${version}_amd64.tar.gz`;
@@ -68,6 +70,9 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   }
   assert.ok(!listPackage(asar, { isPack: false }).some(file => file.startsWith('/out/web')));
   assert.equal(readFileSync(join(app, 'polyforge-client'), 'utf8'), 'electron');
+  // The embedded Tailscale node the packer takes from PF_TSNODE: present, executable, byte for byte.
+  assert.equal(readFileSync(join(app, 'resources', 'tsnode'), 'utf8'), 'embedded tailscale node');
+  assert.equal(statSync(join(app, 'resources', 'tsnode')).mode & 0o7777, 0o755);
   for (const file of ['polyforge-client', 'launch.sh', 'chrome-sandbox', 'chrome_crashpad_handler']) {
     assert.equal(statSync(join(app, file)).mode & 0o7777, 0o755);
   }

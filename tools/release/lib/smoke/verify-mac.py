@@ -1,5 +1,7 @@
 """Verify the Mac package of a full release (lib/smoke/verify-mac.py; from dev.22's verify-mac.py, itself from dev.16's):
-one top-level Polyforge.app; Resources/release.json = this release; app.asar carries W/source's build (package.json
+one top-level Polyforge.app; Resources/release.json = this release; Resources/tsnode = the embedded Tailscale node
+(apps/desktop/tsnode, steps/mac.sh builds it and package-mac.mjs seals it in from PF_TSNODE), present, executable and
+covered by the signature as its own nested code directory; app.asar carries W/source's build (package.json
 name polyforge-client, no top-level productName: userData stays polyforge-client); Info.plist names Polyforge (Dock);
 blockmap against the ZIP bytes; ad-hoc signature. Feature needles: update them here when a feature changes.
 Usage: verify-mac.py W ZIP_NAME VERSION   (W: the run directory; it writes W/mac-verify and W/mac-verify-asar)
@@ -254,3 +256,14 @@ assert 'flags: CodeSignatureFlags(ADHOC)' in main_info and 'identifier: dev.poly
 assert os.path.exists(f'{app}/Contents/_CodeSignature/CodeResources')
 print('PASS ad-hoc signature: Contents/MacOS/Polyforge code directory flags ADHOC, identifier dev.polyforge.client; '
       'CodeResources sealed')
+# tsnode is nested code of the app (the app spawns it from process.resourcesPath): the ad-hoc signature must seal it
+# with its own code directory, not merely as a resource blob of the outer bundle. A freshly cross-compiled Go binary
+# arrives linker-signed as "a.out"; signing the bundle renames its identifier to the file's own name, so the checks
+# prove the seal went over tsnode itself.
+tsnode = f'{app}/Contents/Resources/tsnode'
+assert os.access(tsnode, os.X_OK), 'Contents/Resources/tsnode missing or not executable'
+tsnode_info = subprocess.run([rcodesign, 'print-signature-info', tsnode], capture_output=True, text=True,
+                             check=True).stdout
+assert 'flags: CodeSignatureFlags(ADHOC)' in tsnode_info and 'identifier: tsnode' in tsnode_info, tsnode_info[-800:]
+print('PASS tsnode sealed: Contents/Resources/tsnode present and executable, its nested code directory flags ADHOC, '
+      'identifier tsnode')

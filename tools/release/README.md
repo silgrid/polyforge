@@ -76,11 +76,11 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 | verify | 核心验证各项（`lib/verify-items.sh`，门禁记录可复用）+ `build:web` | `L/verify/`、`W/web` |
 | pf | TS pf（不带 v 的版本戳，三个平台同一份字节）；每个平台 `make dev-build` 的 AIHub（`GOOS`/`GOARCH`，含 darwin/arm64）；darwin 的 `pf-pty`（`cmd/pf-pty`）；workflows 与两个 skill | `W/pf-artifact/<平台>/`、`SHA256SUMS`、`BUILD-INFO` |
 | aihub | 共享 AIHub 的两个架构镜像（`W/pf-artifact/linux-<arch>/aihub`），核对镜像 ID、/aihub 的 sha256、`--version`、HTTP 应答；部署包 | `W/aihub/` |
-| package | 快照的 `hostop/build.mjs` 打 hostop；每个平台 `native-package.mjs`（runtime.json 钉住的 Node，`--min-client`）；`native-envelope.mjs sign`（私钥只走 stdin，`sign_native`） | `W/bundle/<平台>/` |
+| package | 快照的 `hostop/build.mjs` 打 hostop；每个平台 `native-package.mjs`（runtime.json 钉住的 Node、tailscale.json 钉住的 Tailscale 节点，`--min-client`）；`native-envelope.mjs sign`（私钥只走 stdin，`sign_native`） | `W/bundle/<平台>/` |
 | bundle-check | 信封验签（`native-envelope.mjs verify`）；解包后 `.release.json`、pf、aihub、pf-pty、runtime、hostop、workflows、skills、web 与输入逐字节；页面 JS 无禁用文案 | `W/bundle-check/<平台>/` |
 | host-smoke | 见「host-smoke」 | `L/host-smoke.log`、`W/host-smoke/` |
-| mac | `package:mac`：adhoc 签名的应用本身（只另带 `Resources/release.json`），`verify-mac.py`、test:desktop（packaged）、交付目录 | `W/delivery/` |
-| linux-client | `package:linux`（`apps/desktop/scripts/package-linux.mjs`），核对归档只有一个版本目录、可执行文件、图标和 .desktop，交付为 `Polyforge-<版本>-linux-amd64.tar.gz` | `W/delivery/` |
+| mac | 快照 `apps/desktop/tsnode` 构建的 tsnode（darwin/arm64）与 `package:mac`：adhoc 签名的应用本身（另带 `Resources/release.json` 与 `Resources/tsnode`），`verify-mac.py`（含嵌套 tsnode 的签名核对）、test:desktop（packaged）、交付目录 | `W/delivery/` |
+| linux-client | 快照 `apps/desktop/tsnode` 构建的 tsnode（linux/amd64）与 `package:linux`（`apps/desktop/scripts/package-linux.mjs`），核对归档只有一个版本目录、可执行文件、图标、.desktop 与 tsnode，交付为 `Polyforge-<版本>-linux-amd64.tar.gz` | `W/delivery/` |
 | android-smoke | 有 APK 时：同源重建核对、Redroid 冷启动；主机用本次（client 运行：频道上线）linux-amd64 原生 tar 里的 station 与 web | `W/android-smoke/` |
 | knob-audit | 测试开关清单（`lib/knobs.tsv`）；共享 AIHub 镜像、每个原生 tar 的 pf/web/station/hostop、Mac 的 app.asar、APK | `W/knob-audit/report.txt` |
 | stage、rehearse、publish-vm、prune-vm | 见「分发频道」 | `W/channel/` |
@@ -88,6 +88,10 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 | docker-restore | 清理本次前缀与 builder，核对回到基线 | `W/final-*.txt` |
 | secret-scan | 日志与输出里找私钥、token、密码；制品（原生 tar、Mac zip、Linux tar.gz、AIHub 镜像）里找私钥正文与 token | — |
 | handoff | `W/BUILD-INFO`、`W/handoff.md`（含真机清单提示，见 `apps/TESTING-real-devices.md`），全部 0 时更新发布状态 | `W/handoff.md` |
+
+## 本地开发版客户端（`tools/dev-build.sh client`）
+
+与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不上频道、不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本缺省 `<客户端版本>-local.<UTC 分钟>`，写入 `Resources/release.json`（菜单「检查更新…」比较的版本）。tsnode 从当前 checkout 的 `apps/desktop/tsnode` 交叉构建（darwin/arm64、linux/amd64，`-tags ts_omit_logtail -trimpath`），经 `PF_TSNODE` 交给 `package:mac` / `package:linux`，封进 `process.resourcesPath/tsnode`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。
 
 ## host-smoke
 
