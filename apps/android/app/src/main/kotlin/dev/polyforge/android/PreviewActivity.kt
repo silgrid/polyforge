@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -23,6 +25,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.browser.customtabs.CustomTabsIntent
+import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -33,15 +36,18 @@ import java.util.concurrent.atomic.AtomicReference
  * Its own WebView: the global CookieManager gives it the host page's login, and the embedded node's proxy override
  * applies process-wide. No bridge is attached (the dev server's page is not the host's page), no file access, no
  * permission, no new window. It stays on that host's /preview/ pages (Origins.isPreviewPage); another http(s) link goes
- * to a Custom Tab, anything else is refused; so is every TLS error. Back goes back in its history, then closes it. Not exported: only MainActivity starts it, and
+ * to a Custom Tab, anything else is refused. A host paired with its own certificate is verified as the host page is
+ * (WebShell.verifyPinned). Back goes back in its history, then closes it. Not exported: only MainActivity starts it, and
  * the request travels in memory (`pending`), never in the intent.
  */
 class PreviewActivity : ComponentActivity() {
-    /** What MainActivity.openPreview hands over: the preview's URL and its host's origin. */
-    class Request(val url: String, val origin: String)
+    /** What MainActivity.openPreview hands over: the preview's URL, its host's origin and that host's pinned certificate. */
+    class Request(val url: String, val origin: String, val ca: X509Certificate?)
 
     private var view: WebView? = null
     private lateinit var origin: String
+    private var ca: X509Certificate? = null
+    private val main = Handler(Looper.getMainLooper())
     /** 407s of the embedded node's proxy answered for this screen (a wrong credential must not loop). */
     private var proxyAuths = 0
 
@@ -50,6 +56,7 @@ class PreviewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val r = pending.getAndSet(null) ?: run { finish(); return } // recreated after the process died: nothing to show
         origin = r.origin
+        ca = r.ca
         val w = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -88,7 +95,14 @@ class PreviewActivity : ComponentActivity() {
             return true
         }
 
-        override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) = handler.cancel()
+        override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
+            val pinned = ca
+            val leaf = if (pinned != null && Origins.origin(WebShell.httpForm(error.url)) == origin) WebShell.leafOf(error) else null
+            if (pinned == null || leaf == null) { handler.cancel(); return }
+            WebShell.verifyPinned(origin, leaf, pinned, main) { verdict ->
+                if (verdict == PinnedCa.Verdict.TRUSTED) handler.proceed() else handler.cancel()
+            }
+        }
 
         /**
          * The app's WebViews share one render process: when it goes (the preview ran out of memory, the system reclaimed

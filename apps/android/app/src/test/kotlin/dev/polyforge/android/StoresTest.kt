@@ -51,15 +51,31 @@ class StoresTest {
         CredentialStore(tmp.newFolder(), SoftwareBox(), "p").save("../x", cred)
     }
 
+    @Test fun hostStoreKeepsAPinnedCertificateAndForgetsIt() {
+        val f = File(tmp.newFolder(), "hosts.json")
+        val s = HostStore(f)
+        val pem = PinnedCa.pem(TestPki.serverA.leaf)
+        val a = s.put(Host(s.newId(), "a", "https://203.0.113.10:8443", "d1", "Pixel", 1, ca = pem))
+        val b = s.put(Host(s.newId(), "b", "https://pf.tail1.ts.net", "d2", "Pixel", 2))
+        val again = HostStore(f)
+        assertEquals(TestPki.serverA.leaf, again.get(a.id)!!.pinnedCa)
+        assertNull(again.get(b.id)!!.ca)
+        assertNull(again.get(b.id)!!.pinnedCa)
+        assertFalse("no key for a host without one", f.readText().substringAfter("pf.tail1.ts.net").contains("\"ca\""))
+        again.update(a.id) { it.copy(ca = null) }
+        assertNull(HostStore(f).get(a.id)!!.ca)
+        assertEquals("still version 1: an older app reads the file and ignores the key", 1, org.json.JSONObject(f.readText()).getInt("version"))
+    }
+
     @Test fun hostStoreReadsAnEntryWithAKeyItDoesNotKnowAndWritesItBackWithout() {
         val f = File(tmp.newFolder(), "hosts.json")
         f.writeText(org.json.JSONObject().put("version", 1).put("hosts", org.json.JSONArray().put(org.json.JSONObject()
             .put("id", "a1").put("name", "a").put("origin", "https://pf.tail1.ts.net").put("deviceId", "d1").put("deviceName", "Pixel")
-            .put("addedAt", 1).put("lastOpenedAt", 0).put("revoked", false).put("ca", "-----BEGIN CERTIFICATE-----"))).toString())
+            .put("addedAt", 1).put("lastOpenedAt", 0).put("revoked", false).put("legacyKey", true))).toString())
         val s = HostStore(f)
         assertEquals("https://pf.tail1.ts.net", s.get("a1")!!.origin)
         s.update("a1") { it.copy(lastOpenedAt = 5) }
-        assertFalse(f.readText().contains("\"ca\""))
+        assertFalse(f.readText().contains("\"legacyKey\""))
         assertEquals(5L, HostStore(f).get("a1")!!.lastOpenedAt)
         assertEquals(1, org.json.JSONObject(f.readText()).getInt("version"))
     }

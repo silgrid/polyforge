@@ -12,8 +12,10 @@ class HostApiTest {
     private fun <T> ok(r: HostApi.Result<T>): T = (r as? HostApi.Result.Ok)?.value ?: throw AssertionError("expected Ok, got $r: ${(r as HostApi.Result.Err).failure.message}")
     private fun err(r: HostApi.Result<*>): HostApi.Failure = (r as? HostApi.Result.Err)?.failure ?: throw AssertionError("expected Err, got $r")
 
-    @Test fun aTlsRefusalPointsToNoPairingWorkaround() {
-        assertEquals("主机的 HTTPS 证书无法验证，已拒绝连接。", HostApi.Failure.Tls().message)
+    @Test fun aDirectHostsTlsRefusalNamesWhereToAddThePhone() {
+        val m = HostApi.Failure.Tls("https://203.0.113.10:8443").message
+        assertTrue(m, m.contains("「设置 › 主机 › 对外访问 › 手机」点「添加手机」"))
+        assertEquals("主机的 HTTPS 证书无法验证，已拒绝连接。", HostApi.Failure.Tls("https://pf.tail1.ts.net").message)
     }
 
     @Test fun theManualScreenSaysWhereTheHostKeyShows() {
@@ -61,6 +63,22 @@ class HostApiTest {
         val f = err(api.login(c.credential))
         assertTrue(f is HostApi.Failure.DeviceInvalid)
         assertEquals("此设备已被主机移除，请重新扫码。", f.message)
+    }
+
+    @Test fun hostCaIsKeptOnlyWhenItsHashIsThePin() = FakeHost().use { h ->
+        val api = HostApi(h.origin)
+        assertTrue("a host without a certificate of its own", err(api.hostCa(PinnedCa.pin(TestPki.serverA.leaf))) is HostApi.Failure.NoHostCa)
+        h.caPem = TestPki.pemA
+        assertEquals(TestPki.serverA.leaf, ok(api.hostCa(PinnedCa.pin(TestPki.serverA.leaf))))
+        assertTrue("another certificate than the QR code's", err(api.hostCa(PinnedCa.pin(TestPki.serverB.leaf))) is HostApi.Failure.CaMismatch)
+        h.caPem = "not a certificate"
+        assertTrue(err(api.hostCa(PinnedCa.pin(TestPki.serverA.leaf))) is HostApi.Failure.Invalid)
+        val asked = h.seen.filter { it.path == "/api/devices/ca" }
+        assertTrue(asked.all { it.method == "GET" && !it.headers.containsKey("cookie") })
+    }
+
+    @Test fun olderHostHasNoCaRoute() = FakeHost(legacy = true).use { h ->
+        assertTrue(err(HostApi(h.origin).hostCa(PinnedCa.pin(TestPki.serverA.leaf))) is HostApi.Failure.NoHostCa)
     }
 
     @Test fun rateLimitCarriesRetryAfter() = FakeHost().use { h ->

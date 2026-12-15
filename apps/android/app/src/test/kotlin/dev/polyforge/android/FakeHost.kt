@@ -37,6 +37,8 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
     val inFlight = AtomicInteger(0)
     @Volatile var maxInFlight = 0
     @Volatile var loginDelayMs = 0L
+    /** GET /api/devices/ca (#580): the host's own certificate as PEM; null = a host without one (404 no-host-ca). */
+    @Volatile var caPem: String? = null
     /** GET /api/alerts (a logged-in session): its answer; null = a host before alerts (404). */
     @Volatile var alerts: JSONObject? = null
 
@@ -49,7 +51,7 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
     /** What the owner's settings page does: a ticket for `origin` (default this host's own). */
     fun ticket(forOrigin: String = origin): String { val t = token(); tickets[sha(t)] = forOrigin; return t }
 
-    fun pairingUrl(t: String, forOrigin: String = origin) = "$forOrigin/app/pair#v1.$t"
+    fun pairingUrl(t: String, forOrigin: String = origin, pin: String? = null) = "$forOrigin/app/pair#v1.$t" + (pin?.let { ".$it" } ?: "")
 
     fun revokeAll() { devices.clear(); sessions.clear() }
 
@@ -115,6 +117,12 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
         }
         if (legacy) return reply(ex, 401, JSONObject().put("error", "主机登录已失效，请重新登录。").put("accepted", false))
         when (path) {
+            "/api/devices/ca" -> {
+                if (method != "GET") return err(ex, 405, null)
+                val pem = caPem ?: return err(ex, 404, "no-host-ca")
+                // The route's answer as the host writes it: the PEM and the fingerprint people compare.
+                return reply(ex, 200, JSONObject().put("ca", pem).put("fingerprint", PinnedCa.parse(pem)?.let(PinnedCa::display) ?: ""))
+            }
             "/api/devices/claim" -> {
                 if (limited(ex)) return
                 val o = JSONObject(body)

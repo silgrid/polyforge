@@ -276,7 +276,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
      */
     private val checks by lazy {
         HostChecks(lifecycleScope, SystemClock::elapsedRealtime,
-            probe = { h -> withContext(Dispatchers.IO) { app.api(h.origin).probe() } },
+            probe = { h -> withContext(Dispatchers.IO) { app.api(h.origin, h.pinnedCa).probe() } },
             blocked = { h ->
                 if (!EmbeddedTs.carries(h.origin) || EmbeddedTs.gate() == Tailnet.Gate.Ready) null
                 else if (TsNode.started) Tailnet.gateText(EmbeddedTs.gate()) else "内置 Tailscale 未连接"
@@ -761,11 +761,11 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun openExternal(url: String) = openExternalLink(this, url)
 
-    /** The active host's preview in the app's preview screen, with that host's login. */
+    /** The active host's preview in the app's preview screen, with that host's login and pinned certificate. */
     override fun openPreview(url: String) {
         val host = shell?.hostId?.let { app.hosts.get(it) } ?: return
         Log.i(TAG, "preview of the active host")
-        PreviewActivity.open(this, PreviewActivity.Request(url, host.origin))
+        PreviewActivity.open(this, PreviewActivity.Request(url, host.origin, host.pinnedCa))
     }
 
     override fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
@@ -896,6 +896,22 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     override fun askRemove(host: Host) { m.dialog = Dialog.Remove(host) }
+
+    override fun askForgetTrust(host: Host) { m.dialog = Dialog.ForgetTrust(host) }
+
+    /**
+     * 设置 → 主机证书: the pinned certificate goes (hosts.json), WebView forgets the chains it accepted, and that
+     * host's page, if loaded, goes too (its open connections would outlive the trust); the host stays and opens with
+     * a new login — against the system's roots, which refuse the certificate it signs itself with.
+     */
+    override fun forgetTrust(host: Host) {
+        app.hosts.update(host.id) { it.copy(ca = null) }
+        if (shell?.hostId == host.id) shell?.unload()
+        app.auth.forget(host.id)
+        shell?.forgetTrust(host.id)
+        refreshHosts()
+        m.notice = "已移除对 ${Origins.displayName(host.origin)} 证书的信任。要再连这台主机，请在主机上重新生成二维码扫码配对。"
+    }
 
     override fun remove(host: Host) {
         lifecycleScope.launch {
