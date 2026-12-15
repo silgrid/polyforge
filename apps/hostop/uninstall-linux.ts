@@ -1,8 +1,8 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { adminHelper } from './admin-uninstall.ts';
-import { command, node, sudo, sync, systemctl, tailscale, units, versionName, type Account, type Command } from './linux.ts';
+import { command, node, stationUnit, sudo, sync, systemctl, units, versionName, type Account, type Command } from './linux.ts';
 import { OpError } from './operations.ts';
 import type { UninstallPlatform } from './uninstall.ts';
 
@@ -20,7 +20,7 @@ export function uninstallPlatform(account: Account, layout: Layout, version: str
   const host = join(state, 'host');
   const exec = (file: string, args: string[], timeout?: number) => system.cmd(file, args, account.home, timeout);
   const present = (unit: string) => !!node(join(system.unitsDir, unit));
-  const stationActive = async () => (await exec(systemctl, ['is-active', units[1]])).stdout.trim() === 'active';
+  const stationActive = async () => (await exec(systemctl, ['is-active', stationUnit])).stdout.trim() === 'active';
   const pf = async (action: 'pause' | 'resume') => {
     const r = await exec(join(install, 'releases', version, 'bin/pf'), ['--json', action, '--host']);
     const reply = object(parse(r.stdout));
@@ -45,24 +45,15 @@ export function uninstallPlatform(account: Account, layout: Layout, version: str
         if (r.code) fail('hostop-systemctl-stop-failed');
       }
     },
+    async logout() {
+      // The embedded node's own CLI; a stopped node or a missing binary only makes this a harmless failure.
+      await exec(join(install, 'current/tailscale/tailscale'),
+        ['--socket', join(state, 'tailscale/tailscaled.sock'), 'logout'], 20_000);
+    },
     async removeSystem() {
       if (account.uid !== 0) return !units.some(present);
       if ((await exec(system.helper, ['apply'], 300_000)).code) fail('hostop-uninstall-system-failed');
       return true;
-    },
-    async removeServe(note) {
-      const config = join(host, 'host.json');
-      const settings = object(parse(node(config) ? readFileSync(config, 'utf8') : ''));
-      if (typeof settings.origin !== 'string' || !settings.origin.startsWith('https://')) return;
-      const port = typeof settings.port === 'number' ? settings.port : 30141;
-      const status = await exec(tailscale, ['serve', 'status', '--json']);
-      const web = object(object(parse(status.stdout)).Web);
-      if (status.code) { note('hostop-serve-off-failed'); return; }
-      for (const [external, local] of [[443, port], [8443, port + 1]]) {
-        const own = Object.entries(web).some(([key, value]) => key.endsWith(`:${external}`) &&
-          object(object(object(value).Handlers)['/']).Proxy === `http://127.0.0.1:${local}`);
-        if (own && (await exec(tailscale, ['serve', '--bg', `--https=${external}`, 'off'])).code) note('hostop-serve-off-failed');
-      }
     },
     async removeFiles() {
       rmSync(entry, { force: true });

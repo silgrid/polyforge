@@ -20,7 +20,7 @@ test('uninstall accepts only a version, an operation id, a client label and opti
   }
 });
 
-const version = '0.3.0-rc.5', id = 'op_remove_fixture', dns = 'test.fixture.ts.net';
+const version = '0.3.0-rc.5', id = 'op_remove_fixture';
 const argv = ['uninstall', '--op', id, '--from', version, '--client', 'fixture'];
 const source = name => fileURLToPath(new URL(`../${name}`, import.meta.url));
 
@@ -42,7 +42,7 @@ async function fixture(t, account) {
   save(workspace, 'workspace retained');
   save(join(state, 'aihub/data/sample'), 'db retained');
   save(join(host, 'host-key'), 'fixture only');
-  save(join(host, 'host.json'), JSON.stringify({ port: 30141, origin: `https://${dns}`, preview: `https://${dns}:8443` }));
+  save(join(host, 'host.json'), JSON.stringify({ port: 30141, origin: 'https://test.fixture.ts.net', preview: 'https://test.fixture.ts.net:8443' }));
   save(entry, 'wrapper', 0o755);
   for (const unit of units) save(join(unitsDir, unit), 'unit', 0o644);
   save(join(install, release, '.release.json'), JSON.stringify({ version, source: { type: 'dev', sha256: 'a'.repeat(64) } }));
@@ -50,9 +50,7 @@ async function fixture(t, account) {
   symlinkSync(release, join(install, 'current'));
   mkdirSync(dirname(join(install, runtimePath)), { recursive: true });
   copyFileSync(process.execPath, join(install, runtimePath), constants.COPYFILE_FICLONE);
-  const mapping = port => ({ Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } });
-  saveConfig({ active: true, calls: [],
-    serve: { Web: { [`${dns}:443`]: mapping(30141), [`${dns}:8443`]: mapping(30142), [`${dns}:9443`]: mapping(31000) } } });
+  saveConfig({ active: true, calls: [], logouts: 0 });
   await buildHostop(join(install, scriptPath), [{ name: 'fixture-only', setup(builder) {
       builder.onResolve({ filter: /^\.\/(linux|uninstall-linux)\.ts$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, ({ path }) => ({ resolveDir: tmp, contents: path === './linux.ts' ? `
@@ -90,10 +88,10 @@ async function fixture(t, account) {
             if (kill === 'helper') process.kill(process.pid, 'SIGKILL');
             return result();
           }
-          if (path === '/usr/bin/tailscale' && args[1] === 'status') return result(JSON.stringify(c.serve));
-          if (path === '/usr/bin/tailscale' && args[3] === 'off') {
-            if (c.failServe) return result('', 1);
-            delete c.serve.Web[${JSON.stringify(dns)} + ':' + args[2].split('=')[1]]; save(); return result();
+          if (path.endsWith('/current/tailscale/tailscale') && args[2] === 'logout') {
+            c.logouts++; save();
+            if (kill === 'logout') process.kill(process.pid, 'SIGKILL');
+            return result();
           }
           if (path.endsWith('/bin/pf') && args[2] === '--host') {
             if (args[1] === 'pause' && c.request) requestHostOp(host, ${JSON.stringify(id)}, readHostOp(host).attempt, c.request);
@@ -135,12 +133,12 @@ const root = { uid: 0, name: 'root', home: '/root' };
 const ordinary = { uid: 1000, name: 'fixture', home: '/home/fixture' };
 const done = { exit: 0, signal: null, stderr: '' };
 
-test('root uninstall runs the fixed program, turns off its own Serve ports and keeps data and workspaces', asRoot, async t => {
+test('root uninstall runs the fixed program, keeps data and workspaces and never signs the node out', asRoot, async t => {
   const f = await fixture(t, root);
   assert.deepEqual(f.cli(), done);
   f.removed();
   assert.equal(f.helperRuns(), 1);
-  assert.deepEqual(Object.keys(f.config().serve.Web), [`${dns}:9443`]);
+  assert.equal(f.config().logouts, 0);
 });
 
 for (const kill of ['stop', 'helper', 'files']) {
@@ -163,8 +161,10 @@ test('an ordinary uninstall stops with needs-sudo until the root program ran, th
   assert.deepEqual(f.cli(), { ...done, exit: 3 });
   assert.equal(readHostOp(f.host).step, 'uninstall-system');
   assert.deepEqual(f.events().at(-1), { ...f.events().at(-1), ev: 'wait', code: 'needs-sudo' });
-  assert.equal(existsSync(join(f.unitsDir, units[1])), true);
-  assert.ok(f.config().calls.some(([path, ...args]) => path === '/usr/bin/sudo' && args.join(' ') === `-n -- /usr/bin/systemctl stop ${units[1]}`));
+  for (const unit of units) assert.equal(existsSync(join(f.unitsDir, unit)), true);
+  // The stop runs the units backwards: station, hub, then the node.
+  assert.ok(f.config().calls.some(([path, ...args]) => path === '/usr/bin/sudo' &&
+    args.join(' ') === `-n -- /usr/bin/systemctl stop ${units[2]}`));
   assert.equal(f.helperRuns(), 0);
   assert.deepEqual(f.cli({ resume: true }), { ...done, exit: 3 });
   rmSync(f.unitsDir, { recursive: true });
@@ -173,7 +173,7 @@ test('an ordinary uninstall stops with needs-sudo until the root program ran, th
   assert.equal(f.helperRuns(), 0);
 });
 
-test('delete data removes the state directory last and never a workspace', asRoot, async t => {
+test('delete data removes the state directory last and signs the node out once before it', asRoot, async t => {
   for (const account of [root, ordinary]) {
     const f = await fixture(t, account);
     if (account === ordinary) {
@@ -182,18 +182,21 @@ test('delete data removes the state directory last and never a workspace', asRoo
       rmSync(f.unitsDir, { recursive: true });
     }
     assert.deepEqual(f.cli({ deleteData: true, resume: account === ordinary }), done);
+    assert.equal(f.config().logouts, 1);
     assert.equal(existsSync(f.install), false);
     assert.equal(existsSync(f.state), false);
     assert.equal(readFileSync(f.workspace, 'utf8'), 'workspace retained');
   }
 });
 
-test('a failed Serve off is a warning and the uninstall still commits', asRoot, async t => {
+test('a logout killed mid-step resumes to one terminal', asRoot, async t => {
   const f = await fixture(t, root);
-  f.saveConfig({ ...f.config(), failServe: true });
-  assert.deepEqual(f.cli(), done);
-  f.removed();
-  assert.ok(f.events().some(event => event.ev === 'skip' && event.code === 'hostop-serve-off-failed'));
+  assert.equal(f.cli({ deleteData: true, kill: 'logout' }).signal, 'SIGKILL');
+  assert.equal(readHostOp(f.host).step, 'uninstall-stop');
+  assert.deepEqual(f.cli({ deleteData: true, resume: true }), done);
+  assert.equal(existsSync(f.install), false);
+  assert.equal(existsSync(f.state), false);
+  assert.equal(readFileSync(f.workspace, 'utf8'), 'workspace retained');
 });
 
 test('cancel releases the pause before stop; force proceeds without idle', asRoot, async t => {

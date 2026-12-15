@@ -204,6 +204,7 @@ test('an install that took over a stuck operation restores the inherited snapsho
     now: () => disk.time, sleep: async ms => { disk.time += ms; }, preflight: async () => {}, installFiles: async () => {},
     current: () => disk.version, hold: async enabled => { disk.hold = enabled; }, stop: async () => { disk.active = false; },
     start: async () => { disk.active = true; }, select: async v => { disk.version = v; }, isActive: async () => disk.active,
+    tailscaleLogin: async () => {},
     pause: async () => true, resume: async () => { calls.push('resume'); }, hasData: () => true, init: async () => { calls.push('init'); },
     snapshotReady: async name => name === 'inherited', snapshot: async () => { calls.push('snapshot'); },
     schema: async () => disk.schema === 'new' ? 'newer' : 'current', migrate: async () => { calls.push('migrate'); },
