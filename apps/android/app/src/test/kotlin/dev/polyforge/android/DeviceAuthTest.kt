@@ -43,6 +43,50 @@ class DeviceAuthTest {
         }
     }
 
+    @Test fun pinnedPairingReadsTheCertificateFirstAndKeepsItOnlyWhenThePinMatches() = runBlocking {
+        FakeHost().use { h ->
+            h.caPem = TestPki.pemA
+            val trust = mutableListOf<java.security.cert.X509Certificate?>()
+            val dir = tmp.newFolder()
+            val hosts = HostStore(File(dir, "hosts.json"))
+            val auth = DeviceAuth(hosts, CredentialStore(dir, SoftwareBox(), "p"), RecordingJar(), "Pixel 7",
+                api = { o, ca -> trust += ca; HostApi(o) }, io = Dispatchers.IO, now = { 1000 })
+            val host = paired(auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket(), pin = PinnedCa.pin(TestPki.serverA.leaf)))!!))
+            assertEquals(TestPki.serverA.leaf, HostStore(File(dir, "hosts.json")).get(host.id)!!.pinnedCa)
+            val paths = h.seen.map { it.path }
+            assertTrue("the certificate is read before the ticket leaves the phone", paths.indexOf("/api/devices/ca") < paths.indexOf("/api/devices/claim"))
+            assertEquals("probe and claim trust the pinned certificate", listOf(TestPki.serverA.leaf), trust.distinct())
+            trust.clear()
+            assertTrue(auth.login(host.id) is DeviceAuth.Outcome.Ok)
+            assertEquals("a device login trusts it too", listOf(TestPki.serverA.leaf), trust)
+        }
+    }
+
+    @Test fun aPinThatIsNotTheHostsCertificateStopsBeforeTheTicketIsSent() = runBlocking {
+        FakeHost().use { h ->
+            h.caPem = TestPki.pemA
+            val e = Env(tmp.newFolder())
+            val r = e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket(), pin = PinnedCa.pin(TestPki.serverB.leaf)))!!)
+            assertTrue((r as DeviceAuth.Paired.Failed).failure is HostApi.Failure.CaMismatch)
+            assertTrue("no claim", h.seen.none { it.path == "/api/devices/claim" })
+            assertTrue(e.hosts.all().isEmpty())
+            h.caPem = null
+            val r2 = e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket(), pin = PinnedCa.pin(TestPki.serverA.leaf)))!!)
+            assertTrue("a host that hands out no certificate", (r2 as DeviceAuth.Paired.Failed).failure is HostApi.Failure.NoHostCa)
+            assertTrue(h.seen.none { it.path == "/api/devices/claim" })
+        }
+    }
+
+    @Test fun aLinkWithoutPinStoresNoCertificate() = runBlocking {
+        FakeHost().use { h ->
+            h.caPem = TestPki.pemA
+            val e = Env(tmp.newFolder())
+            val host = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
+            assertNull(host.ca)
+            assertTrue("no certificate read without a pin", h.seen.none { it.path == "/api/devices/ca" })
+        }
+    }
+
     @Test fun usedTicketIsReportedAndNothingStored() = runBlocking {
         FakeHost().use { h ->
             val e = Env(tmp.newFolder())
