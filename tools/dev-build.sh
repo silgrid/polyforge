@@ -161,9 +161,9 @@ tar --extract "$compression" --file "$runtime_tarball" -C "$runtime" --strip-com
 
 # The host tar's embedded Tailscale node: Linux downloads the release apps/station/bundle/tailscale.json pins (the
 # same pkgs.tailscale.com archive and LICENSE at that tag common.sh's tailscale_dir verifies against); darwin
-# cross-builds tailscale and tailscaled from that version's own module source (common.sh's tailscale_source_dir, the
-# same build; ts_omit_logtail drops the logtail dependency), the LICENSE coming from the same module. Both unpack
-# into the three files the packer takes.
+# cross-builds tailscale and tailscaled from that version's own module source (tailscale_build, the same build
+# common.sh's tailscale_source_dir runs; ts_omit_logtail drops the logtail dependency), the LICENSE coming from
+# the same module. Both unpack into the three files the packer takes.
 tailscale=$work/tailscale
 mkdir -p -- "$tailscale"
 if [[ $os == linux ]]; then
@@ -183,25 +183,10 @@ if [[ $os == linux ]]; then
   tar --extract --gzip --file "$work/$ts_name.tgz" -C "$tailscale" --strip-components=1 -- "$ts_name/tailscale" "$ts_name/tailscaled"
 else
   ts_version=$(node -p 'require("./apps/station/bundle/tailscale.json").version')
-  build=$work/tailscale-build
-  mkdir -p -- "$build"
-  (
-    set -e
-    cd "$build"
-    GOWORK=off go mod download "tailscale.com@v$ts_version"   # module-less: fills the module cache
-    src=$(GOWORK=off go list -m -f {{.Dir}} "tailscale.com@v$ts_version")
-    cp -- "$src/go.mod" go.mod && sed -i '1s/module tailscale.com/module pf.tailscale.build/' go.mod
-    printf '\nrequire tailscale.com v%s\n' "$ts_version" >> go.mod
-    : > go.sum
-    GOWORK=off go mod download tailscale.com                 # in the module: records the module's own .mod/.zip hashes
-    cp go.sum own.sum
-    cp -- "$src/go.sum" go.sum && cat own.sum >> go.sum && sort -u go.sum -o go.sum
-    cp -- "$src/LICENSE" "$tailscale/LICENSE"
-    for cmd in tailscale tailscaled; do
-      GOWORK=off GOOS=darwin GOARCH=$arch CGO_ENABLED=0 go build -tags ts_omit_logtail -trimpath \
-        -o "$tailscale/$cmd" "tailscale.com/cmd/$cmd"
-    done
-  )
+  # The same build the kit's tailscale_source_dir runs (tools/release/lib/tailscale-build.sh, one function).
+  # shellcheck source=tools/release/lib/tailscale-build.sh
+  . "$repo/tools/release/lib/tailscale-build.sh"
+  tailscale_build "$ts_version" "$tailscale"
   chmod 0755 -- "$tailscale/tailscale" "$tailscale/tailscaled" && chmod 0644 -- "$tailscale/LICENSE"
 fi
 
