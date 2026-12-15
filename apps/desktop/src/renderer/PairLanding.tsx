@@ -23,9 +23,10 @@ let ticket: string | undefined;
 
 /**
  * Read and drop the fragment before anything renders: the ticket must not linger in history or a shared screenshot.
+ * The fragment may carry the host certificate's pin after the ticket (`#v1.<ticket>.<pin>`); a browser ignores it.
  */
 export function takePairingFragment(): boolean {
-  const match = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  const match = /^#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(location.hash);
   ticket = match?.[1];
   if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
   return Boolean(match);

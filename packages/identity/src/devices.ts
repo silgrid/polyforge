@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual, X509Certificate } from 'node:crypto';
 import { join } from 'node:path';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { Principal } from '@polyforge/contract';
@@ -73,8 +73,12 @@ function load(path: string, password: string): { salt: Buffer; devices: Map<stri
   return { salt: stored.salt, devices };
 }
 
-export function createDevices({ state, password, auth, revoked }: {
+export function createDevices({ state, password, auth, primary, ownCertPem, revoked }: {
   state: string; password: string; auth: Auth;
+  /** The primary origin (PF_STATION_ORIGIN) every ticket names, whatever address its page was opened on. */
+  primary: URL;
+  /** Reads the host's own certificate (<state>/host/tls/server.crt) fresh each call; absent when the host has none. */
+  ownCertPem?: () => string | undefined;
   /** Ends what a removed device still holds open: its event streams, terminals and Claude logins. */
   revoked: () => void;
 }) {
@@ -178,7 +182,29 @@ export function createDevices({ state, password, auth, revoked }: {
     return { ok: true };
   }
 
-  function pair(principal: Principal, input: { body: Body; token: string; origin: URL }, signal: AbortSignal) {
+  /** The host's own certificate of a self-signed https station: its pin (base64url of the DER's SHA-256) and fingerprint256, read fresh each call; unreadable → undefined. */
+  function ownCert(): { pem: string; pin: string; fingerprint256: string } | undefined {
+    if (!ownCertPem) return undefined;
+    try {
+      const pem = ownCertPem();
+      if (typeof pem !== 'string' || !pem) return undefined;
+      const cert = new X509Certificate(pem);
+      return { pem, pin: createHash('sha256').update(cert.raw).digest('base64url'), fingerprint256: cert.fingerprint256 };
+    } catch { return undefined; }
+  }
+
+  /** GET /api/devices/ca: the host's own certificate, for the phone app to check against the QR code's pin before it pairs. */
+  function ca(): { ca: string; fingerprint: string } {
+    if (!ownCertPem) throw refuse(404, '这台主机没有它自己签发的 HTTPS 证书。', 'no-host-ca');
+    const own = ownCert();
+    if (!own) throw refuse(502, '主机的 HTTPS 证书读不出来，请确认主机的证书文件完好后重试。', 'host-ca-unavailable');
+    return { ca: own.pem, fingerprint: own.fingerprint256 };
+  }
+
+  /** POST /api/devices/pairing's answer: the QR code's url (its pin when the host's own certificate backs it) and expiry. */
+  function pair(principal: Principal, input: { body: Body; token: string }, signal: AbortSignal): {
+    url: string; origin: string; expiresAt: number; expiresIn: number; cleartext: boolean; caFingerprint?: string; caMissing?: true;
+  } {
     fields(input.body, []);
     const now = Date.now();
     sweep(now);
@@ -186,10 +212,15 @@ export function createDevices({ state, password, auth, revoked }: {
     while (tickets.size >= maxTickets) tickets.delete(tickets.keys().next().value!);
     const secret = randomBytes(32).toString('base64url');
     const expiresAt = now + ticketMs;
-    const { origin, protocol, hostname } = input.origin;
-    tickets.set(sha256(secret).toString('hex'), { expiresAt, origin, creator: sha256(input.token).toString('hex') });
-    return { url: `${origin}/app/pair#v1.${secret}`, origin, expiresAt, expiresIn: ticketMs / 1000,
-      cleartext: protocol === 'http:' && !tailnetHost(hostname) };
+    // The primary origin, never the address this page happened to be opened on: every ticket names the one address the
+    // phone is told to reach. An https one outside the tailnet is the host's own certificate's: its pin rides along in
+    // the code; when it cannot be read the answer says so, so the app knows the code carries no pin.
+    const ownCa = primary.protocol === 'https:' && !tailnetHost(primary.hostname);
+    const own = ownCa ? ownCert() : undefined;
+    tickets.set(sha256(secret).toString('hex'), { expiresAt, origin: primary.origin, creator: sha256(input.token).toString('hex') });
+    return { url: `${primary.origin}/app/pair#v1.${secret}${own ? `.${own.pin}` : ''}`, origin: primary.origin, expiresAt,
+      expiresIn: ticketMs / 1000, cleartext: primary.protocol === 'http:' && !tailnetHost(primary.hostname),
+      ...(own ? { caFingerprint: own.fingerprint256 } : ownCa && { caMissing: true }) };
   }
 
   function remove(_principal: Principal, { id }: { id: string }, _signal: AbortSignal) {
@@ -225,5 +256,5 @@ export function createDevices({ state, password, auth, revoked }: {
     return webLifetime;
   }
 
-  return { checkLimit, claim, login, list, pair, cancel, remove, sessionDevice, refresh };
+  return { checkLimit, claim, login, list, pair, cancel, ca, remove, sessionDevice, refresh };
 }

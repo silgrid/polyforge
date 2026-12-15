@@ -80,6 +80,7 @@ const http = [
     'POST /api/devices/claim',
     'POST /api/devices/login',
   ]),
+  ...rows('http', ['none', 'host', 'device', 'butler'], ['GET /api/devices/ca']),
   ...rows('http', principals, ['GET /api/version'], 'native'),
   ...rows('http', login, ['POST /api/workstation/maintenance', '*|UPGRADE /preview/{path...}'], 'standard'),
   ...rows('preview', login, [
