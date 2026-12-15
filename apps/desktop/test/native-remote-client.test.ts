@@ -13,6 +13,7 @@ const version = '0.3.0-rc.5-local.20261211T0930';
 const archive = `polyforge-host-${version}-linux-amd64.tar`;
 const status = JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'box.test-tail.ts.net.' }, CertDomains: ['box.test-tail.ts.net'] });
 const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '20261211T093210Z-0.3.0-rc.4-to-0.3.0-rc.5' };
+const listening = (...ports: number[]) => ports.map(port => `LISTEN 0      128          *:${port}        *:*`).join('\n');
 
 function fixture() {
   let saved: NativeIntent | null = null;
@@ -28,7 +29,7 @@ function fixture() {
         'getconf GNU_LIBC_VERSION': 'glibc 2.28', 'systemctl --version': 'systemd 255',
         'ps -p 1 -o comm=': 'systemd', 'systemctl show --property=LoadState,User -- polyforge-station.service': 'LoadState=not-found\nUser=',
         'tailscale status --json': status, 'tailscale serve status --json': '{}',
-        'ss -H -ltn sport = :30141 or sport = :30142 or sport = :8420': '',
+        'ss -H -ltn': '',
         'df -Pk -- /opt /var/lib': 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 9000000 1 8000000 0% /\n/dev/a 9000000 1 8000000 0% /',
         'getent passwd 0': 'root:x:0:0:root:/root:/bin/bash',
         [`find /root/.polyforge/dev-builds/host -maxdepth 1 -type f -name polyforge-host-*-linux-amd64.tar -printf %f\\n`]: archive,
@@ -79,9 +80,60 @@ test('a trusted root install prepares before launch and retains its intent acros
   assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
   assert.deepEqual(f.intent?.op, {
     id: 'op_20261211T093000Z_ab12', kind: 'install', releaseDir: `${releases}/${version}`, to: version,
-    client: 'desktop', remote: true, releaseSource: { type: 'dev', sha256 },
+    client: 'desktop', remote: true, port: 30141, aihubPort: 8420, releaseSource: { type: 'dev', sha256 },
   });
   assert.equal((await new NativeRemote(f.deps).poll())?.status, 'committed');
+});
+
+test('busy default ports move to the next free pair and travel with the install operation', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: listening(30141, 30142, 8420), stderr: '' }) : exec(argv, stdin);
+  const flow = new NativeRemote(f.deps);
+  const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
+  assert.equal(row?.status, 'pass');
+  assert.equal(row?.message, '将使用 30143、30144（AIHub 8421）。');
+  await flow.start({ kind: 'install', version });
+  const op = f.intent?.op;
+  assert.ok(op?.kind === 'install');
+  assert.deepEqual({ port: op.port, aihubPort: op.aihubPort }, { port: 30143, aihubPort: 8421 });
+});
+
+test('an installed host keeps the ports its configuration already names, even when others are free', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: listening(30145, 30146, 8420), stderr: '' }) :
+    argv.join(' ') === `cat -- ${hostDir}/host.json` ? Promise.resolve({ code: 0, stdout: JSON.stringify({ port: 30145, aihubPort: 8420 }), stderr: '' }) :
+    exec(argv, stdin);
+  const flow = new NativeRemote(f.deps);
+  const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
+  assert.equal(row?.message, '将使用 30145、30146（AIHub 8420）。');
+  await flow.start({ kind: 'install', version });
+  const op = f.intent?.op;
+  assert.ok(op?.kind === 'install');
+  assert.deepEqual({ port: op.port, aihubPort: op.aihubPort }, { port: 30145, aihubPort: 8420 });
+});
+
+test('a full port range fails the preflight instead of drifting outside it', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  const full = listening(...Array.from({ length: 30199 - 30141 + 1 }, (_, i) => 30141 + i),
+    ...Array.from({ length: 8459 - 8420 + 1 }, (_, i) => 8420 + i));
+  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: full, stderr: '' }) : exec(argv, stdin);
+  const flow = new NativeRemote(f.deps);
+  const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
+  assert.equal(row?.status, 'fail');
+  assert.equal(row?.message, '30141–30199 内没有相邻的空闲端口对，或 8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。');
+  await assert.rejects(flow.start({ kind: 'install', version }), /预检未通过/);
+  assert.equal(f.intent, null);
+});
+
+test('a host without ss cannot confirm a fresh install\'s ports', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 127, stdout: '', stderr: '' }) : exec(argv, stdin);
+  const row = (await new NativeRemote(f.deps).preflight()).checks.find(row => row.id === 'ports');
+  assert.deepEqual(row, { id: 'ports', status: 'fail', message: '请安装 iproute2。' });
 });
 
 test('native catalog follows shared release order and filters invalid UTC minute stamps', async () => {

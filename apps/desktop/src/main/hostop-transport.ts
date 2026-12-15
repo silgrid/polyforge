@@ -17,7 +17,7 @@ export const rootInstall = '/opt/polyforge';
 // The AIHub operations run the current release's script: `from` names it, as for an uninstall.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
-} & ({ to: string } & ({ kind: 'install'; port?: number; remote?: boolean } | { kind: 'upgrade' } |
+} & ({ to: string } & ({ kind: 'install'; port?: number; aihubPort?: number; remote?: boolean } | { kind: 'upgrade' } |
   { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { from: string } & ({ kind: 'uninstall'; deleteData?: true } |
   { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' }))>;
 
@@ -41,10 +41,14 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
   if (op.kind === 'uninstall' && op.deleteData === true) argv.push('--delete-data');
   if (op.kind === 'install') {
     if (op.port !== undefined) {
-      if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534 || op.port === 8419 || op.port === 8420) {
-        throw new Error('invalid host port');
-      }
+      if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534) throw new Error('invalid host port');
       argv.push('--port', String(op.port));
+    }
+    // The page, preview and AIHub listeners must differ; 8419/8420 are not reserved on their own.
+    if (op.aihubPort !== undefined) {
+      if (!Number.isInteger(op.aihubPort) || op.aihubPort < 1024 || op.aihubPort > 65534 ||
+          op.port !== undefined && (op.aihubPort === op.port || op.aihubPort === op.port + 1)) throw new Error('invalid AIHub port');
+      argv.push('--aihub-port', String(op.aihubPort));
     }
     if (op.remote === true) argv.push('--remote');
   } else if (op.kind === 'rollback' || op.kind === 'aihub-restore') {

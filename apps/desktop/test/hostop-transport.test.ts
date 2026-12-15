@@ -147,9 +147,12 @@ test('launch plans preserve argument boundaries across root, user and local mode
   assert.deepEqual(buildHostOpLaunch('local', argv), {
     method: 'spawn', argv: cmd, options: { detached: true, stdio: 'ignore' },
   });
-  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/./releases//${op.to}`, port: 30141, remote: true }), [
-    ...root.slice(0, 2), 'install', ...root.slice(3), '--port', '30141', '--remote',
+  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/./releases//${op.to}`, port: 30141, aihubPort: 8420, remote: true }), [
+    ...root.slice(0, 2), 'install', ...root.slice(3), '--port', '30141', '--aihub-port', '8420', '--remote',
   ]);
+  // 8419/8420 are no longer reserved by themselves; only the three listeners must differ.
+  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', port: 8420, aihubPort: 8422 }).slice(-4),
+    ['--port', '8420', '--aihub-port', '8422']);
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'rollback', to: '0.3.0-rc.5', snapshot: 'snap+1', targetSource: op.releaseSource }), [
     ...cmd.slice(0, 2), 'rollback', ...cmd.slice(3).with(3, '0.3.0-rc.5'), '--snapshot', 'snap+1',
   ]);
@@ -162,7 +165,9 @@ test('launch plans preserve argument boundaries across root, user and local mode
   assert.throws(() => buildHostOpArgv({ ...op, to: '--resume' }), /invalid target version/);
   assert.throws(() => buildHostOpArgv({ ...op, to: '1.2.3' }), /invalid target version/);
   assert.throws(() => buildHostOpArgv({ ...op, client: 'invalid\n' }), /invalid client/);
-  assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', port: 8419 }), /invalid host port/);
+  for (const port of [1023, 65535, 8420.5]) assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', port }), /invalid host port/);
+  for (const aihubPort of [1023, 65535]) assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', aihubPort }), /invalid AIHub port/);
+  for (const aihubPort of [30141, 30142]) assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', port: 30141, aihubPort }), /invalid AIHub port/);
 });
 
 test('parses v1 state and complete events, without interpreting detail as arguments', () => {
