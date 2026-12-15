@@ -40,8 +40,8 @@ if [[ $mode == client ]]; then
     console.log(version);
   ' "$app_release" "$client_version")
   case ${os:-$(uname -s)} in
-    Darwin) os=darwin ;;
-    Linux) os=linux ;;
+    Darwin|darwin) os=darwin ;;
+    Linux|linux) os=linux ;;
     *) usage ;;
   esac
   work=$(mktemp -d)
