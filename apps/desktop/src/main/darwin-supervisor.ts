@@ -16,6 +16,8 @@ type Slot = { task?: Task; failedAt: number; delay: number };
 
 type Options = {
   holdPath: string;
+  /** The built-in AIHub's loopback port (host.json `aihubPort`): 8420 until an installation chose another. */
+  aihubPort?: number;
   command(service: Service): Command;
   hostOpActive?(): boolean;
   onCrashLoop?(service: Service): void;
@@ -25,19 +27,24 @@ type Dependencies = {
   probeHub(): Promise<boolean>;
 };
 
-const local: Dependencies = {
-  spawn: ({ file, args, options }) => spawn(file, args, { ...options, stdio: 'ignore' }),
-  async probeHub() {
-    const response = await fetch('http://127.0.0.1:8420/api/v1/me', {
+/** The readiness probe of the app-spawned AIHub: 401 AUTH-401 from its loopback listener. */
+export function probeHubAt(aihubPort: number) {
+  return async (): Promise<boolean> => {
+    const response = await fetch(`http://127.0.0.1:${aihubPort}/api/v1/me`, {
       signal: AbortSignal.timeout(2_000), redirect: 'error',
     });
     const body = await response.json();
     return response.status === 401 && body?.code === 'AUTH-401';
-  },
-};
+  };
+}
+
+const defaults = (opts: Options): Dependencies => ({
+  spawn: ({ file, args, options }) => spawn(file, args, { ...options, stdio: 'ignore' }),
+  probeHub: probeHubAt(opts.aihubPort ?? 8420),
+});
 
 // Main process only. Host operations change the hold file, not the supervisor.
-export function superviseDarwinHost(options: Options, deps: Dependencies = local) {
+export function superviseDarwinHost(options: Options, deps: Dependencies = defaults(options)) {
   const slot = (): Slot => ({ failedAt: 0, delay: 0 });
   const services = { aihub: slot(), station: slot() };
   const { aihub, station } = services;

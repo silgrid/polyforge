@@ -7,11 +7,13 @@ import { failure } from '@polyforge/kernel';
 import { contains } from './access.ts';
 
 /**
- * The launcher's container ingress (launcher/common.mjs ingressPort), the built-in AIHub (launcher/hub.mjs hubPort) and
- * the container engine's own listeners (Kiri, 设置 › 开发环境 › 容器引擎: 80 and 443 for its container names — below 1024,
- * so refused as privileged first — and 47391, its build image cache).
+ * The launcher's container ingress (launcher/common.mjs ingressPort), the built-in AIHub and the container engine's own
+ * listeners (Kiri, 设置 › 开发环境 › 容器引擎: 80 and 443 for its container names — below 1024, so refused as privileged
+ * first — and 47391, its build image cache). The built-in AIHub's port is the one the host's launcher named in
+ * station.env (PF_STATION_AIHUB_PORT; the container host's hub.mjs keeps 8420 and sets nothing).
  */
-export const hostPorts = [30141, 8420, 80, 443, 47391] as const;
+const aihubPort = Number(process.env.PF_STATION_AIHUB_PORT ?? '8420');
+export const hostPorts = [30141, aihubPort, 80, 443, 47391] as const;
 
 const previewPath = /^\/preview\/([1-9][0-9]{0,4})(\/.*)?$/;
 const tableMs = 1_000;

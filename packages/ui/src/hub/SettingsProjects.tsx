@@ -215,7 +215,7 @@ function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
   return <section className="pf-projects-group" aria-label={cellName(cell)}>
     <h3 className="pf-projects-group-head">
       <span className="pf-settings-grow">{cellName(cell)}
-        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部 · localhost:8420' : cell.server ?? ''}</small></span>
+        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
       {cell.me?.admin && <span className="pf-settings-badge" data-tone="blue">管理员</span>}
     </h3>
     {cell.issue && <Issue issue={cell.issue} profile={cell.profile} navigate={navigate} />}

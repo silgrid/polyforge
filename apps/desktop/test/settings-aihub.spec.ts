@@ -150,12 +150,12 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await open(page, { settings: { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
   const rows = aihubRows(page);
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText('内置 AIHub仅主机内部 · localhost:8420');
+  await expect(rows.first()).toContainText('内置 AIHub仅主机内部');
   await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.nth(1)).toContainText('public');
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ })).toBeVisible();
   const facts = detail(page).getByRole('region', { name: /^概况/ }).locator('.pf-settings-row-control');
-  await expect(facts).toHaveText(['仅主机内部 · localhost:8420']);
+  await expect(facts).toHaveText(['仅主机内部']);
   // Its section names what it holds, the AIHub being the page's (UI-COPY A23); the list has no title of its own.
   const config = detail(page).getByRole('region', { name: /^运行参数/ });
   await expect(config.getByRole('textbox', { name: '并发上限', exact: true })).toBeVisible();

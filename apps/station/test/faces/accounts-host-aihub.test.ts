@@ -53,13 +53,14 @@ test('the default Cell\'s identity: builtin, placeholder, foreign, or unknown wi
   // A key without the built-in AIHub's record (a hand-made Cell, a dist workstation's) or another server: foreign.
   assert.equal(defaultHubIdentity(undefined, local), 'foreign');
   assert.equal(defaultHubIdentity(undefined, { apiKey: false, server: 'https://hub.example.test/' }), 'foreign');
-  assert.equal(defaultHubIdentity(undefined, { server: 'http://127.0.0.1:8420' }), 'foreign');
+  assert.equal(defaultHubIdentity(undefined, { apiKey: false, server: 'http://localhost:8421' }), 'foreign');
   // pf did not report the key: no evidence either way.
   assert.equal(defaultHubIdentity(undefined, { server: 'http://localhost:8420' }), undefined);
   assert.equal(defaultHubIdentity(undefined, {}), undefined);
 
-  for (const server of ['http://localhost:8420', 'http://localhost:8420/', 'http://LOCALHOST:8420']) assert.ok(isBuiltinServer(server), server);
-  for (const server of ['https://localhost:8420', 'http://localhost:8421', 'http://127.0.0.1:8420', 'http://localhost:8420/x', 'nope']) {
+  for (const server of ['http://localhost:8420', 'http://localhost:8420/', 'http://LOCALHOST:8420', 'http://127.0.0.1:8420',
+    'http://[::1]:8420/']) assert.ok(isBuiltinServer(server), server);
+  for (const server of ['https://localhost:8420', 'http://localhost:8421', 'http://localhost:8420/x', 'nope']) {
     assert.ok(!isBuiltinServer(server), server);
   }
   const fixture = await stationHost(t, config(true));
@@ -67,6 +68,19 @@ test('the default Cell\'s identity: builtin, placeholder, foreign, or unknown wi
   assert.deepEqual(defaultHubFacts(file), { apiKey: true, server: 'http://localhost:8420' });
   await fixture.writeDefault(config(false));
   assert.deepEqual(defaultHubFacts(file), { apiKey: false, server: 'http://localhost:8420' });
+});
+
+test('the built-in address follows PF_STATION_AIHUB_PORT: the port the host named, on any loopback name', () => {
+  process.env.PF_STATION_AIHUB_PORT = '8437';
+  try {
+    for (const server of ['http://127.0.0.1:8437', 'http://localhost:8437', 'http://[::1]:8437/']) assert.ok(isBuiltinServer(server), server);
+    for (const server of ['http://localhost:8420', 'http://localhost:8438', 'http://127.0.0.1:8437/x']) assert.ok(!isBuiltinServer(server), server);
+    assert.equal(defaultHubIdentity({ enabled: true, identity: admin }, { apiKey: true, server: 'http://127.0.0.1:8437' }), 'builtin');
+    // pf's unset default still names 8420: on a host whose built-in AIHub moved, that address is someone else's now.
+    assert.equal(defaultHubIdentity(undefined, { apiKey: false, server: 'http://localhost:8420' }), 'foreign');
+  } finally {
+    delete process.env.PF_STATION_AIHUB_PORT;
+  }
 });
 
 test('state.json is read only as the host wrote it: a regular file, the identity fields, never anything else', async t => {

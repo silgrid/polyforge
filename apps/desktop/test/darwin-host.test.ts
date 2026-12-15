@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
-import { clearStaleChildren, darwinHostPaths, darwinMenuItems, powerGuard, resumeInterruptedOp, startDarwinHost } from '../src/main/darwin-host.ts';
+import { clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostPort, powerGuard, resumeInterruptedOp, startDarwinHost } from '../src/main/darwin-host.ts';
 import { darwinLocalHost } from '../src/main/darwin-host-app.ts';
 import { newestDevBuild } from '../src/main/darwin-host-release.ts';
 import { pickOffer } from '../src/shared/native-remote.ts';
@@ -39,6 +39,7 @@ test('the app clears stale children, resumes an interrupted operation, then supe
   });
   assert.deepEqual(order, ['clear:30143', 'resume', 'supervise']);
   assert.equal(options!.holdPath, join(paths.hostDir, 'hold'));
+  assert.equal(options!.aihubPort, 8420);
   const hub = options!.command('aihub'), station = options!.command('station');
   assert.equal(hub.file, join(paths.current, 'bin/pf'));
   assert.deepEqual(hub.args, ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8420']);
@@ -49,6 +50,23 @@ test('the app clears stale children, resumes an interrupted operation, then supe
   assert.equal(options!.hostOpActive!(), true);
 });
 
+test('a host.json aihubPort moves the AIHub listener, its readiness probe and the stale-children sweep', async t => {
+  const paths = home(t);
+  writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ aihubPort: 8437 }));
+  assert.equal(hostAihubPort(paths), 8437);
+  assert.equal(hostPort(paths), 30143);
+  let options: Parameters<typeof import('../src/main/darwin-supervisor.ts').superviseDarwinHost>[0] | undefined;
+  const swept: number[] = [];
+  await startDarwinHost(paths, () => {}, {
+    clear: (_paths, port) => { swept.push(port); return Promise.resolve(); },
+    resume: () => false,
+    supervise: opts => { options = opts; return { quit: async () => true }; },
+  });
+  assert.deepEqual(swept, [30143]);
+  assert.equal(options!.aihubPort, 8437);
+  assert.deepEqual(options!.command('aihub').args, ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8437']);
+});
+
 test('only listeners running from the install directory are ended', async t => {
   const paths = home(t);
   const killed: number[] = [];
@@ -56,6 +74,20 @@ test('only listeners running from the install directory are ended', async t => {
     { code: 0, stdout: args[2] === '-iTCP:8420' ? '11\n12\n' : '13\n' } :
     { code: 0, stdout: args[3] === '12' ? '/usr/local/bin/other\n' : `${paths.install}/releases/${A}/runtime/bin/node\n` }, pid => killed.push(pid));
   assert.deepEqual(killed, [11, 13]);
+});
+
+test('the stale-children sweep asks lsof for the host.json aihubPort, not the default', async t => {
+  const paths = home(t);
+  writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ aihubPort: 8437 }));
+  const asked: string[] = [];
+  const killed: number[] = [];
+  await clearStaleChildren(paths, 30143, async (file, args) => {
+    if (file !== '/usr/sbin/lsof') return { code: 0, stdout: `${paths.install}/releases/${A}/runtime/bin/node\n` };
+    asked.push(args[2]);
+    return { code: 0, stdout: args[2] === '-iTCP:8437' ? '21\n' : '22\n' };
+  }, pid => killed.push(pid));
+  assert.deepEqual(asked, ['-iTCP:8437', '-iTCP:30143']);
+  assert.deepEqual(killed, [21, 22]);
 });
 
 test('an operation whose process is gone runs again with --resume; a live or stuck one does not', t => {

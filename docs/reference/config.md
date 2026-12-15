@@ -235,6 +235,7 @@ ordinary `HOME` for `~/.config/polyforge/config.toml` and
 | `PF_STATION_PORT` | Loopback page listener on port `P`, default `30141`, range 1–65534. The preview listener uses loopback port `P+1`. |
 | `PF_STATION_ORIGIN` | Origin served on the page listener in addition to its loopback origin; defaults to the loopback origin. For system Tailscale Serve, set the HTTPS origin with no path. |
 | `PF_STATION_PREVIEW_ORIGIN` | Preview origin for that page, with the same scheme and host but a different port. Defaults to the loopback preview origin for a loopback page, or port 8443 of the configured page origin. |
+| `PF_STATION_AIHUB_PORT` | The built-in AIHub's loopback port, default `8420`. Host installation writes it into `station.env`; the preview deny list and the built-in connection check (`packages/hub/src/host-aihub.ts`) read it, and `host.json`'s `aihubPort` records it. |
 
 Native station reads the host login key from the first line of
 `<state>/host/host-key`, not from an environment variable.

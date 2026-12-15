@@ -1,5 +1,5 @@
-// 设置 › AIHub › 内置 AIHub (a phone's AIHub › 连接): the host's built-in AIHub, pf's `default` Cell on localhost:8420
-// inside the host. The page names it 「内置 AIHub」, lists it first with the state the workspace index caches, and shows
+// 设置 › AIHub › 内置 AIHub (a phone's AIHub › 连接): the host's built-in AIHub, pf's `default` Cell on a loopback
+// address inside the host (its port is per host, so the row names no address). The page names it 「内置 AIHub」， lists it first with the state the workspace index caches, and shows
 // the default Cell's settings. Restoring, deleting and clearing its data are the host management dialog's.
 import type { ReactNode } from 'react';
 import type { BuiltinState } from '@polyforge/contract';
@@ -11,7 +11,7 @@ import './settings-aihub.css';
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
 export const builtinName = '内置 AIHub';
-const builtinAddress = '仅主机内部 · localhost:8420';
+const builtinAddress = '仅主机内部';
 
 /** The row at the top of the AIHub list. */
 export function BuiltinRow({ state, current, projects, onSelect }: {
