@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Throwaway certificates for the pinned-certificate tests, made with the JDK's keytool in a temporary directory
- * (deleted at exit): a host's own certificate as #580's station serves it — self-signed, EC P-256, the host's address
+ * (deleted at exit): a host's own certificate as a station serves it — self-signed, EC P-256, the host's address
  * in its SAN — and another host's. Nothing is kept in the repository.
  */
 object TestPki {

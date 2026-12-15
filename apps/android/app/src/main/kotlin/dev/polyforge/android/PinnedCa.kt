@@ -15,7 +15,7 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * The certificate a host serves HTTPS with (#580: one self-signed certificate, no CA and no chain). The host's pairing
+ * The certificate a host serves HTTPS with (one self-signed certificate, no CA and no chain). The host's pairing
  * QR code carries that certificate's SHA-256 (`Origins.PairingLink.pin`); the app reads the certificate before it
  * sends the ticket (GET /api/devices/ca, `HostApi.hostCa`), keeps it only when its hash is the pin, and from then on
  * trusts — for that one host only — a server whose leaf certificate *is* it, valid at the handshake. The host's name

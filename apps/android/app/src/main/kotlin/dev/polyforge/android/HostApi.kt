@@ -22,7 +22,7 @@ import javax.net.ssl.SSLSocketFactory
  *
  * `transport`: HttpURLConnection on the system network (direct hosts, the 「使用手机上的 Tailscale App」 mode), or for a
  * tailnet host in the 「内置」 mode the embedded node itself (TsTransport → Tsbridge.fetch, S9). A host paired with its
- * own certificate (PinnedCa, #580) is reached with `HttpUrlTransport(Tls.Pinned)`: that certificate alone, for that
+ * own certificate (PinnedCa) is reached with `HttpUrlTransport(Tls.Pinned)`: that certificate alone, for that
  * host only.
  */
 class HostApi(
@@ -40,7 +40,7 @@ class HostApi(
         class Unreachable(detail: String, val cause: String = "") : Failure("连不上主机（$detail）。请检查网络，或确认主机正在运行。")
         /**
          * Not verified against the system's roots. Outside the tailnet that is a host serving HTTPS with the
-         * certificate it signed itself (#580): only its QR code, which carries that certificate's hash, makes the
+         * certificate it signed itself: only its QR code, which carries that certificate's hash, makes the
          * phone trust it.
          */
         class Tls(origin: String) : Failure(if (Origins.isTailnet(origin) || !origin.startsWith("https://")) "主机的 HTTPS 证书无法验证，已拒绝连接。"
@@ -165,7 +165,7 @@ class HostApi(
     }
 
     /**
-     * GET /api/devices/ca (#580): the host's own certificate, read before the ticket leaves the phone and kept only
+     * GET /api/devices/ca: the host's own certificate, read before the ticket leaves the phone and kept only
      * when its SHA-256 is the QR code's `pin`. This one exchange's TLS is not verified (the caller's transport is
      * `HttpUrlTransport(Tls.Reading)`): the pin is; nothing secret is sent. The `fingerprint` beside it is for people.
      */

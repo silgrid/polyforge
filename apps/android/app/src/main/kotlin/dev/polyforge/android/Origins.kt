@@ -68,7 +68,7 @@ object Origins {
     /**
      * The host's QR code (AH §3.1, plan §3.1 step 5), strictly: `http(s)://host[:port]/app/pair#v1.<43 base64url>`, no
      * user info, no query, nothing else in the path; a host serving HTTPS with the certificate it signed itself
-     * (#580) appends `.<43 base64url>`, that certificate's SHA-256 (PinnedCa). Anything else is not a pairing code.
+     * appends `.<43 base64url>`, that certificate's SHA-256 (PinnedCa). Anything else is not a pairing code.
      */
     fun pairingLink(text: String?): PairingLink? {
         if (text == null) return null

@@ -153,7 +153,7 @@ class DeviceAuth(
     /**
      * The QR path (plan §3.1 steps 7–9): probe, claim with the ticket at the code's origin, keep the credential in the
      * keystore, store the cookie the claim set. A known origin keeps its host entry and gets the new device. A code with
-     * a pin (#580): first the host's certificate, kept only when its hash is the pin, then every exchange trusts that
+     * a pin: first the host's certificate, kept only when its hash is the pin, then every exchange trusts that
      * certificate alone, and the host entry keeps it; without a pin the host is trusted as the system's roots say.
      */
     suspend fun pair(link: Origins.PairingLink): Paired = lock.withLock {
@@ -188,7 +188,7 @@ class DeviceAuth(
      * 「手动填写」 (plan §3.6): sign in with the host key, make a ticket, claim it, end the key session. The key is
      * used for this one exchange and dropped. The host decides the ticket's origin; the claim goes there, as it would
      * from the QR code. No pin comes with a typed address: a host signing its HTTPS itself fails here as Failure.Tls,
-     * whose sentence points to the QR code (owner 12-05: no trust on first use).
+     * whose sentence points to the QR code: there is no trust on first use.
      */
     suspend fun pairWithKey(origin: String, key: String): Paired = lock.withLock {
         val client = api(origin, null)

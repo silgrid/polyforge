@@ -37,7 +37,7 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
     val inFlight = AtomicInteger(0)
     @Volatile var maxInFlight = 0
     @Volatile var loginDelayMs = 0L
-    /** GET /api/devices/ca (#580): the host's own certificate as PEM; null = a host without one (404 no-host-ca). */
+    /** GET /api/devices/ca: the host's own certificate as PEM; null = a host without one (404 no-host-ca). */
     @Volatile var caPem: String? = null
     /** GET /api/alerts (a logged-in session): its answer; null = a host before alerts (404). */
     @Volatile var alerts: JSONObject? = null

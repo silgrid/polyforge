@@ -91,7 +91,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     /** The host whose page is loaded (its origin is the only one the bridge and navigation allow). */
     var hostId: String? = null; private set
     var activeOrigin: String? = null; private set
-    /** The active host's own certificate, pinned at pairing (PinnedCa, #580); null = the system's roots alone. */
+    /** The active host's own certificate, pinned at pairing (PinnedCa); null = the system's roots alone. */
     private var activeCa: X509Certificate? = null
     /**
      * Pinned verdicts on the active host's certificates, by the served certificate's SHA-256, and the callbacks
@@ -391,7 +391,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         }
 
         /**
-         * TLS must validate end to end. A host paired with its own certificate (#580: it serves HTTPS with the one it
+         * TLS must validate end to end. A host paired with its own certificate (it serves HTTPS with the one it
          * signed itself) is the one exception, and only for its own origin (a WebSocket's wss:// counts as https): the
          * certificate WebView received must be the pinned one, valid now (PinnedCa.verify, off the main thread; its
          * hash is the whole decision, the host's name is not asked) — then proceed; WebView remembers it for that

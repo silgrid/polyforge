@@ -19,7 +19,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * The pinned certificate (#580): the host's own self-signed certificate against the one its QR code pinned, the
+ * The pinned certificate: the host's own self-signed certificate against the one its QR code pinned, the
  * native client's TLS for that host, and reading the chain a server sends (a WebView's SslError can lack it).
  */
 class PinnedCaTest {

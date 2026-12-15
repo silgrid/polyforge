@@ -8,7 +8,7 @@ import java.security.SecureRandom
 /**
  * A host this phone was paired with. `revoked`: the host refused the device credential (device removed, host key
  * rotated, AH §3.3 `device-invalid`); the credential is deleted and only a new scan brings the host back. `ca`: the
- * host's own certificate (PEM) pinned at pairing (PinnedCa, #580), trusted for this host only; null = the system's roots.
+ * host's own certificate (PEM) pinned at pairing (PinnedCa), trusted for this host only; null = the system's roots.
  */
 data class Host(
     val id: String,

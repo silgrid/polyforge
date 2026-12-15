@@ -61,7 +61,7 @@ function badge(row: LauncherWorkstation) {
 
 /** This Mac's own row's button, by the row's phase: install while the host is absent, start while it is stopped. */
 const localLabel = { absent: '安装', stopped: '启动', running: '打开' } as const;
-/** A saved tailnet host this app can no longer reach: the row names it and offers only its removal. */
+/** A saved tailnet host this app cannot reach: the row names it and offers only its removal. */
 const legacyMark = '旧版主机，需要迁移';
 const legacyRemove = '删除此条目';
 
@@ -145,7 +145,7 @@ async function localAction(row: LauncherWorkstation) {
   }
 }
 
-/** A legacy tailnet row's 「删除此条目」. */
+/** An unreachable tailnet row's 「删除此条目」. */
 async function removeRow(row: LauncherWorkstation) {
   if (busy) return;
   showStatus(`正在移除 ${row.name}…`, true);
