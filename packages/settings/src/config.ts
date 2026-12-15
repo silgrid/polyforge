@@ -13,6 +13,8 @@ export type Config = {
   native?: {
     local: URL;
     localPreview: URL;
+    /** The station's own TLS pair under <state>/host/tls: present when the native release answers https. */
+    tls?: { cert: string; key: string };
     installRoot: string;
     release: { version: string; minClient: string };
   };
@@ -56,17 +58,28 @@ function directory(path: string): string {
   return canonical;
 }
 
-export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: string): Config {
+/**
+ * The native station's own TLS pair under <state>/host/tls: which of the two files exist and where they live. Settings
+ * imports no host package, so the caller (the station's entry) probes the files itself and passes the answer here.
+ */
+export type HostTlsProbe = (state: string) => { cert: string; key: string; found: 0 | 1 | 2 };
+
+export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: string, hostTls?: HostTlsProbe): Config {
   const home = homedir();
   const legacyPassword = releaseRoot ? undefined : env.PF_STATION_PASSWORD;
   if (!releaseRoot && !validKey(legacyPassword)) throw new Error('PF_STATION_PASSWORD must be set and contain at most 4096 characters.');
-  const host = releaseRoot ? '127.0.0.1' : env.PF_STATION_HOST ?? '127.0.0.1';
+  const statePath = env.PF_STATION_STATE ?? join(home, '.local', 'state', 'polyforge', 'station');
+  const tls = releaseRoot && hostTls ? hostTls(statePath) : undefined;
+  // One file of the pair is a broken setup, not a mode to guess; the boot fails naming what to fix.
+  if (tls?.found === 1) throw new Error('host/tls must hold both server.crt and server.key.');
+  const https = tls?.found === 2;
+  const host = releaseRoot ? (https ? '0.0.0.0' : '127.0.0.1') : env.PF_STATION_HOST ?? '127.0.0.1';
   const rawPort = env.PF_STATION_PORT ?? '30141';
   const port = Number(rawPort);
   const limit = releaseRoot ? 65534 : 65535;
   if (!/^\d+$/.test(rawPort) || port < 1 || port > limit) throw new Error(`PF_STATION_PORT must be between 1 and ${limit}.`);
-  const local = new URL(`http://127.0.0.1:${port}`);
-  const localPreview = new URL(`http://127.0.0.1:${releaseRoot ? port + 1 : port}`);
+  const local = new URL(`${https ? 'https' : 'http'}://127.0.0.1:${port}`);
+  const localPreview = new URL(`${https ? 'https' : 'http'}://127.0.0.1:${releaseRoot ? port + 1 : port}`);
   const rawOrigin = env.PF_STATION_ORIGIN || (releaseRoot ? local.origin : '');
   let origin: URL;
   try {
@@ -78,7 +91,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   }
   const previewOrigin = env.PF_STATION_PREVIEW_ORIGIN ? readPreviewOrigin(env.PF_STATION_PREVIEW_ORIGIN, origin) :
     releaseRoot ? (origin.origin === local.origin ? localPreview : new URL(`${origin.protocol}//${origin.hostname}:8443`)) : undefined;
-  const statePath = env.PF_STATION_STATE ?? join(home, '.local', 'state', 'polyforge', 'station');
   const workPath = releaseRoot ? home : env.PF_STATION_WORKSPACE ?? '/workspace';
   let workspace: string;
   let web: string | undefined;
@@ -99,7 +111,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
     const parent = dirname(releaseDir);
     const installRoot = basename(parent) === 'releases' ? dirname(parent) : releaseDir;
     return { password, state, workspace, host, port, origin, previewOrigin, web, pf: join(releaseRoot, 'bin/pf'),
-      native: { local, localPreview, installRoot, release: readRelease(releaseRoot) } };
+      native: { local, localPreview, ...(https && tls ? { tls: { cert: tls.cert, key: tls.key } } : {}),
+        installRoot, release: readRelease(releaseRoot) } };
   }
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
