@@ -17,7 +17,8 @@ export type HealthDisk = { totalBytes: number; usedBytes: number; availableBytes
 const activeStates = ['active', 'inactive', 'failed', 'transitioning', 'not-found', 'unknown'] as const;
 export type UnitHealth = { active: typeof activeStates[number]; enabled: boolean | null };
 export type NativeServices = { aihub: UnitHealth; station: UnitHealth; hold: boolean | null; unfinished: boolean | null };
-const tailscaleStates = ['missing', 'unavailable', 'signed-out', 'not-running', 'no-certificate',
+// The host's own node ships with the Bundle and cannot be missing: ENOENT is an unreadable state, not an absent one.
+const tailscaleStates = ['unavailable', 'signed-out', 'not-running', 'no-certificate',
   'serve-unavailable', 'serve-not-ready', 'serving'] as const;
 export type TailscaleHealth = typeof tailscaleStates[number];
 /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, and what each installed harness asks for. */

@@ -1,44 +1,52 @@
 #!/usr/bin/env python3
-"""A stand-in tailscale CLI for host-smoke only: one tailnet name, Serve state in a JSON file, nothing else."""
+"""A stand-in Tailscale CLI for host-smoke: the host's own node answers offline with the command set hostop and
+health use (up, status --json, serve status --json, serve --bg --https=…, logout), never touching a real tailnet.
+Each test tar carries it in place of tailscale/tailscale: the third unit still runs the real tailscaled, but nothing
+ever logs in — this CLI answers instead. Serve state sits beside the node's socket when one is given; without a
+socket (the client's preflight, which still probes for a system Tailscale) it falls back to PF_SMOKE_TAILSCALE_STATE
+or the throwaway default. One tailnet name, nothing else."""
 import json
 import os
 import sys
 
 NAME = 'pf-smoke.smoke-tail.ts.net'
-STATE = os.environ.get('PF_SMOKE_TAILSCALE_STATE', '/var/lib/pf-smoke-tailscale/serve.json')
 
 
-def load():
+def state_path(argv):
+    for arg in argv:
+        if arg.startswith('--socket='):
+            return f'{os.path.dirname(arg[len("--socket="):])}/serve.json'
+    return os.environ.get('PF_SMOKE_TAILSCALE_STATE', '/var/lib/pf-smoke-tailscale/serve.json')
+
+
+def load(path):
     try:
-        with open(STATE, encoding='utf8') as f:
+        with open(path, encoding='utf8') as f:
             return json.load(f)
     except FileNotFoundError:
         return {}
 
 
-def save(config):
-    tmp = f'{STATE}.{os.getpid()}'
+def save(path, config):
+    tmp = f'{path}.{os.getpid()}'
     with open(tmp, 'w', encoding='utf8') as f:
         json.dump(config, f)
-    os.replace(tmp, STATE)
+    os.replace(tmp, path)
 
 
-args = sys.argv[1:]
-if args == ['status', '--json']:
+state = state_path(sys.argv)
+args = [arg for arg in sys.argv[1:] if not arg.startswith('--socket=')]
+if args[:2] == ['status', '--json']:
     print(json.dumps({'BackendState': 'Running', 'Self': {'DNSName': f'{NAME}.'}, 'CertDomains': [NAME],
                       'CurrentTailnet': {'MagicDNSSuffix': NAME.split('.', 1)[1]}}))
-elif args == ['serve', 'status', '--json']:
-    print(json.dumps(load()))
+elif args[:3] == ['serve', 'status', '--json']:
+    print(json.dumps(load(state)))
 elif len(args) == 4 and args[:2] == ['serve', '--bg'] and args[2].startswith('--https='):
-    port, config = args[2][len('--https='):], load()
-    if args[3] == 'off':
-        config.get('TCP', {}).pop(port, None)
-        config.get('Web', {}).pop(f'{NAME}:{port}', None)
-    else:
-        config.setdefault('TCP', {})[port] = {'HTTPS': True}
-        config.setdefault('Web', {})[f'{NAME}:{port}'] = {'Handlers': {'/': {'Proxy': args[3]}}}
-    save(config)
-elif args[:1] in (['set'], ['ping']):
+    port, config = args[2][len('--https='):], load(state)
+    config.setdefault('TCP', {})[port] = {'HTTPS': True}
+    config.setdefault('Web', {})[f'{NAME}:{port}'] = {'Handlers': {'/': {'Proxy': args[3]}}}
+    save(state, config)
+elif args[:1] in (['up'], ['logout']):
     pass
 else:
     sys.exit(f'tailscale stand-in: unsupported {args}')
