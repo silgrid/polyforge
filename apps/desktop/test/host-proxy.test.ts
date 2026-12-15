@@ -10,6 +10,7 @@ function partition() {
   const calls: string[] = [];
   const session: PartitionSession = {
     async setProxy(config) { calls.push(config.mode); },
+    setCertificateVerifyProc(proc) { calls.push(`verify:${proc !== null}`); },
     async closeAllConnections() { calls.push('close'); },
   };
   return { session, calls };
@@ -22,21 +23,29 @@ test('the saved mode is applied before a partition\'s first request and again af
   const { session, calls } = partition();
   await partitions.prepare(session, origin);
   await partitions.prepare(session, origin);
-  assert.deepEqual(calls, ['system']);
+  assert.deepEqual(calls, ['verify:true', 'system']);
   // 直连: the new mode, the open connections closed.
   config = 'direct';
   await partitions.changed(session, origin);
-  assert.deepEqual(calls.slice(1), ['direct', 'close']);
+  assert.deepEqual(calls.slice(2), ['direct', 'close']);
   await partitions.prepare(session, origin);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   // Back to the system proxy.
   config = 'system';
   await partitions.changed(session, origin);
-  assert.deepEqual(calls.slice(3), ['system', 'close']);
-  // A partition never used before gets its mode with the change.
+  assert.deepEqual(calls.slice(4), ['system', 'close']);
+  // A partition never used before gets its mode with the change; its verify proc waits for its own first use.
   const fresh = partition();
   await partitions.changed(fresh.session, origin);
-  assert.deepEqual(fresh.calls, ['system', 'close']);
+  assert.deepEqual(fresh.calls, ['verify:true', 'system', 'close']);
+});
+
+test('a partition pinned to a certificate installs its verify proc once; a later pin never rewrites it', async () => {
+  const partitions = new HostPartitions(() => 'system');
+  const { session, calls } = partition();
+  await partitions.prepare(session, 'https://box.example.com', 'fixture-pinned-cert');
+  await partitions.prepare(session, 'https://box.example.com', 'another-cert');
+  assert.deepEqual(calls, ['verify:true', 'system']);
 });
 
 test('an origin is tailnet only as https on a *.ts.net host', () => {

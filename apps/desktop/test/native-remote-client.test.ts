@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import type { HostOpState } from '@polyforge/host';
@@ -17,8 +21,20 @@ const hostJson = JSON.stringify({ origin, preview: `${origin}:8443` });
 const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '20261211T093210Z-0.3.0-rc.4-to-0.3.0-rc.5' };
 const listening = (...ports: number[]) => ports.map(port => `LISTEN 0      128          *:${port}        *:*`).join('\n');
 
+/** The self-signed certificate the SSH flow reads at host/tls/server.crt, as openssl makes it for this suite. */
+const hostCert = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-remote-client-'));
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
+      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=box.test-tail.ts.net']);
+    return readFileSync(join(dir, 'server.crt'), 'utf8');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+
 function fixture() {
   let saved: NativeIntent | null = null;
+  // The certificate the host serves, as `cat -- <state>/host/tls/server.crt` reads it; undefined: no such file.
+  let tlsCrt: string | undefined;
   // Releases unpacked on the fake host, by version: prepare adds them.
   const staged = new Map<string, { type: 'dev' | 'channel'; sha256: string }>();
   const calls: string[][] = [];
@@ -26,6 +42,9 @@ function fixture() {
   const deps: NativeDeps = {
     async exec(argv) {
       calls.push([...argv]);
+      if (argv.at(-1) === `${hostDir}/tls/server.crt`) {
+        return tlsCrt === undefined ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: tlsCrt, stderr: '' };
+      }
       const stdout = ({
         'uname -sm': 'Linux x86_64', 'id -u': '0', 'uname -r': '6.8.0-linux',
         'getconf GNU_LIBC_VERSION': 'glibc 2.28', 'systemctl --version': 'systemd 255',
@@ -56,8 +75,8 @@ function fixture() {
     async poll(dir, op) { assert.equal(dir, hostDir); assert.deepEqual(op, saved?.op); return { status: 'committed', events: [{ step: 'install', ev: 'committed' }] }; },
     async readIntent() { return saved; },
     async writeIntent(intent) { saved = structuredClone(intent); order.push('persist'); },
-    async version(got) { assert.equal(got, origin); return { version, minClient: '0.3.0-rc.4' }; },
-    async open(got, _name, key) { assert.equal(got, origin); assert.equal(key, 'a-fixture-value'); order.push('open'); },
+    async version(got, cert) { assert.equal(got, origin); assert.equal(cert, tlsCrt); return { version, minClient: '0.3.0-rc.4' }; },
+    async open(got, _name, key, cert) { assert.equal(got, origin); assert.equal(key, 'a-fixture-value'); assert.equal(cert, tlsCrt); order.push('open'); },
     newId: () => 'op_20261211T093000Z_ab12',
     clientVersion: '0.3.0-rc.5',
     minHost: '0.3.0-rc.4',
@@ -67,7 +86,8 @@ function fixture() {
     const source = v && staged.get(v);
     return source ? JSON.stringify({ version: v, minClient: '0.3.0-rc.4', source }) : undefined;
   }
-  return { deps, calls, order, staged, get intent() { return saved; } };
+  return { deps, calls, order, staged, get intent() { return saved; },
+    get tls() { return tlsCrt; }, set tls(value: string | undefined) { tlsCrt = value; } };
 }
 
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
@@ -76,6 +96,7 @@ test('a trusted root install prepares before launch and retains its intent acros
   const check = await flow.preflight();
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
   assert.deepEqual(check.versions, [version]);
+  assert.equal(check.port, 8443, 'the preflight names the page port it picked, the dialog\'s default');
   await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
   assert.deepEqual(f.intent?.op, {
@@ -407,10 +428,15 @@ test('the desktop adapter preserves transport recovery decisions', async () => {
   assert.equal(nativeProgress({ status: 'terminal', event, events: [event] }, resume).status, 'rolled-back');
 });
 
-test('a compatible native station opens over its canonical HTTPS origin, retaining the key only in main-facing deps', async () => {
+test('a compatible native station opens over its canonical HTTPS origin, pinning the certificate SSH read', async () => {
   const f = fixture();
+  f.tls = hostCert;
   assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version });
   assert.deepEqual(f.order, ['open']);
+  assert.ok(f.calls.some(argv => argv.join(' ') === `cat -- ${hostDir}/tls/server.crt`));
+  // Without the certificate file the same connect opens unpinned.
+  f.tls = undefined;
+  assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version });
 });
 
 test('ordinary save reads its own host directory, never the root key', async () => {
@@ -430,7 +456,7 @@ const channelUrl = `https://dl.example.invalid/channels/rc/bundle/linux-amd64/${
 const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
 
 test('a channel version is a valid start; root installs it from the signed catalogue', async () => {
-  assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion }), { kind: 'install', version: channelVersion });
+  assert.equal(nativeStart({ kind: 'install', version: channelVersion }), undefined, 'an install names its external address');
   assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion, address: installAddress, port: 8443 }),
     { kind: 'install', version: channelVersion, address: installAddress, port: 8443 });
   for (const start of [

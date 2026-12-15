@@ -22,6 +22,7 @@ const blocked = {
 /** What an install's failure codes tell the user; the rest shows the step list alone. */
 const failureText: Record<string, string> = {
   'hostop-aihub-port-invalid': 'AIHub 端口与页面/预览端口冲突或已变更；请重新检查。',
+  'hostop-readiness-timeout': '主机界面在等待期内没有就绪；步骤列表里 pf daemon: 开头的一行是引擎给出的原因。',
 };
 
 export function nativeProgress(inspection: HostOpInspection, resume: (decision: Pick<HostOpResume, 'state'>) => Promise<void>,
@@ -30,6 +31,11 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
   switch (status) {
     case 'terminal': {
       const { ev, code } = inspection.event;
+      if (op?.kind === 'readdress') {
+        const reason = ev === 'committed' ? '对外地址已修改，主机已按新地址重启；保存的记录随之更新。'
+          : ev === 'failed' ? failureText[code ?? ''] ?? '修改对外地址失败；请查看步骤与诊断。' : undefined;
+        return { status: ev, ...(reason !== undefined && { reason }), events };
+      }
       if (op?.kind !== 'uninstall') {
         const reason = ev === 'failed' ? failureText[code ?? ''] : undefined;
         return { status: ev, ...(reason !== undefined && { reason }), events };
@@ -50,7 +56,7 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
 
 export type NativeDesktop = {
   clientVersion: string;
-  version(origin: string): Promise<unknown>;
+  version(origin: string, cert?: string): Promise<unknown>;
   confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string; deleteData?: true } |
     { kind: NativeAihubKind; version: string; snapshot?: string }): Promise<boolean>;
   confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;

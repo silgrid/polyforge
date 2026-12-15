@@ -111,6 +111,25 @@ test('each host\'s proxy mode is saved with it, read back at start, and checked'
     { ok: true, record: { id: office.id, name: '办公室', origin: 'https://office.example.com:9443', proxy: 'direct' } });
 });
 
+test('a pinned certificate round-trips with its host, survives a move, and a readdress replaces it', async () => {
+  const dir = await profile();
+  const store = new RemoteWorkstations(dir);
+  await store.load();
+  const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k', cert: 'fixture-pem' });
+  assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443', cert: 'fixture-pem' });
+  assert.deepEqual((await listed(dir)).workstations, [office]);
+  // Read back at start as saved.
+  const again = new RemoteWorkstations(dir);
+  await again.load();
+  assert.deepEqual(again.list(), [office]);
+  // A move keeps the pin (the same certificate under a new address).
+  const moved = await again.update(office.id, { origin: 'https://office.example.com:9443' });
+  assert.deepEqual(moved, { ok: true, record: { ...office, origin: 'https://office.example.com:9443' } });
+  // A readdress with a rotated certificate replaces it.
+  const rotated = await again.update(office.id, { cert: 'rotated-pem' });
+  assert.deepEqual(rotated, { ok: true, record: { ...moved.record, cert: 'rotated-pem' } });
+});
+
 test('removing writes the list first, then deletes the key; an unknown id changes nothing', async () => {
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
