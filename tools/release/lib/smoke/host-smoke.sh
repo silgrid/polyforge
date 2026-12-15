@@ -2,10 +2,11 @@
 # host-smoke.sh: the native host's lifecycle on throwaway systemd hosts, driven by the client's own headless code
 # (host-smoke.ts). Test only: the containers run privileged (systemd as PID 1), listen on loopback only, and are
 # deleted at the end with their image, whatever the outcome.
-# Usage: host-smoke.sh --source DIR --commit SHA --pf-artifact DIR --runtime DIR --web DIR --hostop FILE --version V
+# Usage: host-smoke.sh --source DIR --commit SHA --pf-artifact DIR --runtime DIR --tailscale DIR --web DIR --hostop FILE --version V
 #                      --min-client V --work DIR --prefix NAME
 #   --source       a product tree with its dependencies installed (the snapshot): its packer, pf build and client code
 #   --pf-artifact  the linux-amd64 pf artifact (aihub, workflows, skills); pf itself is rebuilt per test version
+#   --tailscale    the linux-amd64 Tailscale dir (tailscale, tailscaled, LICENSE) the packer embeds in every test tar
 #   --version V    the release version: the three test builds are V's local builds a < b < c, made a minute apart
 #                  from the same inputs; c's station never becomes ready (the bad candidate)
 # The client can install developer builds only, so the release's own tars are not the ones installed here: a and b
@@ -16,17 +17,18 @@
 # data survived every step. Exit 0 only when both accounts pass.
 set -euo pipefail
 usage() { sed -n '5,12p' "$0" >&2; exit 2; }
-src='' commit='' artifact='' runtime='' web='' hostop='' version='' min_client='' work='' prefix=''
+src='' commit='' artifact='' runtime='' tailscale='' web='' hostop='' version='' min_client='' work='' prefix=''
 while (( $# )); do
   [[ $# -ge 2 ]] || usage
   case $1 in
-    --source) src=$2 ;; --commit) commit=$2 ;; --pf-artifact) artifact=$2 ;; --runtime) runtime=$2 ;; --web) web=$2 ;;
+    --source) src=$2 ;; --commit) commit=$2 ;; --pf-artifact) artifact=$2 ;; --runtime) runtime=$2 ;; --tailscale) tailscale=$2 ;;
+    --web) web=$2 ;;
     --hostop) hostop=$2 ;; --version) version=$2 ;; --min-client) min_client=$2 ;; --work) work=$2 ;; --prefix) prefix=$2 ;;
     *) usage ;;
   esac
   shift 2
 done
-for v in src commit artifact runtime web hostop version min_client work prefix; do [[ -n ${!v} ]] || usage; done
+for v in src commit artifact runtime tailscale web hostop version min_client work prefix; do [[ -n ${!v} ]] || usage; done
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 image=${prefix}image
 say() { printf 'host-smoke: %s\n' "$*"; }
@@ -58,7 +60,7 @@ for v in "${versions[@]}"; do
   cp -a "$artifact" "$art"
   node "$src/apps/pf/scripts/build.mjs" --outfile "$art/pf" --version "$v" --commit "$commit" > "$work/pf-$v.log" 2>&1
   node "$src/apps/station/bundle/native-package.mjs" --unsigned --os linux --arch amd64 --version "$v" \
-    --min-client "$min_client" --pf-artifact "$art" --runtime "$runtime" --web "$web" --hostop "$hostop" --out "$work/builds" \
+    --min-client "$min_client" --pf-artifact "$art" --runtime "$runtime" --tailscale "$tailscale" --web "$web" --hostop "$hostop" --out "$work/builds" \
     > "$work/package-$v.log" 2>&1 || { say "packing $v failed ($work/package-$v.log)"; exit 1; }
 done
 bad=polyforge-host-${versions[2]}-linux-amd64.tar

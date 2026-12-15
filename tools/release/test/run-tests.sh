@@ -260,11 +260,24 @@ ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-before.json 与本次
   room=$(grep -n "vm_room \"\$CW/vm-before.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
   [[ -n $room && -n $up ]] && (( room < up ))' _ "$LIB/steps/publish-vm.sh"
 ok 'publish-vm：不再刷新开发者名单' bash -c '! grep -nE "devlist|DEVLIST|refresh-dev-list" "$1" && [[ ! -e $2/refresh-dev-list.sh && ! -e $2/files/pf-dev-hashes ]]' _ "$LIB/steps/publish-vm.sh" "$VM_KIT"
-ok 'package（dry-run）：每个平台 native-package.mjs（--min-client、--hostop、--runtime），信封由 native-envelope.mjs 签（私钥只走 stdin）' bash -c '
+ok 'package（dry-run）：每个平台 native-package.mjs（--min-client、--hostop、--runtime；Linux 另带 --tailscale），信封由 native-envelope.mjs 签（私钥只走 stdin）' bash -c '
   out=$(DRY=1 MODE=host DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-rc.5 TAG=rc5 PFX=x PUBLISHED=2026-12-03T00:00:00Z MIN_CLIENT=0.3.0-rc.4 \
     bash "$1/steps/package.sh" 2>&1)
   for p in linux-amd64 linux-arm64 darwin-arm64; do [[ $out == *"native-package.mjs --unsigned --os ${p%-*} --arch ${p#*-} --version 0.3.0-rc.5 --min-client 0.3.0-rc.4 --pf-artifact /w/pf-artifact/$p"* ]] || { echo "$p"; exit 1; }; done
+  [[ $(grep -c -- --tailscale <<< "$out") == 2 ]] || { echo "--tailscale 应只在两个 Linux 平台：$(grep -c -- --tailscale <<< "$out")"; exit 1; }
+  [[ $(grep -- "--os darwin" <<< "$out" | grep -c -- --tailscale) == 0 ]] || { echo "darwin 不该带 --tailscale"; exit 1; }
   [[ $out == *"native-envelope.mjs sign"*"--platform darwin/arm64"*"< $3 "* && $out == *"hostop/build.mjs /w/bundle/hostop.mjs"* ]] || { printf "%s\n" "$out"; exit 1; }' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
+ok 'bundle/tailscale.json：版本与 tsbridge go.mod 的 tailscale.com 同步，三个钉值都是 sha256' bash -c '
+  f=$1/apps/station/bundle/tailscale.json
+  v=$(jq -r .version "$f")
+  g=$(sed -n "s/^require tailscale.com v//p" "$1/apps/android/tsbridge/go.mod")
+  [[ -n $v && $v == "$g" ]] || { echo "tailscale.json 的 $v 与 tsbridge go.mod 的 $g 不同"; exit 1; }
+  [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tailscale.json 的版本形状不对：$v"; exit 1; }
+  [[ $(jq -r ".sha256 | keys | sort | join(\"\")" "$f") == amd64arm64license ]] || { echo "tailscale.json 的钉值键不对"; exit 1; }
+  for k in amd64 arm64 license; do
+    jq -er ".sha256.$k | test(\"^[0-9a-f]{64}\$\")" "$f" > /dev/null || { echo "tailscale.json 的 $k 不是 sha256"; exit 1; }
+  done
+  [[ $(jq -r .sha256.amd64 "$f") != "$(jq -r .sha256.arm64 "$f")" ]]' _ "$REPO"
 ok 'pf（dry-run）：三个平台的 aihub，darwin 的 pf-pty' bash -c '
   out=$(DRY=1 MODE=host W=/w L=/l VERSION=0.3.0-rc.5 TAG=rc5 PFX=x bash "$1/steps/pf.sh" 2>&1)
   [[ $out == *"GOOS=darwin GOARCH=arm64 make"*"dev-build"* && $out == *"GOOS=linux GOARCH=arm64 make"* && $out == *"./cmd/pf-pty"* &&
@@ -408,7 +421,8 @@ ok 'linux-client（dry-run）：package:linux，交付为 Polyforge-<版本>-lin
   [[ $1 == *"npm run package:linux"* && $1 == *"/w/delivery/Polyforge-0.3.0-rc.26-linux-amd64.tar.gz"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$LX"
 HS=$(DRY=1 MODE=host VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l MIN_CLIENT=0.3.0-rc.25 bash "$LIB/steps/host-smoke.sh" 2>&1)
 ok 'host-smoke（dry-run）：本次 linux-amd64 的 pf 制品、W/web、hostop，本次前缀' bash -c '
-  [[ $1 == *"host-smoke.sh --source /w/source"*"--pf-artifact /w/pf-artifact/linux-amd64"*"--web /w/web --hostop /w/bundle/hostop.mjs --version 0.3.0-rc.26 --min-client 0.3.0-rc.25"*"--prefix pf286-rc26-hs-"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$HS"
+  [[ $1 == *"host-smoke.sh --source /w/source"*"--pf-artifact /w/pf-artifact/linux-amd64"*"--web /w/web --hostop /w/bundle/hostop.mjs --version 0.3.0-rc.26 --min-client 0.3.0-rc.25"*"--prefix pf286-rc26-hs-"* ]] || { printf "%s\n" "$1"; exit 1; }
+  [[ $1 == *"--tailscale "*"ARTIFACTS/tailscale"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$HS"
 ok 'host-smoke：脚本、驱动与容器文件就位，语法正确' bash -c 'bash -n "$1/host-smoke.sh" && python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/host-smoke/tailscale" && grep -q "systemd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts"' _ "$LIB/smoke"
 ok 'host-smoke 的 Tailscale 替身：status 与 serve 往返' bash -c '
   s=$2/ts.json; export PF_SMOKE_TAILSCALE_STATE=$s

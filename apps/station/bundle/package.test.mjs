@@ -56,6 +56,11 @@ async function fixture(t) {
   const node = Buffer.from('release node\n');
   await writeFile(join(runtime, 'bin', 'node'), node, { mode: 0o700 });
   await writeFile(join(runtime, 'LICENSE'), 'Node.js license\n');
+  const tailscale = join(root, 'tailscale');
+  await mkdir(tailscale);
+  await writeFile(join(tailscale, 'tailscale'), 'tailscale cli\n', { mode: 0o755 });
+  await writeFile(join(tailscale, 'tailscaled'), 'tailscaled\n', { mode: 0o755 });
+  await writeFile(join(tailscale, 'LICENSE'), 'Tailscale license\n');
   const aihub = Buffer.from('aihub\n');
   await writeFile(join(artifact, 'aihub'), aihub, { mode: 0o600 });
   await writeFile(join(workflows, 'micro', 'LANE.md'), 'name: micro\n');
@@ -74,13 +79,13 @@ async function fixture(t) {
 
   let runs = 0;
   function run(overrides = {}) {
-    const options = { version, 'min-client': '0.3.0-rc.4', arch: 'amd64', 'pf-artifact': artifact, runtime, web, hostop,
+    const options = { version, 'min-client': '0.3.0-rc.4', arch: 'amd64', 'pf-artifact': artifact, runtime, tailscale, web, hostop,
       out: join(output, String(runs++)), ...overrides };
     const args = Object.entries(options).filter(([, value]) => value !== null).flatMap(([name, value]) => [`--${name}`, value]);
     const result = spawnSync(process.execPath, [cli, '--unsigned', ...args], { encoding: 'utf8' });
     return Object.assign(result, { archive: join(options.out, `polyforge-host-${version}-linux-amd64.tar`), out: options.out });
   }
-  return { root, artifact, workflows, skill, formatSkill, web, runtime, output, pf, aihub, node, run };
+  return { root, artifact, workflows, skill, formatSkill, web, runtime, tailscale, output, pf, aihub, node, run };
 }
 
 async function extract(t, archive) {
@@ -137,6 +142,10 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   assert.deepEqual(names.filter(name => name.startsWith('web/')).sort(), ['web/assets/index-test.js', 'web/index.html']);
   assert.deepEqual(names.filter(name => name.startsWith('bin/')).sort(), ['bin/pf', 'bin/pf.mjs']);
   assert.deepEqual(names.filter(name => name.startsWith('runtime/')).sort(), ['runtime/LICENSE', 'runtime/bin/node']);
+  assert.deepEqual(names.filter(name => name.startsWith('tailscale/')).sort(), ['tailscale/LICENSE', 'tailscale/tailscale', 'tailscale/tailscaled']);
+  assert.equal((await stat(join(extracted, 'tailscale', 'tailscale'))).mode & 0o111, 0o111);
+  assert.equal((await stat(join(extracted, 'tailscale', 'tailscaled'))).mode & 0o111, 0o111);
+  assert.equal(await readFile(join(extracted, 'tailscale', 'LICENSE'), 'utf8'), 'Tailscale license\n');
   assert.equal((await stat(join(extracted, 'bin', 'pf'))).mode & 0o111, 0o111);
   assert.equal((await stat(join(extracted, AIHUB_ENTRY))).mode & 0o111, 0o111);
   assert.deepEqual(await readFile(join(extracted, AIHUB_ENTRY)), aihub);

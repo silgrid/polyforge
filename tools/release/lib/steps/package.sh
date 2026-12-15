@@ -2,7 +2,9 @@
 # package: one native host tar per platform (PLATFORMS) from the snapshot's station/bundle/native-package.mjs, out of
 # W/web (the page), the snapshot's service (the packer builds the station from it), W/pf-artifact/<platform> (pf, the
 # AIHub, darwin's pf-pty, skills, workflows), the runtime (common.sh runtime_dir: the Node the snapshot's
-# bundle/runtime.json pins, checked against its sha256) and the snapshot's hostop (hostop/build.mjs), with
+# bundle/runtime.json pins, checked against its sha256), the embedded Tailscale node on Linux (common.sh tailscale_dir:
+# tailscale/tailscaled and their LICENSE, the snapshot's bundle/tailscale.json pins) and the snapshot's hostop
+# (hostop/build.mjs), with
 # .release.json {version, platform, commit, minClient = MIN_CLIENT}; then each tar's envelope, signed by
 # native-envelope.mjs (the signing key on its stdin only, sign_native):
 #   W/bundle/<platform>/polyforge-host-<v>-<platform>.tar (+ .sha256)   the channel's bundle/<platform>/<v>/ file
@@ -27,10 +29,15 @@ run_to "$L/hostop-build.log" node "$P/hostop/build.mjs" "$W/bundle/hostop.mjs" |
 for platform in "${PLATFORMS[@]}"; do
   os=${platform%-*} arch=${platform#*-}
   runtime=$(dryval "<ARTIFACTS/node/<runtime.json 的版本>/$platform>" runtime_dir "$platform") || die "准备不了 $platform 的 Node（runtime.json 钉值，见上）"
+  ts_args=()
+  if [[ $os == linux ]]; then
+    ts=$(dryval "<ARTIFACTS/tailscale/<tailscale.json 的版本>/$arch>" tailscale_dir "$platform") || die "准备不了 $platform 的 Tailscale（tailscale.json 钉值，见上）"
+    ts_args=(--tailscale "$ts")
+  fi
   out=$W/bundle/$platform
   tar=$out/polyforge-host-$VERSION-$platform.tar
   run_to "$L/package-$platform.log" flock "$HEAVY_LOCK" node "$P/station/bundle/native-package.mjs" --unsigned --os "$os" \
-    --arch "$arch" --version "$VERSION" --min-client "$MIN_CLIENT" --pf-artifact "$W/pf-artifact/$platform" --runtime "$runtime" \
+    --arch "$arch" --version "$VERSION" --min-client "$MIN_CLIENT" --pf-artifact "$W/pf-artifact/$platform" --runtime "$runtime" "${ts_args[@]}" \
     --web "$W/web" --hostop "$W/bundle/hostop.mjs" --out "$out" || die "native-package.mjs $platform 失败（见 $L/package-$platform.log）"
   sha=$(dryval '<tar 的 sha256>' cut -d ' ' -f1 "$tar.sha256")
   sign_native "$L/package.log" sign --tar "$tar" --channel "$DIST_CHANNEL" --version "$VERSION" --platform "$os/$arch" \
