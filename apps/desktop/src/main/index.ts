@@ -3,7 +3,7 @@ import {
   app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
   WebContentsView,
 } from 'electron';
-import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent, Net, WebContents } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -12,7 +12,7 @@ import {
   ADD_WORKSTATION, FORCE_QUIT, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
+import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_TAILSCALE, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
   githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isUpdateChannel, UPDATE_CHANNELS } from '@polyforge/contract';
 import type {
@@ -34,8 +34,9 @@ import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import { localSessionToken } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
-import { HostPartitions } from './host-proxy.ts';
-import type { ProxyMode } from './host-proxy.ts';
+import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
+import type { ProxyConfig, ProxyMode } from './host-proxy.ts';
+import { Tsnode } from './tsnode.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
@@ -143,14 +144,84 @@ const remotesLoaded = remotes.load().catch(error => {
   return {} as { invalid?: string };
 });
 /**
- * A remote host's proxy mode by origin (host-proxy.ts): a new address under way first (during its sign-in check only),
- * then the saved host. Nothing for this Mac's host, whose owned partition is always direct (openLocalView).
+ * A remote host's proxy by origin (host-proxy.ts): a tailnet host goes through the embedded node's proxy — the mode is
+ * derived from the origin and never saved for the host — and everything else follows this Mac's saved or pending
+ * choice. A new address under way first (during its sign-in check only), then the saved host.
  */
 const pendingProxy = new Map<string, ProxyMode>();
-function hostProxy(origin: string): ProxyMode {
-  return pendingProxy.get(origin) ?? remotes.list().find(item => item.origin === origin)?.proxy ?? 'system';
+function hostProxy(origin: string): ProxyConfig {
+  if (isTailnetOrigin(origin)) {
+    const proxy = tsnode.currentProxy();
+    // Until the node reports its proxy (or after a crash, until it restarts) nothing reaches the host either way.
+    return proxy ? { mode: 'fixed_servers', proxyRules: `http=${proxy.addr};https=${proxy.addr}` } : { mode: 'direct' };
+  }
+  return { mode: pendingProxy.get(origin) ?? remotes.list().find(item => item.origin === origin)?.proxy ?? 'system' };
 }
 const partitions = new HostPartitions(hostProxy);
+
+// ---- The embedded Tailscale node ----
+
+/** The node this app runs for its whole life (tsnode.ts): the tailnet hosts' only way to their hosts. */
+const tsnode = new Tsnode({
+  binary: join(process.resourcesPath, 'tsnode'),
+  dir: join(userData, 'tsnode'),
+  onProxy: () => { void reapplyTailnet(); },
+});
+
+/** The tailnet hosts' partitions under the node's proxy as it is now; after a restart their connections reopen on it. */
+function reapplyTailnet(): Promise<void> {
+  return Promise.all(remotes.list().filter(row => isTailnetOrigin(row.origin)).map(row => applyProxy(row.origin)))
+    .then(() => {});
+}
+
+// The node's proxy asks for its Basic credential on the first request through it. Pages meet that here — the event's
+// authInfo names the proxy, so an authenticated system proxy (a host saved with proxy system) keeps its own handling.
+app.on('login', (event, _webContents, _details, authInfo, callback) => {
+  const proxy = tsnode.currentProxy();
+  const [host, port] = proxy?.addr.split(':') ?? [];
+  if (!authInfo.isProxy || !proxy || authInfo.host !== host || authInfo.port !== Number(port)) return;
+  event.preventDefault();
+  callback(proxy.user, proxy.pass);
+});
+
+/**
+ * The main process's requests in a host partition (sign-in, probes, the install flow's version check): their proxy's
+ * credential is asked on the request itself — app.on('login') never reaches a net request — so every one of these
+ * answers the node's there.
+ */
+const nodeNet: Pick<Net, 'request'> = {
+  request(options) {
+    const request = net.request(options);
+    request.on('login', (authInfo, callback) => {
+      const proxy = tsnode.currentProxy();
+      if (proxy && authInfo.isProxy) callback(proxy.user, proxy.pass);
+    });
+    return request;
+  },
+};
+
+/** The tailnet hosts whose sign-in check or install probe ran before they were saved; the node's allowlist needs them too. */
+const extraTailnet = new Set<string>();
+/** The node's whole allowlist (tsnode targets): every tailnet origin this app knows, 443 for the page and 8443 for the preview. */
+function tailnetTargets(): string[] {
+  const targets = new Set<string>();
+  for (const origin of [...remotes.list().map(row => row.origin), ...extraTailnet]) {
+    if (!isTailnetOrigin(origin)) continue;
+    const host = new URL(origin).hostname;
+    targets.add(`${host}:443`);
+    targets.add(`${host}:8443`);
+  }
+  return [...targets].sort();
+}
+function refreshTargets(): Promise<void> {
+  return tsnode.setTargets(tailnetTargets()).catch(error => console.error('Cannot set the node\'s allowlist:', error));
+}
+/** A tailnet host not saved yet still needs the node's proxy on its way. */
+function noteTailnet(origin: string) {
+  if (!isTailnetOrigin(origin) || extraTailnet.has(origin)) return;
+  extraTailnet.add(origin);
+  void refreshTargets();
+}
 // First-paint cache only: the page's client-state holds the theme and re-sends it through setThemeSource on load.
 const themeCache = themeSourceCache(userData);
 /** The files panel's downloads (host-downloads.ts): progress on the window, the Dock's Downloads stack, a broken one said. */
@@ -311,6 +382,7 @@ function onLauncherPage() {
 
 /** Sends the list to every host page (each with its own `current`) and to the launcher. */
 function announce() {
+  void refreshTargets();
   for (const host of allHosts()) {
     if (!host.contents.isDestroyed()) host.contents.send(CLIENT_WORKSTATIONS.changed, workstationRows(host.id));
   }
@@ -365,7 +437,7 @@ function applyProxy(origin: string): Promise<void> {
 function probeHost(row: RemoteRecord): Promise<void> {
   const running = probes.get(row.id);
   if (running) return running;
-  const task = remoteSession(row.origin).then(profile => probe(netRequest(net, profile, row.origin))).then(status => {
+  const task = remoteSession(row.origin).then(profile => probe(netRequest(nodeNet, profile, row.origin))).then(status => {
     if (remotes.get(row.id)?.origin === row.origin) setStatus(row.id, status);
   }).finally(() => probes.delete(row.id));
   probes.set(row.id, task);
@@ -380,11 +452,31 @@ function probeStale() {
   }
 }
 
+/** The node's login link, opened in the system browser, and the wait for it to come up: what opening a tailnet host
+ * (or 设置's login) needs first. Resolves the failure that stops the caller, or undefined to go on. */
+async function tailnetLogin(): Promise<WorkstationFailure | undefined> {
+  if (tsnode.running()) return undefined;
+  if (!await tsnode.wait(() => tsnode.running() || tsnode.authURL() !== '', 15_000)) {
+    return switchFailure('内置 Tailscale 节点未就绪；请在 设置 › 主机 › Tailscale 节点 里查看它的状态。');
+  }
+  if (tsnode.running()) return undefined;
+  const url = tsnode.authURL();
+  if (!url) return switchFailure('内置 Tailscale 节点未登录；请在 设置 › 主机 › Tailscale 节点 里登录。');
+  const { response } = await appUpdateDialog({ type: 'question', message: '登录 Tailscale',
+    detail: '连接 tailnet 上的主机需要先登录一次 Tailscale。登录链接会在系统浏览器里打开，批准后这里自动继续。',
+    buttons: ['取消', '打开浏览器登录'], defaultId: 1, cancelId: 0 });
+  if (response !== 1) return cancelled();
+  await shell.openExternal(url);
+  if (!await tsnode.wait(() => tsnode.running(), 600_000)) return switchFailure('等待 Tailscale 登录超时；完成后重新打开该主机。');
+  return undefined;
+}
+
 /** Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. */
 async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal) {
+  noteTailnet(origin);
   const profile = await remoteSession(origin);
   return signIn({
-    request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
+    request: netRequest(nodeNet, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
 }
@@ -641,7 +733,8 @@ async function withSwitch<T extends object>(task: () => Promise<WorkstationResul
   finally { switching = false; }
 }
 
-/** Signs in with the saved key, loads a new page hidden and shows it; a failure leaves the shown page. */
+/** Signs in with the saved key, loads a new page hidden and shows it; a failure leaves the shown page. A tailnet
+ * host's login is asked for before this (openHost, addHost): by the time a host is signed in, the node is up. */
 async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   const cached = hosts.get(row.id);
   // A page from before the host's CA changed lives in another partition: a new page replaces it (present).
@@ -665,12 +758,18 @@ async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   return { ok: true };
 }
 
-function openHost(id: WorkstationId): Promise<WorkstationResult> {
+/** A host is opened from the launcher's list or a page's menu; a tailnet one's login comes first, unlocked. */
+async function openHost(id: WorkstationId): Promise<WorkstationResult> {
   if (id === LOCAL_ID) return openNativeLocal();
-  return withSwitch(async () => {
-    const row = isRemoteId(id) ? remotes.get(id) : undefined;
-    return row ? openRemote(row) : notFound();
-  });
+  const row = isRemoteId(id) ? remotes.get(id) : undefined;
+  if (!row) return notFound();
+  // A tailnet host's login (the browser link, the wait for the node) happens before the switch lock: waiting for an
+  // approval must not make every other switch busy.
+  if (isTailnetOrigin(row.origin)) {
+    const login = await tailnetLogin();
+    if (login) return login;
+  }
+  return withSwitch(() => openRemote(row));
 }
 
 // ---- The local host ----
@@ -903,6 +1002,11 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown }, signal
     if (issue) return issueFailure(issue);
     const origin = workstationOrigin(draft.origin);
     const name = draft.name.trim();
+    // A tailnet address is signed in through the node: its login comes before the key is even checked.
+    if (isTailnetOrigin(origin)) {
+      const login = await tailnetLogin();
+      if (login) return login;
+    }
     // Always checks the key: a test before may have signed in with another one.
     const signedIn = await signInRemote(origin, name, draft.key, false, signal);
     // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
@@ -923,6 +1027,8 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown }, signal
 
 /** Closes a removed or moved host's page and clears its partition and status; the host itself is untouched. */
 function forget(row: RemoteRecord) {
+  extraTailnet.delete(row.origin);
+  void refreshTargets();
   const cached = hosts.get(row.id);
   if (cached && cached.origin === row.origin) dropHost(cached);
   statuses.delete(row.id);
@@ -952,6 +1058,11 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
       catch (error) { return { ok: false, code: 'invalid', field: 'origin', message: (error as Error).message }; }
     }
     const moved = origin !== row.origin;
+    // A move to the tailnet is a first opening of a tailnet host: its login comes before the address is checked.
+    if (moved && isTailnetOrigin(origin)) {
+      const login = await tailnetLogin();
+      if (login) return login;
+    }
     if (wanted.key) {
       const issue = keyIssue(wanted.key);
       if (issue) return issueFailure(issue);
@@ -1018,7 +1129,12 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
     channel: effectiveChannel(updateChannel), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
   async version(origin) {
-    const answer = await netCall(net, session.fromPartition('native-version-probe'), origin, '/api/version', {
+    // The probe's partition goes through the same proxy rules as the host's page partition would: a tailnet host's
+    // version check travels through the node too, and its credentials are answered on the request itself (nodeNet).
+    const profile = session.fromPartition('native-version-probe');
+    await partitions.prepare(profile, origin);
+    noteTailnet(origin);
+    const answer = await netCall(nodeNet, profile, origin, '/api/version', {
       method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
     });
     if (answer.status === 401) throw new NativeClientError('主机版本接口要求认证，无法确认这是原生主机。');
@@ -1178,9 +1294,24 @@ ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
   return { ok: true };
 });
 registerLinuxSandbox(ipcMain);
+// 设置 › 主机 › Tailscale 节点: the embedded node's state, and its login (the browser link and the wait in one call) and
+// logout. Every host page may read it: it is this app's own node, and its credential never crosses the bridge.
+handlePage(CLIENT_TAILSCALE.state, false, () => {
+  const state = tsnode.state();
+  const info = state?.info;
+  return state && { state: state.state, loginName: info?.loginName ?? '', tailnet: info?.tailnet ?? '',
+    keyExpiry: info?.keyExpiry ?? '', keyExpired: info?.keyExpired === true };
+});
+handlePage(CLIENT_TAILSCALE.login, false, () => tailnetLogin().then(failure => failure ?? { ok: true }));
+handlePage(CLIENT_TAILSCALE.logout, false, async () => {
+  try { await tsnode.logout(); } catch { return switchFailure('无法退出 Tailscale 登录，请稍后再试。'); }
+  return { ok: true };
+});
 void app.whenReady().then(() => {
   if (supportsLocal && !app.requestSingleInstanceLock()) { app.quit(); return; }
   app.on('second-instance', () => openWindow());
+  // The embedded node starts with the app: the tailnet hosts' partitions point at its proxy from the first request on.
+  tsnode.boot();
   if (appUpdate.available) {
     appNews = watchAppUpdate(() => appUpdate.peek(), version => {
       for (const host of allHosts()) if (!host.contents.isDestroyed()) host.contents.send(CLIENT_APP_UPDATE.changed, version);
@@ -1250,4 +1381,6 @@ void app.whenReady().then(() => {
   app.on('activate', () => { if (!stage) void startUp(); });
 });
 app.on('before-quit', event => appQuit.beforeQuit(event));
+// The embedded node goes with the app: the SIGTERM the node protocol ends on (a crash loop's restart timer stops too).
+app.on('will-quit', () => tsnode.stop());
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

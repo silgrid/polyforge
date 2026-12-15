@@ -29,7 +29,7 @@ function versionMethod(): ts.MethodDeclaration {
   }
   throw new Error('registered native version probe not found');
 }
-const versionFactory = new Function('netCall', 'net', 'session', 'NativeClientError',
+const versionFactory = new Function('netCall', 'nodeNet', 'session', 'NativeClientError', 'partitions', 'noteTailnet',
   `${stripTypeScriptTypes(`const version = ({ ${versionMethod().getText(source)} }).version;`)}\nreturn version;`);
 
 type Reply = { status: number; body?: string } | Error;
@@ -41,22 +41,24 @@ function fixture(reply: Reply) {
     netCall,
     { request(options: unknown) {
       requests.push(options);
-      const request = new EventEmitter();
-      return Object.assign(request, {
-        abort() {},
-        end(body?: string) {
-          assert.equal(body, undefined);
-          queueMicrotask(() => {
-            if (reply instanceof Error) { request.emit('error', reply); return; }
-            const response = Object.assign(new EventEmitter(), { statusCode: reply.status, headers: {} });
-            request.emit('response', response);
-            if (reply.body) response.emit('data', Buffer.from(reply.body));
-            response.emit('end');
-          });
-        },
-      });
+      // The net this probe uses answers the proxy's credential on the request itself (nodeNet): an EventEmitter is the
+      // request, with the methods netCall uses added.
+      const request = new EventEmitter() as unknown as { abort(): void; end(body?: string): void; emit(event: string, ...args: unknown[]): void; on(event: string, listener: (...args: never[]) => void): void };
+      request.abort = () => {};
+      request.end = (body?: string) => {
+        assert.equal(body, undefined);
+        queueMicrotask(() => {
+          if (reply instanceof Error) { request.emit('error', reply); return; }
+          const response = Object.assign(new EventEmitter(), { statusCode: reply.status, headers: {} });
+          request.emit('response', response);
+          if (reply.body) response.emit('data', Buffer.from(reply.body));
+          response.emit('end');
+        });
+      };
+      return request;
     } },
     { fromPartition(name: string) { assert.equal(name, 'native-version-probe'); return profile; } }, NativeClientError,
+    { prepare: async () => {} }, () => {},
   );
   const unexpected = (): never => assert.fail('version refusal must not access keys, state or the install flow');
   const deps: NativeDeps = {
