@@ -43,9 +43,13 @@ cp "$here/host-smoke/tailscale" "$work/bin/tailscale"
 
 # 1. the three test builds
 mapfile -t versions < <(cd "$src" && node --input-type=module -e '
-  import { localHostVersion } from "./packages/contract/src/versions.ts";
+  import { parseHostVersion } from "./packages/contract/src/versions.ts";
   const now = Date.now();
-  for (const minutes of [0, 1, 2]) console.log(localHostVersion(process.argv[1], new Date(now + minutes * 60_000)));
+  for (const minutes of [0, 1, 2]) {
+    const v = `${process.argv[1]}-local.${new Date(now + minutes * 60_000).toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
+    if (!parseHostVersion(v)) throw new Error(`not a host version: ${v}`);
+    console.log(v);
+  }
 ' "$version")
 (( ${#versions[@]} == 3 )) || { say "no local versions of $version"; exit 1; }
 for v in "${versions[@]}"; do
