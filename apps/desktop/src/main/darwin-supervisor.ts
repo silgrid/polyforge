@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs';
 
 const POLL_MS = 200;
 const CRASH_WINDOW_MS = 5 * 60_000;
-type Service = 'aihub' | 'station';
+// The third service is the host's own Tailscale node: it runs beside the readiness chain, so its exit never says the
+// host is crash-looping (its own backoff is all it gets).
+type Service = 'aihub' | 'station' | 'tailscaled';
 type Command = { file: string; args: string[]; options?: Pick<SpawnOptions, 'cwd' | 'env'> };
 type Child = {
   pid?: number;
@@ -18,7 +20,8 @@ type Options = {
   holdPath: string;
   /** The built-in AIHub's loopback port (host.json `aihubPort`): 8420 until an installation chose another. */
   aihubPort?: number;
-  command(service: Service): Command;
+  /** A service's command; undefined (only the node's, while host.json turns it off) is never started. */
+  command(service: Service): Command | undefined;
   hostOpActive?(): boolean;
   onCrashLoop?(service: Service): void;
 };
@@ -46,8 +49,8 @@ const defaults = (opts: Options): Dependencies => ({
 // Main process only. Host operations change the hold file, not the supervisor.
 export function superviseDarwinHost(options: Options, deps: Dependencies = defaults(options)) {
   const slot = (): Slot => ({ failedAt: 0, delay: 0 });
-  const services = { aihub: slot(), station: slot() };
-  const { aihub, station } = services;
+  const services = { aihub: slot(), station: slot(), tailscaled: slot() };
+  const { aihub, station, tailscaled } = services;
   let draining = false;
   let quitting: ReturnType<typeof Promise.withResolvers<boolean>> | undefined;
   let exits: number[] = [];
@@ -57,18 +60,21 @@ export function superviseDarwinHost(options: Options, deps: Dependencies = defau
     const now = Date.now();
     state.delay = now - state.failedAt >= CRASH_WINDOW_MS ? 1_000 : Math.min(Math.max(1_000, state.delay * 2), 30_000);
     state.failedAt = now;
-    if (!exited) return;
+    if (!exited || service === 'tailscaled') return;
     exits = exits.filter(at => now - at < CRASH_WINDOW_MS);
     const notify = exits.length === 2;
     exits = [...exits, now].slice(-3);
     if (notify) options.onCrashLoop?.(service);
   }
 
-  function start(service: Service) {
+  function start(service: Service, command: () => Command | undefined) {
     const state = services[service];
     if (Date.now() < state.failedAt + state.delay) return;
+    let own: Command | undefined;
+    try { own = command(); } catch { failed(service, false); return; }
+    if (!own) return;
     let child: Task['child'];
-    try { child = deps.spawn(options.command(service)); }
+    try { child = deps.spawn(own); }
     catch { failed(service, false); return; }
     const task: Task = { child, stopping: false, ready: false, probing: false };
     state.task = task;
@@ -107,18 +113,25 @@ export function superviseDarwinHost(options: Options, deps: Dependencies = defau
     if (quitting || draining) {
       if (station.task) return stop(station.task);
       if (aihub.task) return stop(aihub.task);
+      if (tailscaled.task) return stop(tailscaled.task);
       quitting?.resolve(true);
       draining = false;
       if (quitting || held) return;
     }
+    // The node is no part of the AIHub→station readiness chain: the app's switch (its command) starts and stops it.
+    let node: Command | undefined;
+    try { node = options.command('tailscaled'); } catch { /* unreadable input: no start this tick, like a failed spawn */ }
+    if (node) {
+      if (!tailscaled.task) start('tailscaled', () => node);
+    } else if (tailscaled.task) stop(tailscaled.task);
     if (!aihub.task) {
       if (station.task) return stop(station.task);
-      start('aihub');
+      start('aihub', () => options.command('aihub'));
     }
     const hub = aihub.task;
     if (!hub) return;
     if (hub.ready) {
-      if (!station.task) start('station');
+      if (!station.task) start('station', () => options.command('station'));
     } else if (!hub.probing) {
       void probe(hub);
     }

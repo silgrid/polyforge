@@ -130,6 +130,16 @@ export function startDarwinOp(op: DarwinOp, launch = spawnDetached): void {
   launch(buildHostOpLaunch('local', buildHostOpArgv(op)).argv);
 }
 
+/** The readdress operation: the bare ts.net name becomes the station's origins, and hostop restarts the station
+ * through the hold file. `from` is the current release, whose hostop runs the operation. */
+export async function darwinReaddress(paths: DarwinHostPaths, address: string): Promise<DarwinOp> {
+  const version = await currentRelease(paths);
+  if (!version) throw new Error('本机主机未安装。');
+  const id = `op_${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}_${randomBytes(4).toString('hex')}`;
+  return { id, kind: 'readdress', from: version, address, releaseDir: join(paths.releases, version),
+    releaseSource: JSON.parse(await readFile(join(paths.releases, version, '.release.json'), 'utf8')).source, client: 'mac-app' };
+}
+
 export type DarwinOpView = { done?: 'committed' | 'rolled-back' | 'failed'; step?: string; code?: string };
 
 /** Reads the operation's record and event log in hostop's own format; the result is the last event only. */

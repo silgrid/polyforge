@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import type { HostResources } from '@polyforge/contract';
 import { readHostResources } from './host-resources.ts';
 import { nativeLinuxHealth } from './native-health.ts';
-import type { NativeLinuxHealthOptions, NativeServices } from './native-health.ts';
+import type { NativeLinuxHealthOptions, NativeServices, NativeTailscaleOptions } from './native-health.ts';
+import type { TailscaleHealth } from './tailscale-node.ts';
+import { nativeTailscaleHealth } from './native-health.ts';
 import { messageOf } from '@polyforge/kernel';
 import { networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 
@@ -32,7 +34,7 @@ export type HealthRunView = {
   /** 清理: the doctor prune this check ran. */
   prune?: PruneTarget;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk;
-  native?: true; services?: NativeServices; installDisk?: HealthDisk;
+  native?: true; services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: HealthDisk;
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
   /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
@@ -63,6 +65,8 @@ export type HostHealthOptions = {
   /** The station pf's environment (assemble.ts pfEnv). */
   env: NodeJS.ProcessEnv;
   nativeLinux?: NativeLinuxHealthOptions;
+  /** The Mac host's own node: probed (and reported) only while host.json's switch is on. */
+  nativeTailscale?: NativeTailscaleOptions;
   request?: typeof fetch;
   origins: () => Promise<{ id: OriginId; url: string }[]>;
   /** The host's resources (host-resources.ts, the one reader); tests give a fixture. */
@@ -93,7 +97,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, nativeLinux, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
+export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
@@ -109,7 +113,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
       ...(current.doctor ? { doctor: current.doctor } : {}), ...(current.origins ? { origins: current.origins } : {}),
       ...(current.disk ? { disk: current.disk } : {}),
       ...(current.native ? { native: true } : {}), ...(current.services ? { services: current.services } : {}),
-      ...(current.installDisk ? { installDisk: current.installDisk } : {}),
+      ...(current.tailscale ? { tailscale: current.tailscale } : {}), ...(current.installDisk ? { installDisk: current.installDisk } : {}),
       ...(current.umask ? { umask: current.umask } : {}), ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
       ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}) };
   }
@@ -172,19 +176,26 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
       const found = await nativeLinuxHealth(state, nativeLinux.port, nativeLinux.installRoot, signal, nativeLinux.command);
       if (!signal.aborted) Object.assign(current, found);
     })();
+    const tailscale = (async () => {
+      if (!nativeTailscale) return;
+      // The switch off is the row's own answer: absent, not a state.
+      const found = await nativeTailscaleHealth(nativeTailscale, signal).catch(error => { console.warn(`[health] 读不到内置 Tailscale 节点：${messageOf(error)}`); });
+      if (!signal.aborted && found !== undefined) current.tailscale = found;
+    })();
     const node = (async () => {
       if (!harnessNode) return;
       const found = await harnessNode();
       if (!signal.aborted) current.harnessNode = found;
     })().catch(error => { if (!signal.aborted) console.warn(`[health] 读不到 Harness 用的 Node：${messageOf(error)}`); });
     // All end before the check does: a doctor that fails still leaves the origins' answers.
-    current.done = Promise.allSettled([doctor(current, signal), probes, disk, node, native]).then(([checked, probed, , , nativeResult]) => {
+    current.done = Promise.allSettled([doctor(current, signal), probes, disk, node, native, tailscale]).then(([checked, probed, , , nativeResult, nodeResult]) => {
       if (signal.aborted) {
         current.state = 'cancelled';
         return;
       }
       const failure = checked.status === 'rejected' ? checked.reason : probed.status === 'rejected' ? probed.reason
-        : nativeResult.status === 'rejected' ? new Error('未能完成原生主机状态检查。') : undefined;
+        : nativeResult.status === 'rejected' ? new Error('未能完成原生主机状态检查。')
+        : nodeResult.status === 'rejected' ? new Error('未能读取内置 Tailscale 节点的状态。') : undefined;
       if (failure === undefined) {
         current.state = 'done';
         return;

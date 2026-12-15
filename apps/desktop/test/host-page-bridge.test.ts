@@ -12,6 +12,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   linuxSandbox: [],
   setThemeSource: [],
   workstations: ['abort', 'add', 'generateKey', 'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update'],
+  mobileAccess: ['login', 'setEnabled', 'state'],
   remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget',
     'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
   nativeRemote: ['action', 'available', 'update'],
@@ -38,8 +39,9 @@ function calls(bridge: object): Record<string, string[]> {
 
 test('the host page bridge keeps every function a supported host page calls, older Bundles included', () => {
   const { ipc } = fakeIpc();
-  const { windowChrome: _chrome, linuxSandbox: _sandbox, ...rest } = PAGE_CALLS;
-  // The inset title bar is macOS's, the AppArmor state Linux's; everything else is the same.
-  assert.deepEqual(calls(hostPageBridge('darwin', ipc)), { windowChrome: PAGE_CALLS.windowChrome, ...rest });
+  const { windowChrome: _chrome, linuxSandbox: _sandbox, mobileAccess: _mobile, ...rest } = PAGE_CALLS;
+  // The inset title bar is macOS's, the AppArmor state Linux's, the Tailscale node the Mac app's own host's;
+  // everything else is the same.
+  assert.deepEqual(calls(hostPageBridge('darwin', ipc)), { windowChrome: PAGE_CALLS.windowChrome, mobileAccess: PAGE_CALLS.mobileAccess, ...rest });
   assert.deepEqual(calls(hostPageBridge('linux', ipc)), { linuxSandbox: PAGE_CALLS.linuxSandbox, ...rest });
 });

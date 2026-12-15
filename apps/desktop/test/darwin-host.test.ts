@@ -4,9 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
-import { clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostPort, powerGuard, resumeInterruptedOp, startDarwinHost } from '../src/main/darwin-host.ts';
+import {
+  clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostPort, hostTailscaleEnabled,
+  powerGuard, resumeInterruptedOp, setHostTailscaleEnabled, startDarwinHost,
+} from '../src/main/darwin-host.ts';
 import { darwinLocalHost } from '../src/main/darwin-host-app.ts';
-import { newestDevBuild } from '../src/main/darwin-host-release.ts';
+import { darwinReaddress, newestDevBuild, startDarwinOp } from '../src/main/darwin-host-release.ts';
+import type { TailscaleCli } from '@polyforge/host';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
@@ -40,7 +44,7 @@ test('the app clears stale children, resumes an interrupted operation, then supe
   assert.deepEqual(order, ['clear:30143', 'resume', 'supervise']);
   assert.equal(options!.holdPath, join(paths.hostDir, 'hold'));
   assert.equal(options!.aihubPort, 8420);
-  const hub = options!.command('aihub'), station = options!.command('station');
+  const hub = options!.command('aihub')!, station = options!.command('station')!;
   assert.equal(hub.file, join(paths.current, 'bin/pf'));
   assert.deepEqual(hub.args, ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8420']);
   assert.equal(station.file, join(paths.current, 'runtime/bin/node'));
@@ -64,7 +68,7 @@ test('a host.json aihubPort moves the AIHub listener, its readiness probe and th
   });
   assert.deepEqual(swept, [30143]);
   assert.equal(options!.aihubPort, 8437);
-  assert.deepEqual(options!.command('aihub').args, ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8437']);
+  assert.deepEqual(options!.command('aihub')!.args, ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8437']);
 });
 
 test('only listeners running from the install directory are ended', async t => {
@@ -88,6 +92,65 @@ test('the stale-children sweep asks lsof for the host.json aihubPort, not the de
   }, pid => killed.push(pid));
   assert.deepEqual(asked, ['-iTCP:8437', '-iTCP:30143']);
   assert.deepEqual(killed, [21, 22]);
+});
+
+test('the stale-children sweep ends a tailscaled holding the node\'s state directory, port listeners by exe', async t => {
+  const paths = home(t);
+  const asked: string[] = [];
+  const killed: number[] = [];
+  await clearStaleChildren(paths, 30143, async (file, args) => {
+    if (file === '/usr/sbin/lsof') return { code: 1, stdout: '' };
+    if (file === '/bin/ps') return { code: 0, stdout: `${paths.install}/releases/${A}/runtime/bin/node\n` };
+    asked.push(args[1]!);
+    return { code: 0, stdout: '31\n32\n' };
+  }, pid => killed.push(pid));
+  assert.deepEqual(asked, [`${paths.state}/tailscale`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')]);
+  assert.deepEqual(killed, [31, 32]);
+});
+
+test('startDarwinHost passes the node\'s command while the switch is on, and none while it is off', async t => {
+  for (const [enabled, expected] of [[true, true], [false, false]] as const) {
+    const paths = home(t);
+    writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ tailscaleEnabled: enabled }));
+    let options: Parameters<typeof import('../src/main/darwin-supervisor.ts').superviseDarwinHost>[0] | undefined;
+    await startDarwinHost(paths, () => {}, {
+      clear: () => Promise.resolve(), resume: () => false,
+      supervise: opts => { options = opts; return { quit: async () => true }; },
+    });
+    assert.equal(hostTailscaleEnabled(paths), enabled);
+    const node = options!.command('tailscaled');
+    if (!expected) { assert.equal(node, undefined); continue; }
+    assert.equal(node!.file, join(paths.current, 'tailscale', 'tailscaled'));
+    assert.deepEqual(node!.args, ['--tun=userspace-networking', `--statedir=${join(paths.state, 'tailscale')}`,
+      `--socket=${join(paths.state, 'tailscale', 'tailscaled.sock')}`, '--port=0', '--no-logs-no-support']);
+  }
+});
+
+test('the switch write is atomic in host.json and keeps the rest of the file', t => {
+  const paths = home(t);
+  writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143, origin: 'http://127.0.0.1:30143' }));
+  setHostTailscaleEnabled(paths, false);
+  assert.deepEqual(JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')),
+    { port: 30143, origin: 'http://127.0.0.1:30143', tailscaleEnabled: false });
+  assert.equal(hostTailscaleEnabled(paths), false);
+  setHostTailscaleEnabled(paths, true);
+  assert.equal(hostTailscaleEnabled(paths), true);
+  assert.equal(existsSync(`${join(paths.hostDir, 'host.json')}.partial`), false);
+});
+
+test('the readdress op runs hostop from the current release with the bare ts.net name', async t => {
+  const paths = home(t);
+  release(paths, A, 'a');
+  symlinkSync(`releases/${A}`, paths.current);
+  const op = await darwinReaddress(paths, 'mac.tail.ts.net');
+  assert.deepEqual(op, { id: op.id, kind: 'readdress', from: A, address: 'mac.tail.ts.net',
+    releaseDir: join(paths.releases, A), releaseSource: { type: 'channel', sha256: sha('a') }, client: 'mac-app' });
+  const dir = join(paths.releases, A);
+  const argv = [join(dir, 'runtime/bin/node'), join(dir, 'hostop/hostop.mjs'),
+    'readdress', '--op', op.id, '--client', 'mac-app', '--address', 'mac.tail.ts.net'];
+  const launched: (readonly string[])[] = [];
+  startDarwinOp(op, args => launched.push(args));
+  assert.deepEqual(launched, [argv]);
 });
 
 test('an operation whose process is gone runs again with --resume; a live or stuck one does not', t => {
@@ -149,6 +212,7 @@ function app(t: TestContext, terminal: 'committed' | 'rolled-back', answers: boo
     notify: text => notified(text), confirm: async () => answers.shift() ?? true, confirmUninstall: async () => ({ deleteData }), open() {}, quitApp() {},
     blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); },
+    openExternal: () => {},
     channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }),
     wait: async () => {},
@@ -238,4 +302,84 @@ test('the app update first pauses the local host and refuses while a host operat
     ['--json pause', '--json pause', '--json resume']);
   writeFileSync(f.paths.hostOp, opState({}));
   assert.equal(await f.host.pauseForUpdate(), false);
+});
+
+/** A darwinLocalHost whose node answers from an offline stand-in CLI (no tailnet, no binaries). */
+function nodeApp(t: TestContext, cli: TailscaleCli, launched: (readonly string[])[], opened: string[], ipc?: string[]) {
+  const paths = home(t);
+  release(paths, A, 'a');
+  symlinkSync(`releases/${A}`, paths.current);
+  writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143 }));
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify() {}, confirm: async () => false, confirmUninstall: async () => undefined,
+    open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, channel: async () => undefined,
+    openExternal: url => opened.push(url), tailscaleCli: cli,
+    start: async () => ({ quit: async () => true }), wait: async () => {},
+    ...(ipc && { ipc: { handle: (channel: string) => ipc.push(channel) } }),
+    launch(argv) {
+      launched.push(argv);
+      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step: 'readdress-apply', ev: 'committed' })}\n`);
+    },
+  });
+  t.after(() => host.quit());
+  return { paths, host };
+}
+
+test('login opens the browser link, then Serve and the readdress put the host on ts.net', async t => {
+  const dns = 'mac.tail.ts.net';
+  const opened: string[] = [];
+  const serveCalls: (readonly string[])[] = [];
+  let loginPolls = 0;
+  let signedIn = false;
+  const cli: TailscaleCli = async args => {
+    if (args[0] === 'status') {
+      // The browser page the login opens shows once before the login completes.
+      if (!signedIn || ++loginPolls === 1) return { code: 0, stdout: JSON.stringify({ BackendState: 'NeedsLogin', AuthURL: 'https://login.example/x' }), stderr: '' };
+      return { code: 0, stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: [dns] }), stderr: '' };
+    }
+    if (args[0] === 'up') { signedIn = true; return { code: 0, stdout: '', stderr: '' }; }
+    if (args[0] === 'serve' && args[1] === 'status') {
+      if (!serveCalls.length) return { code: 0, stdout: '{}', stderr: '' };
+      const web = Object.fromEntries([443, 8443].map((port, i) =>
+        [`${dns}:${port}`, { Handlers: { '/': { Proxy: `http://127.0.0.1:${30143 + i}` } } }]));
+      return { code: 0, stdout: JSON.stringify({ TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: web }), stderr: '' };
+    }
+    serveCalls.push([...args]);
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const launched: (readonly string[])[] = [];
+  const channels: string[] = [];
+  const { host } = nodeApp(t, cli, launched, opened, channels);
+  const before = await host.mobile.state();
+  assert.equal(before.phase, 'signed-out');
+  assert.deepEqual(channels.sort(), ['client-mobile-access:login', 'client-mobile-access:set-enabled', 'client-mobile-access:state']);
+  assert.deepEqual(await host.mobile.login('mac-node'), { ok: true });
+  assert.deepEqual(opened, ['https://login.example/x']);
+  assert.ok(serveCalls.some(args => args.join(' ').includes('--https=443') && args.includes('http://127.0.0.1:30143')));
+  assert.ok(serveCalls.some(args => args.join(' ').includes('--https=8443') && args.includes('http://127.0.0.1:30144')));
+  assert.equal(launched[0]![2], 'readdress');
+  assert.deepEqual(launched[0]!.slice(5), ['--client', 'mac-app', '--address', dns]);
+  const after = await host.mobile.state();
+  assert.equal(after.phase, 'serving');
+  assert.equal(after.dnsName, dns);
+  assert.deepEqual(await host.mobile.setEnabled(false), { ok: true });
+  const off = await host.mobile.state();
+  assert.equal(off.phase, 'off');
+});
+
+test('a login refused while one runs; a tailnet without HTTPS certificates names the reason', async t => {
+  const cli: TailscaleCli = async args => {
+    if (args[0] === 'up') return { code: 0, stdout: '', stderr: '' };
+    return { code: 0, stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'mac.tail.ts.net.' }, CertDomains: [] }), stderr: '' };
+  };
+  const { paths, host } = nodeApp(t, cli, [], []);
+  writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143 }));
+  const first = host.mobile.login('');
+  assert.deepEqual(await host.mobile.login(''), { ok: false, code: 'busy', message: '上一次登录或发布还没有结束，请稍候。' });
+  assert.deepEqual(await first, { ok: false, code: 'https-unavailable',
+    message: 'tailnet 未启用 HTTPS 证书，手机无法经 ts.net 访问；请在 Tailscale 管理后台的 DNS 页开启后重试。' });
 });
