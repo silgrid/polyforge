@@ -4,6 +4,7 @@
 // consumer's pin and fingerprint come from.
 import assert from 'node:assert/strict';
 import { X509Certificate, createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -68,16 +69,13 @@ test('ensureHostCert signs the pair the first time: both files 0600, SAN by IP a
   assert.equal(view.subject, 'CN=192.0.2.10');
   // Safari only trusts the profile Apple allows: ≤825-day validity plus serverAuth, CA and key usages.
   assert.equal((Date.parse(view.validTo) - Date.parse(view.validFrom)) / 86_400_000, 800);
-  const serverAuth = Buffer.from('06082B06010505070301', 'hex'); // OID 1.3.6.1.5.5.7.3.1 (id-kp-serverAuth)
-  // Node's typings lag behind its own accessor; the extension entries themselves say what the profile asks for.
-  const extensions = (view as typeof view & { extensions: { oid: string; critical: boolean; value: Buffer }[] }).extensions;
-  const eku = extensions.find(e => e.oid === '2.5.29.37');
-  assert.ok(eku && eku.value.includes(serverAuth));
-  const constraints = extensions.find(e => e.oid === '2.5.29.19');
-  assert.ok(constraints?.critical && view.ca);
-  const keyUsage = extensions.find(e => e.oid === '2.5.29.15');
-  assert.ok(keyUsage?.critical);
-  assert.equal(keyUsage!.value[keyUsage!.value.length - 1]! & 0xa4, 0xa4); // digitalSignature | keyEncipherment | keyCertSign
+  // Node 24 has no x509.extensions accessor: its keyUsage getter names the EKU OIDs, and the signer's own
+  // tool reads the two bit-level extensions back.
+  assert.ok(view.ca);
+  assert.deepEqual(view.keyUsage, ['1.3.6.1.5.5.7.3.1']); // id-kp-serverAuth
+  const ext = (name: string) => execFileSync('openssl', ['x509', '-in', cert, '-noout', '-ext', name], { encoding: 'utf8' });
+  assert.match(ext('keyUsage'), /X509v3 Key Usage: critical\s+Digital Signature, Key Encipherment, Certificate Sign/);
+  assert.match(ext('basicConstraints'), /X509v3 Basic Constraints: critical\s+CA:TRUE/);
   assert.equal(parseHostCert(readFileSync(cert, 'utf8'))!.pin, first.pin);
 });
 
