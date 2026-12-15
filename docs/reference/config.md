@@ -232,20 +232,27 @@ ordinary `HOME` for `~/.config/polyforge/config.toml` and
 | Setting | Native station |
 | --- | --- |
 | `PF_STATION_STATE` | Station state, default `~/.local/state/polyforge/station`; a root installation sets `/var/lib/polyforge/station`. |
-| `PF_STATION_PORT` | Loopback page listener on port `P`, default `30141`, range 1–65534. The preview listener uses loopback port `P+1`. Host installation records `P` in `host.json`: the desktop preflight picks the first free adjacent pair in `30141`–`30198` and passes it to the install; an already configured pair is reused, and a later operation naming another port is refused. |
-| `PF_STATION_ORIGIN` | Origin served on the page listener in addition to its loopback origin; defaults to the loopback origin. On a native host hostop writes the embedded Tailscale node's `https://…ts.net` origin here after the node's login; set the HTTPS origin with no path. |
+| `PF_STATION_PORT` | Page listener on port `P`, default `30141`, range 1–65534. The preview listener uses port `P+1`. Host installation records `P` in `host.json`: the desktop preflight picks the first free adjacent pair in `8443`–`8500` (the AIHub port never colliding with it) and passes it to the install with the external address; a port you name yourself (`1024`–`65534`) is used as given — a taken pair fails the check instead of being swapped — and an already configured pair is reused, a later operation naming another port being refused. |
+| `PF_STATION_ORIGIN` | Origin served on the page listener in addition to its loopback origin; defaults to the loopback origin. On a native host hostop writes the install's `--address` origin here — `https://<对外地址>[:<P>]`, the certificate's name; on a Mac local host the app rewrites it to the node's `https://…ts.net` origin after the Tailscale login. Set the HTTPS origin with no path. |
 | `PF_STATION_PREVIEW_ORIGIN` | Preview origin for that page, with the same scheme and host but a different port. Defaults to the loopback preview origin for a loopback page, or port 8443 of the configured page origin. |
 | `PF_STATION_AIHUB_PORT` | The built-in AIHub's loopback port, default `8420`. The desktop preflight picks the first free port in `8420`–`8459` (never the page or preview port) and host installation writes it into `station.env`; the preview deny list and the built-in connection check (`packages/hub/src/host-aihub.ts`) read it, and `host.json`'s `aihubPort` records it. |
 
-A native Linux host also runs the embedded Tailscale node as the third
-unit, `polyforge-tailscale.service`: the release's own `tailscaled` in
-userspace mode, with its socket and state directory under
-`<state>/tailscale`, run as the service account. The station is ordered
-after it (and after the built-in AIHub) but wants only the AIHub, so the
-host keeps serving while the node is down or restarting; the node is
-not part of the station's readiness probes or the upgrade verification,
-and the install account's sudoers grants cover it like the other two
-units.
+A native Linux host runs two systemd units: the built-in AIHub, then the
+station — ordered after the AIHub, whose readiness it wants. Whether the
+station serves plain HTTP on loopback or HTTPS on every interface is
+decided by its own certificate pair under the state directory,
+`<state>/host/tls/server.crt` with `server.key`: both files present and it
+binds `0.0.0.0` and answers `https://` on the loopback pair too; neither
+present and it stays on `http://127.0.0.1`. Exactly one of the two files
+is a broken setup the boot refuses to guess. The install signs the pair
+with the host's `openssl` (the preflight checks for it) for the external
+address, 800 days, no CA and no chain; `hostop readdress` rewrites the
+origins — optionally signing a fresh pair — and restarts the station.
+The station's readiness probes follow the mode the files decide. On a
+Mac local host `host.json`'s `tailscaleEnabled` (default on) says whether
+the app's supervisor runs its built-in `tailscaled` for the phones; a
+Linux host runs no Tailscale unit at all (the bundle still ships the
+programs).
 
 Native station reads the host login key from the first line of
 `<state>/host/host-key`, not from an environment variable.

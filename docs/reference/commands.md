@@ -155,8 +155,10 @@ operator select a primary machine. Open a project to manage members and
 roles. These are authenticated host views, not step-agent operations.
 
 The native Linux host's signed-in health page runs `pf --json doctor` without
-prune flags. Its systemd, host operation, Tailscale and host filesystem checks
-are separate page results, not `pf doctor` checks or exit-code inputs.
+prune flags. Its systemd, host operation, certificate-expiry and host
+filesystem checks are separate page results, not `pf doctor` checks or
+exit-code inputs; a Mac local host's page also reports its built-in
+Tailscale node, which no Linux host has.
 The page uses the same check names as the CLI. The per-Cell reload check
 warns about pending or overridden settings; it never changes the exit code.
 Host operation readiness probes are separate from the doctor verdict.

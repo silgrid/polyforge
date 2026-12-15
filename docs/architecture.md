@@ -21,6 +21,17 @@ names, not instructions to start another service. The Go AIHub runs as a
 separate process. The built-in one ships inside the host Bundle; the team
 server ships first when a release updates both.
 
+The station serves its page itself. A native Linux host binds its external
+address and answers `https` with the one self-signed certificate the
+install signs for it (800 days, no CA, no chain, never re-signed in
+place); a Mac local host instead publishes its built-in Tailscale node's
+`ts.net` name, whose certificate the tailnet signs. Trust in the
+self-signed certificate follows its SHA-256, never the host's name: the
+desktop pins the fingerprint per saved host, the Android app checks the
+pin that rides in the pairing code before it trusts, and an iPhone
+installs the certificate itself first. A rotated certificate is a new
+fingerprint — every pinned client refuses it until it re-pins.
+
 The CLI uses the socket for business operations, not a direct connection
 to the team's server. The station authenticates each call and applies the
 operation's reachability rule before invoking a service. The contract's

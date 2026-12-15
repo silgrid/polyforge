@@ -191,7 +191,7 @@ docker exec "$station" /opt/polyforge/bootstrap/bootloader aihub start
 
 ### 对外访问
 
-设置 › 主机 ›「对外访问」把主机接入你自己的 tailnet（Tailscale 的私有网络）。手机装 Tailscale 并登录同一账号后，用 `https://<主机名>.<tailnet>.ts.net` 打开主机，不需要域名、公网端口或自己的证书。
+设置 › 主机 ›「对外访问」把**容器主机**接入你自己的 tailnet（Tailscale 的私有网络）。手机装 Tailscale 并登录同一账号后，用 `https://<主机名>.<tailnet>.ts.net` 打开主机，不需要域名、公网端口或自己的证书。（原生 Linux 主机不走这条路：station 自己在对外地址上提供 HTTPS，见 [docs/install.md](../../docs/install.md)；Mac 本机主机的内置节点见 [desktop/README.md](../desktop/README.md)。）
 
 - **运行方式**：tailscaled 由 Bundle 启动器在容器里以用户态网络运行，不需要 `NET_ADMIN` 或 `/dev/net/tun`。
 - **安装**：Tailscale 客户端在第一次打开时从 pkgs.tailscale.com 下载，校验 Tailscale 的签名和 sha256 后装进 `station/tailscale/bin/`，不进 `PATH`。更新由设置页手动触发。
@@ -325,7 +325,7 @@ caddy=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filt
 docker exec "$caddy" cat /data/caddy/pki/authorities/local/root.crt > workstation-ca.crt
 ```
 
-手机（dev.31）：经「对外访问」的 ts.net 地址用 Tailscale 签发的公网受信证书（`tailscale serve --https=443`），手机什么都不用装。直连 IP 时，安卓 App 扫「添加手机」的码：码里带这张根证书的 SHA-256，App 配对前从主机下载根证书（`GET /api/devices/ca`）、核对指纹，之后只对这台主机信任由它签发、与主机地址相符、在有效期内的证书，系统信任库和其他主机不受影响（安卓 App 说明「主机自己签发的证书」）。主机经 Caddy 拿到根证书：`Caddyfile.linux` 在 compose 网络里另开一个明文监听 `:8079`，任何路径都只回 `root.crt`（同目录的私钥永远不出），安装器不发布这个端口；station 的 `PF_STATION_HTTPS_CA_URL`（`compose.linux.yaml`）指向它。这两处都由安装器写入，dev.31 之前装的主机要用 0.3.0-dev.31 或更新的安装包 `--upgrade` 一次，否则「添加手机」提示主机没有给出证书指纹。手机浏览器直连仍须先手动信任上面导出的根证书，或改走 ts.net 地址。
+手机（dev.31）：经「对外访问」的 ts.net 地址用 Tailscale 签发的公网受信证书（`tailscale serve --https=443`），手机什么都不用装。`GET /api/devices/ca` 只答主机自己签发的证书（原生 Linux 主机；见[主机服务说明](service.md)），容器主机没有这种证书，端点答 404 `no-host-ca`，配对码也不带证书指纹：安卓 App 直连容器主机的 IP 时，须先手动信任上面导出的根证书（系统信任库装了它，探测和页面就能过），或改走 ts.net 地址；iPhone 同样先手动信任根证书再用 Safari。
 
 外层 Caddy 已负责公网 TLS 时，以 `--bind 127.0.0.1` 安装，两层使用同一个域名，外层转发 Host 和 Origin 并用该域名做 SNI。
 
@@ -345,7 +345,7 @@ office.example.com {
 
 ### 网页标签与预览端口
 
-页面的「网页」标签从主机的**预览来源**载入开发服务器的页面：同一个主机名换一个端口（`--preview-port`），所以开发页与主机页不同源，开发页脚本碰不到主机页面的窗口（Mac 应用的应用桥在上面），也不能用主人的登录调主机的 API（polyforge#333）。安装器把预览端口与 `--port` 发布在同一地址上、接到同一个入口：HTTP 发布到主机服务的 `30141`，HTTPS 发布到 Caddy 的 `8443`（`Caddyfile.linux` 的第二个站点，同一张证书；`WORKSTATION_PREVIEW_SITE` 是 `--host` 加 `:8443`，IPv6 带方括号），并把 `PF_STATION_PREVIEW_ORIGIN`（如 `https://office.example.com:8443`）写进 override；station 按请求的 Host 区分它，在那里只答开发页和网页标签的外壳页，见[主机服务说明](service.md)「预览来源」。override 里主机端口那一行写在前面，旧版安装器 `--upgrade` 读第一行，回退后预览端口随之去掉。安装完成时输出多一行 `Preview origin (网页 tab): <地址>`。
+页面的「网页」标签从主机的**预览来源**载入开发服务器的页面：同一个主机名换一个端口（`--preview-port`），所以开发页与主机页不同源，开发页脚本碰不到主机页面的窗口（Mac 应用的应用桥在上面），也不能用主人的登录调主机的 API（polyforge#333）。安装器把预览端口与 `--port` 发布在同一地址上、接到同一个入口：HTTP 发布到主机服务的 `30141`，HTTPS 发布到 Caddy 的 `8443`（`Caddyfile.linux` 的第二个站点，同一张证书；`WORKSTATION_PREVIEW_SITE` 是 `--host` 加 `:8443`，IPv6 带方括号），并把 `PF_STATION_PREVIEW_ORIGIN`（如 `https://office.example.com:8443`）写进 override；station 按请求的 Host 区分它，在那里只答开发页和网页标签的外壳页，见[主机服务说明](service.md)「预览来源」。override 里主机端口那一行写在前面，旧版安装器 `--upgrade` 读第一行，回退后预览端口随之去掉。安装完成时输出多一行 `Preview origin (网页 tab): <地址>`。原生 Linux 主机不经这个安装器：预览来源是同一对外地址的页面端口＋1，由 hostop 写入（见 [docs/reference/config.md](../../docs/reference/config.md) 的 Native Linux station）。
 
 - **端口检查**：预览端口和 `--port` 一样在改动任何东西之前检查（见「同一台服务器上的多台主机」）。新装时被占就退出：`install-workstation: 预览端口 <N> 已被…，请用 --preview-port 换一个（或换一个 --port）。这次没有改动任何东西。`。`--upgrade`（含 Mac 应用的「升级镜像」）没给 `--preview-port` 时只打印一行原因，这次不发布预览端口，主机照常升级；之后的页面不开网页标签，端口改在新页面打开，直到换一个空闲端口重跑 `--upgrade --preview-port <端口>`。
 - **防火墙与外层代理**：预览端口和主机端口一样要放行；经外层代理（「HTTPS 与外层代理」）或 SSH 隧道访问时也要多转一个端口，且两边端口号相同（浏览器带的 Host 要与 `PF_STATION_PREVIEW_ORIGIN` 一致，主机端口本来就有同样的要求），例如 `ssh -L 3027:127.0.0.1:3027 -L 3028:127.0.0.1:3028 服务器`。没转时网页标签里会说预览端口连不上，并给「在新窗口打开」。
