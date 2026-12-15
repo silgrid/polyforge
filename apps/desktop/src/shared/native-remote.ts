@@ -30,13 +30,15 @@ export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseS
 );
 export type NativeAihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
 /** What the uninstall and AIHub controls show; the dangerous ones are enabled only once the user retypes `hostname`. */
-export type NativeManage = { version: string | null; hostname: string; snapshots: string[] };
+export type NativeManage = { version: string | null; hostname: string; snapshots: string[]; origin?: string };
 export type NativeRequestTarget = { id: string; attempt: number };
 export type NativeRequestAction = 'force' | 'cancel';
 type NativePlatform = 'linux/amd64' | 'linux/arm64';
 export type NativeProgress = {
   status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked';
   reason?: string;
+  /** The polled operation is a readdress: a committed result moves the saved record, whichever session polls it. */
+  readdress?: true;
   events: { step: string; ev: string; detail?: string; code?: string }[];
   requestTarget?: NativeRequestTarget;
   /** An ordinary uninstall waits for the root uninstall program, run with the account's sudo password. */
@@ -327,12 +329,13 @@ export class NativeRemote {
   }
 
   async manage(): Promise<NativeManage> {
-    const [release, hostname, list] = await Promise.all([this.installed(), this.output('uname', '-n'), this.output('find', `${this.stateDir}/aihub/snapshots`,
-      '-mindepth', '2', '-maxdepth', '2', '-type', 'f', '-name', 'manifest.json', '-printf', '%P\\n')]);
+    const [release, hostname, list, origin] = await Promise.all([this.installed(), this.output('uname', '-n'), this.output('find', `${this.stateDir}/aihub/snapshots`,
+      '-mindepth', '2', '-maxdepth', '2', '-type', 'f', '-name', 'manifest.json', '-printf', '%P\\n'), this.origin()]);
     if (!hostname) throw new NativeClientError('无法读取主机名。');
     const snapshots = (list ?? '').split('\n').map(line => line.slice(0, -'/manifest.json'.length))
       .filter(name => snapshotName.test(name) && !name.endsWith('.partial')).sort().reverse();
-    return { version: release?.version ?? null, hostname, snapshots };
+    // The recorded origin lets the management area prefill the host's current host:port (readdress's default).
+    return { version: release?.version ?? null, hostname, snapshots, ...(origin !== undefined && { origin }) };
   }
 
   /** An uninstall that deletes data removes <state> last; once its bundle is gone the client finishes that, and no <state> means done. */
@@ -563,6 +566,7 @@ export class NativeRemote {
       await resume.run();
     }
     return { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }), ...(needsSudo && { needsSudo }),
+      ...(intent.op.kind === 'readdress' && { readdress: true as const }),
       events: events.slice(-40).map(({ step, ev, detail, code }) => ({ step, ev, ...(detail && { detail: detail.slice(0, 400) }),
         ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) })) };
   }

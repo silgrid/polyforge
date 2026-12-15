@@ -15,6 +15,13 @@ const statusText: Record<NativeProgress['status'], string> = {
 // The address shape the hostop CLI accepts: a DNS name or an IPv4 literal; an install's port rides separately.
 const hostOnly = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const hostWithPort = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
+/** The host:port of a recorded origin: what the management area prefills as the host's current address. */
+const addressOfOrigin = (origin: string): string => {
+  try {
+    const url = new URL(origin);
+    return url.port ? `${url.hostname}:${url.port}` : url.hostname;
+  } catch { return ''; }
+};
 
 export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; installOnly?: boolean; onClose(): void;
@@ -26,6 +33,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const ordinary = chooseAccount && user.trim() !== 'root';
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
+  const [manageAddress, setManageAddress] = useState('');
   const [pagePort, setPagePort] = useState('');
   const [checkedPort, setCheckedPort] = useState<number | undefined>();
   const [rotate, setRotate] = useState(false);
@@ -104,6 +112,10 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       setSnapshot(result.manage.snapshots[0] ?? '');
       setDeleteData(false);
       setTypedHost('');
+      // The readdress area starts at the host's current origin (host:port), not the bare SSH name: a port-less default
+      // would move the origin to port 443 while the station still serves its own port.
+      const current = result.manage.origin !== undefined ? addressOfOrigin(result.manage.origin) : '';
+      setManageAddress(typed => typed.trim() ? typed : current);
     }
     if (result.opened) onClose();
     return result;
@@ -152,6 +164,8 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const hostKey = fingerprint?.hostKey;
   // The port the user named: absent means the host picks a free pair itself; out of range only says so here.
   const namedPort = pagePort.trim() === '' ? undefined : Number(pagePort);
+  // The readdress area's hint needs the host's current address to tell a change from a retype of the same one.
+  const originAddress = addressOfOrigin(manage?.origin ?? '');
   const portOk = namedPort === undefined || (Number.isInteger(namedPort) && namedPort >= 1024 && namedPort <= 65534);
   const addressOk = hostOnly.test(address.trim());
   const installInput: NativeStart = { kind: 'install', version: candidate, address: address.trim(),
@@ -229,18 +243,20 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
             onClick={() => start({ action: 'aihub', kind: 'aihub-clear' })}>清空隔离区</Button>
         </p>
         <p>
-          <Field label="对外地址（可含端口）"><input value={address} disabled={pending || auto}
-            onChange={event => setAddress(event.target.value)} /></Field>
+          <Field label="对外地址（可含端口）"><input value={manageAddress} disabled={pending || auto}
+            onChange={event => setManageAddress(event.target.value)} /></Field>
           <label className="workstation-dialog-check">
             <input type="checkbox" checked={rotate} disabled={pending || auto} onChange={event => setRotate(event.target.checked)} />同时轮换证书（旧证书作废，保存的记录会更新）
           </label>{' '}
-          <Button disabled={pending || auto || !hostWithPort.test(address.trim())}
+          <Button disabled={pending || auto || !hostWithPort.test(manageAddress.trim())}
             onClick={() => void run(async () => {
               setRequestNotice('');
               setManage(undefined);
-              try { await request(session, { action: 'readdress', address: address.trim(), ...(rotate && { rotateCert: true as const }) }); }
+              try { await request(session, { action: 'readdress', address: manageAddress.trim(), ...(rotate && { rotateCert: true as const }) }); }
               finally { setAuto(true); }
             })}>修改对外地址 / 轮换证书</Button>
+          {originAddress !== '' && manageAddress.trim() !== originAddress && !rotate &&
+            <p role="alert">不轮换证书时证书仍只含旧地址：iPhone 需要勾选轮换并重新安装证书。</p>}
         </p>
       </>)}
       {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p>

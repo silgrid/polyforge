@@ -134,7 +134,7 @@ function managed() {
     start: async () => {},
     poll: async () => host.progress,
   } as unknown as NativeDeps;
-  return { flow: new NativeRemote(deps), calls, host, get intent() { return intent; } };
+  return { flow: new NativeRemote(deps), deps, calls, host, get intent() { return intent; } };
 }
 
 test('AIHub operations and a data-deleting uninstall launch the current release with their own flags', async () => {
@@ -174,6 +174,19 @@ test('a readdress launches the current release, naming its address and an option
   const plain = f.intent!.op as HostOpRequest;
   assert.ok(plain.kind === 'readdress' && plain.rotateCert === undefined && plain.address === '192.0.2.10');
   assert.deepEqual(buildHostOpArgv(plain).slice(-2), ['--address', '192.0.2.10']);
+});
+
+test('polling a committed readdress carries the marker, whichever session polls it', async () => {
+  const f = managed();
+  await f.flow.readdress('box.example', true);
+  f.host.progress = { status: 'committed', events: [] };
+  // Another session — one that never started the operation — still learns what committed, so the saved record can
+  // move even after the dialog that began the readdress closed.
+  const other = new NativeRemote(f.deps);
+  assert.deepEqual(await other.poll(), { status: 'committed', readdress: true, events: [] });
+  // An operation of another kind never claims the marker.
+  await f.flow.uninstall(from, async () => true);
+  assert.equal((await f.flow.poll())?.readdress, undefined);
 });
 
 test('a data-deleting uninstall finishes by removing <state>, and a host without <state> reads as done', async () => {

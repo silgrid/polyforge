@@ -68,8 +68,6 @@ type Session = {
   target: SshTarget;
   hostKey: SshHostKey;
   busy: boolean;
-  /** A readdress this session started and whose committed progress still has to reach the saved record. */
-  readdress?: boolean;
   /** The request in flight: close() aborts it, which drops its login or connection at once. */
   abort?: AbortController;
 };
@@ -296,19 +294,16 @@ export class RemoteInstaller {
         }
         if (input.action === 'poll') {
           const progress = await remote.poll();
-          // The readdress this session started has committed: read the host's new origin and certificate and move the
-          // saved record to them (main reopens the page on its new partition).
-          if (session.readdress && progress?.status === 'committed') {
-            session.readdress = false;
-            await this.readdressApplied(session, remote);
-          }
+          // A committed readdress moves the saved record to the host's new origin and certificate whichever session
+          // polls it — the one that started the operation may be long closed (NativeRemote.poll marks the progress,
+          // so this needs no session flag).
+          if (progress?.readdress && progress.status === 'committed') await this.readdressApplied(session, remote);
           return { ok: true as const, progress };
         }
         if (input.action === 'readdress') {
           if (typeof input.address !== 'string' || input.address === '' || input.address.length > 300 ||
               (input.rotateCert !== undefined && input.rotateCert !== true)) return failure('remote-failed');
           await remote.readdress(input.address, input.rotateCert === true);
-          session.readdress = true;
           return { ok: true as const };
         }
         if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await remote.connect(input.name) };
@@ -351,7 +346,7 @@ export class RemoteInstaller {
     }));
   }
 
-  /** The saved host this session readdressed, its record now moved to the host's new origin and certificate. */
+  /** The saved host at this session's target, its record now moved to the host's new origin and certificate. */
   private async readdressApplied(session: Session, remote: NativeRemote): Promise<void> {
     if (!this.deps.readdressed) return;
     const targets = await this.targets();
