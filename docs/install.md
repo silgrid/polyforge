@@ -22,8 +22,10 @@ workspace) are defined on the [concepts page](concepts.md).
   host as a linux/arm64 container; an Intel Mac gets no Mac app.
 - **A legacy remote host is a Linux amd64 server with Docker and Compose v2.**
   Linux arm64 is not verified for this container path.
-- **The Linux native preview** uses systemd and system Tailscale instead of
-  Docker and Compose. The preview expects a Linux amd64 or arm64 bundle
+- **The Linux native preview** uses systemd and the host's own embedded
+  Tailscale node instead of Docker and Compose; the server needs no
+  Tailscale installed, and an existing system Tailscale is left untouched.
+  The preview expects a Linux amd64 or arm64 bundle
   matching the target architecture; that is not a claim of real-host
   acceptance on both architectures.
 - **The Linux desktop app** is an amd64 archive unpacked to
@@ -69,17 +71,22 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
 
 1. Use a Linux machine with systemd running as PID 1 and glibc 2.28 or
    newer. The desktop preflight checks architecture, account, services,
-   ports, Serve mappings, tools and free space. Provide `curl`, `tar`,
+   ports, tools and free space. Provide `curl`, `tar`,
    `sha256sum` and `ss` (`iproute2`), and install Git, system Python 3 and
    your harness prerequisites yourself. Bundled Node runs Polyforge; it
    is not an installer for your project or harness toolchain.
-2. Sign the desktop and the host's system Tailscale into the same tailnet
-   and [enable HTTPS certificates](https://tailscale.com/kb/1153/enabling-https).
-   Reserve host loopback ports `30141` (page), `30142` (preview) and `8420`
-   (built-in AIHub). Tailscale Serve maps HTTPS `443` and `8443` to the page
-   and preview respectively. Leave those Serve ports unused or already
-   mapped to this host's expected destinations; don't reset unrelated
-   Serve configuration. The service names and mappings are machine-wide:
+2. Prepare the tailnet, once per tailnet: [enable HTTPS certificates and
+   MagicDNS](https://tailscale.com/kb/1153/enabling-https) in its admin
+   console. Nothing is installed on the server by hand — the host brings
+   its own embedded Tailscale node with the bundle, and the client's
+   built-in node needs no Tailscale.app either. A server that already
+   runs Tailscale keeps it: the embedded node has its own socket and
+   state and never touches it. The desktop picks the host's loopback
+   ports itself — the page and preview are the first free adjacent pair in
+   `30141`–`30198` and the built-in AIHub the first free port in
+   `8420`–`8459`, recorded in the host configuration — and the preflight
+   says which pair it will use instead of failing on an occupied port.
+   The service names and mappings are machine-wide:
    one native host per machine, not one per account.
 3. Pick the package source. A channel version needs nothing on the target
    beyond outbound HTTPS to `dl.polyforge.silgrid.ai`: the desktop reads
@@ -97,7 +104,12 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
    for the install account (root or an ordinary account) on the target. Confirm the server fingerprint against a
    trusted source, then run **预检并列出版本** (preflight and list versions).
    Select the channel version or the trusted development bundle and choose **安装或修复** (install
-   or repair). Wait for `committed`, then use **通过 HTTPS 保存并打开** (save
+   or repair). The dialog suggests a node name — the server's host name
+   by default, editable — and can take a Tailscale auth key instead of a
+   browser login. During the install the host's embedded node needs to
+   log in: the dialog shows the link, and approving it once in the
+   browser continues the operation (an auth key completes it by itself).
+   Wait for `committed`, then use **通过 HTTPS 保存并打开** (save
    and open via HTTPS). SSH is for management; the page uses the machine's
    `https://…ts.net` address and a publicly trusted TLS certificate, not
    an SSH tunnel or a container's private CA. Resolve a version or
@@ -115,12 +127,44 @@ uninstall each use it once, passing it to `sudo` on standard input; it is
 not stored. With that one sudo, root copies the chosen bundle (a channel archive the
 account downloaded into `releases/.dl/`, or the development bundle) into a
 root-only directory, checks its SHA-256 and runs its `hostop root-setup`:
-it writes the two units, a sudoers rule that lets the account only start,
-stop, restart and check those two units, and the fixed root uninstall
-program `/var/lib/polyforge/host-admin/uninstall`, and makes the account
-the Tailscale operator. Work is not isolated by a container. Never use
+it writes the three units, a sudoers rule that lets the account only start,
+stop, restart and check those three units, and the fixed root uninstall
+program `/var/lib/polyforge/host-admin/uninstall`. Work is not isolated by a container. Never use
 `sudo` to run Node or `hostop` from a release tree writable by an
 ordinary account.
+
+### The embedded Tailscale node
+
+The host's remote access is its own Tailscale node, installed by the
+same operation and run as the third systemd unit,
+`polyforge-tailscale.service`: the release's own `tailscaled` in
+userspace mode, with its own socket and its state directory under the
+host state (`<state>/tailscale`). It is not the machine's system
+Tailscale and never reads or writes its configuration.
+
+Userspace mode has one limit: inbound connections work (the page's
+HTTPS on `443` and `8443` is served through the node), but processes on
+the host cannot themselves reach tailnet addresses — no host process can
+open a connection to another machine's `*.ts.net` name or tailnet
+address. Outbound traffic of the host and its work goes through the
+network it already has, not through the node.
+
+The node keeps its login across upgrades and reinstalls in
+`<state>/tailscale`. When the node's key expires (the tailnet's key
+expiry), the page goes unreachable and the host health page reports the
+node as needing login. Sign in again on the host with the node's own CLI
+(there is no separate desktop entry for it), as the service account;
+for a root installation:
+
+```sh
+/opt/polyforge/current/tailscale/tailscale \
+  --socket /var/lib/polyforge/station/tailscale/tailscaled.sock up
+```
+
+It prints a login link; approve it in a browser and the node comes back
+with its Serve configuration. An ordinary-account installation uses
+`~/.local/lib/polyforge/current/tailscale/tailscale` with the socket at
+`~/.local/state/polyforge/station/tailscale/tailscaled.sock`.
 
 ### Register or deregister a workspace
 
@@ -148,10 +192,22 @@ the registration does not stop pf from taking work for an existing mapping.
   services, snapshots the built-in AIHub, switches `current`, and migrates
   the store if the candidate's AIHub check reports pending schema versions.
   An unrecognized check result stops the upgrade rather than triggering a
-  migration. Upgrades don't rewrite the systemd units.
-- **Verification is part of the operation.** Both units must stay up with
+  migration. Upgrades don't rewrite the systemd units, and the upgrade
+  preflight refuses with `hostop-root-setup-required` when the installed
+  units differ from what the candidate release's root setup writes —
+  there is no compatibility path. A host installed by an older release
+  (rc.5, before the embedded Tailscale node) therefore cannot upgrade in
+  place: run the install flow (**安装或修复**) on it once more, which
+  reruns root setup with the new bundle; the host's configuration,
+  workspaces and built-in AIHub store are kept, and the embedded node
+  logs in as on a fresh install. See the [upgrade
+  notes](upgrade.md) for what changed.
+- **Verification is part of the operation.** The built-in AIHub and
+  station units must stay up with
   no restart; the page, web login endpoint, local `pf` status and built-in
-  AIHub must all be ready for five seconds. The host stays paused through
+  AIHub must all be ready for five seconds. (The embedded Tailscale node
+  is stopped and started with the others but is not part of the
+  verification: it may restart without failing an upgrade.) The host stays paused through
   verification and resumes work at commit. The page can be unavailable
   while the services are stopped; watch the desktop operation rather than
   the host page.
@@ -177,11 +233,13 @@ an installed native bundle that supports uninstall. Reopen
 watch the operation over SSH. A page going offline does not mean the
 operation has finished.
 
-On `committed`, the two product units, the sudoers rule, the `pf` entry
+On `committed`, the three product units — the embedded Tailscale node
+among them — the sudoers rule, the `pf` entry
 point and the installation directory (`/opt/polyforge` or
-`~/.local/lib/polyforge`) are removed. Only Tailscale Serve mappings that
-point at this host's ports are turned off; if turning one off fails, the
-result says so and the uninstall still completes. Host state, the
+`~/.local/lib/polyforge`) are removed. The node's Serve mappings live in
+its own state: they stay when the data is kept and go with it when the
+data is deleted. Host state — the embedded
+node's login included — the
 built-in AIHub store, workspaces and the desktop list entry are kept. For
 an ordinary-account installation, the operation stops once the services
 are stopped and asks for the sudo password: choose **用 sudo 密码继续卸载**
@@ -192,9 +250,11 @@ the desktop list is a separate operation and leaves the host unchanged.
 
 To delete the data as well, tick **同时删除数据** (also delete data) and
 type the host name the dialog shows before the button
-**卸载并删除数据** is enabled. After `committed` the host state directory
+**卸载并删除数据** is enabled. The host's embedded Tailscale node is
+signed out once before its state goes. After `committed` the host state directory
 (`/var/lib/polyforge/station` or `~/.local/state/polyforge/station`, with
-the built-in AIHub store, its snapshots and quarantine) is removed last;
+the embedded node's state, the
+built-in AIHub store, its snapshots and quarantine) is removed last;
 if the operation stops before that, the desktop removes it on its next
 progress check. Workspaces and the desktop list entry are kept.
 
@@ -220,14 +280,16 @@ user action; do not apply the old container package installer here. To
 check the native services and their logs without changing anything:
 
 ```sh
-systemctl is-active polyforge-aihub.service polyforge-station.service
-journalctl -u polyforge-aihub.service -u polyforge-station.service -n 50 --no-pager
+systemctl is-active polyforge-tailscale.service polyforge-aihub.service polyforge-station.service
+journalctl -u polyforge-tailscale.service -u polyforge-aihub.service -u polyforge-station.service -n 50 --no-pager
 readlink /opt/polyforge/current
 ```
 
-systemd runs the two units; the station is ordered after the built-in
-AIHub. An active unit alone does not prove readiness. If the page does
-not load, check Tailscale reachability from the desktop first. If the
+systemd runs three units: the embedded Tailscale node, the built-in
+AIHub, then the station — ordered after both, so it starts after them
+but does not require the node to be ready. An active unit alone does not
+prove readiness. If the page does not
+load, check Tailscale reachability from the desktop first. If the
 node responds but the page does not, check the native operation and unit
 logs. If a stop or restart is required for maintenance, do it from
 outside the station; stopping it can end its web terminals.
@@ -241,8 +303,10 @@ already gone, the client finishes it by removing what is left. On a root install
 operation state is `/var/lib/polyforge/station/host/host-op.json`; the event
 log is `ops/<id>.jsonl` relative to that same `host/` directory. Check the
 last event for `committed`, `rolled-back` or `failed`. A `hold` in that
-directory can intentionally prevent either unit from starting during a
-stopped phase. If the desktop offers **强制继续** (force) or **取消主机操作**
+directory can intentionally prevent the AIHub and station units from
+starting during a
+stopped phase (the embedded Tailscale node keeps running while it
+exists). If the desktop offers **强制继续** (force) or **取消主机操作**
 (cancel) while waiting for idle, an accepted request is not a completed
 operation. Do not remove `hold`, edit the operation record, move `current`
 by hand, or send signals to force or cancel.
@@ -256,7 +320,8 @@ This is a fresh install, not a native version rollback or an import. Let
 work finish, stop the old host and disable its automatic restart before
 cutover. Keep its data, configuration and container intact for fallback;
 do not point native services at that state or copy the old store into the
-new one. The built-in AIHub starts fresh. Use a new system Tailscale node,
+new one. The built-in AIHub starts fresh. The new host brings its own
+embedded Tailscale node (see above);
 reconnect your harness and shared AIHub as needed, and add the new HTTPS
 address to the desktop instead of reusing the old entry.
 
@@ -264,11 +329,12 @@ address to the desktop instead of reusing the old entry.
 their real paths on the Linux host. If you
 retain a `/workspace` symlink for old Git worktree paths or scripts, don't
 use the alias as the registered workspace path. Check desktop sign-in,
-both units, `pf doctor`, and a small work item before relying on the new
+the three units, `pf doctor`, and a small work item before relying on the new
 host. To fall back, let any active operation settle. As root on the
-Linux machine, stop `polyforge-station.service` and `polyforge-aihub.service`
+Linux machine, stop `polyforge-station.service`, `polyforge-aihub.service`
+and `polyforge-tailscale.service`
 before restarting the old container host. If falling back across a reboot,
-make sure the two native units cannot start alongside the old host. The
+make sure the three native units cannot start alongside the old host. The
 old host will not contain new data written on the native host. Stopping
 the native units is not [uninstalling](#uninstall-and-keep-data) and does
 not delete data.
