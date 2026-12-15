@@ -28,7 +28,7 @@ node apps/station/bundle/native-package.mjs --unsigned --arch amd64 \
 
 包里没有 systemd unit 与 sudoers：它们只由 hostop 的 root-setup 生成。
 
-开发版运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。Linux 目标按 `tailscale.json` 的钉值下载并核对 pkgs.tailscale.com 的归档与 LICENSE（与发布工具同一条钉值）。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。tar 先写成 `.partial`，再写 `.sha256`，最后改名；发现端只认同时有 tar 与 sidecar 的产物。每个目标系统只留最新三对开发版。阶段 A 不提供 `dev-build.sh client`。
+开发版运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。Linux 目标按 `tailscale.json` 的钉值下载并核对 pkgs.tailscale.com 的归档与 LICENSE（与发布工具同一条钉值）。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。tar 先写成 `.partial`，再写 `.sha256`，最后改名；发现端只认同时有 tar 与 sidecar 的产物。每个目标系统只留最新三对开发版。客户端开发版由 `tools/dev-build.sh client` 出（见 `tools/release/README.md`）。
 
 在 Linux 构建机上给上述开发版命令加 `--os darwin --arch arm64 --pf-pty <文件> --runtime-tarball <文件>`：AIHub 以 `GOOS=darwin CGO_ENABLED=0` 交叉编译，PTY 由调用方提供，Node 使用本地 `node-v<版本>-darwin-arm64.tar.gz`。开发入口按 `runtime.json` 的 `sha256.darwin-arm64` 校验官方归档，不自动下载。完整构建还需真实 Darwin PTY 助手。Mac 安装和签名发版不由此入口提供。
 

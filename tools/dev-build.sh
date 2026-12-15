@@ -4,11 +4,91 @@ set -euo pipefail
 usage() {
   echo 'Usage: tools/dev-build.sh host --min-client VERSION [--base-version VERSION] [--os linux|darwin] [--arch amd64|arm64]' >&2
   echo '       [--runtime-tarball FILE] [--hostop FILE] (Darwin requires --arch arm64 --runtime-tarball FILE --pf-pty FILE)' >&2
+  echo '       tools/dev-build.sh client [--os linux|darwin] [--app-release VERSION] [--rcodesign FILE] [--dmg-tools DIR]' >&2
+  echo '       (client: the local dev client with the embedded Tailscale node; --os defaults to this machine;' >&2
+  echo '        off macOS a darwin build needs --rcodesign/--dmg-tools or the RCODESIGN/PF_DMG_TOOLS variables)' >&2
   exit 2
 }
 
-[[ ${1:-} == host ]] || usage
+[[ ${1:-} == host || ${1:-} == client ]] || usage
+mode=$1
 shift
+if [[ $mode == client ]]; then
+  os='' rcodesign='' dmg_tools='' app_release=''
+  while (( $# )); do
+    [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
+    case $1 in
+      --os) os=$2 ;;
+      --rcodesign) rcodesign=$(realpath -- "$2") ;;
+      --dmg-tools) dmg_tools=$(realpath -- "$2") ;;
+      --app-release) app_release=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+  cd "$repo"
+  unset NODE_ENV TAR_OPTIONS
+  # The app's release name (menu 检查更新… compares it): the channel version plus a local stamp, like the host
+  # dev build. package-mac.mjs accepts the same shape.
+  client_version=$(node -p 'require("./apps/desktop/package.json").version')
+  app_release=$(node --input-type=module -e '
+    const given = process.argv[1];
+    const version = given || `${process.argv[2]}-local.${new Date().toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
+    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version))
+      throw new Error(`not a client release: ${version}`);
+    console.log(version);
+  ' "$app_release" "$client_version")
+  case ${os:-$(uname -s)} in
+    Darwin) os=darwin ;;
+    Linux) os=linux ;;
+    *) usage ;;
+  esac
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  # The embedded Tailscale node (apps/desktop/tsnode), the same build the release steps seal into the client
+  # packages: package:mac / package:linux take it from PF_TSNODE and put it in process.resourcesPath.
+  tsnode=$work/tsnode
+  case $os in
+    darwin) goenv=(GOOS=darwin GOARCH=arm64) ;;
+    linux) goenv=(GOOS=linux GOARCH=amd64) ;;
+  esac
+  (cd apps/desktop/tsnode && env GOWORK=off "${goenv[@]}" go build -tags ts_omit_logtail -trimpath -o "$tsnode" .)
+  pkg_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE "PF_APP_RELEASE=$app_release" "PF_TSNODE=$tsnode")
+  rcodesign=${rcodesign:-${RCODESIGN:-}}
+  dmg_tools=${dmg_tools:-${PF_DMG_TOOLS:-}}
+  if [[ $os == darwin && $(uname -s) == Linux ]]; then
+    [[ -n $rcodesign && -n $dmg_tools ]] ||
+      { printf 'Linux 上出 Mac 客户端需要 --rcodesign 与 --dmg-tools（或 RCODESIGN/PF_DMG_TOOLS，见 apps/desktop/README.md）\n' >&2; exit 1; }
+  fi
+  [[ -z $rcodesign ]] || pkg_env+=("RCODESIGN=$rcodesign")
+  [[ -z $dmg_tools ]] || pkg_env+=("PF_DMG_TOOLS=$dmg_tools")
+  out=$HOME/.polyforge/dev-builds/client
+  case $os in
+    darwin)
+      (cd apps/desktop && "${pkg_env[@]}" npm run package:mac)
+      built=apps/desktop/release/polyforge-client_${client_version}_mac_arm64-adhoc
+      delivered=Polyforge-$app_release-arm64
+      mkdir -p -- "$out"
+      cp -- "$built.dmg" "$out/$delivered.dmg"
+      (cd "$out" && sha256sum "$delivered.dmg") > "$out/$delivered.dmg.sha256"
+      rm -f -- "$built.zip" "$built.zip.blockmap" "$built.dmg" "$built.dmg.sha256"
+      ;;
+    linux)
+      [[ $(uname -s) == Linux ]] || usage
+      (cd apps/desktop && "${pkg_env[@]}" npm run package:linux)
+      built=apps/desktop/release/polyforge-client_${client_version}_amd64.tar.gz
+      delivered=Polyforge-$app_release-linux-amd64.tar.gz
+      mkdir -p -- "$out"
+      cp -- "$built" "$out/$delivered"
+      (cd "$out" && sha256sum "$delivered") > "$out/$delivered.sha256"
+      rm -f -- "$built"
+      ;;
+  esac
+  echo "$out/$delivered"
+  echo "客户端开发版 $app_release（tsnode 内置，未上频道）"
+  exit 0
+fi
 os=linux arch='' base='' min_client='' runtime_tarball='' hostop='' pf_pty=''
 while (( $# )); do
   [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
