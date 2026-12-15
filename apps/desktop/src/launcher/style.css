@@ -176,7 +176,7 @@ input:focus-visible { outline-offset: -1px; }
 .host-hint { grid-area: hint; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .badge { grid-area: badge; padding: 1px 6px; border-radius: 4px; background: var(--sub); color: var(--dim); font-size: 11px; }
 .badge.offline, .badge.host-mismatch { background: var(--red-bg); color: var(--red); }
-/* A legacy tailnet row: the name cannot open anything, and the badge column holds the mark with its removal. */
+/* An unreachable tailnet row: the name cannot open anything, and the badge column holds the mark with its removal. */
 .host[data-inert] { cursor: default; }
 .host[data-inert]::after { content: none; }
 .legacy-tools { grid-area: badge; display: flex; gap: 6px; align-items: center; }

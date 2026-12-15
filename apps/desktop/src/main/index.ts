@@ -892,7 +892,7 @@ ipcMain.handle(LOCAL_HOST.action, async (event, action: unknown): Promise<Workst
   }
   return notFound();
 });
-// A legacy tailnet row's 「删除此条目」: the same removal a host page's 管理 offers, asked first.
+// An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers, asked first.
 ipcMain.handle(REMOVE_WORKSTATION.invoke, async (event, id: unknown): Promise<WorkstationResult> => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
   await remotesLoaded;

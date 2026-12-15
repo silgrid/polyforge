@@ -17,7 +17,7 @@ export const ADD_WORKSTATION = 'launcher:add-workstation';
  * `localPhase` — the same operations the menu bar item offers.
  */
 export const LOCAL_HOST = { action: 'launcher:local-action' } as const;
-/** A legacy tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
+/** An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;
 /**
  * Whether the app shows dark colours (nativeTheme.shouldUseDarkColors, the source of the window background): read
@@ -50,7 +50,7 @@ export type Launcher = {
   addWorkstation: (input: { name: string; origin: string; key: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
   /** The local row's 安装/启动: the menu bar item's own install, or the supervisor's start of the installed host. */
   localAction: (action: 'install' | 'start') => Promise<WorkstationResult>;
-  /** A legacy tailnet row's 「删除此条目」: removes the saved host from this Mac, asking first. */
+  /** An unreachable tailnet row's 「删除此条目」: removes the saved host from this Mac, asking first. */
   removeWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   onStatus: (listener: (message: string, busy: boolean) => void) => void;
   /** The quit view's state (QUIT_STATUS) and its 「强制退出」 (FORCE_QUIT). */

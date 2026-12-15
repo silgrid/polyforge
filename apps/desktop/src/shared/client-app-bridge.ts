@@ -44,7 +44,7 @@ export type ClientWorkstation = {
    */
   localPhase?: 'absent' | 'stopped' | 'running';
   /**
-   * A saved host on a tailnet (*.ts.net): this app no longer has a node that reaches it, so the row only says it needs
+   * A saved host on a tailnet (*.ts.net): this app has no node that reaches it, so the row only says it needs
    * migrating and offers its removal, never an open. Absent for every other host.
    */
   legacy?: true;
