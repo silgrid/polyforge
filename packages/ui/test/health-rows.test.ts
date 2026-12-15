@@ -100,7 +100,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
   ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
-  ['native-services', 'host'], ['native-tailscale', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'],
+  ['native-services', 'host'], ['native-tailscale', 'host'], ['host-cert', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'],
   ['origin:npm', 'host'], ['origin:github', 'host'], ['linux-sandbox', 'host'],
 ];
 
@@ -111,7 +111,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
     doctor: { ok: true, checks: doctorNames.map(name => ({ name, status: 'pass', detail: 'ok' })),
       harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } } },
     harnessNode: { node: '/n', version: '24.1.0', npm: '/npm', requirements: [] },
-    services: { aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving',
+    services: { aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving', certExpiry: 30,
     disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
     origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     linuxSandbox: { restricted: false, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" },
@@ -236,6 +236,16 @@ test('download origins: npm and GitHub, each reachable or not', () => {
     { id: 'github', host: 'github.com', ok: false, message: '连接 github.com 失败：连接超时。' }] });
   assert.deepEqual([byId(rows, 'origin:npm')!.title, byId(rows, 'origin:npm')!.group, byId(rows, 'origin:npm')!.status], ['npm 源', 'host', 'pass']);
   assert.deepEqual([byId(rows, 'origin:github')!.status, byId(rows, 'origin:github')!.summary], ['warn', '连接 github.com 失败：连接超时。']);
+});
+
+test('the host certificate row: a warning pointing at the rotation entry through its last 60 days; none before or unread', () => {
+  const expiry = (certExpiry?: number) => byId(healthRows({ certExpiry }), 'host-cert');
+  const row = expiry(60)!;
+  assert.deepEqual([row.title, row.group, row.status], ['主机的 HTTPS 证书', 'host', 'warn']);
+  assert.match(row.summary, /还剩 60 天过期，请用「修改对外地址 \/ 轮换证书」/);
+  assert.equal(expiry(61), undefined);
+  assert.equal(expiry(0)!.status, 'fail');
+  assert.equal(expiry(undefined), undefined);
 });
 
 test('the Linux app row: the AppArmor install command the desktop injects, shown where the system restricts user namespaces and the profile is missing', () => {

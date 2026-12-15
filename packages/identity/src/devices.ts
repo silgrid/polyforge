@@ -193,12 +193,18 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     } catch { return undefined; }
   }
 
-  /** GET /api/devices/ca: the host's own certificate, for the phone app to check against the QR code's pin before it pairs. */
-  function ca(): { ca: string; fingerprint: string } {
+  /** The same certificate ca() answers with, or why it cannot be served; ca.crt hands this body to Safari's profile installer. */
+  function caPem(): string {
     if (!ownCertPem) throw refuse(404, '这台主机没有它自己签发的 HTTPS 证书。', 'no-host-ca');
     const own = ownCert();
     if (!own) throw refuse(502, '主机的 HTTPS 证书读不出来，请确认主机的证书文件完好后重试。', 'host-ca-unavailable');
-    return { ca: own.pem, fingerprint: own.fingerprint256 };
+    return own.pem;
+  }
+
+  /** GET /api/devices/ca: the host's own certificate, for the phone app to check against the QR code's pin before it pairs. */
+  function ca(): { ca: string; fingerprint: string } {
+    const pem = caPem();
+    return { ca: pem, fingerprint: new X509Certificate(pem).fingerprint256 };
   }
 
   /** POST /api/devices/pairing's answer: the QR code's url (its pin when the host's own certificate backs it) and expiry. */
@@ -256,5 +262,5 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     return webLifetime;
   }
 
-  return { checkLimit, claim, login, list, pair, cancel, ca, remove, sessionDevice, refresh };
+  return { checkLimit, claim, login, list, pair, cancel, ca, caPem, remove, sessionDevice, refresh };
 }

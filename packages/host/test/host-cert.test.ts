@@ -66,7 +66,18 @@ test('ensureHostCert signs the pair the first time: both files 0600, SAN by IP a
   const view = new X509Certificate(first.pem);
   assert.equal(view.subjectAltName, 'IP Address:192.0.2.10, DNS:localhost, IP Address:127.0.0.1');
   assert.equal(view.subject, 'CN=192.0.2.10');
-  assert.match(view.validTo, /20\d\d/); // the ten-year -days 3650 the command pins
+  // Safari only trusts the profile Apple allows: ≤825-day validity plus serverAuth, CA and key usages.
+  assert.equal((Date.parse(view.validTo) - Date.parse(view.validFrom)) / 86_400_000, 800);
+  const serverAuth = Buffer.from('06082B06010505070301', 'hex'); // OID 1.3.6.1.5.5.7.3.1 (id-kp-serverAuth)
+  // Node's typings lag behind its own accessor; the extension entries themselves say what the profile asks for.
+  const extensions = (view as typeof view & { extensions: { oid: string; critical: boolean; value: Buffer }[] }).extensions;
+  const eku = extensions.find(e => e.oid === '2.5.29.37');
+  assert.ok(eku && eku.value.includes(serverAuth));
+  const constraints = extensions.find(e => e.oid === '2.5.29.19');
+  assert.ok(constraints?.critical && view.ca);
+  const keyUsage = extensions.find(e => e.oid === '2.5.29.15');
+  assert.ok(keyUsage?.critical);
+  assert.equal(keyUsage!.value[keyUsage!.value.length - 1]! & 0xa4, 0xa4); // digitalSignature | keyEncipherment | keyCertSign
   assert.equal(parseHostCert(readFileSync(cert, 'utf8'))!.pin, first.pin);
 });
 
@@ -114,12 +125,18 @@ test('ensureHostCert leaves no pair and no scratch behind when openssl fails', a
   assert.equal(asked.length, 1);
   const [file, ...argv] = asked[0];
   assert.equal(file, 'openssl');
-  assert.deepEqual(argv.slice(0, 8), ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '3650', '-nodes']);
+  assert.deepEqual(argv.slice(0, 8), ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '800', '-nodes']);
   assert.equal(argv[8], '-keyout');
   assert.match(argv[9]!, /\.gen-[^/]*\/server\.key$/); // a scratch name beside the pair, never the pair itself
   assert.equal(argv[10], '-out');
   assert.match(argv[11]!, /\.gen-[^/]*\/server\.crt$/);
-  assert.deepEqual(argv.slice(12), ['-subj', '/CN=192.0.2.10', '-addext', 'subjectAltName=IP:192.0.2.10,DNS:localhost,IP:127.0.0.1']);
+  assert.deepEqual(argv.slice(12), [
+    '-subj', '/CN=192.0.2.10',
+    '-addext', 'subjectAltName=IP:192.0.2.10,DNS:localhost,IP:127.0.0.1',
+    '-addext', 'extendedKeyUsage=serverAuth',
+    '-addext', 'basicConstraints=critical,CA:TRUE',
+    '-addext', 'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign',
+  ]);
   assert.deepEqual(readdirSync(dir), []);
 });
 

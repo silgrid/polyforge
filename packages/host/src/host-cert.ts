@@ -56,9 +56,13 @@ export async function ensureHostCert(state: string, options: { address: string; 
   const tmp = await mkdtemp(join(dir, '.gen-'));
   try {
     const out = await run('openssl', [
-      'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '3650', '-nodes',
+      // iOS Safari requires a trustable server cert: ≤825-day validity and an EKU, so no 10-year self-sign.
+      'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '800', '-nodes',
       '-keyout', join(tmp, 'server.key'), '-out', join(tmp, 'server.crt'),
       '-subj', `/CN=${host}`, '-addext', `subjectAltName=${san}`,
+      '-addext', 'extendedKeyUsage=serverAuth',
+      '-addext', 'basicConstraints=critical,CA:TRUE',
+      '-addext', 'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign',
     ]);
     if (out.code !== 0) throw new Error(`openssl req exited ${out.code}: ${out.stderr.trim()}`);
     const fresh = parseHostCert(readFileSync(join(tmp, 'server.crt'), 'utf8'));

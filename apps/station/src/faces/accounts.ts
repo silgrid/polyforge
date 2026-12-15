@@ -206,6 +206,13 @@ export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>
       session(call);
       json(call.res, 200, devices.ca());
     },
+    // The same certificate as a download: Safari sees the .crt content type and offers the profile installer.
+    'GET /api/devices/ca.crt': call => {
+      session(call);
+      const pem = devices.caPem();
+      call.res.writeHead(200, { 'content-type': 'application/x-x509-ca-cert', 'content-disposition': 'attachment; filename="station.crt"' });
+      call.res.end(pem);
+    },
     'POST /api/devices/claim': signIn(devices.claim),
     'POST /api/devices/login': signIn(devices.login),
     'POST /api/devices/pairing': page(devices.pair, async call => ({ ...session(call), body: await deviceBody(call.req) })),

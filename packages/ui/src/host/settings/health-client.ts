@@ -28,6 +28,8 @@ export type HealthRun = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk;
   services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: HealthDisk;
+  /** The host's own certificate's remaining days (host-health.ts); absent when it cannot be read. */
+  certExpiry?: number;
   /** The host's umask, four octal digits (host-health.ts). */
   umask?: string;
   harnessNode?: HarnessNodeHealth;

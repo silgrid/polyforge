@@ -29,6 +29,8 @@ export type HealthInputs = {
   services?: NativeServices;
   /** The Mac host's own node (tailscale-node.ts): absent while its switch is off. */
   tailscale?: TailscaleHealth;
+  /** The host's own certificate's remaining days (host-health.ts): absent when it cannot be read. */
+  certExpiry?: number;
   installDisk?: HealthDisk;
   /** The host's umask (host-health.ts), four octal digits. */
   umask?: string;
@@ -200,6 +202,13 @@ function linuxSandboxRow({ restricted, profile, command }: LinuxSandboxHealth): 
 /** The Linux app's own computer as the health row needs it (shared/linux-sandbox.ts): the state and the command its fix copies. */
 export type LinuxSandboxHealth = { restricted: boolean; profile: boolean; command: string };
 
+/** The host's own certificate: in its last 60 days a 提醒 to rotate it, since the phones trust it as installed. */
+function certExpiryRow(days: number | undefined): HealthRow | undefined {
+  if (days === undefined || days > 60) return undefined;
+  return { id: 'host-cert', group: 'host', title: '主机的 HTTPS 证书', status: days > 0 ? 'warn' : 'fail',
+    summary: days > 0 ? `还剩 ${days} 天过期，请用「修改对外地址 / 轮换证书」重新生成（重新生成后各设备需重新配对或重新安装证书）。` : '已过期，请用「修改对外地址 / 轮换证书」重新生成（重新生成后各设备需重新配对或重新安装证书）。' };
+}
+
 /** Every row of a check, in the page's order: by block, then 需要处理, 提醒, 正常, 未检查, as given within each. */
 export function healthRows(input: HealthInputs): HealthRow[] {
   const rows: HealthRow[] = [];
@@ -208,6 +217,8 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   if (input.services) rows.push(servicesRow(input.services));
   if (input.tailscale) rows.push({ id: 'native-tailscale', title: '内置 Tailscale 节点', group: 'host',
     status: input.tailscale === 'serving' ? 'pass' : 'warn', summary: tailscaleText[input.tailscale] });
+  const cert = certExpiryRow(input.certExpiry);
+  if (cert) rows.push(cert);
   if (input.disk) rows.push(diskRow(input.disk, 'state'));
   if (input.installDisk) rows.push(diskRow(input.installDisk, 'install'));
   if (input.umask) rows.push(umaskRow(input.umask));
