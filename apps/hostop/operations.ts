@@ -16,6 +16,8 @@ export interface HostPlatform {
   stop(): Promise<void>;
   start(): Promise<void>;
   select(version: string): Promise<void>;
+  /** The install's node login: no-op outside a remote install; `note` carries the login link ("auth-url=…"). */
+  tailscaleLogin(note: (detail: string) => void): Promise<void>;
   isActive(): Promise<boolean>;
   pause(): Promise<boolean>;
   resume(): Promise<void>;
@@ -184,6 +186,7 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
       });
     }],
     ['select', async () => { if (p.current() !== to) await p.select(to); }],
+    ['tailscale-login', async () => { await p.tailscaleLogin(detail => { run.read(); run.append({ ev: 'wait', detail }); }); }],
     ['migrate', async () => {
       if (kind === 'install' && !run.read().snapshot) {
         // Init is idempotent: a replay finds the same user and issues a fresh key for the default Cell.

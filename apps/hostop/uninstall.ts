@@ -6,9 +6,10 @@ export interface UninstallPlatform {
   resume(): Promise<void>;
   sleep(ms: number): Promise<void>;
   stop(): Promise<void>;
+  /** Signs the node out before its state directory goes; its failure never blocks the removal. */
+  logout(): Promise<void>;
   /** False while an ordinary account's system files remain: only the root uninstall program can remove them. */
   removeSystem(): Promise<boolean>;
-  removeServe(note: (code: string) => void): Promise<void>;
   removeFiles(): Promise<void>;
   /** Deletes the state directory, records included; workspaces live outside it and stay. */
   removeState(): Promise<void>;
@@ -35,11 +36,14 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
         await p.sleep(10_000);
       }
     }],
-    ['uninstall-stop', () => p.stop()],
+    ['uninstall-stop', async () => {
+      // While the node still runs, sign it out once so the state data removal drops its login too; failure is tolerated.
+      if (opts.deleteData) await p.logout().catch(() => {});
+      await p.stop();
+    }],
     ['uninstall-system', async () => {
       if (!await p.removeSystem()) throw new OpError(needsSudo);
     }],
-    ['uninstall-serve', () => p.removeServe(code => run.append({ ev: 'skip', code }))],
     ['uninstall-files', () => p.removeFiles()],
   ] as const;
   const cursor = initial.step === 'claim' ? 0 : steps.findIndex(([name]) => name === initial.step);
