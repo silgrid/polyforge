@@ -139,7 +139,7 @@ test('a readiness timeout reads the station refusal from journald, and teardown 
   await p.disableUnits();
   assert.deepEqual(calls, [
     ['journalctl', '--no-pager', '-n', '200', '-u', 'polyforge-station.service'],
-    ['/usr/bin/systemctl', 'disable', 'polyforge-tailscale.service', 'polyforge-aihub.service', 'polyforge-station.service'],
+    ['/usr/bin/systemctl', 'disable', 'polyforge-aihub.service', 'polyforge-station.service'],
   ]);
   assert.equal(await platform('').stationIssue(), undefined);
 });
