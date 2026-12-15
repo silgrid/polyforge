@@ -199,7 +199,9 @@ and their steps are [concepts](concepts.md).
   the app checks and then trusts for that host alone; a Mac local host is
   reached over Tailscale. An iPhone uses Safari instead: install the
   host's certificate from the same page first (a remote host), then scan
-  and add the page to the home screen.
+  and add the page to the home screen. When the host's address
+  changes, rotate the certificate too and install the new one on the
+  iPhone again.
 - **Updates.** The Mac app updates through **Check for Updates…** (or the
   install line again); a host's updates show on Settings › Host › This host. The per-version history is
   [upgrade](upgrade.md).

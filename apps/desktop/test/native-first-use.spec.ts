@@ -96,7 +96,7 @@ test('the signed-in host menu opens the native management dialog; deleting data 
         available: async () => true,
         action: async (_id: string, input: { action: string }) => {
           actions.push(input);
-          return input.action === 'check-uninstall' ? { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: ['20261211T093210Z-a'] } }
+          return input.action === 'check-uninstall' ? { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: ['20261211T093210Z-a'], origin: 'https://203.0.113.7:8443' } }
             : { ok: true, progress: null };
         },
       },
@@ -131,6 +131,19 @@ test('the signed-in host menu opens the native management dialog; deleting data 
     { action: 'aihub', kind: 'aihub-restore', snapshot: '20261211T093210Z-a' },
     { action: 'uninstall', version: '0.3.0-rc.5', deleteData: true },
   ]));
+  // The readdress area prefills the host's current origin (host:port), and a change without a rotation warns about
+  // the iPhone, whose Safari checks the certificate's address.
+  await dialog.getByRole('button', { name: '检查卸载与 AIHub 数据' }).click();
+  const readdressField = dialog.getByLabel('对外地址（可含端口）');
+  await expect(readdressField).toHaveValue('203.0.113.7:8443');
+  await readdressField.fill('box.example.invalid');
+  const iphoneHint = dialog.getByText('不轮换证书时证书仍只含旧地址：iPhone 需要勾选轮换并重新安装证书。');
+  await expect(iphoneHint).toBeVisible();
+  await dialog.getByRole('checkbox', { name: '同时轮换证书（旧证书作废，保存的记录会更新）' }).check();
+  await expect(iphoneHint).toHaveCount(0);
+  await dialog.getByRole('button', { name: '修改对外地址 / 轮换证书' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'readdress', address: 'box.example.invalid', rotateCert: true });
   const calls = await page.evaluate(() => Reflect.get(window, 'setupCalls'));
   expect(calls).toEqual([expect.objectContaining({ host: 'fixture.example.invalid', port: 22, user: 'root', auth: { method: 'key' } })]);
   await dialog.getByRole('button', { name: '关闭' }).click();

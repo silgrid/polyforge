@@ -20,7 +20,7 @@ import javax.net.ssl.X509TrustManager
  * sends the ticket (GET /api/devices/ca, `HostApi.hostCa`), keeps it only when its hash is the pin, and from then on
  * trusts — for that one host only — a server whose leaf certificate *is* it, valid at the handshake. The host's name
  * is never asked: the certificate is the host's only one and a readdress keeps it, so its SAN can name an old
- * address. The route, the hosts.json key and the QR pin format keep their rc.4 names (`ca`, `PinnedCa`).
+ * address. The route, the hosts.json key and the QR pin format keep their established names (`ca`, `PinnedCa`).
  *
  * The native client gets this from `socketFactory`; the WebView verifies the system's roots itself and hands its
  * `onReceivedSslError` only the server's own certificate, which is all the check needs — or the shell reads the chain

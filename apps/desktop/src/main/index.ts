@@ -949,7 +949,7 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown; cert?: u
     const origin = workstationOrigin(draft.origin);
     const name = draft.name.trim();
     // Always checks the key: a test before may have signed in with another one.
-    const signedIn = await signInRemote(origin, name, draft.key, false, signal);
+    const signedIn = await signInRemote(origin, name, draft.key, false, signal, cert);
     // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
     if (signal?.aborted) return cancelled();
     if (!signedIn.ok) return signedIn;
@@ -1046,7 +1046,7 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
   if (!row || row.origin !== host.origin) return notFound();
   const key = await remotes.readKey(row.id).catch(() => undefined);
   if (key === undefined) return authFailure('key-rejected', row.name);
-  const result = await signInRemote(row.origin, row.name, key, true);
+  const result = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
   noteResult(row.id, result);
   if (!result.ok) return result;
   // `reload: false`: the page sends its request again with the new login itself.
