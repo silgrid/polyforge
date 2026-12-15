@@ -26,7 +26,8 @@ function macHost(t, kind, { crashLoop = false } = {}) {
     return { code: 0, stdout: `${args[2] === '-iTCP:8420' ? 7 : crashLoop && readlinkSync(join(install, 'current')) === `releases/${B}` ? 100 + restarts++ : 8}\n`, stderr: '' };
   };
   const account = { name: 'fixture', uid: 1000, home };
-  const p = linuxPlatform(account, { kind, id: 'op_mac', port: 30143, remote: false }, cmd, darwinServices(home, cmd, async () => {}));
+  const p = linuxPlatform(account, { kind, id: 'op_mac', port: 30143, remote: false }, cmd,
+    darwinServices(join(home, '.local/state/polyforge/station'), cmd, async () => {}));
   let time = 0, schema = kind === 'install' ? 'absent' : 'old';
   const up = async () => !existsSync(hold);
   Object.assign(p, {
@@ -73,6 +74,21 @@ test('a Mac stop waits for the app to stop both services and times out while one
   assert.equal(await stuck.isActive(30143), true);
 });
 
+test('the Mac service watch probes the AIHub listener on the port the host configuration names', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
+  const state = join(home, '.local/state/polyforge/station');
+  mkdirSync(join(state, 'host'), { recursive: true });
+  writeFileSync(join(state, 'host/host.json'), JSON.stringify({ port: 30143, aihubPort: 8455 }));
+  const probes = [];
+  const services = darwinServices(state, async (_file, args) => {
+    probes.push(args[2]);
+    return { code: 1, stdout: '', stderr: '' };
+  }, async () => {});
+  assert.equal(await services.restartIdentity(30143), null);
+  assert.deepEqual(probes, ['-iTCP:8455', '-iTCP:30143']);
+  rmSync(home, { recursive: true, force: true });
+});
+
 test('a Mac install writes the host files without systemd units and with the Mac locale', async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -80,12 +96,14 @@ test('a Mac install writes the host files without systemd units and with the Mac
   mkdirSync(join(state, 'host'), { recursive: true, mode: 0o700 });
   const none = async () => { throw new Error('no command expected'); };
   const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'install', id: 'op_mac', port: 30143, remote: false }, none,
-    darwinServices(home, none));
+    darwinServices(state, none));
   await p.installFiles();
   const env = readFileSync(join(state, 'host/station.env'), 'utf8');
   assert.match(env, /^PF_STATION_PORT=30143$/m);
+  assert.match(env, /^PF_STATION_AIHUB_PORT=8420$/m);
   assert.match(env, /^PF_STATION_ORIGIN=http:\/\/127\.0\.0\.1:30143$/m);
   assert.match(env, /^LANG=en_US\.UTF-8$/m);
+  assert.equal(readFileSync(join(state, 'host/aihub.env'), 'utf8'), 'PF_AIHUB_LISTEN=127.0.0.1:8420\n');
   assert.equal(readFileSync(join(home, '.local/bin/pf'), 'utf8'), `#!/bin/sh\nexec ${home}/.local/lib/polyforge/current/bin/pf "$@"\n`);
 });
 
@@ -107,7 +125,7 @@ test('a Mac uninstall stops the app\'s services through the hold file and remove
   const state = { kind: 'uninstall', from: A, step: 'claim' };
   const run = { read: () => ({ ...state }), update: patch => Object.assign(state, patch), append() {}, closeRequests: () => { state.requestsClosed = true; return true; },
     finish: event => { state.terminal = event.ev; } };
-  assert.equal(await runUninstall(run, darwinUninstallPlatform(account, layout, A, cmd, darwinServices(home, cmd, async () => {}))), 'committed');
+  assert.equal(await runUninstall(run, darwinUninstallPlatform(account, layout, A, cmd, darwinServices(layout.state, cmd, async () => {}))), 'committed');
   assert.equal(state.terminal, 'committed');
   assert(calls.some(([file, a, b]) => file === 'pf' && a === '--json' && b === 'pause'));
   assert.equal(existsSync(layout.install), false);

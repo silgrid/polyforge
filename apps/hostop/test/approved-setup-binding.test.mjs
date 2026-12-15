@@ -19,6 +19,23 @@ test('install argv works for either install account', () => {
   assert.equal(accountPaths({ uid: 1000, name: 'installer', home: '/home/installer' }).install, '/home/installer/.local/lib/polyforge');
 });
 
+test('an install names an AIHub port apart from the page and preview ports; no port number is reserved', () => {
+  const base = ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--port', '30141'];
+  assert.deepEqual(parseCli([...base, '--aihub-port', '8455']),
+    { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', remote: false, resume: false, port: 30141, aihubPort: 8455 });
+  // 8419 and 8420 stopped being reserved: either may be the page port once the AIHub port differs.
+  assert.equal(parseCli([...base, '--aihub-port', '8420']).aihubPort, 8420);
+  assert.equal(parseCli(['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--port', '8419', '--aihub-port', '8455']).port, 8419);
+  for (const bad of [['--aihub-port', '30141'], ['--aihub-port', '30142'], ['--aihub-port', '84x0'],
+    ['--aihub-port', '1023'], ['--aihub-port', '65535'], ['--port', '8420', '--aihub-port', '8420'],
+    ['--port', '30141', '--aihub-port', '30142'], ['--port', '30141', '--aihub-port']]) {
+    assert.throws(() => parseCli([...base, ...bad]), /hostop-invalid-arguments/, bad.join(' '));
+  }
+  // Only an install names ports.
+  assert.throws(() => parseCli(['upgrade', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--aihub-port', '8455']),
+    /hostop-invalid-arguments/);
+});
+
 test('both units read the station environment from a file and sudoers grants one unit per command', () => {
   const spec = renderRootSetup({ uid: 1000, name: 'installer', home: '/home/installer' });
   assert.match(spec.station, /^EnvironmentFile=\/home\/installer\/\.local\/state\/polyforge\/station\/host\/station\.env$/m);
@@ -26,6 +43,13 @@ test('both units read the station environment from a file and sudoers grants one
   const grants = spec.sudoers.replace(/^installer ALL=\(root\) NOPASSWD: /, '').trim().split(', ');
   assert.equal(grants.length, 8);
   for (const grant of grants) assert.match(grant, /^\/usr\/bin\/systemctl (?:start|stop|restart|is-active) polyforge-(?:aihub|station)\.service$/);
+});
+
+test('the hub unit takes its listen address from an environment file and names no port', () => {
+  const spec = renderRootSetup({ uid: 1000, name: 'installer', home: '/home/installer' });
+  assert.match(spec.hub, /^EnvironmentFile=\/home\/installer\/\.local\/state\/polyforge\/station\/host\/aihub\.env$/m);
+  assert.match(spec.hub, /^ExecStart=\/home\/installer\/\.local\/lib\/polyforge\/current\/bin\/pf aihub --data-dir \/home\/installer\/\.local\/state\/polyforge\/station\/aihub\/data --listen \$\{PF_AIHUB_LISTEN\}$/m);
+  assert.doesNotMatch(spec.hub, /:\\d+/);
 });
 
 test('systemd restarts both services whenever their process exits', () => {

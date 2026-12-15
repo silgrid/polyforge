@@ -6,7 +6,7 @@ export type CliArgs = { kind: 'root-setup'; account: string; remote: boolean } |
   { kind: 'uninstall'; id: string; from: string; client: string; resume: boolean; deleteData: boolean } |
   { kind: AihubKind; id: string; client: string; resume: boolean; snapshot?: string } | {
   kind: 'install' | 'upgrade' | 'rollback'; id: string; to: string; client: string;
-  remote: boolean; resume: boolean; port?: number; rollbackSnapshot?: string;
+  remote: boolean; resume: boolean; port?: number; aihubPort?: number; rollbackSnapshot?: string;
 };
 
 export type AihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
@@ -16,7 +16,7 @@ export const isAihubOp = (args: CliArgs): args is Extract<CliArgs, { kind: Aihub
 export function parseCli(argv: string[]): CliArgs {
   const invalid = (): never => { throw new OpError('hostop-invalid-arguments'); };
   const [kind, ...rest] = argv;
-  const allow = kind === 'root-setup' ? ['--account', '--remote'] : kind === 'install' ? ['--op', '--to', '--client', '--resume', '--port', '--remote'] :
+  const allow = kind === 'root-setup' ? ['--account', '--remote'] : kind === 'install' ? ['--op', '--to', '--client', '--resume', '--port', '--aihub-port', '--remote'] :
     kind === 'upgrade' ? ['--op', '--to', '--client', '--resume'] : kind === 'rollback' ? ['--op', '--to', '--client', '--resume', '--snapshot'] :
     kind === 'request' ? ['--op', '--attempt', '--action'] :
     kind === 'uninstall' ? ['--op', '--from', '--client', '--resume', '--delete-data'] :
@@ -57,10 +57,15 @@ export function parseCli(argv: string[]): CliArgs {
     return { kind, id, client, resume: flags.has('--resume'), ...(snapshot ? { snapshot } : {}) };
   }
   if (kind !== 'install' && kind !== 'upgrade' && kind !== 'rollback') return invalid();
-  const to = flags.get('--to'), rawPort = flags.get('--port');
+  const to = flags.get('--to'), rawPort = flags.get('--port'), rawAihubPort = flags.get('--aihub-port');
   const rollbackSnapshot = flags.get('--snapshot');
+  // The page, preview (page + 1) and AIHub listeners must not share a port; no port number is reserved.
+  const port = rawPort ? Number(rawPort) : undefined, aihubPort = rawAihubPort ? Number(rawAihubPort) : undefined;
   if (!to || !versionName(to) ||
-      (rawPort && (!/^\d{4,5}$/.test(rawPort) || Number(rawPort) < 1024 || Number(rawPort) > 65534 || [8419,8420].includes(Number(rawPort)))) ||
+      (rawPort && (!/^\d{4,5}$/.test(rawPort) || port! < 1024 || port! > 65534)) ||
+      (rawAihubPort && (!/^\d{4,5}$/.test(rawAihubPort) || aihubPort! < 1024 || aihubPort! > 65534)) ||
+      (port !== undefined && aihubPort !== undefined && (aihubPort === port || aihubPort === port + 1)) ||
       (kind === 'rollback' && (!rollbackSnapshot || !snapshotName(rollbackSnapshot)))) return invalid();
-  return { kind, id, to, client, remote, resume: flags.has('--resume'), ...(rawPort ? { port: Number(rawPort) } : {}), ...(rollbackSnapshot ? { rollbackSnapshot } : {}) };
+  return { kind, id, to, client, remote, resume: flags.has('--resume'), ...(port !== undefined ? { port } : {}),
+    ...(aihubPort !== undefined ? { aihubPort } : {}), ...(rollbackSnapshot ? { rollbackSnapshot } : {}) };
 }

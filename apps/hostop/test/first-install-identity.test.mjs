@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { configFile } from '@polyforge/settings';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,6 +35,49 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
   assert.deepEqual(configFile(path).read().hub.default, { server: 'http://127.0.0.1:8420', user_id: 'usr_Fixture1' });
   assert.equal(calls.flat().includes(key), false);
   assert.equal(existsSync(`${state}/hostop-init.key`), false);
+});
+
+test('the default hub signs in to the built-in AIHub on the port the host configuration names', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'hostop-identity-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const key = 'ab'.repeat(24);
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', aihubPort: 8455, remote: false },
+    async (_file, args) => {
+      writeFileSync(args[args.indexOf('--key-out') + 1], `${key}\n`, { mode: 0o600 });
+      return { code: 0, stdout: 'aihub init: created the user usr_Fixture1 (writer) and the project workstation; the key is in … (0600)\n', stderr: '' };
+    });
+  await p.init(version);
+  const path = join(home, '.config/polyforge/config.toml');
+  assert.deepEqual(configFile(path).read().hub.default, { server: 'http://127.0.0.1:8455', user_id: 'usr_Fixture1' });
+});
+
+test('installed host files record the AIHub port and refuse one that meets the page or preview port', async t => {
+  const mk = () => {
+    const home = mkdtempSync(join(tmpdir(), 'hostop-ports-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const app = { lang: 'C.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };
+    const platform = options => linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ports', kind: 'install', remote: false, ...options },
+      async () => { throw new Error('no command expected'); }, app);
+    const host = join(home, '.local/state/polyforge/station/host');
+    mkdirSync(host, { recursive: true, mode: 0o700 });
+    return { platform, host };
+  };
+  // An install that names no AIHub port keeps the default one, and a replay names the same port again.
+  const plain = mk();
+  await plain.platform({ port: 30141 }).installFiles();
+  assert.deepEqual(JSON.parse(readFileSync(join(plain.host, 'host.json'), 'utf8')),
+    { port: 30141, aihubPort: 8420, origin: 'http://127.0.0.1:30141', preview: 'http://127.0.0.1:30142' });
+  assert.equal(readFileSync(join(plain.host, 'aihub.env'), 'utf8'), 'PF_AIHUB_LISTEN=127.0.0.1:8420\n');
+  assert.match(readFileSync(join(plain.host, 'station.env'), 'utf8'), /^PF_STATION_AIHUB_PORT=8420$/m);
+  // A configured AIHub port may not change under the operation that named it.
+  await assert.rejects(plain.platform({ port: 30141, aihubPort: 8455 }).installFiles(), /hostop-aihub-port-invalid/);
+  const chosen = mk();
+  await chosen.platform({ port: 30141, aihubPort: 8455 }).installFiles();
+  assert.equal(readFileSync(join(chosen.host, 'aihub.env'), 'utf8'), 'PF_AIHUB_LISTEN=127.0.0.1:8455\n');
+  // The page and preview listeners are port and port + 1; the AIHub port must stay off both.
+  for (const aihubPort of [30141, 30142]) {
+    await assert.rejects(mk().platform({ port: 30141, aihubPort }).installFiles(), /hostop-aihub-port-invalid/);
+  }
 });
 
 test('a failed config write fails the step so a replay runs init and the writes again', async t => {

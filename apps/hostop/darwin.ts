@@ -16,15 +16,22 @@ export function darwinAccount(uid: number): Account {
 }
 
 /** The Mac app stops both services while the hold file exists and starts them once it is gone; this only watches. */
-export function darwinServices(home: string, cmd: Command = command, wait = sleep): AppServices {
+export function darwinServices(state: string, cmd: Command = command, wait = sleep): AppServices {
   const listener = async (port: number) => {
-    const r = await cmd('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], home);
+    const r = await cmd('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], state);
     // lsof exits 1 when nothing listens.
     if (r.code === 1 && r.stdout === '') return '';
     if (r.code || !/^(?:\d+\n)+$/.test(r.stdout)) throw new OpError('hostop-listener-unknown');
     return r.stdout.trim().split('\n').join(',');
   };
-  const listeners = (port: number) => Promise.all([listener(8420), listener(port)]);
+  // The AIHub listener's port lives in the host configuration; installs before it existed used the default.
+  const aihubPort = () => {
+    try {
+      const value = (JSON.parse(readFileSync(join(state, 'host/host.json'), 'utf8')) ?? {}).aihubPort;
+      return typeof value === 'number' ? value : 8420;
+    } catch { return 8420; }
+  };
+  const listeners = (port: number) => Promise.all([listener(aihubPort()), listener(port)]);
   return {
     lang: 'en_US.UTF-8',
     async stop(port) {
@@ -47,7 +54,7 @@ export function darwinServices(home: string, cmd: Command = command, wait = slee
 
 /** The Mac uninstall: no system files or Serve to remove. */
 export function darwinUninstallPlatform(account: Account, layout: ReturnType<typeof accountPaths>, version: string,
-  cmd: Command = command, services = darwinServices(account.home, cmd)): UninstallPlatform {
+  cmd: Command = command, services = darwinServices(layout.state, cmd)): UninstallPlatform {
   const host = join(layout.state, 'host');
   const port = () => { try { return JSON.parse(readFileSync(join(host, 'host.json'), 'utf8')).port as number; } catch { return 30143; } };
   const pf = async (action: 'pause' | 'resume') => {

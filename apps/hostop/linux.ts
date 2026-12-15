@@ -85,7 +85,8 @@ export function renderRootSetup(account: Account) {
   const common = `ConditionPathExists=!${state}/host/hold\nStartLimitIntervalSec=0\n[Service]\nUser=${account.name}\nWorkingDirectory=/\n`;
   const end = '\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n';
   const hub = `[Unit]\nDescription=Polyforge built-in AIHub\nAfter=network-online.target\nWants=network-online.target\n${common}` +
-    `Environment=PF_AIHUB_BUILTIN=1\nExecStart=${install}/current/bin/pf aihub --data-dir ${state}/aihub/data --listen 127.0.0.1:8420\nTimeoutStopSec=20\nUMask=0077${end}`;
+    `Environment=PF_AIHUB_BUILTIN=1\nEnvironmentFile=${state}/host/aihub.env\n` +
+    `ExecStart=${install}/current/bin/pf aihub --data-dir ${state}/aihub/data --listen \${PF_AIHUB_LISTEN}\nTimeoutStopSec=20\nUMask=0077${end}`;
   const station = `[Unit]\nDescription=Polyforge station\nAfter=network-online.target ${units[0]}\nWants=network-online.target ${units[0]}\n${common}` +
     `EnvironmentFile=${state}/host/station.env\nExecStart=${install}/current/runtime/bin/node ${install}/current/station/station.mjs\n` +
     `KillMode=mixed\nTimeoutStopSec=95\nUMask=0022\nLimitNOFILE=65536${end}`;
@@ -151,12 +152,11 @@ function localProbe(port: number, path: string, method = 'GET'): Promise<Probe |
 export type AppServices = { lang: string } &
   { [K in 'start' | 'stop' | 'isActive' | 'restartIdentity']: (port: number) => ReturnType<HostPlatform[K]> };
 
-export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; remote: boolean }, cmd: Command = command,
+export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; hostname?: string; remote: boolean }, cmd: Command = command,
   app?: AppServices): HostPlatform & AihubPlatform {
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
-  const builtinServer = 'http://127.0.0.1:8420';
   const configPath = join(host, 'host.json'), previous = join(host, 'previous.json');
   const { id } = options;
   if (!/^[A-Za-z0-9_-]{1,96}$/.test(id)) denied('hostop-id-invalid');
@@ -177,10 +177,16 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const hostConfig = () => {
     const old = node(configPath) ? obj(json(configPath)) : {};
     const port = old.port ?? options.port ?? 30141;
-    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65534 || port === 8420 || port + 1 === 8420 ||
+    const aihubPort = old.aihubPort ?? options.aihubPort ?? 8420;
+    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65534 ||
         (options.port !== undefined && options.port !== port)) return denied('hostop-port-invalid');
-    return { ...old, port };
+    // The preview listener is always port + 1, so the AIHub port must differ from both.
+    if (typeof aihubPort !== 'number' || !Number.isInteger(aihubPort) || aihubPort < 1024 || aihubPort > 65534 ||
+        aihubPort === port || aihubPort === port + 1 ||
+        (options.aihubPort !== undefined && options.aihubPort !== aihubPort)) return denied('hostop-aihub-port-invalid');
+    return { ...old, port, aihubPort };
   };
+  const builtinServer = () => `http://127.0.0.1:${hostConfig().aihubPort}`;
   const scope = async () => {
     const result = await call(systemctl, ['show', '--property=Id,LoadState,ActiveState,NRestarts,InvocationID', ...units]);
     if (result.code) denied('hostop-systemctl-show-failed');
@@ -227,7 +233,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     const key = regular(initKey) ? readFileSync(initKey, 'utf8').trim() : '';
     if (!user || !key || (keep && user !== keep)) return denied('aihub-init-failed');
     try {
-      await settings.update(section, { server: builtinServer, api_key: key, user_id: user }, current);
+      await settings.update(section, { server: builtinServer(), api_key: key, user_id: user }, current);
     } catch { denied('hostop-identity-failed'); }
     rmSync(initKey, { force: true });
   };
@@ -294,9 +300,10 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       const wrapper = pfWrapper(install);
       if (!node(entry)) await atomic(entry, wrapper, 0o755, true);
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
-      const env = `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
+      const env = `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_AIHUB_PORT=${config.aihubPort}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
         `PATH=${selected}/bin:${account.home}/.local/bin:${systemPath}\nLANG=${app?.lang ?? 'C.UTF-8'}\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`;
       await atomic(join(host, 'station.env'), env);
+      await atomic(join(host, 'aihub.env'), `PF_AIHUB_LISTEN=127.0.0.1:${config.aihubPort}\n`);
     },
     async hold(enabled) {
       const path = join(host, 'hold');
@@ -367,7 +374,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       return version.code === 0 && status.code === 0 && typeof expected === 'string' && expected !== '' && s.version === expected &&
         s.shutting_down === false && Array.isArray(s.jobs) && Array.isArray(s.cells);
     },
-    async hubReady() { const r = await localProbe(8420, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
+    async hubReady() { const r = await localProbe(hostConfig().aihubPort, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
     restartIdentity: app ? () => app.restartIdentity(hostConfig().port) : (async () => {
       const rows = await scope();
       const ids = units.map(unit => rows.find(x => x.Id === unit));
