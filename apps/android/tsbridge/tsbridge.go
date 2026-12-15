@@ -24,7 +24,6 @@ import (
 
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
-	"tailscale.com/net/netmon"
 	"tailscale.com/tsnet"
 )
 
@@ -103,7 +102,7 @@ func Start(dir, hostname, controlURL, authKey string, h Host) (err error) {
 		return nil
 	}
 	if currentHost() == nil {
-		netmon.RegisterInterfaceGetter(interfacesFromHost)
+		registerInterfacesFromHost()
 	}
 	if err := appDirs(dir); err != nil {
 		return err
