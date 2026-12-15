@@ -124,7 +124,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
-  const devices = createDevices({ state, password: config.password, auth, revoked: () => {
+  const devices = createDevices({ state, password: config.password, auth, primary: config.origin,
+    ...(config.native?.tls && { ownCertPem: () => readFileSync(config.native!.tls!.cert, 'utf8') }), revoked: () => {
     claudeAccount.revokeInactive();
     workspaceShell.revokeInactive();
     events.revokeInactive();

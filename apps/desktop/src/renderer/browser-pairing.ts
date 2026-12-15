@@ -5,12 +5,13 @@ import { pageFetch } from '@polyforge/ui/kit/requests';
 import { cleartextOrigin, loopbackOrigin } from '@polyforge/ui/settings/read';
 
 /**
- * The ticket of a pairing link of this page's own host: `<origin>/app/pair#v1.<ticket>` (the QR code's text).
+ * The ticket of a pairing link of this page's own host: `<origin>/app/pair#v1.<ticket>[.<pin>]` (the QR code's text; the
+ * optional pin is the host certificate's SHA-256, which the phone apps check — a browser ignores it).
  */
 export function pairingLinkTicket(text: string, origin: string): { ticket: string } | { error: string } {
   let url: URL;
   try { url = new URL(text.trim()); } catch { return { error: '这不是配对链接。请粘贴主机「添加手机」二维码里的链接（以 /app/pair#v1. 开头的地址）。' }; }
-  const match = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash);
+  const match = /^#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(url.hash);
   if (!match || !/\/pair\/?$/.test(url.pathname)) return { error: '这不是配对链接。请粘贴主机「添加手机」二维码里的链接（以 /app/pair#v1. 开头的地址）。' };
   if (url.origin !== origin) return { error: `这是另一个地址（${url.origin}）的配对链接；此 App 的地址是 ${origin}。请用主机的 ts.net 地址打开主机页面后重新生成二维码。` };
   return { ticket: match[1] };

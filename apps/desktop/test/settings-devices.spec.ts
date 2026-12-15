@@ -12,6 +12,8 @@ import { qrPath } from '@polyforge/ui/settings/read';
 type Row = { id: string; name: string; platform: string; createdAt: number; lastSeenAt: number; origin: string; current: boolean };
 type Devices = {
   devices: Row[]; canPair: boolean; origin: string; cleartext: boolean; expiresIn: number;
+  /** The host certificate's pin, when the fixture plays a remote host serving its own https. */
+  pin?: string;
   /** Requests in order: `POST pairing`, `DELETE pairing`, `DELETE <id>`. */
   calls: string[]; urls: string[]; missing?: boolean;
 };
@@ -40,9 +42,10 @@ async function serveDevices(page: Page, state: Devices) {
     if (path === '/api/devices/pairing' && method === 'POST') {
       state.calls.push('POST pairing');
       const ticket = `${String(++count).padStart(2, '0')}${'Ab3_-'.repeat(9).slice(0, 41)}`;
-      const url = `${state.origin}/app/pair#v1.${ticket}`;
+      const url = `${state.origin}/app/pair#v1.${ticket}${state.pin ? `.${state.pin}` : ''}`;
       state.urls.push(url);
-      return route.fulfill({ json: { url, origin: state.origin, expiresAt: Date.now() + state.expiresIn * 1000, expiresIn: state.expiresIn, cleartext: state.cleartext } });
+      return route.fulfill({ json: { url, origin: state.origin, expiresAt: Date.now() + state.expiresIn * 1000, expiresIn: state.expiresIn, cleartext: state.cleartext,
+        ...(state.pin && { caFingerprint: 'CD:EF:01' }) } });
     }
     if (path === '/api/devices/pairing' && method === 'DELETE') {
       state.calls.push('DELETE pairing');
@@ -325,6 +328,28 @@ test('/app/pair in a browser drops the ticket from the address and sends nothing
     await page.emulateMedia({ colorScheme: scheme });
     await page.screenshot({ path: testInfo.outputPath(`pair-landing-${scheme}.png`), fullPage: true });
   }
+  expect(requests).toEqual([]);
+});
+
+test('a code that pins the host certificate renders and copies whole, like any other @host30', async ({ page }) => {
+  const devices = await open(page, { origin: tailnet, cleartext: false, pin: 'Cd4_-'.repeat(9).slice(0, 43) });
+  await block(page).getByRole('button', { name: '添加手机', exact: true }).click();
+  await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
+  expect(devices.urls[0]).toMatch(/^https:\/\/polyforge-gcp\.tail1234\.ts\.net\/app\/pair#v1\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+  await expect(panel(page).getByText(tailnet, { exact: true })).toBeVisible();
+  await expect(panel(page).getByRole('note')).toHaveCount(0);
+  await expect(panel(page).getByRole('timer', { name: '剩余有效时间' })).toHaveText(/^(5:00|4:5\d) 后失效$/);
+  await panel(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test('/app/pair accepts a code that pins the host certificate: the browser keeps only the ticket', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ticket = 'Ab3_-'.repeat(9).slice(0, 43);
+  const requests = await landing(page, `#v1.${ticket}.${'Cd4_-'.repeat(9).slice(0, 43)}`);
+  await expect(page.getByRole('main')).toContainText(`这是主机 ${new URL(page.url()).host} 的手机配对码。`);
+  await expect(page.getByRole('button', { name: '登录此浏览器' })).toBeEnabled();
+  expect(await page.evaluate(() => location.hash)).toBe('');
   expect(requests).toEqual([]);
 });
 

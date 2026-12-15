@@ -1,18 +1,20 @@
 // carries: packages/identity/src/devices.ts packages/identity/src/auth.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/settings/src/config.ts
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, scryptSync } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { request } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
+import { ensureHostCert } from '@polyforge/host';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../src/station.ts';
+import { createStation, hostTlsProbe } from '../../src/station.ts';
 
 // Phone pairing (plan-android §3, S1): a one-time ticket from a host-key session, a device credential the host keeps as
 // sha256 only, a 12 h cookie per device login, per-device revocation, and the transition to session file v2.
@@ -79,7 +81,7 @@ const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';'
 /** A browser page of `origin`, as the settings page sends its writes. */
 const page = (origin: string, cookie?: string): Headers => ({ origin, 'sec-fetch-site': 'same-origin', ...(cookie && { cookie }) });
 const ticketOf = (url: string) => {
-  const match = /#v1\.([A-Za-z0-9_-]{43})$/.exec(url);
+  const match = /#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(url);
   assert.ok(match, url);
   return match[1];
 };
@@ -296,7 +298,7 @@ test('a ticket expires after 5 minutes', async t => {
   assert.equal(expired.body.code, 'pairing-invalid');
 });
 
-test('a ticket is bound to the origin its page was opened on: a claim on another origin is refused and keeps the ticket', async t => {
+test('a ticket names the primary origin whatever page opened it: a claim on another origin is refused and keeps the ticket', async t => {
   const root = await stateDir(t);
   const { send } = await station(t, root, { native: true });
   const ts = { host: tailnet };
@@ -314,10 +316,14 @@ test('a ticket is bound to the origin its page was opened on: a claim on another
   assert.match(String(phone.headers['set-cookie']), /; Path=\/; Max-Age=43200; Secure$/);
   assert.equal((await send('GET', '/api/devices', { cookie: cookieOf(phone), ...ts })).body.devices[0].origin, remote);
 
-  // The loopback page's ticket names the loopback address, plain HTTP included.
+  // The loopback page's ticket names the primary origin too, never the loopback address it was opened on.
   const local = await pair(send, await hostLogin(send));
-  assert.equal(local.body.origin, primary);
-  assert.equal(local.body.cleartext, true);
+  assert.equal(local.body.origin, remote);
+  assert.equal(local.body.cleartext, false);
+  const loopbackTicket = ticketOf(local.body.url);
+  assert.equal((await claim(send, loopbackTicket)).body.code, 'pairing-origin-mismatch');
+  const again = await claim(send, loopbackTicket, ts);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
 });
 
 test('removing a device ends its sessions and streams at once, its credential stops working, and another device keeps its own', async t => {
@@ -388,7 +394,8 @@ test('claims and device logins share the per-origin failure limit with the host-
   assert.ok(tailnetHost);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(60_001);
-  assert.equal((await claim(send, ticket)).status, 200);
+  // The ticket names the primary (ts.net) address, so the phone claims it there.
+  assert.equal((await claim(send, ticket, { host: tailnet })).status, 200);
 });
 
 test('cookies are per host: a device of one station on the same IP but another port is unknown to the other', async t => {
@@ -442,4 +449,90 @@ test('session file v2: a version 1 file is dropped once (every login ends), then
   const doc = JSON.parse(await readFile(join(state, 'auth-sessions.json'), 'utf8'));
   assert.equal(doc.version, 2);
   assert.deepEqual(doc.sessions, []);
+});
+
+test('a host without its own certificate answers no-host-ca and its QR codes carry no pin', async t => {
+  const root = await stateDir(t);
+  const { send } = await station(t, root);
+  const ca = await send('GET', '/api/devices/ca');
+  assert.equal(ca.status, 404);
+  assert.equal(ca.headers['cache-control'], 'no-store');
+  assert.equal(ca.body.code, 'no-host-ca');
+  assert.match(ca.body.error, /没有它自己签发的 HTTPS 证书/);
+  // Not the router's Not found: the device face answered, and the ticket carries no pin segment.
+  assert.notEqual(ca.body.error, 'Not found.');
+  const ticket = await pair(send, await hostLogin(send));
+  assert.match(ticket.body.url, /#v1\.[A-Za-z0-9_-]{43}$/);
+  assert.equal('caFingerprint' in ticket.body, false);
+  assert.equal('caMissing' in ticket.body, false);
+});
+
+/** A native release with a certificate pair under <state>/host/tls, as an installed remote Linux host: https on the wire. */
+async function httpsStation(t: TestContext, root: string) {
+  const state = join(root, 'state');
+  const key = 'devices-https-fixture-key';
+  await mkdir(join(state, 'host'), { recursive: true });
+  await writeFile(join(state, 'host', 'host-key'), `${key}\n`, { mode: 0o600 });
+  const release = join(root, 'install', 'releases', '0.3.0-dev');
+  for (const part of ['web', 'bin']) await mkdir(join(release, part), { recursive: true });
+  await writeFile(join(release, '.release.json'), JSON.stringify({ version: '0.3.0-dev', minClient: '0.3.0-dev' }));
+  const address = '203.0.113.7';
+  await ensureHostCert(state, { address });
+  const config = readConfig({ PF_STATION_STATE: state, PF_STATION_ORIGIN: `https://${address}`, PF_STATION_PORT: '30143' },
+    release, hostTlsProbe);
+  assert.ok(config.native?.tls);
+  const served = createStation(config, { pi: adapter, claude: adapter });
+  served.server.listen(0, '127.0.0.1');
+  await once(served.server, 'listening');
+  t.after(() => served.close());
+  const { port } = served.server.address() as AddressInfo;
+  const send = (method: string, path: string, headers: Headers = {}, body?: unknown) => new Promise<Reply>((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const req = httpsRequest({ host: '127.0.0.1', port, rejectUnauthorized: false, method, path,
+      headers: { host: address, ...(data !== undefined && { 'content-type': 'application/json' }), ...headers } }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString();
+        resolve({ status: res.statusCode!, headers: res.headers, body: text ? JSON.parse(text) : {} });
+      });
+    });
+    req.on('error', reject);
+    req.end(data);
+  });
+  return { send, key, address };
+}
+
+test('a self-signed https host pins its certificate in the QR code and serves it to the phone without a session', { timeout: 60_000 }, async t => {
+  const root = await stateDir(t);
+  const { send, key, address } = await httpsStation(t, root);
+
+  // The phone app has no session yet: the certificate route answers before any login, never stored by anything between.
+  const ca = await send('GET', '/api/devices/ca');
+  assert.equal(ca.status, 200, JSON.stringify(ca.body));
+  assert.equal(ca.headers['cache-control'], 'no-store');
+  assert.match(ca.body.fingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+  const cert = new X509Certificate(ca.body.ca);
+  assert.equal(cert.fingerprint256, ca.body.fingerprint);
+
+  // The QR code carries the certificate's pin; the answer names the route's fingerprint.
+  const login = await send('POST', '/api/web-auth', {}, { password: key });
+  assert.equal(login.status, 200);
+  const host = cookieOf(login);
+  const paired = await send('POST', '/api/devices/pairing', { cookie: host }, {});
+  assert.equal(paired.status, 200, JSON.stringify(paired.body));
+  assert.equal(paired.body.origin, `https://${address}`);
+  assert.equal(paired.body.cleartext, false);
+  assert.equal(paired.body.caFingerprint, ca.body.fingerprint);
+  assert.equal('caMissing' in paired.body, false);
+  assert.match(paired.body.url, /^https:\/\/203\.0\.113\.7\/app\/pair#v1\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+  const pin = /\.([A-Za-z0-9_-]{43})$/.exec(paired.body.url)![1];
+  assert.equal(pin, createHash('sha256').update(cert.raw).digest('base64url'));
+
+  // The phone claims the ticket on the primary address, over the pinned certificate.
+  const claimed = await send('POST', '/api/devices/claim', {}, { ticket: ticketOf(paired.body.url), name: 'Pixel 7', platform: 'android' });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  assert.match(String(claimed.headers['set-cookie']), /; Path=\/; Max-Age=43200; Secure$/);
+  assert.equal((await send('GET', '/api/devices', { cookie: cookieOf(claimed) })).body.devices[0].origin, `https://${address}`);
 });
