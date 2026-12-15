@@ -215,6 +215,8 @@ export type ClientAppBridge = PageBridge & {
   appUpdate?: ClientAppUpdate;
   /** The Mac app's 「更新频道」 (main/channel.ts); absent in an older Mac app, a phone app and a browser. */
   updateChannel?: ClientUpdateChannel;
+  /** The embedded Tailscale node (main/tsnode.ts); absent in an older Mac app, a phone app and a browser. */
+  tailscale?: ClientTailscale;
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
   // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations or remoteInstall:
   // each keeps its own host list (the page's host menu reads it, listHosts below). ----
@@ -331,6 +333,26 @@ export type ClientUpdateChannel = {
 export const CLIENT_UPDATE_CHANNEL = {
   get: 'client-update-channel:get',
   set: 'client-update-channel:set',
+} as const;
+
+/**
+ * The embedded Tailscale node, as 设置 › 主机 › Tailscale 节点 shows it: this app's own node, whichever host's page is
+ * shown. Absent in a browser, a phone app and an older Mac app.
+ */
+export type ClientTailscale = {
+  /** The node's state; undefined in an app without the node built in. Carries no proxy credential. */
+  state(): Promise<{ state: string; loginName: string; tailnet: string; keyExpiry: string; keyExpired: boolean } | undefined>;
+  /** 「登录」: the login link opens in the system browser and the wait for the node is part of the call. */
+  login(): Promise<WorkstationResult>;
+  /** 「退出登录」: the node drops its key and forgets the tailnet. */
+  logout(): Promise<WorkstationResult>;
+};
+
+/** polyforgeClient.tailscale's channels (page → main). Electron IPC of the Mac app: a step agent cannot reach it. */
+export const CLIENT_TAILSCALE = {
+  state: 'client-tailscale:state',
+  login: 'client-tailscale:login',
+  logout: 'client-tailscale:logout',
 } as const;
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */

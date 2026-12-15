@@ -10,6 +10,7 @@ import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, writeProject } from '@polyforge/ui/hub';
 import { WorkspacesTab } from '@polyforge/ui/workspace';
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
+import { SettingsTailscale } from './SettingsTailscale.tsx';
 import { adminCells } from '@polyforge/ui/hub';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
@@ -141,6 +142,9 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'github', label: 'Git 与 GitHub', icon: 'link', scope: 'host', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
     // 对外访问: section 'devices' (手机; focus 'pair' its 添加手机).
     { id: 'remote', label: '对外访问', icon: 'globe', scope: 'host', render: ({ props }) => <SettingsRemoteAccess connected={connected(props)} /> },
+    // Tailscale 节点: the embedded node this app itself runs (SettingsTailscale.tsx), not the shown host's — a desktop's
+    // own, the phone apps keep their own node and page.
+    { id: 'tailscale', label: 'Tailscale 节点', icon: 'globe', desktopOnly: true, scope: 'device', render: () => <SettingsTailscale /> },
     { id: 'debug', label: '调试', icon: 'bug', shown: () => onPhone(), remember: false, render: ({ props, active }) => props.debugPanel?.(active) },
   ] },
   { id: 'agents', pages: [

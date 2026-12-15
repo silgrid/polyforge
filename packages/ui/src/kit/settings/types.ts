@@ -14,7 +14,7 @@ import type { SettingsChoice } from './inline.tsx';
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'health' | 'github' | 'remote'
+  | 'workstation' | 'health' | 'github' | 'remote' | 'tailscale'
   | 'models'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'

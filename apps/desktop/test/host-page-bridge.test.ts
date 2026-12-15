@@ -18,6 +18,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],
   updateChannel: ['get', 'set'],
+  tailscale: ['login', 'logout', 'state'],
 };
 
 function fakeIpc() {
