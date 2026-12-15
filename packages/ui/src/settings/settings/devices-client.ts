@@ -17,7 +17,7 @@ export type PairedDevice = {
 };
 export type DeviceList = { devices: PairedDevice[]; max: number; canPair: boolean };
 export type Pairing = {
-  /** `<origin>/app/pair#v1.<ticket>`: the QR code's text. */
+  /** `<origin>/app/pair#v1.<ticket>[.<pin>]`: the QR code's text; the optional pin is the host certificate's SHA-256. */
   url: string;
   origin: string;
   expiresAt: number;
@@ -46,7 +46,7 @@ export async function readDevices(signal?: AbortSignal): Promise<DeviceList> {
 /** POST /api/devices/pairing: a new one-time ticket; this page's previous one stops working. */
 export async function createPairing(): Promise<Pairing> {
   const body = await hostJson(`${devicesPath}/pairing`, { method: 'POST', body: {} });
-  if (typeof body.url !== 'string' || typeof body.origin !== 'string' || !/#v1\.[A-Za-z0-9_-]{43}$/.test(body.url)) {
+  if (typeof body.url !== 'string' || typeof body.origin !== 'string' || !/#v1\.[A-Za-z0-9_-]{43}(?:\.[A-Za-z0-9_-]{43})?$/.test(body.url)) {
     throw new HostError('主机返回了无法识别的配对码。');
   }
   return { url: body.url, origin: body.origin, expiresAt: time(body.expiresAt), expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 300,

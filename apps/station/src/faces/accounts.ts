@@ -202,9 +202,13 @@ export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>
   }
   return {
     ...hubPages(pf, cwd, builtin), ...workspacePages(workspaces),
+    'GET /api/devices/ca': call => {
+      session(call);
+      json(call.res, 200, devices.ca());
+    },
     'POST /api/devices/claim': signIn(devices.claim),
     'POST /api/devices/login': signIn(devices.login),
-    'POST /api/devices/pairing': page(devices.pair, async call => ({ ...session(call), origin: call.origin, body: await deviceBody(call.req) })),
+    'POST /api/devices/pairing': page(devices.pair, async call => ({ ...session(call), body: await deviceBody(call.req) })),
     'GET /api/devices': page(devices.list, session),
     'DELETE /api/devices/pairing': page(devices.cancel, session),
     'DELETE /api/devices/{id}': call => {

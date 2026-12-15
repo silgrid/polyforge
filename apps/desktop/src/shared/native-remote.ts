@@ -13,7 +13,7 @@ export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previ
 export type OrdinaryNativeAccount = { user: string; uid: string; home: string };
 export type NativePrevious = { version: string; current: string; snapshot: string };
 export type NativeStart =
-  | { kind: 'install'; version: string }
+  | { kind: 'install'; version: string; address?: string; port?: number }
   | { kind: 'upgrade'; version: string }
   | { kind: 'rollback'; previous: NativePrevious };
 type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
@@ -23,8 +23,9 @@ export type NativeChannelCandidate = { version: string; sha256: string; url: str
 export type NativePrepared = { version: string; source: { type: 'dev' } | { type: 'channel'; channel: 'release' | 'rc' } };
 type Artifact = { version: string; sha256: string; source: { type: 'dev'; path: string } | { type: 'channel'; url: string } };
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
-  { to: string } & ({ kind: 'install'; remote: true; port: number; aihubPort: number } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
-  { from: string } & ({ kind: 'uninstall'; deleteData?: true } | { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' })
+  { to: string } & ({ kind: 'install'; address: string; port: number; aihubPort: number } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
+  { from: string } & ({ kind: 'uninstall'; deleteData?: true } | { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' } |
+    { kind: 'readdress'; address: string; rotateCert?: true })
 );
 export type NativeAihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
 /** What the uninstall and AIHub controls show; the dangerous ones are enabled only once the user retypes `hostname`. */
@@ -69,22 +70,47 @@ function json(text: string): unknown {
 }
 
 /** A fresh install's listeners: the first free adjacent page pair and AIHub port inside fixed ranges, so busy defaults
- * move instead of failing; a full range fails the check instead of drifting outside it. */
-function pickPorts(listeners: string): { port: number; aihubPort: number } | undefined {
+ * move instead of failing; a full range fails the check instead of drifting outside it. A port the user named is
+ * checked as given and never swapped; the preview listener is always the page port plus one. */
+type NativePorts = { port: number; aihubPort: number };
+
+function portHolders(listeners: string): { busy: Set<number>; names: Map<number, string> } {
   const busy = new Set<number>();
+  const names = new Map<number, string>();
   for (const line of listeners.split('\n')) {
     const found = /:(\d+)$/.exec(line.trim().split(/\s+/)[3] ?? '')?.[1];
-    if (found) busy.add(Number(found));
+    if (!found) continue;
+    busy.add(Number(found));
+    // ss names the listening process when it can; root sees every one, an ordinary account only its own.
+    const held = [...line.matchAll(/users:\(\("([^"]+)"/g)].map(match => match[1]);
+    if (held.length) names.set(Number(found), [...new Set(held)].join('、'));
   }
+  return { busy, names };
+}
+
+function pickPorts(listeners: string, userPort?: number): NativePorts | { error: string } {
+  const { busy, names } = portHolders(listeners);
   let port: number | undefined;
-  for (let candidate = 30141; candidate <= 30198; candidate++) {
-    if (!busy.has(candidate) && !busy.has(candidate + 1)) { port = candidate; break; }
+  if (userPort === undefined) {
+    for (let candidate = 8443; candidate <= 8500; candidate++) {
+      if (!busy.has(candidate) && !busy.has(candidate + 1)) { port = candidate; break; }
+    }
+  } else {
+    const taken = [userPort, userPort + 1].filter(candidate => busy.has(candidate));
+    if (taken.length) {
+      const held = taken.map(candidate => names.get(candidate) ? `${candidate} 已被 ${names.get(candidate)} 占用` : `${candidate} 已被占用`);
+      return { error: `指定的端口对不空闲：${held.join('；')}。不会自动换端口，请释放后重试。` };
+    }
+    port = userPort;
   }
   let aihubPort: number | undefined;
-  for (let candidate = 8420; candidate <= 8459; candidate++) {
-    if (!busy.has(candidate)) { aihubPort = candidate; break; }
+  if (port !== undefined) for (let candidate = 8420; candidate <= 8459; candidate++) {
+    if (!busy.has(candidate) && candidate !== port && candidate !== port + 1) { aihubPort = candidate; break; }
   }
-  return port !== undefined && aihubPort !== undefined ? { port, aihubPort } : undefined;
+  if (port === undefined || aihubPort === undefined) return { error: userPort === undefined ?
+    '8443–8501 内没有相邻的空闲端口对，或 8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。' :
+    `8420–8459 内没有不与 ${userPort}、${userPort + 1} 重叠的空闲 AIHub 端口；请释放端口后重试。` };
+  return { port, aihubPort };
 }
 
 /** An installed host keeps the ports its own services already listen on; hostop refuses an install port that differs. */
@@ -98,8 +124,11 @@ export function nativeStart(value: unknown): NativeStart | undefined {
   if (value.kind === 'upgrade' && typeof value.version === 'string' && parseHostVersion(value.version)) {
     return { kind: 'upgrade', version: value.version };
   }
-  if (value.kind === 'install' && typeof value.version === 'string' && parseHostVersion(value.version)) {
-    return { kind: 'install', version: value.version };
+  if (value.kind === 'install' && typeof value.version === 'string' && parseHostVersion(value.version) &&
+      (value.address === undefined || typeof value.address === 'string') &&
+      (value.port === undefined || typeof value.port === 'number' && Number.isInteger(value.port))) {
+    return { kind: 'install', version: value.version, ...(value.address !== undefined && { address: value.address }),
+      ...(value.port !== undefined && { port: value.port }) };
   }
   if (value.kind === 'rollback') {
     const previous = nativePrevious(value.previous);
@@ -207,19 +236,22 @@ export class NativeRemote {
     return previous;
   }
 
-  private async gather() {
+  private async gather(userPort?: number) {
     const ordinary = this.account;
     const [machine, account, kernel, glibc, systemd, pid1, unit] = await Promise.all([
       this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
       this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
     ]);
     const [listeners, hostJson, disk, tools, git] = await Promise.all([
-      this.output('ss', '-H', '-ltn'), this.output('cat', '--', `${this.hostDir}/host.json`),
+      this.output('ss', '-H', '-ltnp'), this.output('cat', '--', `${this.hostDir}/host.json`),
       this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
-      this.output('sh', '-c', ordinary ? 'for tool in tar sha256sum sudo setsid nohup; do command -v "$tool" >/dev/null || exit 1; done' :
-        'for tool in curl tar sha256sum systemd-run; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
+      this.output('sh', '-c', ordinary ? 'for tool in tar sha256sum sudo setsid nohup openssl; do command -v "$tool" >/dev/null || exit 1; done' :
+        'for tool in curl tar sha256sum systemd-run openssl; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
     ]);
-    const ports = configuredPorts(json(hostJson ?? '')) ?? (listeners === undefined ? undefined : pickPorts(listeners));
+    const configured = configuredPorts(json(hostJson ?? ''));
+    const named = userPort !== undefined && (!Number.isInteger(userPort) || userPort < 1024 || userPort > 65534);
+    const picked = configured ?? (listeners === undefined || named ? undefined : pickPorts(listeners, userPort));
+    const ports = picked !== undefined && 'port' in picked ? picked : undefined;
     const platform = platformOf(machine);
     const checks: NativeCheck[] = [];
     const check = (id: string, ok: unknown, yes: string, no: string, severity: 'warn' | 'fail' = 'fail') =>
@@ -241,14 +273,14 @@ export class NativeRemote {
       check('wsl', /^\s*systemd\s*=\s*true\s*(?:[#;].*)?$/im.test(boot ?? ''), 'WSL2 已启用 systemd。', '请在 /etc/wsl.conf 的 [boot] 段开启 systemd=true 后重启 WSL2。');
     }
     check('glibc', libc && (+libc[1] > 2 || +libc[1] === 2 && +libc[2] >= 28), 'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
-    check('tools', tools !== undefined, '安装工具齐全。', ordinary ? '请安装 tar、sha256sum、sudo、setsid 和 nohup。' :
-      '请安装 curl、tar、sha256sum 和 systemd-run。');
+    check('tools', tools !== undefined, '安装工具齐全。', ordinary ? '请安装 tar、sha256sum、sudo、setsid、nohup 和 openssl。' :
+      '请安装 curl、tar、sha256sum、systemd-run 和 openssl。');
     check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn');
     check('owner', own || loaded === 'not-found', '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
     checks.push(ports
       ? { id: 'ports', status: 'pass', message: `将使用 ${ports.port}、${ports.port + 1}（AIHub ${ports.aihubPort}）。` }
-      : { id: 'ports', status: 'fail', message: listeners === undefined ? '请安装 iproute2。' :
-        '30141–30199 内没有相邻的空闲端口对，或 8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。' });
+      : { id: 'ports', status: 'fail', message: listeners === undefined ? '请安装 iproute2。' : named ?
+        '端口需为 1024–65534 之间的整数。' : (picked as { error: string }).error });
     check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。',
       ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
     if (ordinary) {
@@ -265,8 +297,9 @@ export class NativeRemote {
       previous: root || current ? await this.previous() : undefined, ports };
   }
 
-  async preflight(): Promise<NativePreflight> {
-    const { checks, artifacts, channel, previous } = await this.gather();
+  /** The preflight of a fresh install; a port the user named replaces the automatic choice and is never swapped. */
+  async preflight(userPort?: number): Promise<NativePreflight> {
+    const { checks, artifacts, channel, previous } = await this.gather(userPort);
     const versions = artifacts.map(item => item.version);
     if (channel && !versions.includes(channel.version)) versions.push(channel.version);
     return { checks, versions: versions.sort((a, b) => compareHostVersions(b, a)), ...(previous && { previous }) };
@@ -375,7 +408,7 @@ export class NativeRemote {
     return { releaseDir, releaseSource: release!.source };
   }
 
-  private async prepareRelease(input: { kind: 'install' | 'upgrade'; version: string }) {
+  private async prepareRelease(input: { kind: 'install' | 'upgrade'; version: string; port?: number }) {
     const to = input.version;
     if (input.kind === 'upgrade') {
       const from = await this.currentVersion();
@@ -387,7 +420,7 @@ export class NativeRemote {
         return { to, releaseDir: `${this.releases}/${to}`, releaseSource: found.source, archive: undefined, ports: undefined };
       }
     }
-    const { checks, artifacts, channel, ports } = await this.gather();
+    const { checks, artifacts, channel, ports } = await this.gather(input.kind === 'install' ? input.port : undefined);
     if (failed(checks)) throw new NativeClientError('主机预检未通过，请重新检查。');
     const dev = artifacts.find(item => item.version === to);
     let artifact: Artifact, archive: string;
@@ -472,14 +505,17 @@ export class NativeRemote {
       op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
         releaseSource: currentSource, targetSource };
     } else {
+      // A remote install answers on the address it names; the desktop always sends one, so an absent one is refused here.
+      if (input.kind === 'install' && input.address === undefined) throw new NativeClientError('远程安装需要填写对外地址。');
       const { to, releaseDir, releaseSource, archive, ports } = await this.prepareRelease(input);
       // An ordinary account's install writes its system files with one sudo before the operation starts.
       if (input.kind === 'install' && this.account) await this.deps.setup!(archive!, releaseSource.sha256);
       const candidate = { ...identity, to, releaseDir, releaseSource };
       // Unreachable in practice: preflight already fails without a choice; the type needs the pair on every install.
       if (input.kind === 'install' && !ports) throw new NativeClientError('主机预检未通过，请重新检查。');
+      // The install names the address and its port together, so the preview listener is the port the hostop adds.
       op = input.kind === 'install'
-        ? { ...candidate, kind: 'install', remote: true, port: ports!.port, aihubPort: ports!.aihubPort }
+        ? { ...candidate, kind: 'install', address: `${input.address}:${ports!.port}`, port: ports!.port, aihubPort: ports!.aihubPort }
         : { ...candidate, kind: 'upgrade' };
     }
     if (input.kind === 'rollback' && this.account) {
@@ -494,6 +530,15 @@ export class NativeRemote {
   private async launch(op: NativeOp) {
     await this.deps.writeIntent({ op });
     await this.deps.start(op);
+  }
+
+  /** §3.2: rewrites the host's external address (optionally signing a fresh certificate pair) and restarts the station. */
+  async readdress(address: string, rotateCert: boolean): Promise<void> {
+    await this.requireIdle();
+    const release = await this.installed();
+    if (!release) throw new NativeClientError('未发现当前原生安装。');
+    await this.launch({ id: this.deps.newId(), kind: 'readdress', from: release.version, address, client: 'desktop',
+      releaseDir: `${this.releases}/${release.version}`, releaseSource: release.source, ...(rotateCert && { rotateCert: true as const }) });
   }
 
   async poll(): Promise<NativeProgress | null> {

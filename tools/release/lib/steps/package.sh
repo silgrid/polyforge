@@ -2,8 +2,9 @@
 # package: one native host tar per platform (PLATFORMS) from the snapshot's station/bundle/native-package.mjs, out of
 # W/web (the page), the snapshot's service (the packer builds the station from it), W/pf-artifact/<platform> (pf, the
 # AIHub, darwin's pf-pty, skills, workflows), the runtime (common.sh runtime_dir: the Node the snapshot's
-# bundle/runtime.json pins, checked against its sha256), the embedded Tailscale node on Linux (common.sh tailscale_dir:
-# tailscale/tailscaled and their LICENSE, the snapshot's bundle/tailscale.json pins) and the snapshot's hostop
+# bundle/runtime.json pins, checked against its sha256), the embedded Tailscale node (common.sh tailscale_dir on Linux:
+# the pkgs.tailscale.com release the snapshot's bundle/tailscale.json pins; common.sh tailscale_source_dir on darwin:
+# that version's own source, cross-built) and the snapshot's hostop
 # (hostop/build.mjs), with
 # .release.json {version, platform, commit, minClient = MIN_CLIENT}; then each tar's envelope, signed by
 # native-envelope.mjs (the signing key on its stdin only, sign_native):
@@ -29,11 +30,14 @@ run_to "$L/hostop-build.log" node "$P/hostop/build.mjs" "$W/bundle/hostop.mjs" |
 for platform in "${PLATFORMS[@]}"; do
   os=${platform%-*} arch=${platform#*-}
   runtime=$(dryval "<ARTIFACTS/node/<runtime.json 的版本>/$platform>" runtime_dir "$platform") || die "准备不了 $platform 的 Node（runtime.json 钉值，见上）"
-  ts_args=()
   if [[ $os == linux ]]; then
     ts=$(dryval "<ARTIFACTS/tailscale/<tailscale.json 的版本>/$arch>" tailscale_dir "$platform") || die "准备不了 $platform 的 Tailscale（tailscale.json 钉值，见上）"
-    ts_args=(--tailscale "$ts")
+  else
+    run_to "$L/tsbuild-$platform.log" tailscale_source_dir "$platform" || die "构建不了 $platform 的 Tailscale（源码，见 $L/tsbuild-$platform.log）"
+    ts=$(dryval "<ARTIFACTS/tailscale/<tailscale.json 的版本>/darwin-arm64，源码构建>" tailscale_source_dir "$platform") \
+      || die "读不了 $platform 的 Tailscale 源码构建产物（见 $L/tsbuild-$platform.log）"
   fi
+  ts_args=(--tailscale "$ts")
   out=$W/bundle/$platform
   tar=$out/polyforge-host-$VERSION-$platform.tar
   run_to "$L/package-$platform.log" flock "$HEAVY_LOCK" node "$P/station/bundle/native-package.mjs" --unsigned --os "$os" \
