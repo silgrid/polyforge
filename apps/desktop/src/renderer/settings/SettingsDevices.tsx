@@ -174,7 +174,7 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
           <p>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</p>
           <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
             <li>Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。</li>
-            <li>iPhone 与其他手机：用浏览器 + Tailscale App。用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。</li>
+            <li>iPhone 与其他手机浏览器：远程主机先在「对外访问 › 手机」里给 iPhone 装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。</li>
           </ul>
           <p>网址码只打开页面，要输入主机密钥。</p>
           <p>iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录：第一次从主屏幕打开若要求登录，再生成一个码，在主屏幕 App 里粘贴配对链接（扫码后在页面点「复制配对链接」，或点二维码旁的「复制配对链接」发到手机），也可以输入主机密钥。</p>
