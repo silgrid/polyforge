@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import type { HostOpState } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { authUrlOf, NativeRemote, nativeStart, suggestHostname, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
+import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
@@ -11,7 +11,7 @@ const origin = 'https://box.test-tail.ts.net';
 const sha256 = 'b'.repeat(64);
 const version = '0.3.0-rc.5-local.20261211T0930';
 const archive = `polyforge-host-${version}-linux-amd64.tar`;
-const status = JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'box.test-tail.ts.net.' }, CertDomains: ['box.test-tail.ts.net'] });
+const hostJson = JSON.stringify({ origin, preview: `${origin}:8443` });
 const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '20261211T093210Z-0.3.0-rc.4-to-0.3.0-rc.5' };
 const listening = (...ports: number[]) => ports.map(port => `LISTEN 0      128          *:${port}        *:*`).join('\n');
 
@@ -28,9 +28,8 @@ function fixture() {
         'uname -sm': 'Linux x86_64', 'id -u': '0', 'uname -r': '6.8.0-linux',
         'getconf GNU_LIBC_VERSION': 'glibc 2.28', 'systemctl --version': 'systemd 255',
         'ps -p 1 -o comm=': 'systemd', 'systemctl show --property=LoadState,User -- polyforge-station.service': 'LoadState=not-found\nUser=',
-        '/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json': status,
-        'uname -n': 'box01.example.com',
         'ss -H -ltn': '',
+        [`cat -- ${hostDir}/host.json`]: hostJson,
         'df -Pk -- /opt /var/lib': 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 9000000 1 8000000 0% /\n/dev/a 9000000 1 8000000 0% /',
         'getent passwd 0': 'root:x:0:0:root:/root:/bin/bash',
         [`find /root/.polyforge/dev-builds/host -maxdepth 1 -type f -name polyforge-host-*-linux-amd64.tar -printf %f\\n`]: archive,
@@ -44,7 +43,6 @@ function fixture() {
       } as Record<string, string>)[argv.join(' ')] ?? stagedMeta(argv);
       return { code: stdout !== undefined || argv[0] === 'sh' ? 0 : 1, stdout: stdout ?? '', stderr: '' };
     },
-    async localTailnet() { return 'test-tail.ts.net'; },
     async prepare(dir, artifact) {
       assert.equal(dir, releases);
       order.push('prepare');
@@ -57,7 +55,6 @@ function fixture() {
     async readIntent() { return saved; },
     async writeIntent(intent) { saved = structuredClone(intent); order.push('persist'); },
     async version(got) { assert.equal(got, origin); return { version, minClient: '0.3.0-rc.4' }; },
-    async ping() { return true; },
     async open(got, _name, key) { assert.equal(got, origin); assert.equal(key, 'a-fixture-value'); order.push('open'); },
     newId: () => 'op_20261211T093000Z_ab12',
     clientVersion: '0.3.0-rc.5',
@@ -77,11 +74,11 @@ test('a trusted root install prepares before launch and retains its intent acros
   const check = await flow.preflight();
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
   assert.deepEqual(check.versions, [version]);
-  await flow.start({ kind: 'install', version, hostname: 'box01' });
+  await flow.start({ kind: 'install', version });
   assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
   assert.deepEqual(f.intent?.op, {
     id: 'op_20261211T093000Z_ab12', kind: 'install', releaseDir: `${releases}/${version}`, to: version,
-    client: 'desktop', remote: true, port: 30141, aihubPort: 8420, hostname: 'box01', releaseSource: { type: 'dev', sha256 },
+    client: 'desktop', remote: true, port: 30141, aihubPort: 8420, releaseSource: { type: 'dev', sha256 },
   });
   assert.equal((await new NativeRemote(f.deps).poll())?.status, 'committed');
 });
@@ -94,7 +91,7 @@ test('busy default ports move to the next free pair and travel with the install 
   const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
   assert.equal(row?.status, 'pass');
   assert.equal(row?.message, '将使用 30143、30144（AIHub 8421）。');
-  await flow.start({ kind: 'install', version, hostname: 'box01' });
+  await flow.start({ kind: 'install', version });
   const op = f.intent?.op;
   assert.ok(op?.kind === 'install');
   assert.deepEqual({ port: op.port, aihubPort: op.aihubPort }, { port: 30143, aihubPort: 8421 });
@@ -109,7 +106,7 @@ test('an installed host keeps the ports its configuration already names, even wh
   const flow = new NativeRemote(f.deps);
   const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
   assert.equal(row?.message, '将使用 30145、30146（AIHub 8420）。');
-  await flow.start({ kind: 'install', version, hostname: 'box01' });
+  await flow.start({ kind: 'install', version });
   const op = f.intent?.op;
   assert.ok(op?.kind === 'install');
   assert.deepEqual({ port: op.port, aihubPort: op.aihubPort }, { port: 30145, aihubPort: 8420 });
@@ -125,7 +122,7 @@ test('a full port range fails the preflight instead of drifting outside it', asy
   const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
   assert.equal(row?.status, 'fail');
   assert.equal(row?.message, '30141–30199 内没有相邻的空闲端口对，或 8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。');
-  await assert.rejects(flow.start({ kind: 'install', version, hostname: 'box01' }), /预检未通过/);
+  await assert.rejects(flow.start({ kind: 'install', version }), /预检未通过/);
   assert.equal(f.intent, null);
 });
 
@@ -150,7 +147,7 @@ test('native catalog follows shared release order and filters invalid UTC minute
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
   const f = fixture();
   f.deps.start = async () => { throw new Error('lost reply'); };
-  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, hostname: 'box01' }));
+  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version }));
   assert.ok(f.intent);
   const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
   f.deps.poll = async () => ({ status: 'running', events: [{ step: 'migrate', ev: 'start' }], resume: {
@@ -207,7 +204,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
   };
   const flow = new NativeRemote(f.deps, account);
   assert.deepEqual((await flow.preflight()).versions, [version]);
-  await assert.rejects(flow.start({ kind: 'install', version, hostname: 'box01' }));
+  await assert.rejects(flow.start({ kind: 'install', version }));
   await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
   assert.deepEqual(f.order, []);
   await flow.start({ kind: 'upgrade', version });
@@ -240,7 +237,7 @@ test('an ordinary first install takes the package, then runs root setup with sud
   f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
   const flow = new NativeRemote(f.deps, account);
   assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
-  await flow.start({ kind: 'install', version, hostname: 'box01' });
+  await flow.start({ kind: 'install', version });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.deepEqual(setups, [[`${account.home}/.polyforge/dev-builds/host/${archive}`, sha256]]);
   assert.equal(f.intent?.op.releaseDir, `${install}/releases/${version}`);
@@ -267,7 +264,7 @@ test('an ordinary reinstall after a data-keeping uninstall proceeds with the kep
   f.order.length = 0;
   const flow = new NativeRemote(f.deps, account);
   assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
-  await flow.start({ kind: 'install', version, hostname: 'box01' });
+  await flow.start({ kind: 'install', version });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.equal(f.intent?.op.kind, 'install');
 });
@@ -283,10 +280,10 @@ test('a failed sudo leaves no operation, and a repeated install reuses the stage
   let denied = true;
   f.deps.setup = async () => { f.order.push('setup'); if (denied) throw new Error('sudo 密码错误，请重新输入。'); };
   const flow = new NativeRemote(f.deps, account);
-  await assert.rejects(flow.start({ kind: 'install', version, hostname: 'box01' }), /密码错误/);
+  await assert.rejects(flow.start({ kind: 'install', version }), /密码错误/);
   assert.equal(f.intent, null);
   denied = false;
-  await flow.start({ kind: 'install', version, hostname: 'box01' });
+  await flow.start({ kind: 'install', version });
   assert.deepEqual(f.order, ['prepare', 'setup', 'prepare', 'setup', 'persist', 'start']);
 });
 
@@ -315,19 +312,15 @@ test('both accounts resume a dead operation automatically; an uninstall waiting 
   assert.deepEqual(f.order, ['sudo', 'resume']);
 });
 
-test('preflight no longer asks for a system Tailscale; an unsupported system still fails closed', async () => {
+test('an unsupported system still fails closed', async () => {
   const f = fixture();
   const exec = f.deps.exec;
   f.deps.exec = (argv, stdin) => argv[0] === 'getconf' ? Promise.resolve({ code: 0, stdout: 'glibc 2.27', stderr: '' }) : exec(argv, stdin);
-  f.deps.localTailnet = async () => 'different.ts.net';
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight();
-  // The host node logs in during the install itself; nothing probes a system Tailscale or its Serve mapping any more.
   assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'systemd', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk', 'channel']);
   assert.deepEqual(check.checks.filter(row => row.status === 'fail').map(row => row.id), ['glibc']);
-  assert.equal(check.hostname, 'box01.example.com');
-  assert.equal(f.calls.some(argv => argv[0] === 'tailscale'), false);
-  await assert.rejects(flow.start({ kind: 'install', version, hostname: 'box01' }));
+  await assert.rejects(flow.start({ kind: 'install', version }));
   assert.deepEqual(f.order, []);
 });
 
@@ -335,12 +328,12 @@ test('ordinary SSH accounts cannot reach root package preparation', async () => 
   const ordinary = fixture();
   const ordinaryExec = ordinary.deps.exec;
   ordinary.deps.exec = (argv, stdin) => argv[0] === 'id' ? Promise.resolve({ code: 0, stdout: '1000', stderr: '' }) : ordinaryExec(argv, stdin);
-  await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'install', version, hostname: 'box01' }), /预检未通过/);
+  await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'install', version }), /预检未通过/);
   await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'rollback', previous }), /需要 root/);
   assert.deepEqual(ordinary.order, []);
 });
 
-test('HTTPS rejects invalid certificate domains, TLS and incompatibility before reading the key; ping diagnoses outages', async () => {
+test('HTTPS rejects TLS and incompatibility before reading the key; an unreadable origin fails the connect', async () => {
   const f = fixture();
   const flow = new NativeRemote(f.deps);
   f.deps.version = async () => ({ version, minClient: '0.3.0-rc.6' });
@@ -350,14 +343,12 @@ test('HTTPS rejects invalid certificate domains, TLS and incompatibility before 
   f.deps.version = async () => { throw Object.assign(new Error(), { kind: 'tls' }); };
   await assert.rejects(flow.connect('fixture'), /证书/);
   f.deps.version = async () => { throw Object.assign(new Error(), { kind: 'unreachable' }); };
-  await assert.rejects(flow.connect('fixture'), /服务/);
-  f.deps.ping = async () => false;
-  await assert.rejects(flow.connect('fixture'), /网络/);
+  await assert.rejects(flow.connect('fixture'), /不可达/);
   assert.equal(f.calls.some(argv => argv.at(-1)?.endsWith('/host-key')), false);
   const exec = f.deps.exec;
-  f.deps.exec = (argv, stdin) => argv[0] === '/opt/polyforge/current/tailscale/tailscale' ?
-    Promise.resolve({ code: 0, stdout: status.replaceAll('box.test-tail.ts.net', 'other.example.org'), stderr: '' }) : exec(argv, stdin);
-  await assert.rejects(flow.connect('fixture'), /Tailscale/);
+  f.deps.exec = (argv, stdin) => argv.join(' ') === `cat -- ${hostDir}/host.json` ?
+    Promise.resolve({ code: 0, stdout: '', stderr: '' }) : exec(argv, stdin);
+  await assert.rejects(flow.connect('fixture'), /无法读取主机的对外地址/);
 });
 
 test('a version answer without a client minimum is refused as unconfirmable and never signs in', async () => {
@@ -400,7 +391,7 @@ test('ordinary save reads its own host directory, never the root key', async () 
   const hostKeyPath = '/home/fixture/.local/state/polyforge/station/host/host-key';
   const exec = f.deps.exec;
   f.deps.exec = async (argv, stdin) => argv.at(-1) === hostKeyPath ? { code: 0, stderr: '', stdout: 'a-fixture-value\n' } :
-    argv[0] === '/home/fixture/.local/lib/polyforge/current/tailscale/tailscale' ? { code: 0, stderr: '', stdout: status } : exec(argv, stdin);
+    argv.join(' ') === 'cat -- /home/fixture/.local/state/polyforge/station/host/host.json' ? { code: 0, stderr: '', stdout: hostJson } : exec(argv, stdin);
   assert.deepEqual(await new NativeRemote(f.deps, { user: 'fixture', uid: '1000', home: '/home/fixture' }).connect('fixture'), { origin, version });
   assert.deepEqual(f.order, ['open']);
   assert(!f.calls.some(argv => argv.at(-1) === `${hostDir}/host-key`));
@@ -412,21 +403,15 @@ const channelUrl = `https://dl.example.invalid/channels/rc/bundle/linux-amd64/${
 const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
 
 test('a channel version is a valid start; root installs it from the signed catalogue', async () => {
-  assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion, hostname: 'box01' }), { kind: 'install', version: channelVersion, hostname: 'box01' });
-  assert.equal(nativeStart({ kind: 'upgrade', version: 'v1' }), undefined);
+  assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion }), { kind: 'install', version: channelVersion });
   for (const start of [
-    { kind: 'install', version: channelVersion }, { kind: 'install', version: channelVersion, hostname: 'Box01' },
-    { kind: 'install', version: channelVersion, hostname: 'box-01-' }, { kind: 'install', version: channelVersion, hostname: '1box' },
-    { kind: 'install', version: channelVersion, hostname: 'box01', authKey: '' },
-    { kind: 'install', version: channelVersion, hostname: 'box01', authKey: 'tskey x' },
+    { kind: 'upgrade', version: 'v1' }, { kind: 'install' }, { kind: 'install', version: 'v1' },
   ]) assert.equal(nativeStart(start), undefined);
-  assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion, hostname: 'box01', authKey: 'tskey-abc-xyz' }),
-    { kind: 'install', version: channelVersion, hostname: 'box01', authKey: 'tskey-abc-xyz' });
   const f = fixture();
   f.deps.catalogue = async () => candidate;
   const flow = new NativeRemote(f.deps);
   assert.deepEqual((await flow.preflight()).versions, [channelVersion, version]);
-  await flow.start({ kind: 'install', version: channelVersion, hostname: 'box01' });
+  await flow.start({ kind: 'install', version: channelVersion });
   assert.deepEqual(f.staged.get(channelVersion), { type: 'channel', sha256: channelSha });
   assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
   assert.equal(f.intent?.op.releaseDir, `${releases}/${channelVersion}`);
@@ -439,7 +424,7 @@ test('an unreadable channel only warns in preflight; a version no source offers 
   const check = await flow.preflight();
   assert.equal(check.checks.find(row => row.id === 'channel')?.status, 'warn');
   assert.deepEqual(check.versions, [version]);
-  await assert.rejects(flow.start({ kind: 'install', version: channelVersion, hostname: 'box01' }), /找不到/);
+  await assert.rejects(flow.start({ kind: 'install', version: channelVersion }), /找不到/);
 });
 
 test('an ordinary channel install downloads as the account, then root setup copies the archive from .dl', async () => {
@@ -458,7 +443,7 @@ test('an ordinary channel install downloads as the account, then root setup copi
   f.deps.catalogue = async () => candidate;
   const setups: string[][] = [];
   f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
-  await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion, hostname: 'box01' });
+  await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.deepEqual(setups, [[`${install}/releases/.dl/${channelVersion}.tar`, channelSha]]);
 });
@@ -523,48 +508,4 @@ test('an upgrade to a release already unpacked on the host starts without fetchi
   await new NativeRemote(f.deps).start({ kind: 'upgrade', version: channelVersion });
   assert.deepEqual(f.order, ['persist', 'start']);
   assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
-});
-
-test('an install with an auth key writes the 0600 key file before launch and records its path', async () => {
-  const f = fixture();
-  const exec = f.deps.exec;
-  const writes: { argv: string[]; stdin: string | null }[] = [];
-  f.deps.exec = (argv, stdin) => {
-    if (argv[0] === 'sh' && argv[3] === 'ts-authkey') { writes.push({ argv: [...argv], stdin }); return Promise.resolve({ code: 0, stdout: '', stderr: '' }); }
-    return exec(argv, stdin);
-  };
-  await new NativeRemote(f.deps).start({ kind: 'install', version, hostname: 'box01', authKey: 'tskey-abc-xyz' });
-  assert.deepEqual(writes, [{ argv: ['sh', '-c', 'umask 077 && mkdir -p -- "$(dirname "$1")" && cat > "$1" && test -s "$1"', 'ts-authkey',
-    '/var/lib/polyforge/station/host/tailscale-auth.key'], stdin: 'tskey-abc-xyz\n' }]);
-  assert.equal(f.intent?.op.kind, 'install');
-  assert.equal(f.intent?.op.authKeyFile, '/var/lib/polyforge/station/host/tailscale-auth.key');
-});
-
-test('a refused auth key write leaves no operation to resume', async () => {
-  const f = fixture();
-  const exec = f.deps.exec;
-  f.deps.exec = (argv, stdin) => argv[0] === 'sh' && argv[3] === 'ts-authkey' ? Promise.resolve({ code: 1, stdout: '', stderr: '' }) : exec(argv, stdin);
-  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, hostname: 'box01', authKey: 'tskey-abc-xyz' }), /auth key/);
-  assert.equal(f.intent, null);
-});
-
-test('the node name offer takes the server hostname\'s first DNS label, lower-cased and cleaned', () => {
-  assert.equal(suggestHostname('Box01.Example.COM'), 'box01');
-  assert.equal(suggestHostname('web-01.corp'), 'web-01');
-  assert.equal(suggestHostname('Weird_1 Host'), 'weird1host');
-  assert.equal(suggestHostname('-abc-'), 'abc');
-  assert.equal(suggestHostname(''), '');
-});
-
-test('the host node\'s login link is the last auth-url wait event', () => {
-  const events = [
-    { step: 'tailscale-login', ev: 'start' },
-    { step: 'tailscale-login', ev: 'wait', detail: 'auth-url=https://login.tailscale.com/a/first' },
-    { step: 'tailscale-login', ev: 'wait', detail: 'auth-url=https://login.tailscale.com/a/second' },
-    { step: 'migrate', ev: 'start' },
-  ];
-  assert.equal(authUrlOf(events), 'https://login.tailscale.com/a/second');
-  assert.equal(authUrlOf([{ step: 'tailscale-login', ev: 'wait', detail: 'waiting' }]), undefined);
-  assert.equal(authUrlOf([{ step: 'tailscale-login', ev: 'wait', detail: 'auth-url=not-a-link' }]), undefined);
-  assert.equal(authUrlOf([{ step: 'migrate', ev: 'wait', detail: 'auth-url=https://login.tailscale.com/a/x' }]), undefined);
 });
