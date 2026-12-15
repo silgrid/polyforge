@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { chmodSync, closeSync, createReadStream, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -35,14 +35,40 @@ export function originOf(address: string): { origin: string; preview: string } {
   };
 }
 
-/** A remote install's address rule: it names the origin when the host has none, and never a different one; the Mac app's
- * own host keeps its loopback origin, so it is exempt. */
+/** A remote install's address rule: the address an install names is the host's origin from now on, a changed one
+ * included; only a host that already has one may omit it. The Mac app's own host keeps its loopback origin, so it
+ * is exempt. */
 export function installAddressIssue(kind: string, app: boolean, old: Record<string, unknown>, address: string | undefined):
   'hostop-address-required' | 'hostop-address-invalid' | undefined {
   if (kind !== 'install' || app) return;
   const oldOrigin = typeof old.origin === 'string' ? old.origin : undefined;
   if (address === undefined) return oldOrigin ? undefined : 'hostop-address-required';
-  if (!addressShape.test(address) || oldOrigin && originOf(address).origin !== oldOrigin) return 'hostop-address-invalid';
+  if (!addressShape.test(address)) return 'hostop-address-invalid';
+}
+
+const isIPv4 = (host: string) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+
+/** True when the pair on disk already names the address's host: an install that repeats its host keeps the pair,
+ * one that changed the address re-signs. A pair that does not parse names nothing. */
+function certCoversAddress(certPath: string, keyPath: string, address: string): boolean {
+  if (!regular(certPath) || !regular(keyPath)) return false;
+  try {
+    const cert = new X509Certificate(readFileSync(certPath, 'utf8'));
+    const host = address.replace(/:\d{1,5}$/, '');
+    const san = (cert.subjectAltName ?? '').split(',').map(entry => entry.trim());
+    return cert.subject === `CN=${host}` || san.includes(isIPv4(host) ? `IP Address:${host}` : `DNS:${host}`);
+  } catch { return false; }
+}
+
+/** An install's address is the origin from now on, and the certificate pair follows it: kept when it already names
+ * the address's host, re-signed whole when it was cut for another one. Throws when openssl is missing or fails. */
+export async function installHostCert(state: string, address: string, run: HostCertRun): Promise<void> {
+  const { cert, key } = hostTlsPaths(state);
+  if (!certCoversAddress(cert, key, address)) {
+    rmSync(cert, { force: true });
+    rmSync(key, { force: true });
+  }
+  await ensureHostCert(state, { address, run });
 }
 export const snapshotName = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/.test(s) && !s.endsWith('.partial');
 const denied = (message: string): never => { throw new OpError(message); };
@@ -291,7 +317,8 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         (await call('openssl', ['version'])).code) denied('hostop-openssl-missing');
       {
         const dir = release(to);
-        // Only the Linux host release carries the embedded Tailscale node; the Mac host runs the app's own services.
+        // Both packages carry the tailscale trio, but the Mac's node answers to the app that supervises it, so
+        // only a remote Linux install inspects the release's copy.
         if (realpathSync(dir) !== dir || obj(json(join(dir, '.release.json'))).version !== to || !regular(join(dir, 'bin/pf')) ||
           !regular(join(dir, 'runtime/bin/node')) || !regular(join(dir, 'station/station.mjs')) ||
           (!app && (!regular(join(dir, 'tailscale/tailscale')) || !regular(join(dir, 'tailscale/tailscaled')) ||
@@ -325,7 +352,9 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
       await writeEnv(origin, preview);
       await atomic(join(host, 'aihub.env'), `PF_AIHUB_LISTEN=127.0.0.1:${config.aihubPort}\n`);
-      if (options.address !== undefined && !app) await ensureCert(options.address);
+      if (options.address !== undefined && !app) {
+        try { await installHostCert(state, options.address, certRun); } catch { denied('hostop-cert-failed'); }
+      }
     },
     async hold(enabled) {
       const path = join(host, 'hold');
@@ -406,10 +435,18 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     },
     async hubReady() { const r = await localProbe(hostConfig().aihubPort, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
     // Readdress: rewrite the external address (optionally a fresh certificate pair) and restart the station on it.
-    async readdressApply(address: string, rotateCert: boolean) {
-      if (!addressShape.test(address)) denied('hostop-address-invalid');
-      const { origin, preview } = originOf(address);
+    async readdressApply(given: string, rotateCert: boolean) {
+      if (!addressShape.test(given)) denied('hostop-address-invalid');
       const config = hostConfig();
+      // The Mac host answers on its tailnet name through Serve, without a port; a remote host's station serves
+      // exactly the configured port, so a bare address takes it and a different one is not this host's.
+      let address = given;
+      if (!app) {
+        const colon = given.lastIndexOf(':');
+        if (colon < 0) address = `${given}:${config.port}`;
+        else if (Number(given.slice(colon + 1)) !== config.port) denied('hostop-address-invalid');
+      }
+      const { origin, preview } = originOf(address);
       await atomic(configPath, `${JSON.stringify({ ...config, origin, preview })}\n`);
       await writeEnv(origin, preview);
       if (rotateCert) {
