@@ -51,7 +51,8 @@ esac
 }
 
 async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000, umask = undefined as HostHealthOptions['umask'],
-  nativeLinux = undefined as HostHealthOptions['nativeLinux'], harnessNode = undefined as HostHealthOptions['harnessNode'] } = {}) {
+  nativeLinux = undefined as HostHealthOptions['nativeLinux'], nativeTailscale = undefined as (((root: string) => HostHealthOptions['nativeTailscale']) | undefined),
+  harnessNode = undefined as HostHealthOptions['harnessNode'] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fake = fakePf(root);
@@ -65,7 +66,8 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
   const service = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
     resources: async () => ({ ...await readHostResources({ proc: root, cgroup: root }),
       disks: [{ mount: '/', also: [], fs: 'ext4', totalBytes: 100, usedBytes: 30, availableBytes: 70 }] }),
-    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux, harnessNode,
+    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux,
+    ...(nativeTailscale ? { nativeTailscale: nativeTailscale(root) } : {}), harnessNode,
     origins: async () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
   t.after(() => service.close());
   const user = { kind: 'user' } as const;
@@ -185,6 +187,49 @@ test('native health uses fixed queries and reports unit, marker and disk states'
   assert.deepEqual(second.services, { aihub: { active: 'unknown', enabled: null }, station: { active: 'unknown', enabled: null },
     hold: true, unfinished: true });
   assert.equal(readFileSync(join(host, 'host-op.json'), 'utf8'), 'not even JSON: private-secret');
+});
+
+test('the Mac host\'s own node: probed over its socket and page port, no row while the switch is off', unix, async t => {
+  const dns = 'this-mac.some-tail.ts.net';
+  const installRoot = '/fixture-install';
+  const cli = `${installRoot}/current/tailscale/tailscale`;
+  const calls: [string, string[]][] = [];
+  // No host.json yet: the node is on by default and the page port is the Mac host's own.
+  let backend: unknown = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: [dns] };
+  let serve: unknown = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: Object.fromEntries([443, 8443].map((port, i) =>
+    [`${dns}:${port}`, { Handlers: { '/': { Proxy: `http://127.0.0.1:${30143 + i}` } } }])) };
+  const { root, health, checked } = await fixture(t, { nativeTailscale: stateRoot => ({ state: stateRoot, installRoot,
+    command: async (file: string, args: string[]) => {
+      calls.push([file, args]);
+      if (file !== cli) throw new Error('unexpected command ' + file);
+      return { stdout: args[2] === 'status' ? JSON.stringify(backend) : JSON.stringify(serve) };
+    } }) });
+  const socket = ['--socket', join(root, 'tailscale', 'tailscaled.sock')];
+  const first = await checked();
+  assert.equal(first.tailscale, 'serving');
+  assert.deepEqual(calls, [[cli, [...socket, 'status', '--json', '--peers=false']], [cli, [...socket, 'serve', 'status', '--json']]]);
+
+  await mkdir(join(root, 'host'), { recursive: true });
+  writeFileSync(join(root, 'host/host.json'), JSON.stringify({ port: 30143, tailscaleEnabled: false }));
+  calls.length = 0;
+  assert.equal('tailscale' in (await checked()), false);
+  assert.deepEqual(calls, []);
+
+  writeFileSync(join(root, 'host/host.json'), JSON.stringify({ port: 30143 }));
+  backend = { BackendState: 'NeedsLogin', AuthURL: 'https://example.invalid/private-secret' };
+  assert.equal((await checked()).tailscale, 'signed-out');
+  backend = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: [] };
+  assert.equal((await checked()).tailscale, 'no-certificate');
+  backend = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: [dns] };
+  serve = 'not JSON';
+  assert.equal((await checked()).tailscale, 'serve-unavailable');
+  serve = null;
+  assert.equal((await checked()).tailscale, 'serve-not-ready');
+  serve = { TCP: {}, Web: {} };
+  assert.equal((await checked()).tailscale, 'serve-not-ready');
+  backend = { BackendState: 'Stopped' };
+  assert.equal((await checked()).tailscale, 'not-running');
+  assert.equal((await health.view()).run?.state, 'done');
 });
 
 test('the umask row is the station process\'s: four octal digits, or no row when it does not read', { ...unix, skip: process.platform !== 'linux' && 'reads /proc' }, async t => {

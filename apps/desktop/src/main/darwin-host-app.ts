@@ -2,8 +2,20 @@ import { existsSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
-import { darwinMenuItems, hostBusy, powerGuard, resumeInterruptedOp, setHostPaused, startDarwinHost, type DarwinHostPaths, type DarwinMenuState } from './darwin-host.ts';
-import { currentRelease, darwinOp, newestDevBuild, prepareDarwinRelease, preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact } from './darwin-host-release.ts';
+import {
+  applyTailscaleServe, parseTailscaleStatus, tailscaleDnsName, tailscaleHealth, tailscaleLogin, TailscaleOpError,
+  type TailscaleCli,
+} from '@polyforge/host';
+import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
+import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
+import {
+  darwinMenuItems, darwinTailscaleCli, hostBusy, hostPort, hostTailscaleEnabled, macHostName, powerGuard,
+  resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, startDarwinHost, type DarwinHostPaths, type DarwinMenuState,
+} from './darwin-host.ts';
+import {
+  currentRelease, darwinOp, darwinReaddress, newestDevBuild, prepareDarwinRelease, preparedRelease, readDarwinOp,
+  startDarwinOp, startDarwinReaddress, type DarwinArtifact,
+} from './darwin-host-release.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { pickOffer } from '../shared/native-remote.ts';
 
@@ -21,6 +33,12 @@ export type DarwinAppDeps = {
   fetch(url: string): Promise<Response>;
   /** The signed channel's darwin/arm64 host, already verified by the caller. */
   channel(): Promise<DarwinArtifact | undefined>;
+  /** Opens the system browser at `url` (the Tailscale login link); the main process passes Electron's shell. */
+  openExternal(url: string): void;
+  /** The node's CLI over its socket; a test injects an offline stand-in. */
+  tailscaleCli?: TailscaleCli;
+  /** Registers the built-in node's IPC handlers; the main process passes Electron's ipcMain (a test has none). */
+  ipc?: { handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void };
   platform?: string;
   start?: typeof startDarwinHost;
   launch?: (argv: readonly string[]) => void;
@@ -37,6 +55,94 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   let stopPower = () => {};
   const state: DarwinMenuState = { phase: 'absent', paused: false, openAtLogin: false };
   let operating = false;
+
+  // The host's own Tailscale node: the phones' way in. Login and Serve run here in the app; the address rewrite is a
+  // hostop readdress, which restarts the station through the hold file while the supervisor keeps the services.
+  const cli = deps.tailscaleCli ?? darwinTailscaleCli(paths);
+  let loginRun: Promise<MobileAccessResult> | undefined;
+  let loginUrl: string | undefined;
+  let publishing = false;
+
+  async function mobileState(): Promise<MobileAccessState> {
+    const enabled = hostTailscaleEnabled(paths);
+    if (!enabled) return { enabled: false, phase: 'off', hostName: macHostName() };
+    if (loginRun) return { enabled: true, phase: 'wait-login', hostName: macHostName(), ...(loginUrl && { loginUrl }) };
+    if (publishing) return { enabled: true, phase: 'publish', hostName: macHostName() };
+    const [phase, dnsName] = await Promise.all([
+      tailscaleHealth(cli, { port: hostPort(paths) }).catch(() => 'unavailable' as const),
+      tailscaleDnsName(cli).catch(() => undefined),
+    ]);
+    return { enabled: true, phase, hostName: macHostName(), ...(dnsName && { dnsName }) };
+  }
+
+  /** Serve's mapping plus the readdress that puts the ts.net name into the station's origins. */
+  async function publish(): Promise<MobileAccessResult> {
+    const dns = await tailscaleDnsName(cli);
+    if (!dns) {
+      // Running without a usable name: either the node is not Running at all, or the tailnet has no HTTPS certificate.
+      const status = await cli(['status', '--json']);
+      const info = !status.code ? parseTailscaleStatus(status.stdout) : undefined;
+      return info?.backendState === 'Running' ?
+        { ok: false, code: 'https-unavailable', message: 'tailnet 未启用 HTTPS 证书，手机无法经 ts.net 访问；请在 Tailscale 管理后台的 DNS 页开启后重试。' } :
+        { ok: false, code: 'not-ready', message: 'Tailscale 节点尚未就绪，请稍后再试。' };
+    }
+    try { await applyTailscaleServe(cli, { port: hostPort(paths), dns }); }
+    catch (error) {
+      if (!(error instanceof TailscaleOpError)) throw error;
+      const messages = { 'serve-status-failed': '无法读取 Tailscale Serve 的配置。',
+        'port-conflict': 'Serve 的 443 或 8443 已被别的映射占用，请检查 Tailscale 的 Serve 设置。',
+        'serve-failed': '配置 Tailscale Serve 失败，请重试。' } as Record<string, string>;
+      return { ok: false, code: error.code, message: messages[error.code] ?? '配置对外访问失败，请重试。' };
+    }
+    const op = await darwinReaddress(paths, dns);
+    startDarwinReaddress(op, deps.launch);
+    for (let polls = 0; polls < 90; polls++) {
+      await wait(2_000);
+      const view = await readDarwinOp(paths, op.id);
+      if (view.done === 'committed') return { ok: true };
+      if (view.done === 'failed') return { ok: false, code: 'op-failed', message: `改写主机地址失败（${view.code ?? '未知原因'}），请重试。` };
+    }
+    return { ok: false, code: 'op-failed', message: '改写主机地址超时，请重试。' };
+  }
+
+  const mobile: MobileAccessBridge = {
+    state: mobileState,
+    setEnabled(enabled) {
+      try {
+        if (!existsSync(join(paths.hostDir, 'host.json'))) throw new Error('not-installed');
+        setHostTailscaleEnabled(paths, enabled);
+        return Promise.resolve({ ok: true });
+      } catch {
+        return Promise.resolve({ ok: false, code: 'not-ready', message: '本机主机尚未安装，无法更改开关。' });
+      }
+    },
+    login(nodeName) {
+      if (loginRun || publishing) return Promise.resolve({ ok: false, code: 'busy', message: '上一次登录或发布还没有结束，请稍候。' });
+      const run = (async (): Promise<MobileAccessResult> => {
+        loginUrl = undefined;
+        try {
+          await tailscaleLogin(cli, {
+            hostname: nodeName || undefined,
+            note: detail => {
+              const url = /^auth-url=(.+)$/.exec(detail)?.[1];
+              if (url) { loginUrl = url; deps.openExternal(url); }
+            },
+            now: Date.now, sleep: ms => wait(ms),
+          });
+        } catch (error) {
+          const timeout = error instanceof TailscaleOpError && error.code === 'login-timeout';
+          return { ok: false, code: timeout ? 'login-timeout' : 'login-failed',
+            message: timeout ? '等待登录超时：请在浏览器完成登录后再试一次。' : '登录 Tailscale 失败，请重试。' };
+        } finally { loginUrl = undefined; }
+        publishing = true;
+        try { return await publish(); }
+        catch (error) { return { ok: false, code: 'op-failed', message: error instanceof Error ? error.message : '发布对外访问失败。' }; }
+        finally { publishing = false; }
+      })();
+      loginRun = run;
+      return run.finally(() => { loginRun = undefined; });
+    },
+  };
 
   function render() {
     state.openAtLogin = !!readLoginItem(deps.login, deps.platform)?.openAtLogin;
@@ -140,6 +246,14 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     },
   };
 
+  // The page's 设置 › 主机 › 对外访问 › 手机 reaches the node through these; the unit tests drive `mobile` itself.
+  const ipc = deps.ipc;
+  if (ipc) {
+    ipc.handle(CLIENT_MOBILE_ACCESS.state, () => mobileState());
+    ipc.handle(CLIENT_MOBILE_ACCESS.setEnabled, (_event, enabled: unknown) => mobile.setEnabled(enabled === true));
+    ipc.handle(CLIENT_MOBILE_ACCESS.login, (_event, nodeName: unknown) => mobile.login(typeof nodeName === 'string' ? nodeName : ''));
+  }
+
   return {
     async boot() {
       await supervise();
@@ -172,6 +286,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       }
     },
     hostKey: () => readFile(join(paths.hostDir, 'host-key'), 'utf8').then(text => text.trim()),
+    mobile,
     actions,
   };
 }

@@ -146,7 +146,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
     },
     resourceRoots,
-    ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port, installRoot: config.native.installRoot } } : {}) });
+    ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port, installRoot: config.native.installRoot } } : {}),
+    ...(config.native && process.platform === 'darwin' ? { nativeTailscale: { state, installRoot: config.native.installRoot } } : {}) });
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
   // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.

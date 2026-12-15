@@ -41,3 +41,35 @@ export type PageBridge = {
   saveFile?(source: AppFileSource, name: string, mime: string): Promise<AppFileResult>;
   readClipboard?(): Promise<{ text: string; truncated: boolean } | null>;
 };
+
+// ---- The Mac app's built-in Tailscale node (设置 › 主机 › 对外访问 › 手机) ----
+
+/** The node's one state as the 手机 section reads it: 'off' the switch is off; 'wait-login' a browser login runs;
+ * 'publish' login reached Running and Serve plus the address rewrite are under way; the rest are the node's own
+ * health answers (tailscale-node.ts tailscaleHealth). */
+export type MobileAccessPhase = 'off' | 'wait-login' | 'publish' | 'signed-out' | 'not-running' | 'unavailable' |
+  'no-certificate' | 'serve-unavailable' | 'serve-not-ready' | 'serving';
+export type MobileAccessState = {
+  /** host.json's switch (default on). */
+  enabled: boolean;
+  phase: MobileAccessPhase;
+  /** This Mac's own hostname, the login's default node name. */
+  hostName: string;
+  /** The login link while a browser login waits for the user. */
+  loginUrl?: string;
+  /** The node's ts.net name once it runs with an HTTPS certificate. */
+  dnsName?: string;
+};
+/** Why a login or a switch change was refused. 'https-unavailable': the tailnet has no HTTPS certificate. */
+export type MobileAccessCode = 'busy' | 'login-timeout' | 'login-failed' | 'not-ready' | 'https-unavailable' |
+  'serve-status-failed' | 'port-conflict' | 'serve-failed' | 'op-failed';
+export type MobileAccessResult = { ok: true } | { ok: false; code: MobileAccessCode; message: string };
+export type MobileAccessBridge = {
+  /** The node's state as the app last read it. */
+  state(): Promise<MobileAccessState>;
+  /** Writes host.json's switch: off stops the node and hides its health row; on starts it again. */
+  setEnabled(enabled: boolean): Promise<MobileAccessResult>;
+  /** Logs in over the system browser (`hostname` the node's name, empty for this Mac's own) and, once Running,
+   * publishes: Serve and the ts.net address rewrite. */
+  login(hostname: string): Promise<MobileAccessResult>;
+};

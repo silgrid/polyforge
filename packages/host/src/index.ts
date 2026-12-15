@@ -5,6 +5,11 @@ export * as feedback from './feedback/index.ts';
 export { checkVersionTicket, milestoneAfterCutoff, openVersionTickets, type VersionCheck } from './release/index.ts';
 export { capabilities, commit, contractRange, version, versionJSON } from './version.ts';
 export { hostTlsPaths, parseHostCert, ensureHostCert, type HostCert, type HostCertRun } from './host-cert.ts';
+export {
+  tailscaledArgs, tailscaleSocket, tailscaleCliPath, parseTailscaleStatus, tailscaleLogin, tailscaleDnsName,
+  applyTailscaleServe, tailscaleHealth, TailscaleOpError,
+  type TailscaleCli, type TailscaleHealth, type TailscaleOpErrorCode,
+} from './tailscale-node.ts';
 export { PTY_ENTRY, requiredFiles, nativeFilename, readNativeRelease } from './native-layout.ts';
 export { health } from './health.ts';
 export {

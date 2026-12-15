@@ -1235,6 +1235,8 @@ void app.whenReady().then(() => {
       login: app,
       blocker: powerSaveBlocker,
       fetch: url => net.fetch(url),
+      openExternal(url) { void shell.openExternal(url); },
+      ipc: ipcMain,
       async channel() {
         const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
           channel: effectiveChannel(updateChannel), platform: 'darwin/arm64', clientVersion: app.getVersion(),

@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
-import { isHostOpOwnerAlive } from '@polyforge/host';
+import { isHostOpOwnerAlive, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type TailscaleCli } from '@polyforge/host';
 import { superviseDarwinHost } from './darwin-supervisor.ts';
 import { parseHostOpState } from './hostop-transport.ts';
 
@@ -28,7 +28,8 @@ export const spawnDetached = (argv: readonly string[]) =>
   spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', env: { HOME: homedir(), PATH: systemPath } }).on('error', () => {}).unref();
 
 /** A previous app run's children: listeners on the built-in AIHub's and the host's page ports whose executable lies
- * under the install directory. */
+ * under the install directory, and a tailscaled still holding the node's state directory (the app was killed -9: two
+ * nodes cannot share one state directory). */
 export async function clearStaleChildren(paths: DarwinHostPaths, port: number, run: Run = runFile,
   kill: (pid: number) => void = pid => process.kill(pid, 'SIGTERM')) {
   for (const p of [hostAihubPort(paths), port]) {
@@ -38,6 +39,11 @@ export async function clearStaleChildren(paths: DarwinHostPaths, port: number, r
       if (exe.startsWith(`${paths.install}/`)) kill(Number(pid));
     }
   }
+  // pgrep matches the full command line; the pattern is the state directory's path, so only the node's own
+  // --statedir/--socket arguments can name it.
+  const pattern = join(paths.state, 'tailscale').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const stale = await run('/usr/bin/pgrep', ['-f', pattern]);
+  for (const pid of stale.stdout.split('\n').filter(line => /^\d+$/.test(line))) kill(Number(pid));
 }
 
 /** An interrupted host operation (its record says running, its process is gone) runs again from its recorded command. */
@@ -75,6 +81,32 @@ export async function hostBusy(paths: DarwinHostPaths, run: Run = runFile): Prom
   } catch { return false; }
 }
 
+/** host.json's switch for the built-in Tailscale node: on unless it says false (the phones' way to this Mac). */
+export function hostTailscaleEnabled(paths: DarwinHostPaths): boolean {
+  try { return JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).tailscaleEnabled !== false; }
+  catch { /* not installed yet: on by default */ }
+  return true;
+}
+
+/** Writes the switch into host.json atomically: the station's health row and the supervisor's next start read it. */
+export function setHostTailscaleEnabled(paths: DarwinHostPaths, enabled: boolean): void {
+  const file = join(paths.hostDir, 'host.json');
+  const config = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  writeFileSync(`${file}.partial`, `${JSON.stringify({ ...config, tailscaleEnabled: enabled })}\n`);
+  renameSync(`${file}.partial`, file);
+}
+
+/** The node's name on the tailnet, offered as the login's default: the Mac's own hostname. */
+export const macHostName = () => hostname().replace(/\.local$/, '');
+
+/** One tailscale CLI call over the node's own socket: the release's CLI, no host state in the adapter. */
+export function darwinTailscaleCli(paths: DarwinHostPaths, run: Run = runFile): TailscaleCli {
+  return async args => {
+    const r = await run(tailscaleCliPath(paths.install), ['--socket', tailscaleSocket(paths.state), ...args]);
+    return { code: r.code, stdout: r.stdout, stderr: '' };
+  };
+}
+
 /** Starts the app-supervised AIHub and station after clearing a previous run's children and resuming an interrupted operation. */
 export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () => void, deps = {
   supervise: superviseDarwinHost, clear: clearStaleChildren, resume: resumeInterruptedOp,
@@ -84,6 +116,14 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
   await deps.clear(paths, port);
   deps.resume(paths);
   const env = { HOME: paths.home, PATH: systemPath, LANG: 'en_US.UTF-8' };
+  // The supervisor asks every tick, so the switch is read at most once a second: a write takes effect right away
+  // without a file read per poll.
+  let switchRead = 0;
+  let nodeOn = hostTailscaleEnabled(paths);
+  const nodeSwitch = () => {
+    if (Date.now() - switchRead >= 1_000) { nodeOn = hostTailscaleEnabled(paths); switchRead = Date.now(); }
+    return nodeOn;
+  };
   return deps.supervise({
     holdPath: paths.hold,
     aihubPort,
@@ -93,11 +133,15 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
       file: join(paths.current, 'bin/pf'),
       args: ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', `127.0.0.1:${aihubPort}`],
       options: { cwd: '/', env: { ...env, PF_AIHUB_BUILTIN: '1' } },
-    } : {
+    } : service === 'station' ? {
       file: join(paths.current, 'runtime/bin/node'),
       args: [`--env-file=${join(paths.hostDir, 'station.env')}`, join(paths.current, 'station/station.mjs')],
       options: { cwd: '/', env: { HOME: paths.home } },
-    },
+    } : nodeSwitch() ? {
+      file: join(paths.current, 'tailscale', 'tailscaled'),
+      args: tailscaledArgs(paths.state),
+      options: { cwd: '/', env: { HOME: paths.home } },
+    } : undefined,
   });
 }
 

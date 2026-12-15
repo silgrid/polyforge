@@ -3,7 +3,8 @@
 // pins them). The sandboxed preload bundles this module: keep it free of Electron runtime imports.
 import type { IpcRenderer } from 'electron';
 import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
-import { CLIENT_APP_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_APP_UPDATE, CLIENT_MOBILE_ACCESS, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import type { MobileAccessBridge } from '@polyforge/ui/kit/browser';
 import type {
   ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, RemoteInstall,
 } from '../shared/client-app-bridge.ts';
@@ -82,9 +83,16 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     get: () => ipc.invoke(CLIENT_UPDATE_CHANNEL.get),
     set: channel => ipc.invoke(CLIENT_UPDATE_CHANNEL.set, channel),
   };
+  const mobile = CLIENT_MOBILE_ACCESS;
+  const mobileAccess: MobileAccessBridge = {
+    state: () => ipc.invoke(mobile.state),
+    setEnabled: enabled => ipc.invoke(mobile.setEnabled, enabled),
+    login: hostname => ipc.invoke(mobile.login, hostname),
+  };
   return {
     ...(chrome && { windowChrome: chrome }),
     ...(platform === 'linux' && { linuxSandbox: () => ipc.invoke(LINUX_SANDBOX_IPC) }),
+    ...(platform === 'darwin' && { mobileAccess }),
     setThemeSource: themeSourceSetter(ipc),
     workstations,
     remoteInstall,
