@@ -21,10 +21,11 @@ export const LOCAL_ID = 'local';
 const remoteId = /^r-[0-9a-f]{16}$/;
 const maxListBytes = 1024 * 1024;
 
-/** A saved remote host. `proxy: 'direct'` reaches it without this Mac's system proxy (absent: through it). */
-export type RemoteRecord = { id: WorkstationId; name: string; origin: string; proxy?: 'direct' };
+/** A saved remote host. `proxy: 'direct'` reaches it without this Mac's system proxy (absent: through it); `cert` is
+ * the self-signed certificate an SSH install read on the host, pinned in that host's partition (host-trust.ts). */
+export type RemoteRecord = { id: WorkstationId; name: string; origin: string; proxy?: 'direct'; cert?: string };
 /** What add and update may set besides the name, address and key. */
-type Network = { proxy?: ProxyMode };
+type Network = { proxy?: ProxyMode; cert?: string };
 /** The file-system calls the store makes; a test replaces one to make it fail. */
 export type StoreFs = Pick<typeof fsPromises, 'open' | 'writeFile' | 'rename' | 'rm' | 'mkdir' | 'readdir' | 'lstat'>;
 type StoreResult<T> = ({ ok: true } & T) | WorkstationIssue;
@@ -37,12 +38,13 @@ export function isRemoteId(id: unknown): id is WorkstationId {
 function record(value: unknown): RemoteRecord {
   const row = value as Record<string, unknown>;
   return { id: row.id as WorkstationId, name: row.name as string, origin: row.origin as string,
-    ...(row.proxy === 'direct' && { proxy: 'direct' as const }) };
+    ...(row.proxy === 'direct' && { proxy: 'direct' as const }), ...(typeof row.cert === 'string' && { cert: row.cert }) };
 }
 
-/** The network field of a row: `proxy` only when direct. */
-function network(change: Network): Pick<RemoteRecord, 'proxy'> {
-  return change.proxy === 'direct' ? { proxy: 'direct' } : {};
+/** The network fields of a row: `proxy` only when direct, `cert` as given (absent keeps the saved pin). */
+function network(change: Network): Pick<RemoteRecord, 'proxy' | 'cert'> {
+  return { ...(change.proxy === 'direct' && { proxy: 'direct' as const }),
+    ...(change.cert !== undefined && { cert: change.cert }) };
 }
 
 function invalidList(): never {
@@ -162,7 +164,8 @@ export class RemoteWorkstations {
     });
   }
 
-  /** Changes a host's name, origin, key (an empty or missing key keeps the saved one) or proxy mode; the id stays. */
+  /** Changes a host's name, origin, key (an empty or missing key keeps the saved one), proxy mode or pinned certificate;
+   * the id stays. */
   update(id: WorkstationId, change: { name?: string; origin?: string; key?: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
       const index = this.rows.findIndex(row => row.id === id);
@@ -170,7 +173,8 @@ export class RemoteWorkstations {
       const current = this.rows[index]!;
       const { proxy: _proxy, ...rest } = current;
       const row: RemoteRecord = { ...rest, ...(change.name !== undefined && { name: change.name.trim() }),
-        origin: change.origin ?? current.origin, ...network({ proxy: change.proxy ?? current.proxy ?? 'system' }) };
+        origin: change.origin ?? current.origin,
+        ...network({ proxy: change.proxy ?? current.proxy ?? 'system', ...(change.cert !== undefined && { cert: change.cert }) }) };
       if (change.key) await this.writeKey(id, change.key);
       if (JSON.stringify(row) !== JSON.stringify(current)) await this.writeList(this.rows.map(other => other.id === id ? row : other));
       return { ok: true, record: { ...row } };

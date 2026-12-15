@@ -1,4 +1,5 @@
 import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
+import { parseHostCert } from '@polyforge/host';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
 
@@ -9,11 +10,11 @@ const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 export class NativeClientError extends Error {}
 
 export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; message: string };
-export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previous?: NativePrevious };
+export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previous?: NativePrevious; port?: number };
 export type OrdinaryNativeAccount = { user: string; uid: string; home: string };
 export type NativePrevious = { version: string; current: string; snapshot: string };
 export type NativeStart =
-  | { kind: 'install'; version: string; address?: string; port?: number }
+  | { kind: 'install'; version: string; address: string; port?: number }
   | { kind: 'upgrade'; version: string }
   | { kind: 'rollback'; previous: NativePrevious };
 type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
@@ -59,8 +60,8 @@ export type NativeDeps = {
   removeSystem?(): Promise<void>;
   request?(op: NativeOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
   newId(): string;
-  version(origin: string): Promise<unknown>;
-  open(origin: string, name: string, key: string): Promise<void>;
+  version(origin: string, cert?: string): Promise<unknown>;
+  open(origin: string, name: string, key: string, cert?: string): Promise<void>;
   clientVersion: string;
   minHost: string;
 };
@@ -125,9 +126,9 @@ export function nativeStart(value: unknown): NativeStart | undefined {
     return { kind: 'upgrade', version: value.version };
   }
   if (value.kind === 'install' && typeof value.version === 'string' && parseHostVersion(value.version) &&
-      (value.address === undefined || typeof value.address === 'string') &&
+      typeof value.address === 'string' && value.address !== '' &&
       (value.port === undefined || typeof value.port === 'number' && Number.isInteger(value.port))) {
-    return { kind: 'install', version: value.version, ...(value.address !== undefined && { address: value.address }),
+    return { kind: 'install', version: value.version, address: value.address,
       ...(value.port !== undefined && { port: value.port }) };
   }
   if (value.kind === 'rollback') {
@@ -210,6 +211,19 @@ export class NativeRemote {
     const record = json(await this.output('cat', '--', `${this.hostDir}/host.json`) ?? '');
     if (!isRecord(record) || typeof record.origin !== 'string' || !/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin)) return;
     return record.origin;
+  }
+
+  /** The certificate its station serves (host/tls/server.crt), in the pinned normalized form; missing or unreadable is none. */
+  private async cert(): Promise<string | undefined> {
+    return parseHostCert(await this.output('cat', '--', `${this.hostDir}/tls/server.crt`) ?? '')?.pem;
+  }
+
+  /** After a readdress committed: the host's origin and certificate as the operation left them, to update the saved record. */
+  async readdressed(): Promise<{ origin: string; cert?: string }> {
+    const origin = await this.origin();
+    if (!origin) throw new NativeClientError('无法读取主机的对外地址。');
+    const cert = await this.cert();
+    return { origin, ...(cert !== undefined && { cert }) };
   }
 
   private async catalog(platform: NativePlatform) {
@@ -299,10 +313,11 @@ export class NativeRemote {
 
   /** The preflight of a fresh install; a port the user named replaces the automatic choice and is never swapped. */
   async preflight(userPort?: number): Promise<NativePreflight> {
-    const { checks, artifacts, channel, previous } = await this.gather(userPort);
+    const { checks, artifacts, channel, previous, ports } = await this.gather(userPort);
     const versions = artifacts.map(item => item.version);
     if (channel && !versions.includes(channel.version)) versions.push(channel.version);
-    return { checks, versions: versions.sort((a, b) => compareHostVersions(b, a)), ...(previous && { previous }) };
+    return { checks, versions: versions.sort((a, b) => compareHostVersions(b, a)), ...(previous && { previous }),
+      ...(ports && { port: ports.port }) };
   }
 
   private async installed() {
@@ -505,8 +520,6 @@ export class NativeRemote {
       op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
         releaseSource: currentSource, targetSource };
     } else {
-      // A remote install answers on the address it names; the desktop always sends one, so an absent one is refused here.
-      if (input.kind === 'install' && input.address === undefined) throw new NativeClientError('远程安装需要填写对外地址。');
       const { to, releaseDir, releaseSource, archive, ports } = await this.prepareRelease(input);
       // An ordinary account's install writes its system files with one sudo before the operation starts.
       if (input.kind === 'install' && this.account) await this.deps.setup!(archive!, releaseSource.sha256);
@@ -570,8 +583,9 @@ export class NativeRemote {
     if (issue) throw new NativeClientError(issue.message);
     const origin = await this.origin();
     if (!origin) throw new NativeClientError('无法读取主机的对外地址。');
+    const cert = await this.cert();
     let info;
-    try { info = await this.deps.version(origin); }
+    try { info = await this.deps.version(origin, cert); }
     catch (error) {
       if (error instanceof NativeClientError) throw error;
       if (isRecord(error) && (error.kind === 'tls' || error.kind === 'redirect')) throw new NativeClientError('HTTPS 证书校验失败或收到重定向；未发送主机密钥。');
@@ -581,7 +595,7 @@ export class NativeRemote {
     const result = await this.deps.exec(['cat', '--', `${this.hostDir}/host-key`], null);
     const key = result.stdout.replace(/\r?\n$/, '');
     if (result.code !== 0 || keyIssue(key)) throw new NativeClientError('无法读取原生主机密钥。');
-    await this.deps.open(origin, name, key);
+    await this.deps.open(origin, name, key, cert);
     return { origin, version };
   }
 }

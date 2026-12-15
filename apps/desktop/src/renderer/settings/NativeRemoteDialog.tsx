@@ -12,6 +12,9 @@ const statusText: Record<NativeProgress['status'], string> = {
   waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
   'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
 };
+// The address shape the hostop CLI accepts: a DNS name or an IPv4 literal; an install's port rides separately.
+const hostOnly = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const hostWithPort = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 
 export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; installOnly?: boolean; onClose(): void;
@@ -22,6 +25,10 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const chooseAccount = !!ssh;
   const ordinary = chooseAccount && user.trim() !== 'root';
   const [name, setName] = useState('');
+  const [address, setAddress] = useState('');
+  const [pagePort, setPagePort] = useState('');
+  const [checkedPort, setCheckedPort] = useState<number | undefined>();
+  const [rotate, setRotate] = useState(false);
   const [session, setSession] = useState<string>();
   const [fingerprint, setFingerprint] = useState<SshFailure>();
   const [verified, setVerified] = useState(false);
@@ -71,6 +78,8 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       active.current = result.session;
       setSession(result.session);
       setFingerprint(undefined);
+      // The host's external address defaults to the server this SSH login reached; the port to what the preflight picks.
+      setAddress(current => current.trim() ? current : target.host);
       await request(result.session, { action: 'poll' });
     });
   }
@@ -81,6 +90,10 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
     if (result.check) {
       setCheck(result.check);
       setCandidate(result.check.versions[0] ?? '');
+      if (result.check.port !== undefined) {
+        setPagePort(String(result.check.port));
+        setCheckedPort(result.check.port);
+      }
     }
     if (result.progress !== undefined) {
       setProgress(result.progress);
@@ -137,7 +150,18 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   }
   const allowed = check && !check.checks.some(row => row.status === 'fail') && !auto && !pending;
   const hostKey = fingerprint?.hostKey;
-  const installInput: NativeStart = { kind: 'install', version: candidate };
+  // The port the user named: absent means the host picks a free pair itself; out of range only says so here.
+  const namedPort = pagePort.trim() === '' ? undefined : Number(pagePort);
+  const portOk = namedPort === undefined || (Number.isInteger(namedPort) && namedPort >= 1024 && namedPort <= 65534);
+  const addressOk = hostOnly.test(address.trim());
+  const installInput: NativeStart = { kind: 'install', version: candidate, address: address.trim(),
+    ...(namedPort !== undefined && portOk && { port: namedPort }) };
+  // A port typed or changed re-runs the preflight with it: a taken pair fails the check instead of being swapped.
+  useEffect(() => {
+    if (!session || pending || namedPort === checkedPort || !portOk) return;
+    setCheckedPort(namedPort);
+    void run(async () => { await request(session, { action: 'check', ...(namedPort !== undefined && { port: namedPort }) }); });
+  }, [session, pending, namedPort, checkedPort, portOk]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per port change.
   return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
     {!session ? <>
       <p>使用应用公钥通过 SSH 登录。请先将下方显示的公钥授权给服务器上的{chooseAccount ? '安装' : ' root '}账户。关闭窗口不会停止已启动的主机操作；重新连接可查询进度。</p>
@@ -162,12 +186,18 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       </Field>}
       {check && <>
         <ul>{check.checks.map(row => <li key={row.id}>{row.status === 'pass' ? '通过' : row.status === 'warn' ? '警告' : '失败'}：{row.message}</li>)}</ul>
+        <Field label="对外地址（IP 或域名）"><input value={address} disabled={pending} onChange={event => setAddress(event.target.value)} /></Field>
+        <Field label="对外端口"><input inputMode="numeric" value={pagePort} disabled={pending}
+          onChange={event => setPagePort(event.target.value)} /></Field>
+        {namedPort !== undefined && (portOk
+          ? <p>请在防火墙放行 {namedPort} 和 {namedPort + 1}（{namedPort + 1} 是预览端口）。</p>
+          : <p role="alert">端口需为 1024–65534 之间的整数。</p>)}
         {check.versions.length ? <>
           <Field label="版本"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
             {check.versions.map(version => <option key={version}>{version}</option>)}
           </select></Field>
         </> : <p>未发现适用于此机器的原生版本（频道或开发版）。</p>}
-        <Button disabled={!allowed || !candidate}
+        <Button disabled={!allowed || !candidate || !addressOk || !portOk}
           onClick={() => start({ action: 'start', start: installInput })}>安装或修复</Button>{' '}
         {!installOnly && <>
           <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
@@ -197,6 +227,20 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
             onClick={() => start({ action: 'aihub', kind: 'aihub-delete' })}>删除 AIHub 数据</Button>{' '}
           <Button kind="danger" disabled={pending || auto || typedHost !== manage.hostname}
             onClick={() => start({ action: 'aihub', kind: 'aihub-clear' })}>清空隔离区</Button>
+        </p>
+        <p>
+          <Field label="对外地址（可含端口）"><input value={address} disabled={pending || auto}
+            onChange={event => setAddress(event.target.value)} /></Field>
+          <label className="workstation-dialog-check">
+            <input type="checkbox" checked={rotate} disabled={pending || auto} onChange={event => setRotate(event.target.checked)} />同时轮换证书（旧证书作废，保存的记录会更新）
+          </label>{' '}
+          <Button disabled={pending || auto || !hostWithPort.test(address.trim())}
+            onClick={() => void run(async () => {
+              setRequestNotice('');
+              setManage(undefined);
+              try { await request(session, { action: 'readdress', address: address.trim(), ...(rotate && { rotateCert: true as const }) }); }
+              finally { setAuto(true); }
+            })}>修改对外地址 / 轮换证书</Button>
         </p>
       </>)}
       {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p>

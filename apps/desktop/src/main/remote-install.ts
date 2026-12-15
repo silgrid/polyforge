@@ -12,7 +12,7 @@ import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../sha
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
-import type { NativeManage, NativePrepared, NativePreflight, NativeProgress } from '../shared/native-remote.ts';
+import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRemote } from '../shared/native-remote.ts';
 import type {
   HostDirectories, SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
@@ -51,7 +51,9 @@ export type RemoteInstallDeps = {
   userData: string;
   saved(): readonly SavedHost[];
   /** main/index.ts addHost: checks, signs in, saves and opens (the calling page is detached and kept). */
-  addHost(input: { name: string; origin: string; key: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
+  addHost(input: { name: string; origin: string; key: string; cert?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
+  /** After a readdress committed on the saved host `id`: main updates its record (origin, pinned certificate) and page. */
+  readdressed?(id: WorkstationId, record: { origin: string; cert?: string }): Promise<void>;
   /** The channel's newest shared AIHub for an arch (aihub-source.ts), for its 「升级…」; null for none, throws when unreadable. */
   aihubSource?(arch: AihubArch): Promise<AihubSource | null>;
   /** A shared AIHub's upgrade job changed (null: dismissed); for every host page. */
@@ -66,6 +68,8 @@ type Session = {
   target: SshTarget;
   hostKey: SshHostKey;
   busy: boolean;
+  /** A readdress this session started and whose committed progress still has to reach the saved record. */
+  readdress?: boolean;
   /** The request in flight: close() aborts it, which drops its login or connection at once. */
   abort?: AbortController;
 };
@@ -271,22 +275,42 @@ export class RemoteInstaller {
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
-    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue'].includes(input.action)) return failure('not-found');
+    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue', 'readdress'].includes(input.action)) return failure('not-found');
     const password = typeof input.password === 'string' && input.password !== '' ? input.password : undefined;
     if (password !== undefined && (password.length > 1024 || /[\0\r\n]/.test(password))) return failure('remote-failed', { message: 'sudo 密码不能包含换行。' });
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       try {
         const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey, password,
-          open: async (origin, name, key) => {
+          open: async (origin, name, key, cert) => {
             if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
             if (this.deps.saved().some(row => row.origin === origin)) throw new NativeClientError('该地址已保存，请从主机列表打开。');
-            const added = await this.deps.addHost({ name, origin, key });
+            const added = await this.deps.addHost({ name, origin, key, ...(cert !== undefined && { cert }) });
             if (!added.ok) throw new NativeClientError('HTTPS 登录或保存失败，请核对主机名称与服务状态。');
             await (await this.sshStore()).saveTarget(added.id, session.target);
           },
         });
-        if (input.action === 'check') return { ok: true as const, check: await remote.preflight() };
-        if (input.action === 'poll') return { ok: true as const, progress: await remote.poll() };
+        if (input.action === 'check') {
+          const port = input.port;
+          if (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port))) return failure('remote-failed');
+          return { ok: true as const, check: await remote.preflight(port) };
+        }
+        if (input.action === 'poll') {
+          const progress = await remote.poll();
+          // The readdress this session started has committed: read the host's new origin and certificate and move the
+          // saved record to them (main reopens the page on its new partition).
+          if (session.readdress && progress?.status === 'committed') {
+            session.readdress = false;
+            await this.readdressApplied(session, remote);
+          }
+          return { ok: true as const, progress };
+        }
+        if (input.action === 'readdress') {
+          if (typeof input.address !== 'string' || input.address === '' || input.address.length > 300 ||
+              (input.rotateCert !== undefined && input.rotateCert !== true)) return failure('remote-failed');
+          await remote.readdress(input.address, input.rotateCert === true);
+          session.readdress = true;
+          return { ok: true as const };
+        }
         if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await remote.connect(input.name) };
         if (input.action === 'check-uninstall') return { ok: true as const, manage: await remote.manage() };
         if (input.action === 'uninstall') {
@@ -325,6 +349,17 @@ export class RemoteInstaller {
         return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请重新连接并查看进度。' });
       }
     }));
+  }
+
+  /** The saved host this session readdressed, its record now moved to the host's new origin and certificate. */
+  private async readdressApplied(session: Session, remote: NativeRemote): Promise<void> {
+    if (!this.deps.readdressed) return;
+    const targets = await this.targets();
+    const id = Object.keys(targets).find(key => {
+      const target = targets[key as WorkstationId]!;
+      return target.host === session.target.host && target.port === session.target.port && target.user === session.target.user;
+    }) as WorkstationId | undefined;
+    if (id !== undefined) await this.deps.readdressed(id, await remote.readdressed());
   }
 
   /**

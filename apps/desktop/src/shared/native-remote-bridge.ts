@@ -3,9 +3,12 @@ import type { NativeAihubKind, NativeManage, NativePrepared, NativePreflight, Na
 
 export const NATIVE_REMOTE_IPC = { available: 'client-native-remote:available', action: 'client-native-remote:action', update: 'client-native-remote:update' } as const;
 // password: an ordinary account's sudo password for this one action; main passes it only to sudo's stdin.
-export type NativeRemoteAction = { action: 'check' | 'poll' | 'check-uninstall' } | { action: 'start'; start: NativeStart; password?: string } |
+// port: the page port the user named for an install's preflight (absent: the host picks a free pair itself).
+export type NativeRemoteAction = { action: 'check'; port?: number } | { action: 'poll' | 'check-uninstall' } |
+  { action: 'start'; start: NativeStart; password?: string } |
   { action: 'open'; name: string } | { action: 'uninstall'; version: string; deleteData?: true } | { action: 'continue'; password?: string } |
   { action: 'aihub'; kind: NativeAihubKind; snapshot?: string } |
+  { action: 'readdress'; address: string; rotateCert?: true } |
   { action: 'request'; request: NativeRequestAction; target: NativeRequestTarget };
 export type NativeSetupSsh = Pick<RemoteInstall, 'identity' | 'close'> & {
   connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string }): ReturnType<RemoteInstall['connect']>;
