@@ -35,6 +35,7 @@ cleanup() {
   docker rm -f "${prefix}root" "${prefix}sudo" > /dev/null 2>&1 || true
   docker rmi -f "$image" > /dev/null 2>&1 || true
   rm -f "$work/key" "$work/key.pub" "$work/password"   # this run's only: the hosts that took them are gone
+  rm -rf "$work"/art-* "$work/bad"   # unpacked copies of the shipped pf/aihub/hostop (the artifact scan covers the originals)
 }
 trap cleanup EXIT
 rm -rf "$work"
@@ -105,7 +106,7 @@ host() {
   jq -n --arg port "$port" --arg user "$user" --arg key "$(docker exec "$name" cut -d ' ' -f2 /etc/ssh/ssh_host_ed25519_key.pub)" \
     --arg container "$name" --arg client "$version" --arg a "${versions[0]}" --arg b "${versions[1]}" --arg c "${versions[2]}" \
     --arg work "$work/$1" --arg dir "$work" \
-    '{host: "127.0.0.1", port: ($port | tonumber), user: $user, hostKey: $key, privateKey: "\($dir)/key", password: "\($dir)/password",
+    '{host: "127.0.0.1", port: ($port | tonumber), user: $user, hostKey: $key, privateKey: "\($dir)/key", passwordFile: "\($dir)/password",
       container: $container, clientVersion: $client, versions: {a: $a, b: $b, c: $c}, work: $work}' > "$work/$1.json"
   printf '%s\n' "$work/$1.json"
 }

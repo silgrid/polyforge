@@ -2,7 +2,7 @@
 // account's lifecycle against host-smoke.sh's throwaway systemd container. Test only: the account's key and password
 // are this run's, the container is deleted after it.
 //   node --conditions=source host-smoke.ts CONFIG.json
-// CONFIG: {host, port, user, hostKey (the server's raw public key, base64), privateKey (path), password (path, sudo
+// CONFIG: {host, port, user, hostKey (the server's raw public key, base64), privateKey (path), passwordFile (path, sudo
 // account only), container, clientVersion, versions: {a, b, c}, work}. The three tars are in the account's dev-builds
 // directory on the host. a < b are good builds of the release commit, c is b's commit with a station that never becomes
 // ready. Exit 0 when every phase passed; each phase prints one line.
@@ -20,7 +20,7 @@ const root = user === 'root';
 const target = Object.freeze({ host, port, user });
 const known = Buffer.from(config.hostKey, 'base64');
 const privateKey = readFileSync(config.privateKey, 'utf8');
-const password = root ? '' : readFileSync(config.password, 'utf8').trim();
+const password = root ? '' : readFileSync(config.passwordFile, 'utf8').trim();
 const install = root ? '/opt/polyforge' : `/home/${user}/.local/lib/polyforge`;
 const state = root ? '/var/lib/polyforge/station' : `/home/${user}/.local/state/polyforge/station`;
 const terminal = new Set(['committed', 'rolled-back', 'failed']);
