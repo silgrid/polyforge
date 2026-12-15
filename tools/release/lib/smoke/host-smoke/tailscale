@@ -11,11 +11,23 @@ import sys
 NAME = 'pf-smoke.smoke-tail.ts.net'
 
 
-def state_path(argv):
-    for arg in argv:
+def parse(argv):
+    # hostop passes the socket the Go CLI's both spellings accept: `--socket=PATH` and `--socket PATH`.
+    args, socket = [], None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
         if arg.startswith('--socket='):
-            return f'{os.path.dirname(arg[len("--socket="):])}/serve.json'
-    sys.exit('tailscale stub: no --socket given')
+            socket = arg[len('--socket='):]
+        elif arg == '--socket' and i + 1 < len(argv):
+            socket = argv[i + 1]
+            i += 1
+        else:
+            args.append(arg)
+        i += 1
+    if socket is None:
+        sys.exit('tailscale stub: no --socket given')
+    return args, f'{os.path.dirname(socket)}/serve.json'
 
 
 def load(path):
@@ -33,8 +45,7 @@ def save(path, config):
     os.replace(tmp, path)
 
 
-state = state_path(sys.argv)
-args = [arg for arg in sys.argv[1:] if not arg.startswith('--socket=')]
+args, state = parse(sys.argv[1:])
 if args[:2] == ['status', '--json']:
     print(json.dumps({'BackendState': 'Running', 'Self': {'DNSName': f'{NAME}.'}, 'CertDomains': [NAME],
                       'CurrentTailnet': {'MagicDNSSuffix': NAME.split('.', 1)[1]}}))

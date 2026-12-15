@@ -432,7 +432,7 @@ ok 'host-smoke（dry-run）：本次 linux-amd64 的 pf 制品、W/web、hostop�
 ok 'host-smoke：脚本、驱动与容器文件就位，语法正确' bash -c 'bash -n "$1/host-smoke.sh" && python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/host-smoke/tailscale" && grep -q "systemd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts"' _ "$LIB/smoke"
 ok 'host-smoke 的 Tailscale 替身：自带节点的命令集（up/status/serve/logout）离线应答，Serve 状态随 --socket 落在节点目录' bash -c '
   mkdir -p "$2/node"
-  "$1" --socket="$2/node/tailscaled.sock" up --hostname=host01 --auth-key=file:/x --timeout=2s &&
+  "$1" --socket "$2/node/tailscaled.sock" up --hostname=host01 --auth-key=file:/x --timeout=2s &&
   "$1" --socket="$2/node/tailscaled.sock" status --json --peers=false | jq -e ".BackendState == \"Running\" and .CurrentTailnet.MagicDNSSuffix == \"smoke-tail.ts.net\"" > /dev/null &&
   "$1" --socket="$2/node/tailscaled.sock" serve status --json | jq -e ".TCP | length == 0" > /dev/null &&
   "$1" --socket="$2/node/tailscaled.sock" serve --bg --https=443 http://127.0.0.1:30141 &&
