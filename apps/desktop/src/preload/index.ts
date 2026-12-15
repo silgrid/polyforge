@@ -1,30 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import {
-  ADD_WORKSTATION, FORCE_QUIT, NATIVE_SETUP, OPEN_WORKSTATION, QUIT_STATUS, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
-} from '../launcher/bridge.ts';
-import type { Launcher, LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
+import { launcherBridge } from '../launcher/preload-bridge.ts';
 
 // Imports nothing the workstation preload imports: a module both use becomes a shared chunk, which a sandboxed
 // preload cannot load.
-const launcher: Launcher = {
-  nativeSetup: {
-    identity: () => ipcRenderer.invoke(NATIVE_SETUP.identity),
-    connect: input => ipcRenderer.invoke(NATIVE_SETUP.connect, input),
-    action: (session, action) => ipcRenderer.invoke(NATIVE_SETUP.action, session, action),
-    close: id => ipcRenderer.invoke(NATIVE_SETUP.close, id),
-  },
-  workstations: () => ipcRenderer.invoke(WORKSTATIONS),
-  onWorkstations: listener => {
-    ipcRenderer.on(WORKSTATIONS_CHANGED, (_event, rows: LauncherWorkstation[]) => listener(rows));
-  },
-  openWorkstation: id => ipcRenderer.invoke(OPEN_WORKSTATION, id),
-  addWorkstation: input => ipcRenderer.invoke(ADD_WORKSTATION, input),
-  onStatus: listener => {
-    ipcRenderer.on(STATUS, (_event, message: string, busy: boolean) => listener(message, busy));
-  },
-  onQuit: listener => { ipcRenderer.on(QUIT_STATUS, (_event, view: QuitView) => listener(view)); },
-  forceQuit: () => ipcRenderer.invoke(FORCE_QUIT),
-  dark: ipcRenderer.sendSync(THEME) === true,
-  onTheme: listener => { ipcRenderer.on(THEME, (_event, dark: unknown) => listener(dark === true)); },
-};
-contextBridge.exposeInMainWorld('polyforgeLauncher', launcher);
+contextBridge.exposeInMainWorld('polyforgeLauncher', launcherBridge(ipcRenderer));

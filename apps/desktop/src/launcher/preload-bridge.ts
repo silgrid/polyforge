@@ -1,0 +1,35 @@
+// window.polyforgeLauncher as the launcher's page sees it; preload/index.ts exposes it (test/launcher-preload.test.ts
+// pins the wiring). The sandboxed preload bundles this module: keep it free of Electron runtime imports, and of
+// anything the host page's preload also loads (a module both use becomes a shared chunk).
+import type { IpcRenderer } from 'electron';
+import {
+  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, NATIVE_SETUP, OPEN_WORKSTATION, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
+  THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
+} from './bridge.ts';
+import type { Launcher, LauncherWorkstation, QuitView } from './bridge.ts';
+
+export function launcherBridge(ipc: IpcRenderer): Launcher {
+  return {
+    nativeSetup: {
+      identity: () => ipc.invoke(NATIVE_SETUP.identity),
+      connect: input => ipc.invoke(NATIVE_SETUP.connect, input),
+      action: (session, action) => ipc.invoke(NATIVE_SETUP.action, session, action),
+      close: id => ipc.invoke(NATIVE_SETUP.close, id),
+    },
+    workstations: () => ipc.invoke(WORKSTATIONS),
+    onWorkstations: listener => {
+      ipc.on(WORKSTATIONS_CHANGED, (_event, rows: LauncherWorkstation[]) => listener(rows));
+    },
+    openWorkstation: id => ipc.invoke(OPEN_WORKSTATION, id),
+    addWorkstation: input => ipc.invoke(ADD_WORKSTATION, input),
+    localAction: action => ipc.invoke(LOCAL_HOST.action, action),
+    removeWorkstation: id => ipc.invoke(REMOVE_WORKSTATION.invoke, id),
+    onStatus: listener => {
+      ipc.on(STATUS, (_event, message: string, busy: boolean) => listener(message, busy));
+    },
+    onQuit: listener => { ipc.on(QUIT_STATUS, (_event, view: QuitView) => listener(view)); },
+    forceQuit: () => ipc.invoke(FORCE_QUIT),
+    dark: ipc.sendSync(THEME) === true,
+    onTheme: listener => { ipc.on(THEME, (_event, dark: unknown) => listener(dark === true)); },
+  };
+}

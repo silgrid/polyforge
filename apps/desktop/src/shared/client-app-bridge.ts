@@ -38,6 +38,16 @@ export type ClientWorkstation = {
    * and the host's page uses it at once. Absent for this Mac's host (always direct) and in a Mac app before dev.29.
    */
   proxy?: 'system' | 'direct';
+  /**
+   * This Mac's own host row: 'absent' (not installed), 'stopped' (installed, the supervisor not running) or 'running'.
+   * Present whenever the list names this Mac's host; the launcher offers 安装/启动/打开 by it. An older page ignores it.
+   */
+  localPhase?: 'absent' | 'stopped' | 'running';
+  /**
+   * A saved host on a tailnet (*.ts.net): this app no longer has a node that reaches it, so the row only says it needs
+   * migrating and offers its removal, never an open. Absent for every other host.
+   */
+  legacy?: true;
 };
 
 export type WorkstationFailureCode =

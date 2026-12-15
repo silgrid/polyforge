@@ -21,6 +21,8 @@ export type DarwinAppDeps = {
   fetch(url: string): Promise<Response>;
   /** The signed channel's darwin/arm64 host, already verified by the caller. */
   channel(): Promise<DarwinArtifact | undefined>;
+  /** Called after each change of the menu state (a phase change, an install step), so the launcher's row follows it. */
+  changed?(): void;
   platform?: string;
   start?: typeof startDarwinHost;
   launch?: (argv: readonly string[]) => void;
@@ -45,6 +47,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     else if (state.phase !== 'crashing') state.phase = 'running';
     deps.tray.setMenu(darwinMenuItems(state, actions));
     deps.tray.setToolTip(`Polyforge · ${state.phase}`);
+    deps.changed?.();
   }
 
   async function supervise() {
@@ -172,6 +175,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       }
     },
     hostKey: () => readFile(join(paths.hostDir, 'host-key'), 'utf8').then(text => text.trim()),
+    /** Starts the installed host's supervisor (the boot path): a no-op while it runs or nothing is installed. */
+    supervise,
     actions,
   };
 }
