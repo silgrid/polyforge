@@ -147,12 +147,24 @@ test('launch plans preserve argument boundaries across root, user and local mode
   assert.deepEqual(buildHostOpLaunch('local', argv), {
     method: 'spawn', argv: cmd, options: { detached: true, stdio: 'ignore' },
   });
-  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/./releases//${op.to}`, port: 30141, aihubPort: 8420, remote: true }), [
-    ...root.slice(0, 2), 'install', ...root.slice(3), '--port', '30141', '--aihub-port', '8420', '--remote',
+  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/./releases//${op.to}`, address: '192.0.2.10:8443', port: 30141, aihubPort: 8420 }), [
+    ...root.slice(0, 2), 'install', ...root.slice(3), '--address', '192.0.2.10:8443', '--port', '30141', '--aihub-port', '8420',
   ]);
-  // hostop accepts any free port; the only constraint is the three listeners differ (P, P+1 and the AIHub port).
-  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', port: 8420, aihubPort: 8422 }).slice(-4),
-    ['--port', '8420', '--aihub-port', '8422']);
+  // The Mac app's own install names no address; hostop accepts any free port, the only constraint is the three
+  // listeners differ (P, P+1 and the AIHub port).
+  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/releases/${op.to}` }),
+    [...root.slice(0, 2), 'install', ...root.slice(3)]);
+  assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', address: '192.0.2.10:99999:' }), /invalid host address/);
+  assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', address: 'bad host' }), /invalid host address/);
+  // A readdress names its address, optionally with a certificate rotation; `from` is the release whose script runs.
+  const readdress = { id: op.id, kind: 'readdress', from: op.to, releaseDir: op.releaseDir, client: op.client,
+    releaseSource: op.releaseSource, address: 'box.example', rotateCert: true } as const satisfies HostOpRequest;
+  assert.deepEqual(buildHostOpArgv(readdress), [
+    ...cmd.slice(0, 2), 'readdress', '--op', op.id, '--client', op.client, '--address', 'box.example', '--rotate-cert',
+  ]);
+  assert.deepEqual(buildHostOpArgv({ ...readdress, rotateCert: undefined, address: '192.0.2.10:8443' }).slice(-2),
+    ['--address', '192.0.2.10:8443']);
+  assert.throws(() => buildHostOpArgv({ ...readdress, address: 'not a host' }), /invalid host address/);
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'rollback', to: '0.3.0-rc.5', snapshot: 'snap+1', targetSource: op.releaseSource }), [
     ...cmd.slice(0, 2), 'rollback', ...cmd.slice(3).with(3, '0.3.0-rc.5'), '--snapshot', 'snap+1',
   ]);

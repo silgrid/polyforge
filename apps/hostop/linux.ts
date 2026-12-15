@@ -2,11 +2,14 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, createReadStream, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ensureHostCert, hostTlsPaths, type HostCertRun } from '@polyforge/host';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 import type { AihubPlatform } from './aihub.ts';
+import type { ReaddressPlatform } from './readdress.ts';
 import { configFile } from '@polyforge/settings';
 import { releaseVersion } from '@polyforge/contract';
 
@@ -18,6 +21,29 @@ export const aihubUnit = 'polyforge-aihub.service';
 export const stationUnit = 'polyforge-station.service';
 export const units = [aihubUnit, stationUnit] as const;
 export const versionName = (s: string) => s.length <= 64 && releaseVersion.test(s);
+// An external address: a lowercase DNS name or an IPv4 literal, an optional port, never IPv6.
+export const addressShape = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
+
+/** The origins an address names: a port carries both listeners; a bare name keeps the tailnet Serve convention. */
+export function originOf(address: string): { origin: string; preview: string } {
+  const colon = address.lastIndexOf(':');
+  const host = colon < 0 ? address : address.slice(0, colon);
+  const port = colon < 0 ? undefined : Number(address.slice(colon + 1));
+  return {
+    origin: port === undefined ? `https://${host}` : `https://${host}:${port}`,
+    preview: port === undefined ? `https://${host}:8443` : `https://${host}:${port + 1}`,
+  };
+}
+
+/** A remote install's address rule: it names the origin when the host has none, and never a different one; the Mac app's
+ * own host keeps its loopback origin, so it is exempt. */
+export function installAddressIssue(kind: string, app: boolean, old: Record<string, unknown>, address: string | undefined):
+  'hostop-address-required' | 'hostop-address-invalid' | undefined {
+  if (kind !== 'install' || app) return;
+  const oldOrigin = typeof old.origin === 'string' ? old.origin : undefined;
+  if (address === undefined) return oldOrigin ? undefined : 'hostop-address-required';
+  if (!addressShape.test(address) || oldOrigin && originOf(address).origin !== oldOrigin) return 'hostop-address-invalid';
+}
 export const snapshotName = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/.test(s) && !s.endsWith('.partial');
 const denied = (message: string): never => { throw new OpError(message); };
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
@@ -134,9 +160,11 @@ export async function rootSetup(account: Account) {
 }
 
 interface Probe { status: number; length: number; body: unknown }
-function localProbe(port: number, path: string, method = 'GET'): Promise<Probe | null> {
+function localProbe(port: number, path: string, method = 'GET', secure = false): Promise<Probe | null> {
   return new Promise(resolve => {
-    const req = request({ host: '127.0.0.1', port, path, method, signal: AbortSignal.timeout(2_000) }, res => {
+    // A loopback readiness probe: the station's own certificate is self-signed, so only the answer's shape is read.
+    const req = (secure ? httpsRequest : request)({ host: '127.0.0.1', port, path, method,
+      ...(secure && { rejectUnauthorized: false }), signal: AbortSignal.timeout(2_000) }, res => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk: string) => { body += chunk; if (body.length > 65_536) req.destroy(); });
@@ -153,14 +181,17 @@ function localProbe(port: number, path: string, method = 'GET'): Promise<Probe |
 export type AppServices = { lang: string } &
   { [K in 'start' | 'stop' | 'isActive' | 'restartIdentity']: (port: number) => ReturnType<HostPlatform[K]> };
 
-export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; remote: boolean }, cmd: Command = command,
-  app?: AppServices): HostPlatform & AihubPlatform {
+export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; address?: string }, cmd: Command = command,
+  app?: AppServices): HostPlatform & AihubPlatform & ReaddressPlatform {
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
   const configPath = join(host, 'host.json'), previous = join(host, 'previous.json');
   const { id } = options;
   if (!/^[A-Za-z0-9_-]{1,96}$/.test(id)) denied('hostop-id-invalid');
+  const tls = hostTlsPaths(state);
+  // The station serves https once its certificate pair exists; the probes follow it, not the mode the files suggest.
+  const stationSecure = () => regular(tls.cert) && regular(tls.key);
   const requireInstalledUnits = () => {
     const spec = renderRootSetup(account);
     if (!installed(unitPath(aihubUnit), spec.hub, 0o644) || !installed(unitPath(stationUnit), spec.station, 0o644)) denied('hostop-root-setup-required');
@@ -185,6 +216,8 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     if (typeof aihubPort !== 'number' || !Number.isInteger(aihubPort) || aihubPort < 1024 || aihubPort > 65534 ||
         aihubPort === port || aihubPort === port + 1 ||
         (options.aihubPort !== undefined && options.aihubPort !== aihubPort)) return denied('hostop-aihub-port-invalid');
+    const issue = installAddressIssue(options.kind, !!app, old, options.address);
+    if (issue) return denied(issue);
     return { ...old, port, aihubPort };
   };
   const builtinServer = () => `http://127.0.0.1:${hostConfig().aihubPort}`;
@@ -195,7 +228,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       const split = line.indexOf('='); return [line.slice(0, split), line.slice(split + 1)];
     })));
   };
-  const control = async (action: 'start' | 'stop', list: readonly string[]) => {
+  const control = async (action: 'start' | 'stop' | 'restart', list: readonly string[]) => {
     for (const unit of list) {
       const args = [action, unit];
       const r = account.uid === 0 ? await call(systemctl, args, 120_000) : await call(sudo, ['-n', '--', systemctl, ...args], 120_000);
@@ -243,15 +276,23 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     await atomic(join(host, 'station.env'), `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_AIHUB_PORT=${config.aihubPort}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
       `PATH=${selected}/bin:${account.home}/.local/bin:${systemPath}\nLANG=${app?.lang ?? 'C.UTF-8'}\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`);
   };
+  // The certificate pair rides the platform's own command runner, so a test's stand-in counts as the system's openssl.
+  const certRun: HostCertRun = (file, args, timeout) => call(file, [...args], timeout);
+  const ensureCert = async (address: string) => {
+    try { await ensureHostCert(state, { address, run: certRun }); } catch { denied('hostop-cert-failed'); }
+  };
   const self: HostPlatform & AihubPlatform = {
     now: () => performance.now(), sleep, current,
     async preflight(from, to, rollbackSnapshot) {
       if (current() !== from || (options.kind !== 'install' && (!from || from === to))) denied('hostop-current-mismatch');
       if (!app && (options.kind !== 'install' || account.uid !== 0)) requireInstalledUnits();
-      for (const v of new Set([to, ...(from ? [from] : [])])) {
-        const dir = release(v);
+      // The certificate the host-files step may sign needs the system's openssl; a missing one fails before anything changes.
+      if (options.kind === 'install' && options.address !== undefined && !app &&
+        (await call('openssl', ['version'])).code) denied('hostop-openssl-missing');
+      {
+        const dir = release(to);
         // Only the Linux host release carries the embedded Tailscale node; the Mac host runs the app's own services.
-        if (realpathSync(dir) !== dir || obj(json(join(dir, '.release.json'))).version !== v || !regular(join(dir, 'bin/pf')) ||
+        if (realpathSync(dir) !== dir || obj(json(join(dir, '.release.json'))).version !== to || !regular(join(dir, 'bin/pf')) ||
           !regular(join(dir, 'runtime/bin/node')) || !regular(join(dir, 'station/station.mjs')) ||
           (!app && (!regular(join(dir, 'tailscale/tailscale')) || !regular(join(dir, 'tailscale/tailscaled')) ||
             !regular(join(dir, 'tailscale/LICENSE'))))) denied('hostop-release-invalid');
@@ -267,9 +308,11 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       else if (!app) requireInstalledUnits();
       const config = hostConfig();
       const old = obj(config);
-      // Until the host names an external origin the loopback address answers.
-      const origin = typeof old.origin === 'string' ? old.origin : `http://127.0.0.1:${config.port}`;
-      const preview = typeof old.preview === 'string' ? old.preview : `http://127.0.0.1:${config.port + 1}`;
+      // A remote install names the address its station answers on; the Mac host keeps the loopback address until its
+      // login names a tailnet one.
+      const external = !app && options.address !== undefined ? originOf(options.address) : undefined;
+      const origin = external?.origin ?? (typeof old.origin === 'string' ? old.origin : `http://127.0.0.1:${config.port}`);
+      const preview = external?.preview ?? (typeof old.preview === 'string' ? old.preview : `http://127.0.0.1:${config.port + 1}`);
       if (![origin, preview].every(s => /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(s))) denied('hostop-origin-invalid');
       await atomic(configPath, `${JSON.stringify({ ...config, origin, preview })}\n`);
       const key = join(host, 'host-key');
@@ -282,6 +325,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
       await writeEnv(origin, preview);
       await atomic(join(host, 'aihub.env'), `PF_AIHUB_LISTEN=127.0.0.1:${config.aihubPort}\n`);
+      if (options.address !== undefined && !app) await ensureCert(options.address);
     },
     async hold(enabled) {
       const path = join(host, 'hold');
@@ -347,9 +391,9 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     async finishInterruptedRestore(v, name) {
       if (!node(data) && node(`${data}.restore`) && node(asidePath('manual')) && !node(asidePath('automatic'))) await restore(v, name, 'manual');
     },
-    async pageReady() { const r = await localProbe(hostConfig().port, '/app/', 'HEAD'); return r?.status === 200 && r.length > 0; },
+    async pageReady() { const r = await localProbe(hostConfig().port, '/app/', 'HEAD', stationSecure()); return r?.status === 200 && r.length > 0; },
     async authReady() {
-      const r = await localProbe(hostConfig().port, '/api/web-auth');
+      const r = await localProbe(hostConfig().port, '/api/web-auth', 'GET', stationSecure());
       const body = obj(r?.body);
       return r?.status === 200 && body.enabled === true && body.authenticated === false;
     },
@@ -361,6 +405,28 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         s.shutting_down === false && Array.isArray(s.jobs) && Array.isArray(s.cells);
     },
     async hubReady() { const r = await localProbe(hostConfig().aihubPort, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
+    // Readdress: rewrite the external address (optionally a fresh certificate pair) and restart the station on it.
+    async readdressApply(address: string, rotateCert: boolean) {
+      if (!addressShape.test(address)) denied('hostop-address-invalid');
+      const { origin, preview } = originOf(address);
+      const config = hostConfig();
+      await atomic(configPath, `${JSON.stringify({ ...config, origin, preview })}\n`);
+      await writeEnv(origin, preview);
+      if (rotateCert) {
+        // A half pair reads as missing, so the next run signs a whole new one for the new address.
+        rmSync(tls.cert, { force: true });
+        rmSync(tls.key, { force: true });
+        await ensureCert(address);
+      }
+    },
+    async readdressRestart() {
+      if (app) {
+        // The Mac app's supervisor restarts the station once the hold file is gone; app.stop waits for the listeners.
+        await self.hold(true);
+        await app.stop(hostConfig().port);
+        await self.hold(false);
+      } else await control('restart', [stationUnit]);
+    },
     restartIdentity: app ? () => app.restartIdentity(hostConfig().port) : (async () => {
       const rows = await scope();
       const ids = [aihubUnit, stationUnit].map(unit => rows.find(x => x.Id === unit));

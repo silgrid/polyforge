@@ -159,6 +159,23 @@ test('AIHub operations and a data-deleting uninstall launch the current release 
   assert.deepEqual(lifecycleRequestOffer(aihubOp, await inspectHostOp(transport, aihubOp, files(pausing))), { id: op.id, attempt: 2 });
 });
 
+test('a readdress launches the current release, naming its address and an optional certificate rotation', async () => {
+  const f = managed();
+  await f.flow.readdress('box.example', true);
+  const op = f.intent!.op as HostOpRequest;
+  assert.deepEqual(op, { kind: 'readdress', id: op.id, from, address: 'box.example', rotateCert: true,
+    client: 'desktop', releaseDir, releaseSource: source });
+  assert.deepEqual(buildHostOpArgv(op), [
+    `${releaseDir}/runtime/bin/node`, `${releaseDir}/hostop/hostop.mjs`,
+    'readdress', '--op', op.id, '--client', 'desktop', '--address', 'box.example', '--rotate-cert',
+  ]);
+  f.host.progress = { status: 'committed', events: [] };
+  await f.flow.readdress('192.0.2.10', false);
+  const plain = f.intent!.op as HostOpRequest;
+  assert.ok(plain.kind === 'readdress' && plain.rotateCert === undefined && plain.address === '192.0.2.10');
+  assert.deepEqual(buildHostOpArgv(plain).slice(-2), ['--address', '192.0.2.10']);
+});
+
 test('a data-deleting uninstall finishes by removing <state>, and a host without <state> reads as done', async () => {
   const f = managed();
   f.host.progress = { status: 'committed', events: [] };

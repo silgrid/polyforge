@@ -14,12 +14,15 @@ export interface HostOpTransport {
 }
 
 export const rootInstall = '/opt/polyforge';
-// The AIHub operations run the current release's script: `from` names it, as for an uninstall.
+// The AIHub operations and a readdress run the current release's script: `from` names it, as for an uninstall.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
-} & ({ to: string } & ({ kind: 'install'; port?: number; aihubPort?: number; remote?: boolean } | { kind: 'upgrade' } |
+} & ({ to: string } & ({ kind: 'install'; address?: string; port?: number; aihubPort?: number } | { kind: 'upgrade' } |
   { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { from: string } & ({ kind: 'uninstall'; deleteData?: true } |
-  { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' }))>;
+  { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' } | { kind: 'readdress'; address: string; rotateCert?: true }))>;
+
+// The same address shape the hostop CLI accepts: a DNS name or an IPv4 literal with an optional port, never IPv6.
+const hostAddress = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
 
@@ -38,6 +41,15 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
   }
   const argv = [posix.join(dir, 'runtime/bin/node'), posix.join(dir, 'hostop/hostop.mjs'),
     op.kind, '--op', op.id, ...(op.kind === 'uninstall' ? ['--from', op.from] : 'to' in op ? ['--to', op.to] : []), '--client', op.client];
+  if (op.kind === 'install' || op.kind === 'readdress') {
+    // The hostop CLI validates the same shape; a port may ride the address (a remote install's) or not (a bare name).
+    // The Mac app's own install names no address at all, a readdress always names one.
+    if (op.address !== undefined) {
+      if (!hostAddress.test(op.address)) throw new Error('invalid host address');
+      argv.push('--address', op.address);
+    }
+  }
+  if (op.kind === 'readdress' && op.rotateCert === true) argv.push('--rotate-cert');
   if (op.kind === 'uninstall' && op.deleteData === true) argv.push('--delete-data');
   if (op.kind === 'install') {
     if (op.port !== undefined) {
@@ -50,7 +62,6 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
           op.port !== undefined && (op.aihubPort === op.port || op.aihubPort === op.port + 1)) throw new Error('invalid AIHub port');
       argv.push('--aihub-port', String(op.aihubPort));
     }
-    if (op.remote === true) argv.push('--remote');
   } else if (op.kind === 'rollback' || op.kind === 'aihub-restore') {
     if (!matching(op.snapshot, snapshotName) || op.snapshot.endsWith('.partial')) {
       throw new Error('invalid rollback release or snapshot');

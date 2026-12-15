@@ -26,7 +26,7 @@ function macHost(t, kind, { crashLoop = false } = {}) {
     return { code: 0, stdout: `${args[2] === '-iTCP:8420' ? 7 : crashLoop && readlinkSync(join(install, 'current')) === `releases/${B}` ? 100 + restarts++ : 8}\n`, stderr: '' };
   };
   const account = { name: 'fixture', uid: 1000, home };
-  const p = linuxPlatform(account, { kind, id: 'op_mac', port: 30143, remote: false }, cmd,
+  const p = linuxPlatform(account, { kind, id: 'op_mac', port: 30143 }, cmd,
     darwinServices(join(home, '.local/state/polyforge/station'), cmd, async () => {}));
   let time = 0, schema = kind === 'install' ? 'absent' : 'old';
   const up = async () => !existsSync(hold);
@@ -95,7 +95,7 @@ test('a Mac install writes the host files without systemd units and with the Mac
   const state = join(home, '.local/state/polyforge/station');
   mkdirSync(join(state, 'host'), { recursive: true, mode: 0o700 });
   const none = async () => { throw new Error('no command expected'); };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'install', id: 'op_mac', port: 30143, remote: false }, none,
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'install', id: 'op_mac', port: 30143 }, none,
     darwinServices(state, none));
   await p.installFiles();
   const env = readFileSync(join(state, 'host/station.env'), 'utf8');

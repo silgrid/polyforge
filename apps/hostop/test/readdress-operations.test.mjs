@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { X509Certificate } from 'node:crypto';
+import { command, linuxPlatform } from '../linux.ts';
+import { runReaddressOp } from '../readdress.ts';
+import { parseHostCert } from '@polyforge/host';
+
+const unix = { skip: process.platform === 'win32' && 'needs the system openssl' };
+
+/** The operation record and a fake platform that records what each step did. */
+function fixture(step = 'claim') {
+  const state = { id: 'op_addr', kind: 'readdress', step, phase: 'running', startedAt: '2026-12-11T09:30:00Z' };
+  const disk = { time: 0, polls: 0, applied: [], restarts: 0 };
+  const journal = [];
+  const run = {
+    read() { return { ...state }; },
+    update(patch) { Object.assign(state, patch); return { ...state }; },
+    append(event) { journal.push({ step: state.step, ...event }); },
+    finish(terminal) { journal.push({ step: state.step, ...terminal }); state.terminal = terminal.ev; },
+  };
+  const platform = {
+    now: () => disk.time,
+    sleep: async ms => { disk.time += ms; },
+    // One poll of a restarting station is still the old listener; the second already answers.
+    pageReady: async () => ++disk.polls > 1,
+    readdressApply: async (address, rotateCert) => { disk.applied.push([address, rotateCert]); },
+    readdressRestart: async () => { disk.restarts++; },
+  };
+  const exec = opts => runReaddressOp(run, platform, { address: 'box.example.com:8443', ...opts });
+  return { state, disk, journal, exec };
+}
+
+test('a readdress applies, restarts, waits for the page and commits, in that order', async () => {
+  const f = fixture();
+  assert.equal(await f.exec(), 'committed');
+  const steps = f.journal.map(entry => `${entry.step}:${entry.ev}${entry.detail ? `:${entry.detail}` : ''}`);
+  assert.deepEqual(f.disk.applied, [['box.example.com:8443', false]]);
+  assert.equal(f.disk.restarts, 1);
+  assert.deepEqual(steps, [
+    'readdress-apply:start', 'readdress-apply:done',
+    'readdress-restart:start', 'readdress-restart:done',
+    'readdress-ready:start', 'readdress-ready:wait:page=false', 'readdress-ready:done',
+    'readdress-ready:committed',
+  ]);
+  assert.equal(f.state.phase, 'running');
+});
+
+test('the ready step waits once a second for the page and times out naming the readiness code', async () => {
+  const state = { id: 'op_addr', kind: 'readdress', step: 'claim', phase: 'running', startedAt: '2026-12-11T09:30:00Z' };
+  const journal = [];
+  let time = 0;
+  const run = {
+    read: () => ({ ...state }),
+    update: patch => { Object.assign(state, patch); return { ...state }; },
+    append: event => journal.push(event),
+    finish: terminal => { journal.push({ step: state.step, ...terminal }); state.terminal = terminal.ev; },
+  };
+  assert.equal(await runReaddressOp(run, {
+    now: () => time, sleep: async ms => { time += ms; }, pageReady: async () => false,
+    readdressApply: async () => {}, readdressRestart: async () => {},
+  }, { address: 'box.example.com:8443', readyMs: 5_000 }), 'failed');
+  const waits = journal.filter(entry => entry.ev === 'wait');
+  assert.deepEqual(waits.map(entry => entry.detail), ['page=false', 'page=false', 'page=false', 'page=false', 'page=false']);
+  assert.deepEqual(journal.at(-1), { step: 'readdress-ready', ev: 'failed', code: 'hostop-readiness-timeout', detail: 'hostop-readiness-timeout' });
+  assert.equal(state.phase, 'stuck');
+});
+
+test('a resume reruns from its recorded step, and the rotation flag reaches the apply step', async () => {
+  const from = fixture('readdress-restart');
+  assert.equal(await from.exec({ rotateCert: true }), 'committed');
+  assert.deepEqual(from.disk.applied, []);   // the apply step is not repeated
+  assert.equal(from.disk.restarts, 1);
+  assert.equal(from.journal.at(-1).ev, 'committed');
+  const fresh = fixture();
+  assert.equal(await fresh.exec({ rotateCert: true }), 'committed');
+  assert.deepEqual(fresh.disk.applied, [['box.example.com:8443', true]]);
+  const bad = fixture('preflight');
+  await assert.rejects(bad.exec(), /hostop-invalid-step/);
+  const wrong = fixture();
+  wrong.state.kind = 'upgrade';
+  await assert.rejects(wrong.exec(), /hostop-invalid-operation/);
+});
+
+/** A real platform under a temporary home; openssl calls go to the system command, everything else to the stub. */
+function host(t, app, cmd) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-readdress-')));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const state = join(home, '.local/state/polyforge/station');
+  mkdirSync(join(state, 'host'), { recursive: true, mode: 0o700 });
+  const calls = [];
+  const run = cmd ?? (async (file, args, cwd, timeout) => {
+    calls.push([file, ...args]);
+    if (file === 'openssl') return command(file, args, cwd, timeout);
+    throw new Error(`unexpected command ${file}`);
+  });
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_addr', kind: 'readdress' }, run, app);
+  return { p, state, host: join(state, 'host'), calls };
+}
+
+test('the apply step rewrites host.json and station.env to the address, and a rotation signs a fresh pair', unix, async t => {
+  const f = host(t);
+  await f.p.readdressApply('box.example.com:8443', false);
+  assert.deepEqual(JSON.parse(readFileSync(join(f.host, 'host.json'), 'utf8')),
+    { port: 30141, aihubPort: 8420, origin: 'https://box.example.com:8443', preview: 'https://box.example.com:8444' });
+  assert.match(readFileSync(join(f.host, 'station.env'), 'utf8'), /^PF_STATION_ORIGIN=https:\/\/box\.example\.com:8443$/m);
+  assert.match(readFileSync(join(f.host, 'station.env'), 'utf8'), /^PF_STATION_PREVIEW_ORIGIN=https:\/\/box\.example\.com:8444$/m);
+  // Without a rotation no certificate appears: the pair is the install's or the rotation's business, never implicit.
+  assert.equal(existsSync(join(f.host, 'tls')), false);
+  await f.p.readdressApply('box.example.com:8443', true);
+  const first = readFileSync(join(f.host, 'tls/server.crt'), 'utf8');
+  assert.equal(new X509Certificate(first).subjectAltName, 'DNS:box.example.com, DNS:localhost, IP Address:127.0.0.1');
+  assert.equal(statSync(join(f.host, 'tls/server.key')).mode & 0o777, 0o600);
+  // A rerun without the rotation keeps the pair; with it, the pair is signed again for the new address.
+  await f.p.readdressApply('box.example.com:8443', false);
+  assert.equal(parseHostCert(readFileSync(join(f.host, 'tls/server.crt'), 'utf8')).pin, parseHostCert(first).pin);
+  await f.p.readdressApply('other.example.com', true);
+  assert.deepEqual(JSON.parse(readFileSync(join(f.host, 'host.json'), 'utf8')),
+    { port: 30141, aihubPort: 8420, origin: 'https://other.example.com', preview: 'https://other.example.com:8443' });
+  const rotated = parseHostCert(readFileSync(join(f.host, 'tls/server.crt'), 'utf8'));
+  assert.notEqual(rotated.pin, parseHostCert(first).pin);
+  assert.equal(new X509Certificate(readFileSync(join(f.host, 'tls/server.crt'), 'utf8')).subjectAltName,
+    'DNS:other.example.com, DNS:localhost, IP Address:127.0.0.1');
+});
+
+test('an address that is not an address is refused, and a failing openssl names the certificate code', async t => {
+  const f = host(t);
+  await assert.rejects(f.p.readdressApply('bad host', false), /hostop-address-invalid/);
+  const failing = host(t, undefined, async file => { assert.equal(file, 'openssl'); return { code: 1, stdout: '', stderr: '' }; });
+  await assert.rejects(failing.p.readdressApply('box.example.com', true), /hostop-cert-failed/);
+});
+
+test('the restart step restarts the station unit on Linux and the app\'s supervised services on the Mac', async t => {
+  const calls = [];
+  const linux = host(t, undefined, async (file, args) => { calls.push([file, ...args]); return { code: 0, stdout: '', stderr: '' }; });
+  await linux.p.readdressRestart();
+  assert.deepEqual(calls, [['/usr/bin/sudo', '-n', '--', '/usr/bin/systemctl', 'restart', 'polyforge-station.service']]);
+  const seen = [];
+  const mac = host(t, { lang: 'C.UTF-8', start: async () => {}, isActive: async () => false, restartIdentity: async () => null,
+    stop: async port => { seen.push([existsSync(join(mac.host, 'hold')), port]); } });
+  await mac.p.readdressRestart();
+  assert.deepEqual(seen, [[true, 30141]]);
+  assert.equal(existsSync(join(mac.host, 'hold')), false);
+});
