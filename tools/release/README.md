@@ -79,8 +79,8 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 | package | 快照的 `hostop/build.mjs` 打 hostop；每个平台 `native-package.mjs`（runtime.json 钉住的 Node、两平台都带的 Tailscale 节点——Linux 用 tailscale.json 钉住的官方发布，darwin 用同版本模块源码交叉构建（`tailscale_source_dir`），`--min-client`）；`native-envelope.mjs sign`（私钥只走 stdin，`sign_native`） | `W/bundle/<平台>/` |
 | bundle-check | 信封验签（`native-envelope.mjs verify`）；解包后 `.release.json`、pf、aihub、pf-pty、runtime、tailscale、hostop、workflows、skills、web 与输入逐字节；页面 JS 无禁用文案 | `W/bundle-check/<平台>/` |
 | host-smoke | 见「host-smoke」 | `L/host-smoke.log`、`W/host-smoke/` |
-| mac | 快照 `apps/desktop/tsnode` 构建的 tsnode（darwin/arm64）与 `package:mac`：adhoc 签名的应用本身（另带 `Resources/release.json` 与 `Resources/tsnode`），`verify-mac.py`（含嵌套 tsnode 的签名核对）、test:desktop（packaged）、交付目录 | `W/delivery/` |
-| linux-client | 快照 `apps/desktop/tsnode` 构建的 tsnode（linux/amd64）与 `package:linux`（`apps/desktop/scripts/package-linux.mjs`），核对归档只有一个版本目录、可执行文件、图标、.desktop 与 tsnode，交付为 `Polyforge-<版本>-linux-amd64.tar.gz` | `W/delivery/` |
+| mac | 快照 `package:mac`：ad-hoc 签名的应用本身（另带 `Resources/release.json`，`PF_APP_RELEASE`＝本次版本，菜单「检查更新…」比较的版本）、`verify-mac.py`（Info.plist、release.json、app.asar 与快照构建一致、文案、blockmap、签名）、test:desktop（packaged）、交付目录（zip 与 DMG 硬链接，打包器已把两者解包与签名 bundle 逐项比对） | `W/delivery/` |
+| linux-client | 快照 `package:linux`（`apps/desktop/scripts/package-linux.mjs`），核对归档只有一个版本目录、可执行文件、图标与 .desktop，交付为 `Polyforge-<版本>-linux-amd64.tar.gz` | `W/delivery/` |
 | android-smoke | 有 APK 时：同源重建核对、Redroid 冷启动；主机用本次（client 运行：频道上线）linux-amd64 原生 tar 里的 station 与 web | `W/android-smoke/` |
 | knob-audit | 测试开关清单（`lib/knobs.tsv`）；共享 AIHub 镜像、每个原生 tar 的 pf/web/station/hostop、Mac 的 app.asar、APK | `W/knob-audit/report.txt` |
 | stage、rehearse、publish-vm、prune-vm | 见「分发频道」 | `W/channel/` |
@@ -91,13 +91,13 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 
 ## 本地开发版客户端（`tools/dev-build.sh client`）
 
-与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不上频道、不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本缺省 `<客户端版本>-local.<UTC 分钟>`，写入 `Resources/release.json`（菜单「检查更新…」比较的版本）。tsnode 从当前 checkout 的 `apps/desktop/tsnode` 交叉构建（darwin/arm64、linux/amd64，`-tags ts_omit_logtail -trimpath`），经 `PF_TSNODE` 交给 `package:mac` / `package:linux`，封进 `process.resourcesPath/tsnode`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。
+与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不上频道、不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本缺省 `<客户端版本>-local.<UTC 分钟>`，写入 `Resources/release.json`（菜单「检查更新…」比较的版本），经 `PF_APP_RELEASE` 交给 `package:mac` / `package:linux`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。
 
 ## host-smoke
 
 `lib/smoke/host-smoke.sh`（步骤 `lib/steps/host-smoke.sh` 用本次 linux-amd64 的 pf 制品、runtime、W/web 和 hostop 调它）。只用于测试：
 
-- 每个账户一台一次性 Ubuntu 24.04 容器（`lib/smoke/host-smoke/Dockerfile`：systemd 为 PID 1、sshd、sudo、python3、curl、iproute2、sqlite3；`--privileged`，sshd 只映射到 127.0.0.1 的随机端口），先 root，再一个设了密码的 sudo 账户；Tailscale 用 `lib/smoke/host-smoke/tailscale` 这个替身（固定一个 tailnet 名，Serve 状态存一个 JSON 文件），容器里与运行驱动的这台机器的 PATH 上都是它。
+- 每个账户一台一次性 Ubuntu 24.04 容器（`lib/smoke/host-smoke/Dockerfile`：systemd 为 PID 1、sshd、sudo、python3、curl、iproute2、sqlite3；`--privileged`，sshd 只映射到 127.0.0.1 的随机端口），先 root，再一个设了密码的 sudo 账户；测试 tar 原样带上 `--tailscale` 给的三个文件（预检逐字节核对，不运行节点，也不登录）。
 - 驱动 `lib/smoke/host-smoke.ts` 用客户端自己的无界面代码：`ssh-session.ts` 的登录（钉住容器的 ed25519 主机公钥、一次性密钥）+ `remote-install-native.ts` 的 `nativeUIFlow`（root 走 `NativeRemote`，sudo 账户走普通账户首装、管理与卸载，sudo 密码只在内存里交给批准通道）。
 - 包：客户端目前只装开发包，所以不装本次的发布 tar：用同一提交的输入打三个相差一分钟的 local 版本 a < b < c（`localHostVersion(--version, …)`，pf 按各自版本重新打戳），c 把 station 换成立刻退出的脚本，作坏候选。a、b 代表 N-1、N。
 - 每个账户依次：首装 a → 写一行 AIHub 标记（sqlite）→ 升级 b → 升级 c 自动回滚到 b → 手动回滚，在它走到的每一步上 `kill -9` 操作进程并断开 SSH，重连后由客户端续跑 → 两个客户端同时续跑同一个被打断的操作，只有一个所有者在做（没有哪一步完成两次）→ 保留数据卸载 → 重装 a → 每一步之后核对 AIHub 标记还在。

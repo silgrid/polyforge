@@ -180,10 +180,12 @@ and their steps are [concepts](concepts.md).
   personal key (`pf_k1_…`, from its admin); its projects then bind to workspaces exactly
   as in step 4, beside the built-in AIHub's. One host serves several AIHubs,
   one Cell per AIHub ([concepts](concepts.md)).
-- **Remote access (Tailscale).** Settings › Host › Remote access puts the
-  shown host on your own tailnet with an HTTPS address — no domain or server
-  needed; the page installs Tailscale inside the host and walks the login.
-  Each host joins on its own.
+- **Remote access.** A Mac local host puts itself on your own tailnet
+  with its built-in Tailscale node — Settings › Host › Remote access ›
+  Phones logs it in and the phones reach `https://…ts.net`; a container
+  host joins the same way from its own settings page. A native Linux
+  remote host needs none of this: it serves its page directly on its
+  external address and port ([install](install.md)).
 - **Developer tools.** The host installs no language toolchain: install Go,
   other Node.js versions, Rust, Java and the like into `~/.local` yourself, or
   let an AI agent do it with the prompt Settings › Host › Development
@@ -191,9 +193,13 @@ and their steps are [concepts](concepts.md).
   volume and `~/.local/bin` comes first on the `PATH` of the host's
   terminals, sessions and work-item steps.
 - **The Android app (dev channel).** The home page's dev-channel section
-  offers the Android app (arm64, Android 8.0 and later). It reaches a host
-  over its built-in Tailscale: pair it from Settings › Host › Remote access › Phones by
-  scanning the QR code in the app.
+  offers the Android app (arm64, Android 8.0 and later). Pair it from
+  Settings › Host › Remote access › Phones by scanning the QR code in the
+  app: a remote host's code carries its certificate's fingerprint, which
+  the app checks and then trusts for that host alone; a Mac local host is
+  reached over Tailscale. An iPhone uses Safari instead: install the
+  host's certificate from the same page first (a remote host), then scan
+  and add the page to the home screen.
 - **Updates.** The Mac app updates through **Check for Updates…** (or the
   install line again); a host's updates show on Settings › Host › This host. The per-version history is
   [upgrade](upgrade.md).
