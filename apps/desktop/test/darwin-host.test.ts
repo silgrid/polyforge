@@ -9,7 +9,7 @@ import {
   powerGuard, resumeInterruptedOp, setHostTailscaleEnabled, startDarwinHost,
 } from '../src/main/darwin-host.ts';
 import { darwinLocalHost } from '../src/main/darwin-host-app.ts';
-import { darwinReaddress, newestDevBuild, startDarwinReaddress } from '../src/main/darwin-host-release.ts';
+import { darwinReaddress, newestDevBuild, startDarwinOp } from '../src/main/darwin-host-release.ts';
 import type { TailscaleCli } from '@polyforge/host';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
@@ -143,12 +143,14 @@ test('the readdress op runs hostop from the current release with the bare ts.net
   release(paths, A, 'a');
   symlinkSync(`releases/${A}`, paths.current);
   const op = await darwinReaddress(paths, 'mac.tail.ts.net');
+  assert.deepEqual(op, { id: op.id, kind: 'readdress', from: A, address: 'mac.tail.ts.net',
+    releaseDir: join(paths.releases, A), releaseSource: { type: 'channel', sha256: sha('a') }, client: 'mac-app' });
   const dir = join(paths.releases, A);
-  assert.deepEqual(op.argv, [join(dir, 'runtime/bin/node'), join(dir, 'hostop/hostop.mjs'),
-    'readdress', '--op', op.id, '--address', 'mac.tail.ts.net', '--client', 'mac-app']);
+  const argv = [join(dir, 'runtime/bin/node'), join(dir, 'hostop/hostop.mjs'),
+    'readdress', '--op', op.id, '--client', 'mac-app', '--address', 'mac.tail.ts.net'];
   const launched: (readonly string[])[] = [];
-  startDarwinReaddress(op, argv => launched.push(argv));
-  assert.deepEqual(launched, [op.argv]);
+  startDarwinOp(op, args => launched.push(args));
+  assert.deepEqual(launched, [argv]);
 });
 
 test('an operation whose process is gone runs again with --resume; a live or stuck one does not', t => {
@@ -360,7 +362,7 @@ test('login opens the browser link, then Serve and the readdress put the host on
   assert.ok(serveCalls.some(args => args.join(' ').includes('--https=443') && args.includes('http://127.0.0.1:30143')));
   assert.ok(serveCalls.some(args => args.join(' ').includes('--https=8443') && args.includes('http://127.0.0.1:30144')));
   assert.equal(launched[0]![2], 'readdress');
-  assert.deepEqual(launched[0]!.slice(5), ['--address', dns, '--client', 'mac-app']);
+  assert.deepEqual(launched[0]!.slice(5), ['--client', 'mac-app', '--address', dns]);
   const after = await host.mobile.state();
   assert.equal(after.phase, 'serving');
   assert.equal(after.dnsName, dns);

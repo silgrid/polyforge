@@ -14,7 +14,7 @@ import {
 } from './darwin-host.ts';
 import {
   currentRelease, darwinOp, darwinReaddress, newestDevBuild, prepareDarwinRelease, preparedRelease, readDarwinOp,
-  startDarwinOp, startDarwinReaddress, type DarwinArtifact,
+  startDarwinOp, type DarwinArtifact,
 } from './darwin-host-release.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { pickOffer } from '../shared/native-remote.ts';
@@ -95,7 +95,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       return { ok: false, code: error.code, message: messages[error.code] ?? '配置对外访问失败，请重试。' };
     }
     const op = await darwinReaddress(paths, dns);
-    startDarwinReaddress(op, deps.launch);
+    startDarwinOp(op, deps.launch);
     for (let polls = 0; polls < 90; polls++) {
       await wait(2_000);
       const view = await readDarwinOp(paths, op.id);
