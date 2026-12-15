@@ -289,6 +289,15 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (!enabled && node(path)) { rmSync(path); sync(host); }
     },
     stop: app ? () => app.stop(hostConfig().port) : () => both('stop'),
+    // A failed install's teardown, after stop: the host must not come back at boot either; a rerun's install-files
+    // step enables the units again.
+    async disableUnits() {
+      if (app) return;
+      const args = ['disable', ...units];
+      const r = account.uid === 0 ? await call(systemctl, args, 120_000)
+        : await call(sudo, ['-n', '--', systemctl, ...args], 120_000);
+      if (r.code) denied('hostop-systemctl-disable-failed');
+    },
     start: app ? () => app.start(hostConfig().port) : () => both('start'),
     async select(v) { release(v); await publishFile(selected, path => symlinkSync(`releases/${v}`, path)); },
     isActive: app ? () => app.isActive(hostConfig().port) : (async () => (await scope()).some(x => x.Id === stationUnit && x.ActiveState === 'active')),
@@ -358,6 +367,16 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (!ids.every(x => x?.ActiveState === 'active' && /^\d+$/.test(x.NRestarts ?? '') && /^[a-f0-9]{32}$/.test(x.InvocationID ?? '') && !/^0+$/.test(x.InvocationID))) return null;
       return ids.map(x => `${x?.InvocationID}:${x?.NRestarts}`).join('/');
     }),
+    // A readiness timeout's cause: the station's journal line that refused to start the engine (the socket, the data-dir
+    // lock or the data-dir layout are all held under the account's own home, and journald names the holder).
+    async stationIssue() {
+      if (app) return undefined;
+      const r = await call('journalctl', ['--no-pager', '-n', '200', '-u', stationUnit], 10_000);
+      const last = r.stdout.split('\n').filter(l => l.includes('pf daemon: ')).at(-1);
+      if (last === undefined) return undefined;
+      const text = last.slice(last.indexOf('pf daemon: ')).trim();
+      return text.length <= 400 ? text : `${text.slice(0, 397)}...`;
+    },
     // The Mac app stops both services while the hold file exists; it starts them again once it is gone.
     stopHub: app ? () => app.stop(hostConfig().port) : () => control('stop', [aihubUnit]),
     startHub: app ? async () => {

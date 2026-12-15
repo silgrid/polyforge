@@ -120,3 +120,26 @@ test('socket readiness requires a matching live host watch with jobs and cells',
   code = 1;
   assert.equal(await p.socketReady(version), false);
 });
+
+test('a readiness timeout reads the station refusal from journald, and teardown disables the units', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'hostop-journal-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const calls = [];
+  const refusal = 'pf daemon: refusing to start: another station is listening on /root/.local/share/polyforge/daemon.sock';
+  const journal = `Dec 15 12:50:52 host node[245]: pf daemon: WARNING: retired environment variable\nDec 15 12:51:22 host node[245]: ${refusal}\n`;
+  const platform = stdout => linuxPlatform({ name: 'root', home: '/root', uid: 0 }, { id: 'op_journal', kind: 'install', remote: false },
+    async (file, args, cwd, timeout) => {
+      assert.equal(cwd, '/root');
+      assert.equal(typeof timeout, 'number', 'the account home goes where the timeout belongs');
+      calls.push([file, ...args]);
+      return { code: 0, stdout, stderr: '' };
+    });
+  const p = platform(journal);
+  assert.equal(await p.stationIssue(), refusal);
+  await p.disableUnits();
+  assert.deepEqual(calls, [
+    ['journalctl', '--no-pager', '-n', '200', '-u', 'polyforge-station.service'],
+    ['/usr/bin/systemctl', 'disable', 'polyforge-aihub.service', 'polyforge-station.service'],
+  ]);
+  assert.equal(await platform('').stationIssue(), undefined);
+});

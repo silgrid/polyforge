@@ -30,6 +30,10 @@ export interface HostPlatform {
   pageReady(): Promise<boolean>;
   authReady(): Promise<boolean>;
   socketReady(version: string): Promise<boolean>;
+  /** The station's own line saying why its engine is not coming up (its journal's last `pf daemon:` refusal), when it has one. */
+  stationIssue?(): Promise<string | undefined>;
+  /** A failed install's teardown, after stop: disable the host's own service units; a rerun's install-files step enables them again. */
+  disableUnits?(): Promise<void>;
   hubReady(): Promise<boolean>;
   restartIdentity(): Promise<string | null>;
   recordPrevious(from: string, to: string, snapshot: string): Promise<void>;
@@ -102,6 +106,9 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
         `page=${probes[0]} auth=${probes[1]} socket=${probes[2]} aihub=${probes[3]} services=${!!after}` });
       await p.sleep(Math.min(1_000, deadline - now + 1));
     }
+    // A bare timeout hides the cause; the station's own refusal line names the holder of the socket, the lock or the layout.
+    const issue = await p.stationIssue?.().catch(() => undefined);
+    if (issue) run.append({ ev: 'wait', detail: issue });
     throw new OpError('hostop-readiness-timeout');
   };
   const commit = async (version: string, replay: boolean) => {
@@ -228,6 +235,13 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     }
     if (s.step === 'preflight' && (kind !== 'install' || !initial.snapshot)) return finish('failed', code);
     if (kind === 'install' || s.step === 'commit') {
+      // A failed install leaves nothing it started on: the services are stopped and disabled, and a rerun starts
+      // from the install files — which enable them again — not from a verify that cannot pass while they are down.
+      if (kind === 'install' && s.step !== 'commit') {
+        await stop().catch(() => {});
+        await p.disableUnits?.().catch(() => {});
+        run.update({ step: 'host-files' });
+      }
       run.update({ phase: 'stuck' });
       return finish('failed', code);
     }
