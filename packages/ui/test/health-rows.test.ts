@@ -60,6 +60,17 @@ test('health takes the route\'s fixed states and shows read-only host rows', () 
   assert.doesNotMatch(JSON.stringify(rows), /重建主机容器/);
 });
 
+test('the host\'s own Tailscale node: one sentence per state, no "missing" state (the node ships with the host)', () => {
+  const states = ['unavailable', 'signed-out', 'not-running', 'no-certificate',
+    'serve-unavailable', 'serve-not-ready', 'serving'] as const;
+  for (const tailscale of states) {
+    const row = byId(healthRows({ tailscale }), 'native-tailscale')!;
+    assert.equal(row.status, tailscale === 'serving' ? 'pass' : 'warn');
+    assert.match(row.summary, /内置 Tailscale 节点|HTTPS/);
+    assert.doesNotMatch(row.summary, /系统/);
+  }
+});
+
 test('doctor rows: a title and class of their own, the default connection unnamed, a named one shown as 连接 <name>, words without the banned word', () => {
   const rows = healthRows({ doctor: structuredClone(doctor) as never, connections: new Map([['team', '团队 AIHub']]) });
   const build = byId(rows, 'doctor:pf build:')!;

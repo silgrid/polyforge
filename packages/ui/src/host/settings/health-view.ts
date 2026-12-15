@@ -167,11 +167,10 @@ function servicesRow({ aihub, station, hold, unfinished }: NativeServices): Heal
 }
 
 const tailscaleText: Record<TailscaleHealth, string> = {
-  missing: '未找到系统 Tailscale。如需远程访问，请按 Tailscale 官方说明安装。',
-  unavailable: '无法读取系统 Tailscale 状态，请检查服务和当前账户权限。',
-  'signed-out': 'Tailscale 尚未登录。',
-  'not-running': 'Tailscale 尚未运行或等待批准。',
-  'no-certificate': 'Tailscale 已运行，但没有本站可用的 HTTPS 证书域名。',
+  unavailable: '无法读取内置 Tailscale 节点的状态，请检查 polyforge-tailscale.service。',
+  'signed-out': '内置 Tailscale 节点尚未登录。',
+  'not-running': '内置 Tailscale 节点尚未运行或等待批准。',
+  'no-certificate': '内置 Tailscale 节点已运行，但没有本站可用的 HTTPS 证书域名。',
   'serve-unavailable': '有 HTTPS 证书域名，但无法读取 Serve 配置。',
   'serve-not-ready': '有 HTTPS 证书域名，但页面和预览的 HTTPS Serve 未正确配置。',
   serving: '页面和预览的 HTTPS Serve 已配置（未验证实际连通性）。',
