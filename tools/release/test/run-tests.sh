@@ -419,12 +419,6 @@ ok 'mac（dry-run）：PF_APP_RELEASE 是本版本，只打应用本身（不带
 LX=$(DRY=1 MODE=client VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l DIST_CHANNEL=rc bash "$LIB/steps/linux-client.sh" 2>&1)
 ok 'linux-client（dry-run）：package:linux，交付为 Polyforge-<版本>-linux-amd64.tar.gz' bash -c '
   [[ $1 == *"npm run package:linux"* && $1 == *"/w/delivery/Polyforge-0.3.0-rc.26-linux-amd64.tar.gz"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$LX"
-ok 'mac 与 linux-client（dry-run）：tsnode 从快照构建（darwin/arm64 与 linux/amd64，ts_omit_logtail、trimpath），PF_TSNODE 交给打包器；归档含 resources/tsnode' bash -c '
-  [[ $1 == *"(cd /w/source/apps/desktop/tsnode && env GOWORK=off GOOS=darwin GOARCH=arm64 go build -tags ts_omit_logtail -trimpath -o /w/tsnode-darwin-arm64/tsnode .)"* &&
-     $1 == *"PF_TSNODE=/w/tsnode-darwin-arm64/tsnode"* &&
-     $2 == *"(cd /w/source/apps/desktop/tsnode && env GOWORK=off GOOS=linux GOARCH=amd64 go build -tags ts_omit_logtail -trimpath -o /w/tsnode-linux-amd64/tsnode .)"* &&
-     $2 == *"env PF_TSNODE=/w/tsnode-linux-amd64/tsnode flock"*"npm run package:linux"* &&
-     $2 == *"与 tsnode"* ]] || { printf "%s\n" "$1\n$2"; exit 1; }' _ "$MC" "$LX"
 HS=$(DRY=1 MODE=host VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l MIN_CLIENT=0.3.0-rc.25 bash "$LIB/steps/host-smoke.sh" 2>&1)
 ok 'host-smoke（dry-run）：本次 linux-amd64 的 pf 制品、W/web、hostop，本次前缀' bash -c '
   [[ $1 == *"host-smoke.sh --source /w/source"*"--pf-artifact /w/pf-artifact/linux-amd64"*"--web /w/web --hostop /w/bundle/hostop.mjs --version 0.3.0-rc.26 --min-client 0.3.0-rc.25"*"--prefix pf286-rc26-hs-"* ]] || { printf "%s\n" "$1"; exit 1; }
@@ -442,9 +436,6 @@ ok 'host-smoke 的 Tailscale 替身：自带节点的命令集（up/status/serve
   ! "$1" set --accept-routes 2> /dev/null && ! "$1" ping -c 1 --timeout 3s pf-smoke.smoke-tail.ts.net 2> /dev/null' _ "$LIB/smoke/host-smoke/tailscale" "$T"
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
   grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
-ok 'verify-mac.py：嵌套 tsnode 有自己的签名核对（存在、可执行、自己的 ADHOC 代码目录）' bash -c '
-  grep -qF "Contents/Resources/tsnode" "$1" && grep -qF "os.access(tsnode, os.X_OK)" "$1" &&
-  grep -qE "subprocess.run.*tsnode" "$1" && grep -qF "in tsnode_info" "$1"' _ "$LIB/smoke/verify-mac.py"
 # The shared AIHub's channel files per arch, from pf's aihub and the snapshot's deploy/Dockerfile, built by
 # BuildKit like the host images (loaded + its archive in one build, never docker save); the deploy package from the snapshot.
 AH=$(DRY=1 MODE=host VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/aihub.sh" 2>&1)

@@ -28,12 +28,6 @@ try {
   const app = join(stage, version);
   renameSync(join(stage, 'linux-unpacked'), app);
   rmSync(join(app, 'resources/default_app.asar'), { force: true });
-  // The embedded Tailscale node (apps/desktop/tsnode): steps/linux-client.sh and tools/dev-build.sh build it and pass
-  // it in PF_TSNODE. The app spawns it from process.resourcesPath, so a package without it is broken.
-  const tsnode = process.env.PF_TSNODE;
-  if (!tsnode) throw new Error('Set PF_TSNODE to the built tsnode binary (GOWORK=off go build -tags ts_omit_logtail; tools/release/README.md).');
-  copyFileSync(tsnode, join(app, 'resources', 'tsnode'));
-  chmodSync(join(app, 'resources', 'tsnode'), 0o755);
   copyFileSync('assets/linux/256x256.png', join(app, `${name}.png`));
   const profile = join(app, `${name}.apparmor`);
   copyFileSync('assets/linux/polyforge-client.apparmor', profile);

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # mac (client, full): the ad-hoc signed Mac app from the snapshot client, nothing bundled beside it but
-# Resources/release.json (PF_APP_RELEASE = this release, the version the app compares) and Resources/tsnode (the
-# embedded Tailscale node, built from the snapshot's apps/desktop/tsnode below). No Developer ID, then
-#  verify-mac.py (Info.plist, Resources/release.json, app.asar = the snapshot build, the wording, blockmap, signature,
-#  tsnode's nested code directory);
+# Resources/release.json (PF_APP_RELEASE = this release, the version the app compares). No Developer ID, then
+#  verify-mac.py (Info.plist, Resources/release.json, app.asar = the snapshot build, the wording, blockmap, signature);
 #  test:desktop on the out/ package:mac built;
 #  W/delivery: Polyforge-<v>-arm64.zip (hard link; the channel's mac/ file and install-mac.sh's download),
 #  Polyforge-<v>-arm64.dmg (hard link; the same signed app for the home page's browser download: package:mac builds it
@@ -22,18 +20,11 @@ built_dmg=${built_zip%.zip}.dmg
 delivered_zip=Polyforge-$VERSION-arm64.zip
 delivered_dmg=Polyforge-$VERSION-arm64.dmg
 
-# 1. The embedded Tailscale node (tsnode): built from the snapshot's apps/desktop/tsnode (ts_omit_logtail drops
-# the logtail dependency, which the embedded node does not need), passed to package:mac as PF_TSNODE, which seals
-# it into Contents/Resources/tsnode before signing.
-run mkdir -p "$W/tsnode-darwin-arm64"
-run_in "$P/desktop/tsnode" "$L/tsnode-build.log" env GOWORK=off GOOS=darwin GOARCH=arm64 \
-  go build -tags ts_omit_logtail -trimpath -o "$W/tsnode-darwin-arm64/tsnode" .
-
-# 2. The package.
+# 1. The package.
 check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.json" 2> /dev/null || echo Polyforge)" = Polyforge
 run rm -rf "$client/release" "$client/out"
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
-  "PF_APP_RELEASE=$VERSION" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS" "PF_TSNODE=$W/tsnode-darwin-arm64/tsnode")
+  "PF_APP_RELEASE=$VERSION" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
 # Under the kit's umask 022 (dev-release.sh): a shell's 077 gives the ZIP 0700 directories and 0600 files (app.asar,
 # CodeResources). verify-mac.py checks every entry.
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
@@ -42,12 +33,12 @@ check "$built_zip 已生成" test -s "$client/release/$built_zip"
 # shellcheck disable=SC2016  # expanded by bash -c
 check "$built_dmg 已生成，sha256 与 .sha256 一致" bash -c 'cd "$1" && sha256sum --quiet -c "$2.sha256"' _ "$client/release" "$built_dmg"
 
-# 3. Checks on the package.
+# 2. Checks on the package.
 run rm -rf "$W/mac-verify" "$W/mac-verify-asar"
 run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION"
 run_to "$L/mac-test-desktop.log" flock "$HEAVY_LOCK" bash "$LIB/run-desktop-smoke.sh" packaged "$client" "$W/desktop-mac"
 
-# 4. The delivery directory.
+# 3. The delivery directory.
 run rm -rf "$W/delivery"
 run mkdir -p "$W/delivery"
 run ln "$client/release/$built_zip" "$W/delivery/$delivered_zip"

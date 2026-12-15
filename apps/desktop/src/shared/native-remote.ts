@@ -9,19 +9,11 @@ const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 export class NativeClientError extends Error {}
 
 export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; message: string };
-export type NativePreflight = { checks: NativeCheck[]; versions: string[]; hostname: string; previous?: NativePrevious };
+export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previous?: NativePrevious };
 export type OrdinaryNativeAccount = { user: string; uid: string; home: string };
 export type NativePrevious = { version: string; current: string; snapshot: string };
-/** A host node's name, as the tailscale CLI and a DNS label take it. */
-export const nodeHostnamePattern = /^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-/** The node name the install dialog offers first: the server's own hostname, cut to its first DNS label. */
-export function suggestHostname(name: string): string {
-  return name.trim().toLowerCase().split('.')[0]!.replace(/[^a-z0-9-]/g, '').replace(/^-+/, '').slice(0, 63).replace(/-+$/, '');
-}
-/** A pasted auth key: one printable token, no whitespace (the key file carries exactly this line). */
-const authKeyPattern = /^[\x21-\x7e]{8,512}$/;
 export type NativeStart =
-  | { kind: 'install'; version: string; hostname: string; authKey?: string }
+  | { kind: 'install'; version: string }
   | { kind: 'upgrade'; version: string }
   | { kind: 'rollback'; previous: NativePrevious };
 type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
@@ -31,7 +23,7 @@ export type NativeChannelCandidate = { version: string; sha256: string; url: str
 export type NativePrepared = { version: string; source: { type: 'dev' } | { type: 'channel'; channel: 'release' | 'rc' } };
 type Artifact = { version: string; sha256: string; source: { type: 'dev'; path: string } | { type: 'channel'; url: string } };
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
-  { to: string } & ({ kind: 'install'; remote: true; port: number; aihubPort: number; hostname: string; authKeyFile?: string } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
+  { to: string } & ({ kind: 'install'; remote: true; port: number; aihubPort: number } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
   { from: string } & ({ kind: 'uninstall'; deleteData?: true } | { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' })
 );
 export type NativeAihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
@@ -66,10 +58,6 @@ export type NativeDeps = {
   removeSystem?(): Promise<void>;
   request?(op: NativeOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
   newId(): string;
-  localTailnet(): Promise<string | undefined>;
-  ping(host: string): Promise<boolean | undefined>;
-  /** The desktop's own embedded-node login, before an installed host's page is opened; false when it did not come up. */
-  localLogin?(): Promise<boolean>;
   version(origin: string): Promise<unknown>;
   open(origin: string, name: string, key: string): Promise<void>;
   clientVersion: string;
@@ -79,36 +67,6 @@ export type NativeDeps = {
 function json(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
 }
-
-const normalizeDns = (value: string) => value.toLowerCase().replace(/\.$/, '');
-export function tailnetName(value: unknown): string | undefined {
-  if (typeof value !== 'string') return;
-  const name = normalizeDns(value);
-  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net$/.test(name)) return name;
-}
-
-function originFromStatus(status: unknown, tailnet: string | undefined): string | undefined {
-  if (!tailnet || !isRecord(status) || status.BackendState !== 'Running' || !isRecord(status.Self) ||
-      typeof status.Self.DNSName !== 'string' || !Array.isArray(status.CertDomains)) return;
-  const name = normalizeDns(status.Self.DNSName);
-  const dot = name.indexOf('.');
-  if (dot < 1 || name.slice(dot + 1) !== tailnet || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name.slice(0, dot)) ||
-      !status.CertDomains.some(value => typeof value === 'string' && normalizeDns(value) === name)) return;
-  return `https://${name}`;
-}
-
-/** The host node's login link, from the operation's events: the last tailscale-login wait that carries one. */
-export function authUrlOf(events: readonly { step: string; ev: string; detail?: string }[]): string | undefined {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i]!;
-    if (event.step !== 'tailscale-login' || event.ev !== 'wait' || typeof event.detail !== 'string') continue;
-    const found = /^auth-url=(https:\/\/\S+)$/.exec(event.detail);
-    if (found) return found[1];
-  }
-}
-
-/** The install failures whose fix is the tailnet's admin DNS page; the dialog adds the link and the retry stays the install button. */
-export const tailscaleDnsCodes = ['hostop-tailscale-not-ready', 'hostop-tailscale-https-unavailable'] as const;
 
 /** A fresh install's listeners: the first free adjacent page pair and AIHub port inside fixed ranges, so busy defaults
  * move instead of failing; a full range fails the check instead of drifting outside it. */
@@ -140,10 +98,8 @@ export function nativeStart(value: unknown): NativeStart | undefined {
   if (value.kind === 'upgrade' && typeof value.version === 'string' && parseHostVersion(value.version)) {
     return { kind: 'upgrade', version: value.version };
   }
-  if (value.kind === 'install' && typeof value.version === 'string' && parseHostVersion(value.version) &&
-      typeof value.hostname === 'string' && nodeHostnamePattern.test(value.hostname) &&
-      (value.authKey === undefined || typeof value.authKey === 'string' && authKeyPattern.test(value.authKey))) {
-    return { kind: 'install', version: value.version, hostname: value.hostname, ...(value.authKey !== undefined && { authKey: value.authKey }) };
+  if (value.kind === 'install' && typeof value.version === 'string' && parseHostVersion(value.version)) {
+    return { kind: 'install', version: value.version };
   }
   if (value.kind === 'rollback') {
     const previous = nativePrevious(value.previous);
@@ -189,8 +145,6 @@ case $old in ''|"$4"|*[!A-Za-z0-9.+-]*) exit 0 ;; esac
 rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar"`;
 
 const stationService = ['systemctl', 'show', '--property=LoadState,User', '--', 'polyforge-station.service'];
-// Writes the pasted auth key as a 0600 file, creating <state>/host when a first install has no state yet.
-const authKeyScript = 'umask 077 && mkdir -p -- "$(dirname "$1")" && cat > "$1" && test -s "$1"';
 type Probe = Awaited<ReturnType<NativeDeps['exec']>>;
 const isRoot = (reply: Probe) => reply.code === 0 && !reply.stderr && reply.stdout.trim() === '0';
 function stationOwner(unit: Probe) {
@@ -222,15 +176,11 @@ export class NativeRemote {
     return result.code === 0 ? result.stdout.trim() : undefined;
   }
 
-  /** The host's own embedded node answers on its socket; the same-tailnet check stays: the remote DNS name's suffix
-   * must be the local node's tailnet. */
+  /** The host's recorded origin (host.json): the address its station answers on; unreadable or invalid fails the connect. */
   private async origin(): Promise<string | undefined> {
-    const [remote, local] = await Promise.all([
-      this.output(`${this.installDir}/current/tailscale/tailscale`, '--socket', `${this.stateDir}/tailscale/tailscaled.sock`,
-        'status', '--json'),
-      this.deps.localTailnet(),
-    ]);
-    return originFromStatus(json(remote ?? ''), tailnetName(local));
+    const record = json(await this.output('cat', '--', `${this.hostDir}/host.json`) ?? '');
+    if (!isRecord(record) || typeof record.origin !== 'string' || !/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin)) return;
+    return record.origin;
   }
 
   private async catalog(platform: NativePlatform) {
@@ -259,10 +209,9 @@ export class NativeRemote {
 
   private async gather() {
     const ordinary = this.account;
-    const [machine, account, kernel, glibc, systemd, pid1, unit, uname] = await Promise.all([
+    const [machine, account, kernel, glibc, systemd, pid1, unit] = await Promise.all([
       this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
       this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
-      this.output('uname', '-n'),
     ]);
     const [listeners, hostJson, disk, tools, git] = await Promise.all([
       this.output('ss', '-H', '-ltn'), this.output('cat', '--', `${this.hostDir}/host.json`),
@@ -313,14 +262,14 @@ export class NativeRemote {
     if (usable) check('channel', channel !== undefined, '已读取更新频道。', '暂时连不上频道；仍可安装开发版。', 'warn');
     const newer = (version: string) => !current || compareHostVersions(version, current) > 0;
     return { checks, artifacts: artifacts.filter(item => newer(item.version)), channel: channel && newer(channel.version) ? channel : undefined,
-      previous: root || current ? await this.previous() : undefined, ports, hostname: uname ?? '' };
+      previous: root || current ? await this.previous() : undefined, ports };
   }
 
   async preflight(): Promise<NativePreflight> {
-    const { checks, artifacts, channel, previous, hostname } = await this.gather();
+    const { checks, artifacts, channel, previous } = await this.gather();
     const versions = artifacts.map(item => item.version);
     if (channel && !versions.includes(channel.version)) versions.push(channel.version);
-    return { checks, versions: versions.sort((a, b) => compareHostVersions(b, a)), hostname, ...(previous && { previous }) };
+    return { checks, versions: versions.sort((a, b) => compareHostVersions(b, a)), ...(previous && { previous }) };
   }
 
   private async installed() {
@@ -530,7 +479,7 @@ export class NativeRemote {
       // Unreachable in practice: preflight already fails without a choice; the type needs the pair on every install.
       if (input.kind === 'install' && !ports) throw new NativeClientError('主机预检未通过，请重新检查。');
       op = input.kind === 'install'
-        ? { ...candidate, kind: 'install', remote: true, port: ports!.port, aihubPort: ports!.aihubPort, hostname: input.hostname }
+        ? { ...candidate, kind: 'install', remote: true, port: ports!.port, aihubPort: ports!.aihubPort }
         : { ...candidate, kind: 'upgrade' };
     }
     if (input.kind === 'rollback' && this.account) {
@@ -538,14 +487,6 @@ export class NativeRemote {
       if (!fresh || fresh.snapshot !== input.previous.snapshot || fresh.version !== input.previous.version || fresh.current !== input.previous.current) {
         throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
       }
-    }
-    // The auth key reaches the host as a 0600 file before the operation starts (never in argv); hostop reads it once
-    // and deletes it, so a resume without the file falls back to the login link.
-    if (op.kind === 'install' && input.kind === 'install' && input.authKey !== undefined) {
-      const authKeyFile = `${this.stateDir}/host/tailscale-auth.key`;
-      const written = await this.deps.exec(['sh', '-c', authKeyScript, 'ts-authkey', authKeyFile], `${input.authKey}\n`);
-      if (written.code !== 0) throw new NativeClientError('无法写入 auth key 文件，请重试。');
-      op = { ...op, authKeyFile };
     }
     await this.launch(op);
   }
@@ -582,18 +523,14 @@ export class NativeRemote {
   async connect(name: string): Promise<{ origin: string; version: string }> {
     const issue = nameIssue(name, []);
     if (issue) throw new NativeClientError(issue.message);
-    // The same-tailnet check below reads the desktop's own embedded node: its login comes first, when it is not up.
-    if (this.deps.localLogin && !await this.deps.localLogin()) throw new NativeClientError('内置 Tailscale 节点未登录，无法打开 tailnet 上的主机。');
     const origin = await this.origin();
-    if (!origin) throw new NativeClientError('无法确认同一 Tailscale 网络上的 HTTPS 证书域名。');
+    if (!origin) throw new NativeClientError('无法读取主机的对外地址。');
     let info;
     try { info = await this.deps.version(origin); }
     catch (error) {
       if (error instanceof NativeClientError) throw error;
       if (isRecord(error) && (error.kind === 'tls' || error.kind === 'redirect')) throw new NativeClientError('HTTPS 证书校验失败或收到重定向；未发送主机密钥。');
-      const online = await this.deps.ping(new URL(origin).hostname);
-      throw new NativeClientError(online === true ? 'Tailscale 节点可达，但主机服务未响应；请查看操作进度。' :
-        online === false ? 'Tailscale 网络或机器不可达。' : '无法确认 Tailscale 网络或主机服务是否可达。');
+      throw new NativeClientError('主机版本接口不可达；请查看操作进度。');
     }
     const version = this.checkCompatibility(info);
     const result = await this.deps.exec(['cat', '--', `${this.hostDir}/host-key`], null);
