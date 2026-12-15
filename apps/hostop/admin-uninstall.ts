@@ -7,7 +7,7 @@ export const adminUninstallScript = `#!/bin/sh
 set -eu
 [ "$*" = apply ] || { echo 'usage: uninstall apply' >&2; exit 2; }
 rm -f /etc/sudoers.d/polyforge
-for unit in polyforge-station.service polyforge-aihub.service polyforge-tailscale.service; do
+for unit in polyforge-station.service polyforge-aihub.service; do
   [ -e "/etc/systemd/system/$unit" ] || continue
   /usr/bin/systemctl stop "$unit"
   /usr/bin/systemctl disable "$unit"

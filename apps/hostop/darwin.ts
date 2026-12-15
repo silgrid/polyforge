@@ -52,7 +52,7 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
   };
 }
 
-/** The Mac uninstall: no system files and no node to sign out. */
+/** The Mac uninstall: no system files to remove. */
 export function darwinUninstallPlatform(account: Account, layout: ReturnType<typeof accountPaths>, version: string,
   cmd: Command = command, services = darwinServices(layout.state, cmd)): UninstallPlatform {
   const host = join(layout.state, 'host');
@@ -78,7 +78,6 @@ export function darwinUninstallPlatform(account: Account, layout: ReturnType<typ
       await services.stop(port());
     },
     removeSystem: async () => true,
-    logout: async () => {},
     async removeFiles() {
       rmSync(layout.entry, { force: true });
       rmSync(layout.install, { recursive: true, force: true });

@@ -55,7 +55,7 @@ async function main(argv: string[]) {
     // Exit 3 asks the client for the root uninstall program, then the same operation with --resume.
     return outcome === 'committed' ? 0 : outcome === needsSudo ? 3 : 1;
   }
-  const platform = (options: { kind: string; id: string; port?: number; aihubPort?: number; hostname?: string; authKey?: string; remote: boolean }) =>
+  const platform = (options: { kind: string; id: string; port?: number; aihubPort?: number; remote: boolean }) =>
     darwin ? linuxPlatform(account, options, command, darwinServices(paths.state)) : linuxPlatform(account, options);
   if (isAihubOp(args)) {
     const p = platform({ kind: args.kind, id: args.id, remote: false });

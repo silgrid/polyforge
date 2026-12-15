@@ -34,7 +34,6 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     stop: async () => { assert.equal(disk.hold, true); disk.active = false; calls.push('stop'); },
     start: async () => { assert.equal(disk.hold, false); disk.active = true; disk.paused = true; calls.push('start'); },
     select: async version => { assert.equal(disk.active, false); disk.version = version; },
-    tailscaleLogin: async () => {},
     isActive: async () => disk.active,
     pause: async () => { disk.paused = true; calls.push('pause'); return true; },
     resume: async () => { assert(disk.active); disk.paused = false; calls.push('resume'); },
@@ -46,7 +45,6 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     migrate: async () => { assert.equal(state.touched, true); assert.equal(disk.active, false); disk.schema = 'new'; calls.push('migrate'); },
     restore: async (_v, name, purpose) => { assert.equal(disk.active, false); assert(snapshots.has(name)); disk.schema = snapshots.get(name); calls.push(`restore:${purpose}`); },
     finishInterruptedRestore: async () => {},
-    publish: async () => {},
     pageReady: async () => disk.active,
     authReady: async () => disk.active,
     socketReady: async version => disk.active && version === disk.version,
@@ -69,9 +67,6 @@ test('first install initializes and resumes only after four positive probes plus
   assert.equal(await f.exec(), 'committed');
   assert.equal(probes.size, 4);
   assert(f.disk.time >= 5_000);
-  // The node login is its own step between select and migrate.
-  const at = name => f.journal.findIndex(x => x.step === name);
-  assert.ok(at('select') < at('tailscale-login') && at('tailscale-login') < at('migrate'));
   assert.deepEqual(f.calls, ['stop', 'init', 'start', 'resume']);
 });
 

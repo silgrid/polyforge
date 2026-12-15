@@ -4,5 +4,4 @@
 # verify-mac.py                 dev.22's verify-mac.py, generalized; the mac step and precheck (--static)
 # android-smoke.py, android-cdp.mjs   the android-smoke step's driver (Redroid cold start)
 # host-smoke.sh, host-smoke.ts, host-smoke/   the host-smoke step: throwaway systemd hosts driven by the client's own
-#                               headless code (nativeUIFlow over its SSH login); host-smoke/tailscale stands in for the
-#                               tailscale CLI
+#                               headless code (nativeUIFlow over its SSH login)

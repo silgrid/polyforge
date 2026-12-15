@@ -429,17 +429,8 @@ HS=$(DRY=1 MODE=host VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l MIN_
 ok 'host-smoke（dry-run）：本次 linux-amd64 的 pf 制品、W/web、hostop，本次前缀' bash -c '
   [[ $1 == *"host-smoke.sh --source /w/source"*"--pf-artifact /w/pf-artifact/linux-amd64"*"--web /w/web --hostop /w/bundle/hostop.mjs --version 0.3.0-rc.26 --min-client 0.3.0-rc.25"*"--prefix pf286-rc26-hs-"* ]] || { printf "%s\n" "$1"; exit 1; }
   [[ $1 == *"--tailscale "*"ARTIFACTS/tailscale"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$HS"
-ok 'host-smoke：脚本、驱动与容器文件就位，语法正确' bash -c 'bash -n "$1/host-smoke.sh" && python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/host-smoke/tailscale" && grep -q "systemd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts"' _ "$LIB/smoke"
-ok 'host-smoke 的 Tailscale 替身：自带节点的命令集（up/status/serve/logout）离线应答，Serve 状态随 --socket 落在节点目录' bash -c '
-  mkdir -p "$2/node"
-  "$1" --socket="$2/node/tailscaled.sock" up --hostname=host01 --auth-key=file:/x --timeout=2s &&
-  "$1" --socket="$2/node/tailscaled.sock" status --json --peers=false | jq -e ".BackendState == \"Running\" and .CurrentTailnet.MagicDNSSuffix == \"smoke-tail.ts.net\"" > /dev/null &&
-  "$1" --socket="$2/node/tailscaled.sock" serve status --json | jq -e ".TCP | length == 0" > /dev/null &&
-  "$1" --socket="$2/node/tailscaled.sock" serve --bg --https=443 http://127.0.0.1:30141 &&
-  "$1" --socket="$2/node/tailscaled.sock" serve status --json | jq -e ".TCP[\"443\"].HTTPS and .Web[\"pf-smoke.smoke-tail.ts.net:443\"].Handlers[\"/\"].Proxy == \"http://127.0.0.1:30141\"" > /dev/null &&
-  "$1" --socket="$2/node/tailscaled.sock" logout &&
-  test -f "$2/node/serve.json" &&
-  ! "$1" set --accept-routes 2> /dev/null && ! "$1" ping -c 1 --timeout 3s pf-smoke.smoke-tail.ts.net 2> /dev/null' _ "$LIB/smoke/host-smoke/tailscale" "$T"
+ok 'host-smoke：脚本、驱动与容器文件就位，语法正确' bash -c 'bash -n "$1/host-smoke.sh" && grep -q "systemd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts"' _ "$LIB/smoke"
+
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
   grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
 ok 'verify-mac.py：嵌套 tsnode 有自己的签名核对（存在、可执行、自己的 ADHOC 代码目录）' bash -c '
