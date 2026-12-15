@@ -50,6 +50,16 @@ built-in AIHub (`server`, `api_key`, `user_id` in `config.toml` under `hub.defau
 station starts; the station adds no binding step of its own. See the
 [configuration rules](../../../docs/reference/config.md#native-linux-station).
 
+systemd runs three units on a native host: the embedded Tailscale node
+(`polyforge-tailscale.service`, the release's own tailscaled in userspace
+mode with its socket and state under `<state>/tailscale`), the built-in
+AIHub, then the station. The station is ordered after the other two but
+wants only the AIHub, so a node that is down or restarting does not hold
+it back; the node is the remote way in, not one of the host's own
+services — it is not among the readiness probes below, its restarts do
+not fail an upgrade's verification, and it keeps running while a `hold`
+exists.
+
 Readiness, without credentials (all four checks must pass):
 
 - `HEAD http://127.0.0.1:P/app/`: 200 with a non-empty page.
