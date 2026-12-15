@@ -178,7 +178,7 @@ info = plistlib.load(open(f'{app}/Contents/Info.plist', 'rb'))
 assert info['CFBundleName'] == 'Polyforge' and info['CFBundleExecutable'] == 'Polyforge', info
 assert info.get('CFBundleDisplayName', 'Polyforge') == 'Polyforge', info.get('CFBundleDisplayName')
 assert info['CFBundleIdentifier'] == 'dev.polyforge.client' and info['CFBundleShortVersionString'] == '0.3.0', info
-assert info['LSMinimumSystemVersion'] == '14', info['LSMinimumSystemVersion']
+assert info['LSMinimumSystemVersion'] == '13.0', info['LSMinimumSystemVersion']  # electron-builder's default since the Kiri runtime (macOS 14) left the app
 print(f'PASS one top-level Polyforge.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
 release = json.load(open(f'{app}/Contents/Resources/release.json'))
