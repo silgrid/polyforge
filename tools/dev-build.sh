@@ -56,9 +56,11 @@ if [[ -z $base ]]; then
   base=${tag#v}
 fi
 version=$(node --input-type=module -e '
-  import { localHostVersion, parseReleasePayloadVersion } from "./packages/contract/src/versions.ts";
+  import { parseHostVersion, parseReleasePayloadVersion } from "./packages/contract/src/versions.ts";
   if (!parseReleasePayloadVersion(process.argv[2])) throw new Error("Invalid --min-client version");
-  console.log(localHostVersion(process.argv[1], new Date()));
+  const version = `${process.argv[1]}-local.${new Date().toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
+  if (!parseHostVersion(version)) throw new Error(`not a host version: ${version}`);
+  console.log(version);
 ' "$base" "$min_client")
 out=$HOME/.polyforge/dev-builds/host
 
