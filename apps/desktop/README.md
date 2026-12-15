@@ -76,12 +76,6 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 首装的浏览器夹具为 `test/native-first-use.spec.ts`。在 Linux 上构建桌面客户端后，可用本地 Electron 和 Xvfb 运行 `CLIENT_FIXTURE_ELECTRON=/path/to/electron ../../tools/netns-run.sh xvfb-run -a node test/native-first-use-electron.mjs`（在 `apps/desktop`，使用隔离 HOME）。该夹具使用全新应用配置和回环服务，不执行远端命令。
 
-### 内置 Tailscale 节点
-
-桌面应用自带一个 Tailscale 节点（`apps/desktop/tsnode`，复用安卓 tsbridge 的 tsnet 核心，封进应用的 `Resources/tsnode`）：主进程的监督器（`main/tsnode.ts`）在应用就绪后把它作为辅助进程拉起、崩溃自动重启（重启后重新宣布本地代理地址，主机分区重新准备）、应用退出时停止。不再要求安装 Tailscale.app；已装的 Tailscale 不受影响，只是在 tailnet 里多出一台设备。远程主机的 `*.ts.net` 页面分区都从它走（`host-proxy.ts` 的 `tailnet` 模式由来源推导，不进用户保存的代理设置）：分区指向它的本地代理，代理只听 `127.0.0.1`、每次启动随机生成 Basic 凭据、目标地址按打开过的主机登记白名单；TLS 仍由 Chromium 端到端校验。
-
-第一次打开 tailnet 上的主机、或远程安装需要它时，节点未登录就弹「登录 Tailscale」对话框，登录链接交给系统浏览器，节点进入 Running 后自动继续。节点的状态（账号、tailnet、密钥过期时间）和登录、退出登录在 设置 › 主机 › Tailscale 节点（`SettingsTailscale.tsx`；仅桌面应用有这座桥，浏览器和手机应用显示「此应用没有内置 Tailscale 节点」）。节点状态目录在应用数据目录下的 `tsnode/`。测试：`test/tsnode.test.ts`、`test/tsnode-login-main.cjs`、`test/settings-health.spec.ts`。
-
 ### 原生主机更新卡片
 
 主机页面（桌面客户端里）打开时和之后每 5 分钟，经该主机保存的 SSH 目标在后台准备更新：取主机开发版目录和频道里比当前版本新的最新一个（上一次以 rolled-back 结束的同版本同摘要不再提示），在主机上取包解包，写 `<状态>/host/prepared.json`：
@@ -176,7 +170,7 @@ Linux 夹具：`test/darwin-host.test.ts`、`test/darwin-supervisor.test.ts`、`
 
 ### macOS Apple Silicon（macOS 13+）
 
-在 `desktop/` 用 Node.js 22.12+ 构建本地测试 ZIP。在 Mac 上执行 `npm ci --include=dev` 和 `npm run package:mac`。打包器要求环境变量 `PF_TSNODE` 指向已构建的内嵌 Tailscale 节点（`cd apps/desktop/tsnode && GOWORK=off go build -tags ts_omit_logtail -trimpath -o <文件> .`），把它封进 `Resources/tsnode` 后才签名；直接要开发版产物的用 `tools/dev-build.sh client`（构建、打包、清理一条龙，见 `tools/release/README.md`）。打包脚本在 `.cache/` 中生成 ARM64 bundle，完成 ad-hoc 签名后再归档，输出 `release/polyforge-client_0.3.0_mac_arm64-adhoc.zip` 和对应的 blockmap，以及同一个 bundle 的 `release/polyforge-client_0.3.0_mac_arm64-adhoc.dmg` 和 `….dmg.sha256`（`sha256sum` 格式）。DMG 给浏览器下载用：卷名 Polyforge，里面是 `Polyforge.app` 和指向 `/Applications` 的链接，打开后把应用拖进「应用程序」；没有 `.DS_Store`（窗口大小、图标位置、背景图），Finder 按默认视图显示。zip 继续给 `install-mac.sh` 和应用内更新用。DMG 本身不签名，也不改变 Gatekeeper：ad-hoc 签名的应用从 DMG 拖装后，首次打开的拦截与 zip 版相同。打包最后把 zip 和 DMG 各自解开，与签名后的 bundle 逐项比对路径、权限、符号链接和内容，不一致就失败（`scripts/mac-dmg.mjs`）。macOS 上 DMG 由 `hdiutil` 生成（UDZO）。任一输出已存在时打包会退出。需要重建时，请使用单独的构建副本。
+在 `desktop/` 用 Node.js 22.12+ 构建本地测试 ZIP。在 Mac 上执行 `npm ci --include=dev` 和 `npm run package:mac`；直接要开发版产物的用 `tools/dev-build.sh client`（构建、打包、清理一条龙，见 `tools/release/README.md`）。打包脚本在 `.cache/` 中生成 ARM64 bundle，完成 ad-hoc 签名后再归档，输出 `release/polyforge-client_0.3.0_mac_arm64-adhoc.zip` 和对应的 blockmap，以及同一个 bundle 的 `release/polyforge-client_0.3.0_mac_arm64-adhoc.dmg` 和 `….dmg.sha256`（`sha256sum` 格式）。DMG 给浏览器下载用：卷名 Polyforge，里面是 `Polyforge.app` 和指向 `/Applications` 的链接，打开后把应用拖进「应用程序」；没有 `.DS_Store`（窗口大小、图标位置、背景图），Finder 按默认视图显示。zip 继续给 `install-mac.sh` 和应用内更新用。DMG 本身不签名，也不改变 Gatekeeper：ad-hoc 签名的应用从 DMG 拖装后，首次打开的拦截与 zip 版相同。打包最后把 zip 和 DMG 各自解开，与签名后的 bundle 逐项比对路径、权限、符号链接和内容，不一致就失败（`scripts/mac-dmg.mjs`）。macOS 上 DMG 由 `hdiutil` 生成（UDZO）。任一输出已存在时打包会退出。需要重建时，请使用单独的构建副本。
 
 Linux x86_64 上先下载并校验上游 `rcodesign`，并准备 DMG 工具，再执行同一打包命令。DMG 工具是 hfsprogs 的 `mkfs.hfsplus`（apt）和从固定 commit 构建的 libdmg-hfsplus（Mozilla 维护的分支，Firefox 在 Linux 上做 DMG 用的同一套工具）的 `dmg`、`hfsplus`；`PF_DMG_TOOLS` 指向放这三个可执行文件的目录。脚本用 `hfsplus addall --symlinks=clone_link` 把 bundle 写进 HFS+ 映像（符号链接保持为链接，权限照抄），再用 `dmg -c zlib build` 压成 UDZO：
 

@@ -204,12 +204,11 @@ test('an install that took over a stuck operation restores the inherited snapsho
     now: () => disk.time, sleep: async ms => { disk.time += ms; }, preflight: async () => {}, installFiles: async () => {},
     current: () => disk.version, hold: async enabled => { disk.hold = enabled; }, stop: async () => { disk.active = false; },
     start: async () => { disk.active = true; }, select: async v => { disk.version = v; }, isActive: async () => disk.active,
-    tailscaleLogin: async () => {},
     pause: async () => true, resume: async () => { calls.push('resume'); }, hasData: () => true, init: async () => { calls.push('init'); },
     snapshotReady: async name => name === 'inherited', snapshot: async () => { calls.push('snapshot'); },
     schema: async () => disk.schema === 'new' ? 'newer' : 'current', migrate: async () => { calls.push('migrate'); },
     restore: async (_v, name, purpose) => { calls.push(`restore:${name}:${purpose}`); disk.schema = 'old'; },
-    finishInterruptedRestore: async () => {}, publish: async () => {}, pageReady: yes, authReady: yes, socketReady: yes, hubReady: yes,
+    finishInterruptedRestore: async () => {}, pageReady: yes, authReady: yes, socketReady: yes, hubReady: yes,
     restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropPrepared: () => {},
   };
   assert.equal(await runLifecycle(run, p, { verifyMs: 6_000 }), 'committed');

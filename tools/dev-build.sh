@@ -44,17 +44,7 @@ if [[ $mode == client ]]; then
     Linux|linux) os=linux ;;
     *) usage ;;
   esac
-  work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
-  # The embedded Tailscale node (apps/desktop/tsnode), the same build the release steps seal into the client
-  # packages: package:mac / package:linux take it from PF_TSNODE and put it in process.resourcesPath.
-  tsnode=$work/tsnode
-  case $os in
-    darwin) goenv=(GOOS=darwin GOARCH=arm64) ;;
-    linux) goenv=(GOOS=linux GOARCH=amd64) ;;
-  esac
-  (cd apps/desktop/tsnode && env GOWORK=off "${goenv[@]}" go build -tags ts_omit_logtail -trimpath -o "$tsnode" .)
-  pkg_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE "PF_APP_RELEASE=$app_release" "PF_TSNODE=$tsnode")
+  pkg_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE "PF_APP_RELEASE=$app_release")
   rcodesign=${rcodesign:-${RCODESIGN:-}}
   dmg_tools=${dmg_tools:-${PF_DMG_TOOLS:-}}
   if [[ $os == darwin && $(uname -s) == Linux ]]; then
@@ -86,7 +76,7 @@ if [[ $mode == client ]]; then
       ;;
   esac
   echo "$out/$delivered"
-  echo "客户端开发版 $app_release（tsnode 内置，未上频道）"
+  echo "客户端开发版 $app_release（未上频道）"
   exit 0
 fi
 os=linux arch='' base='' min_client='' runtime_tarball='' hostop='' pf_pty=''

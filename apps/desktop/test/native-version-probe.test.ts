@@ -9,7 +9,8 @@ import { netCall } from '../src/main/remote-auth.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { NativeClientError, NativeRemote, type NativeDeps } from '../src/shared/native-remote.ts';
 
-const origin = 'https://host.fixture.ts.net';
+const origin = 'https://host.fixture.example.com';
+const hostJson = JSON.stringify({ port: 30141, aihubPort: 8420, origin, preview: 'https://host.fixture.example.com:30142' });
 const file = new URL('../src/main/index.ts', import.meta.url);
 const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
 // Execute the registered callback without launching Electron or running main-process initialization.
@@ -29,7 +30,7 @@ function versionMethod(): ts.MethodDeclaration {
   }
   throw new Error('registered native version probe not found');
 }
-const versionFactory = new Function('netCall', 'nodeNet', 'session', 'NativeClientError', 'partitions', 'noteTailnet',
+const versionFactory = new Function('netCall', 'net', 'session', 'NativeClientError', 'partitions',
   `${stripTypeScriptTypes(`const version = ({ ${versionMethod().getText(source)} }).version;`)}\nreturn version;`);
 
 type Reply = { status: number; body?: string } | Error;
@@ -41,8 +42,8 @@ function fixture(reply: Reply) {
     netCall,
     { request(options: unknown) {
       requests.push(options);
-      // The net this probe uses answers the proxy's credential on the request itself (nodeNet): an EventEmitter is the
-      // request, with the methods netCall uses added.
+      // The net this probe uses answers on the request itself; an EventEmitter is the request, with the methods
+      // netCall uses added.
       const request = new EventEmitter() as unknown as { abort(): void; end(body?: string): void; emit(event: string, ...args: unknown[]): void; on(event: string, listener: (...args: never[]) => void): void };
       request.abort = () => {};
       request.end = (body?: string) => {
@@ -58,21 +59,17 @@ function fixture(reply: Reply) {
       return request;
     } },
     { fromPartition(name: string) { assert.equal(name, 'native-version-probe'); return profile; } }, NativeClientError,
-    { prepare: async () => {} }, () => {},
+    { prepare: async () => {} },
   );
   const unexpected = (): never => assert.fail('version refusal must not access keys, state or the install flow');
   const deps: NativeDeps = {
     version,
     prepare: unexpected, catalogue: unexpected, start: unexpected, poll: unexpected, readIntent: unexpected, writeIntent: unexpected,
     open: unexpected, newId: unexpected, clientVersion: '0.3.0-rc.5', minHost: '0.3.0-rc.5',
-    async localTailnet() { return 'fixture.ts.net'; },
-    async ping() { operations.push('ping'); return true; },
     async exec(argv) {
       operations.push(argv.join(' '));
-      assert.deepEqual(argv, ['/opt/polyforge/current/tailscale/tailscale', '--socket',
-        '/var/lib/polyforge/station/tailscale/tailscaled.sock', 'status', '--json']);
-      return { code: 0, stderr: '', stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'host.fixture.ts.net' },
-        CertDomains: ['host.fixture.ts.net'] }) };
+      assert.deepEqual(argv, ['cat', '--', '/var/lib/polyforge/station/host/host.json']);
+      return { code: 0, stderr: '', stdout: hostJson };
     },
   };
   return { version, flow: new NativeRemote(deps), requests, operations, expectedRequest: {
@@ -94,33 +91,33 @@ test('anonymous 401 refuses the connection as an unconfirmable native host', asy
     const f = fixture({ status: 401, body });
     await refuses(f.flow, /版本接口要求认证，无法确认这是原生主机。/);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
+    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
   }
 });
 
 test('404 keeps its refusal; other HTTP failures are not treated as legacy', async () => {
   for (const [status, message] of [
     [404, '此 HTTPS 地址没有原生主机版本接口。'],
-    [403, 'Tailscale HTTPS 已响应，但主机版本接口不可用。'],
-    [503, 'Tailscale HTTPS 已响应，但主机版本接口不可用。'],
+    [403, 'HTTPS 已响应，但主机版本接口不可用。'],
+    [503, 'HTTPS 已响应，但主机版本接口不可用。'],
   ] as const) {
     const f = fixture({ status });
     await refuses(f.flow, message);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
+    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
   }
 });
 
 test('TLS, redirect, and network failures retain their own diagnosis without probing a different protocol', async () => {
-  for (const [wire, message, ping] of [
-    ['net::ERR_CERT_AUTHORITY_INVALID', /HTTPS 证书校验失败或收到重定向；未发送主机密钥/, false],
-    ['redirect not allowed', /HTTPS 证书校验失败或收到重定向；未发送主机密钥/, false],
-    ['net::ERR_CONNECTION_REFUSED', /Tailscale 节点可达，但主机服务未响应/, true],
+  for (const [wire, message] of [
+    ['net::ERR_CERT_AUTHORITY_INVALID', /HTTPS 证书校验失败或收到重定向；未发送主机密钥/],
+    ['redirect not allowed', /HTTPS 证书校验失败或收到重定向；未发送主机密钥/],
+    ['net::ERR_CONNECTION_REFUSED', /主机版本接口不可达；请查看操作进度。/],
   ] as const) {
     const f = fixture(new Error(wire));
     await refuses(f.flow, message);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ping ? ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json', 'ping'] : ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
+    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
   }
 });
 
@@ -131,8 +128,8 @@ test('public metadata still reaches the existing compatibility decision unchange
   assert.deepEqual(valid.requests, [valid.expectedRequest]);
   const legacy = fixture({ status: 200, body: '{"version":"0.3.0-rc.4.dev.5"}' });
   await assert.rejects(legacy.flow.connect('待检查的主机'), /无法确认原生主机的版本声明/);
-  assert.deepEqual(legacy.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
+  assert.deepEqual(legacy.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
   const invalid = fixture({ status: 200, body: '<html>' });
   await assert.rejects(invalid.flow.connect('待检查的主机'), /没有返回有效的声明/);
-  assert.deepEqual(invalid.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
+  assert.deepEqual(invalid.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
 });

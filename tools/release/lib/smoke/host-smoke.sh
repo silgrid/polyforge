@@ -7,8 +7,8 @@
 #   --source       a product tree with its dependencies installed (the snapshot): its packer, pf build and client code
 #   --pf-artifact  the linux-amd64 pf artifact (aihub, workflows, skills); pf itself is rebuilt per test version
 #   --tailscale    the linux-amd64 Tailscale dir (tailscale, tailscaled, LICENSE) of the pinned download; every test
-#                  tar carries its tailscaled and LICENSE, with the offline stand-in CLI in tailscale/tailscale's
-#                  place (host-smoke/tailscale), so the node is driven without ever logging in
+#                  tar carries the three files unchanged — the preflight verifies them, nothing runs the node, and no
+#                  test ever logs in
 #   --version V    the release version: the three test builds are V's local builds a < b < c, made a minute apart
 #                  from the same inputs; c's station never becomes ready (the bad candidate)
 # The client can install developer builds only, so the release's own tars are not the ones installed here: a and b
@@ -40,14 +40,12 @@ cleanup() {
   docker rmi -f "$image" > /dev/null 2>&1 || true
   rm -f "$work/key" "$work/key.pub" "$work/password"   # this run's only: the hosts that took them are gone
   rm -rf "$work"/art-* "$work/bad"   # unpacked copies of the shipped pf/aihub/hostop (the artifact scan covers the originals)
-  find "$work" -name tailscaled.state -delete 2> /dev/null || true   # the node's key material must not outlive the run
 }
 trap cleanup EXIT
 rm -rf "$work"
 mkdir -p "$work/builds" "$work/node"
-# The host's own node: the real tailscaled the third unit runs, with the offline stand-in CLI in the real one's place.
-cp "$tailscale/tailscaled" "$tailscale/LICENSE" "$work/node/"
-cp "$here/host-smoke/tailscale" "$work/node/tailscale"
+# The tar carries the release's Tailscale files unchanged: the preflight verifies them, nothing runs the node.
+cp "$tailscale/tailscale" "$tailscale/tailscaled" "$tailscale/LICENSE" "$work/node/"
 
 # 1. the three test builds
 mapfile -t versions < <(cd "$src" && node --input-type=module -e '

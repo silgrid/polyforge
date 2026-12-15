@@ -99,10 +99,6 @@ test('a terminal uninstall says the host was removed; an install failure names i
   assert.notEqual(olderTerminal.status, 'terminal');
   const install = { ...op, kind: 'install', to: from } as const;
   for (const [code, sentence] of [
-    ['hostop-tailscale-login-timeout', /登录超时未完成；重新点击安装可继续。/],
-    ['hostop-tailscale-login-failed', /auth key 无效或已被使用/],
-    ['hostop-tailscale-not-ready', /MagicDNS/],
-    ['hostop-tailscale-https-unavailable', /HTTPS 证书/],
     ['hostop-aihub-port-invalid', /AIHub 端口/],
   ] as const) {
     const failed = { ...wait, step: 'verify', ev: 'failed', code };

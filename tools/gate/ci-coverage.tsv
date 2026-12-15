@@ -38,6 +38,5 @@ full-bar	npm ci --ignore-scripts --no-audit --no-fund	prep.npm	npm ci	—
 full-bar	npm install -g @earendil-works/pi-coding-agent	G2.pi-pin	pi-coding-agent	the gate host's pi, not older than the pin
 full-bar	GOWORK=off sh test/e2e-parallel.sh	G2.e2e	sh test/e2e-parallel.sh	—
 full-bar	GOWORK=off sh test/e2e-parallel.sh (the two tests that read the live npm registry and vuln.go.dev)	G2.e2e-network	sh test/e2e-parallel.sh	outside the network namespace
-full-bar	go test in apps/desktop/tsnode (the desktop node's own Go module; the full bar's go list never covered it)	G0.tsnode	apps/desktop/tsnode	—
 full-audit	go install golang.org/x/vuln/cmd/govulncheck	AU.govulncheck-pin	govulncheck	—
 full-audit	sh tools/audit-deps --go --npm '.' --npm-prod-level moderate	AU.audit	sh tools/audit-deps --go --npm '.' --npm-prod-level moderate	—

@@ -3,9 +3,9 @@
 // pins them). The sandboxed preload bundles this module: keep it free of Electron runtime imports.
 import type { IpcRenderer } from 'electron';
 import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
-import { CLIENT_APP_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_TAILSCALE, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_APP_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import type {
-  ClientAppBridge, ClientAppUpdate, ClientTailscale, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, RemoteInstall,
+  ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, RemoteInstall,
 } from '../shared/client-app-bridge.ts';
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
 import { LINUX_SANDBOX_IPC } from '../shared/linux-sandbox.ts';
@@ -82,12 +82,6 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     get: () => ipc.invoke(CLIENT_UPDATE_CHANNEL.get),
     set: channel => ipc.invoke(CLIENT_UPDATE_CHANNEL.set, channel),
   };
-  // The embedded Tailscale node: its state for 设置, its login and logout; the page shows the failure sentences.
-  const tailscale: ClientTailscale = {
-    state: () => ipc.invoke(CLIENT_TAILSCALE.state),
-    login: () => ipc.invoke(CLIENT_TAILSCALE.login),
-    logout: () => ipc.invoke(CLIENT_TAILSCALE.logout),
-  };
   return {
     ...(chrome && { windowChrome: chrome }),
     ...(platform === 'linux' && { linuxSandbox: () => ipc.invoke(LINUX_SANDBOX_IPC) }),
@@ -102,6 +96,5 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     onSettingsRequest,
     appUpdate,
     updateChannel,
-    tailscale,
   };
 }

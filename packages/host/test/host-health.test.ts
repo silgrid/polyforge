@@ -152,30 +152,16 @@ test('a check keeps the rows\' items', unix, async t => {
     { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }]);
 });
 
-test('native health uses fixed queries and reports unit, marker, Tailscale and disk states', unix, async t => {
+test('native health uses fixed queries and reports unit, marker and disk states', unix, async t => {
   const calls: [string, string[]][] = [];
   const units = ['polyforge-aihub.service', 'polyforge-station.service'];
-  const dns = 'private-host.private-tail.ts.net';
-  const serve = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: Object.fromEntries([443, 8443].map((port, i) =>
-    [`${dns}:${port}`, { Handlers: { '/': { Proxy: `http://127.0.0.1:${25000 + i}` } } }])) };
-  const cli = (name: string, args: string[]) => [name, args] as [string, string[]];
-  const installRoot = '/fixture-install';
-  const nodeCli = `${installRoot}/current/tailscale/tailscale`;
-  let backend: unknown = { BackendState: 'Running', Self: { DNSName: `${dns}.`, TailscaleIPs: ['100.90.1.2'] },
-    AuthURL: 'https://example.invalid/private-secret', CertDomains: [dns] };
-  let serveOutput = JSON.stringify(serve);
   let brokenSystemd = false;
-  let missing = false;
   const { root, fake, asked, health, checked } = await fixture(t, {
-    nativeLinux: { port: 25000, installRoot, command: async (file: string, args: string[]) => {
+    nativeLinux: { port: 25000, installRoot: '/fixture-install', command: async (file: string, args: string[]) => {
       calls.push([file, args]);
-      if (file === '/usr/bin/systemctl') {
-        if (brokenSystemd) return undefined;
-        const ok = args.at(-1) === units[0];
-        return { stdout: `ActiveState=${ok ? 'active' : 'failed'}\nUnitFileState=${ok ? 'enabled' : 'disabled'}\n` };
-      }
-      if (missing) return { missing: true };
-      return { stdout: args[2] === 'status' ? JSON.stringify(backend) : serveOutput };
+      if (file !== '/usr/bin/systemctl' || brokenSystemd) return undefined;
+      const ok = args.at(-1) === units[0];
+      return { stdout: `ActiveState=${ok ? 'active' : 'failed'}\nUnitFileState=${ok ? 'enabled' : 'disabled'}\n` };
     } },
   });
   const host = join(root, 'host');
@@ -186,14 +172,10 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
   assert.equal(first.native, true);
   assert.deepEqual(first.services, { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false },
     hold: false, unfinished: false });
-  assert.equal(first.tailscale, 'serving');
+  assert.equal('tailscale' in first, false);
   assert.ok(first.installDisk?.path && first.disk?.path);
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
-  assert.deepEqual(calls, [
-    ...units.map(name => ['/usr/bin/systemctl', ['show', '--all', '--property=ActiveState,UnitFileState', name]]),
-    cli(nodeCli, ['--socket', join(root, 'tailscale/tailscaled.sock'), 'status', '--json', '--peers=false']),
-    cli(nodeCli, ['--socket', join(root, 'tailscale/tailscaled.sock'), 'serve', 'status', '--json']),
-  ]);
+  assert.deepEqual(calls, units.map(name => ['/usr/bin/systemctl', ['show', '--all', '--property=ActiveState,UnitFileState', name]]));
   assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).httpStatus, 400);
   assert.match(fake.seen(), /^--json doctor\n/);
   writeFileSync(join(host, 'hold'), 'private-secret');
@@ -202,28 +184,7 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
   const second = await checked();
   assert.deepEqual(second.services, { aihub: { active: 'unknown', enabled: null }, station: { active: 'unknown', enabled: null },
     hold: true, unfinished: true });
-  assert.equal(second.tailscale, 'serving');
-  const wrongPort = structuredClone(serve);
-  wrongPort.Web[`${dns}:8443`]!.Handlers['/'].Proxy = 'http://127.0.0.1:25000';
-  serveOutput = JSON.stringify(wrongPort);
-  assert.equal((await checked()).tailscale, 'serve-not-ready');
   assert.equal(readFileSync(join(host, 'host-op.json'), 'utf8'), 'not even JSON: private-secret');
-  serveOutput = 'not JSON';
-  assert.equal((await checked()).tailscale, 'serve-unavailable');
-  for (const absent of ['{}', 'null']) {
-    serveOutput = absent;
-    assert.equal((await checked()).tailscale, 'serve-not-ready');
-  }
-  backend = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: null };
-  assert.equal((await checked()).tailscale, 'no-certificate');
-  backend = { BackendState: 'NeedsLogin', AuthURL: 'https://example.invalid/private-secret' };
-  calls.length = 0;
-  assert.equal((await checked()).tailscale, 'signed-out');
-  assert.equal(calls.length, 3);
-  backend = { BackendState: 'private-secret' };
-  assert.equal((await checked()).tailscale, 'unavailable');
-  missing = true;
-  assert.equal((await checked()).tailscale, 'unavailable');
 });
 
 test('the umask row is the station process\'s: four octal digits, or no row when it does not read', { ...unix, skip: process.platform !== 'linux' && 'reads /proc' }, async t => {

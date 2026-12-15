@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { accessSync, chmodSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildDmg, dmgContents, dmgTools, fileSha256, sameTree, treeOf } from './mac-dmg.mjs';
 
@@ -70,13 +70,6 @@ try {
   run('npm', ['run', 'build']);
   run('electron-builder', ['--mac', 'dir', ...builderArgs]);
   if (appRelease) writeFileSync(join(resources, 'release.json'), JSON.stringify({ version: appRelease }) + '\n', { flag: 'wx' });
-  // The embedded Tailscale node (apps/desktop/tsnode): steps/mac.sh and tools/dev-build.sh build it and pass it in
-  // PF_TSNODE. The app spawns it from process.resourcesPath, so a package without it is broken; it goes in before
-  // the signature, which then covers it (verify-mac.py checks the nested code directory).
-  const tsnode = process.env.PF_TSNODE;
-  if (!tsnode) throw new Error('Set PF_TSNODE to the built tsnode binary (GOWORK=off go build -tags ts_omit_logtail; tools/release/README.md).');
-  copyFileSync(tsnode, join(resources, 'tsnode'));
-  chmodSync(join(resources, 'tsnode'), 0o755);
 
   // Sign the finished bundle after electron-builder has applied all packaging changes.
   if (identity) {

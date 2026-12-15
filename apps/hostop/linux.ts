@@ -13,11 +13,10 @@ import { releaseVersion } from '@polyforge/contract';
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';
 export const sudo = '/usr/bin/sudo';
-// The start order is the embedded Tailscale node, then the hub, then the station; stop runs it backwards.
-export const tailscaleUnit = 'polyforge-tailscale.service';
+// The start order is the hub, then the station; stop runs it backwards.
 export const aihubUnit = 'polyforge-aihub.service';
 export const stationUnit = 'polyforge-station.service';
-export const units = [tailscaleUnit, aihubUnit, stationUnit] as const;
+export const units = [aihubUnit, stationUnit] as const;
 export const versionName = (s: string) => s.length <= 64 && releaseVersion.test(s);
 export const snapshotName = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/.test(s) && !s.endsWith('.partial');
 const denied = (message: string): never => { throw new OpError(message); };
@@ -90,15 +89,11 @@ export function renderRootSetup(account: Account) {
   const hub = `[Unit]\nDescription=Polyforge built-in AIHub\nAfter=network-online.target\nWants=network-online.target\n${common}` +
     `Environment=PF_AIHUB_BUILTIN=1\nEnvironmentFile=${state}/host/aihub.env\n` +
     `ExecStart=${install}/current/bin/pf aihub --data-dir ${state}/aihub/data --listen \${PF_AIHUB_LISTEN}\nTimeoutStopSec=20\nUMask=0077${end}`;
-  // The node is the remote way in, not one of the host's own services: it keeps running while the hold file exists.
-  const tailscale = `[Unit]\nDescription=Polyforge embedded Tailscale node\nAfter=network-online.target\nWants=network-online.target\n` +
-    `StartLimitIntervalSec=0\n[Service]\nUser=${account.name}\nWorkingDirectory=/\n` +
-    `ExecStart=${install}/current/tailscale/tailscaled --tun=userspace-networking --statedir=${state}/tailscale --socket=${state}/tailscale/tailscaled.sock --port=0 --no-logs-no-support\nUMask=0077${end}`;
-  const station = `[Unit]\nDescription=Polyforge station\nAfter=network-online.target ${aihubUnit} ${tailscaleUnit}\nWants=network-online.target ${aihubUnit}\n${common}` +
+  const station = `[Unit]\nDescription=Polyforge station\nAfter=network-online.target ${aihubUnit}\nWants=network-online.target ${aihubUnit}\n${common}` +
     `EnvironmentFile=${state}/host/station.env\nExecStart=${install}/current/runtime/bin/node ${install}/current/station/station.mjs\n` +
     `KillMode=mixed\nTimeoutStopSec=95\nUMask=0022\nLimitNOFILE=65536${end}`;
   const grants = ['start', 'stop', 'restart', 'is-active'].flatMap(action => units.map(unit => `${systemctl} ${action} ${unit}`));
-  return { hub, station, tailscale, sudoers: `${account.name} ALL=(root) NOPASSWD: ${grants.join(', ')}\n` };
+  return { hub, station, sudoers: `${account.name} ALL=(root) NOPASSWD: ${grants.join(', ')}\n` };
 }
 
 export function requireRootControlled(path: string) {
@@ -133,7 +128,6 @@ export async function rootSetup(account: Account) {
   }
   await put(unitPath(stationUnit), spec.station, 0o644);
   await put(unitPath(aihubUnit), spec.hub, 0o644);
-  await put(unitPath(tailscaleUnit), spec.tailscale, 0o644);
   mkdirSync(adminDir, { recursive: true, mode: 0o700 });
   await put(adminHelper, adminUninstallScript, 0o700);
   if ((await command(systemctl, ['daemon-reload'], '/')).code || (await command(systemctl, ['enable', ...units], '/')).code) denied('hostop-systemctl-setup-failed');
@@ -159,19 +153,17 @@ function localProbe(port: number, path: string, method = 'GET'): Promise<Probe |
 export type AppServices = { lang: string } &
   { [K in 'start' | 'stop' | 'isActive' | 'restartIdentity']: (port: number) => ReturnType<HostPlatform[K]> };
 
-export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; hostname?: string; authKey?: string; remote: boolean }, cmd: Command = command,
+export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; remote: boolean }, cmd: Command = command,
   app?: AppServices): HostPlatform & AihubPlatform {
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
   const configPath = join(host, 'host.json'), previous = join(host, 'previous.json');
-  const tsState = join(state, 'tailscale'), tsSock = join(tsState, 'tailscaled.sock');
   const { id } = options;
   if (!/^[A-Za-z0-9_-]{1,96}$/.test(id)) denied('hostop-id-invalid');
   const requireInstalledUnits = () => {
     const spec = renderRootSetup(account);
-    if (!installed(unitPath(aihubUnit), spec.hub, 0o644) || !installed(unitPath(stationUnit), spec.station, 0o644) ||
-      !installed(unitPath(tailscaleUnit), spec.tailscale, 0o644)) denied('hostop-root-setup-required');
+    if (!installed(unitPath(aihubUnit), spec.hub, 0o644) || !installed(unitPath(stationUnit), spec.station, 0o644)) denied('hostop-root-setup-required');
   };
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
@@ -196,8 +188,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     return { ...old, port, aihubPort };
   };
   const builtinServer = () => `http://127.0.0.1:${hostConfig().aihubPort}`;
-  // Every call goes to the host's own node; the socket isolates it from any system Tailscale.
-  const ts = (args: string[], timeout?: number) => call(join(selected, 'tailscale/tailscale'), ['--socket', tsSock, ...args], timeout);
   const scope = async () => {
     const result = await call(systemctl, ['show', '--property=Id,LoadState,ActiveState,NRestarts,InvocationID', ...units]);
     if (result.code) denied('hostop-systemctl-show-failed');
@@ -248,34 +238,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     } catch { denied('hostop-identity-failed'); }
     rmSync(initKey, { force: true });
   };
-  const remoteOrigins = async () => {
-    const status = await ts(['status', '--json']);
-    const info = obj(parse(status.stdout)), name = obj(info.Self).DNSName;
-    if (status.code || info.BackendState !== 'Running' || typeof name !== 'string' || !/^(?:[a-z0-9-]+\.){2,}ts\.net\.?$/.test(name)) return denied('hostop-tailscale-not-ready');
-    const dns = name.replace(/\.$/, '');
-    if (!Array.isArray(info.CertDomains) || !info.CertDomains.includes(dns)) return denied('hostop-tailscale-https-unavailable');
-    return { origin: `https://${dns}`, preview: `https://${dns}:8443`, dns };
-  };
-  async function serve(apply: boolean) {
-    const { dns } = await remoteOrigins();
-    const status = await ts(['serve', 'status', '--json']);
-    const config = parse(status.stdout);
-    if (status.code || !config || typeof config !== 'object' || Array.isArray(config)) denied('hostop-tailscale-serve-status-failed');
-    const { TCP, Web, AllowFunnel } = obj(config), { port } = hostConfig();
-    const pending: [number, string][] = [];
-    for (const [external, local] of [[443, port], [8443, port + 1]]) {
-      const target = `http://127.0.0.1:${local}`, hostPort = `${dns}:${external}`;
-      const existing = Object.entries(obj(Web)).filter(([key]) => key.endsWith(`:${external}`));
-      const portConfig = obj(TCP)[String(external)];
-      if (existing.length === 0 && portConfig === undefined) { pending.push([external, target]); continue; }
-      const handlers = obj(obj(existing[0]?.[1]).Handlers);
-      if (existing.length !== 1 || existing[0][0] !== hostPort || obj(portConfig).HTTPS !== true ||
-          Object.keys(handlers).length !== 1 || obj(handlers['/']).Proxy !== target || obj(AllowFunnel)[hostPort]) denied('hostop-tailscale-port-conflict');
-    }
-    if (apply) for (const [external, target] of pending) {
-      if ((await ts(['serve', '--bg', `--https=${external}`, target])).code) denied('hostop-tailscale-serve-failed');
-    }
-  }
   const writeEnv = async (origin: string, preview: string) => {
     const config = hostConfig();
     await atomic(join(host, 'station.env'), `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_AIHUB_PORT=${config.aihubPort}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
@@ -305,7 +267,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       else if (!app) requireInstalledUnits();
       const config = hostConfig();
       const old = obj(config);
-      // A remote install's ts.net origin arrives with the login step; until then the loopback address answers.
+      // Until the host names an external origin the loopback address answers.
       const origin = typeof old.origin === 'string' ? old.origin : `http://127.0.0.1:${config.port}`;
       const preview = typeof old.preview === 'string' ? old.preview : `http://127.0.0.1:${config.port + 1}`;
       if (![origin, preview].every(s => /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(s))) denied('hostop-origin-invalid');
@@ -338,37 +300,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     },
     start: app ? () => app.start(hostConfig().port) : () => both('start'),
     async select(v) { release(v); await publishFile(selected, path => symlinkSync(`releases/${v}`, path)); },
-    async tailscaleLogin(note) {
-      // Only a remote Linux install logs in here: the Mac host runs the app's own services and no node.
-      if (app || options.kind !== 'install' || !options.remote) return;
-      await control('start', [tailscaleUnit]);
-      const hostname = options.hostname ? ['--hostname', options.hostname] : [];
-      const keyFile = options.authKey?.slice('file:'.length);
-      if (keyFile !== undefined && regular(keyFile)) {
-        const r = await ts(['up', ...hostname, `--auth-key=${options.authKey}`, '--timeout=60s'], 90_000);
-        // The key file is read once: a resume that finds it gone takes the login-link path below.
-        rmSync(keyFile, { force: true });
-        if (r.code) denied('hostop-tailscale-login-failed');
-      } else {
-        await ts(['up', ...hostname, '--timeout=2s'], 10_000);
-        const deadline = self.now() + 600_000;
-        let seen = '';
-        for (;;) {
-          const status = await ts(['status', '--json']);
-          const info = obj(parse(status.stdout));
-          if (!status.code && info.BackendState === 'Running') break;
-          const url = typeof info.AuthURL === 'string' ? info.AuthURL : '';
-          if (!status.code && url && url !== seen) { seen = url; note(`auth-url=${url}`); }
-          if (self.now() >= deadline) denied('hostop-tailscale-login-timeout');
-          await self.sleep(2_000);
-        }
-      }
-      // The signed-in node's ts.net name replaces the loopback placeholder the install files wrote.
-      const tails = await remoteOrigins();
-      const config = hostConfig();
-      await atomic(configPath, `${JSON.stringify({ ...config, ...(options.hostname ? { hostname: options.hostname } : {}), origin: tails.origin, preview: tails.preview })}\n`);
-      await writeEnv(tails.origin, tails.preview);
-    },
     isActive: app ? () => app.isActive(hostConfig().port) : (async () => (await scope()).some(x => x.Id === stationUnit && x.ActiveState === 'active')),
     async pause() {
       const r = await pf(current(), ['--json', 'pause', '--host']);
@@ -416,7 +347,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     async finishInterruptedRestore(v, name) {
       if (!node(data) && node(`${data}.restore`) && node(asidePath('manual')) && !node(asidePath('automatic'))) await restore(v, name, 'manual');
     },
-    async publish() { if (options.remote) await serve(true); },
     async pageReady() { const r = await localProbe(hostConfig().port, '/app/', 'HEAD'); return r?.status === 200 && r.length > 0; },
     async authReady() {
       const r = await localProbe(hostConfig().port, '/api/web-auth');
@@ -433,7 +363,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     async hubReady() { const r = await localProbe(hostConfig().aihubPort, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
     restartIdentity: app ? () => app.restartIdentity(hostConfig().port) : (async () => {
       const rows = await scope();
-      // The node's restarts are not the host's: a flapping tailscaled must not roll an upgrade back.
       const ids = [aihubUnit, stationUnit].map(unit => rows.find(x => x.Id === unit));
       if (!ids.every(x => x?.ActiveState === 'active' && /^\d+$/.test(x.NRestarts ?? '') && /^[a-f0-9]{32}$/.test(x.InvocationID ?? '') && !/^0+$/.test(x.InvocationID))) return null;
       return ids.map(x => `${x?.InvocationID}:${x?.NRestarts}`).join('/');

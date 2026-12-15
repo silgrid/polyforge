@@ -1,15 +1,15 @@
-// A remote host partition's proxy (main/host-proxy.ts): the mode saved for that host, and the tailnet mode a *.ts.net
-// origin derives (fixed servers pointing at the embedded node's proxy; it is never one the user saves).
+// A remote host partition's proxy (main/host-proxy.ts): the mode saved for that host; isTailnetOrigin tells a
+// tailnet origin from a directly reachable one.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HostPartitions, isTailnetOrigin } from '../src/main/host-proxy.ts';
-import type { PartitionSession, ProxyConfig } from '../src/main/host-proxy.ts';
+import type { PartitionSession, ProxyMode } from '../src/main/host-proxy.ts';
 
 /** A partition's session as far as host-proxy uses it, recording what it was told. */
 function partition() {
   const calls: string[] = [];
   const session: PartitionSession = {
-    async setProxy(config) { calls.push(JSON.stringify(config)); },
+    async setProxy(config) { calls.push(config.mode); },
     async closeAllConnections() { calls.push('close'); },
   };
   return { session, calls };
@@ -17,44 +17,26 @@ function partition() {
 
 test('the saved mode is applied before a partition\'s first request and again after a change, which reopens its connections', async () => {
   const origin = 'https://office.example.com';
-  let config: ProxyConfig = { mode: 'system' };
+  let config: ProxyMode = 'system';
   const partitions = new HostPartitions(() => config);
   const { session, calls } = partition();
   await partitions.prepare(session, origin);
   await partitions.prepare(session, origin);
-  assert.deepEqual(calls, ['{"mode":"system"}']);
+  assert.deepEqual(calls, ['system']);
   // 直连: the new mode, the open connections closed.
-  config = { mode: 'direct' };
+  config = 'direct';
   await partitions.changed(session, origin);
-  assert.deepEqual(calls.slice(1), ['{"mode":"direct"}', 'close']);
+  assert.deepEqual(calls.slice(1), ['direct', 'close']);
   await partitions.prepare(session, origin);
   assert.equal(calls.length, 3);
   // Back to the system proxy.
-  config = { mode: 'system' };
+  config = 'system';
   await partitions.changed(session, origin);
-  assert.deepEqual(calls.slice(3), ['{"mode":"system"}', 'close']);
+  assert.deepEqual(calls.slice(3), ['system', 'close']);
   // A partition never used before gets its mode with the change.
   const fresh = partition();
   await partitions.changed(fresh.session, origin);
-  assert.deepEqual(fresh.calls, ['{"mode":"system"}', 'close']);
-});
-
-test('a derived tailnet config applies the same way: new fixed servers re-apply, unchanged ones do not', async () => {
-  const origin = 'https://host.tail-net.ts.net';
-  let addr = '127.0.0.1:52049';
-  const partitions = new HostPartitions(() => ({ mode: 'fixed_servers', proxyRules: `http=${addr};https=${addr}` }));
-  const { session, calls } = partition();
-  await partitions.prepare(session, origin);
-  // The node restarted: a new address re-applies and its connections reopen on it.
-  addr = '127.0.0.1:53171';
-  await partitions.changed(session, origin);
-  assert.deepEqual(calls, [
-    '{"mode":"fixed_servers","proxyRules":"http=127.0.0.1:52049;https=127.0.0.1:52049"}',
-    '{"mode":"fixed_servers","proxyRules":"http=127.0.0.1:53171;https=127.0.0.1:53171"}',
-    'close',
-  ]);
-  await partitions.prepare(session, origin);
-  assert.equal(calls.length, 3);
+  assert.deepEqual(fresh.calls, ['system', 'close']);
 });
 
 test('an origin is tailnet only as https on a *.ts.net host', () => {

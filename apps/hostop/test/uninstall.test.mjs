@@ -42,7 +42,7 @@ async function fixture(t, account) {
   save(workspace, 'workspace retained');
   save(join(state, 'aihub/data/sample'), 'db retained');
   save(join(host, 'host-key'), 'fixture only');
-  save(join(host, 'host.json'), JSON.stringify({ port: 30141, origin: 'https://test.fixture.ts.net', preview: 'https://test.fixture.ts.net:8443' }));
+  save(join(host, 'host.json'), JSON.stringify({ port: 30141, origin: 'https://host.example', preview: 'https://host.example:8443' }));
   save(entry, 'wrapper', 0o755);
   for (const unit of units) save(join(unitsDir, unit), 'unit', 0o644);
   save(join(install, release, '.release.json'), JSON.stringify({ version, source: { type: 'dev', sha256: 'a'.repeat(64) } }));
@@ -50,7 +50,7 @@ async function fixture(t, account) {
   symlinkSync(release, join(install, 'current'));
   mkdirSync(dirname(join(install, runtimePath)), { recursive: true });
   copyFileSync(process.execPath, join(install, runtimePath), constants.COPYFILE_FICLONE);
-  saveConfig({ active: true, calls: [], logouts: 0 });
+  saveConfig({ active: true, calls: [] });
   await buildHostop(join(install, scriptPath), [{ name: 'fixture-only', setup(builder) {
       builder.onResolve({ filter: /^\.\/(linux|uninstall-linux)\.ts$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, ({ path }) => ({ resolveDir: tmp, contents: path === './linux.ts' ? `
@@ -86,11 +86,6 @@ async function fixture(t, account) {
           if (path === 'fixture-helper' && args[0] === 'apply') {
             for (const unit of fs.readdirSync(unitsDir)) fs.unlinkSync(unitsDir + '/' + unit);
             if (kill === 'helper') process.kill(process.pid, 'SIGKILL');
-            return result();
-          }
-          if (path.endsWith('/current/tailscale/tailscale') && args[2] === 'logout') {
-            c.logouts++; save();
-            if (kill === 'logout') process.kill(process.pid, 'SIGKILL');
             return result();
           }
           if (path.endsWith('/bin/pf') && args[2] === '--host') {
@@ -133,12 +128,11 @@ const root = { uid: 0, name: 'root', home: '/root' };
 const ordinary = { uid: 1000, name: 'fixture', home: '/home/fixture' };
 const done = { exit: 0, signal: null, stderr: '' };
 
-test('root uninstall runs the fixed program, keeps data and workspaces and never signs the node out', asRoot, async t => {
+test('root uninstall runs the fixed program, keeps data and workspaces', asRoot, async t => {
   const f = await fixture(t, root);
   assert.deepEqual(f.cli(), done);
   f.removed();
   assert.equal(f.helperRuns(), 1);
-  assert.equal(f.config().logouts, 0);
 });
 
 for (const kill of ['stop', 'helper', 'files']) {
@@ -162,9 +156,9 @@ test('an ordinary uninstall stops with needs-sudo until the root program ran, th
   assert.equal(readHostOp(f.host).step, 'uninstall-system');
   assert.deepEqual(f.events().at(-1), { ...f.events().at(-1), ev: 'wait', code: 'needs-sudo' });
   for (const unit of units) assert.equal(existsSync(join(f.unitsDir, unit)), true);
-  // The stop runs the units backwards: station, hub, then the node.
+  // The stop runs the units backwards: the station, then the hub.
   assert.ok(f.config().calls.some(([path, ...args]) => path === '/usr/bin/sudo' &&
-    args.join(' ') === `-n -- /usr/bin/systemctl stop ${units[2]}`));
+    args.join(' ') === `-n -- /usr/bin/systemctl stop ${units[1]}`));
   assert.equal(f.helperRuns(), 0);
   assert.deepEqual(f.cli({ resume: true }), { ...done, exit: 3 });
   rmSync(f.unitsDir, { recursive: true });
@@ -173,7 +167,7 @@ test('an ordinary uninstall stops with needs-sudo until the root program ran, th
   assert.equal(f.helperRuns(), 0);
 });
 
-test('delete data removes the state directory last and signs the node out once before it', asRoot, async t => {
+test('delete data removes the state directory last', asRoot, async t => {
   for (const account of [root, ordinary]) {
     const f = await fixture(t, account);
     if (account === ordinary) {
@@ -182,21 +176,10 @@ test('delete data removes the state directory last and signs the node out once b
       rmSync(f.unitsDir, { recursive: true });
     }
     assert.deepEqual(f.cli({ deleteData: true, resume: account === ordinary }), done);
-    assert.equal(f.config().logouts, 1);
     assert.equal(existsSync(f.install), false);
     assert.equal(existsSync(f.state), false);
     assert.equal(readFileSync(f.workspace, 'utf8'), 'workspace retained');
   }
-});
-
-test('a logout killed mid-step resumes to one terminal', asRoot, async t => {
-  const f = await fixture(t, root);
-  assert.equal(f.cli({ deleteData: true, kill: 'logout' }).signal, 'SIGKILL');
-  assert.equal(readHostOp(f.host).step, 'uninstall-stop');
-  assert.deepEqual(f.cli({ deleteData: true, resume: true }), done);
-  assert.equal(existsSync(f.install), false);
-  assert.equal(existsSync(f.state), false);
-  assert.equal(readFileSync(f.workspace, 'utf8'), 'workspace retained');
 });
 
 test('cancel releases the pause before stop; force proceeds without idle', asRoot, async t => {
