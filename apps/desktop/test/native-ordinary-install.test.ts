@@ -60,5 +60,5 @@ test('root setup runs only the copied archive whose digest matches', { skip: pro
   assert.notEqual(run('0'.repeat(64)), 0);
   assert.equal(existsSync(seen), false);
   assert.equal(run(sha256), 0);
-  assert.match(readFileSync(seen, 'utf8'), new RegExp(`^${stage}/hostop/hostop\\.mjs root-setup --account installer --remote\\n$`));
+  assert.match(readFileSync(seen, 'utf8'), new RegExp(`^${stage}/hostop/hostop\\.mjs root-setup --account installer\\n$`));
 });

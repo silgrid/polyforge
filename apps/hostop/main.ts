@@ -5,6 +5,7 @@ import { isAihubOp, parseCli } from './cli.ts';
 import { darwinAccount, darwinServices, darwinUninstallPlatform } from './darwin.ts';
 import { accountPaths, command, linuxPlatform, nssAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
+import { runReaddressOp } from './readdress.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
 import { needsSudo, runUninstall } from './uninstall.ts';
 import { uninstallPlatform } from './uninstall-linux.ts';
@@ -55,10 +56,21 @@ async function main(argv: string[]) {
     // Exit 3 asks the client for the root uninstall program, then the same operation with --resume.
     return outcome === 'committed' ? 0 : outcome === needsSudo ? 3 : 1;
   }
-  const platform = (options: { kind: string; id: string; port?: number; aihubPort?: number; remote: boolean }) =>
+  const platform = (options: { kind: string; id: string; port?: number; aihubPort?: number; address?: string }) =>
     darwin ? linuxPlatform(account, options, command, darwinServices(paths.state)) : linuxPlatform(account, options);
+  if (args.kind === 'readdress') {
+    const p = platform({ kind: args.kind, id: args.id });
+    if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
+    const version = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
+    if (!args.resume || active?.id === args.id) validateEntry(version);
+    const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
+      claimHostOp(hostDir, { id: args.id, kind: 'readdress', from: version, cmd, client: args.client, source: releaseSource(release(version), version) });
+    if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
+    if (result.status === 'busy' || result.status === 'blocked') return 1;
+    return await runReaddressOp(result.run, p, { address: args.address, ...(args.rotateCert && { rotateCert: true }) }) === 'committed' ? 0 : 1;
+  }
   if (isAihubOp(args)) {
-    const p = platform({ kind: args.kind, id: args.id, remote: false });
+    const p = platform({ kind: args.kind, id: args.id });
     if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
     const version = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
     if (!args.resume || active?.id === args.id) validateEntry(version);

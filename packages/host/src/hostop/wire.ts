@@ -1,8 +1,8 @@
 // The host-op wire schema: the state record (host-op.json) and the event lines (ops/<id>.jsonl) that the host
 // operation runtime (apps/hostop) writes and the desktop client reads over SSH. One schema, both sides import it.
 
-/** The operations a host-op release can run. The AIHub ones run the current release's script, as an uninstall does. */
-export type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+/** The operations a host-op release can run. The AIHub ones and a readdress run the current release's script, as an uninstall does. */
+export type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear' | 'readdress';
 
 /** The phases of an operation that has not ended. */
 export type HostOpPhase = 'running' | 'rolling-back' | 'stuck';
@@ -15,7 +15,7 @@ export type HostOpSource = Readonly<{ type: 'channel' | 'dev'; sha256: string }>
 
 export function isHostOpKind(kind: unknown): kind is HostOpKind {
   return kind === 'install' || kind === 'upgrade' || kind === 'rollback' || kind === 'uninstall' ||
-    kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
+    kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear' || kind === 'readdress';
 }
 
 export function isHostOpId(value: unknown): value is string {

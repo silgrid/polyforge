@@ -146,7 +146,7 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
     }
     throw new Error(`unexpected command ${file} ${args.join(' ')}`);
   };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-delete', id: 'op_hub', remote: false }, cmd);
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-delete', id: 'op_hub' }, cmd);
   await p.deleteStore(version);
   assert.deepEqual(file.read(section).value, { server: 'http://127.0.0.1:8420', user_id: 'usr_kept' });
   assert.match(readFileSync(path, 'utf8'), /key-1/);
@@ -163,7 +163,7 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   assert.match(readFileSync(path, 'utf8'), /key-2/);
   assert.doesNotMatch(readFileSync(path, 'utf8'), /prior|key-1/);
 
-  const r = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-restore', id: 'op_restore', remote: false }, cmd);
+  const r = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-restore', id: 'op_restore' }, cmd);
   await r.restoreSnapshot(version, 'snap-1');
   await r.restoreSnapshot(version, 'snap-1');
   assert.equal(calls.filter(call => call === 'aihub restore').length, 1);
@@ -183,7 +183,7 @@ test('on the Mac the hub stops and starts only through the hold the app follows,
   const app = { lang: 'en_US.UTF-8', start: async () => {}, restartIdentity: async () => null,
     stop: async port => { seen.push(`stop:${port}`); }, isActive: async () => ++polls > 2 };
   const cmd = async file => { throw new Error(`unexpected command ${file}`); };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-clear', id: 'op_hub', remote: false }, cmd, app);
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-clear', id: 'op_hub' }, cmd, app);
   await p.stopHub();
   await p.startHub();
   assert.deepEqual(seen, ['stop:30141']);
