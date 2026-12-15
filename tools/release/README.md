@@ -76,8 +76,8 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 | verify | 核心验证各项（`lib/verify-items.sh`，门禁记录可复用）+ `build:web` | `L/verify/`、`W/web` |
 | pf | TS pf（不带 v 的版本戳，三个平台同一份字节）；每个平台 `make dev-build` 的 AIHub（`GOOS`/`GOARCH`，含 darwin/arm64）；darwin 的 `pf-pty`（`cmd/pf-pty`）；workflows 与两个 skill | `W/pf-artifact/<平台>/`、`SHA256SUMS`、`BUILD-INFO` |
 | aihub | 共享 AIHub 的两个架构镜像（`W/pf-artifact/linux-<arch>/aihub`），核对镜像 ID、/aihub 的 sha256、`--version`、HTTP 应答；部署包 | `W/aihub/` |
-| package | 快照的 `hostop/build.mjs` 打 hostop；每个平台 `native-package.mjs`（runtime.json 钉住的 Node、tailscale.json 钉住的 Tailscale 节点，`--min-client`）；`native-envelope.mjs sign`（私钥只走 stdin，`sign_native`） | `W/bundle/<平台>/` |
-| bundle-check | 信封验签（`native-envelope.mjs verify`）；解包后 `.release.json`、pf、aihub、pf-pty、runtime、hostop、workflows、skills、web 与输入逐字节；页面 JS 无禁用文案 | `W/bundle-check/<平台>/` |
+| package | 快照的 `hostop/build.mjs` 打 hostop；每个平台 `native-package.mjs`（runtime.json 钉住的 Node、两平台都带的 Tailscale 节点——Linux 用 tailscale.json 钉住的官方发布，darwin 用同版本模块源码交叉构建（`tailscale_source_dir`），`--min-client`）；`native-envelope.mjs sign`（私钥只走 stdin，`sign_native`） | `W/bundle/<平台>/` |
+| bundle-check | 信封验签（`native-envelope.mjs verify`）；解包后 `.release.json`、pf、aihub、pf-pty、runtime、tailscale、hostop、workflows、skills、web 与输入逐字节；页面 JS 无禁用文案 | `W/bundle-check/<平台>/` |
 | host-smoke | 见「host-smoke」 | `L/host-smoke.log`、`W/host-smoke/` |
 | mac | 快照 `apps/desktop/tsnode` 构建的 tsnode（darwin/arm64）与 `package:mac`：adhoc 签名的应用本身（另带 `Resources/release.json` 与 `Resources/tsnode`），`verify-mac.py`（含嵌套 tsnode 的签名核对）、test:desktop（packaged）、交付目录 | `W/delivery/` |
 | linux-client | 快照 `apps/desktop/tsnode` 构建的 tsnode（linux/amd64）与 `package:linux`（`apps/desktop/scripts/package-linux.mjs`），核对归档只有一个版本目录、可执行文件、图标、.desktop 与 tsnode，交付为 `Polyforge-<版本>-linux-amd64.tar.gz` | `W/delivery/` |
