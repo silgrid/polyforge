@@ -41,7 +41,7 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     hasData: () => disk.schema !== 'absent',
     init: async () => { disk.schema = 'old'; calls.push('init'); },
     snapshotReady: async name => snapshots.has(name),
-    snapshot: async (v, name) => { assert.equal(v, from); assert.equal(disk.active, false); snapshots.set(name, disk.schema); calls.push('snapshot'); },
+    snapshot: async (v, name) => { assert.equal(v, from || to); assert.equal(disk.active, false); snapshots.set(name, disk.schema); calls.push('snapshot'); },
     schema: async version => disk.schema === 'new' && version === A ? 'newer' : disk.schema === 'old' && version === B ? 'pending' : 'current',
     migrate: async () => { assert.equal(state.touched, true); assert.equal(disk.active, false); disk.schema = 'new'; calls.push('migrate'); },
     restore: async (_v, name, purpose) => { assert.equal(disk.active, false); assert(snapshots.has(name)); disk.schema = snapshots.get(name); calls.push(`restore:${purpose}`); },
@@ -54,6 +54,7 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     restartIdentity: async () => disk.active ? 'services:0' : null,
     recordPrevious: async () => {},
     dropPrepared: version => { dropped.push(version); },
+    disableUnits: async () => { calls.push('disable'); },
   };
   const exec = (snapshot) => runLifecycle(run, platform, { rollbackSnapshot: snapshot, verifyMs: 6_000 });
   return { state, disk, journal, calls, snapshots, dropped, platform, exec, interrupt: () => { dead = true; throw lost; }, reacquire: () => { dead = false; } };
@@ -86,17 +87,37 @@ test('a failed auth probe rolls back the candidate and restores data before resu
   assert(f.calls.indexOf('restore:automatic') < f.calls.indexOf('resume'));
 });
 
-test('a first install that fails verification stays stuck at that step with the services left running', async () => {
+test('a first install that fails verification tears down what it started; a rerun installs again', async () => {
   const f = fixture('install', '', B);
   f.platform.authReady = async () => false;
   assert.equal(await f.exec(), 'failed');
-  assert.equal(f.disk.hold, false);
-  assert.equal(f.disk.active, true);
+  // The services the failed install started are stopped and disabled, not left running for the operator.
+  assert.equal(f.disk.active, false);
+  assert.equal(f.disk.hold, true);
+  assert.deepEqual(f.calls.filter(x => x === 'stop'), ['stop', 'stop']);
+  assert.deepEqual(f.calls.filter(x => x === 'disable'), ['disable']);
   assert.equal(f.state.phase, 'stuck');
-  assert.equal(f.state.step, 'verify');
+  // A rerun starts from the install files, which enable the services again, and commits.
+  assert.equal(f.state.step, 'host-files');
   f.platform.authReady = async () => true;
   assert.equal(await f.exec(), 'committed');
   assert.equal(f.calls.filter(x => x === 'init').length, 1);
+  assert.equal(f.calls.filter(x => x === 'disable').length, 1);
+});
+
+test('a readiness timeout carries the station engine refusal the journal reported', async () => {
+  const f = fixture('install', '', B);
+  f.platform.socketReady = async () => false;
+  f.platform.stationIssue = async () => 'pf daemon: refusing to start: another station is listening on the default socket';
+  assert.equal(await f.exec(), 'failed');
+  const waits = f.journal.filter(x => x.ev === 'wait');
+  assert.equal(waits.at(-1)?.detail, 'pf daemon: refusing to start: another station is listening on the default socket');
+  assert.ok(waits.length >= 2 && waits[0]?.detail?.startsWith('page='));
+  // Without a station line of its own the timeout reports the probes alone.
+  const quiet = fixture('install', '', B);
+  quiet.platform.socketReady = async () => false;
+  assert.equal(await quiet.exec(), 'failed');
+  assert.ok(quiet.journal.filter(x => x.ev === 'wait').at(-1)?.detail?.startsWith('page='));
 });
 
 test('a dead owner after migrate resumes without repeating completed snapshot or migration', async () => {
