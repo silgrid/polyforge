@@ -242,8 +242,8 @@ station — ordered after the AIHub, whose readiness it wants. Whether the
 station serves plain HTTP on loopback or HTTPS on every interface is
 decided by its own certificate pair under the state directory,
 `<state>/host/tls/server.crt` with `server.key`: both files present and it
-binds `0.0.0.0` and answers `https://` on the loopback pair too; neither
-present and it stays on `http://127.0.0.1`. Exactly one of the two files
+binds every interface and answers `https://` on the loopback pair too; neither
+present and it stays on plain `http://` on the loopback interface. Exactly one of the two files
 is a broken setup the boot refuses to guess. The install signs the pair
 with the host's `openssl` (the preflight checks for it) for the external
 address, 800 days, no CA and no chain; `hostop readdress` rewrites the
