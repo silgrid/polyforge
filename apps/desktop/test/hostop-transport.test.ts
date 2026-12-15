@@ -150,7 +150,7 @@ test('launch plans preserve argument boundaries across root, user and local mode
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/./releases//${op.to}`, port: 30141, aihubPort: 8420, remote: true }), [
     ...root.slice(0, 2), 'install', ...root.slice(3), '--port', '30141', '--aihub-port', '8420', '--remote',
   ]);
-  // 8419/8420 are no longer reserved by themselves; only the three listeners must differ.
+  // hostop accepts any free port; the only constraint is the three listeners differ (P, P+1 and the AIHub port).
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', port: 8420, aihubPort: 8422 }).slice(-4),
     ['--port', '8420', '--aihub-port', '8422']);
   // The host node's name and the auth key file travel as their own arguments; the key itself never does.
