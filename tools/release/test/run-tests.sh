@@ -260,13 +260,16 @@ ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-before.json 与本次
   room=$(grep -n "vm_room \"\$CW/vm-before.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
   [[ -n $room && -n $up ]] && (( room < up ))' _ "$LIB/steps/publish-vm.sh"
 ok 'publish-vm：不再刷新开发者名单' bash -c '! grep -nE "devlist|DEVLIST|refresh-dev-list" "$1" && [[ ! -e $2/refresh-dev-list.sh && ! -e $2/files/pf-dev-hashes ]]' _ "$LIB/steps/publish-vm.sh" "$VM_KIT"
-ok 'package（dry-run）：每个平台 native-package.mjs（--min-client、--hostop、--runtime；Linux 另带 --tailscale），信封由 native-envelope.mjs 签（私钥只走 stdin）' bash -c '
+ok 'package（dry-run）：每个平台 native-package.mjs（--min-client、--hostop、--runtime、--tailscale：Linux 用 tailscale_dir 钉值，darwin 用 tailscale_source_dir 源码构建），信封由 native-envelope.mjs 签（私钥只走 stdin）' bash -c '
   out=$(DRY=1 MODE=host DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-rc.5 TAG=rc5 PFX=x PUBLISHED=2026-12-03T00:00:00Z MIN_CLIENT=0.3.0-rc.4 \
     bash "$1/steps/package.sh" 2>&1)
-  for p in linux-amd64 linux-arm64 darwin-arm64; do [[ $out == *"native-package.mjs --unsigned --os ${p%-*} --arch ${p#*-} --version 0.3.0-rc.5 --min-client 0.3.0-rc.4 --pf-artifact /w/pf-artifact/$p"* ]] || { echo "$p"; exit 1; }; done
-  [[ $(grep -c -- --tailscale <<< "$out") == 2 ]] || { echo "--tailscale 应只在两个 Linux 平台：$(grep -c -- --tailscale <<< "$out")"; exit 1; }
-  [[ $(grep -- "--os darwin" <<< "$out" | grep -c -- --tailscale) == 0 ]] || { echo "darwin 不该带 --tailscale"; exit 1; }
+  for p in linux-amd64 linux-arm64 darwin-arm64; do [[ $out == *"native-package.mjs --unsigned --os ${p%-*} --arch ${p#*-} --version 0.3.0-rc.5 --min-client 0.3.0-rc.4 --pf-artifact /w/pf-artifact/$p"*"--tailscale "* ]] || { echo "$p 应带 --tailscale"; exit 1; }; done
+  [[ $out == *"tailscale_source_dir darwin-arm64 > /l/tsbuild-darwin-arm64.log"* ]] || { echo "darwin 的 Tailscale 应从源码构建"; exit 1; }
+  [[ $(grep -c "源码构建" <<< "$out") == 1 ]] || { echo "只有 darwin 该用源码构建的 Tailscale"; exit 1; }
   [[ $out == *"native-envelope.mjs sign"*"--platform darwin/arm64"*"< $3 "* && $out == *"hostop/build.mjs /w/bundle/hostop.mjs"* ]] || { printf "%s\n" "$out"; exit 1; }' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
+ok 'package：两平台都带 --tailscale（Linux 对照 tailscale_dir 钉值，darwin 对照 tailscale_source_dir 源码构建）' bash -c '
+  grep -q "tailscale_dir \"\$platform\")" "$1" && grep -q "tailscale_source_dir \"\$platform\")" "$1" &&
+  grep -q "ts_args=(--tailscale \"\$ts\")" "$1"' _ "$LIB/steps/package.sh"
 ok 'bundle/tailscale.json：版本与 tsbridge go.mod 的 tailscale.com 同步，三个钉值都是 sha256' bash -c '
   f=$1/apps/station/bundle/tailscale.json
   v=$(jq -r .version "$f")
@@ -278,6 +281,13 @@ ok 'bundle/tailscale.json：版本与 tsbridge go.mod 的 tailscale.com 同步�
     jq -er ".sha256.$k | test(\"^[0-9a-f]{64}\$\")" "$f" > /dev/null || { echo "tailscale.json 的 $k 不是 sha256"; exit 1; }
   done
   [[ $(jq -r .sha256.amd64 "$f") != "$(jq -r .sha256.arm64 "$f")" ]]' _ "$REPO"
+ok 'bundle-check：每个平台都对照本次构建核对 tailscale/ 三文件（Linux 的 tailscale_dir 钉值，darwin 的 tailscale_source_dir 源码构建）' bash -c '
+  [[ $(grep -c "ts=\$(tailscale_dir \"\$platform\")\|ts=\$(tailscale_source_dir \"\$platform\")" "$1") == 2 ]] || { echo "应有 tailscale_dir 与 tailscale_source_dir 两处对照"; exit 1; }
+  grep -q "for f in tailscale tailscaled LICENSE; do cmp -s \"\$x/tailscale/\$f\" \"\$ts/\$f\"" "$1" || { echo "三文件的比对不该有平台分支"; exit 1; }' _ "$LIB/steps/bundle-check.sh"
+ok 'tailscale_source_dir：只从源码构建 darwin 的 Tailscale（linux 走 tailscale_dir 钉值）' bash -c '
+  . "$1"
+  out=$(tailscale_source_dir linux-amd64 2>&1) && { printf "%s\n" "$out"; exit 1; }
+  [[ $out == *"只从源码构建 darwin"* ]] || { printf "%s\n" "$out"; exit 1; }' _ "$LIB/common.sh"
 ok 'pf（dry-run）：三个平台的 aihub，darwin 的 pf-pty' bash -c '
   out=$(DRY=1 MODE=host W=/w L=/l VERSION=0.3.0-rc.5 TAG=rc5 PFX=x bash "$1/steps/pf.sh" 2>&1)
   [[ $out == *"GOOS=darwin GOARCH=arm64 make"*"dev-build"* && $out == *"GOOS=linux GOARCH=arm64 make"* && $out == *"./cmd/pf-pty"* &&

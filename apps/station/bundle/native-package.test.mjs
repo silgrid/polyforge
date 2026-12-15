@@ -91,7 +91,7 @@ test('Darwin arm64 packages pf-pty, and retention keeps three published dev pair
   const name = `polyforge-host-${version}-darwin-arm64.tar`;
   f.put(`out/${name}.sha256`, 'interrupted publication');
   function pack({ out = 'out', arch = 'arm64' } = {}) {
-    const args = [...f.inputs(arch, out, false), '--os', 'darwin', '--prune-dev'];
+    const args = [...f.inputs(arch, out), '--os', 'darwin', '--prune-dev'];
     return spawnSync(process.execPath, args, { encoding: 'utf8' });
   }
   const pty = f.put('pf-artifact/pf-pty', 'pty');
@@ -104,29 +104,44 @@ test('Darwin arm64 packages pf-pty, and retention keeps three published dev pair
   assert.deepEqual(readdirSync(dirname(archive)).sort(), [...linux, ...darwin.slice(2), 'unrelated.tar', name, `${name}.sha256`].sort());
   const members = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split('\n');
   assert.ok(members.includes('bin/pf-pty'));
-  assert.ok(!members.some(member => member.startsWith('tailscale/')));
+  assert.deepEqual(members.filter(member => member.startsWith('tailscale/')).sort(),
+    ['tailscale/LICENSE', 'tailscale/tailscale', 'tailscale/tailscaled']);
+  const extracted = join(f.root, 'extracted');
+  mkdirSync(extracted);
+  execFileSync('tar', ['-xf', archive, '-C', extracted]);
+  assert.equal(statSync(join(extracted, 'tailscale', 'tailscale')).mode & 0o111, 0o111);
+  assert.equal(statSync(join(extracted, 'tailscale', 'tailscaled')).mode & 0o111, 0o111);
+  assert.equal(readFileSync(join(extracted, 'tailscale', 'LICENSE'), 'utf8'), 'tailscale license');
+  assert.equal(readFileSync(join(extracted, 'tailscale', 'tailscale'), 'utf8'), 'ts-cli');
+  assert.equal(readFileSync(join(extracted, 'tailscale', 'tailscaled'), 'utf8'), 'ts-daemon');
 
   const invalidArch = pack({ arch: 'amd64', out: 'bad' });
   assert.notEqual(invalidArch.status, 0);
   assert.match(invalidArch.stderr, /architecture/);
   rmSync(pty);
-  const missing = spawnSync(process.execPath, [...f.inputs('arm64', 'bad', false), '--os', 'darwin'], { encoding: 'utf8' });
+  const missing = spawnSync(process.execPath, [...f.inputs('arm64', 'bad'), '--os', 'darwin'], { encoding: 'utf8' });
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /pf-pty/);
+  rmSync(join(f.root, 'tailscale', 'LICENSE'));
+  const noLicense = spawnSync(process.execPath, [...f.inputs('arm64', 'bad'), '--os', 'darwin'], { encoding: 'utf8' });
+  assert.notEqual(noLicense.status, 0);
+  assert.match(noLicense.stderr, /Expected --tailscale to hold exactly/);
 });
 
-test('Linux requires the pinned Tailscale dir, exactly its three files; Darwin refuses one', { timeout: 30_000 }, t => {
+test('both platforms refuse to package without --tailscale; the dir holds exactly its three files', { timeout: 30_000 }, t => {
   const f = fixture(t);
-  const without = spawnSync(process.execPath, f.inputs('amd64', 'bad', false), { encoding: 'utf8' });
-  assert.notEqual(without.status, 0);
-  assert.match(without.stderr, /--tailscale/);
+  for (const osArgs of [[], ['--os', 'darwin']]) {
+    const without = spawnSync(process.execPath, [...f.inputs('amd64', 'bad', false), ...osArgs], { encoding: 'utf8' });
+    assert.notEqual(without.status, 0);
+    assert.match(without.stderr, /--tailscale/);
+  }
   f.put('tailscale/extra', 'no');
   const extra = spawnSync(process.execPath, f.inputs('amd64', 'bad'), { encoding: 'utf8' });
   assert.notEqual(extra.status, 0);
   assert.match(extra.stderr, /Expected --tailscale to hold exactly/);
   const darwin = spawnSync(process.execPath, [...f.inputs('arm64', 'bad'), '--os', 'darwin'], { encoding: 'utf8' });
   assert.notEqual(darwin.status, 0);
-  assert.match(darwin.stderr, /--tailscale/);
+  assert.match(darwin.stderr, /Expected --tailscale to hold exactly/);
 });
 
 test('the shared AIHub\'s launch entries do not set the native AIHub opt-in', () => {

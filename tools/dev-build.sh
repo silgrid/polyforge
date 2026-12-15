@@ -159,18 +159,19 @@ if [[ $os == darwin ]]; then
 fi
 tar --extract "$compression" --file "$runtime_tarball" -C "$runtime" --strip-components=1 -- "$node_dir/bin/node" "$node_dir/LICENSE"
 
-# The host tar's embedded Tailscale node on Linux: the release apps/station/bundle/tailscale.json pins (the same
-# pkgs.tailscale.com archive and LICENSE at that tag common.sh's tailscale_dir verifies against), unpacked into the
-# three files the packer takes.
-tailscale=''
+# The host tar's embedded Tailscale node: Linux downloads the release apps/station/bundle/tailscale.json pins (the
+# same pkgs.tailscale.com archive and LICENSE at that tag common.sh's tailscale_dir verifies against); darwin
+# cross-builds tailscale and tailscaled from that version's own module source (common.sh's tailscale_source_dir, the
+# same build; ts_omit_logtail drops the logtail dependency), the LICENSE coming from the same module. Both unpack
+# into the three files the packer takes.
+tailscale=$work/tailscale
+mkdir -p -- "$tailscale"
 if [[ $os == linux ]]; then
   ts_version=$(node -p 'require("./apps/station/bundle/tailscale.json").version')
   ts_name=tailscale_${ts_version}_${arch}
   ts_sha=$(node -p 'require("./apps/station/bundle/tailscale.json").sha256[process.argv[1]]' "$arch")
   ts_license_sha=$(node -p 'require("./apps/station/bundle/tailscale.json").sha256.license')
   [[ $ts_sha =~ ^[0-9a-f]{64}$ && $ts_license_sha =~ ^[0-9a-f]{64}$ ]] || { printf 'Missing pinned Tailscale SHA-256 (%s)\n' "$arch" >&2; exit 1; }
-  tailscale=$work/tailscale
-  mkdir -p -- "$tailscale"
   curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
     -o "$work/$ts_name.tgz" "https://pkgs.tailscale.com/stable/$ts_name.tgz"
   actual_sha=$(sha256sum < "$work/$ts_name.tgz")
@@ -180,14 +181,34 @@ if [[ $os == linux ]]; then
   actual_sha=$(sha256sum < "$tailscale/LICENSE")
   [[ ${actual_sha%% *} == "$ts_license_sha" ]] || { printf 'Tailscale LICENSE SHA-256 mismatch\n' >&2; exit 1; }
   tar --extract --gzip --file "$work/$ts_name.tgz" -C "$tailscale" --strip-components=1 -- "$ts_name/tailscale" "$ts_name/tailscaled"
+else
+  ts_version=$(node -p 'require("./apps/station/bundle/tailscale.json").version')
+  build=$work/tailscale-build
+  mkdir -p -- "$build"
+  (
+    set -e
+    cd "$build"
+    GOWORK=off go mod download "tailscale.com@v$ts_version"   # module-less: fills the module cache
+    src=$(GOWORK=off go list -m -f {{.Dir}} "tailscale.com@v$ts_version")
+    cp -- "$src/go.mod" go.mod && sed -i '1s/module tailscale.com/module pf.tailscale.build/' go.mod
+    printf '\nrequire tailscale.com v%s\n' "$ts_version" >> go.mod
+    : > go.sum
+    GOWORK=off go mod download tailscale.com                 # in the module: records the module's own .mod/.zip hashes
+    cp go.sum own.sum
+    cp -- "$src/go.sum" go.sum && cat own.sum >> go.sum && sort -u go.sum -o go.sum
+    cp -- "$src/LICENSE" "$tailscale/LICENSE"
+    for cmd in tailscale tailscaled; do
+      GOWORK=off GOOS=darwin GOARCH=$arch CGO_ENABLED=0 go build -tags ts_omit_logtail -trimpath \
+        -o "$tailscale/$cmd" "tailscale.com/cmd/$cmd"
+    done
+  )
+  chmod 0755 -- "$tailscale/tailscale" "$tailscale/tailscaled" && chmod 0644 -- "$tailscale/LICENSE"
 fi
 
 node apps/pf/scripts/build.mjs --outfile "$artifact/pf" --version "$version" --commit "$commit"
 GOWORK=off CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$artifact/aihub" ./cmd/aihub
 git archive "$commit" workflows skills/polyforge skills/output-format skills/lane-authoring | tar -x -C "$artifact"
 npm run build:web -w polyforge-client -- --outDir "$work/web"
-ts_args=()
-[[ -z $tailscale ]] || ts_args=(--tailscale "$tailscale")
 node apps/station/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch" --version "$version" --min-client "$min_client" \
-  --pf-artifact "$artifact" --runtime "$runtime" "${ts_args[@]}" --web "$work/web" \
+  --pf-artifact "$artifact" --runtime "$runtime" --tailscale "$tailscale" --web "$work/web" \
   --hostop "$hostop" --out "$out" --prune-dev
