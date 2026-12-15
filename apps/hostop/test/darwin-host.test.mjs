@@ -26,7 +26,7 @@ function macHost(t, kind, { crashLoop = false } = {}) {
     return { code: 0, stdout: `${args[2] === '-iTCP:8420' ? 7 : crashLoop && readlinkSync(join(install, 'current')) === `releases/${B}` ? 100 + restarts++ : 8}\n`, stderr: '' };
   };
   const account = { name: 'fixture', uid: 1000, home };
-  const p = linuxPlatform(account, { kind, id: 'op_mac', port: 30143, remote: false }, cmd,
+  const p = linuxPlatform(account, { kind, id: 'op_mac', port: 30143 }, cmd,
     darwinServices(join(home, '.local/state/polyforge/station'), cmd, async () => {}));
   let time = 0, schema = kind === 'install' ? 'absent' : 'old';
   const up = async () => !existsSync(hold);
@@ -95,7 +95,7 @@ test('a Mac install writes the host files without systemd units and with the Mac
   const state = join(home, '.local/state/polyforge/station');
   mkdirSync(join(state, 'host'), { recursive: true, mode: 0o700 });
   const none = async () => { throw new Error('no command expected'); };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'install', id: 'op_mac', port: 30143, remote: false }, none,
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'install', id: 'op_mac', port: 30143 }, none,
     darwinServices(state, none));
   await p.installFiles();
   const env = readFileSync(join(state, 'host/station.env'), 'utf8');
@@ -131,4 +131,26 @@ test('a Mac uninstall stops the app\'s services through the hold file and remove
   assert.equal(existsSync(layout.install), false);
   assert.equal(existsSync(layout.entry), false);
   assert.equal(existsSync(join(layout.state, 'host/hold')), true);
+});
+
+test('a Mac uninstall that deletes the data signs the built-in node out first and tolerates its failure', async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const account = { name: 'fixture', uid: 1000, home };
+  const layout = accountPaths(account);
+  mkdirSync(join(layout.install, 'releases', A), { recursive: true });
+  mkdirSync(join(layout.state, 'host'), { recursive: true });
+  const calls = [];
+  const cmd = async (file, args) => {
+    calls.push([file.split('/').pop(), ...args.slice(0, 2)]);
+    if (file === '/usr/sbin/lsof') return existsSync(join(layout.state, 'host/hold')) ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: '9\n', stderr: '' };
+    if (file.endsWith('/tailscale/tailscale')) throw new Error('node down');
+    return { code: 0, stdout: '{"paused":true,"idle":true}', stderr: '' };
+  };
+  const state = { kind: 'uninstall', from: A, step: 'claim' };
+  const run = { read: () => ({ ...state }), update: patch => Object.assign(state, patch), append() {}, closeRequests: () => { state.requestsClosed = true; return true; },
+    finish: event => { state.terminal = event.ev; } };
+  assert.equal(await runUninstall(run, darwinUninstallPlatform(account, layout, A, cmd, darwinServices(layout.state, cmd, async () => {})), { deleteData: true }), 'committed');
+  assert.equal(state.terminal, 'committed');
+  assert(calls.some(([file, flag]) => file === 'tailscale' && flag === '--socket'));
 });

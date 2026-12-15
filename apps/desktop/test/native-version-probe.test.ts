@@ -1,16 +1,36 @@
 // carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-auth.ts, apps/desktop/src/shared/native-remote.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { createHash } from 'node:crypto';
+import { X509Certificate } from 'node:crypto';
 import { netCall } from '../src/main/remote-auth.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { NativeClientError, NativeRemote, type NativeDeps } from '../src/shared/native-remote.ts';
 
 const origin = 'https://host.fixture.example.com';
 const hostJson = JSON.stringify({ port: 30141, aihubPort: 8420, origin, preview: 'https://host.fixture.example.com:30142' });
+const hostKeyPath = '/var/lib/polyforge/station/host/host-key';
+
+/** A self-signed certificate, as openssl makes it in a temporary directory; the host the SSH flow pins. */
+function signed(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'native-version-probe-'));
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
+      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=host.fixture.example.com']);
+    return readFileSync(join(dir, 'server.crt'), 'utf8');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const cert = signed();
+const certSha = createHash('sha256').update(new X509Certificate(cert).raw).digest('hex');
+
 const file = new URL('../src/main/index.ts', import.meta.url);
 const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
 // Execute the registered callback without launching Electron or running main-process initialization.
@@ -30,14 +50,20 @@ function versionMethod(): ts.MethodDeclaration {
   }
   throw new Error('registered native version probe not found');
 }
-const versionFactory = new Function('netCall', 'net', 'session', 'NativeClientError', 'partitions',
+const versionFactory = new Function('netCall', 'net', 'session', 'NativeClientError', 'partitions', 'workstationSession',
   `${stripTypeScriptTypes(`const version = ({ ${versionMethod().getText(source)} }).version;`)}\nreturn version;`);
 
 type Reply = { status: number; body?: string } | Error;
-function fixture(reply: Reply) {
+function fixture(reply: Reply, options: { cert?: boolean } = {}) {
   const requests: unknown[] = [];
   const operations: string[] = [];
+  const fromPartitions: string[] = [];
   const profile = {};
+  const session0 = { fromPartition(name: string) { fromPartitions.push(name); return profile; } };
+  // main/index.ts names a host's partition after its origin and its pinned certificate's SHA-256; the probe reaches
+  // the host through the same one, so a fingerprint-suffixed name is what it must ask for.
+  const expectedPartition = (withCert: boolean) =>
+    `workstation-${createHash('sha256').update(origin).digest('hex')}${withCert ? `-${certSha}` : ''}`;
   const version: NativeDesktop['version'] = versionFactory(
     netCall,
     { request(options: unknown) {
@@ -58,8 +84,10 @@ function fixture(reply: Reply) {
       };
       return request;
     } },
-    { fromPartition(name: string) { assert.equal(name, 'native-version-probe'); return profile; } }, NativeClientError,
+    { fromPartition(name: string) { fromPartitions.push(name); return profile; } }, NativeClientError,
     { prepare: async () => {} },
+    (withOrigin: string, _owned: boolean, withCert?: string) =>
+      session0.fromPartition(`workstation-${createHash('sha256').update(withOrigin).digest('hex')}${withCert ? `-${createHash('sha256').update(new X509Certificate(withCert).raw).digest('hex')}` : ''}`),
   );
   const unexpected = (): never => assert.fail('version refusal must not access keys, state or the install flow');
   const deps: NativeDeps = {
@@ -68,13 +96,17 @@ function fixture(reply: Reply) {
     open: unexpected, newId: unexpected, clientVersion: '0.3.0-rc.5', minHost: '0.3.0-rc.5',
     async exec(argv) {
       operations.push(argv.join(' '));
+      assert.equal(argv[0], 'cat');
+      if (argv.at(-1) === hostKeyPath) return { code: 0, stderr: '', stdout: 'k\n' };
+      if (argv.at(-1) === '/var/lib/polyforge/station/host/tls/server.crt') {
+        return options.cert ? { code: 0, stderr: '', stdout: cert } : { code: 1, stderr: '', stdout: '' };
+      }
       assert.deepEqual(argv, ['cat', '--', '/var/lib/polyforge/station/host/host.json']);
       return { code: 0, stderr: '', stdout: hostJson };
     },
   };
-  return { version, flow: new NativeRemote(deps), requests, operations, expectedRequest: {
-    method: 'GET', url: `${origin}/api/version`, session: profile, origin, credentials: 'omit', redirect: 'error', cache: 'no-store',
-  } };
+  return { version, flow: new NativeRemote(deps), requests, operations, fromPartitions, expectedPartition,
+    expectedRequest: { method: 'GET', url: `${origin}/api/version`, session: profile, origin, credentials: 'omit', redirect: 'error', cache: 'no-store' } };
 }
 
 function refuses(flow: NativeRemote, message: string | RegExp) {
@@ -91,7 +123,9 @@ test('anonymous 401 refuses the connection as an unconfirmable native host', asy
     const f = fixture({ status: 401, body });
     await refuses(f.flow, /版本接口要求认证，无法确认这是原生主机。/);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
+    assert.deepEqual(f.fromPartitions, [f.expectedPartition(false)]);
+    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json',
+      'cat -- /var/lib/polyforge/station/host/tls/server.crt']);
   }
 });
 
@@ -104,7 +138,8 @@ test('404 keeps its refusal; other HTTP failures are not treated as legacy', asy
     const f = fixture({ status });
     await refuses(f.flow, message);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
+    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json',
+      'cat -- /var/lib/polyforge/station/host/tls/server.crt']);
   }
 });
 
@@ -117,8 +152,18 @@ test('TLS, redirect, and network failures retain their own diagnosis without pro
     const f = fixture(new Error(wire));
     await refuses(f.flow, message);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
+    assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json',
+      'cat -- /var/lib/polyforge/station/host/tls/server.crt']);
   }
+});
+
+test('the probe runs in the host\'s own partition: the certificate read over SSH rides its name and the request', async () => {
+  const f = fixture({ status: 401, body: 'Authentication required' }, { cert: true });
+  await refuses(f.flow, /版本接口要求认证/);
+  assert.deepEqual(f.fromPartitions, [f.expectedPartition(true)]);
+  assert.deepEqual(f.requests, [f.expectedRequest]);
+  assert.deepEqual(f.operations, ['cat -- /var/lib/polyforge/station/host/host.json',
+    'cat -- /var/lib/polyforge/station/host/tls/server.crt']);
 });
 
 test('public metadata still reaches the existing compatibility decision unchanged', async () => {
@@ -128,8 +173,10 @@ test('public metadata still reaches the existing compatibility decision unchange
   assert.deepEqual(valid.requests, [valid.expectedRequest]);
   const legacy = fixture({ status: 200, body: '{"version":"0.3.0-rc.4.dev.5"}' });
   await assert.rejects(legacy.flow.connect('待检查的主机'), /无法确认原生主机的版本声明/);
-  assert.deepEqual(legacy.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
+  assert.deepEqual(legacy.operations, ['cat -- /var/lib/polyforge/station/host/host.json',
+    'cat -- /var/lib/polyforge/station/host/tls/server.crt']);
   const invalid = fixture({ status: 200, body: '<html>' });
   await assert.rejects(invalid.flow.connect('待检查的主机'), /没有返回有效的声明/);
-  assert.deepEqual(invalid.operations, ['cat -- /var/lib/polyforge/station/host/host.json']);
+  assert.deepEqual(invalid.operations, ['cat -- /var/lib/polyforge/station/host/host.json',
+    'cat -- /var/lib/polyforge/station/host/tls/server.crt']);
 });

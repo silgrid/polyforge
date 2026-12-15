@@ -187,7 +187,7 @@ test('a committed install or upgrade drops the prepared record of its version; a
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const host = join(home, '.local/state/polyforge/station/host'), record = join(host, 'prepared.json');
   mkdirSync(host, { recursive: true });
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_prepared', kind: 'upgrade', remote: false }, async () => assert.fail('no command'));
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_prepared', kind: 'upgrade' }, async () => assert.fail('no command'));
   writeFileSync(record, JSON.stringify({ v: 1, version: '0.3.0-rc.7', source: { type: 'dev', sha256: 'a'.repeat(64) } }));
   p.dropPrepared(B);
   assert.equal(existsSync(record), true);

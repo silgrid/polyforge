@@ -4,7 +4,7 @@
 
 主机包由 `native-package.mjs` 打出，它的输入检查与 station 文件清单在 `package.mjs`（见下文「输入」）。包里不带镜像、git 或 Python 运行时；阶段 A 的终端与 workflow 仍用系统 Python。
 
-从仓库根目录运行，准备 Node 24、GNU tar 和根目录 npm 依赖。`--pf-artifact`、`--runtime`、`--web` 的输入布局见下文；pf 的构建戳须与 `--version` 一致，并含提交 SHA。`--hostop` 指向由 HOSTOP 构建的自包含 `hostop.mjs`，不接受源码目录。`--min-client` 是该包声明的兼容下限，由调用方指定。Linux 另须 `--tailscale DIR`（见下文「输入」），Darwin 不带。
+从仓库根目录运行，准备 Node 24、GNU tar 和根目录 npm 依赖。`--pf-artifact`、`--runtime`、`--web` 的输入布局见下文；pf 的构建戳须与 `--version` 一致，并含提交 SHA。`--hostop` 指向由 HOSTOP 构建的自包含 `hostop.mjs`，不接受源码目录。`--min-client` 是该包声明的兼容下限，由调用方指定。两个平台都须 `--tailscale DIR`（见下文「输入」）：Linux 用 `tailscale.json` 钉住的官方发布，darwin 用同版本模块源码构建的产物。
 
 ```sh
 node apps/station/bundle/native-package.mjs --unsigned --arch amd64 \
@@ -22,13 +22,13 @@ node apps/station/bundle/native-package.mjs --unsigned --arch amd64 \
 | `bin/pf`、`bin/pf.mjs`、`runtime/bin/node` | 安装后的 pf 入口用绝对路径调用包的 pf wrapper，wrapper 始终用同包 Node；`pf aihub` 找 `station/aihub/aihub` |
 | `station/station.mjs`、`package.json`、`aihub/`、`adapters/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
 | `hostop/hostop.mjs` | 客户端用版本目录的 `runtime/bin/node` 运行，不能从 station 拉起 |
-| `tailscale/tailscale`、`tailscale/tailscaled`、`tailscale/LICENSE`（仅 Linux） | 主机自带的 Tailscale 节点：hostop 的第三个 systemd 单元运行 `tailscaled`，`tailscale` CLI 做 Serve 与登录；发布工具按 `tailscale.json` 的钉值准备 |
+| `tailscale/tailscale`、`tailscale/tailscaled`、`tailscale/LICENSE` | 主机自带的 Tailscale 节点：Linux 主机的第三个 systemd 单元与 Mac 本机主机的看管器运行 `tailscaled`，`tailscale` CLI 做 Serve 与登录；发布工具对 Linux 按 `tailscale.json` 的钉值取官方发布，对 darwin 用同版本模块源码构建（`tools/release/lib/common.sh` 的 `tailscale_source_dir`） |
 | `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_butler/handbook.md` 是通用手册 |
 | `bin/pf-pty`（仅 Darwin） | 原生站点网页终端的 Go PTY 助手，随站点源码一同构建（须支持 `--cwd-fd=3`） |
 
 包里没有 systemd unit 与 sudoers：它们只由 hostop 的 root-setup 生成。
 
-开发版运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。Linux 目标按 `tailscale.json` 的钉值下载并核对 pkgs.tailscale.com 的归档与 LICENSE（与发布工具同一条钉值）。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。tar 先写成 `.partial`，再写 `.sha256`，最后改名；发现端只认同时有 tar 与 sidecar 的产物。每个目标系统只留最新三对开发版。客户端开发版由 `tools/dev-build.sh client` 出（见 `tools/release/README.md`）。
+开发版运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。Linux 目标按 `tailscale.json` 的钉值下载并核对 pkgs.tailscale.com 的归档与 LICENSE（与发布工具同一条钉值）；darwin 目标用同版本的 `tailscale.com` 模块源码交叉构建 `tailscale` 与 `tailscaled`（`-tags ts_omit_logtail -trimpath`，与发布工具同一构建），LICENSE 取自该模块源码。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。tar 先写成 `.partial`，再写 `.sha256`，最后改名；发现端只认同时有 tar 与 sidecar 的产物。每个目标系统只留最新三对开发版。客户端开发版由 `tools/dev-build.sh client` 出（见 `tools/release/README.md`）。
 
 在 Linux 构建机上给上述开发版命令加 `--os darwin --arch arm64 --pf-pty <文件> --runtime-tarball <文件>`：AIHub 以 `GOOS=darwin CGO_ENABLED=0` 交叉编译，PTY 由调用方提供，Node 使用本地 `node-v<版本>-darwin-arm64.tar.gz`。开发入口按 `runtime.json` 的 `sha256.darwin-arm64` 校验官方归档，不自动下载。完整构建还需真实 Darwin PTY 助手。Mac 安装和签名发版不由此入口提供。
 
@@ -52,13 +52,14 @@ runtime/                本平台的 Node：nodejs.org 官方归档里的 bin/no
 ├── bin/node
 └── LICENSE
 
-tailscale/（仅 Linux）  主机自带的 Tailscale 节点：pkgs.tailscale.com 官方归档里的 tailscale 与 tailscaled，
-├── tailscale            加同版本的 LICENSE，别的都不要
+tailscale/                主机自带的 Tailscale 节点：Linux 用 pkgs.tailscale.com 官方归档里的 tailscale 与 tailscaled，加同版本的
+                          LICENSE；darwin 用同版本 tailscale.com 模块源码构建的两个二进制与模块里的 LICENSE。别的都不要
+├── tailscale
 ├── tailscaled
 └── LICENSE
 ```
 
-Node 的版本和各平台归档的 sha256 钉在 `runtime.json`；Tailscale 的版本、两个 Linux 架构归档与 LICENSE 的 sha256 钉在 `tailscale.json`（版本与 `apps/android/tsbridge/go.mod` 的 `tailscale.com` 模块同升，发布工具的 `tailscale_dir` 与 `tools/dev-build.sh` 都按它下载并核对）。
+Node 的版本和各平台归档的 sha256 钉在 `runtime.json`；Tailscale 的版本、两个 Linux 架构归档与 LICENSE 的 sha256 钉在 `tailscale.json`（版本与 `apps/android/tsbridge/go.mod` 的 `tailscale.com` 模块同升，发布工具的 `tailscale_dir` 与 `tools/dev-build.sh` 都按它下载并核对；darwin 无钉值，`tailscale_source_dir` 用该版本的模块源码构建，版本即钉值）。
 
 - `pf`：不能是 ELF，必须通过 `node --check`；打包器运行一次 `pf --json version`，取它的 version 和 commit 给 station 盖戳。`bin/pf` 不来自制品：打包器写入固定的 sh 包装（`PF_WRAPPER`），按 `$0` 找到版本目录，用同包的 `runtime/bin/node` 运行旁边的 `pf.mjs`；`$0` 不是以 `/bin/pf` 结尾的绝对路径时退出 70。
 - 车道由工作空间按需复制；出厂车道随 Bundle 只读提供。

@@ -2,6 +2,7 @@ import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { tailscaleCliPath, tailscaleSocket } from '@polyforge/host';
 import { OpError } from './operations.ts';
 import { accountPaths, command, node, sync, type Account, type AppServices, type Command } from './linux.ts';
 import type { UninstallPlatform } from './uninstall.ts';
@@ -78,6 +79,10 @@ export function darwinUninstallPlatform(account: Account, layout: ReturnType<typ
       await services.stop(port());
     },
     removeSystem: async () => true,
+    async logout() {
+      // The built-in node's own CLI over its socket; a stopped node or a missing binary only makes this a harmless failure.
+      await cmd(tailscaleCliPath(layout.install), ['--socket', tailscaleSocket(layout.state), 'logout'], account.home);
+    },
     async removeFiles() {
       rmSync(layout.entry, { force: true });
       rmSync(layout.install, { recursive: true, force: true });

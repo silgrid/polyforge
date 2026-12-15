@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { probeHubAt, superviseDarwinHost } from '../src/main/darwin-supervisor.ts';
 
-type Service = 'aihub' | 'station';
+type Service = 'aihub' | 'station' | 'tailscaled';
 
 function fixture(t: TestContext, initiallyHeld = false, invalidCommand = false) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
@@ -20,11 +20,13 @@ function fixture(t: TestContext, initiallyHeld = false, invalidCommand = false) 
   const probes: { resolve: (ready: boolean) => void; reject: (error: Error) => void }[] = [];
   const alerts: string[] = [];
   let activeOp = false;
+  // The host's own Tailscale node: off unless a test turns it on (host.json's switch is the app's own read).
+  let nodeOn = false;
   const host = superviseDarwinHost({
     holdPath,
     command(service) {
       if (invalidCommand) throw new TypeError('invalid argv');
-      return { file: service, args: [] };
+      return service === 'tailscaled' ? nodeOn ? { file: service, args: [] } : undefined : { file: service, args: [] };
     },
     hostOpActive: () => activeOp,
     onCrashLoop: service => alerts.push(service),
@@ -50,7 +52,8 @@ function fixture(t: TestContext, initiallyHeld = false, invalidCommand = false) 
     await Promise.resolve();
   }
   return { calls, hold, exit, ready, alerts, host, tick: (ms = 200) => t.mock.timers.tick(ms),
-    activeOp: (active: boolean) => { activeOp = active; }, validCommand: () => { invalidCommand = false; } };
+    activeOp: (active: boolean) => { activeOp = active; }, validCommand: () => { invalidCommand = false; },
+    node: (on: boolean) => { nodeOn = on; } };
 }
 
 test('the readiness probe asks the built-in AIHub on the port it was given', async t => {
@@ -207,4 +210,64 @@ test('quit during backoff stops the surviving hub and cannot relaunch station', 
   assert.equal(await done, true);
   f.tick(30_000);
   assert.deepEqual(f.calls, ['start:aihub', 'start:station', 'stop:aihub']);
+});
+
+test('the built-in node starts beside the readiness chain and never gates the station', async t => {
+  const f = fixture(t);
+  f.node(true);
+  f.tick();
+  assert.deepEqual(f.calls, ['start:aihub', 'start:tailscaled']);
+  await f.ready();
+  f.tick();
+  assert.deepEqual(f.calls, ['start:aihub', 'start:tailscaled', 'start:station']);
+});
+
+test('the switch off stops the running node; on again starts it back', async t => {
+  const f = fixture(t);
+  f.node(true);
+  f.tick();
+  f.node(false);
+  f.tick();
+  assert.deepEqual(f.calls.slice(0, 3), ['start:aihub', 'start:tailscaled', 'stop:tailscaled']);
+  f.exit('tailscaled');
+  f.tick(30_000);
+  assert.equal(f.calls.filter(call => call === 'start:tailscaled').length, 1);
+  f.node(true);
+  f.tick();
+  assert.deepEqual(f.calls.slice(3), ['start:tailscaled']);
+});
+
+test('the switch off never starts the node, and hold and quit stop it with the services', async t => {
+  const f = fixture(t);
+  f.tick();
+  assert.deepEqual(f.calls, ['start:aihub']);
+  await f.ready();
+  assert.deepEqual(f.calls, ['start:aihub', 'start:station']);
+  f.node(true);
+  f.tick();
+  f.hold(true);
+  f.tick();
+  assert.deepEqual(f.calls.slice(2), ['start:tailscaled', 'stop:station']);
+  f.exit('station');
+  f.exit('aihub');
+  assert.deepEqual(f.calls.slice(2), ['start:tailscaled', 'stop:station', 'stop:aihub', 'stop:tailscaled']);
+  f.exit('tailscaled');
+  f.tick();
+  assert.equal(f.calls.length, 6);
+});
+
+test('the node exits back off on its own without the host\'s crash-loop alert', async t => {
+  const f = fixture(t);
+  f.node(true);
+  f.tick();
+  let starts = 1;
+  for (const seconds of [1, 2]) {
+    f.exit('tailscaled');
+    f.tick(seconds * 1_000 - 1);
+    assert.equal(f.calls.filter(call => call === 'start:tailscaled').length, starts);
+    f.tick(1);
+    starts++;
+    assert.equal(f.calls.filter(call => call === 'start:tailscaled').length, starts);
+  }
+  assert.deepEqual(f.alerts, []);
 });

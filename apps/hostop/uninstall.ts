@@ -6,6 +6,9 @@ export interface UninstallPlatform {
   resume(): Promise<void>;
   sleep(ms: number): Promise<void>;
   stop(): Promise<void>;
+  /** Signs the built-in node out before its state directory goes (the Mac app's own node); its failure never blocks
+   * the removal, and a host without a node simply has none. */
+  logout?(): Promise<void>;
   /** False while an ordinary account's system files remain: only the root uninstall program can remove them. */
   removeSystem(): Promise<boolean>;
   removeFiles(): Promise<void>;
@@ -35,6 +38,8 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
       }
     }],
     ['uninstall-stop', async () => {
+      // While the node still runs, sign it out once so the state data removal drops its login too; failure is tolerated.
+      if (opts.deleteData) await p.logout?.().catch(() => {});
       await p.stop();
     }],
     ['uninstall-system', async () => {

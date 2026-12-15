@@ -3,3 +3,4 @@ export { HostMemoryNotice, type HostNoticeListener } from './HostMemoryNotice.ts
 export { SettingsFeedback } from './settings/SettingsFeedback.tsx';
 export { SettingsGitHub } from './settings/SettingsGitHub.tsx';
 export { SettingsHealth } from './settings/SettingsHealth.tsx';
+export { SettingsMobileAccess, mobileAccessText } from './settings/SettingsMobileAccess.tsx';

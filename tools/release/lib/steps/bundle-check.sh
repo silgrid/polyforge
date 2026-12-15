@@ -4,8 +4,9 @@
 #              the tar's sha256 and its .release.json); published = PUBLISHED;
 #  tar         unpacked into W/bundle-check/<platform>; .release.json = {version, platform, commit = the frozen commit,
 #              minClient}; bin/pf.mjs = W/pf-artifact/<platform>/pf, station/aihub/aihub its aihub (executable),
-#              darwin's bin/pf-pty its pf-pty; runtime/ = runtime_dir's bin/node and LICENSE; on Linux tailscale/ =
-#              tailscale_dir's tailscale, tailscaled and LICENSE (tailscale.json pins); hostop/hostop.mjs = the
+#              darwin's bin/pf-pty its pf-pty; runtime/ = runtime_dir's bin/node and LICENSE; tailscale/ = tailscale_dir's
+#              tailscale, tailscaled and LICENSE on Linux (tailscale.json pins), tailscale_source_dir's on darwin (that
+#              version's source build); hostop/hostop.mjs = the
 #              one package built; workflows/ = the artifact's file for file;
 #              station/skills/{polyforge,output-format,lane-authoring} = the artifact's; web/ = W/web, none of PAGE_FORBIDDEN in its JS
 #              (common.sh page_text_scan; precheck.sh scans a fresh build:web the same way before the freeze).
@@ -15,7 +16,7 @@ set -euo pipefail
 need_context
 need_channel_context
 
-note "每个平台：信封验签（native-envelope.mjs verify）→ tar 解包到 W/bundle-check/<platform> → 与 pf 制品、runtime、hostop、web 逐字节比"
+note "每个平台：信封验签（native-envelope.mjs verify）→ tar 解包到 W/bundle-check/<platform> → 与 pf 制品、runtime、tailscale、hostop、web 逐字节比"
 if dry; then exit 0; fi
 
 same_tree() {   # same_tree EXTRACTED REFERENCE [SKIP]: every file under EXTRACTED but ./SKIP equals REFERENCE's file of that path
@@ -53,9 +54,11 @@ for platform in "${PLATFORMS[@]}"; do
   for f in bin/node LICENSE; do cmp -s "$x/runtime/$f" "$runtime/$f" || die "$platform runtime/$f 不是 runtime.json 钉住的 Node 的"; done
   if [[ $os == linux ]]; then
     ts=$(tailscale_dir "$platform") || die "准备不了 $platform 的 Tailscale"
-    [[ -x $x/tailscale/tailscale && -x $x/tailscale/tailscaled ]] || die "$platform tailscale/ 的二进制没有执行位"
-    for f in tailscale tailscaled LICENSE; do cmp -s "$x/tailscale/$f" "$ts/$f" || die "$platform tailscale/$f 不是 tailscale.json 钉住的 Tailscale 的"; done
+  else
+    ts=$(tailscale_source_dir "$platform") || die "构建不了 $platform 的 Tailscale（源码）"
   fi
+  [[ -x $x/tailscale/tailscale && -x $x/tailscale/tailscaled ]] || die "$platform tailscale/ 的二进制没有执行位"
+  for f in tailscale tailscaled LICENSE; do cmp -s "$x/tailscale/$f" "$ts/$f" || die "$platform tailscale/$f 与本次准备的 Tailscale 不同"; done
   cmp "$x/hostop/hostop.mjs" "$W/bundle/hostop.mjs" || die "$platform hostop/hostop.mjs 不是本次构建的"
   n_flow=$(same_tree "$x/workflows" "$art/workflows") || die "$platform workflows/ 与 pf 制品不同"
   [[ $n_flow == "$(cd "$art/workflows" && find . -type f | wc -l)" ]] || die "$platform workflows/ 的文件数与 pf 制品不同"

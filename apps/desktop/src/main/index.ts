@@ -22,6 +22,7 @@ import type {
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { parseHostCert } from '@polyforge/host';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
 import { quitFlow } from './app-quit.ts';
@@ -38,6 +39,7 @@ import { localSessionToken } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
 import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
+import { certSha256 } from './host-trust.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
@@ -335,44 +337,45 @@ function noteResult(id: WorkstationId | undefined, result: WorkstationResult) {
   if (id && status) setStatus(id, status);
 }
 
-/** A host page's partition: the local host's owned one; else a memory-only one per origin. */
-function partitionName(origin: string, owned: boolean) {
+/** A host page's partition: the local host's owned one; else a memory-only one per origin, and per pinned certificate —
+ * a rotated certificate keeps its old verdicts cached in the old partition, so it moves to a new one (host-trust.ts). */
+function partitionName(origin: string, owned: boolean, cert?: string) {
   if (owned) return 'workstation-owned';
-  return `workstation-${createHash('sha256').update(origin).digest('hex')}`;
+  return `workstation-${createHash('sha256').update(origin).digest('hex')}${cert !== undefined ? `-${certSha256(cert)}` : ''}`;
 }
 
-function workstationSession(origin: string, owned: boolean) {
+function workstationSession(origin: string, owned: boolean, cert?: string) {
   // Memory-only profiles keep login state out of the launcher and isolate hosts by origin, including port: cookies
   // ignore the port, so two hosts on one machine would otherwise share a login.
-  const profile = session.fromPartition(partitionName(origin, owned));
+  const profile = session.fromPartition(partitionName(origin, owned, cert));
   // The host page's own origin may write and read the clipboard (HOST_PAGE_PERMISSIONS); every other request and check
   // is refused. The page still copies through execCommand where an older app refuses (renderer clipboard.ts).
   profile.setPermissionRequestHandler((_contents, permission, reply, details) =>
     reply(allowsPermission(origin, permission, details.requestingUrl)));
   profile.setPermissionCheckHandler((_contents, permission, requesting, details) =>
     allowsPermission(origin, permission, requesting, details.embeddingOrigin));
-  // A remote host's partition: its proxy mode as saved (remoteSession waits for it).
-  if (!owned) void partitions.prepare(profile, origin);
+  // A remote host's partition: its proxy mode and pinned certificate as saved (remoteSession waits for them).
+  if (!owned) void partitions.prepare(profile, origin, cert);
   return profile;
 }
 
-/** `origin`'s remote host partition once its proxy mode applies: every request to a remote host starts here. */
-async function remoteSession(origin: string) {
-  const profile = workstationSession(origin, false);
-  await partitions.prepare(profile, origin);
+/** `origin`'s remote host partition once its proxy mode and pinned certificate apply: every request to a remote host starts here. */
+async function remoteSession(origin: string, cert?: string) {
+  const profile = workstationSession(origin, false, cert);
+  await partitions.prepare(profile, origin, cert);
   return profile;
 }
 
 /** `origin`'s proxy mode changed: applied to its partition, whose connections reopen under it. */
-function applyProxy(origin: string): Promise<void> {
-  return partitions.changed(workstationSession(origin, false), origin)
+function applyProxy(origin: string, cert?: string): Promise<void> {
+  return partitions.changed(workstationSession(origin, false, cert), origin, cert)
     .catch(error => console.error('Cannot apply a host\'s proxy mode:', error));
 }
 
 function probeHost(row: RemoteRecord): Promise<void> {
   const running = probes.get(row.id);
   if (running) return running;
-  const task = remoteSession(row.origin).then(profile => probe(netRequest(net, profile, row.origin))).then(status => {
+  const task = remoteSession(row.origin, row.cert).then(profile => probe(netRequest(net, profile, row.origin))).then(status => {
     if (remotes.get(row.id)?.origin === row.origin) setStatus(row.id, status);
   }).finally(() => probes.delete(row.id));
   probes.set(row.id, task);
@@ -387,9 +390,9 @@ function probeStale() {
   }
 }
 
-/** Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. */
-async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal) {
-  const profile = await remoteSession(origin);
+/** Signs `origin`'s partition in with `key` (its pinned `cert` beyond the system's); `name` names the host in the failure sentences. */
+async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal, cert?: string) {
+  const profile = await remoteSession(origin, cert);
   return signIn({
     request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
@@ -536,16 +539,16 @@ function hostFailed(host: HostView, message: string) {
 }
 
 /** A new page for the host, attached hidden under the shown one (stage) until it loads; in `opening` meanwhile. */
-function createHostView(id: WorkstationId, origin: string): HostView {
+function createHostView(id: WorkstationId, origin: string, cert?: string): HostView {
   const current = mainStage();
   const view = new WebContentsView({
     // Every host page gets the Client App bridge.
     webPreferences: {
-      ...isolatedPreferences, session: workstationSession(origin, id === LOCAL_ID), preload: join(__dirname, '../preload/local-workstation.js'),
+      ...isolatedPreferences, session: workstationSession(origin, id === LOCAL_ID, cert), preload: join(__dirname, '../preload/local-workstation.js'),
     },
   });
   const contents = view.webContents;
-  const host: HostView = { id, origin, view, contents, partition: partitionName(origin, id === LOCAL_ID) };
+  const host: HostView = { id, origin, view, contents, partition: partitionName(origin, id === LOCAL_ID, cert) };
   const previous = opening.get(id);
   if (previous) dropHost(previous);
   opening.set(id, host);
@@ -656,17 +659,17 @@ async function withSwitch<T extends object>(task: () => Promise<WorkstationResul
 async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   const cached = hosts.get(row.id);
   // A page from before the host's CA changed lives in another partition: a new page replaces it (present).
-  if (cached && cached.origin === row.origin && !cached.contents.isDestroyed() && cached.partition === partitionName(row.origin, false)) {
+  if (cached && cached.origin === row.origin && !cached.contents.isDestroyed() && cached.partition === partitionName(row.origin, false, row.cert)) {
     present(cached);
     return { ok: true };
   }
   const key = await remotes.readKey(row.id).catch(() => undefined);
   if (key === undefined) return authFailure('key-rejected', row.name);
-  const signedIn = await signInRemote(row.origin, row.name, key, true);
+  const signedIn = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
   noteResult(row.id, signedIn);
   if (!signedIn.ok) return signedIn;
   if (quitting || remotes.get(row.id)?.origin !== row.origin) return notFound();
-  const host = createHostView(row.id, row.origin);
+  const host = createHostView(row.id, row.origin, row.cert);
   const loaded = await loadHost(host);
   if (!loaded.ok) {
     dropHost(host);
@@ -932,11 +935,14 @@ const text = (value: unknown) => typeof value === 'string' ? value : undefined;
 const networkFailure = (): WorkstationFailure => ({ ok: false, code: 'invalid', field: 'origin', message: WORKSTATION_COPY.err.network });
 
 /** Checks, signs in, saves and opens a new remote host; nothing stays saved when any step fails. */
-function addHost(input: { name: unknown; origin: unknown; key: unknown }, signal?: AbortSignal) {
+function addHost(input: { name: unknown; origin: unknown; key: unknown; cert?: unknown }, signal?: AbortSignal) {
   return withSwitch<{ id: WorkstationId }>(async () => {
     await remotesLoaded;
     // The page may be another version: check everything again with the page's own rules.
     const draft: WorkstationDraft = { name: text(input.name) ?? '', origin: text(input.origin) ?? '', key: text(input.key) ?? '' };
+    // The pinned certificate comes from the SSH install that read it on the host (remote-install.ts), never a page.
+    const cert = text(input.cert);
+    if (cert !== undefined && !parseHostCert(cert)) return networkFailure();
     const saved = remotes.list();
     const issue = draftIssue(draft, { names: saved.map(row => row.name), origins: saved.map(row => row.origin) });
     if (issue) return issueFailure(issue);
@@ -947,7 +953,7 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown }, signal
     // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
     if (signal?.aborted) return cancelled();
     if (!signedIn.ok) return signedIn;
-    const added = await remotes.add({ name, origin, key: draft.key });
+    const added = await remotes.add({ name, origin, key: draft.key, ...(cert !== undefined && { cert }) });
     if (!added.ok) return issueFailure(added);
     const opened = await openRemote(added.record);
     if (!opened.ok) {
@@ -963,9 +969,9 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown }, signal
 /** Closes a removed or moved host's page and clears its partition and status; the host itself is untouched. */
 function forget(row: RemoteRecord) {
   const cached = hosts.get(row.id);
-  if (cached && cached.origin === row.origin) dropHost(cached);
+  if (cached && cached.origin === row.origin && cached.partition === partitionName(row.origin, false, row.cert)) dropHost(cached);
   statuses.delete(row.id);
-  const profile = workstationSession(row.origin, false);
+  const profile = workstationSession(row.origin, false, row.cert);
   void Promise.all([profile.clearStorageData(), profile.clearCache()])
     .catch(error => console.error('Cannot clear a removed host\'s data:', error));
 }
@@ -1011,13 +1017,13 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
       // A new address or key counts only once the host accepts it.
       const key = wanted.key ?? await remotes.readKey(row.id).catch(() => undefined);
       if (!key) return authFailure('key-rejected', row.name);
-      const checked = await signInRemote(origin, wanted.name?.trim() || row.name, key, false);
+      const checked = await signInRemote(origin, wanted.name?.trim() || row.name, key, false, undefined, row.cert);
       if (!checked.ok) return checked;
     }
     const updated = await remotes.update(row.id, { ...wanted, ...(moved && { origin }) });
     if (!updated.ok) return issueFailure(updated);
     // A new proxy mode: the host's page reconnects under it at once.
-    if (!moved && wanted.proxy !== undefined && wanted.proxy !== (row.proxy ?? 'system')) await applyProxy(origin);
+    if (!moved && wanted.proxy !== undefined && wanted.proxy !== (row.proxy ?? 'system')) await applyProxy(origin, row.cert);
     if (moved) {
       const old = hosts.get(row.id);
       // The shown host moved: open it at its new address first, then the old page goes.
@@ -1058,14 +1064,25 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const window = stage?.window;
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
-  aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, native: {
+  aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost,
+  async readdressed(id, record) {
+    // A committed readdress on saved host `id`: its record moves to the host's new origin and certificate, and its
+    // page to the partition they name (the old one's verdicts stay pinned to what they were).
+    const row = remotes.get(id);
+    if (!row) return;
+    const updated = await remotes.update(id, { origin: record.origin, ...(record.cert !== undefined && { cert: record.cert }) });
+    if (!updated.ok) return;
+    if (currentId === id) await openRemote(updated.record).catch(error => console.error('Cannot reopen a readdressed host:', error));
+    forget(row);
+    announce();
+  }, native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
     channel: effectiveChannel(updateChannel), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
-  async version(origin) {
-    // The probe's partition goes through the same proxy rules as the host's page partition would.
-    const profile = session.fromPartition('native-version-probe');
-    await partitions.prepare(profile, origin);
+  async version(origin, cert) {
+    // The probe runs in the host's own partition — its pinned certificate and its proxy rules — and asks for nothing private.
+    const profile = workstationSession(origin, false, cert);
+    await partitions.prepare(profile, origin, cert);
     const answer = await netCall(net, profile, origin, '/api/version', {
       method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
     });
@@ -1156,7 +1173,7 @@ async function testHost(input: unknown, signal?: AbortSignal): Promise<Workstati
     if (!stored) return issueFailure(keyIssue('')!);
     key = stored;
   }
-  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal);
+  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal, saved?.cert);
   if (signal?.aborted) return cancelled();
   noteResult(remotes.list().find(row => row.origin === origin)?.id, result);
   return result;
@@ -1275,6 +1292,8 @@ void app.whenReady().then(() => {
       login: app,
       blocker: powerSaveBlocker,
       fetch: url => net.fetch(url),
+      openExternal(url) { void shell.openExternal(url); },
+      ipc: ipcMain,
       async channel() {
         const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
           channel: effectiveChannel(updateChannel), platform: 'darwin/arm64', clientVersion: app.getVersion(),

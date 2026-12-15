@@ -4,6 +4,9 @@ const user = ['user'] as const;
 const login = ['user', 'device'] as const;
 import { laneOps, ownerInbox } from './management.ts';
 const everyone = ['none', 'user', 'device', 'step', 'task', 'butler'] as const;
+// The phone app reads its host's own certificate here before it pairs; a public certificate, nothing secret — but the
+// step and task agents never reach it.
+const noAgents = ['none', 'user', 'device', 'butler'] as const;
 
 // The page client's operations (wire/client/page-client.ts): named so its calls expand them through client(transport)
 // (client.ts) instead of hand-written paths. Every row also sits in httpOps below, the table a page request is checked
@@ -81,6 +84,7 @@ export const httpOps = [
   pageAuth.signOut,
   op('http', 'POST /api/devices/claim', everyone),
   op('http', 'POST /api/devices/login', everyone),
+  op('http', 'GET /api/devices/ca', noAgents),
   op('http', 'GET /api/version', everyone, 'native'),
   op('http', 'POST /api/workstation/maintenance', login, 'standard'),
   op('http', '* /preview/{path...}', login, 'standard'),

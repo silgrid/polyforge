@@ -1,4 +1,4 @@
-import type { AppFileResult, AppFileSource, PageBridge, SshFailureCode, WorkstationStatus } from '@polyforge/ui/kit/browser';
+import type { AppFileResult, AppFileSource, MobileAccessBridge, PageBridge, SshFailureCode, WorkstationStatus } from '@polyforge/ui/kit/browser';
 // The Electron client exposes this bridge to the workstation page it shows; a browser tab has none.
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
@@ -208,6 +208,8 @@ export type ClientAppBridge = PageBridge & {
   linuxSandbox?(): Promise<import('./linux-sandbox.ts').LinuxSandbox>;
   /** Switching between and adding hosts. */
   workstations: ClientWorkstations;
+  /** The Mac app's built-in Tailscale node (设置 › 主机 › 对外访问 › 手机): the phones' way to this Mac's host. */
+  mobileAccess?: MobileAccessBridge;
   /** Installing a remote host over SSH. */
   remoteInstall: RemoteInstall;
   nativeRemote?: import('./native-remote-bridge.ts').NativeRemoteBridge;
@@ -365,6 +367,13 @@ export const CLIENT_WORKSTATIONS = {
 export const CLIENT_SETTINGS = {
   ready: 'client-settings:ready',
   request: 'client-settings:request',
+} as const;
+
+/** The built-in Tailscale node's channels (page → main), for the host preload and the Mac app's own host only. */
+export const CLIENT_MOBILE_ACCESS = {
+  state: 'client-mobile-access:state',
+  setEnabled: 'client-mobile-access:set-enabled',
+  login: 'client-mobile-access:login',
 } as const;
 
 /**

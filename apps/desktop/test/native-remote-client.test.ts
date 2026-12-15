@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import type { HostOpState } from '@polyforge/host';
@@ -8,6 +12,8 @@ import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent } from '.
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
 const origin = 'https://box.test-tail.ts.net';
+// The address the remote-install dialog names: a host on its own, the port rides the picked pair.
+const installAddress = '192.0.2.10';
 const sha256 = 'b'.repeat(64);
 const version = '0.3.0-rc.5-local.20261211T0930';
 const archive = `polyforge-host-${version}-linux-amd64.tar`;
@@ -15,8 +21,20 @@ const hostJson = JSON.stringify({ origin, preview: `${origin}:8443` });
 const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '20261211T093210Z-0.3.0-rc.4-to-0.3.0-rc.5' };
 const listening = (...ports: number[]) => ports.map(port => `LISTEN 0      128          *:${port}        *:*`).join('\n');
 
+/** The self-signed certificate the SSH flow reads at host/tls/server.crt, as openssl makes it for this suite. */
+const hostCert = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-remote-client-'));
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
+      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=box.test-tail.ts.net']);
+    return readFileSync(join(dir, 'server.crt'), 'utf8');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+
 function fixture() {
   let saved: NativeIntent | null = null;
+  // The certificate the host serves, as `cat -- <state>/host/tls/server.crt` reads it; undefined: no such file.
+  let tlsCrt: string | undefined;
   // Releases unpacked on the fake host, by version: prepare adds them.
   const staged = new Map<string, { type: 'dev' | 'channel'; sha256: string }>();
   const calls: string[][] = [];
@@ -24,11 +42,14 @@ function fixture() {
   const deps: NativeDeps = {
     async exec(argv) {
       calls.push([...argv]);
+      if (argv.at(-1) === `${hostDir}/tls/server.crt`) {
+        return tlsCrt === undefined ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: tlsCrt, stderr: '' };
+      }
       const stdout = ({
         'uname -sm': 'Linux x86_64', 'id -u': '0', 'uname -r': '6.8.0-linux',
         'getconf GNU_LIBC_VERSION': 'glibc 2.28', 'systemctl --version': 'systemd 255',
         'ps -p 1 -o comm=': 'systemd', 'systemctl show --property=LoadState,User -- polyforge-station.service': 'LoadState=not-found\nUser=',
-        'ss -H -ltn': '',
+        'ss -H -ltnp': '',
         [`cat -- ${hostDir}/host.json`]: hostJson,
         'df -Pk -- /opt /var/lib': 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 9000000 1 8000000 0% /\n/dev/a 9000000 1 8000000 0% /',
         'getent passwd 0': 'root:x:0:0:root:/root:/bin/bash',
@@ -54,8 +75,8 @@ function fixture() {
     async poll(dir, op) { assert.equal(dir, hostDir); assert.deepEqual(op, saved?.op); return { status: 'committed', events: [{ step: 'install', ev: 'committed' }] }; },
     async readIntent() { return saved; },
     async writeIntent(intent) { saved = structuredClone(intent); order.push('persist'); },
-    async version(got) { assert.equal(got, origin); return { version, minClient: '0.3.0-rc.4' }; },
-    async open(got, _name, key) { assert.equal(got, origin); assert.equal(key, 'a-fixture-value'); order.push('open'); },
+    async version(got, cert) { assert.equal(got, origin); assert.equal(cert, tlsCrt); return { version, minClient: '0.3.0-rc.4' }; },
+    async open(got, _name, key, cert) { assert.equal(got, origin); assert.equal(key, 'a-fixture-value'); assert.equal(cert, tlsCrt); order.push('open'); },
     newId: () => 'op_20261211T093000Z_ab12',
     clientVersion: '0.3.0-rc.5',
     minHost: '0.3.0-rc.4',
@@ -65,7 +86,8 @@ function fixture() {
     const source = v && staged.get(v);
     return source ? JSON.stringify({ version: v, minClient: '0.3.0-rc.4', source }) : undefined;
   }
-  return { deps, calls, order, staged, get intent() { return saved; } };
+  return { deps, calls, order, staged, get intent() { return saved; },
+    get tls() { return tlsCrt; }, set tls(value: string | undefined) { tlsCrt = value; } };
 }
 
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
@@ -74,11 +96,12 @@ test('a trusted root install prepares before launch and retains its intent acros
   const check = await flow.preflight();
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
   assert.deepEqual(check.versions, [version]);
-  await flow.start({ kind: 'install', version });
+  assert.equal(check.port, 8443, 'the preflight names the page port it picked, the dialog\'s default');
+  await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
   assert.deepEqual(f.intent?.op, {
     id: 'op_20261211T093000Z_ab12', kind: 'install', releaseDir: `${releases}/${version}`, to: version,
-    client: 'desktop', remote: true, port: 30141, aihubPort: 8420, releaseSource: { type: 'dev', sha256 },
+    client: 'desktop', address: '192.0.2.10:8443', port: 8443, aihubPort: 8420, releaseSource: { type: 'dev', sha256 },
   });
   assert.equal((await new NativeRemote(f.deps).poll())?.status, 'committed');
 });
@@ -86,15 +109,40 @@ test('a trusted root install prepares before launch and retains its intent acros
 test('busy default ports move to the next free pair and travel with the install operation', async () => {
   const f = fixture();
   const exec = f.deps.exec;
-  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: listening(30141, 30142, 8420), stderr: '' }) : exec(argv, stdin);
+  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: listening(8443, 8444, 8420), stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
   const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
   assert.equal(row?.status, 'pass');
-  assert.equal(row?.message, '将使用 30143、30144（AIHub 8421）。');
-  await flow.start({ kind: 'install', version });
+  assert.equal(row?.message, '将使用 8445、8446（AIHub 8421）。');
+  await flow.start({ kind: 'install', version, address: installAddress });
   const op = f.intent?.op;
   assert.ok(op?.kind === 'install');
-  assert.deepEqual({ port: op.port, aihubPort: op.aihubPort }, { port: 30143, aihubPort: 8421 });
+  assert.deepEqual({ address: op.address, port: op.port, aihubPort: op.aihubPort },
+    { address: '192.0.2.10:8445', port: 8445, aihubPort: 8421 });
+});
+
+test('a port the user names is checked as given: a taken one fails the check naming its holder, a free one is used', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  const held = (port: number, name?: string) =>
+    `LISTEN 0      128          *:${port}        *:*` + (name ? `    users:(("${name}",pid=9,fd=6))` : '');
+  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: [held(8420), held(9443, 'nginx')].join('\n'), stderr: '' }) : exec(argv, stdin);
+  const flow = new NativeRemote(f.deps);
+  const row = (await flow.preflight(9443)).checks.find(row => row.id === 'ports');
+  assert.equal(row?.status, 'fail');
+  assert.equal(row?.message, '指定的端口对不空闲：9443 已被 nginx 占用。不会自动换端口，请释放后重试。');
+  await assert.rejects(flow.start({ kind: 'install', version, address: installAddress, port: 9443 }), /预检未通过/);
+  const refused = f.intent;
+  assert.ok(refused === null, 'a refused port choice starts no operation');
+  f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: held(8420), stderr: '' }) : exec(argv, stdin);
+  const free = (await flow.preflight(9443)).checks.find(row => row.id === 'ports');
+  assert.equal(free?.status, 'pass');
+  assert.equal(free?.message, '将使用 9443、9444（AIHub 8421）。');
+  await flow.start({ kind: 'install', version, address: installAddress, port: 9443 });
+  const op = f.intent?.op;
+  assert.ok(op?.kind === 'install');
+  assert.deepEqual({ address: op.address, port: op.port, aihubPort: op.aihubPort },
+    { address: '192.0.2.10:9443', port: 9443, aihubPort: 8421 });
 });
 
 test('an installed host keeps the ports its configuration already names, even when others are free', async () => {
@@ -106,7 +154,7 @@ test('an installed host keeps the ports its configuration already names, even wh
   const flow = new NativeRemote(f.deps);
   const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
   assert.equal(row?.message, '将使用 30145、30146（AIHub 8420）。');
-  await flow.start({ kind: 'install', version });
+  await flow.start({ kind: 'install', version, address: installAddress });
   const op = f.intent?.op;
   assert.ok(op?.kind === 'install');
   assert.deepEqual({ port: op.port, aihubPort: op.aihubPort }, { port: 30145, aihubPort: 8420 });
@@ -115,14 +163,14 @@ test('an installed host keeps the ports its configuration already names, even wh
 test('a full port range fails the preflight instead of drifting outside it', async () => {
   const f = fixture();
   const exec = f.deps.exec;
-  const full = listening(...Array.from({ length: 30199 - 30141 + 1 }, (_, i) => 30141 + i),
+  const full = listening(...Array.from({ length: 8500 - 8443 + 1 }, (_, i) => 8443 + i),
     ...Array.from({ length: 8459 - 8420 + 1 }, (_, i) => 8420 + i));
   f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: full, stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
   const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
   assert.equal(row?.status, 'fail');
-  assert.equal(row?.message, '30141–30199 内没有相邻的空闲端口对，或 8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。');
-  await assert.rejects(flow.start({ kind: 'install', version }), /预检未通过/);
+  assert.equal(row?.message, '8443–8501 内没有相邻的空闲端口对，或 8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。');
+  await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }), /预检未通过/);
   assert.equal(f.intent, null);
 });
 
@@ -147,7 +195,7 @@ test('native catalog follows shared release order and filters invalid UTC minute
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
   const f = fixture();
   f.deps.start = async () => { throw new Error('lost reply'); };
-  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version }));
+  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, address: installAddress }));
   assert.ok(f.intent);
   const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
   f.deps.poll = async () => ({ status: 'running', events: [{ step: 'migrate', ev: 'start' }], resume: {
@@ -204,7 +252,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
   };
   const flow = new NativeRemote(f.deps, account);
   assert.deepEqual((await flow.preflight()).versions, [version]);
-  await assert.rejects(flow.start({ kind: 'install', version }));
+  await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
   await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
   assert.deepEqual(f.order, []);
   await flow.start({ kind: 'upgrade', version });
@@ -237,7 +285,7 @@ test('an ordinary first install takes the package, then runs root setup with sud
   f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
   const flow = new NativeRemote(f.deps, account);
   assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
-  await flow.start({ kind: 'install', version });
+  await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.deepEqual(setups, [[`${account.home}/.polyforge/dev-builds/host/${archive}`, sha256]]);
   assert.equal(f.intent?.op.releaseDir, `${install}/releases/${version}`);
@@ -264,7 +312,7 @@ test('an ordinary reinstall after a data-keeping uninstall proceeds with the kep
   f.order.length = 0;
   const flow = new NativeRemote(f.deps, account);
   assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
-  await flow.start({ kind: 'install', version });
+  await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.equal(f.intent?.op.kind, 'install');
 });
@@ -280,10 +328,10 @@ test('a failed sudo leaves no operation, and a repeated install reuses the stage
   let denied = true;
   f.deps.setup = async () => { f.order.push('setup'); if (denied) throw new Error('sudo 密码错误，请重新输入。'); };
   const flow = new NativeRemote(f.deps, account);
-  await assert.rejects(flow.start({ kind: 'install', version }), /密码错误/);
+  await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }), /密码错误/);
   assert.equal(f.intent, null);
   denied = false;
-  await flow.start({ kind: 'install', version });
+  await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'setup', 'prepare', 'setup', 'persist', 'start']);
 });
 
@@ -320,7 +368,7 @@ test('an unsupported system still fails closed', async () => {
   const check = await flow.preflight();
   assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'systemd', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk', 'channel']);
   assert.deepEqual(check.checks.filter(row => row.status === 'fail').map(row => row.id), ['glibc']);
-  await assert.rejects(flow.start({ kind: 'install', version }));
+  await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
   assert.deepEqual(f.order, []);
 });
 
@@ -328,7 +376,7 @@ test('ordinary SSH accounts cannot reach root package preparation', async () => 
   const ordinary = fixture();
   const ordinaryExec = ordinary.deps.exec;
   ordinary.deps.exec = (argv, stdin) => argv[0] === 'id' ? Promise.resolve({ code: 0, stdout: '1000', stderr: '' }) : ordinaryExec(argv, stdin);
-  await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'install', version }), /预检未通过/);
+  await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'install', version, address: installAddress }), /预检未通过/);
   await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'rollback', previous }), /需要 root/);
   assert.deepEqual(ordinary.order, []);
 });
@@ -380,10 +428,15 @@ test('the desktop adapter preserves transport recovery decisions', async () => {
   assert.equal(nativeProgress({ status: 'terminal', event, events: [event] }, resume).status, 'rolled-back');
 });
 
-test('a compatible native station opens over its canonical HTTPS origin, retaining the key only in main-facing deps', async () => {
+test('a compatible native station opens over its canonical HTTPS origin, pinning the certificate SSH read', async () => {
   const f = fixture();
+  f.tls = hostCert;
   assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version });
   assert.deepEqual(f.order, ['open']);
+  assert.ok(f.calls.some(argv => argv.join(' ') === `cat -- ${hostDir}/tls/server.crt`));
+  // Without the certificate file the same connect opens unpinned.
+  f.tls = undefined;
+  assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version });
 });
 
 test('ordinary save reads its own host directory, never the root key', async () => {
@@ -403,15 +456,18 @@ const channelUrl = `https://dl.example.invalid/channels/rc/bundle/linux-amd64/${
 const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
 
 test('a channel version is a valid start; root installs it from the signed catalogue', async () => {
-  assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion }), { kind: 'install', version: channelVersion });
+  assert.equal(nativeStart({ kind: 'install', version: channelVersion }), undefined, 'an install names its external address');
+  assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion, address: installAddress, port: 8443 }),
+    { kind: 'install', version: channelVersion, address: installAddress, port: 8443 });
   for (const start of [
     { kind: 'upgrade', version: 'v1' }, { kind: 'install' }, { kind: 'install', version: 'v1' },
+    { kind: 'install', version: channelVersion, port: '8443' },
   ]) assert.equal(nativeStart(start), undefined);
   const f = fixture();
   f.deps.catalogue = async () => candidate;
   const flow = new NativeRemote(f.deps);
   assert.deepEqual((await flow.preflight()).versions, [channelVersion, version]);
-  await flow.start({ kind: 'install', version: channelVersion });
+  await flow.start({ kind: 'install', version: channelVersion, address: installAddress });
   assert.deepEqual(f.staged.get(channelVersion), { type: 'channel', sha256: channelSha });
   assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
   assert.equal(f.intent?.op.releaseDir, `${releases}/${channelVersion}`);
@@ -424,7 +480,7 @@ test('an unreadable channel only warns in preflight; a version no source offers 
   const check = await flow.preflight();
   assert.equal(check.checks.find(row => row.id === 'channel')?.status, 'warn');
   assert.deepEqual(check.versions, [version]);
-  await assert.rejects(flow.start({ kind: 'install', version: channelVersion }), /找不到/);
+  await assert.rejects(flow.start({ kind: 'install', version: channelVersion, address: installAddress }), /找不到/);
 });
 
 test('an ordinary channel install downloads as the account, then root setup copies the archive from .dl', async () => {
@@ -443,7 +499,7 @@ test('an ordinary channel install downloads as the account, then root setup copi
   f.deps.catalogue = async () => candidate;
   const setups: string[][] = [];
   f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
-  await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion });
+  await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.deepEqual(setups, [[`${install}/releases/.dl/${channelVersion}.tar`, channelSha]]);
 });

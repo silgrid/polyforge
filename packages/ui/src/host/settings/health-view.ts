@@ -1,6 +1,6 @@
 import { doctorPresentation } from './health.ts';
 import { formatBytes } from '@polyforge/ui/kit/browser';
-import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, UnitHealth } from './health-client.ts';
+import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, TailscaleHealth, UnitHealth } from './health-client.ts';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 
 export type HealthStatus = DoctorStatus;
@@ -27,6 +27,8 @@ export type HealthInputs = {
   origins?: HealthOrigin[];
   disk?: HealthDisk;
   services?: NativeServices;
+  /** The Mac host's own node (tailscale-node.ts): absent while its switch is off. */
+  tailscale?: TailscaleHealth;
   installDisk?: HealthDisk;
   /** The host's umask (host-health.ts), four octal digits. */
   umask?: string;
@@ -165,6 +167,17 @@ function servicesRow({ aihub, station, hold, unfinished }: NativeServices): Heal
     ...(!healthy ? { action: copy('systemctl status polyforge-aihub.service polyforge-station.service') } : {}) };
 }
 
+/** The Mac host's own node, one sentence per state (no systemd unit names: the app starts it, not a unit). */
+const tailscaleText: Record<TailscaleHealth, string> = {
+  unavailable: '无法读取内置 Tailscale 节点的状态。',
+  'signed-out': '内置 Tailscale 节点尚未登录。',
+  'not-running': '内置 Tailscale 节点尚未运行或等待批准。',
+  'no-certificate': '内置 Tailscale 节点已运行，但 tailnet 未启用 HTTPS 证书域名。',
+  'serve-unavailable': '有 HTTPS 证书域名，但无法读取 Serve 配置。',
+  'serve-not-ready': '有 HTTPS 证书域名，但页面和预览的 HTTPS Serve 未正确配置。',
+  serving: '页面和预览的 HTTPS Serve 已配置（未验证实际连通性）。',
+};
+
 /** The umask terminals, sessions and steps inherit: 提醒 when it takes the read bit from the group or others. */
 function umaskRow(umask: string): HealthRow {
   const mask = Number.parseInt(umask, 8);
@@ -193,6 +206,8 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   if (input.doctor) rows.push(...doctorRows(input.doctor, input), ...harnessRows(input.doctor));
   if (input.harnessNode) rows.push(harnessNodeRow(input.harnessNode));
   if (input.services) rows.push(servicesRow(input.services));
+  if (input.tailscale) rows.push({ id: 'native-tailscale', title: '内置 Tailscale 节点', group: 'host',
+    status: input.tailscale === 'serving' ? 'pass' : 'warn', summary: tailscaleText[input.tailscale] });
   if (input.disk) rows.push(diskRow(input.disk, 'state'));
   if (input.installDisk) rows.push(diskRow(input.installDisk, 'install'));
   if (input.umask) rows.push(umaskRow(input.umask));

@@ -18,7 +18,7 @@ install -d -m 700 -- "$d"
 cp -- "$1" "$d/a.tar"
 printf '%s  %s\\n' "$2" "$d/a.tar" | sha256sum -c --status -
 tar --no-same-owner -xf "$d/a.tar" -C "$d" runtime/bin/node hostop/hostop.mjs
-exec "$d/runtime/bin/node" "$d/hostop/hostop.mjs" root-setup --account "$3" --remote`;
+exec "$d/runtime/bin/node" "$d/hostop/hostop.mjs" root-setup --account "$3"`;
 
 export function rootSetupArgv(archive: string, sha256: string, account: string): string[] {
   return ['/bin/sh', '-c', rootSetup, 'polyforge-root-setup', archive, sha256, account];

@@ -14,7 +14,7 @@ test('root setup takes only a well-formed ordinary account name', () => {
 
 test('install argv works for either install account', () => {
   const install = ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture'];
-  assert.deepEqual(parseCli(install), { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', remote: false, resume: false });
+  assert.deepEqual(parseCli(install), { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', resume: false });
   assert.equal(accountPaths({ uid: 0, name: 'root', home: '/root' }).install, '/opt/polyforge');
   assert.equal(accountPaths({ uid: 1000, name: 'installer', home: '/home/installer' }).install, '/home/installer/.local/lib/polyforge');
 });
@@ -22,7 +22,7 @@ test('install argv works for either install account', () => {
 test('an install names an AIHub port apart from the page and preview ports; no port number is reserved', () => {
   const base = ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--port', '30141'];
   assert.deepEqual(parseCli([...base, '--aihub-port', '8455']),
-    { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', remote: false, resume: false, port: 30141, aihubPort: 8455 });
+    { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', resume: false, port: 30141, aihubPort: 8455 });
   // 8419 and 8420 stopped being reserved: either may be the page port once the AIHub port differs.
   assert.equal(parseCli([...base, '--aihub-port', '8420']).aihubPort, 8420);
   assert.equal(parseCli(['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--port', '8419', '--aihub-port', '8455']).port, 8419);
@@ -37,9 +37,30 @@ test('an install names an AIHub port apart from the page and preview ports; no p
 });
 
 test('an install takes no node name and no auth key', () => {
-  const base = ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--remote'];
-  for (const bad of [['--hostname', 'build01'], ['--auth-key', 'file:/var/lib/polyforge/station/host/tailscale-auth.key']]) {
+  const base = ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', '192.0.2.10:8443'];
+  for (const bad of [['--hostname', 'build01'], ['--auth-key', 'file:/var/lib/polyforge/station/host/tailscale-auth.key'], ['--remote']]) {
     assert.throws(() => parseCli([...base, ...bad]), /hostop-invalid-arguments/, bad.join(' '));
+  }
+});
+
+test('an install accepts an external address, and no other kind takes one', () => {
+  assert.deepEqual(parseCli(['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', '192.0.2.10:8443']),
+    { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', resume: false, address: '192.0.2.10:8443' });
+  assert.deepEqual(parseCli(['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', 'box.example.com']),
+    { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', resume: false, address: 'box.example.com' });
+  assert.deepEqual(parseCli(['readdress', '--op', 'test', '--client', 'fixture', '--address', 'box.example.com', '--rotate-cert']),
+    { kind: 'readdress', id: 'test', client: 'fixture', address: 'box.example.com', rotateCert: true, resume: false });
+  // IPv6 is not offered by the dialogues and refused here; a missing or malformed address never runs.
+  for (const bad of [
+    ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', '[2001:db8::1]:8443'],
+    ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', 'bad host'],
+    ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', '192.0.2.256:999999'],
+    ['readdress', '--op', 'test', '--client', 'fixture'],
+    ['readdress', '--op', 'test', '--client', 'fixture', '--address', 'bad host'],
+    ['readdress', '--op', 'test', '--client', 'fixture', '--address', 'box.example.com', '--to', '0.3.0-rc.5'],
+    ['upgrade', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', 'box.example.com'],
+  ]) {
+    assert.throws(() => parseCli(bad), /hostop-invalid-arguments/, bad.join(' '));
   }
 });
 

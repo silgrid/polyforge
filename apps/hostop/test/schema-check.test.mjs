@@ -8,7 +8,7 @@ const store = `${home}/.local/state/polyforge/station/aihub/data`;
 const version = '0.3.0-rc.5';
 
 async function schema(code, stdout = '', stderr = '') {
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'schema', kind: 'upgrade', remote: false },
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'schema', kind: 'upgrade' },
     async (file, args, cwd) => {
       assert.equal(file, `${home}/.local/lib/polyforge/releases/${version}/bin/pf`);
       assert.deepEqual(args, ['aihub', 'migrate', '--data-dir', store, '--check']);
