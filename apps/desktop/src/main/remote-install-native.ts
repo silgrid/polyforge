@@ -1,10 +1,8 @@
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
-import { deletedReason, NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
+import { deletedReason, NATIVE_MIN_HOST, NativeClientError, NativeRemote } from '../shared/native-remote.ts';
 import type { NativeAihubKind, NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
 import { isRecord } from '@polyforge/contract';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
@@ -21,17 +19,28 @@ const blocked = {
   'retry-limit': '同一步骤连续中断，已停止自动重跑。',
 } as const;
 
+/** What an install's failure codes tell the user; the rest shows the step list alone. */
+const failureText: Record<string, string> = {
+  'hostop-tailscale-login-timeout': '登录超时未完成；重新点击安装可继续。',
+  'hostop-tailscale-login-failed': 'auth key 无效或已被使用；请换一个 key 或改用登录链接。',
+  'hostop-tailscale-not-ready': '节点已登录但 tailnet 未开启 MagicDNS；请在 Tailscale 后台开启后重试。',
+  'hostop-tailscale-https-unavailable': 'tailnet 未开启 HTTPS 证书；请在 Tailscale 后台 DNS 页开启后重试。',
+  'hostop-aihub-port-invalid': 'AIHub 端口与页面/预览端口冲突或已变更；请重新检查。',
+};
+
 export function nativeProgress(inspection: HostOpInspection, resume: (decision: Pick<HostOpResume, 'state'>) => Promise<void>,
   op?: HostOpRequest): Awaited<ReturnType<NativeDeps['poll']>> {
   const { status, events } = inspection;
   switch (status) {
     case 'terminal': {
-      const { ev, code, attempt } = inspection.event;
-      if (op?.kind !== 'uninstall') return { status: ev, events };
-      const serve = events.some(event => event.attempt === attempt && event.ev === 'skip' && event.code === 'hostop-serve-off-failed');
+      const { ev, code } = inspection.event;
+      if (op?.kind !== 'uninstall') {
+        const reason = ev === 'failed' ? failureText[code ?? ''] : undefined;
+        return { status: ev, ...(reason !== undefined && { reason }), events };
+      }
       const reason = ev === 'committed' ? op.deleteData ? deletedReason : '已卸载；数据、工作空间和主机列表条目保留。' :
         ev === 'rolled-back' && code === 'cancelled' ? '卸载已取消，主机保留。' : '卸载失败；主机列表条目未移除，请查看步骤与诊断。';
-      return { status: ev, reason: serve ? `${reason} Serve 443/8443 映射未能关闭，请手动检查。` : reason, events };
+      return { status: ev, reason, events };
     }
     case 'running': case 'waiting': case 'stuck': return { status, events };
     case 'resume': return { status: 'running', events, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
@@ -43,30 +52,15 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
   }
 }
 
-const execute = promisify(execFile);
-async function tailscale(args: string[]) {
-  const commands = process.platform === 'darwin' ? ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'tailscale'] : ['tailscale'];
-  for (const command of commands) {
-    try { return { ok: true, stdout: (await execute(command, args, { timeout: 5_000, maxBuffer: 1024 * 1024 })).stdout }; }
-    catch (error) {
-      if (isRecord(error) && error.code === 'ENOENT') continue;
-      return { ok: false };
-    }
-  }
-}
-
-async function localTailnet() {
-  const result = await tailscale(['status', '--json']);
-  if (!result?.ok) return;
-  try {
-    const status = JSON.parse(result.stdout!);
-    return status.BackendState === 'Running' ? tailnetName(status.CurrentTailnet?.MagicDNSSuffix) : undefined;
-  } catch { return undefined; }
-}
-
 export type NativeDesktop = {
   clientVersion: string;
   version(origin: string): Promise<unknown>;
+  /** The desktop's own embedded node's tailnet name, when it is up in one; the install flow's same-tailnet check. */
+  localTailnet(): Promise<string | undefined>;
+  /** Whether the installed host's page host answers through the embedded node. */
+  ping(host: string): Promise<boolean | undefined>;
+  /** The desktop's own embedded-node login, before an installed host's page is opened; false when it did not come up. */
+  localLogin?(): Promise<boolean>;
   confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string; deleteData?: true } |
     { kind: NativeAihubKind; version: string; snapshot?: string }): Promise<boolean>;
   confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;
@@ -132,8 +126,9 @@ export async function nativeUIFlow(input: DesktopLogin) {
     readIntent,
     writeIntent,
     newId,
-    localTailnet,
-    ping: async host => (await tailscale(['ping', '-c', '1', '--timeout', '3s', host]))?.ok,
+    localTailnet: desktop.localTailnet,
+    ping: desktop.ping,
+    ...(desktop.localLogin && { localLogin: desktop.localLogin }),
     version: desktop.version,
     clientVersion: desktop.clientVersion,
     minHost: NATIVE_MIN_HOST,

@@ -28,7 +28,7 @@ test('empty launcher opens native setup, confirms the SSH fingerprint and offers
           close: async (id: string) => { calls.push(id); },
           action: async (id: string, input: { action: string }) => {
             calls.push([id, input]);
-            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [version] } };
+            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [version], hostname: 'build01.example.com' } };
             if (input.action === 'poll') return { ok: true, progress: null };
             if (input.action === 'open') return { ok: true, opened: { origin: 'https://fixture.example.invalid', version } };
             return { ok: true };
@@ -58,7 +58,7 @@ test('empty launcher opens native setup, confirms the SSH fingerprint and offers
     await expect(dialog.getByRole('button', { name: /卸载/ })).toHaveCount(0);
     await dialog.getByRole('button', { name: '安装或修复' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200' } },
+      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200', hostname: 'build01' } },
     ]);
     await dialog.getByLabel('保存为主机名称').fill('Fixture Linux');
     await dialog.getByRole('button', { name: '通过 HTTPS 保存并打开' }).click();
@@ -155,7 +155,7 @@ test('an ordinary account sends its sudo password once with the install and the 
           close: async () => {},
           action: async (id: string, input: { action: string }) => {
             calls.push([id, input]);
-            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [version] } };
+            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [version], hostname: 'build01.example.com' } };
             if (input.action === 'poll') return { ok: true, progress: null };
             return { ok: true };
           },
@@ -173,7 +173,7 @@ test('an ordinary account sends its sudo password once with the install and the 
     await password.fill('fixture-sudo-secret');
     await dialog.getByRole('button', { name: '安装或修复' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200' }, password: 'fixture-sudo-secret' },
+      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200', hostname: 'build01' }, password: 'fixture-sudo-secret' },
     ]);
     await expect(password).toHaveValue('');
   } finally {

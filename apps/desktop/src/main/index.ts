@@ -42,7 +42,7 @@ import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
-import { NativeClientError } from '../shared/native-remote.ts';
+import { NativeClientError, tailnetName } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -549,7 +549,12 @@ function mainStage(): Stage {
   const current = createStage(window, windowBackground(nativeTheme.shouldUseDarkColors));
   const view = new WebContentsView({ webPreferences: { ...isolatedPreferences, preload: join(__dirname, '../preload/index.js') } });
   const contents = view.webContents;
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // The launcher's own dialogs link out to the tailnet's login site (a remote install's AuthURL, the DNS page of its
+  // failure hints); the system browser takes those, nothing else.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isTailscaleLoginPage(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   contents.on('will-frame-navigate', event => event.preventDefault());
   contents.on('will-redirect', event => event.preventDefault());
   contents.on('will-attach-webview', event => event.preventDefault());
@@ -1143,6 +1148,17 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     try { return JSON.parse(answer.body.toString('utf8')) as unknown; }
     catch { throw new NativeClientError('主机版本接口没有返回有效的声明。'); }
   },
+  // The install flow's own tailnet checks run through the embedded node (localTailnet and ping); a tailnet host's
+  // page is opened only once the node itself is up (localLogin — the same login the host pages take).
+  async localTailnet() {
+    const info = await tsnode.node().catch(() => undefined);
+    return info?.state === 'Running' ? tailnetName(info.magicDNSSuffix) : undefined;
+  },
+  async ping(host) {
+    try { return (await tsnode.probe(`${host}:443`, 5_000)).ok; }
+    catch { return undefined; }
+  },
+  localLogin: async () => (await tailnetLogin()) === undefined,
   async confirm(target, input) {
     const where = `${target.user}@${target.host}:${target.port}`;
     if (input.kind === 'uninstall') {

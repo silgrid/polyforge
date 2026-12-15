@@ -90,16 +90,29 @@ test('request controls appear only while the pause step waits, and send one requ
   assert.equal(lifecycleRequestOffer(op, await inspectHostOp(transport, op, f.files)), undefined);
 });
 
-test('terminal uninstall says the host was removed, with one warning when Serve could not be turned off', async () => {
+test('a terminal uninstall says the host was removed; an install failure names its code', async () => {
   const { transport } = fixture();
   const committed = { ...wait, ev: 'committed' };
   const plain = nativeProgress(await inspectHostOp(transport, op, files({}, [committed])), async () => assert.fail('terminal must not replay'), op);
   assert.equal(plain.reason, '已卸载；数据、工作空间和主机列表条目保留。');
-  const warned = nativeProgress(await inspectHostOp(transport, op, files({}, [{ ...wait, ev: 'skip', code: 'hostop-serve-off-failed' }, committed])),
-    async () => assert.fail('terminal must not replay'), op);
-  assert.match(warned.reason ?? '', /Serve 443\/8443 映射未能关闭/);
   const olderTerminal = await inspectHostOp(transport, op, files({}, [{ ...committed, attempt: 1 }]));
   assert.notEqual(olderTerminal.status, 'terminal');
+  const install = { ...op, kind: 'install', to: from } as const;
+  for (const [code, sentence] of [
+    ['hostop-tailscale-login-timeout', /登录超时未完成；重新点击安装可继续。/],
+    ['hostop-tailscale-login-failed', /auth key 无效或已被使用/],
+    ['hostop-tailscale-not-ready', /MagicDNS/],
+    ['hostop-tailscale-https-unavailable', /HTTPS 证书/],
+    ['hostop-aihub-port-invalid', /AIHub 端口/],
+  ] as const) {
+    const failed = { ...wait, step: 'verify', ev: 'failed', code };
+    const view = nativeProgress(await inspectHostOp(transport, install, files({}, [failed])), async () => assert.fail('terminal must not replay'), install);
+    assert.equal(view.status, 'failed');
+    assert.match(view.reason ?? '', sentence);
+  }
+  const unknown = nativeProgress(await inspectHostOp(transport, install, files({}, [{ ...wait, step: 'verify', ev: 'failed', code: 'hostop-other' }])),
+    async () => assert.fail('terminal must not replay'), install);
+  assert.equal(unknown.reason, undefined);
 });
 
 const snapshots = '/var/lib/polyforge/station/aihub/snapshots';

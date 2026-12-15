@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
-import { darwinHostPaths } from '../src/main/darwin-host.ts';
-import { prepareDarwinRelease } from '../src/main/darwin-host-release.ts';
+import { darwinHostPaths, MAC_HOST_PORT } from '../src/main/darwin-host.ts';
+import { darwinOp, macAihubPort, prepareDarwinRelease } from '../src/main/darwin-host-release.ts';
 import { prepareHostOpRelease, type HostOpArtifact } from '../src/main/hostop-artifact.ts';
 import type { HostOpTransport } from '../src/main/hostop-transport.ts';
 
@@ -128,3 +128,23 @@ for (const path of paths) {
     });
   }
 }
+
+test('the Mac install request keeps the recorded AIHub port and otherwise moves past busy ones', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darwin-aihub-port-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const host = darwinHostPaths(dir);
+  mkdirSync(host.hostDir, { recursive: true });
+  mkdirSync(join(host.releases, '0.3.0-rc.5'), { recursive: true });
+  writeFileSync(join(host.releases, '0.3.0-rc.5', '.release.json'), JSON.stringify({ version: '0.3.0-rc.5', source: { type: 'channel', sha256: 'a'.repeat(64) } }));
+  const asked: number[] = [];
+  const probe = async (port: number) => { asked.push(port); return port === 8420 || port === 8421; };
+  assert.equal(await macAihubPort(host, probe), 8422);
+  assert.deepEqual(asked, [8420, 8421, 8422]);
+  assert.equal(await macAihubPort(host, async () => true).then(() => 'kept', () => 'refused'), 'refused');
+  writeFileSync(join(host.hostDir, 'host.json'), JSON.stringify({ port: MAC_HOST_PORT, aihubPort: 8437 }));
+  assert.equal(await macAihubPort(host, probe), 8437);
+  const install = await darwinOp(host, 'install', '0.3.0-rc.5', async () => 8421);
+  assert.deepEqual({ ...install, id: undefined }, { id: undefined, kind: 'install', to: '0.3.0-rc.5',
+    releaseDir: join(host.releases, '0.3.0-rc.5'), releaseSource: { type: 'channel', sha256: 'a'.repeat(64) },
+    client: 'mac-app', port: MAC_HOST_PORT, aihubPort: 8421 });
+});
