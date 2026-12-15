@@ -85,6 +85,7 @@ export const httpOps = [
   op('http', 'POST /api/devices/claim', everyone),
   op('http', 'POST /api/devices/login', everyone),
   op('http', 'GET /api/devices/ca', noAgents),
+  op('http', 'GET /api/devices/ca.crt', noAgents),
   op('http', 'GET /api/version', everyone, 'native'),
   op('http', 'POST /api/workstation/maintenance', login, 'standard'),
   op('http', '* /preview/{path...}', login, 'standard'),

@@ -35,6 +35,8 @@ export type HealthRunView = {
   prune?: PruneTarget;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk;
   native?: true; services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: HealthDisk;
+  /** The host's own certificate's remaining days (<state>/host/tls/server.crt), read fresh each check; absent when it cannot be read. */
+  certExpiry?: number;
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
   /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
@@ -67,6 +69,8 @@ export type HostHealthOptions = {
   nativeLinux?: NativeLinuxHealthOptions;
   /** The Mac host's own node: probed (and reported) only while host.json's switch is on. */
   nativeTailscale?: NativeTailscaleOptions;
+  /** The host's own certificate's remaining days (station.ts reads validTo); a host with none or an unreadable one reports nothing. */
+  certExpiry?: () => number | undefined;
   request?: typeof fetch;
   origins: () => Promise<{ id: OriginId; url: string }[]>;
   /** The host's resources (host-resources.ts, the one reader); tests give a fixture. */
@@ -97,7 +101,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
+export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, certExpiry, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
@@ -114,6 +118,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
       ...(current.disk ? { disk: current.disk } : {}),
       ...(current.native ? { native: true } : {}), ...(current.services ? { services: current.services } : {}),
       ...(current.tailscale ? { tailscale: current.tailscale } : {}), ...(current.installDisk ? { installDisk: current.installDisk } : {}),
+      ...(current.certExpiry !== undefined ? { certExpiry: current.certExpiry } : {}),
       ...(current.umask ? { umask: current.umask } : {}), ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
       ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}) };
   }
@@ -153,8 +158,10 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
 
   function launch(prune?: PruneTarget): Run {
     const mask = umask();
+    const expiry = certExpiry?.();
     const current: Run = { id: randomUUID(), state: 'running', startedAt: new Date().toISOString(), started: now(),
       ...(prune ? { prune } : {}), ...(mask ? { umask: mask } : {}), ...(nativeLinux ? { native: true } : {}),
+      ...(expiry !== undefined ? { certExpiry: expiry } : {}),
       abort: new AbortController(), done: Promise.resolve() };
     run = current;
     const signal = AbortSignal.any([current.abort.signal, closing.signal]);

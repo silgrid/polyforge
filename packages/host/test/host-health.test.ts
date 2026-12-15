@@ -52,7 +52,7 @@ esac
 
 async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000, umask = undefined as HostHealthOptions['umask'],
   nativeLinux = undefined as HostHealthOptions['nativeLinux'], nativeTailscale = undefined as (((root: string) => HostHealthOptions['nativeTailscale']) | undefined),
-  harnessNode = undefined as HostHealthOptions['harnessNode'] } = {}) {
+  harnessNode = undefined as HostHealthOptions['harnessNode'], certExpiry = undefined as HostHealthOptions['certExpiry'] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fake = fakePf(root);
@@ -67,7 +67,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     resources: async () => ({ ...await readHostResources({ proc: root, cgroup: root }),
       disks: [{ mount: '/', also: [], fs: 'ext4', totalBytes: 100, usedBytes: 30, availableBytes: 70 }] }),
     env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux,
-    ...(nativeTailscale ? { nativeTailscale: nativeTailscale(root) } : {}), harnessNode,
+    ...(nativeTailscale ? { nativeTailscale: nativeTailscale(root) } : {}), harnessNode, certExpiry,
     origins: async () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
   t.after(() => service.close());
   const user = { kind: 'user' } as const;
@@ -139,6 +139,13 @@ test('a check runs pf --json doctor with the station pf\'s environment, keeps th
   assert.notEqual(again.run?.id, run.id);
   await until(() => health.view(), ended);
   assert.equal(asked.length, 4);
+});
+
+test('the host certificate\'s remaining days ride along: the reader\'s number, nothing when it reads none', unix, async t => {
+  const { health, checked } = await fixture(t, { certExpiry: () => 42 });
+  assert.equal((await checked()).certExpiry, 42);
+  const unread = await fixture(t, { certExpiry: () => undefined });
+  assert.equal('certExpiry' in (await unread.checked()), false);
 });
 
 test('a check keeps the rows\' items', unix, async t => {

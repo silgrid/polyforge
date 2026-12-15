@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { existsSync, readFileSync } from 'node:fs';
+import { X509Certificate } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -88,6 +89,13 @@ function readTlsPair(tls: { cert: string; key: string }): { key: Buffer; cert: B
   catch { throw new Error(`Cannot read the station TLS pair under ${dirname(tls.cert)}.`); }
 }
 
+/** The certificate's remaining whole days for the health check: a host without a pair, or one that stopped reading, reports nothing. */
+function certExpiryDays(tls: { cert: string } | undefined): number | undefined {
+  if (!tls) return undefined;
+  try { return Math.ceil((new X509Certificate(readFileSync(tls.cert, 'utf8')).validToDate.getTime() - Date.now()) / 86_400_000); }
+  catch { return undefined; }
+}
+
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
   bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
   runtime?: { launch?: EngineLaunch; log: EngineOptions['log'] }) {
@@ -148,7 +156,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     },
     resourceRoots,
     ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port, installRoot: config.native.installRoot } } : {}),
-    ...(config.native && process.platform === 'darwin' ? { nativeTailscale: { state, installRoot: config.native.installRoot } } : {}) });
+    ...(config.native && process.platform === 'darwin' ? { nativeTailscale: { state, installRoot: config.native.installRoot } } : {}),
+    certExpiry: () => certExpiryDays(config.native?.tls) });
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
   // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.

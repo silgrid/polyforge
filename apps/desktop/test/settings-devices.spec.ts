@@ -238,7 +238,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await block(page).getByText('了解更多', { exact: true }).click();
   await expect(ways.getByRole('listitem')).toHaveText([
     'Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。',
-    'iPhone 与其他手机：用浏览器 + Tailscale App。用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。',
+    'iPhone 与其他手机浏览器：远程主机先在「对外访问 › 手机」里给 iPhone 装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。',
   ]);
   // QRLABEL's distinction: the address code of 对外访问 only opens the page; this page's code signs in.
   await expect(block(page)).toContainText('「添加手机」的码免输密钥，5 分钟内有效、只能用一次。');

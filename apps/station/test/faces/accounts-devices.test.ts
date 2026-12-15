@@ -459,6 +459,10 @@ test('a host without its own certificate answers no-host-ca and its QR codes car
   assert.equal(ca.headers['cache-control'], 'no-store');
   assert.equal(ca.body.code, 'no-host-ca');
   assert.match(ca.body.error, /没有它自己签发的 HTTPS 证书/);
+  // The download of a certificate this host does not have refuses the same way.
+  const download = await send('GET', '/api/devices/ca.crt');
+  assert.equal(download.status, 404);
+  assert.equal(download.body.code, 'no-host-ca');
   // Not the router's Not found: the device face answered, and the ticket carries no pin segment.
   assert.notEqual(ca.body.error, 'Not found.');
   const ticket = await pair(send, await hostLogin(send));
@@ -501,12 +505,23 @@ async function httpsStation(t: TestContext, root: string) {
     req.on('error', reject);
     req.end(data);
   });
-  return { send, key, address };
+  /** The answer as it arrives, for routes that do not answer JSON (the certificate download). */
+  const raw = (path: string) => new Promise<{ status: number; headers: IncomingMessage['headers']; text: string }>((resolve, reject) => {
+    const req = httpsRequest({ host: '127.0.0.1', port, rejectUnauthorized: false, method: 'GET', path, headers: { host: address } }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, text: Buffer.concat(chunks).toString() }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  return { send, raw, key, address };
 }
 
 test('a self-signed https host pins its certificate in the QR code and serves it to the phone without a session', { timeout: 60_000 }, async t => {
   const root = await stateDir(t);
-  const { send, key, address } = await httpsStation(t, root);
+  const { send, raw, key, address } = await httpsStation(t, root);
 
   // The phone app has no session yet: the certificate route answers before any login, never stored by anything between.
   const ca = await send('GET', '/api/devices/ca');
@@ -515,6 +530,14 @@ test('a self-signed https host pins its certificate in the QR code and serves it
   assert.match(ca.body.fingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
   const cert = new X509Certificate(ca.body.ca);
   assert.equal(cert.fingerprint256, ca.body.fingerprint);
+
+  // The same certificate as a download: Safari sees the .crt media type and offers the profile installer.
+  const file = await raw('/api/devices/ca.crt');
+  assert.equal(file.status, 200);
+  assert.equal(file.headers['cache-control'], 'no-store');
+  assert.equal(file.headers['content-type'], 'application/x-x509-ca-cert');
+  assert.match(String(file.headers['content-disposition']), /^attachment; filename=".*\.crt"$/);
+  assert.equal(file.text, ca.body.ca);
 
   // The QR code carries the certificate's pin; the answer names the route's fingerprint.
   const login = await send('POST', '/api/web-auth', {}, { password: key });

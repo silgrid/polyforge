@@ -95,6 +95,7 @@ test('a self-signed https host outside the tailnet pins its certificate in the c
   assert.equal(paired.caMissing, undefined);
   assert.equal(paired.cleartext, false);
   assert.deepEqual(devices.ca(), { ca: cert.pem, fingerprint: cert.fingerprint256 });
+  assert.equal(devices.caPem(), cert.pem);
   const body = { ticket: match[1], platform: 'android', name: 'Pixel 7' };
   assert.equal(devices.claim(open, { body, origin: primary, previous: [] }, signal).answer.name, 'Pixel 7');
 });
@@ -107,6 +108,7 @@ test('an https host whose certificate cannot be read says the code carries no pi
   assert.equal(paired.caMissing, true);
   assert.equal(paired.caFingerprint, undefined);
   assert.throws(() => unreadable.devices.ca(), refusal(502, 'host-ca-unavailable'));
+  assert.throws(() => unreadable.devices.caPem(), refusal(502, 'host-ca-unavailable'));
   const throwing = service(t, primary, () => { throw new Error('the certificate file is gone'); });
   assert.equal(throwing.devices.pair(host, { token: throwing.auth.issue([]).token, body: {} }, signal).caMissing, true);
   assert.throws(() => throwing.devices.ca(), refusal(502, 'host-ca-unavailable'));
@@ -115,6 +117,7 @@ test('an https host whose certificate cannot be read says the code carries no pi
 test('a host without its own certificate answers no-host-ca; a tailnet or plain http address never carries a pin', t => {
   const none = service(t, origin);
   assert.throws(() => none.devices.ca(), refusal(404, 'no-host-ca'));
+  assert.throws(() => none.devices.caPem(), refusal(404, 'no-host-ca'));
   const cert = hostCert(t, '203.0.113.7');
   const tailnet = service(t, new URL('https://polyforge.tail1234.ts.net'), () => readFileSync(cert.certPath, 'utf8'));
   const ts = tailnet.devices.pair(host, { token: tailnet.auth.issue([]).token, body: {} }, signal);
