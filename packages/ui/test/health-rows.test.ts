@@ -45,30 +45,18 @@ test('health takes the route\'s fixed states and shows read-only host rows', () 
   const services = { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false }, hold: true, unfinished: true };
   const base = { id: 'native', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1 };
   const sizes = { totalBytes: 100, usedBytes: 30, availableBytes: 70 };
-  const run = healthRunOf({ run: { ...base, services, tailscale: 'serve-not-ready', disk: sizes, installDisk: sizes } })!;
+  const run = healthRunOf({ run: { ...base, services, disk: sizes, installDisk: sizes } })!;
   assert.deepEqual(run.services, services);
-  assert.equal(run.tailscale, 'serve-not-ready');
   assert.deepEqual(run.disk, sizes);
   assert.deepEqual(run.installDisk, sizes);
   const rows = healthRows({ ...run, doctor: { ok: false, checks: [{ name: 'workspace scratch', status: 'warn', detail: 'stale' },
     { name: 'null device', status: 'fail', detail: 'bad' }] } });
   assert.deepEqual(rows.filter(row => !row.id.startsWith('doctor:')).map(row => [row.id, row.group, row.status]),
-    [['native-services', 'host', 'fail'], ['native-tailscale', 'host', 'warn'], ['state-disk', 'host', 'pass'], ['install-disk', 'host', 'pass']]);
+    [['native-services', 'host', 'fail'], ['state-disk', 'host', 'pass'], ['install-disk', 'host', 'pass']]);
   assert.match(byId(rows, 'native-services')!.summary, /hold.*未完成/);
   assert.equal(byId(rows, 'doctor:workspace scratch:')!.action, undefined);
   assert.equal(byId(rows, 'doctor:null device:')!.summary, '/dev/null 不再是空设备，请在系统中检查设备，见原文。');
   assert.doesNotMatch(JSON.stringify(rows), /重建主机容器/);
-});
-
-test('the host\'s own Tailscale node: one sentence per state, no "missing" state (the node ships with the host)', () => {
-  const states = ['unavailable', 'signed-out', 'not-running', 'no-certificate',
-    'serve-unavailable', 'serve-not-ready', 'serving'] as const;
-  for (const tailscale of states) {
-    const row = byId(healthRows({ tailscale }), 'native-tailscale')!;
-    assert.equal(row.status, tailscale === 'serving' ? 'pass' : 'warn');
-    assert.match(row.summary, /内置 Tailscale 节点|HTTPS/);
-    assert.doesNotMatch(row.summary, /系统/);
-  }
 });
 
 test('doctor rows: a title and class of their own, the default connection unnamed, a named one shown as 连接 <name>, words without the banned word', () => {
@@ -100,7 +88,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
   ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
-  ['native-services', 'host'], ['native-tailscale', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'],
+  ['native-services', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'],
   ['origin:npm', 'host'], ['origin:github', 'host'], ['linux-sandbox', 'host'],
 ];
 
@@ -111,7 +99,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
     doctor: { ok: true, checks: doctorNames.map(name => ({ name, status: 'pass', detail: 'ok' })),
       harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } } },
     harnessNode: { node: '/n', version: '24.1.0', npm: '/npm', requirements: [] },
-    services: { aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving',
+    services: { aihub: unit, station: unit, hold: false, unfinished: false },
     disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
     origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     linuxSandbox: { restricted: false, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" },

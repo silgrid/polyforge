@@ -45,11 +45,6 @@ export function uninstallPlatform(account: Account, layout: Layout, version: str
         if (r.code) fail('hostop-systemctl-stop-failed');
       }
     },
-    async logout() {
-      // The embedded node's own CLI; a stopped node or a missing binary only makes this a harmless failure.
-      await exec(join(install, 'current/tailscale/tailscale'),
-        ['--socket', join(state, 'tailscale/tailscaled.sock'), 'logout'], 20_000);
-    },
     async removeSystem() {
       if (account.uid !== 0) return !units.some(present);
       if ((await exec(system.helper, ['apply'], 300_000)).code) fail('hostop-uninstall-system-failed');

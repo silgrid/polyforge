@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { HostResources } from '@polyforge/contract';
 import { readHostResources } from './host-resources.ts';
 import { nativeLinuxHealth } from './native-health.ts';
-import type { NativeLinuxHealthOptions, NativeServices, TailscaleHealth } from './native-health.ts';
+import type { NativeLinuxHealthOptions, NativeServices } from './native-health.ts';
 import { messageOf } from '@polyforge/kernel';
 import { networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 
@@ -32,7 +32,7 @@ export type HealthRunView = {
   /** 清理: the doctor prune this check ran. */
   prune?: PruneTarget;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk;
-  native?: true; services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: HealthDisk;
+  native?: true; services?: NativeServices; installDisk?: HealthDisk;
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
   /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
@@ -109,7 +109,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
       ...(current.doctor ? { doctor: current.doctor } : {}), ...(current.origins ? { origins: current.origins } : {}),
       ...(current.disk ? { disk: current.disk } : {}),
       ...(current.native ? { native: true } : {}), ...(current.services ? { services: current.services } : {}),
-      ...(current.tailscale ? { tailscale: current.tailscale } : {}), ...(current.installDisk ? { installDisk: current.installDisk } : {}),
+      ...(current.installDisk ? { installDisk: current.installDisk } : {}),
       ...(current.umask ? { umask: current.umask } : {}), ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
       ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}) };
   }
