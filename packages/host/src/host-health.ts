@@ -169,7 +169,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     }, error => console.warn(`[health] 读不到磁盘用量：${messageOf(error)}`));
     const native = (async () => {
       if (!nativeLinux) return;
-      const found = await nativeLinuxHealth(state, nativeLinux.port, signal, nativeLinux.command);
+      const found = await nativeLinuxHealth(state, nativeLinux.port, nativeLinux.installRoot, signal, nativeLinux.command);
       if (!signal.aborted) Object.assign(current, found);
     })();
     const node = (async () => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 export type UnitHealth = { active: 'active' | 'inactive' | 'failed' | 'transitioning' | 'unknown'; enabled: boolean | null };
 export type NativeServices = { aihub: UnitHealth; station: UnitHealth; hold: boolean | null; unfinished: boolean | null };
-export type TailscaleHealth = 'missing' | 'unavailable' | 'signed-out' | 'not-running' | 'no-certificate' |
+export type TailscaleHealth = 'unavailable' | 'signed-out' | 'not-running' | 'no-certificate' |
   'serve-unavailable' | 'serve-not-ready' | 'serving';
 
 type Result = { stdout: string; code?: number } | { missing: true } | undefined;
@@ -53,14 +53,16 @@ function readServe(result: Result, dns: string, port: number): TailscaleHealth {
   return proxies(443) === `http://127.0.0.1:${port}` && proxies(8443) === `http://127.0.0.1:${port + 1}` ? 'serving' : 'serve-not-ready';
 }
 
-export async function nativeLinuxHealth(state: string, port: number, signal: AbortSignal, run = command): Promise<{
+export async function nativeLinuxHealth(state: string, port: number, installRoot: string, signal: AbortSignal, run = command): Promise<{
   services: NativeServices; tailscale: TailscaleHealth;
 }> {
   const unit = async (name: 'polyforge-aihub.service' | 'polyforge-station.service') =>
     readUnit(await run('/usr/bin/systemctl', ['show', '--all', `--property=${unitProperties.join(',')}`, name], signal));
   const tailscale = async (): Promise<TailscaleHealth> => {
-    const status = await run('/usr/bin/tailscale', ['status', '--json', '--peers=false'], signal);
-    if (status && 'missing' in status) return 'missing';
+    // The host's own node: its CLI rides the release's Bundle, its socket separates it from any system Tailscale.
+    const cli = join(installRoot, 'current/tailscale/tailscale');
+    const socket = ['--socket', join(state, 'tailscale/tailscaled.sock')];
+    const status = await run(cli, [...socket, 'status', '--json', '--peers=false'], signal);
     const doc = json(status);
     if (doc?.BackendState === 'NeedsLogin') return 'signed-out';
     if (doc?.BackendState === 'Stopped' || doc?.BackendState === 'Starting' || doc?.BackendState === 'NeedsMachineAuth') return 'not-running';
@@ -72,7 +74,7 @@ export async function nativeLinuxHealth(state: string, port: number, signal: Abo
     if (!Array.isArray(domains) || domains.some(value => typeof value !== 'string')) return 'unavailable';
     if (!dns || !domains.some(value => normalizeDns(value) === dns)) return 'no-certificate';
     signal.throwIfAborted();
-    return readServe(await run('/usr/bin/tailscale', ['serve', 'status', '--json'], signal), dns, port);
+    return readServe(await run(cli, [...socket, 'serve', 'status', '--json'], signal), dns, port);
   };
   const [aihub, station, hold, unfinished, remote] = await Promise.all([
     unit('polyforge-aihub.service'), unit('polyforge-station.service'), marker(state, 'hold'), marker(state, 'host-op.json'), tailscale(),
@@ -80,4 +82,4 @@ export async function nativeLinuxHealth(state: string, port: number, signal: Abo
   return { services: { aihub, station, hold, unfinished }, tailscale: remote };
 }
 
-export type NativeLinuxHealthOptions = { port: number; command?: Command };
+export type NativeLinuxHealthOptions = { port: number; installRoot: string; command?: Command };

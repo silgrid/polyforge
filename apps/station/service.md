@@ -64,7 +64,7 @@ Readiness, without credentials (all four checks must pass):
 `GET /api/version` on the page listener answers `{version, minClient}` from
 `.release.json`. It follows the page's origin check but needs no login and
 is reachable by step agents. A request is served by its Host: the preview
-origin's Host gets no page shell or API. System Tailscale Serve preserves the configured public Host
+origin's Host gets no page shell or API. The embedded node's `tailscale serve` preserves the configured public Host
 on each listener. The lifecycle script checks stability before using
 `pf resume --host`; the Unix socket's pause/resume writes refuse step and
 task tokens.
@@ -365,7 +365,7 @@ Settings → 主机 → 健康检查 (`packages/host/src/host-health.ts`, polyfo
 On native Linux the check does not accept `prune` (400). The health run has `native: true` from its start; when the reads finish it adds:
 
 - `services: {aihub, station, hold, unfinished}`. Each of the two `polyforge-*.service` units is read with `/usr/bin/systemctl show --all --property=ActiveState,UnitFileState`. Each result is `{active: 'active'|'inactive'|'failed'|'transitioning'|'unknown', enabled: boolean|null}` (`true` when `UnitFileState` is `enabled`, `null` when systemd did not answer). `hold` and `unfinished` are `boolean|null` (`null` for unreadable metadata), from presence of `<state>/host/hold` and `<state>/host/host-op.json`. No file is opened, and neither a prepared version nor a completed operation record counts.
-- `tailscale`: `missing`, `unavailable`, `signed-out`, `not-running`, `no-certificate`, `serve-unavailable`, `serve-not-ready`, or `serving`. `/usr/bin/tailscale status --json --peers=false` checks the backend and certificate domain; `serve status --json` checks that `<dns>:443` proxies `/` to `http://127.0.0.1:P` and `<dns>:8443` to `P+1`. The probe never uses `sudo`. Serve configuration is not evidence of client connectivity.
+- `tailscale`: `unavailable`, `signed-out`, `not-running`, `no-certificate`, `serve-unavailable`, `serve-not-ready`, or `serving`. The embedded node's own CLI — `<install>/current/tailscale/tailscale --socket=<state>/tailscale/tailscaled.sock status --json --peers=false` — checks the backend and certificate domain; `serve status --json` (the same binary and socket) checks that `<dns>:443` proxies `/` to `http://127.0.0.1:P` and `<dns>:8443` to `P+1`. The probe never uses `sudo`. Serve configuration is not evidence of client connectivity.
 - `disk` (state) and `installDisk` (running installation) report the holding mount's `{path, totalBytes, usedBytes, availableBytes}`, when readable.
 
 The existing page route requires a host login cookie (step agents never hold one), and an explicit `Origin` for the POST, admitted as a write. `test/host-health.test.ts` drives it with a fake pf, fake status commands, fake fetch, and the station's registration of the route.

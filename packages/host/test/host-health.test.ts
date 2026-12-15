@@ -158,13 +158,16 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
   const dns = 'private-host.private-tail.ts.net';
   const serve = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: Object.fromEntries([443, 8443].map((port, i) =>
     [`${dns}:${port}`, { Handlers: { '/': { Proxy: `http://127.0.0.1:${25000 + i}` } } }])) };
+  const cli = (name: string, args: string[]) => [name, args] as [string, string[]];
+  const installRoot = '/fixture-install';
+  const nodeCli = `${installRoot}/current/tailscale/tailscale`;
   let backend: unknown = { BackendState: 'Running', Self: { DNSName: `${dns}.`, TailscaleIPs: ['100.90.1.2'] },
     AuthURL: 'https://example.invalid/private-secret', CertDomains: [dns] };
   let serveOutput = JSON.stringify(serve);
   let brokenSystemd = false;
   let missing = false;
   const { root, fake, asked, health, checked } = await fixture(t, {
-    nativeLinux: { port: 25000, command: async (file: string, args: string[]) => {
+    nativeLinux: { port: 25000, installRoot, command: async (file: string, args: string[]) => {
       calls.push([file, args]);
       if (file === '/usr/bin/systemctl') {
         if (brokenSystemd) return undefined;
@@ -172,7 +175,7 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
         return { stdout: `ActiveState=${ok ? 'active' : 'failed'}\nUnitFileState=${ok ? 'enabled' : 'disabled'}\n` };
       }
       if (missing) return { missing: true };
-      return { stdout: args[0] === 'status' ? JSON.stringify(backend) : serveOutput };
+      return { stdout: args[2] === 'status' ? JSON.stringify(backend) : serveOutput };
     } },
   });
   const host = join(root, 'host');
@@ -188,8 +191,8 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.deepEqual(calls, [
     ...units.map(name => ['/usr/bin/systemctl', ['show', '--all', '--property=ActiveState,UnitFileState', name]]),
-    ['/usr/bin/tailscale', ['status', '--json', '--peers=false']],
-    ['/usr/bin/tailscale', ['serve', 'status', '--json']],
+    cli(nodeCli, ['--socket', join(root, 'tailscale/tailscaled.sock'), 'status', '--json', '--peers=false']),
+    cli(nodeCli, ['--socket', join(root, 'tailscale/tailscaled.sock'), 'serve', 'status', '--json']),
   ]);
   assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).httpStatus, 400);
   assert.match(fake.seen(), /^--json doctor\n/);
@@ -220,7 +223,7 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
   backend = { BackendState: 'private-secret' };
   assert.equal((await checked()).tailscale, 'unavailable');
   missing = true;
-  assert.equal((await checked()).tailscale, 'missing');
+  assert.equal((await checked()).tailscale, 'unavailable');
 });
 
 test('the umask row is the station process\'s: four octal digits, or no row when it does not read', { ...unix, skip: process.platform !== 'linux' && 'reads /proc' }, async t => {
