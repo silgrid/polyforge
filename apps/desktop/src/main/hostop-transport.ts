@@ -5,6 +5,7 @@ import {
   isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent,
   type HostOpEvent, type HostOpSource, type HostOpState, type HostOpTerminalEvent,
 } from '@polyforge/host';
+import { nodeHostnamePattern } from '../shared/native-remote.ts';
 import { checkHostOpId, hostOpPath, isHostVersion } from './hostop-paths.ts';
 
 // Only main-process administrators with an already trusted SSH login can reach this transport.
@@ -17,11 +18,13 @@ export const rootInstall = '/opt/polyforge';
 // The AIHub operations run the current release's script: `from` names it, as for an uninstall.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
-} & ({ to: string } & ({ kind: 'install'; port?: number; aihubPort?: number; remote?: boolean } | { kind: 'upgrade' } |
+} & ({ to: string } & ({ kind: 'install'; port?: number; aihubPort?: number; hostname?: string; authKeyFile?: string; remote?: boolean } | { kind: 'upgrade' } |
   { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { from: string } & ({ kind: 'uninstall'; deleteData?: true } |
   { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' }))>;
 
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
+// The key file's argument as the CLI takes it: an absolute path without spaces, so it survives both launch wrappers.
+const authKeyFileArg = /^file:\/[A-Za-z0-9_.\/-]+$/;
 
 export function buildHostOpArgv(op: HostOpRequest): string[] {
   checkHostOpId(op.id);
@@ -49,6 +52,14 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
       if (!Number.isInteger(op.aihubPort) || op.aihubPort < 1024 || op.aihubPort > 65534 ||
           op.port !== undefined && (op.aihubPort === op.port || op.aihubPort === op.port + 1)) throw new Error('invalid AIHub port');
       argv.push('--aihub-port', String(op.aihubPort));
+    }
+    if (op.hostname !== undefined) {
+      if (!nodeHostnamePattern.test(op.hostname)) throw new Error('invalid host node hostname');
+      argv.push('--hostname', op.hostname);
+    }
+    if (op.authKeyFile !== undefined) {
+      if (!authKeyFileArg.test(`file:${op.authKeyFile}`)) throw new Error('invalid auth key path');
+      argv.push('--auth-key', `file:${op.authKeyFile}`);
     }
     if (op.remote === true) argv.push('--remote');
   } else if (op.kind === 'rollback' || op.kind === 'aihub-restore') {

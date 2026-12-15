@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SshFailure } from '../../shared/client-app-bridge.ts';
-import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
+import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction, NativeStart } from '../../shared/native-remote.ts';
+import { authUrlOf, nodeHostnamePattern, suggestHostname, tailscaleDnsCodes } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { settleRemote } from '../client-workstations.ts';
@@ -22,6 +23,8 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const chooseAccount = !!ssh;
   const ordinary = chooseAccount && user.trim() !== 'root';
   const [name, setName] = useState('');
+  const [nodeName, setNodeName] = useState('');
+  const [authKey, setAuthKey] = useState('');
   const [session, setSession] = useState<string>();
   const [fingerprint, setFingerprint] = useState<SshFailure>();
   const [verified, setVerified] = useState(false);
@@ -81,6 +84,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
     if (result.check) {
       setCheck(result.check);
       setCandidate(result.check.versions[0] ?? '');
+      setNodeName(current => current !== '' ? current : suggestHostname(result.check!.hostname ?? ''));
     }
     if (result.progress !== undefined) {
       setProgress(result.progress);
@@ -137,6 +141,17 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   }
   const allowed = check && !check.checks.some(row => row.status === 'fail') && !auto && !pending;
   const hostKey = fingerprint?.hostKey;
+  // The host node's name and the optional auth key travel with the install alone; the node name is the host's own
+  // hostname until the user changes it.
+  const nodeIssue = nodeName === '' ? '请输入主机节点名。' :
+    nodeHostnamePattern.test(nodeName) ? undefined : '节点名需小写字母开头，只能含小写字母、数字和 -，且不超过 63 个字符。';
+  const installInput: NativeStart = { kind: 'install', version: candidate, hostname: nodeName, ...(authKey.trim() !== '' && { authKey: authKey.trim() }) };
+  // The host node's login link (a wait event carries it) and the hints that name the tailnet's admin DNS page.
+  const authUrl = progress ? authUrlOf(progress.events) : undefined;
+  const lastEvent = progress?.events.at(-1);
+  const waitingLogin = progress !== null && !terminal(progress) && lastEvent?.step === 'tailscale-login';
+  const failedCode = progress?.status === 'failed' ? [...progress.events].reverse().find(event => event.code)?.code : undefined;
+  const dnsHint = failedCode !== undefined && (tailscaleDnsCodes as readonly string[]).includes(failedCode);
   return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
     {!session ? <>
       <p>使用应用公钥通过 SSH 登录。请先将下方显示的公钥授权给服务器上的{chooseAccount ? '安装' : ' root '}账户。关闭窗口不会停止已启动的主机操作；重新连接可查询进度。</p>
@@ -161,10 +176,18 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       </Field>}
       {check && <>
         <ul>{check.checks.map(row => <li key={row.id}>{row.status === 'pass' ? '通过' : row.status === 'warn' ? '警告' : '失败'}：{row.message}</li>)}</ul>
-        {check.versions.length ? <Field label="版本"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
-          {check.versions.map(version => <option key={version}>{version}</option>)}
-        </select></Field> : <p>未发现适用于此机器的原生版本（频道或开发版）。</p>}
-        <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate } })}>安装或修复</Button>{' '}
+        {check.versions.length ? <>
+          <Field label="版本"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
+            {check.versions.map(version => <option key={version}>{version}</option>)}
+          </select></Field>
+          <Field label="主机节点名"><input value={nodeName} autoComplete="off" disabled={pending}
+            onChange={event => setNodeName(event.target.value)} /></Field>
+          {nodeIssue && <p role="alert">{nodeIssue}</p>}
+          <Field label="auth key（可选；留空则安装时用浏览器登录链接）"><input value={authKey} autoComplete="off" disabled={pending}
+            onChange={event => setAuthKey(event.target.value)} /></Field>
+        </> : <p>未发现适用于此机器的原生版本（频道或开发版）。</p>}
+        <Button disabled={!allowed || !candidate || Boolean(nodeIssue)}
+          onClick={() => start({ action: 'start', start: installInput })}>安装或修复</Button>{' '}
         {!installOnly && <>
           <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
           {check.previous && <Button disabled={pending || auto || (ordinary && !allowed)} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
@@ -195,7 +218,11 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
             onClick={() => start({ action: 'aihub', kind: 'aihub-clear' })}>清空隔离区</Button>
         </p>
       </>)}
-      {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p><ol>{progress.events.map((event, i) =>
+      {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p>
+        {authUrl && <p>主机节点的登录链接（浏览器里批准后安装自动继续）：<a href={authUrl} target="_blank" rel="noreferrer noopener">{authUrl}</a></p>}
+        {!authUrl && waitingLogin && <p role="status">等待主机节点登录。</p>}
+        {dnsHint && <p>请在后台 DNS 页开启（开启后重新点击「安装或修复」重试）：<a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer noopener">https://login.tailscale.com/admin/dns</a></p>}
+        <ol>{progress.events.map((event, i) =>
         <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}
       {progress?.needsSudo && <Button disabled={pending} onClick={() => start({ action: 'continue' })}>用 sudo 密码继续卸载</Button>}
       {!installOnly && progress?.requestTarget && <p>

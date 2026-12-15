@@ -69,7 +69,8 @@ function fixture(reply: Reply) {
     async ping() { operations.push('ping'); return true; },
     async exec(argv) {
       operations.push(argv.join(' '));
-      assert.deepEqual(argv, ['tailscale', 'status', '--json']);
+      assert.deepEqual(argv, ['/opt/polyforge/current/tailscale/tailscale', '--socket',
+        '/var/lib/polyforge/station/tailscale/tailscaled.sock', 'status', '--json']);
       return { code: 0, stderr: '', stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'host.fixture.ts.net' },
         CertDomains: ['host.fixture.ts.net'] }) };
     },
@@ -93,7 +94,7 @@ test('anonymous 401 refuses the connection as an unconfirmable native host', asy
     const f = fixture({ status: 401, body });
     await refuses(f.flow, /版本接口要求认证，无法确认这是原生主机。/);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ['tailscale status --json']);
+    assert.deepEqual(f.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
   }
 });
 
@@ -106,7 +107,7 @@ test('404 keeps its refusal; other HTTP failures are not treated as legacy', asy
     const f = fixture({ status });
     await refuses(f.flow, message);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ['tailscale status --json']);
+    assert.deepEqual(f.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
   }
 });
 
@@ -119,7 +120,7 @@ test('TLS, redirect, and network failures retain their own diagnosis without pro
     const f = fixture(new Error(wire));
     await refuses(f.flow, message);
     assert.deepEqual(f.requests, [f.expectedRequest]);
-    assert.deepEqual(f.operations, ping ? ['tailscale status --json', 'ping'] : ['tailscale status --json']);
+    assert.deepEqual(f.operations, ping ? ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json', 'ping'] : ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
   }
 });
 
@@ -130,8 +131,8 @@ test('public metadata still reaches the existing compatibility decision unchange
   assert.deepEqual(valid.requests, [valid.expectedRequest]);
   const legacy = fixture({ status: 200, body: '{"version":"0.3.0-rc.4.dev.5"}' });
   await assert.rejects(legacy.flow.connect('待检查的主机'), /无法确认原生主机的版本声明/);
-  assert.deepEqual(legacy.operations, ['tailscale status --json']);
+  assert.deepEqual(legacy.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
   const invalid = fixture({ status: 200, body: '<html>' });
   await assert.rejects(invalid.flow.connect('待检查的主机'), /没有返回有效的声明/);
-  assert.deepEqual(invalid.operations, ['tailscale status --json']);
+  assert.deepEqual(invalid.operations, ['/opt/polyforge/current/tailscale/tailscale --socket /var/lib/polyforge/station/tailscale/tailscaled.sock status --json']);
 });

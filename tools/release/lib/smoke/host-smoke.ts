@@ -44,7 +44,7 @@ async function open(userData: string) {
   const unused = async (): Promise<never> => fail('outside the headless smoke');
   const { remote } = await nativeUIFlow({
     target, hostKey, connection, userData, open: unused, ...(!root && { password }),
-    desktop: { clientVersion, version: unused, confirm: unused, confirmRequest: unused, catalogue: async () => null },
+    desktop: { clientVersion, version: unused, localTailnet: unused, ping: unused, confirm: unused, confirmRequest: unused, catalogue: async () => null },
   });
   return { connection, remote, close: () => { connection.end(); return connection.closed; } };
 }
@@ -91,7 +91,7 @@ async function main() {
   if (blocking.length) fail(`preflight: ${JSON.stringify(blocking)}`);
 
   // 1. first install of N-1 (the sudo account: its one sudo for the system files)
-  await session.remote.start({ kind: 'install', version: versions.a });
+  await session.remote.start({ kind: 'install', version: versions.a, hostname: 'pf-smoke' });
   expect(await settle(session), 'committed', 'install N-1');
   if (current() !== versions.a) fail(`after install current is ${current()}`);
   const token = `pf-smoke-${Date.now()}`;
@@ -166,7 +166,7 @@ async function main() {
   inContainer('test', '-f', `${state}/aihub/data/aihub.db`);
   await session.close();
   session = await open(join(work, 'reinstall'));
-  await session.remote.start({ kind: 'install', version: versions.a });
+  await session.remote.start({ kind: 'install', version: versions.a, hostname: 'pf-smoke' });
   expect(await settle(session), 'committed', 'reinstall');
   if (marker() !== token) fail('reinstall: the built-in AIHub lost its data');
   say(`uninstalled ${version} keeping data, reinstalled ${versions.a}: AIHub marker intact`);

@@ -90,8 +90,25 @@ export async function preparedRelease(paths: DarwinHostPaths): Promise<DarwinArt
 
 export type DarwinOp = Parameters<typeof buildHostOpArgv>[0];
 
+/** Whether a port has a listener on this Mac: lsof names it, and its own absence counts as free. */
+export type AihubPortProbe = (port: number) => Promise<boolean>;
+
+/** The install request's AIHub port: what host.json already recorded, or the first port lsof sees free from 8420 up.
+ * A reinstall keeps the recorded port (hostop refuses a different one); a first install moves past busy ports. */
+export async function macAihubPort(paths: DarwinHostPaths, probe: AihubPortProbe = async port =>
+  run('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN']).then(() => true, () => false)): Promise<number> {
+  const recorded = await readFile(join(paths.hostDir, 'host.json'), 'utf8').then(value => {
+    const aihubPort = (JSON.parse(value) as { aihubPort?: unknown }).aihubPort;
+    return typeof aihubPort === 'number' && Number.isInteger(aihubPort) && aihubPort >= 1024 && aihubPort <= 65534 ? aihubPort : undefined;
+  }, () => undefined);
+  if (recorded !== undefined) return recorded;
+  for (let candidate = 8420; candidate <= 8459; candidate++) if (!await probe(candidate)) return candidate;
+  throw new Error('8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。');
+}
+
 /** The operation for installing or upgrading to `version`, or rolling back to previous.json's version. */
-export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string): Promise<DarwinOp> {
+export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string,
+  aihubPort: (paths: DarwinHostPaths) => Promise<number> = macAihubPort): Promise<DarwinOp> {
   const id = `op_${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}_${randomBytes(4).toString('hex')}`;
   const sourceOf = async (v: string): Promise<HostOpSource> =>
     JSON.parse(await readFile(join(paths.releases, v, '.release.json'), 'utf8')).source;
@@ -100,7 +117,7 @@ export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrad
   if (kind !== 'rollback') {
     const releaseDir = join(paths.releases, version);
     const releaseSource = await sourceOf(version);
-    return kind === 'install' ? { id, kind, to: version, releaseDir, releaseSource, client, port: MAC_HOST_PORT } :
+    return kind === 'install' ? { id, kind, to: version, releaseDir, releaseSource, client, port: MAC_HOST_PORT, aihubPort: await aihubPort(paths) } :
       { id, kind, to: version, releaseDir, releaseSource, client };
   }
   const previous = JSON.parse(await readFile(join(paths.hostDir, 'previous.json'), 'utf8'));

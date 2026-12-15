@@ -44,9 +44,7 @@ cleanup() {
 }
 trap cleanup EXIT
 rm -rf "$work"
-mkdir -p "$work/builds" "$work/bin" "$work/node"
-# The client's preflight probes a local system Tailscale too; the stand-in answers with the smoke's one tailnet name.
-cp "$here/host-smoke/tailscale" "$work/bin/tailscale"
+mkdir -p "$work/builds" "$work/node"
 # The host's own node: the real tailscaled the third unit runs, with the offline stand-in CLI in the real one's place.
 cp "$tailscale/tailscaled" "$tailscale/LICENSE" "$work/node/"
 cp "$here/host-smoke/tailscale" "$work/node/tailscale"
@@ -125,7 +123,7 @@ for account in root:root sudo:pfsmoke; do
   name=${account%%:*} user=${account#*:}
   cfg=$(host "$name" "$user")
   say "$user on $prefix$name"
-  if PATH=$work/bin:$PATH PF_SMOKE_TAILSCALE_STATE=$work/tailscale-local.json node --conditions=source \
+  if node --conditions=source \
       --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$src/tools/release/lib/smoke/host-smoke.ts" "$cfg"; then
     say "$user: pass"
   else

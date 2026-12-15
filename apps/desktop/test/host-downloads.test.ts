@@ -104,7 +104,8 @@ test('an image the page holds — a blob of its own host, of an image type — d
 
 test('「打开原图」: a host page opens its own image blob in a window that runs no script; every other window stays refused', () => {
   const main = readFileSync('src/main/index.ts', 'utf8');
-  const handler = main.slice(main.indexOf('contents.setWindowOpenHandler(({ url }) => {'));
+  // The launcher's own handler comes first in the file (it opens only the tailnet's login site); the host pages' is last.
+  const handler = main.slice(main.lastIndexOf('contents.setWindowOpenHandler(({ url }) => {'));
   assert.match(handler.slice(0, 900), /if \(isPageBlob\(origin, url\)\) return \{ action: 'allow', overrideBrowserWindowOptions: imageWindow \};/);
   assert.match(handler.slice(0, 900), /return \{ action: 'deny' \};/);
   assert.match(main, /const imageWindow = \{[^;]*webPreferences: \{ \.\.\.isolatedPreferences, javascript: false \}/s);

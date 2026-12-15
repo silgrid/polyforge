@@ -153,6 +153,16 @@ test('launch plans preserve argument boundaries across root, user and local mode
   // 8419/8420 are no longer reserved by themselves; only the three listeners must differ.
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', port: 8420, aihubPort: 8422 }).slice(-4),
     ['--port', '8420', '--aihub-port', '8422']);
+  // The host node's name and the auth key file travel as their own arguments; the key itself never does.
+  assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', hostname: 'build01',
+    authKeyFile: '/var/lib/polyforge/station/host/tailscale-auth.key' }).slice(-4),
+    ['--hostname', 'build01', '--auth-key', 'file:/var/lib/polyforge/station/host/tailscale-auth.key']);
+  for (const hostname of ['Build01', 'box-', '1box', 'x'.repeat(64)]) {
+    assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', hostname }), /invalid host node hostname/);
+  }
+  for (const authKeyFile of ['relative/key', '/var/lib/polyforge/station/host/tails key', '/var/lib/x\nkey']) {
+    assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', authKeyFile }), /invalid auth key path/);
+  }
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'rollback', to: '0.3.0-rc.5', snapshot: 'snap+1', targetSource: op.releaseSource }), [
     ...cmd.slice(0, 2), 'rollback', ...cmd.slice(3).with(3, '0.3.0-rc.5'), '--snapshot', 'snap+1',
   ]);

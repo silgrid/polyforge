@@ -2,9 +2,8 @@
 """A stand-in Tailscale CLI for host-smoke: the host's own node answers offline with the command set hostop and
 health use (up, status --json, serve status --json, serve --bg --https=…, logout), never touching a real tailnet.
 Each test tar carries it in place of tailscale/tailscale: the third unit still runs the real tailscaled, but nothing
-ever logs in — this CLI answers instead. Serve state sits beside the node's socket when one is given; without a
-socket (the client's preflight, which still probes for a system Tailscale) it falls back to PF_SMOKE_TAILSCALE_STATE
-or the throwaway default. One tailnet name, nothing else."""
+ever logs in — this CLI answers instead. Serve state sits beside the node's socket; every caller passes one
+(now that the client's preflight no longer probes for a system Tailscale). One tailnet name, nothing else."""
 import json
 import os
 import sys
@@ -16,7 +15,7 @@ def state_path(argv):
     for arg in argv:
         if arg.startswith('--socket='):
             return f'{os.path.dirname(arg[len("--socket="):])}/serve.json'
-    return os.environ.get('PF_SMOKE_TAILSCALE_STATE', '/var/lib/pf-smoke-tailscale/serve.json')
+    sys.exit('tailscale stub: no --socket given')
 
 
 def load(path):

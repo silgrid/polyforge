@@ -92,7 +92,7 @@ try {
     return await Promise.all([
       action(id, { action: 'exec', argv: ['fixture-must-not-execute'] }),
       action(id, { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.5-local.20261211T1200' } }),
-      action(id, { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200' } }),
+      action(id, { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200', hostname: 'fixture-host' } }),
     ]);
   }, session.session);
   assert.deepEqual(results.map(result => result.code), ['not-found', 'not-found', 'cancelled']);
