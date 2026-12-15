@@ -254,6 +254,15 @@ test('the deny table: privileged ports, the ingress, the station, the built-in A
   }
 });
 
+test('the deny list names the built-in AIHub at the port PF_STATION_AIHUB_PORT set, not the default', async t => {
+  process.env.PF_STATION_AIHUB_PORT = '8437';
+  t.after(() => { delete process.env.PF_STATION_AIHUB_PORT; });
+  // hostPorts is read once at the module's load, so a fresh copy is imported with the variable set.
+  const fresh = new URL(`../../../../packages/files/src/preview.ts?aihub-port=${Date.now()}`, import.meta.url).href;
+  const { hostPorts } = await import(fresh);
+  assert.deepEqual(hostPorts, [30141, 8437, 80, 443, 47391]);
+});
+
 test('forwarding keeps method, path, query and body; the dev server sees a local request without the hosts\' session cookies and proxy headers', T, async t => {
   const { port, cookie, workspace } = await station(t);
   const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));

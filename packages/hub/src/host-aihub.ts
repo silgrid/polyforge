@@ -6,15 +6,15 @@ import { record } from './service/accounts.ts';
 import { line } from '@polyforge/kernel';
 import { userIdPattern } from './projects.ts';
 
-// The host's built-in AIHub as the station sees it: [hub.default] (server
-// http://localhost:8420) and <state>/aihub/state.json, the record the host's AIHub operations write with its identity;
-// this station only reads that file. Starting, stopping, restoring and clearing the built-in AIHub are host operations
-// outside the station.
+// The host's built-in AIHub as the station sees it: [hub.default] (a native hostop writes the loopback server it
+// chose, http://127.0.0.1:<port>) and <state>/aihub/state.json, the record the host's AIHub operations write with its
+// identity; this station only reads that file. Starting, stopping, restoring and clearing the built-in AIHub are host
+// operations outside the station.
 //
 // The default Cell's identity (defaultHubIdentity) is shared by settings-service.ts, projects.ts and workspaces.ts:
-// `builtin` the built-in AIHub (state.json records its identity and the default Cell still names localhost:8420),
-// `placeholder` pf's unset default (no identity, no key, localhost:8420: nothing listens there), `foreign` a default Cell
-// the owner pointed at another AIHub by hand (shown as before).
+// `builtin` the built-in AIHub (state.json records its identity and the default Cell still names the built-in address),
+// `placeholder` pf's unset default (no identity, no key, localhost:8420: nothing listens there), `foreign` a default
+// Cell the owner pointed at another AIHub by hand (shown as before).
 
 /** <state>/aihub/state.json as this station reads it: the built-in AIHub's switch and identity record. */
 type BuiltinRecord = { enabled: boolean; identity?: AihubAdmin & { createdAt?: string } };
@@ -54,11 +54,15 @@ export function readBuiltinRecord(state: string | undefined): BuiltinRecord | un
   }
 }
 
-/** Whether a Cell server is the built-in AIHub's address (http://localhost:8420, with or without the root slash). */
+/** Whether a Cell server is the built-in AIHub's address: a loopback host name on the port the host's launcher named
+ * (PF_STATION_AIHUB_PORT, 8420 when unset). A native host's hostop writes `http://127.0.0.1:<port>`; pf's unset default
+ * names `http://localhost:8420`, which the unset port keeps matching. */
 export function isBuiltinServer(server: string): boolean {
   try {
     const url = new URL(server);
-    return url.protocol === 'http:' && url.hostname === 'localhost' && url.port === '8420' && url.pathname === '/' &&
+    return url.protocol === 'http:' &&
+      (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
+      Number(url.port) === Number(process.env.PF_STATION_AIHUB_PORT ?? '8420') && url.pathname === '/' &&
       !url.username && !url.password && !url.search && !url.hash;
   } catch { return false; }
 }
@@ -75,8 +79,9 @@ export function defaultHubFacts(file: ConfigFile, registryServer?: string): { ap
 
 /**
  * The default Cell's identity: `builtin` when state.json records the built-in AIHub's identity and the Cell still names
- * localhost:8420; `placeholder` when nothing is recorded, the Cell file sets no key and names localhost:8420 (or nothing);
- * `foreign` otherwise. Undefined when there is no evidence either way (no record and pf did not report the key).
+ * the built-in address; `placeholder` when nothing is recorded, the Cell file sets no key and names the built-in
+ * address (or nothing); `foreign` otherwise. Undefined when there is no evidence either way (no record and pf did
+ * not report the key).
  */
 export function defaultHubIdentity(record: BuiltinRecord | undefined, { apiKey, server }: { apiKey?: boolean; server?: string }):
   DefaultHubIdentity | undefined {

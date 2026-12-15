@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { superviseDarwinHost } from '../src/main/darwin-supervisor.ts';
+import { probeHubAt, superviseDarwinHost } from '../src/main/darwin-supervisor.ts';
 
 type Service = 'aihub' | 'station';
 
@@ -52,6 +52,19 @@ function fixture(t: TestContext, initiallyHeld = false, invalidCommand = false) 
   return { calls, hold, exit, ready, alerts, host, tick: (ms = 200) => t.mock.timers.tick(ms),
     activeOp: (active: boolean) => { activeOp = active; }, validCommand: () => { invalidCommand = false; } };
 }
+
+test('the readiness probe asks the built-in AIHub on the port it was given', async t => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    asked.push(String(input));
+    return { status: 401, json: async () => ({ code: 'AUTH-401' }) };
+  });
+  assert.equal(await probeHubAt(8437)(), true);
+  assert.deepEqual(asked, ['http://127.0.0.1:8437/api/v1/me']);
+  // Anything but the AIHub's own 401 is not readiness.
+  t.mock.method(globalThis, 'fetch', async () => ({ status: 200, json: async () => ({ code: 'AUTH-401' }) }));
+  assert.equal(await probeHubAt(8437)(), false);
+});
 
 test('hold gates initial start, drains station before hub, and release restarts in readiness order', async t => {
   const f = fixture(t, true);

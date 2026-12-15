@@ -27,10 +27,11 @@ export const spawnDetached = (argv: readonly string[]) =>
   // A missing release (an uninstall that already removed it) is reported by the operation log, not by a crash here.
   spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', env: { HOME: homedir(), PATH: systemPath } }).on('error', () => {}).unref();
 
-/** A previous app run's children: listeners on the host's ports whose executable lies under the install directory. */
+/** A previous app run's children: listeners on the built-in AIHub's and the host's page ports whose executable lies
+ * under the install directory. */
 export async function clearStaleChildren(paths: DarwinHostPaths, port: number, run: Run = runFile,
   kill: (pid: number) => void = pid => process.kill(pid, 'SIGTERM')) {
-  for (const p of [8420, port]) {
+  for (const p of [hostAihubPort(paths), port]) {
     const listeners = await run('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${p}`, '-sTCP:LISTEN']);
     for (const pid of listeners.stdout.split('\n').filter(line => /^\d+$/.test(line))) {
       const exe = (await run('/bin/ps', ['-o', 'comm=', '-p', pid])).stdout.trim();
@@ -56,6 +57,15 @@ export function hostPort(paths: DarwinHostPaths): number {
   return MAC_HOST_PORT;
 }
 
+/** The built-in AIHub's port as hostop recorded it (host.json `aihubPort`); 8420 until an installation chose another. */
+export function hostAihubPort(paths: DarwinHostPaths): number {
+  try {
+    const port = JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).aihubPort;
+    if (Number.isInteger(port)) return port;
+  } catch { /* not installed yet */ }
+  return 8420;
+}
+
 /** What `pf --json ops status` says is running: a work item's step or a task round keeps the Mac awake. */
 export async function hostBusy(paths: DarwinHostPaths, run: Run = runFile): Promise<boolean> {
   const r = await run(join(paths.current, 'bin/pf'), ['--json', 'ops', 'status']);
@@ -70,16 +80,18 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
   supervise: superviseDarwinHost, clear: clearStaleChildren, resume: resumeInterruptedOp,
 }) {
   const port = hostPort(paths);
+  const aihubPort = hostAihubPort(paths);
   await deps.clear(paths, port);
   deps.resume(paths);
   const env = { HOME: paths.home, PATH: systemPath, LANG: 'en_US.UTF-8' };
   return deps.supervise({
     holdPath: paths.hold,
+    aihubPort,
     hostOpActive: () => existsSync(paths.hostOp),
     onCrashLoop,
     command: service => service === 'aihub' ? {
       file: join(paths.current, 'bin/pf'),
-      args: ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8420'],
+      args: ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', `127.0.0.1:${aihubPort}`],
       options: { cwd: '/', env: { ...env, PF_AIHUB_BUILTIN: '1' } },
     } : {
       file: join(paths.current, 'runtime/bin/node'),
