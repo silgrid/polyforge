@@ -39,7 +39,7 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 "$(dirname "$PR")/release/tools/release/dev-release.sh" host --version 0.3.0-rc.N --channel rc --min-client <V> --commit <sha>
 ```
 
-- 发布 worktree 不需要 `npm ci`：依赖装在 `W/source` 里（deps 步骤，仓库根 `npm ci`）。
+- 发布 worktree 要先在根目录 `npm ci`：kit 自己的 `native-envelope.mjs` 引用 `@polyforge/host`；产品依赖仍装在 `W/source` 里（deps 步骤）。
 - **发版前拼接**：提交里不能有等待拼接的片段（`.polyforge/fragments.conf` 声明的目录，例如 `docs/upgrade.d/`）。发版准备时在集成分支上跑 `GOWORK=off go run ./tools/fragments assemble`（把片段逐字节接到 `docs/upgrade.md` 末尾并删掉片段），提交合入后再冻结；preflight 与 freeze 都查（`lib/common.sh` 的 `fragments_assembled`），有片段就停下并列出。冻结后的修复又带了片段，就再拼一次。说明见 docs/contributing.md「Upgrade notes: fragments」。
 - 发布途中要修 R：在 lane 分支改、合进集成分支、提交，再把发布 worktree 移到新提交。新旧提交之间的改动全部在 `tools/release/**` 里时可以直接 `--resume <step>`（用新的 R，快照仍是冻结的旧提交，dev-release.sh 会打印说明）；改到别处就只能 `--resume freeze`（重建快照，之后各步全部重跑），dev-release.sh 会拒绝更晚的续跑。
 - 只发主页（site）也从提交取 `apps/site`、`tools/release/lib/envelope.mjs`、`packages/contract/src`，同样要求干净、detached。
@@ -76,7 +76,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 | verify | 核心验证各项（`lib/verify-items.sh`，门禁记录可复用）+ `build:web` | `L/verify/`、`W/web` |
 | pf | TS pf（不带 v 的版本戳，三个平台同一份字节）；每个平台 `make dev-build` 的 AIHub（`GOOS`/`GOARCH`，含 darwin/arm64）；darwin 的 `pf-pty`（`cmd/pf-pty`）；workflows 与两个 skill | `W/pf-artifact/<平台>/`、`SHA256SUMS`、`BUILD-INFO` |
 | aihub | 共享 AIHub 的两个架构镜像（`W/pf-artifact/linux-<arch>/aihub`），核对镜像 ID、/aihub 的 sha256、`--version`、HTTP 应答；部署包 | `W/aihub/` |
-| package | 快照的 `hostop/build.mjs` 打 hostop；每个平台 `native-package.mjs`（runtime.json 钉住的 Node，`--min-client`，`--official-history` 接续频道上线 Bundle 的官方车道表）；`native-envelope.mjs sign`（私钥只走 stdin，`sign_native`） | `W/bundle/<平台>/` |
+| package | 快照的 `hostop/build.mjs` 打 hostop；每个平台 `native-package.mjs`（runtime.json 钉住的 Node，`--min-client`）；`native-envelope.mjs sign`（私钥只走 stdin，`sign_native`） | `W/bundle/<平台>/` |
 | bundle-check | 信封验签（`native-envelope.mjs verify`）；解包后 `.release.json`、pf、aihub、pf-pty、runtime、hostop、workflows、skills、web 与输入逐字节；页面 JS 无禁用文案 | `W/bundle-check/<平台>/` |
 | host-smoke | 见「host-smoke」 | `L/host-smoke.log`、`W/host-smoke/` |
 | mac | `package:mac`：adhoc 签名的应用本身（只另带 `Resources/release.json`），`verify-mac.py`、test:desktop（packaged）、交付目录 | `W/delivery/` |

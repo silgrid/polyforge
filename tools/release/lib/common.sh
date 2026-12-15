@@ -153,8 +153,7 @@ rehearsal_plan() {
 builds_with_qemu() { in_plan "$1" aihub; }
 # live_native ROOT CHANNEL PLATFORM: the path of the live native host tar of PLATFORM in a pf-channel root (the mirror):
 # bundle/<platform>/manifest.json verified with PUBKEY (native-envelope.mjs: key id, channel, platform, the tar's
-# sha256); nothing when the channel has no live Bundle of that platform. package reads its official lane set, host-smoke
-# installs it as N-1.
+# sha256); nothing when the channel has no live Bundle of that platform. host-smoke installs it as N-1.
 live_native() {
   local root=$1 ch=$2 platform=$3 pointer payload tar
   pointer=$root/dl/channels/$ch/bundle/$platform/manifest.json
@@ -216,17 +215,6 @@ step_title() {   # step_title STEP [MODE]
 # every failed check listed at once.
 keep_going_step() {
   case $1 in host-smoke|android-smoke) return 0 ;; *) return 1 ;; esac
-}
-# live_official ROOT CHANNEL PLATFORM OUT: the official lane set (workflows/_official.json) of the channel's live
-# native Bundle for PLATFORM, written to OUT; nothing written when the channel has no live Bundle of it. A live Bundle
-# that does not verify fails. package passes OUT on as --official-history.
-live_official() {
-  local root=$1 ch=$2 platform=$3 dest=$4 tar
-  rm -f "$dest"
-  tar=$(live_native "$root" "$ch" "$platform") || return 1
-  [[ -n $tar ]] || return 0
-  tar -xOf "$tar" workflows/_official.json > "$dest.tmp" || { rm -f "$dest.tmp"; echo "读不出 $tar 的 workflows/_official.json" >&2; return 1; }
-  mv "$dest.tmp" "$dest"
 }
 # step_limits STEP: "<timeout> <stall>" seconds for dev-release.sh's watchdog (run_watched): the timeout about 3× the
 # step's longest passing run so far (test/fixtures/dev27-steps.tsv), the stall above the quietest legitimate phase

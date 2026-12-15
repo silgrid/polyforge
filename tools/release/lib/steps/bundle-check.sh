@@ -5,7 +5,7 @@
 #  tar         unpacked into W/bundle-check/<platform>; .release.json = {version, platform, commit = the frozen commit,
 #              minClient}; bin/pf.mjs = W/pf-artifact/<platform>/pf, station/aihub/aihub its aihub (executable),
 #              darwin's bin/pf-pty its pf-pty; runtime/ = runtime_dir's bin/node and LICENSE; hostop/hostop.mjs = the
-#              one package built; workflows/ = the artifact's file for file (but the packer's _official.json);
+#              one package built; workflows/ = the artifact's file for file;
 #              station/skills/{polyforge,output-format,lane-authoring} = the artifact's; web/ = W/web, none of PAGE_FORBIDDEN in its JS
 #              (common.sh page_text_scan; precheck.sh scans a fresh build:web the same way before the freeze).
 set -euo pipefail
@@ -51,9 +51,8 @@ for platform in "${PLATFORMS[@]}"; do
   runtime=$(runtime_dir "$platform") || die "准备不了 $platform 的 Node"
   for f in bin/node LICENSE; do cmp -s "$x/runtime/$f" "$runtime/$f" || die "$platform runtime/$f 不是 runtime.json 钉住的 Node 的"; done
   cmp "$x/hostop/hostop.mjs" "$W/bundle/hostop.mjs" || die "$platform hostop/hostop.mjs 不是本次构建的"
-  n_flow=$(same_tree "$x/workflows" "$art/workflows" _official.json) || die "$platform workflows/ 与 pf 制品不同"
+  n_flow=$(same_tree "$x/workflows" "$art/workflows") || die "$platform workflows/ 与 pf 制品不同"
   [[ $n_flow == "$(cd "$art/workflows" && find . -type f | wc -l)" ]] || die "$platform workflows/ 的文件数与 pf 制品不同"
-  test -s "$x/workflows/_official.json" || die "$platform 缺 workflows/_official.json"
   for skill in polyforge output-format lane-authoring; do
     same_tree "$x/station/skills/$skill" "$art/skills/$skill" > /dev/null || die "$platform station/skills/$skill 与 pf 制品不同"
   done

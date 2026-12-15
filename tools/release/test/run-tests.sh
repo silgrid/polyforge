@@ -186,16 +186,12 @@ mkdir -p "$LC"
 no '发布配置：开发者名单的键已删（未知键）' bash -c '
   cp "$PF_RELEASE_CONFIG" "$2/release.env" && printf "PF_RELEASE_VM_DEVLIST_KEY=%s/d\n" "$2" >> "$2/release.env" &&
   chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"" _ "$1"' _ "$LIB/common.sh" "$LC"
-# live_native / live_official: the channel's live native Bundle (package passes its official set as --official-history;
-# host-smoke and android-smoke read the tar).
-LO=$T/live-official
+# live_native: the channel's live native Bundle (host-smoke and android-smoke read the tar).
+LO=$T/live-native
 mkdir -p "$LO/mroot"
-ok 'live_official：频道没有上线 Bundle → 不写文件、成功' bash -c '. "$1"; live_official "$2/mroot" rc linux-amd64 "$2/out.json" && [[ ! -e $2/out.json ]]' _ "$LIB/common.sh" "$LO"
 ok 'live_native：上线指针验不过签 → 失败' bash -c '. "$1"; mkdir -p "$2/mroot/dl/channels/rc/bundle/linux-amd64"
   printf "{\"key\":\"x\",\"payload\":\"%s\",\"signature\":\"x\"}" "$(printf "{\"version\":\"0.3.0-rc.5\",\"minClient\":\"0.3.0-rc.5\"}" | base64 -w0)" > "$2/mroot/dl/channels/rc/bundle/linux-amd64/manifest.json"
   ! live_native "$2/mroot" rc linux-amd64' _ "$LIB/common.sh" "$LO"
-ok 'package：把频道上线 Bundle 的官方车道表作 --official-history 传给 native-package.mjs（演练不传）' bash -c '
-  grep -q "live_official \"\$MIRROR_ROOT\" \"\$DIST_CHANNEL\" \"\$platform\"" "$1" && grep -q "\"\${history\[@\]}\"" "$1" && grep -q "(( ! REHEARSAL ))" "$1"' _ "$LIB/steps/package.sh"
 ok 'dev-release.sh client（dry-run）：列出计划，不收 --min-client' bash -c '
   out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" client --version 0.3.0-rc.40 --channel rc --security --dry-run 2>&1)
   [[ $out == *"linux-client"* && $out == *"android-smoke"* && $out != *"host-smoke —"* ]] || { printf "%s\n" "$out" | tail -n 30; exit 1; }

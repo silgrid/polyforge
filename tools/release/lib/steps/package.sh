@@ -9,8 +9,6 @@
 #   W/bundle/<platform>/manifest-<v>.json                               its signed envelope, uploaded as is
 # One --published for the whole run (PUBLISHED): a rerun signs the same bytes. The snapshot must still have its freeze
 # fingerprint (no test or build changed it).
-# --official-history: the channel's live Bundle's workflows/_official.json (live_official), so the new set's history
-# keeps every official hash released before; none when the channel has no live Bundle.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -28,22 +26,12 @@ dry || : > "$L/package.log"
 run_to "$L/hostop-build.log" node "$P/hostop/build.mjs" "$W/bundle/hostop.mjs" || die "hostop 构建失败（见 $L/hostop-build.log）"
 for platform in "${PLATFORMS[@]}"; do
   os=${platform%-*} arch=${platform#*-}
-  history=()
-  # A rehearsal's test channel has no release history to carry.
-  if (( ! REHEARSAL )); then
-    if dry; then note "频道 $DIST_CHANNEL 上线 $platform Bundle 的 workflows/_official.json → W/official-history-$platform.json，有就传 --official-history"
-    else
-      live_official "$MIRROR_ROOT" "$DIST_CHANNEL" "$platform" "$W/official-history-$platform.json" ||
-        die "读不出频道 $DIST_CHANNEL 上线 $platform Bundle 的官方车道表"
-      [[ ! -f $W/official-history-$platform.json ]] || history=(--official-history "$W/official-history-$platform.json")
-    fi
-  fi
   runtime=$(dryval "<ARTIFACTS/node/<runtime.json 的版本>/$platform>" runtime_dir "$platform") || die "准备不了 $platform 的 Node（runtime.json 钉值，见上）"
   out=$W/bundle/$platform
   tar=$out/polyforge-host-$VERSION-$platform.tar
   run_to "$L/package-$platform.log" flock "$HEAVY_LOCK" node "$P/station/bundle/native-package.mjs" --unsigned --os "$os" \
     --arch "$arch" --version "$VERSION" --min-client "$MIN_CLIENT" --pf-artifact "$W/pf-artifact/$platform" --runtime "$runtime" \
-    --web "$W/web" --hostop "$W/bundle/hostop.mjs" --out "$out" "${history[@]}" || die "native-package.mjs $platform 失败（见 $L/package-$platform.log）"
+    --web "$W/web" --hostop "$W/bundle/hostop.mjs" --out "$out" || die "native-package.mjs $platform 失败（见 $L/package-$platform.log）"
   sha=$(dryval '<tar 的 sha256>' cut -d ' ' -f1 "$tar.sha256")
   sign_native "$L/package.log" sign --tar "$tar" --channel "$DIST_CHANNEL" --version "$VERSION" --platform "$os/$arch" \
     --min-client "$MIN_CLIENT" --public-key "$DIST_PUBKEY" --sha256 "$sha" --published "$PUBLISHED" --out "$out/manifest-$VERSION.json" ||
