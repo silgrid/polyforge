@@ -46,17 +46,17 @@ test('a dead owner record is the launcher interrupted view; alive or absent reco
 function actionFactory(opts: { present?: boolean; alive?: boolean; resume?: boolean; cleanError?: string } = {}) {
   const calls: string[] = [];
   const action = new Function('darwinPaths', 'existsSync', 'readFileSync', 'parseHostOpState', 'isHostOpOwnerAlive', 'failText',
-    'WORKSTATION_COPY', 'resumeInterruptedOp', 'cleanupInterruptedOp', 'announce', 'notFound',
+    'WORKSTATION_COPY', 'cleanupInterruptedOp', 'announce', 'notFound',
     `${stripTypeScriptTypes(named('localHostAction').getText(source))}\nreturn localHostAction;`)(
     paths, () => opts.present ?? true, () => '{}', () => ({ ...state }), () => opts.alive ?? false,
     { busy: '本机正在启动或更新，请稍候。' }, { localHost: { startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
       cannotResume: '这条中断记录不能续跑；请清理记录后重试。' }, manage: { failed: '操作失败，请重试。' } },
-    () => { calls.push('resume'); return opts.resume ?? true; },
     () => { calls.push('clean'); if (opts.cleanError) throw new Error(opts.cleanError); },
     () => { calls.push('announce'); },
     () => ({ ok: false, code: 'not-found', message: '找不到。' }),
   );
-  const local = { actions: { install: () => { calls.push('install'); } }, supervise: async () => { calls.push('supervise'); } };
+  const local = { actions: { install: () => { calls.push('install'); },
+    resume: () => { calls.push('resume'); return opts.resume ?? true; } }, supervise: async () => { calls.push('supervise'); } };
   return { action, calls, local };
 }
 
@@ -75,6 +75,7 @@ test('start refuses a dead owner with the interrupted message and resumes or cle
   assert.deepEqual(resumed.calls, ['resume', 'announce']);
   const stuck = actionFactory({ resume: false });
   assert.deepEqual(await stuck.action('resume', stuck.local), { ok: false, code: 'busy', message: '这条中断记录不能续跑；请清理记录后重试。' });
+  assert.deepEqual(stuck.calls, ['resume']);
   const cleaned = actionFactory();
   assert.deepEqual(await cleaned.action('clean', cleaned.local), { ok: true });
   assert.deepEqual(cleaned.calls, ['clean', 'announce']);

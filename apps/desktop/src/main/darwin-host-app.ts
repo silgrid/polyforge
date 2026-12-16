@@ -1,22 +1,23 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import {
-  applyTailscaleServe, parseTailscaleStatus, tailscaleDnsName, tailscaleHealth, tailscaleLogin, TailscaleOpError,
-  type TailscaleCli,
+  applyTailscaleServe, isHostOpOwnerAlive, parseTailscaleStatus, tailscaleDnsName, tailscaleHealth, tailscaleLogin,
+  TailscaleOpError, type HostOpState, type TailscaleCli,
 } from '@polyforge/host';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
 import {
   darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostPort, hostTailscaleEnabled,
-  macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, stationLogExcerpt,
-  startDarwinHost, type DarwinHostPaths, type DarwinMenuState,
+  macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached,
+  stationLogExcerpt, startDarwinHost, type DarwinHostPaths, type DarwinMenuState,
 } from './darwin-host.ts';
 import {
   currentRelease, darwinOp, darwinReaddress, isDevHostBuild, localHostOffer, newestDevBuild, prepareDarwinRelease,
-  preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact, type OpLaunch,
+  preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact, type OpChild, type OpLaunch,
 } from './darwin-host-release.ts';
+import { parseHostOpState } from './hostop-transport.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { detectOtherPf } from './other-pf.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -219,61 +220,81 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     });
   }
 
-  async function operate(kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string, deleteData = false) {
+  const localKinds = new Set<LocalOpView['kind']>(['install', 'upgrade', 'rollback', 'uninstall']);
+
+  /** The dead owner's local host-op record (if any) that resume may take over: no record, a live owner, a stuck
+   * record or a non-local kind is refused. */
+  function resumableRecord(): HostOpState | undefined {
+    if (!existsSync(paths.hostOp)) return undefined;
+    try {
+      const state = parseHostOpState(readFileSync(paths.hostOp, 'utf8'));
+      if (state.phase === 'stuck' || isHostOpOwnerAlive(state) || !localKinds.has(state.kind as LocalOpView['kind'])) return undefined;
+      return state;
+    } catch { return undefined; }
+  }
+
+  /** One operation's 2 s poll loop shared by a fresh operate() and a resume: progress, terminal end, log excerpt and
+   * the supervisor's start all follow the same path. */
+  async function follow(id: string, kind: LocalOpView['kind'], deleteData: boolean, child: OpChild | void) {
+    let exited = false;
+    // A failed spawn emits 'error' and never 'exit': both count, or the view would wait forever.
+    child?.once('exit', () => { exited = true; });
+    child?.once('error', () => { exited = true; });
+    // hostop records its claim before any work: an exit with neither a record nor an event of this operation
+    // means it never came up at all — whenever that happens, not only in some first window.
+    let resumes = 0;
+    for (;;) {
+      await wait(2_000);
+      await supervise();
+      const view = await readDarwinOp(paths, id);
+      if (exited && !view.done && view.step === undefined && !existsSync(paths.hostOp)) {
+        const tail = hostLogTail(join(darwinHostLogDir(paths), 'hostop.log'), 5);
+        opView = { ...opView!, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) };
+        deps.notify(`${outcome.failed}（hostop-exited-early）`);
+        break;
+      }
+      if (view.done) {
+        // A readiness failure's reason lives in the station log — whether it ended failed or rolled back: the
+        // engine's own verdict line and its tail.
+        const log = view.code === 'hostop-readiness-timeout' ? stationLogExcerpt(paths) : '';
+        opView = { ...opView!, done: view.done, ...(view.code && { code: view.code }), ...(log && { log }) };
+      }
+      else opView = { ...opView!, ...(view.step && { step: view.step }) };
+      if (view.done === 'committed' && kind === 'uninstall') {
+        await supervisor?.quit();
+        supervisor = undefined;
+        stopPower();
+        // Last, as the plan orders it: the operation's own records live in the state directory.
+        if (deleteData) await rm(paths.state, { recursive: true, force: true });
+        writeLoginItem(deps.login, false, deps.platform);
+        deps.notify(outcome.uninstalled);
+        break;
+      }
+      if (view.done) {
+        deps.notify(view.code ? `${outcome[view.done]}（${view.code}）` : outcome[view.done]);
+        break;
+      }
+      state.step = view.step;
+      if (resumeInterruptedOp(paths) && ++resumes > 3) {
+        opView = { ...opView!, done: 'failed', code: 'resumes-exhausted' };
+        deps.notify('本机主机操作连续中断，已停止自动重跑。');
+        break;
+      }
+      render();
+    }
+  }
+
+  /** Runs one operation's view from its first moment to its failed or terminal end; the supervisor follows after it. */
+  async function runOperation(kind: LocalOpView['kind'], startedAt: string, version: string | undefined,
+    start: () => Promise<{ id: string; child: OpChild | void }>, deleteData = false) {
     operating = true;
     // A fresh view from the first moment: a throw before the operation even starts must still end in a failed view,
     // not in whatever the previous operation left there.
-    opView = { kind, version, startedAt: new Date().toISOString() };
+    opView = { kind, startedAt, ...(version !== undefined && { version }) };
     render();
     try {
-      const op = await darwinOp(paths, kind, version);
-      const child = startDarwinOp(paths, op, deps.launch);
-      let exited = false;
-      // A failed spawn emits 'error' and never 'exit': both count, or the view would wait forever.
-      child?.once('exit', () => { exited = true; });
-      child?.once('error', () => { exited = true; });
-      // hostop records its claim before any work: an exit with neither a record nor an event of this operation
-      // means it never came up at all — whenever that happens, not only in some first window.
-      let resumes = 0;
-      for (;;) {
-        await wait(2_000);
-        await supervise();
-        const view = await readDarwinOp(paths, op.id);
-        if (exited && !view.done && view.step === undefined && !existsSync(paths.hostOp)) {
-          const tail = hostLogTail(join(darwinHostLogDir(paths), 'hostop.log'), 5);
-          opView = { ...opView, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) };
-          deps.notify(`${outcome.failed}（hostop-exited-early）`);
-          break;
-        }
-        if (view.done) {
-          // A readiness failure's reason lives in the station log — whether it ended failed or rolled back: the
-          // engine's own verdict line and its tail.
-          const log = view.code === 'hostop-readiness-timeout' ? stationLogExcerpt(paths) : '';
-          opView = { ...opView, done: view.done, ...(view.code && { code: view.code }), ...(log && { log }) };
-        }
-        else opView = { ...opView, ...(view.step && { step: view.step }) };
-        if (view.done === 'committed' && kind === 'uninstall') {
-          await supervisor?.quit();
-          supervisor = undefined;
-          stopPower();
-          // Last, as the plan orders it: the operation's own records live in the state directory.
-          if (deleteData) await rm(paths.state, { recursive: true, force: true });
-          writeLoginItem(deps.login, false, deps.platform);
-          deps.notify(outcome.uninstalled);
-          break;
-        }
-        if (view.done) {
-          deps.notify(view.code ? `${outcome[view.done]}（${view.code}）` : outcome[view.done]);
-          break;
-        }
-        state.step = view.step;
-        if (resumeInterruptedOp(paths) && ++resumes > 3) {
-          opView = { ...opView, done: 'failed', code: 'resumes-exhausted' };
-          deps.notify('本机主机操作连续中断，已停止自动重跑。');
-          break;
-        }
-        render();
-      }
+      const { id, child } = await start();
+      await follow(id, kind, deleteData, child);
     } catch (error) {
       const message = error instanceof Error ? error.message : '本机主机操作失败。';
       // The row's own end state: its button comes back and offers 重试 instead of staying disabled forever.
@@ -283,8 +304,17 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       operating = false;
       state.step = undefined;
       await refreshOffer().catch(() => {});
+      if (!(kind === 'uninstall' && opView?.done === 'committed')) await supervise().catch(() => {});
       render();
     }
+  }
+
+  function operate(kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string, deleteData = false) {
+    return runOperation(kind, new Date().toISOString(), version, async () => {
+      const op = await darwinOp(paths, kind, version);
+      const child = startDarwinOp(paths, op, deps.launch);
+      return { id: op.id, child };
+    }, deleteData);
   }
 
   const actions = {
@@ -328,6 +358,22 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       })();
     },
     rollback() { if (!operating && !preparing && state.previous) void operate('rollback', state.previous); },
+    /** Takes over a dead owner's local operation from its recorded id and command, through the same poll loop and
+     * supervisor as a fresh operation; false when there is nothing resumable (no record, live owner or stuck). */
+    resume(): boolean {
+      if (operating || preparing) return false;
+      const record = resumableRecord();
+      if (!record) return false;
+      const kind = record.kind as LocalOpView['kind'];
+      const version = record.to ?? record.from;
+      const launch = deps.launch ?? ((argv: readonly string[], logFile: string) => spawnDetached(argv, logFile));
+      const deleteData = kind === 'uninstall' && record.cmd.includes('--delete-data');
+      void runOperation(kind, record.startedAt, version, () => {
+        const child = launch([...record.cmd, '--resume'], join(darwinHostLogDir(paths), 'hostop.log'));
+        return Promise.resolve({ id: record.id, child });
+      }, deleteData);
+      return true;
+    },
     uninstall() {
       if (operating || preparing) return;
       void (async () => {

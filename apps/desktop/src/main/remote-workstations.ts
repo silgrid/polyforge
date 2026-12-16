@@ -51,6 +51,8 @@ function invalidList(): never {
   throw new Error('Invalid remote host list.');
 }
 
+const duplicateOrigin = { ok: false, code: 'duplicate', field: 'address', message: WORKSTATION_COPY.err.duplicate } as const;
+
 export class RemoteWorkstations {
   readonly listPath: string;
   readonly keysDir: string;
@@ -149,9 +151,11 @@ export class RemoteWorkstations {
     return key;
   }
 
-  /** Saves a new host: its key first, then the list; a failed list write removes the key again. */
+  /** Saves a new host: its key first, then the list; a failed list write removes the key again. Two rows never share
+   * one origin: the same address is refused with the add dialog's own duplicate sentence. */
   add(input: { name: string; origin: string; key: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
+      if (this.rows.some(row => row.origin === input.origin)) return duplicateOrigin;
       const row: RemoteRecord = { id: `r-${randomBytes(8).toString('hex')}`, name: input.name.trim(), origin: input.origin, ...network(input) };
       await this.writeKey(row.id, input.key);
       try {
@@ -175,6 +179,7 @@ export class RemoteWorkstations {
       const row: RemoteRecord = { ...rest, ...(change.name !== undefined && { name: change.name.trim() }),
         origin: change.origin ?? current.origin,
         ...network({ proxy: change.proxy ?? current.proxy ?? 'system', ...(change.cert !== undefined && { cert: change.cert }) }) };
+      if (this.rows.some(other => other.id !== id && other.origin === row.origin)) return duplicateOrigin;
       if (change.key) await this.writeKey(id, change.key);
       if (JSON.stringify(row) !== JSON.stringify(current)) await this.writeList(this.rows.map(other => other.id === id ? row : other));
       return { ok: true, record: { ...row } };

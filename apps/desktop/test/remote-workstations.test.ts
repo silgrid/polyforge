@@ -52,7 +52,7 @@ test('adding saves the list (0600, no key) and one key file per host (0600 in a 
   assert.equal(await again.readKey(lan.id), '密钥 two');
 });
 
-test('concurrent adds run one after the other: each saves its own host', async () => {
+test('concurrent adds run one after the other: each saves its own host and a repeated origin is refused', async () => {
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
   await store.load();
@@ -61,10 +61,11 @@ test('concurrent adds run one after the other: each saves its own host', async (
     store.add({ name: '同名', origin: 'https://b.example.com', key: 'b' }),
     store.add({ name: '第三台', origin: 'https://a.example.com', key: 'c' }),
   ]);
-  // The name and address rules are the page's (index.ts addHost); the store only serializes the writes.
-  assert.deepEqual(results.map(result => result.ok), [true, true, true]);
-  assert.equal((await listed(dir)).workstations.length, 3);
-  assert.equal((await readdir(join(dir, REMOTE_KEYS_DIR))).length, 3);
+  // Names stay the page's rule (index.ts addHost); the store serializes writes and refuses another row at one address.
+  assert.deepEqual(results.map(result => result.ok), [true, true, false]);
+  assert.deepEqual(results[2], { ok: false, code: 'duplicate', field: 'address', message: `已添加这个连接地址。` });
+  assert.equal((await listed(dir)).workstations.length, 2);
+  assert.equal((await readdir(join(dir, REMOTE_KEYS_DIR))).length, 2);
 });
 
 test('updating keeps the id; an empty key keeps the saved one', async () => {
@@ -83,6 +84,22 @@ test('updating keeps the id; an empty key keeps the saved one', async () => {
   assert.deepEqual(moved, { ok: true, record: { id: office.id, name: '总部', origin: 'https://office.example.com:9443' } });
   assert.deepEqual((await listed(dir)).workstations[0], { id: office.id, name: '总部', origin: 'https://office.example.com:9443' });
   assert.equal((await store.update('r-0000000000000000', { name: 'x' })).ok, false);
+});
+
+test('updating a host to another host\'s origin is refused and changes neither row', async () => {
+  const dir = await profile();
+  const store = new RemoteWorkstations(dir);
+  await store.load();
+  const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'old' });
+  const other = await added(store, { name: '别处', origin: 'https://other.example.com', key: 'other' });
+  const before = { list: await listed(dir), keys: (await readdir(join(dir, REMOTE_KEYS_DIR))).sort() };
+  const refused = await store.update(office.id, { origin: other.origin, key: 'new key' });
+  assert.deepEqual(refused, { ok: false, code: 'duplicate', field: 'address', message: `已添加这个连接地址。` });
+  assert.deepEqual(await listed(dir), before.list);
+  assert.deepEqual((await readdir(join(dir, REMOTE_KEYS_DIR))).sort(), before.keys);
+  assert.equal(await store.readKey(office.id), 'old');
+  // Its own address is not a duplicate of itself.
+  assert.ok((await store.update(office.id, { origin: office.origin, name: '总部' })).ok);
 });
 
 test('each host\'s proxy mode is saved with it, read back at start, and checked', async () => {

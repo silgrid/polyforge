@@ -52,7 +52,7 @@ test('a dev start with source data offers once, copies the whitelist and leaves 
     { available: true, source: p.source, hosts: 1 });
   const copied = await importFromPolyforge({ appData: p.appData, userData: p.userData });
   assert.deepEqual(copied, { ok: true, hosts: 1, copied: [
-    'remote-workstations.json', 'remote-workstation-keys/r-0123456789abcdef', 'ssh/id_ed25519', 'ssh/known_hosts'] });
+    'remote-workstation-keys/r-0123456789abcdef', 'ssh/id_ed25519', 'ssh/known_hosts', 'remote-workstations.json'] });
   assert.deepEqual(snapshot(p.source), before);
   assert.equal(readFileSync(join(p.userData, 'remote-workstations.json'), 'utf8'), readFileSync(join(p.source, 'remote-workstations.json'), 'utf8'));
   assert.equal(readFileSync(join(p.userData, 'ssh', 'known_hosts'), 'utf8'), 'box ssh-ed25519 AAAA\n');
@@ -93,4 +93,104 @@ test('a failed copy leaves the target as it was, writes no marker and keeps the 
   assert.equal(result.ok, false);
   assert.deepEqual(snapshot(p.source), before);
   assert.deepEqual(readdirSync(p.userData).sort(), ['unrelated']);
+});
+
+function marker(userData: string, choice: string) {
+  mkdirSync(userData, { recursive: true, mode: 0o700 });
+  writeFileSync(join(userData, IMPORT_MARKER),
+    `${JSON.stringify({ schema: 1, source: 'Polyforge', choice, at: '2026-12-16T00:00:00.000Z' })}\n`, { mode: 0o600 });
+}
+function seedTwoHosts(source: string) {
+  mkdirSync(join(source, 'ssh'), { recursive: true, mode: 0o700 });
+  mkdirSync(join(source, 'remote-workstation-keys'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(source, 'remote-workstations.json'), JSON.stringify({ schema: 1, workstations: [
+    { id: 'r-0123456789abcdef', name: 'a', origin: 'https://a.example' },
+    { id: 'r-fedcba9876543210', name: 'b', origin: 'https://b.example' },
+  ] }) + '\n', { mode: 0o600 });
+  for (const id of ['r-0123456789abcdef', 'r-fedcba9876543210']) {
+    writeFileSync(join(source, 'remote-workstation-keys', id), Buffer.concat([Buffer.from([0]), Buffer.from(`key-${id}`)]), { mode: 0o600 });
+  }
+  writeFileSync(join(source, 'ssh', 'id_ed25519'), 'PRIVATE\n', { mode: 0o600 });
+  writeFileSync(join(source, 'ssh', 'known_hosts'), 'box ssh-ed25519 AAAA\n', { mode: 0o600 });
+}
+test('run refuses an unavailable offer and writes nothing', async t => {
+  for (const label of ['imported', 'skipped'] as const) {
+    const p = pair(t); seed(p.source); marker(p.userData, label);
+    const before = snapshot(p.userData);
+    assert.equal((await importFromPolyforge({ appData: p.appData, userData: p.userData })).ok, false, label);
+    assert.deepEqual(snapshot(p.userData), before, label);
+  }
+  const occupied = pair(t); seed(occupied.source);
+  mkdirSync(join(occupied.userData, 'ssh'), { mode: 0o700 });
+  writeFileSync(join(occupied.userData, 'ssh', 'id_ed25519'), 'DEV OWN\n', { mode: 0o600 });
+  const occupiedBefore = snapshot(occupied.userData);
+  assert.deepEqual(await importOffer({ ...occupied, appName: DEV_PRODUCT_NAME }), { available: false });
+  assert.equal((await importFromPolyforge({ appData: occupied.appData, userData: occupied.userData })).ok, false);
+  assert.deepEqual(snapshot(occupied.userData), occupiedBefore);
+  const missing = pair(t);
+  assert.equal((await importFromPolyforge({ appData: missing.appData, userData: missing.userData })).ok, false);
+  assert.deepEqual(readdirSync(missing.userData), []);
+  // A target outside the dev userData directory is refused before any write.
+  const wrongDir = pair(t); seed(wrongDir.source);
+  const other = join(wrongDir.appData, 'elsewhere');
+  mkdirSync(other, { mode: 0o700 });
+  assert.equal((await importFromPolyforge({ appData: wrongDir.appData, userData: other })).ok, false);
+  assert.deepEqual(readdirSync(other), []);
+});
+test('an interrupted import stays offered, resumes missing files, copies the list last and counts target hosts', async t => {
+  const p = pair(t); seedTwoHosts(p.source);
+  marker(p.userData, 'importing');
+  mkdirSync(join(p.userData, 'ssh'), { mode: 0o700 });
+  // A partial copy from the interrupted attempt: this file must stay as it was, not be overwritten.
+  writeFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'PARTIAL\n', { mode: 0o600 });
+  assert.deepEqual(await importOffer({ ...p, appName: DEV_PRODUCT_NAME }), { available: true, source: p.source, hosts: 2 });
+  const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal(result.hosts, 2);
+  assert.deepEqual(result.copied, [
+    'remote-workstation-keys/r-0123456789abcdef', 'remote-workstation-keys/r-fedcba9876543210',
+    'ssh/known_hosts', 'remote-workstations.json']);
+  assert.equal(readFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'utf8'), 'PARTIAL\n');
+  assert.equal(JSON.parse(readFileSync(join(p.userData, IMPORT_MARKER), 'utf8')).choice, 'imported');
+  assert.deepEqual(await importOffer({ ...p, appName: DEV_PRODUCT_NAME }), { available: false });
+});
+test('host count comes from the target list even when the list was skipped', async t => {
+  const p = pair(t); seedTwoHosts(p.source);
+  marker(p.userData, 'importing');
+  // The target already has a list with one host; resume skips it and reports that host count, not the source's two.
+  writeFileSync(join(p.userData, 'remote-workstations.json'),
+    '{"schema":1,"workstations":[{"id":"r-0123456789abcdef","name":"only","origin":"https://a.example"}]}\n', { mode: 0o600 });
+  const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });
+  assert.ok(result.ok);
+  assert.equal(result.hosts, 1);
+  assert.equal(result.copied.includes('remote-workstations.json'), false);
+  // A source with SSH files only has no host list: the count is zero, not an error.
+  const sshOnly = pair(t);
+  mkdirSync(join(sshOnly.source, 'ssh'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(sshOnly.source, 'ssh', 'known_hosts'), 'box ssh-ed25519 AAAA\n', { mode: 0o600 });
+  const count0 = await importFromPolyforge({ appData: sshOnly.appData, userData: sshOnly.userData });
+  assert.ok(count0.ok);
+  assert.equal(count0.hosts, 0);
+});
+test('a failed resumed import keeps the importing marker and partial files, and a retry completes', async t => {
+  const p = pair(t); seedTwoHosts(p.source);
+  marker(p.userData, 'importing');
+  mkdirSync(join(p.userData, 'ssh'), { mode: 0o700 });
+  writeFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'PARTIAL\n', { mode: 0o600 });
+  rmSync(join(p.source, 'remote-workstations.json'));
+  mkdirSync(join(p.source, 'remote-workstations.json'));
+  const failed = await importFromPolyforge({ appData: p.appData, userData: p.userData });
+  assert.equal(failed.ok, false);
+  assert.equal(JSON.parse(readFileSync(join(p.userData, IMPORT_MARKER), 'utf8')).choice, 'importing');
+  assert.equal(readFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'utf8'), 'PARTIAL\n');
+  assert.equal(readdirSync(p.userData).includes('remote-workstation-keys'), false);
+  assert.equal(readdirSync(join(p.userData, 'ssh')).includes('known_hosts'), false);
+  // Once the source is readable again the same importing marker lets the run finish.
+  rmSync(join(p.source, 'remote-workstations.json'), { recursive: true });
+  writeFileSync(join(p.source, 'remote-workstations.json'),
+    '{"schema":1,"workstations":[{"id":"r-0123456789abcdef","name":"a","origin":"https://a.example"}]}\n', { mode: 0o600 });
+  const retried = await importFromPolyforge({ appData: p.appData, userData: p.userData });
+  assert.ok(retried.ok);
+  assert.equal(retried.hosts, 1);
+  assert.equal(JSON.parse(readFileSync(join(p.userData, IMPORT_MARKER), 'utf8')).choice, 'imported');
 });
