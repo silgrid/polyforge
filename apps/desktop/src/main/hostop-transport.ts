@@ -187,7 +187,7 @@ export async function probeHostOpOwner(transport: HostOpTransport, state: HostOp
   return fields.start === state.pidStart && !/^[ZX]$/.test(fields.state) ? 'alive' : 'dead';
 }
 
-function inspectSnapshot(op: HostOpRequest, files: HostOpFiles):
+function inspectSnapshot(op: Pick<HostOpRequest, 'id'>, files: HostOpFiles):
   HostOpInspection | { status: 'active'; state: HostOpState; events: HostOpEvent[] } | HostOpForeign {
   const events = parseHostOpEvents(files.eventJsonl);
   const last = events.at(-1);
@@ -212,7 +212,7 @@ function inspectSnapshot(op: HostOpRequest, files: HostOpFiles):
 }
 
 /** Advisory only: claimHostOp on the host decides whether a replay runs. */
-export async function inspectHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest, files: HostOpFiles,
+export async function inspectHostOp(transport: HostOpTransport, hostDir: string, op: Pick<HostOpRequest, 'id'>, files: HostOpFiles,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
   const view = inspectSnapshot(op, files);
   if (view.status !== 'active') {
@@ -235,7 +235,7 @@ export async function inspectHostOp(transport: HostOpTransport, hostDir: string,
     recovery: { id: op.id, attempt: state.attempt, step: state.step, attempts: count + 1 } };
 }
 
-export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
+export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: Pick<HostOpRequest, 'id'>,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
   return inspectHostOp(transport, hostDir, op, await readHostOpFiles(transport, hostDir, op.id), recovery);
 }

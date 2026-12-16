@@ -10,6 +10,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { hostKeyCheckCommand } from '../../shared/workstation-install.ts';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { Button, Field } from '@polyforge/ui/kit/components';
+import { installStepRows } from './install-progress.ts';
 
 const { dialog: dialogCopy, ssh: sshCopy, wizard, check: checkCopy, install: installCopy, busy: busyCopy } = WORKSTATION_COPY;
 
@@ -103,7 +104,6 @@ export function LoginPending({ target }: { target: SshTarget }) {
   return <p className="workstation-dialog-note" role="status">{sshCopy.connecting} {wizard.target(target.user, target.host, target.port)}</p>;
 }
 
-import { installStepRows } from './install-progress.ts';
 export { installStageOf, installStepRows } from './install-progress.ts';
 export type { InstallStepRow } from './install-progress.ts';
 
@@ -120,14 +120,16 @@ export function InstallStepBar({ at }: { at: 0 | 1 | 2 | 3 }) {
 
 const stepLabel = (step: string) => installCopy.step[step as keyof typeof installCopy.step] ?? step;
 
-/** The Chinese step list of an operation: done steps ticked, the running one timed, a failed one red with its reason. */
-export function InstallStepList({ events, done }: {
+/** The Chinese step list of an operation: done steps ticked, the running one timed, a failed one red with its reason.
+ * `stalled` freezes it where an interruption left the operation: no timer, no 「进行中」. */
+export function InstallStepList({ events, done, stalled }: {
   events: readonly { step: string; ev: string; code?: string; t?: string; detail?: string }[];
   done?: 'committed' | 'rolled-back' | 'failed';
+  stalled?: boolean;
 }) {
   const rows = installStepRows(events, done);
-  const now = useNow(1_000, done === undefined);
-  const running = done === undefined ? rows.at(-1) : undefined;
+  const now = useNow(1_000, done === undefined && !stalled);
+  const running = done === undefined && !stalled ? rows.find(row => row.state === 'current') : undefined;
   return <ol className="workstation-dialog-install-steps" aria-label={installCopy.stepsTitle}>
     {rows.map(row => {
       const elapsed = row === running && row.at ? Math.max(0, Math.round((now - Date.parse(row.at)) / 1000)) : undefined;
@@ -150,7 +152,7 @@ export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hos
   return <section className="workstation-dialog-card" aria-labelledby={`${ids}-title`}>
     <h3 id={`${ids}-title`}>{busyCopy.heading}</h3>
     <dl className="workstation-dialog-info">
-      <dt>{installCopy.stepsTitle}</dt><dd>{kind}</dd>
+      <dt>{busyCopy.kindLabel}</dt><dd>{kind}</dd>
       <dt>{busyCopy.clientLabel}</dt><dd>{busy.client}</dd>
       <dt>{busyCopy.startedLabel}</dt><dd>{busy.startedAt}</dd>
       <dt>{busyCopy.stepLabel}</dt><dd>{stepLabel(busy.step)}</dd>
@@ -160,7 +162,7 @@ export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hos
       <Button size="small" kind="danger" onClick={onCancel}>{busyCopy.stopRequest}</Button>
     </div>}
     <small className="desktop-field-hint">{busyCopy.commandsTitle}</small>
-    <CommandBlock label={busyCopy.commandsTitle} text={`cat -- '${hostJson}'\nkill -- ${busy.pid}`} />
+    <CommandBlock label={busyCopy.commandsTitle} text={`cat -- ${hostJson}\nkill -- ${busy.pid}`} />
   </section>;
 }
 
@@ -174,13 +176,12 @@ export function InterruptedCard({ busy, hostJson, resumable, onResume }: {
   const version = busy.to ?? busy.from ?? '';
   return <section className="workstation-dialog-card" data-tone="danger" aria-labelledby={`${ids}-title`}>
     <h3 id={`${ids}-title`}>{busyCopy.interrupted(kind, version, busy.startedAt)}</h3>
-    <InstallStepList events={busy.events} />
-    {busy.own && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
+    <InstallStepList events={busy.events} stalled />
     {resumable
       ? <div className="workstation-dialog-actions"><Button size="small" onClick={onResume}>{busyCopy.resume}</Button></div>
       : <>
         <p className="workstation-dialog-warning" role="status">{busyCopy.stale}</p>
-        <CommandBlock label={busyCopy.stale} text={`cat -- '${hostJson}'\nmv -- '${hostJson}' '${hostJson.replace(/host-op\.json$/, `host-op.stale-${busy.id}.json`)}'`} />
+        <CommandBlock label={busyCopy.stale} text={`cat -- ${hostJson}\nmv -- ${hostJson} ${hostJson.replace(/host-op\.json$/, `host-op.stale-${busy.id}.json`)}`} />
       </>}
   </section>;
 }

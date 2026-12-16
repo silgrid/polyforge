@@ -37,3 +37,39 @@ test('the step list keeps each step once, marks the ones before the last done an
   ]);
   assert.deepEqual(installStepRows([]), []);
 });
+
+test('the rows follow the last attempt only: an earlier failure does not outlive a resume', () => {
+  assert.deepEqual(installStepRows([
+    ev('claim', 'start', { t: '2026-12-16T01:00:00Z', attempt: 1 }),
+    ev('host-files', 'fail', { attempt: 1, code: 'hostop-openssl-missing' }),
+    ev('claim', 'start', { t: '2026-12-16T01:02:00Z', attempt: 2 }),
+    ev('host-files', 'done', { attempt: 2 }),
+    ev('select', 'start', { attempt: 2, t: '2026-12-16T01:03:00Z' }),
+  ]), [
+    { step: 'claim', state: 'done', at: '2026-12-16T01:02:00Z' },
+    { step: 'host-files', state: 'done' },
+    { step: 'select', state: 'current', at: '2026-12-16T01:03:00Z' },
+  ]);
+});
+
+test('a terminal failed marks its row red even without a fail line before it, and a rollback ticks the last row', () => {
+  // An uninstall's finish fails with no fail event: the terminal line itself is the only witness.
+  assert.deepEqual(installStepRows([
+    ev('uninstall-pause', 'start', { t: '2026-12-16T01:00:00Z' }),
+    ev('uninstall-stop', 'start', { t: '2026-12-16T01:00:30Z' }),
+    ev('uninstall-stop', 'failed', { code: 'hostop-stop-failed' }),
+  ], 'failed'), [
+    { step: 'uninstall-pause', state: 'done', at: '2026-12-16T01:00:00Z' },
+    { step: 'uninstall-stop', state: 'fail', code: 'hostop-stop-failed', at: '2026-12-16T01:00:30Z' },
+  ]);
+  // A rollback ends with its undo steps, not with the step that failed still hanging on 「…」.
+  assert.deepEqual(installStepRows([
+    ev('verify', 'fail', { code: 'hostop-readiness-timeout' }),
+    ev('undo-stop', 'start'),
+    ev('undo-commit', 'done'),
+  ], 'rolled-back'), [
+    { step: 'verify', state: 'fail', code: 'hostop-readiness-timeout' },
+    { step: 'undo-stop', state: 'done' },
+    { step: 'undo-commit', state: 'done' },
+  ]);
+});

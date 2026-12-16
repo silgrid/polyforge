@@ -293,11 +293,10 @@ export const WORKSTATION_COPY = {
     interrupted: (kind: string, version: string, startedAt: string) =>
       `上次操作（${kind}${version ? `、版本 ${version}` : ''}，${startedAt} 开始）中断，未完成。`,
     clientLabel: '发起方',
-    client: (client: string) => `发起方：${client}`,
     startedLabel: '开始时间',
-    startedAt: (at: string) => `开始时间：${at}`,
     stepLabel: '当前步骤',
-    stepNow: (step: string) => `当前步骤：${step}`,
+    /** busy 卡「种类」行的标签。 */
+    kindLabel: '操作',
     /** 「结束这个操作」与它的二次确认。 */
     stopRequest: '结束这个操作',
     stopConfirmTitle: '结束别的发起方的操作？',
