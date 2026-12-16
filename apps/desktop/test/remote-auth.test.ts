@@ -97,16 +97,21 @@ test('a TLS failure says only that the certificate is not verified: no internal 
   assert.equal(authFailure('tls', '新主机').message, '无法验证 新主机 的 HTTPS 证书。');
 });
 
-test('a probe omits credentials and says online, host-mismatch or offline', async () => {
+test('a probe omits credentials and says online, host-mismatch or offline, keeping why it was offline', async () => {
   const online = host(signedOut);
-  assert.equal(await probe(online.request), 'online');
+  assert.deepEqual(await probe(online.request), { status: 'online' });
   assert.deepEqual(online.calls, [{ method: 'GET', credentials: 'omit', timeout: 5000 }]);
-  assert.equal(await probe(host({ status: 403, body: {} }).request), 'host-mismatch');
-  assert.equal(await probe(host({ status: 400, body: 'Client sent an HTTP request to an HTTPS server.\n' }).request), 'offline');
-  for (const answer of [new AuthNetworkError('unreachable'), new AuthNetworkError('timeout'), new AuthNetworkError('tls'),
-    { status: 200, body: 'not json' }, { status: 502, body: '' }, { status: 401, body: {} }]) {
-    assert.equal(await probe(host(answer).request), 'offline');
-  }
+  assert.deepEqual(await probe(host({ status: 403, body: {} }).request), { status: 'host-mismatch' });
+  assert.deepEqual(await probe(host({ status: 400, body: 'Client sent an HTTP request to an HTTPS server.\n' }).request),
+    { status: 'offline', code: 'not-workstation' });
+  for (const [answer, code] of [
+    [new AuthNetworkError('unreachable'), 'unreachable'],
+    [new AuthNetworkError('timeout'), 'timeout'],
+    [new AuthNetworkError('tls'), 'tls'],
+    [{ status: 200, body: 'not json' }, 'not-workstation'],
+    [{ status: 502, body: '' }, 'unreachable'],
+    [{ status: 401, body: {} }, 'not-workstation'],
+  ] as const) assert.deepEqual(await probe(host(answer).request), { status: 'offline', code });
 });
 
 test('Chromium\'s network errors map to the failure kinds', () => {

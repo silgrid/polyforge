@@ -177,11 +177,15 @@ async function ask(request: AuthRequest, name: string, credentials: 'include' | 
   return { ok: true, authenticated: answer.authenticated };
 }
 
-/** A background probe, credentials omitted (§4): online, host-mismatch, or offline for anything else. */
-export async function probe(request: AuthRequest): Promise<WorkstationStatus> {
+/** A probe's status, with why an offline answer was offline: the row's reason line (offline-reason.ts). */
+export type ProbeAnswer = { status: 'online' } | { status: 'host-mismatch' } | { status: 'offline'; code: WorkstationFailureCode };
+
+/** A background probe, credentials omitted (§4): the status it leaves, with the offline answer's own failure code. */
+export async function probe(request: AuthRequest): Promise<ProbeAnswer> {
   const answer = await ask(request, '', 'omit');
-  if (answer.ok) return 'online';
-  return answer.code === 'host-mismatch' ? 'host-mismatch' : 'offline';
+  if (answer.ok) return { status: 'online' };
+  if (answer.code === 'host-mismatch') return { status: 'host-mismatch' };
+  return { status: 'offline', code: answer.code };
 }
 
 type SignIn = {

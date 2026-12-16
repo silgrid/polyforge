@@ -1,7 +1,10 @@
 import { createRoot } from 'react-dom/client';
 import '../renderer/workstations.css';
 
-export async function openNativeSetup(trigger: HTMLButtonElement) {
+/** The SSH target to prefill the dialog with (an offline row's 「管理（SSH）」); without one the dialog starts empty. */
+export type NativeSetupInitial = { host: string; port: number; user: string };
+
+export async function openNativeSetup(trigger: HTMLButtonElement, initial?: NativeSetupInitial) {
   const { NativeRemoteDialog } = await import('../renderer/settings/NativeRemoteDialog.tsx');
   if (trigger.disabled || document.hidden || document.getElementById('native-setup-dialog')) return;
   const container = document.createElement('div');
@@ -14,5 +17,5 @@ export async function openNativeSetup(trigger: HTMLButtonElement) {
     trigger.focus();
   };
   const setup = window.polyforgeLauncher.nativeSetup;
-  root.render(<NativeRemoteDialog bridge={setup} ssh={setup} installOnly onClose={close} />);
+  root.render(<NativeRemoteDialog bridge={setup} ssh={setup} installOnly initial={initial} onClose={close} />);
 }

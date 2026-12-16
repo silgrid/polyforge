@@ -1,4 +1,4 @@
-import type { AppFileResult, AppFileSource, MobileAccessBridge, PageBridge, SshFailureCode, WorkstationStatus } from '@polyforge/ui/kit/browser';
+import type { AppFileResult, AppFileSource, MobileAccessBridge, PageBridge, SshFailureCode, WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
 // The Electron client exposes this bridge to the workstation page it shows; a browser tab has none.
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
@@ -33,6 +33,11 @@ export type ClientWorkstation = {
   /** The calling page shows this host. */
   current: boolean;
   status: WorkstationStatus;
+  /**
+   * Why an offline remote row is offline, as the probes and sign-ins classified it (main/offline-reason.ts); a
+   * plain offline badge without one. Absent on this Mac's own row and in an app that did not classify.
+   */
+  offlineReason?: WorkstationOfflineReason;
   /**
    * A remote host: whether this Mac reaches it through its system proxy (the default) or directly; update() changes it
    * and the host's page uses it at once. Absent for this Mac's host (always direct) and in a Mac app before dev.29.

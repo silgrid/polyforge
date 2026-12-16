@@ -229,4 +229,23 @@ export const WORKSTATION_COPY = {
     /** HostMemoryNotice's toast after an OOM kill in the host's cgroup. */
     oom: `${TERM.host}内存不足，结束了一个进程。`,
   },
+  /**
+   * Why a saved remote host is offline (the reason line under an offline row, and the open attempt's own words): the
+   * classifications the existing probes and sign-ins make, never a new request.
+   */
+  offline: {
+    /** `port` is the row's own port (443 without one); the preview port is the one after it. */
+    unreachable: (port: number) => `连不上${TERM.host}；请检查网络，并在防火墙放行 ${port} 与 ${port + 1}（预览端口）。`,
+    'cert-mismatch': `证书与保存的指纹不符；用「连接已有${TERM.host}」重新钉证书。`,
+    incompatible: `版本不兼容；需先升级${TERM.host}或更新 Polyforge。`,
+    'auth-expired': `登录已过期；重新连接或经 SSH 管理。`,
+    reconnect: '重新连接',
+    manage: '管理（SSH）',
+    /** The open attempt's words when the version declaration is not a shape this client can work with. */
+    version: {
+      invalid: `无法确认${TERM.host}的版本声明。`,
+      host: (need: string) => `版本不兼容：请先升级${TERM.host}（需要 ${need} 或更新版本）。`,
+      client: (need: string) => `版本不兼容：请先更新 Polyforge（需要 ${need} 或更新版本）。`,
+    },
+  },
 } as const;

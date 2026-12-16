@@ -23,12 +23,14 @@ const addressOfOrigin = (origin: string): string => {
   } catch { return ''; }
 };
 
-export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }: {
+export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; installOnly?: boolean; onClose(): void;
+  /** The saved SSH target to start from (an offline row's 「管理（SSH）」): absent, the fields start empty. */
+  initial?: { host: string; port: number; user: string };
 }) {
-  const [host, setHost] = useState('');
-  const [port, setPort] = useState('22');
-  const [user, setUser] = useState('root');
+  const [host, setHost] = useState(initial?.host ?? '');
+  const [port, setPort] = useState(initial ? String(initial.port) : '22');
+  const [user, setUser] = useState(initial?.user ?? 'root');
   const chooseAccount = !!ssh;
   const ordinary = chooseAccount && user.trim() !== 'root';
   const [name, setName] = useState('');

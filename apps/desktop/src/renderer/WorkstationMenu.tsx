@@ -12,7 +12,7 @@ import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
 type MenuIcon = ComponentType<{ name: 'station' | 'chevron' | 'check' | 'plus' | 'more' }>;
-const { menu } = WORKSTATION_COPY;
+const { menu, offline: offlineCopy } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
   /** The menu's <details>, so the page can close it when a dialog or the settings open. */
@@ -56,8 +56,20 @@ function shortOrigin(origin: string) {
   }
 }
 const macBadges: Partial<Record<ClientWorkstation['status'], string>> = { offline: menu.offline, 'host-mismatch': menu.hostMismatch };
+/** An offline row says why (the existing probes' classification) instead of its address. */
+function macHint(row: ClientWorkstation) {
+  const reason = row.offlineReason;
+  if (row.local) return menu.localHint;
+  if (row.status !== 'offline' || !reason) return shortOrigin(row.origin);
+  if (reason === 'unreachable') {
+    let port = 443;
+    try { port = Number(new URL(row.origin).port) || 443; } catch { /* a saved row's origin is a full origin; keep 443 */ }
+    return offlineCopy.unreachable(port);
+  }
+  return offlineCopy[reason];
+}
 const macRow = (row: ClientWorkstation): Row => ({
-  id: row.id, name: shortHostName(row.name), hint: row.local ? menu.localHint : shortOrigin(row.origin), current: row.current,
+  id: row.id, name: shortHostName(row.name), hint: macHint(row), current: row.current,
   badge: macBadges[row.status],
 });
 const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };

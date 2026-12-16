@@ -119,6 +119,9 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
     }
     if (!url.pathname.startsWith('/api/')) return json(res, 404, { error: 'Not found.' });
     if (!sameOrigin(req, host.origin)) return json(res, 403, { error: '请求来源不被允许。' });
+    // The host's version declaration, as the native host's /api/version answers it (station.ts): openRemote reads it
+    // before a saved host's page loads.
+    if (url.pathname === '/api/version') return json(res, 200, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' });
     if (url.pathname === '/api/whoami') return authenticated ? json(res, 200, { ok: true }) : json(res, 401, { error: '需要登录。' });
     if (url.pathname !== '/api/web-auth') return json(res, 404, { error: 'Not found.' });
     if (req.method === 'GET') return json(res, 200, { enabled: true, authenticated });
