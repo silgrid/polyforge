@@ -26,7 +26,7 @@ export type HealthInputs = {
   doctor?: HealthReport;
   origins?: HealthOrigin[];
   disk?: HealthDisk;
-  services?: NativeServices;
+  services?: NativeServices & { supervisor?: UnitHealth };
   /** The Mac host's own node (tailscale-node.ts): absent while its switch is off. */
   tailscale?: TailscaleHealth;
   /** The host's own certificate's remaining days (host-health.ts): absent when it cannot be read. */
@@ -158,15 +158,16 @@ const unitStateText: Record<UnitHealth['active'], string> = {
   active: '运行中', inactive: '未运行', failed: '失败', transitioning: '切换中', 'not-found': '未找到', unknown: '状态未知',
 };
 
-function servicesRow({ aihub, station, hold, unfinished }: NativeServices): HealthRow {
-  const units = [aihub, station];
+const unknownUnit: UnitHealth = { active: 'unknown', enabled: null };
+
+function servicesRow({ supervisor = unknownUnit, aihub, station, hold, unfinished }: NativeServices & { supervisor?: UnitHealth }): HealthRow {
+  const units = [supervisor, aihub, station];
   const fail = units.some(unit => unit.enabled === false || ['inactive', 'failed', 'not-found'].includes(unit.active));
-  const healthy = hold === false && unfinished === false && units.every(unit => unit.active === 'active' && unit.enabled === true);
-  const state = ({ active, enabled }: UnitHealth) => `${unitStateText[active]}、${enabled === true ? '已启用' : enabled === false ? '未启用' : '启用状态未知'}`;
+  const healthy = hold === false && unfinished === false && units.every(unit => unit.active === 'active' && unit.enabled !== false);
+  const state = ({ active, enabled }: UnitHealth) => `${unitStateText[active]}${enabled === true ? '、已启用' : enabled === false ? '、未启用' : ''}`;
   const flags = `hold：${hold === true ? '存在' : hold === false ? '无' : '未知'}；主机操作：${unfinished === true ? '未完成' : unfinished === false ? '无未完成操作' : '未知'}。`;
   return { id: 'native-services', group: 'host', title: '服务', status: fail ? 'fail' : healthy ? 'pass' : 'warn',
-    summary: `AIHub：${state(aihub)}；Station：${state(station)}。${flags}${healthy ? '' : '请检查 systemd 和主机操作状态；WSL2 须启用 systemd。'}`,
-    ...(!healthy ? { action: copy('systemctl status polyforge-aihub.service polyforge-station.service') } : {}) };
+    summary: `看管进程：${state(supervisor)}；AIHub：${state(aihub)}；Station：${state(station)}。${flags}${healthy ? '' : '请在 Polyforge 里点「检查」查看或启动主机。'}` };
 }
 
 /** The Mac host's own node, one sentence per state (no systemd unit names: the app starts it, not a unit). */
