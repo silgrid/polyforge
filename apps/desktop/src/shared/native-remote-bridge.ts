@@ -1,4 +1,4 @@
-import type { RemoteInstall, SshResult, SshTarget } from './client-app-bridge.ts';
+import type { RemoteInstall, SshAuth, SshResult, SshTarget } from './client-app-bridge.ts';
 import type { HostOpKind } from '@polyforge/host';
 import type { NativeAihubKind, NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRequestAction, NativeRequestTarget, NativeStart } from './native-remote.ts';
 
@@ -14,13 +14,15 @@ export type NativeRemoteAction = { action: 'check'; port?: number } | { action: 
     /** The busy card's 「结束这个操作」: the operation being ended is not this client's own. */
     other?: { kind: HostOpKind; client: string } };
 export type NativeSetupSsh = Pick<RemoteInstall, 'identity' | 'close'> & {
-  connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string }): ReturnType<RemoteInstall['connect']>;
+  connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string; auth?: SshAuth }): ReturnType<RemoteInstall['connect']>;
 };
 export type NativeRemoteBridge = {
   available(): Promise<boolean>;
   action(session: string, input: NativeRemoteAction): Promise<SshResult<{
-    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; manage?: NativeManage;
-    stationLog?: string;
+    check?: NativePreflight; progress?: NativeProgress | null;
+    /** The host an open named and saved: its origin and version, and the certificate this client has pinned. */
+    opened?: { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }; requested?: boolean;
+    manage?: NativeManage; stationLog?: string;
   }>>;
   /** The update card of this page's own host: prepare and read what waits, start it, follow it. */
   update(action: 'check' | 'start' | 'poll'): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>>;

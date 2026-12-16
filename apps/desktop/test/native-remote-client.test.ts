@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { HostOpState } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
+import { NativeRemote, nativeStart, nativeVersionCandidates, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
@@ -31,6 +32,10 @@ const hostCert = (() => {
     return readFileSync(join(dir, 'server.crt'), 'utf8');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
+
+/** The candidate shapes the preflight lists: a dev build of the host's directory, or the channel's signed one. */
+const dev = (v: string) => ({ version: v, source: { type: 'dev' as const } });
+const channel = (v: string) => ({ version: v, source: { type: 'channel' as const, channel: 'rc' as const } });
 
 function fixture() {
   let saved: NativeIntent | null = null;
@@ -103,7 +108,7 @@ test('a trusted root install prepares before launch and retains its intent acros
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight();
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
-  assert.deepEqual(check.versions, [version]);
+  assert.deepEqual(check.versions, [dev(version)]);
   // The release the host runs rides along: a same-version interruption can resume on it though no candidate lists it.
   assert.equal(check.installed, previous.current);
   assert.equal(check.port, 8443, 'the preflight names the page port it picked, the dialog\'s default');
@@ -199,7 +204,7 @@ test('native catalog follows shared release order and filters invalid UTC minute
     '0.3.0-rc.6-local.20261201T0000', version];
   f.deps.exec = (argv, stdin) => argv[0] === 'find' ? Promise.resolve({ code: 0, stderr: '',
     stdout: versions.map(value => `polyforge-host-${value}-linux-amd64.tar`).join('\n') }) : exec(argv, stdin);
-  assert.deepEqual((await new NativeRemote(f.deps).preflight()).versions, [versions[2], versions[0], version]);
+  assert.deepEqual((await new NativeRemote(f.deps).preflight()).versions, [dev(versions[2]), dev(versions[0]), dev(version)]);
 });
 
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
@@ -261,7 +266,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
     return `${dir}/${version}`;
   };
   const flow = new NativeRemote(f.deps, account);
-  assert.deepEqual((await flow.preflight()).versions, [version]);
+  assert.deepEqual((await flow.preflight()).versions, [dev(version)]);
   await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
   await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
   assert.deepEqual(f.order, []);
@@ -441,7 +446,10 @@ test('the desktop adapter preserves transport recovery decisions', async () => {
 test('a compatible native station opens over its canonical HTTPS origin, pinning the certificate SSH read', async () => {
   const f = fixture();
   f.tls = hostCert;
-  assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version });
+  const notAfter = new Date(new X509Certificate(hostCert).validTo);
+  const validTo = `${notAfter.getFullYear()}-${String(notAfter.getMonth() + 1).padStart(2, '0')}`;
+  assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'),
+    { origin, version, cert: { fingerprint256: new X509Certificate(hostCert).fingerprint256, validTo } });
   assert.deepEqual(f.order, ['open']);
   assert.ok(f.calls.some(argv => argv.join(' ') === `cat -- ${hostDir}/tls/server.crt`));
   // Without the certificate file the same connect opens unpinned.
@@ -465,6 +473,21 @@ const channelSha = 'c'.repeat(64);
 const channelUrl = `https://dl.example.invalid/channels/rc/bundle/linux-amd64/${channelVersion}/polyforge-host-${channelVersion}-linux-amd64.tar`;
 const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
 
+test('the candidate list names each source and grays out versions below the client\'s minimum host', () => {
+  const listed = nativeVersionCandidates('0.3.0-rc.5', ['0.3.0-rc.4-local.20261211T0930', '0.3.0-rc.5'],
+    { version: '0.3.0-rc.6', sha256: 'a'.repeat(64), url: channelUrl, channel: 'rc' });
+  assert.deepEqual(listed, [
+    { version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } },
+    { version: '0.3.0-rc.5', source: { type: 'dev' } },
+    { version: '0.3.0-rc.4-local.20261211T0930', source: { type: 'dev' },
+      incompatible: WORKSTATION_COPY.check.needNewerHost('0.3.0-rc.5') },
+  ]);
+  // A dev build the channel also signs keeps its dev source; the same version never lists twice.
+  const both = nativeVersionCandidates('0.3.0-rc.4', ['0.3.0-rc.6'],
+    { version: '0.3.0-rc.6', sha256: 'a'.repeat(64), url: channelUrl, channel: 'release' });
+  assert.deepEqual(both, [{ version: '0.3.0-rc.6', source: { type: 'dev' } }]);
+});
+
 test('a channel version is a valid start; root installs it from the signed catalogue', async () => {
   assert.equal(nativeStart({ kind: 'install', version: channelVersion }), undefined, 'an install names its external address');
   assert.deepEqual(nativeStart({ kind: 'install', version: channelVersion, address: installAddress, port: 8443 }),
@@ -476,7 +499,7 @@ test('a channel version is a valid start; root installs it from the signed catal
   const f = fixture();
   f.deps.catalogue = async () => candidate;
   const flow = new NativeRemote(f.deps);
-  assert.deepEqual((await flow.preflight()).versions, [channelVersion, version]);
+  assert.deepEqual((await flow.preflight()).versions, [channel(channelVersion), dev(version)]);
   await flow.start({ kind: 'install', version: channelVersion, address: installAddress });
   assert.deepEqual(f.staged.get(channelVersion), { type: 'channel', sha256: channelSha });
   assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
@@ -489,7 +512,7 @@ test('an unreadable channel only warns in preflight; a version no source offers 
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight();
   assert.equal(check.checks.find(row => row.id === 'channel')?.status, 'warn');
-  assert.deepEqual(check.versions, [version]);
+  assert.deepEqual(check.versions, [dev(version)]);
   await assert.rejects(flow.start({ kind: 'install', version: channelVersion, address: installAddress }), /找不到/);
 });
 

@@ -1,0 +1,84 @@
+/* 「添加远程 Linux 主机」四步向导（NativeRemoteDialog）：每屏的排布、检查清单的三态图标、版本单选卡片、
+   防火墙提示条、进度条与完成页。颜色只用客户端的 token，深浅主题自动跟随。 */
+.native-wizard-body { display: grid; gap: 10px; min-width: 0; }
+.native-wizard-body h3, .native-wizard-body h4 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
+.native-wizard-body h4 { color: var(--dim); margin-top: 4px; }
+.native-wizard-row2 { display: flex; gap: 12px; min-width: 0; }
+.native-wizard-grow { flex: 1; min-width: 0; }
+.native-wizard-port { width: calc(96px * var(--pf-ui-scale, 1)); flex: none; }
+.native-wizard-field { display: grid; gap: 4px; min-width: 0; }
+.native-wizard-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; width: max-content; }
+.native-wizard-seg button { height: calc(28px * var(--pf-ui-scale, 1)); padding: 0 14px; border: 0; background: var(--surface);
+  color: var(--text); font: inherit; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.native-wizard-seg button + button { border-inline-start: 1px solid var(--line); }
+.native-wizard-seg button.on { background: var(--blue-bg); color: var(--blue); font-weight: var(--pf-ui-medium, 600); }
+.native-wizard-key > summary, .native-wizard-log > summary { cursor: pointer; color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.native-wizard-key[open] > summary, .native-wizard-log[open] > summary { margin-bottom: 8px; }
+
+/* ② 检查：图标清单，pass ✓ 绿、warn ! 黄、fail × 红（fail 行内可带修法命令块）。 */
+.native-wizard-checks { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.native-wizard-checks > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start;
+  padding: calc(8px * var(--pf-ui-scale, 1)) 12px calc(8px * var(--pf-ui-scale, 1)) 10px; font-size: calc(13px * var(--pf-ui-scale, 1));
+  border-top: 1px solid var(--line); }
+.native-wizard-checks > li:first-child { border-top: 0; }
+.native-wizard-checks > li[data-status='warn'] { background: var(--amber-bg); }
+.native-wizard-checks > li[data-status='fail'] { background: var(--red-bg); }
+.native-wizard-checks .native-wizard-mark { width: calc(16px * var(--pf-ui-scale, 1)); height: calc(16px * var(--pf-ui-scale, 1));
+  border-radius: 50%; display: grid; place-items: center; color: var(--surface); font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600); }
+.native-wizard-checks > li[data-status='pass'] .native-wizard-mark { background: var(--green); }
+.native-wizard-checks > li[data-status='warn'] .native-wizard-mark { background: var(--amber); }
+.native-wizard-checks > li[data-status='fail'] .native-wizard-mark { background: var(--red); }
+.native-wizard-checks .workstation-dialog-fix { margin-top: 6px; }
+
+.native-wizard-banner { margin: 0; padding: calc(8px * var(--pf-ui-scale, 1)) 12px; border-radius: 6px;
+  background: var(--amber-bg); color: var(--amber); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.native-wizard-installed { margin: 0; padding: calc(8px * var(--pf-ui-scale, 1)) 12px; border-radius: 6px;
+  background: var(--blue-bg); color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.native-wizard-installed.off { background: var(--hover); color: var(--muted); }
+
+/* 版本单选卡片：来源 tag 与置灰原因；不兼容的整卡禁用。 */
+.native-wizard-versions { display: grid; gap: 6px; min-width: 0; }
+.native-wizard-versions label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.native-wizard-versions label.on { border-color: var(--blue); background: var(--blue-bg); }
+.native-wizard-versions label:has(input:disabled) { cursor: default; color: var(--muted); background: var(--sub); }
+.native-wizard-versions b { font-weight: var(--pf-ui-medium, 600); font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.native-wizard-tag { font-size: calc(11px * var(--pf-ui-scale, 1)); padding: 1px 7px; border-radius: 999px;
+  background: var(--green-bg); color: var(--green); }
+.native-wizard-versions label:has(input:disabled) .native-wizard-tag { background: var(--hover); color: var(--muted); }
+.native-wizard-sub { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+
+/* ③ 安装：进度条与一行元信息；失败卡的引擎原因引用块与日志。 */
+.native-wizard-progress { height: 6px; border-radius: 3px; overflow: hidden; background: var(--hover); }
+.native-wizard-progress > div { height: 100%; border-radius: 3px; background: var(--blue); }
+.native-wizard-prog-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px;
+  color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.native-wizard-quote { margin: 0; padding: 8px 10px; border: 1px solid var(--red); border-radius: 6px;
+  background: var(--red-bg); color: var(--red); font: calc(12px * var(--pf-ui-scale, 1))/1.55 var(--pf-font-mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.native-wizard-logtext { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--sub); font: calc(11px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(280px, 40dvh); overflow: auto; }
+.native-wizard-log { min-width: 0; }
+
+/* ④ 完成。 */
+.native-wizard-center { justify-items: center; text-align: center; }
+.native-wizard-center h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
+.native-wizard-big-ok { width: calc(48px * var(--pf-ui-scale, 1)); height: calc(48px * var(--pf-ui-scale, 1));
+  border-radius: 50%; display: grid; place-items: center; background: var(--green-bg); color: var(--green);
+  font-size: calc(24px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 700); }
+.native-wizard-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; width: 100%;
+  max-width: calc(440px * var(--pf-ui-scale, 1)); margin: 0; text-align: start; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.native-wizard-info > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+.native-wizard-info dt { color: var(--muted); }
+.native-wizard-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.native-wizard-inline { height: calc(28px * var(--pf-ui-scale, 1)); padding: 0 8px; border: 1px solid var(--line);
+  border-radius: 6px; font: inherit; }
+
+/* 每屏的底栏：主按钮在右下，次要按钮在其左；提示占左侧。 */
+.native-wizard-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.native-wizard-hint { margin-right: auto; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.native-wizard-center-foot { width: 100%; max-width: calc(440px * var(--pf-ui-scale, 1)); }
