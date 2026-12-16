@@ -36,11 +36,26 @@ export type NativeVersionCandidate = {
   /** The reason this one is below the minimum host version this client can manage; absent = installable. */
   incompatible?: string;
 };
-export type NativePreflight = { checks: NativeCheck[]; versions: NativeVersionCandidate[]; previous?: NativePrevious; port?: number;
+export type NativeConnectInfo = {
+  version: string;
+  /** host.json's origin, never derived from the SSH address. */
+  origin: string;
+  /** The server's `uname -n`, fallback to origin's hostname when empty. */
+  hostname: string;
+  /** Which layout the logged-in account sees. */
+  owner: 'root' | 'account' | 'other';
+  cert?: { fingerprint256: string; validTo?: string };
+  incompatible?: { installed: string; minHost: string; clientNeed?: string };
+};
+export type NativePreflight = { mode: 'install' | 'connect'; checks: NativeCheck[]; versions: NativeVersionCandidate[]; previous?: NativePrevious; port?: number;
   /** The release the host currently runs: the candidates never list it, but a same-version interruption may resume on it. */
   installed?: string;
   /** The installed release is below this client's minimum host version: shown grayed, no 「连接」. */
-  installedIncompatible?: true; };
+  installedIncompatible?: true;
+  /** Minimum connection-screen details when mode='connect' (or an installed host was found during a full check). */
+  connect?: NativeConnectInfo;
+  /** An ordinary account found a root-owned host installation. */
+  rootInstall?: true; };
 export type OrdinaryNativeAccount = { user: string; uid: string; home: string };
 export type NativePrevious = { version: string; current: string; snapshot: string };
 export type NativeStart =
@@ -71,7 +86,7 @@ export type NativeRequestTarget = { id: string; attempt: number };
 export type NativeRequestAction = 'force' | 'cancel';
 type NativePlatform = 'linux/amd64' | 'linux/arm64';
 export type NativeProgress = {
-  status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked';
+  status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked' | 'expired';
   reason?: string;
   /** The operation this client's own saved record names, so a wizard can tell its install from an earlier visit's
    * finished record: which operation it is, and an install's target version (an adopted progress's retry needs it). */
@@ -105,7 +120,7 @@ export type NativeBusyOp = {
   events: { step: string; ev: string; detail?: string; code?: string; t?: string; attempt?: number }[];
 };
 export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
-export type NativeIntent = { op: NativeOp | NativeAdoptedOp; recovery?: NativeRecovery };
+export type NativeIntent = { op: NativeOp | NativeAdoptedOp; recovery?: NativeRecovery; /** When this intent was saved (ISO). */ savedAt?: string };
 export type NativeDeps = {
   exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
   prepare(dir: string, artifact: Artifact): Promise<string>;
@@ -117,6 +132,10 @@ export type NativeDeps = {
   }>;
   readIntent(): Promise<NativeIntent | null>;
   writeIntent(intent: NativeIntent): Promise<void>;
+  /** Deletes the saved intent (terminal / expired / abandoned); missing is fine. */
+  clearIntent?(): Promise<void>;
+  /** Which records of an operation remain on the host: host-op.json, its event log and the last archive. */
+  hostArtifacts?(opId: string): Promise<{ state: boolean; events: boolean; archive: boolean }>;
   /** The operation host-op.json names, probed: busy while its owner lives, an interruption once it does not. */
   activeOp?(hostDir: string): Promise<{ status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] } | null>;
   /** Cancels an operation this client never started (the busy card's 「结束这个操作」); false when it is not there. */
@@ -131,7 +150,7 @@ export type NativeDeps = {
   request?(op: NativeOp | NativeAdoptedOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
   newId(): string;
   version(origin: string, cert?: string): Promise<unknown>;
-  open(origin: string, name: string, key: string, cert?: string): Promise<void>;
+  open(origin: string, name: string, key: string, cert?: string, savedId?: string): Promise<void>;
   clientVersion: string;
   minHost: string;
 };
@@ -277,8 +296,9 @@ export class NativeRemote {
   }
 
   /** The host's recorded origin (host.json): the address its station answers on; unreadable or invalid fails the connect. */
-  private async origin(): Promise<string | undefined> {
-    const record = json(await this.output('cat', '--', `${this.hostDir}/host.json`) ?? '');
+  private async origin(hostDir = this.hostDir): Promise<string | undefined> {
+    const text = await this.output('cat', '--', `${hostDir}/host.json`) ?? '';
+    const record = json(text);
     if (!isRecord(record) || typeof record.origin !== 'string' || !/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin)) return;
     return record.origin;
   }
@@ -289,8 +309,8 @@ export class NativeRemote {
   }
 
   /** The same certificate as the completion page pins it: parsed once, its parts read separately. */
-  private async certParsed() {
-    return parseHostCert(await this.output('cat', '--', `${this.hostDir}/tls/server.crt`) ?? '');
+  private async certParsed(hostDir = this.hostDir) {
+    return parseHostCert(await this.output('cat', '--', `${hostDir}/tls/server.crt`) ?? '');
   }
 
   /** After a readdress committed: the host's origin and certificate as the operation left them, to update the saved record. */
@@ -380,7 +400,7 @@ export class NativeRemote {
         'org.freedesktop.login1.Manager', 'KillUserProcesses');
       check('detach', killUser === 'b false', '断开 SSH 后保留主机操作。', '不能确认 SSH 退出后保留普通账户进程。');
     }
-    const current = ordinary && own ? await this.currentVersion() : undefined;
+    const current = (ordinary ? own : root) ? await this.currentVersion() : undefined;
     const usable = platform && (root || ordinary);
     const [artifacts, channel] = usable ? await Promise.all([this.catalog(platform), this.deps.catalogue(platform).catch(() => undefined)]) : [[], null];
     if (usable) check('channel', channel !== undefined, '已读取更新频道。', '暂时连不上频道；仍可安装开发版。', 'warn');
@@ -389,16 +409,97 @@ export class NativeRemote {
       previous: root || current ? await this.previous() : undefined, ports };
   }
 
+  /** An ordinary account sees a root-owned installation (root host.json or a root station unit). */
+  private async rootLayoutSeen(): Promise<boolean> {
+    if (!this.account) return false;
+    if (await this.output('test', '-f', `${stateDir}/host/host.json`) !== undefined) return true;
+    const station = stationOwner(await this.deps.exec(stationService, null));
+    return station.loaded === 'loaded' && station.own;
+  }
+
+  private async versionAt(installDir: string): Promise<string | undefined> {
+    const r = await this.deps.exec(['readlink', '--', `${installDir}/current`], null);
+    const current = r.code === 0 && !r.stderr ? /^releases\/([^\r\n]+)\n?(?![\s\S])/.exec(r.stdout)?.[1] : undefined;
+    return current && parseHostVersion(current) ? current : undefined;
+  }
+
+  private async releaseMinClient(installDir: string, version: string): Promise<string | undefined> {
+    const meta = json(await this.output('cat', '--', `${installDir}/releases/${version}/.release.json`) ?? '');
+    return isRecord(meta) && meta.version === version && typeof meta.minClient === 'string' ? meta.minClient : undefined;
+  }
+
+  private async connectInfo(version: string, installDir: string, hostDir: string, owner: NativeConnectInfo['owner']) {
+    const [origin, certPem, hostnameRaw] = await Promise.all([this.origin(hostDir), this.certParsed(hostDir),
+      this.output('uname', '-n')]);
+    const cert = certPem && { fingerprint256: certPem.fingerprint256, ...certExpiry(certPem.pem) };
+    let fallback = '';
+    try { fallback = new URL(origin ?? 'https://localhost').hostname; } catch { /* empty */ }
+    const hostname = hostnameRaw?.replace(/\r?\n$/, '').trim() || fallback;
+    const minClient = await this.releaseMinClient(installDir, version);
+    const incompatible = compareHostVersions(version, this.deps.minHost) < 0
+      ? { installed: version, minHost: this.deps.minHost }
+      : minClient && parseHostVersion(this.deps.clientVersion) && compareHostVersions(this.deps.clientVersion, minClient) < 0
+        ? { installed: version, minHost: this.deps.minHost, clientNeed: minClient } : undefined;
+    return { version, origin: origin ?? '', hostname, owner, ...(cert !== undefined && { cert }),
+      ...(incompatible !== undefined && { incompatible }) } satisfies NativeConnectInfo;
+  }
+
+  /** mode='connect': only what the connection screen needs; never catalogue, ss, df, git or otherPfProbe. */
+  private async connectPreflight(version: string, installDirUsed: string, hostDir: string,
+    owner: NativeConnectInfo['owner'], rootInstall: boolean): Promise<NativePreflight> {
+    const ordinary = this.account;
+    const [machine, account, systemd, pid1, hostJson, keyResult] = await Promise.all([
+      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('systemctl', '--version'),
+      this.output('ps', '-p', '1', '-o', 'comm='),
+      this.output('cat', '--', `${hostDir}/host.json`), this.deps.exec(['cat', '--', `${hostDir}/host-key`], null),
+    ]);
+    const platform = platformOf(machine);
+    const root = isRoot(account);
+    const checks: NativeCheck[] = [];
+    const check = (id: string, ok: unknown, yes: string, no: string) =>
+      checks.push({ id, status: ok ? 'pass' : 'fail', message: ok ? yes : no });
+    check('linux', platform, platform ?? '', '仅支持 Linux amd64 或 arm64。');
+    if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
+      `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
+    else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+    check('systemd', systemd?.startsWith('systemd ') && pid1 === 'systemd', 'systemd 已运行。', '需要以 systemd 启动；WSL2 请开启 [boot] systemd=true。');
+    const record = json(hostJson ?? '');
+    const originOk = isRecord(record) && typeof record.origin === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin);
+    const key = keyResult.stdout.replace(/\r?\n$/, '');
+    check('host-files', originOk && keyResult.code === 0 && !keyIssue(key), '主机配置、证书和主机密钥可读取。', '无法读取主机的配置、证书或主机密钥。');
+    if (ordinary && rootInstall) checks.push({ id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
+    const connect = await this.connectInfo(version, installDirUsed, hostDir, owner);
+    const incompatible = connect.incompatible !== undefined;
+    return { mode: 'connect', checks, versions: [], installed: version,
+      ...(incompatible && { installedIncompatible: true as const }), connect,
+      ...(ordinary && rootInstall && { rootInstall: true as const }) };
+  }
+
   /** The preflight of a fresh install; a port the user named replaces the automatic choice and is never swapped.
-   * The version the host currently runs rides along beside the candidates: a same-release interruption can resume
-   * on it even though the candidates never list the current version. */
-  async preflight(userPort?: number): Promise<NativePreflight> {
+   * An installed host without `full` answers only the connection screen's minimal information. */
+  async preflight(userPort?: number, options: { full?: boolean } = {}): Promise<NativePreflight> {
+    const ordinary = this.account;
+    const own = await this.installed();
+    const rootSeen = await this.rootLayoutSeen();
+    const rootVersion = rootSeen ? await this.versionAt(installDir) : undefined;
+    const hostVersion = own?.version ?? rootVersion;
+    if (hostVersion && options.full !== true) {
+      return this.connectPreflight(hostVersion, own ? this.installDir : installDir, own ? this.hostDir : `${stateDir}/host`,
+        ordinary ? (own ? 'account' : 'root') : 'root', !own && rootSeen);
+    }
     const { checks, artifacts, channel, previous, ports } = await this.gather(userPort);
+    if (ordinary && rootSeen) {
+      checks.push({ id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
+    }
     const versions = nativeVersionCandidates(this.deps.minHost, artifacts.map(item => item.version), channel);
-    const installed = await this.installed();
-    return { checks, versions,
-      ...(installed && { installed: installed.version, ...(compareHostVersions(installed.version, this.deps.minHost) < 0 &&
-        { installedIncompatible: true as const }) }),
+    const installedVersion = own?.version;
+    const connect = installedVersion
+      ? await this.connectInfo(installedVersion, this.installDir, this.hostDir, ordinary ? 'account' : 'root') : undefined;
+    const incompatible = connect?.incompatible !== undefined;
+    return { mode: 'install', checks, versions,
+      ...(installedVersion && { installed: installedVersion, ...(incompatible && { installedIncompatible: true as const }) }),
+      ...(connect !== undefined && { connect }),
+      ...(ordinary && rootSeen && { rootInstall: true as const }),
       ...(previous && { previous }), ...(ports && { port: ports.port }) };
   }
 
@@ -431,11 +532,24 @@ export class NativeRemote {
     return { ...progress, status: 'committed' as const, reason: progress.reason ?? deletedReason };
   }
 
+  /** A saved intent whose host records are gone (and whose save is older than the grace window) is expired. */
+  private async expiredIntent(intent: NativeIntent, progress: NativeProgress): Promise<boolean> {
+    if (progress.status !== 'waiting' || !this.deps.hostArtifacts) return false;
+    const saved = intent.savedAt;
+    if (saved !== undefined && Number.isFinite(Date.parse(saved)) && Date.now() - Date.parse(saved) <= 10_000) return false;
+    const records = await this.deps.hostArtifacts(intent.op.id);
+    return !records.state && !records.events && !records.archive;
+  }
+
   private async requireIdle() {
     const saved = await this.deps.readIntent();
     if (saved) {
       const progress = await this.observe(saved);
-      if (!['committed', 'rolled-back', 'failed'].includes(progress.status) || progress.resume) {
+      if (['committed', 'rolled-back', 'failed'].includes(progress.status) && !progress.resume) {
+        await this.deps.clearIntent?.();
+      } else if (await this.expiredIntent(saved, progress)) {
+        await this.deps.clearIntent?.();
+      } else {
         // A refused claim already ended this client's own operation; what holds the host now is the other one's.
         throw new NativeClientError(progress.status === 'blocked' && progress.busy
           ? WORKSTATION_COPY.busy.blocked : '上一次操作尚未结束；请先查看进度。');
@@ -498,9 +612,7 @@ export class NativeRemote {
   }
 
   private async currentVersion() {
-    const r = await this.deps.exec(['readlink', '--', `${this.installDir}/current`], null);
-    const current = r.code === 0 && !r.stderr ? /^releases\/([^\r\n]+)\n?(?![\s\S])/.exec(r.stdout)?.[1] : undefined;
-    return current && parseHostVersion(current) ? current : undefined;
+    return this.versionAt(this.installDir);
   }
 
   private async devDigest(artifact: { path: string; file: string }) {
@@ -659,10 +771,17 @@ export class NativeRemote {
   async poll(): Promise<NativeProgress | null> {
     const intent = await this.deps.readIntent();
     if (!intent) return await this.foreign();
-    const { resume, status, events, reason, requestTarget, needsSudo, busy, interrupted } = await this.observe(intent);
+    const observed = await this.observe(intent);
+    const { resume, status, events, reason, requestTarget, needsSudo, busy, interrupted } = observed;
     if (resume) {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
+    }
+    if (['committed', 'rolled-back', 'failed'].includes(status) && !needsSudo) {
+      await this.deps.clearIntent?.();
+    } else if (await this.expiredIntent(intent, observed)) {
+      await this.deps.clearIntent?.();
+      return { status: 'expired', events: [] };
     }
     // A saved intent already at its end cannot hide a fresh foreign operation: the busy card still shows it.
     const afterEnd = ['committed', 'rolled-back', 'failed'].includes(status) ? await this.foreign(intent.op.id) : undefined;
@@ -671,6 +790,11 @@ export class NativeRemote {
       ...(!afterEnd && { op: { id: intent.op.id, kind: intent.op.kind,
         ...(intent.op.kind === 'install' && { to: intent.op.to }) } }),
       events: trimHostOpEvents(events) };
+  }
+
+  /** 「放弃这条记录」: forget the saved intent so the wizard can start checking fresh. */
+  async abandon(): Promise<void> {
+    await this.deps.clearIntent?.();
   }
 
   /** The active operation host-op.json names when this client has none to follow (or its own has ended): the card to show. */
@@ -694,7 +818,7 @@ export class NativeRemote {
     return info.version;
   }
 
-  async connect(name: string): Promise<{ origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }> {
+  async connect(name: string, savedId?: string): Promise<{ origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }> {
     const issue = nameIssue(name, []);
     if (issue) throw new NativeClientError(issue.message);
     const origin = await this.origin();
@@ -705,14 +829,19 @@ export class NativeRemote {
     try { info = await this.deps.version(origin, cert); }
     catch (error) {
       if (error instanceof NativeClientError) throw error;
-      if (isRecord(error) && (error.kind === 'tls' || error.kind === 'redirect')) throw new NativeClientError('HTTPS 证书校验失败或收到重定向；未发送主机密钥。');
-      throw new NativeClientError('主机版本接口不可达；请查看操作进度。');
+      const detail = error instanceof Error ? error.message : String((error as { detail?: unknown } | null)?.detail ?? '');
+      const kind = isRecord(error) && typeof error.kind === 'string' ? error.kind : '';
+      const port = (() => { try { return Number(new URL(origin).port) || 443; } catch { return 443; } })();
+      if (kind === 'tls' || kind === 'redirect') throw new NativeClientError(WORKSTATION_COPY.wizard.versionTls);
+      if (kind === 'timeout' || /ERR_(?:CONNECTION_)?TIMED_OUT/.test(detail)) throw new NativeClientError(WORKSTATION_COPY.wizard.versionTimeout(origin, port));
+      if (/ERR_CONNECTION_REFUSED/.test(detail)) throw new NativeClientError(WORKSTATION_COPY.wizard.versionRefused(origin, port));
+      throw new NativeClientError(WORKSTATION_COPY.wizard.versionUnreachable(origin, port));
     }
     const version = this.checkCompatibility(info);
     const result = await this.deps.exec(['cat', '--', `${this.hostDir}/host-key`], null);
     const key = result.stdout.replace(/\r?\n$/, '');
     if (result.code !== 0 || keyIssue(key)) throw new NativeClientError('无法读取原生主机密钥。');
-    await this.deps.open(origin, name, key, cert);
+    await this.deps.open(origin, name, key, cert, savedId);
     const certInfo = parsedCert && { fingerprint256: parsedCert.fingerprint256, ...certExpiry(parsedCert.pem) };
     return { origin, version, ...(certInfo !== undefined && { cert: certInfo }) };
   }

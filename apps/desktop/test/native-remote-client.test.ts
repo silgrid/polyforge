@@ -106,7 +106,7 @@ function launched(intent: NativeIntent | null): NativeOp {
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
   const f = fixture();
   const flow = new NativeRemote(f.deps);
-  const check = await flow.preflight();
+  const check = await flow.preflight(undefined, { full: true });
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
   assert.deepEqual(check.versions, [dev(version)]);
   // The release the host runs rides along: a same-version interruption can resume on it though no candidate lists it.
@@ -126,7 +126,7 @@ test('busy default ports move to the next free pair and travel with the install 
   const exec = f.deps.exec;
   f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: listening(8443, 8444, 8420), stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
-  const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
+  const row = (await flow.preflight(undefined, { full: true })).checks.find(row => row.id === 'ports');
   assert.equal(row?.status, 'pass');
   assert.equal(row?.message, '将使用 8445、8446（AIHub 8421）。');
   await flow.start({ kind: 'install', version, address: installAddress });
@@ -143,14 +143,14 @@ test('a port the user names is checked as given: a taken one fails the check nam
     `LISTEN 0      128          *:${port}        *:*` + (name ? `    users:(("${name}",pid=9,fd=6))` : '');
   f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: [held(8420), held(9443, 'nginx')].join('\n'), stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
-  const row = (await flow.preflight(9443)).checks.find(row => row.id === 'ports');
+  const row = (await flow.preflight(9443, { full: true })).checks.find(row => row.id === 'ports');
   assert.equal(row?.status, 'fail');
   assert.equal(row?.message, '指定的端口对不空闲：9443 已被 nginx 占用。不会自动换端口，请释放后重试。');
   await assert.rejects(flow.start({ kind: 'install', version, address: installAddress, port: 9443 }), /预检未通过/);
   const refused = f.intent;
   assert.ok(refused === null, 'a refused port choice starts no operation');
   f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: held(8420), stderr: '' }) : exec(argv, stdin);
-  const free = (await flow.preflight(9443)).checks.find(row => row.id === 'ports');
+  const free = (await flow.preflight(9443, { full: true })).checks.find(row => row.id === 'ports');
   assert.equal(free?.status, 'pass');
   assert.equal(free?.message, '将使用 9443、9444（AIHub 8421）。');
   await flow.start({ kind: 'install', version, address: installAddress, port: 9443 });
@@ -167,7 +167,7 @@ test('an installed host keeps the ports its configuration already names, even wh
     argv.join(' ') === `cat -- ${hostDir}/host.json` ? Promise.resolve({ code: 0, stdout: JSON.stringify({ port: 30145, aihubPort: 8420 }), stderr: '' }) :
     exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
-  const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
+  const row = (await flow.preflight(undefined, { full: true })).checks.find(row => row.id === 'ports');
   assert.equal(row?.message, '将使用 30145、30146（AIHub 8420）。');
   await flow.start({ kind: 'install', version, address: installAddress });
   const op = launched(f.intent);
@@ -182,7 +182,7 @@ test('a full port range fails the preflight instead of drifting outside it', asy
     ...Array.from({ length: 8459 - 8420 + 1 }, (_, i) => 8420 + i));
   f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 0, stdout: full, stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
-  const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
+  const row = (await flow.preflight(undefined, { full: true })).checks.find(row => row.id === 'ports');
   assert.equal(row?.status, 'fail');
   assert.equal(row?.message, '8443–8501 内没有相邻的空闲端口对，或 8420–8459 内没有空闲的 AIHub 端口；请释放端口后重试。');
   await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }), /预检未通过/);
@@ -193,7 +193,7 @@ test('a host without ss cannot confirm a fresh install\'s ports', async () => {
   const f = fixture();
   const exec = f.deps.exec;
   f.deps.exec = (argv, stdin) => argv[0] === 'ss' ? Promise.resolve({ code: 127, stdout: '', stderr: '' }) : exec(argv, stdin);
-  const row = (await new NativeRemote(f.deps).preflight()).checks.find(row => row.id === 'ports');
+  const row = (await new NativeRemote(f.deps).preflight(undefined, { full: true })).checks.find(row => row.id === 'ports');
   assert.deepEqual(row, { id: 'ports', status: 'fail', message: '请安装 iproute2。' });
 });
 
@@ -204,7 +204,7 @@ test('native catalog follows shared release order and filters invalid UTC minute
     '0.3.0-rc.6-local.20261201T0000', version];
   f.deps.exec = (argv, stdin) => argv[0] === 'find' ? Promise.resolve({ code: 0, stderr: '',
     stdout: versions.map(value => `polyforge-host-${value}-linux-amd64.tar`).join('\n') }) : exec(argv, stdin);
-  assert.deepEqual((await new NativeRemote(f.deps).preflight()).versions, [dev(versions[2]), dev(versions[0]), dev(version)]);
+  assert.deepEqual((await new NativeRemote(f.deps).preflight(undefined, { full: true })).versions, [dev(versions[2]), dev(versions[0]), dev(version)]);
 });
 
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
@@ -266,7 +266,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
     return `${dir}/${version}`;
   };
   const flow = new NativeRemote(f.deps, account);
-  assert.deepEqual((await flow.preflight()).versions, [dev(version)]);
+  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [dev(version)]);
   await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
   await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
   assert.deepEqual(f.order, []);
@@ -299,7 +299,7 @@ test('an ordinary first install takes the package, then runs root setup with sud
   const setups: string[][] = [];
   f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
   const flow = new NativeRemote(f.deps, account);
-  assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
+  assert.equal((await flow.preflight(undefined, { full: true })).checks.some(row => row.status === 'fail'), false);
   await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.deepEqual(setups, [[`${account.home}/.polyforge/dev-builds/host/${archive}`, sha256]]);
@@ -326,7 +326,7 @@ test('an ordinary reinstall after a data-keeping uninstall proceeds with the kep
   f.deps.poll = async () => ({ status: 'committed', events: [] });
   f.order.length = 0;
   const flow = new NativeRemote(f.deps, account);
-  assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
+  assert.equal((await flow.preflight(undefined, { full: true })).checks.some(row => row.status === 'fail'), false);
   await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.equal(f.intent?.op.kind, 'install');
@@ -380,7 +380,7 @@ test('an unsupported system still fails closed', async () => {
   const exec = f.deps.exec;
   f.deps.exec = (argv, stdin) => argv[0] === 'getconf' ? Promise.resolve({ code: 0, stdout: 'glibc 2.27', stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
-  const check = await flow.preflight();
+  const check = await flow.preflight(undefined, { full: true });
   assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'systemd', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk', 'channel']);
   assert.deepEqual(check.checks.filter(row => row.status === 'fail').map(row => row.id), ['glibc']);
   await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
@@ -406,7 +406,7 @@ test('HTTPS rejects TLS and incompatibility before reading the key; an unreadabl
   f.deps.version = async () => { throw Object.assign(new Error(), { kind: 'tls' }); };
   await assert.rejects(flow.connect('fixture'), /证书/);
   f.deps.version = async () => { throw Object.assign(new Error(), { kind: 'unreachable' }); };
-  await assert.rejects(flow.connect('fixture'), /不可达/);
+  await assert.rejects(flow.connect('fixture'), /连不上主机版本接口/);
   assert.equal(f.calls.some(argv => argv.at(-1)?.endsWith('/host-key')), false);
   const exec = f.deps.exec;
   f.deps.exec = (argv, stdin) => argv.join(' ') === `cat -- ${hostDir}/host.json` ?
@@ -499,7 +499,7 @@ test('a channel version is a valid start; root installs it from the signed catal
   const f = fixture();
   f.deps.catalogue = async () => candidate;
   const flow = new NativeRemote(f.deps);
-  assert.deepEqual((await flow.preflight()).versions, [channel(channelVersion), dev(version)]);
+  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [channel(channelVersion), dev(version)]);
   await flow.start({ kind: 'install', version: channelVersion, address: installAddress });
   assert.deepEqual(f.staged.get(channelVersion), { type: 'channel', sha256: channelSha });
   assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
@@ -510,7 +510,7 @@ test('an unreadable channel only warns in preflight; a version no source offers 
   const f = fixture();
   f.deps.catalogue = async () => { throw new Error('offline'); };
   const flow = new NativeRemote(f.deps);
-  const check = await flow.preflight();
+  const check = await flow.preflight(undefined, { full: true });
   assert.equal(check.checks.find(row => row.id === 'channel')?.status, 'warn');
   assert.deepEqual(check.versions, [dev(version)]);
   await assert.rejects(flow.start({ kind: 'install', version: channelVersion, address: installAddress }), /找不到/);
@@ -676,14 +676,72 @@ test('a pf of the account\'s own is one warn row, and none when its socket is de
   const absent = fixture();
   const flow = new NativeRemote(absent.deps);
   // The fixture's shell answers like a host without a live account pf: no row at all.
-  assert.equal((await flow.preflight()).checks.find(row => row.id === 'other-pf-daemon'), undefined);
+  assert.equal((await flow.preflight(undefined, { full: true })).checks.find(row => row.id === 'other-pf-daemon'), undefined);
   const f = fixture();
   const exec = f.deps.exec;
   f.deps.exec = async (argv, stdin) => argv[0] === 'sh' && argv[2]?.includes('daemon.sock')
     ? { code: 1, stdout: '', stderr: '' } : exec(argv, stdin);
-  const check = await new NativeRemote(f.deps).preflight();
+  const check = await new NativeRemote(f.deps).preflight(undefined, { full: true });
   const row = check.checks.find(row => row.id === 'other-pf-daemon');
   assert.equal(row?.status, 'warn');
   assert.equal(row?.message, WORKSTATION_COPY.check.otherPf);
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
+});
+test('connect preflight reads only connection info and never runs install-only commands', async () => {
+  const f = fixture(); f.tls = hostCert; let catalogued = 0;
+  f.deps.catalogue = async () => { catalogued++; return null; };
+  const base = f.deps.exec;
+  f.deps.exec = (argv, stdin) => argv.join(' ') === 'uname -n' ? Promise.resolve({ code: 0, stdout: 'box-name\n', stderr: '' }) : base(argv, stdin);
+  const check = await new NativeRemote(f.deps).preflight();
+  assert.equal(check.mode, 'connect'); assert.deepEqual(check.versions, []); assert.equal(check.installed, previous.current);
+  assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'systemd', 'host-files']);
+  assert.deepEqual(check.checks.filter(row => row.status === 'fail'), []);
+  assert.equal(check.connect?.version, previous.current); assert.equal(check.connect?.origin, origin);
+  assert.equal(check.connect?.hostname, 'box-name'); assert.equal(check.connect?.owner, 'root');
+  assert.equal(check.connect?.cert?.fingerprint256, new X509Certificate(hostCert).fingerprint256);
+  assert.equal(catalogued, 0);
+  const lines = f.calls.map(argv => argv.join(' '));
+  assert(!lines.some(line => /^(ss|df|git|find|getconf) /.test(line) || line.includes('df ') || line.includes('ss ') || line.includes('other-pf')));
+});
+
+test('connect preflight reports incompatibility and an ordinary account seeing a root layout', async () => {
+  const f = fixture(); f.deps.minHost = '0.3.0-rc.6';
+  const check = await new NativeRemote(f.deps).preflight();
+  assert.equal(check.installedIncompatible, true);
+  assert.deepEqual(check.connect?.incompatible, { installed: previous.current, minHost: '0.3.0-rc.6' });
+  const g = fixture(); const base = g.deps.exec;
+  g.deps.exec = async (argv, stdin) => {
+    const line = argv.join(' ');
+    if (line === 'test -f /var/lib/polyforge/station/host/host.json') return { code: 0, stdout: '', stderr: '' };
+    if (line === 'id -u') return { code: 0, stdout: '1000', stderr: '' };
+    return base(argv, stdin);
+  };
+  const root = await new NativeRemote(g.deps, { user: 'fixture', uid: '1000', home: '/home/fixture' }).preflight();
+  assert.equal(root.mode, 'connect'); assert.equal(root.rootInstall, true); assert.equal(root.connect?.owner, 'root');
+  assert.equal(root.checks.find(row => row.id === 'root-install')?.message, WORKSTATION_COPY.wizard.rootInstallBlocked);
+});
+
+test('a full root preflight filters out the version already running on the host', async () => {
+  const f = fixture(); const base = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => {
+    const line = argv.join(' ');
+    if (line === 'readlink -- /opt/polyforge/current') return { code: 0, stdout: `releases/${version}\n`, stderr: '' };
+    if (line === `cat -- ${releases}/${version}/.release.json`) return { code: 0, stderr: '',
+      stdout: JSON.stringify({ version, minClient: '0.3.0-rc.4', source: { type: 'dev', sha256 } }) };
+    return base(argv, stdin);
+  };
+  const check = await new NativeRemote(f.deps).preflight(undefined, { full: true });
+  assert.equal(check.installed, version); assert.equal(check.installedIncompatible, undefined); assert.deepEqual(check.versions, []);
+});
+
+test('connect maps version interface failures to timeout, refused, unreachable and TLS sentences', async () => {
+  const f = fixture(); const flow = new NativeRemote(f.deps);
+  f.deps.version = async () => { throw Object.assign(new Error(), { kind: 'timeout' }); };
+  await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTimeout(origin, 443));
+  f.deps.version = async () => { throw new Error('net::ERR_CONNECTION_REFUSED'); };
+  await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionRefused(origin, 443));
+  f.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'unreachable' }); };
+  await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionUnreachable(origin, 443));
+  f.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'tls' }); };
+  await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTls);
 });

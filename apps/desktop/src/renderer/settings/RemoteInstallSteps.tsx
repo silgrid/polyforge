@@ -111,8 +111,10 @@ const stageMarks = ['①', '②', '③', '④'] as const;
 
 /** ① 连接 ② 检查 ③ 安装 ④ 完成 (the StepBar of an install/upgrade/rollback; other operations draw the list only).
  * A stage that finished shows its ✓, the stage an error marks shows !, the rest their number — ④ shows ✓ once reached. */
-export function InstallStepBar({ at, error }: { at: 0 | 1 | 2 | 3; error?: boolean }) {
-  const stages = Object.values(installCopy.stage);
+export function InstallStepBar({ at, error, variant = 'install' }: {
+  at: 0 | 1 | 2 | 3; error?: boolean; variant?: 'install' | 'connect';
+}) {
+  const stages = Object.values(variant === 'connect' ? installCopy.stageConnect : installCopy.stage);
   return <ol className="workstation-dialog-steps" aria-label={installCopy.stepsTitle}>
     {stages.map((name, index) => <li key={name}
       data-state={index < at ? 'done' : index === at ? 'current' : undefined}
@@ -185,7 +187,7 @@ export function InterruptedCard({ busy, hostJson, resumable, onResume, onRecheck
   const kind = busyCopy.kind[busy.kind];
   const version = busy.to ?? busy.from ?? '';
   return <section className="workstation-dialog-card" data-tone="warn" aria-labelledby={`${ids}-title`}>
-    <h3 id={`${ids}-title`}>{busyCopy.interruptedTitle}</h3>
+    <h3 id={`${ids}-title`}>{resumable ? busyCopy.interruptedTitle : busyCopy.oldInterruptedTitle}</h3>
     <dl className="workstation-dialog-info">
       <dt>{busyCopy.kindLabel}</dt><dd>{kind}{version ? ` ${version}` : ''}</dd>
       <dt>{busyCopy.startedLabel}</dt><dd>{busy.startedAt}，{busyCopy.deadOwner}</dd>
