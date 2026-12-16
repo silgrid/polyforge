@@ -336,10 +336,7 @@ export class RemoteInstaller {
         }
         if (input.action === 'poll') {
           const progress = await remote.poll();
-          // A committed readdress moves the saved record to the host's new origin and certificate whichever session
-          // polls it — the one that started the operation may be long closed (NativeRemote.poll marks the progress,
-          // so this needs no session flag).
-          if (progress?.readdress && progress.status === 'committed') await this.readdressApplied(session, remote);
+          await this.readdressApplied(session.target, remote, progress);
           return { ok: true as const, progress };
         }
         if (input.action === 'readdress') {
@@ -397,15 +394,20 @@ export class RemoteInstaller {
     }));
   }
 
-  /** The saved host at this session's target, its record now moved to the host's new origin and certificate. */
-  private async readdressApplied(session: Session, remote: NativeRemote): Promise<void> {
-    if (!this.deps.readdressed) return;
-    const targets = await this.targets();
-    const id = Object.keys(targets).find(key => {
-      const target = targets[key as WorkstationId]!;
-      return target.host === session.target.host && target.port === session.target.port && target.user === session.target.user;
-    }) as WorkstationId | undefined;
-    if (id !== undefined) await this.deps.readdressed(id, await remote.readdressed());
+  /** After a committed readdress: the saved host at `target` moves to the host's new origin and certificate, then the
+   * saved intent is cleared. A failed record update keeps the intent, so the next poll on either the wizard/manage
+   * session or the update card returns the committed readdress again and retries. */
+  private async readdressApplied(target: SshTarget, remote: NativeRemote, progress: NativeProgress | null): Promise<void> {
+    if (!progress?.readdress || progress.status !== 'committed') return;
+    if (this.deps.readdressed) {
+      const targets = await this.targets();
+      const id = Object.keys(targets).find(key => {
+        const saved = targets[key as WorkstationId]!;
+        return saved.host === target.host && saved.port === target.port && saved.user === target.user;
+      }) as WorkstationId | undefined;
+      if (id !== undefined) await this.deps.readdressed(id, await remote.readdressed());
+    }
+    await remote.clearIntent();
   }
 
   /**
@@ -424,7 +426,11 @@ export class RemoteInstaller {
       const { remote } = await nativeUIFlow({ desktop, connection: login.connection, userData: this.deps.userData, target, hostKey: login.hostKey,
         open: async () => { throw new NativeClientError('更新卡片不登录主机页面。'); } });
       if (action === 'check') return { ok: true as const, prepared: await remote.prepareUpdate() };
-      if (action === 'poll') return { ok: true as const, progress: await remote.poll() };
+      if (action === 'poll') {
+        const progress = await remote.poll();
+        await this.readdressApplied(target, remote, progress);
+        return { ok: true as const, progress };
+      }
       const prepared = await remote.prepared();
       if (!prepared) return failure('not-found');
       const start = { kind: 'upgrade', version: prepared.version } as const;

@@ -23,6 +23,25 @@ test('a terminal poll clears the saved intent but still returns that terminal re
   assert.equal((await flow.poll())?.status, 'committed'); assert.equal(f.intent, null); assert.equal(f.cleared, 1);
   assert.equal(await flow.poll(), null);
 });
+test('a committed readdress keeps its intent until the caller applies it, and only then clears', async () => {
+  const f = fixture();
+  const readdress: NativeIntent = { op: { id: 'op_saved', kind: 'readdress', from: '0.3.0-rc.5', address: 'box.example',
+    client: 'desktop', releaseDir: '/opt/polyforge/releases/0.3.0-rc.5', releaseSource: source } };
+  f.intent = readdress;
+  f.deps.poll = async () => ({ status: 'committed' as const, events: [{ step: 'commit', ev: 'committed' }] });
+  const flow = new NativeRemote(f.deps);
+  // Neither a failed apply nor a repeated poll drops the intent: the committed readdress stays available to retry.
+  for (let n = 0; n < 2; n++) {
+    const progress = await flow.poll();
+    assert.equal(progress?.status, 'committed');
+    assert.equal(progress?.readdress, true);
+    assert.equal(f.cleared, 0);
+    assert.deepEqual(f.intent, readdress);
+  }
+  await flow.clearIntent();
+  assert.equal(f.cleared, 1);
+  assert.equal(f.intent, null);
+});
 test('a waiting intent with no host records expires after the savedAt grace and is cleared', async () => {
   const f = fixture(); f.intent = { ...intent, savedAt: '2026-12-15T10:00:00Z' };
   assert.deepEqual(await new NativeRemote(f.deps).poll(), { status: 'expired', events: [] });

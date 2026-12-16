@@ -411,10 +411,11 @@ export class NativeRemote {
       previous: root || current ? await this.previous() : undefined, ports };
   }
 
-  /** An ordinary account sees a root-owned installation (root host.json or a root station unit). */
+  /** An ordinary account sees a root-owned installation (a resolvable root current or a root station unit). A leftover
+   * root host.json from a data-keeping uninstall is not an installation: the root current link is gone with it. */
   private async rootLayoutSeen(): Promise<boolean> {
     if (!this.account) return false;
-    if (await this.output('test', '-f', `${stateDir}/host/host.json`) !== undefined) return true;
+    if (await this.versionAt(installDir) !== undefined) return true;
     const station = stationOwner(await this.deps.exec(stationService, null));
     return station.loaded === 'loaded' && station.own;
   }
@@ -781,9 +782,12 @@ export class NativeRemote {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
     }
-    if (['committed', 'rolled-back', 'failed'].includes(status) && !needsSudo) {
+    // A committed readdress keeps its intent until main has applied the new origin and certificate to the saved record;
+    // a failed update then retries on the next poll instead of leaving the record behind.
+    const pendingReaddress = intent.op.kind === 'readdress' && status === 'committed' && !needsSudo;
+    if (['committed', 'rolled-back', 'failed'].includes(status) && !needsSudo && !pendingReaddress) {
       await this.deps.clearIntent?.();
-    } else if (await this.expiredIntent(intent, observed)) {
+    } else if (!pendingReaddress && await this.expiredIntent(intent, observed)) {
       await this.deps.clearIntent?.();
       return { status: 'expired', events: [] };
     }
@@ -798,6 +802,11 @@ export class NativeRemote {
 
   /** 「放弃这条记录」: forget the saved intent so the wizard can start checking fresh. */
   async abandon(): Promise<void> {
+    await this.deps.clearIntent?.();
+  }
+
+  /** Called after a committed readdress has been applied to the saved record; until then poll() keeps the intent. */
+  async clearIntent(): Promise<void> {
     await this.deps.clearIntent?.();
   }
 

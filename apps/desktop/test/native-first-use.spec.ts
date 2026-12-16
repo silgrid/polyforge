@@ -341,6 +341,8 @@ test('a busy host shows the other client\'s operation and ends it only on reques
     await expect(dialog.getByText('升级 0.3.0-rc.6')).toBeVisible();
     await expect(dialog.getByText('另一台电脑的桌面客户端')).toBeVisible();
     await expect(dialog.getByText('12-15 10:33 · 启动主机')).toBeVisible();
+    // A busy card stops the auto-poll; the manual 查询操作进度 button is offered instead.
+    await expect(dialog.getByRole('button', { name: '查询操作进度' })).toBeVisible();
     // 查看它的进度 unfolds the foreign operation's own steps.
     await dialog.getByRole('button', { name: '查看它的进度' }).click();
     await expect(dialog.locator('.workstation-dialog-install-steps')).toBeVisible();
@@ -350,6 +352,53 @@ test('a busy host shows the other client\'s operation and ends it only on reques
         other: { kind: 'upgrade', client: '另一台电脑的桌面客户端' } },
     ]);
     await expect(dialog.getByText('主机已记录请求；处理结果以操作进度为准。')).toBeVisible();
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('a stuck interruption offers cleanup and abandon, never 续跑', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+      const version = '0.3.0-rc.5-local.20261211T1200';
+      Object.assign(window, { polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => input.trust === hostKey.fingerprint
+            ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+            : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' },
+          close: async () => {},
+          action: async (_id: string, input: { action: string }) => {
+            if (input.action === 'poll') return { ok: true, progress: { status: 'blocked', interrupted: true, events: [
+              { step: 'select', ev: 'failed', t: '2026-12-16T12:00:00Z', attempt: 1 }],
+              busy: { kind: 'install', client: '桌面客户端', startedAt: '2026-12-16 12:00', step: 'select', phase: 'stuck',
+                to: version, release: version, id: 'op_stuck', attempt: 1, pid: 99, events: [] } } };
+            if (input.action === 'check') return { ok: true, check: {
+              checks: [{ id: 'linux', status: 'pass', message: 'Linux x86_64 已支持。' }],
+              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+            return { ok: true };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '续跑' })).toHaveCount(0);
+    await expect(dialog.getByText(/host-op\.stale-op_stuck\.json/)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '我已清理，重新检查' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '放弃这条记录' })).toBeVisible();
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });

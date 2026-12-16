@@ -50,6 +50,8 @@ type ServerOptions = {
   acceptKeys?: boolean;
   env?: Record<string, string>;
   port?: number;
+  /** Answers an exec script without spawning it on the host; undefined runs the script as usual. */
+  exec?: (script: string) => { stdout?: string; stderr?: string; code?: number } | undefined;
 };
 type Exec = { script: string; stdin: string[]; pgid?: number };
 
@@ -88,6 +90,21 @@ export async function sshServer(options: ServerOptions = {}) {
         const script = Buffer.from(encoded, 'base64').toString('utf8').replaceAll('/root/.ssh', join(dir, 'root-ssh'));
         const record: Exec = { script, stdin: [] };
         execs.push(record);
+        const handled = options.exec?.(script);
+        if (handled) {
+          stream.on('data', (chunk: Buffer) => record.stdin.push(chunk.toString()));
+          stream.on('error', () => {});
+          // Defer until the client has attached its channel listeners to the reply.
+          setImmediate(() => {
+            try {
+              if (handled.stdout) stream.write(handled.stdout);
+              if (handled.stderr) stream.stderr.write(handled.stderr);
+              stream.exit(handled.code ?? 0);
+              stream.end();
+            } catch { /* the connection went away */ }
+          });
+          return;
+        }
         // sshd's login shell runs the command line: sh -c '<the wrapper>' with the moved paths.
         const child = spawn('/bin/sh', ['-c', script], {
           detached: true, cwd: home,

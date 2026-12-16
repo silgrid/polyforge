@@ -272,7 +272,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
           {!busy && <InstallStepList events={progress.events} done={barDone} />}
           {busy && (progress.interrupted
             ? <InterruptedCard busy={busy} hostJson={hostJson}
-              resumable={busy.release !== undefined &&
+              resumable={busy.phase !== 'stuck' && busy.release !== undefined &&
                 ((check?.versions ?? []).some(candidate => candidate.version === busy.release) || check?.installed === busy.release)}
               onResume={resumeInterrupted} />
             : <BusyCard busy={busy} hostJson={hostJson} onCancel={endBusyOperation} />)}

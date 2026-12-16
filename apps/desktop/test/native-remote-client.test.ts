@@ -245,6 +245,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
     assert.equal(stdin, null);
     assert(!argv.includes('sudo') && !argv.includes('/usr/bin/sudo') && !argv.includes('systemd-run'));
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
     if (argv[0] === 'systemctl' && argv[1] === 'show') return { code: 0, stdout: 'LoadState=loaded\nUser=fixture', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
     if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
@@ -292,6 +293,7 @@ test('an ordinary first install takes the package, then runs root setup with sud
   const exec = f.deps.exec;
   f.deps.exec = async (argv, stdin) => {
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
     if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
@@ -337,7 +339,9 @@ test('a failed sudo leaves no operation, and a repeated install reuses the stage
   const f = fixture();
   const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
   const exec = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => argv[0] === 'id' ? { code: 0, stdout: '1000', stderr: '' } : argv[0] === '/usr/bin/busctl' ?
+  f.deps.exec = async (argv, stdin) => argv[0] === 'id' ? { code: 0, stdout: '1000', stderr: '' } :
+    argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current' ? { code: 1, stdout: '', stderr: '' } :
+    argv[0] === '/usr/bin/busctl' ?
     { code: 0, stdout: 'b false', stderr: '' } : exec(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
       .replace('/home/fixture/', '/root/').replace(/^\/home\/fixture$/, '/opt')), stdin);
   f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });  return `${dir}/${artifact.version}`; };
@@ -524,6 +528,7 @@ test('an ordinary channel install downloads as the account, then root setup copi
   const exec = f.deps.exec;
   f.deps.exec = async (argv, stdin) => {
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
     if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
@@ -720,16 +725,32 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
   const check = await new NativeRemote(f.deps).preflight();
   assert.equal(check.installedIncompatible, true);
   assert.deepEqual(check.connect?.incompatible, { installed: previous.current, minHost: '0.3.0-rc.6' });
+  const ordinary = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  // A leftover root host.json after a data-keeping uninstall (removeFiles leaves <state> intact) is not a root install:
+  // only a resolvable /opt/polyforge/current or a root station unit marks one.
   const g = fixture(); const base = g.deps.exec;
+  let rootCurrent: string | undefined;
+  let rootUnit = false;
   g.deps.exec = async (argv, stdin) => {
     const line = argv.join(' ');
-    if (line === 'test -f /var/lib/polyforge/station/host/host.json') return { code: 0, stdout: '', stderr: '' };
     if (line === 'id -u') return { code: 0, stdout: '1000', stderr: '' };
+    if (line === 'test -f /var/lib/polyforge/station/host/host.json') return { code: 0, stdout: '', stderr: '' };
+    if (argv[0] === 'df') return base(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
+    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
+    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return rootCurrent === undefined ?
+      { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: `releases/${rootCurrent}\n`, stderr: '' };
+    if (argv[0] === 'systemctl' && argv[1] === 'show') return { code: 0, stdout: rootUnit ? 'LoadState=loaded\nUser=root' : 'LoadState=not-found\nUser=', stderr: '' };
     return base(argv, stdin);
   };
-  const root = await new NativeRemote(g.deps, { user: 'fixture', uid: '1000', home: '/home/fixture' }).preflight();
+  const plain = await new NativeRemote(g.deps, ordinary).preflight(undefined, { full: true });
+  assert.equal(plain.rootInstall, undefined);
+  assert.equal(plain.checks.some(row => row.id === 'root-install'), false);
+  rootCurrent = previous.current;
+  const root = await new NativeRemote(g.deps, ordinary).preflight();
   assert.equal(root.mode, 'connect'); assert.equal(root.rootInstall, true); assert.equal(root.connect?.owner, 'root');
   assert.equal(root.checks.find(row => row.id === 'root-install')?.message, WORKSTATION_COPY.wizard.rootInstallBlocked);
+  rootCurrent = undefined; rootUnit = true;
+  assert.equal((await new NativeRemote(g.deps, ordinary).preflight()).rootInstall, true);
 });
 
 test('connect preflight names the required client version and whether this client is a dev build', async () => {
