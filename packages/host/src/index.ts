@@ -17,4 +17,12 @@ export {
   type HostOpSource, type HostOpState, type HostOpStep, type HostOpTerminalEvent, type HostOpTerminalName,
   isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent,
 } from './hostop/wire.ts';
-export { currentOwner, isHostOpOwnerAlive, withHostOpLock } from './hostop/platform.ts';
+export { currentOwner, isHostOpOwnerAlive, processOwner, withHostOpLock } from './hostop/platform.ts';
+export type {
+  HostServiceStatus, HostPortStatus, HostOpStatus, HostStatus, HostStartReason, HostStartResult,
+} from './hostop/status.ts';
+export {
+  LOG_LIMIT, openHostLog, rotateHostLogIfOversize, rotateHostLogWhileRunning, probeHubAt,
+  SERVICE_START_MARKER_PREFIX, serviceStartMarker, SERVICE_START_MARKER_RE, superviseHost,
+  type ServiceCommand, type ServiceRecord, type ServiceSpec, type SupervisorOptions, type SupervisorDeps,
+} from './supervisor.ts';
