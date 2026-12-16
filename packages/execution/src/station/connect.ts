@@ -264,6 +264,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const window = cfg.supervision.toolWindowMs;
       return { language: c.live.getAgentLanguage(), stepAgent, stationPath: opts.env.PATH, commandPath: c.core.commandPath,
         env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
+        ...(opts.env.POLYFORGE_CONFIG_DIR && { POLYFORGE_CONFIG_DIR: opts.env.POLYFORGE_CONFIG_DIR }),
         ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },

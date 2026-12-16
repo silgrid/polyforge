@@ -222,9 +222,32 @@ test('a symlinked ~/.gitconfig is written through to its target', T, async t => 
 
 test('withoutRule removes only the sections that name the rule file', T, () => {
   const id = 'abcdef01';
-  const own = `[includeIf "hasconfig:remote.*.url:https://h/**"]\n\tpath = ~/.config/polyforge/git-identity/${id}.gitconfig\n`;
-  const mixed = `[includeIf "hasconfig:remote.*.url:https://h/x/**"]\n\tpath = ~/.config/polyforge/git-identity/${id}.gitconfig\n\tpath = ~/mine\n`;
-  const other = `[includeIf "hasconfig:remote.*.url:https://h/**"]\n\tpath = ~/.config/polyforge/git-identity/12345678.gitconfig\n`;
+  const dir = '/state/config/git-identity';
+  const own = `[includeIf "hasconfig:remote.*.url:https://h/**"]\n\tpath = ${dir}/${id}.gitconfig\n`;
+  const mixed = `[includeIf "hasconfig:remote.*.url:https://h/x/**"]\n\tpath = ${dir}/${id}.gitconfig\n\tpath = ~/mine\n`;
+  const other = `[includeIf "hasconfig:remote.*.url:https://h/**"]\n\tpath = ${dir}/12345678.gitconfig\n`;
   const text = `[user]\n\temail = a@b\n${own}# keep me\n${mixed}${other}${own}`;
-  assert.equal(withoutRule(text, id), `[user]\n\temail = a@b\n# keep me\n${mixed}${other}`);
+  assert.equal(withoutRule(text, id, dir), `[user]\n\temail = a@b\n# keep me\n${mixed}${other}`);
+});
+
+test('a config directory of the host\'s own keeps the managed files out of the account\'s ~/.config/polyforge', T, async t => {
+  const h = await home(t);
+  const configDir = join(h.root, 'state', 'config');
+  const service = createGitIdentity({ home: h.home, env: { PATH: process.env.PATH }, configDir });
+  const user = { kind: 'user' } as const;
+  const status = await service.change(user, { body: { action: 'add', remote: 'github.com/GMISWE', email: company }, verify },
+    new AbortController().signal);
+  assert.equal(status.rules.length, 1);
+  assert.equal(status.managedDir, join(configDir, 'git-identity') + '/');
+  const [name] = readdirSync(join(configDir, 'git-identity'));
+  assert.match(name, /^[0-9a-f]{8}\.gitconfig$/);
+  // the include names the managed file by its absolute path, which `~/` cannot reach
+  const text = await readFile(h.file, 'utf8');
+  assert.ok(text.includes(`path = ${join(configDir, 'git-identity', name)}`), text);
+  assert.equal(await resolvedEmail(h.root, h.home, 'https://github.com/GMISWE/x'), company);
+  assert.equal(existsSync(join(h.home, '.config')), false, 'the account\'s config directory was created');
+  const after = await service.change(user, { body: { action: 'remove', id: status.rules[0].id }, verify },
+    new AbortController().signal);
+  assert.deepEqual(after.rules, []);
+  assert.equal((await readFile(h.file, 'utf8')).trim(), '');
 });

@@ -383,6 +383,7 @@ test('the task agent environment carries PF_TASK_TOKEN and no station password o
   const release = join(out, 'release');
   const station: Record<string, string> = {
     PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: '/home/station', LANG: 'C.UTF-8',
+    POLYFORGE_CONFIG_DIR: '/state/config',
     PF_STATION_PASSWORD: 'fake-station-password-e8', PF_API_KEY: 'fake-aihub-e8', AIHUB_API_KEY: 'fake-aihub-e8',
     ANTHROPIC_API_KEY: 'fake-anthropic-e8', OPENAI_API_KEY: 'fake-openai-e8', CLAUDE_CODE_OAUTH_TOKEN: 'fake-claude-e8',
     GITHUB_TOKEN: 'fake-push-e8', LC_SMUGGLE: 'fake-push-e8',
@@ -403,7 +404,7 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
   const environ = (await procEnviron(pid)).filter((kv) => kv !== '');
   const names = environ.map((kv) => kv.slice(0, kv.indexOf('=')));
   assert.ok(!names.includes('PF_STATION_PASSWORD'), 'the station password reached the task agent');
-  const secretValues = Object.entries(station).filter(([k]) => !['PATH', 'HOME', 'LANG'].includes(k)).map(([, v]) => v);
+  const secretValues = Object.entries(station).filter(([k]) => !['PATH', 'HOME', 'LANG', 'POLYFORGE_CONFIG_DIR'].includes(k)).map(([, v]) => v);
   for (const kv of environ) assert.ok(!secretValues.includes(kv.slice(kv.indexOf('=') + 1)), `a key reached the task agent as ${kv.slice(0, kv.indexOf('='))}`);
   for (const n of names) {
     const ok = n.startsWith('PF_') || n.startsWith('POLYFORGE_') ? isStepEnvPfName(n) : daemonEnvAllowed(n) || n === 'PI_CODING_AGENT_DIR' || n === 'NODE_COMPILE_CACHE';
@@ -414,6 +415,8 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
   const claims = tokens.resolve('Bearer ' + tokenKV.slice('PF_TASK_TOKEN='.length));
   assert.deepEqual(claims, { cell: 'cell-g6', wi: 'wi_g6', step: 'task_00000000000000e8', round: 0, spawnN: 2, kind: 'task' });
   assert.ok(environ.includes('PF_TASK_ID=task_00000000000000e8') && environ.includes('PF_DAEMON_ID=m-g6') && environ.includes('PF_DAEMON_SOCKET=/data/station.sock'));
+  // the station's own config directory reaches the task's pf as an addition, not as an inherited copy
+  assert.ok(environ.includes('POLYFORGE_CONFIG_DIR=/state/config'), 'no POLYFORGE_CONFIG_DIR');
   await writeFile(release, '');
   const { err } = await running;
   assert.equal(err, null);

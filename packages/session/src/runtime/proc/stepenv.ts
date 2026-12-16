@@ -40,6 +40,9 @@ import { daemonEnvAllowed, envNameRe } from './env.ts';
  *   guard's input, not a credential.
  * - a step's commit signature line PF_COMMIT_TRAILER (workflow-contract.md "Environment"): the model's name, not a
  *   credential.
+ * - the station's own POLYFORGE_CONFIG_DIR: a step's `pf step …` loads the configuration (kernel run.ts) and the
+ *   caller identity falls back to config.hub[profile].user_id, so the dispatch hands the station's value over — without
+ *   it a step's pf would read the account's ~/.config/polyforge/config.toml, which the host never reads.
  * The names K0's spawn and token modules declare are taken from there.
  */
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
@@ -47,7 +50,7 @@ export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
   EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
   'PF_TASK_ID', EnvScratchDir, EnvScratchRawDir,
-  EnvStepToken, EnvTaskToken, EnvStepAccess, EnvCommitTrailer,
+  EnvStepToken, EnvTaskToken, EnvStepAccess, EnvCommitTrailer, 'POLYFORGE_CONFIG_DIR',
 ]);
 
 /** A step param's variable prefix (common/spawn EnvParamPrefix, K0's): PF_PARAM_ + the name upper-cased. */
