@@ -127,10 +127,11 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     }
   }
 
-  /** Auto-poll only live work; dead-owner and old-version interruption cards wait for the user's action. */
+  /** Auto-poll only live work; any busy card, dead-owner and old-version interruption waits for the user's action
+   * (「查询操作进度」 polls by hand). */
   function liveProgress(next: NativeProgress | null, known: NativePreflight | undefined): boolean {
-    if (next === null || ['committed', 'failed', 'rolled-back', 'stuck', 'expired'].includes(next.status)) return false;
-    if (next.status === 'blocked') return next.busy !== undefined && next.interrupted !== true && legacyInterrupted(next, known) === undefined;
+    if (next === null || next.busy !== undefined ||
+        ['committed', 'failed', 'rolled-back', 'stuck', 'expired', 'blocked'].includes(next.status)) return false;
     return known === undefined || legacyInterrupted(next, known) === undefined;
   }
 
@@ -540,8 +541,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       notice={notice} error={error} pending={pending} auto={auto} ordinary={ordinary} hostJson={hostJson}
       ownOpId={ownOp.current.id} ownSince={ownSince.current} canAbandon={canAbandon} onAbandon={abandon}
       sudoPassword={sudoPassword} onSudoPassword={setSudoPassword}
-      resumable={legacy === undefined && progress !== null && progress.busy !== undefined && progress.interrupted === true &&
-        progress.busy.release !== undefined &&
+      resumable={legacy === undefined && progress !== null && progress.busy !== undefined && progress.busy.phase !== 'stuck' &&
+        progress.interrupted === true && progress.busy.release !== undefined &&
         ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
       onEndBusy={endBusyOperation} onResume={resumeInterrupted}
       checking={interruptedChecking} onCleanRecheck={cleanRecheck}

@@ -353,11 +353,23 @@ test('stuck failure is visible but cannot trigger automatic replay', async t => 
   const { transport } = host.connect();
   host.save({ ...state, phase: 'stuck' });
   host.append(op.id, event('failed'));
+  // A live owner is only kept here to exercise the snapshot branch; hostop itself exits right after writing stuck.
   host.processes.set(state.pid, pidStart);
   const result = await pollHostOp(transport, host.host, op);
   assert.equal(result.status, 'stuck');
   assert.deepEqual(result.events, [event('failed')]);
   assert.equal(host.calls.some(argv => argv[3] === 'hostop-pid'), true);
+});
+
+test('a real stuck record with a failed event and a dead owner reads as an interruption', async t => {
+  const host = fakeHost(t);
+  const { transport } = host.connect();
+  host.save({ ...state, phase: 'stuck' });
+  host.append(op.id, event('failed'));
+  // hostop writes stuck + failed and exits, so the owner is dead: never resumed, shown as an interruption with its events.
+  const result = await pollHostOp(transport, host.host, op);
+  assert.equal(result.status, 'interrupted');
+  assert.deepEqual(result.events, [event('failed')]);
 });
 
 test('rollback verifies the selected release and the distinct target before executing', async () => {
