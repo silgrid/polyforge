@@ -100,8 +100,8 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 - 每个账户一台一次性普通 Ubuntu 24.04 容器（`lib/smoke/host-smoke/Dockerfile`：只有 sshd、python3、curl、ca-certificates、iproute2、procps、git、sqlite3 等运行所需包，无 systemd、无 sudo 包，也不进特权容器；sshd 只映射到 127.0.0.1 的随机端口，`CMD ["/usr/sbin/sshd","-D"]`），先 root，再一个普通账户（没有 sudo）；测试 tar 原样带上 `--tailscale` 给的三个文件（预检逐字节核对，不运行节点，也不登录）。
 - 驱动 `lib/smoke/host-smoke.ts` 用客户端自己的无界面代码：`ssh-session.ts` 的登录（钉住容器的 ed25519 主机公钥、一次性密钥）+ `remote-install-native.ts` 的 `nativeUIFlow`（root 与普通账户都走首装、管理与卸载，不需要 sudo 密码）。
 - 包：客户端目前只装开发包，所以不装本次的发布 tar：用同一提交的输入打三个相差一分钟的 local 版本 a < b < c（`localHostVersion(--version, …)`，pf 按各自版本重新打戳），c 把 station 换成立刻退出的脚本，作坏候选。a、b 代表 N-1、N。
-- 每个账户依次：首装 a → 写一行 AIHub 标记（sqlite）→ 升级 b → 升级 c 自动回滚到 b → 手动回滚，在它走到的每一步上 `kill -9` 操作进程并断开 SSH，重连后由客户端续跑 → 两个客户端同时续跑同一个被打断的操作，只有一个所有者在做（没有哪一步完成两次）→ 杀掉 station 由看管进程自动拉起 → `kill -9` 看管进程后 station 继续应答、`status` 显示看管进程不在、`start-host` 接管（结束旧服务并重新拉起，无重复监听；两个并发 `start-host` 只产生一个看管进程）→ 容器重启后 `status` 显示未运行、`start-host` 恢复 → 保留数据卸载 → 重装 a → 每一步之后核对 AIHub 标记还在。
-- 容器、镜像与一次性密钥在结束时删掉；Docker 名字以本次的前缀开头（`<PFX>hs-`）。失败的账户把容器里的 `<状态>/host/logs/{supervisor,station,aihub}.log` 留在 `W/host-smoke/`。
+- 每个账户依次：首装 a → 写一行 AIHub 标记（sqlite）→ 升级 b → 坏候选 c 自动回滚到 b → 手动回滚（每一步 `kill -9` 操作进程并断开 SSH，重连后由客户端续跑）→ 两个客户端同时重跑同一个被打断的操作，只有一个所有者在做（没有哪一步完成两次）→ 保留数据卸载 → 重装 a → 杀 station 由看管进程自动拉起 → `kill -9` 看管进程后 station 继续应答、`status` 显示看管进程不在、`start-host` 接管（一套服务，无重复监听）→ 两个客户端并发 `start-host` 仍只有一个看管进程 → 容器重启后 `status` 显示看管进程与两个服务全停、`start-host` 恢复；每一步之后核对 AIHub 标记还在。
+- 容器、镜像与一次性密钥在结束时删掉；Docker 名字以本次的前缀开头（`<PFX>hs-`）。失败的账户把容器里的 `<状态>/host/logs/{supervisor,station,aihub}.log` 留在 `W/host-smoke/<root|ordinary>-logs/`。
 
 ## 硬约束写在哪里
 
@@ -302,5 +302,5 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 
 - **deps/**（`$PF_RELEASE_DATA_DIR/deps/`）：都是从原位置 `cp -a` 复制来的，sha256 已与原件逐文件核对：Playwright 浏览器、GTK 与 linux-libs、rcodesign、DMG 工具、certutil（trust-tools）。`SHA256SUMS` 和 `SYMLINKS.txt` 覆盖这些文件；`SOURCES.tsv` 记录每项来自哪里。脚本只从 deps/ 读取（lib/common.sh），preflight 每次都会核对 sha 和符号链接。不再读的旧夹具（Kiri 运行时归档 `kiri/`、对外访问 e2e 的 Tailscale 镜像与 Headscale 等）可以从 deps/ 删掉，同时改 `SHA256SUMS`、`SYMLINKS.txt`。
 - package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、.cache、test-results（与 `apps/desktop/release`）以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
-- host-smoke 要能起特权容器、能拉 `ubuntu:24.04` 与 apt 源；客户端还不能从频道装发布 tar，所以它验的是同一提交的 local 包，不是发布字节本身（发布字节由 bundle-check 与 gates 核对）。
+- host-smoke 要能拉 `ubuntu:24.04` 与 apt 源（无特权容器，无 systemd、无 sudo）；客户端还不能从频道装发布 tar，所以它验的是同一提交的 local 包，不是发布字节本身（发布字节由 bundle-check 与 gates 核对）。
 - Mac、WSL2 与 Linux 客户端的桌面不在门禁里：每次发布按 `apps/TESTING-real-devices.md` 走一遍真机清单。

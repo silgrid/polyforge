@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # host-smoke (host, full): the native host's lifecycle on throwaway Ubuntu hosts without systemd or sudo
-# (lib/smoke/host-smoke.sh: root and an ordinary account, install → upgrade → bad candidate rolls back → interrupted and
-# concurrent reruns → manual rollback → supervisor and start-host recovery → uninstall keeping data → reinstall, the
-# built-in AIHub's data checked), from this run's linux-amd64 inputs: the pf
+# (lib/smoke/host-smoke.sh: root and an ordinary account, install → upgrade → bad candidate rolls back → manual rollback
+# with interrupted and concurrent reruns → uninstall keeping data → reinstall → supervisor and start-host recovery across
+# kills and a container restart, the built-in AIHub's data checked), from this run's linux-amd64 inputs: the pf
 # artifact, the pinned runtime, the pinned Tailscale, W/web and the hostop the package step built. Docker names start
 # with PFX.
 set -euo pipefail
