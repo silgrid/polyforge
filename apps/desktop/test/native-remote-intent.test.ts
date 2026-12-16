@@ -33,6 +33,18 @@ test('a waiting intent with no host records expires after the savedAt grace and 
   kept.intent = { ...intent, savedAt: '2026-12-15T10:00:00Z' };
   assert.equal((await new NativeRemote(kept.deps).poll())?.status, 'waiting'); assert.equal(kept.cleared, 0);
 });
+test('a waiting intent with only its event log left expires and clears so a new start is allowed', async () => {
+  const f = fixture({ artifacts: { state: false, events: true, archive: false } });
+  f.intent = { ...intent, savedAt: '2026-12-15T10:00:00Z' };
+  const flow = new NativeRemote(f.deps);
+  assert.deepEqual(await flow.poll(), { status: 'expired', events: [] });
+  assert.equal(f.intent, null); assert.equal(f.cleared, 1);
+  const start = fixture({ artifacts: { state: false, events: true, archive: false } });
+  start.intent = { ...intent, savedAt: '2026-12-15T10:00:00Z' };
+  await assert.rejects(new NativeRemote(start.deps).start({ kind: 'install', version: '0.3.0-rc.5', address: '192.0.2.10' }),
+    (error: Error) => !error.message.includes('上一次操作尚未结束'));
+  assert.equal(start.intent, null); assert.equal(start.cleared, 1);
+});
 test('abandon clears the saved intent so the next poll sees no own operation', async () => {
   const f = fixture(); const flow = new NativeRemote(f.deps);
   await flow.abandon();

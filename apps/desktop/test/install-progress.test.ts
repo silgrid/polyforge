@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
+import { engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -143,6 +143,11 @@ test('legacyInterrupted turns an unknown-version install record into the non-res
     release: '0.3.0-rc.5-local.20261215T0934', events: progress.events });
   assert.equal(legacyInterrupted(progress, { versions: [{ version: '0.3.0-rc.5-local.20261215T0934' }] }), undefined);
   assert.equal(legacyInterrupted({ ...progress, busy: { id: 'op_b' } }, check), undefined);
+  // Before the preflight arrives the record is still shown, but its version is unconfirmed (neutral card).
+  assert.equal(interruptedVersion(progress, undefined), 'checking');
+  assert.equal(interruptedVersion(progress, check), 'old');
+  assert.equal(interruptedVersion(progress, { installed: '0.3.0-rc.5-local.20261215T0934' }), 'known');
+  assert.deepEqual(legacyInterrupted(progress, undefined), legacyInterrupted(progress, check));
 });
 test('installElapsedSeconds only counts this visit and floors at ownSince', () => {
   const progress = { status: 'running', op: { id: 'op_now', kind: 'install' },

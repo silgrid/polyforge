@@ -732,6 +732,21 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
   assert.equal(root.checks.find(row => row.id === 'root-install')?.message, WORKSTATION_COPY.wizard.rootInstallBlocked);
 });
 
+test('connect preflight names the required client version and whether this client is a dev build', async () => {
+  const f = fixture(); const base = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => {
+    if (argv.join(' ') === `cat -- ${releases}/${previous.current}/.release.json`)
+      return { code: 0, stderr: '', stdout: JSON.stringify({ version: previous.current, minClient: '0.3.0-rc.9', source: { type: 'dev', sha256 } }) };
+    return base(argv, stdin);
+  };
+  f.deps.clientVersion = '0.3.0-rc.5-local.20261211T0930';
+  const dev = await new NativeRemote(f.deps).preflight();
+  assert.equal(dev.installedIncompatible, true);
+  assert.deepEqual(dev.connect?.incompatible, { installed: previous.current, minHost: '0.3.0-rc.4', clientNeed: '0.3.0-rc.9', clientDev: true });
+  f.deps.clientVersion = '0.3.0-rc.5';
+  const stable = await new NativeRemote(f.deps).preflight();
+  assert.equal(stable.connect?.incompatible?.clientDev, false);
+});
 test('a full root preflight filters out the version already running on the host', async () => {
   const f = fixture(); const base = f.deps.exec;
   f.deps.exec = async (argv, stdin) => {
@@ -755,4 +770,10 @@ test('connect maps version interface failures to timeout, refused, unreachable a
   await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionUnreachable(origin, 443));
   f.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'tls' }); };
   await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTls);
+  assert.equal(WORKSTATION_COPY.wizard.versionTimeout('https://box.example:9443', 9443),
+    '主机版本接口超时：https://box.example:9443 无响应。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
+  assert.equal(WORKSTATION_COPY.wizard.versionRefused('https://box.example:9443', 9443),
+    '连接被拒绝：https://box.example:9443 没有接受连接。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
+  assert.equal(WORKSTATION_COPY.wizard.versionUnreachable('https://box.example:9443', 9443),
+    '连不上主机版本接口 https://box.example:9443。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
 });

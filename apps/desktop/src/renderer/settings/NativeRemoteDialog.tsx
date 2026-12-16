@@ -127,6 +127,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     }
   }
 
+  /** Auto-poll only live work; dead-owner and old-version interruption cards wait for the user's action. */
+  function liveProgress(next: NativeProgress | null, known: NativePreflight | undefined): boolean {
+    if (next === null || ['committed', 'failed', 'rolled-back', 'stuck', 'expired'].includes(next.status)) return false;
+    if (next.status === 'blocked') return next.busy !== undefined && next.interrupted !== true && legacyInterrupted(next, known) === undefined;
+    return known === undefined || legacyInterrupted(next, known) === undefined;
+  }
+
   async function request(id: string, input: NativeRemoteAction) {
     const result = await settleRemote(() => bridge.action(id, input));
     if (!result.ok) throw new Error(result.message);
@@ -142,6 +149,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         setName(current => current.trim() !== '' && current !== (target.ok ? target.host : host) ? current : hostname);
       }
       adopt(progressRef.current, next);
+      if (progressRef.current !== null) setAuto(liveProgress(progressRef.current, next));
     }
     if (result.progress !== undefined) {
       const next = result.progress;
@@ -154,9 +162,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       } else {
         progressRef.current = next;
         setProgress(next);
-        const live = next !== null && !['committed', 'failed', 'rolled-back', 'stuck', 'expired'].includes(next.status) &&
-          (next.status !== 'blocked' || next.busy !== undefined);
-        setAuto(live);
+        setAuto(liveProgress(next, checkRef.current));
         adopt(next, checkRef.current);
       }
     }
@@ -178,8 +184,11 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     const reply = await request(result.session, { action: 'poll' });
     const polled = reply.progress ?? null;
     // Always check: the connection screen needs the installed details, and the busy card needs resumable knowledge.
+    // A progress record keeps its card (checking/neutral until the version is confirmed) even if this check fails.
     try { await request(result.session, { action: 'check' }); }
-    catch (failed) { if (!polled || polled.busy === undefined) throw failed; }
+    catch (failed) {
+      if (!polled || (polled.busy === undefined && !['waiting', 'running', 'stuck'].includes(polled.status))) throw failed;
+    }
     setName(current => current.trim() ? current : result.target.host);
   }
 
@@ -227,15 +236,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     background('log', async () => { setStationLog((await request(session, { action: 'station-log' })).stationLog ?? ''); });
   }, [session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The interruption card's 「续跑」 and the unknown-version card's resumable check key on the release this session knows.
-  const checkedFor = useRef<string>(undefined);
-  useEffect(() => {
-    const busy = progress?.busy;
-    if (!session || pending || check || !progress?.interrupted || !busy || checkedFor.current === busy.id) return;
-    checkedFor.current = busy.id;
-    background('recheck', async () => { await request(session, { action: 'check' }); });
-  }, [session, pending, check, progress?.interrupted, progress?.busy]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Waiting over a minute offers 「放弃这条记录」: time starts when this waiting state is first seen.
   const waiting = progress?.status === 'waiting' && progress.busy === undefined && progress.needsSudo !== true;
   useEffect(() => {
@@ -281,9 +281,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   function openHost() {
     if (!session) return;
+    const bindSaved = savedId !== undefined && checkRef.current?.mode === 'connect';
     act('open', wizardCopy.connectingHost, 'opening', async () => {
       await request(session, { action: 'open', name: name.trim() || checkRef.current?.connect?.hostname || host.trim(),
-        ...(savedId !== undefined && { savedId }) });
+        ...(bindSaved && { savedId }) });
     });
   }
 
@@ -294,8 +295,23 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       progressRef.current = null;
       setProgress(null);
       ownOp.current = { started: false };
+      setAuto(false);
       setNotice('');
       await request(session, { action: 'check' });
+    });
+  }
+
+  /** 「我已清理，重新检查」: drop the host's stale record and this client's saved intent, then re-check. */
+  function cleanRecheck() {
+    if (!session) return;
+    progressRef.current = null;
+    setProgress(null);
+    ownOp.current = { started: false };
+    setAuto(false);
+    act('recheck', wizardCopy.checking, 'checking', async () => {
+      setNotice('');
+      await request(session, { action: 'abandon' });
+      await request(session, { action: 'check', ...(namedPort !== undefined && portOk && { port: namedPort }) });
     });
   }
 
@@ -368,6 +384,9 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   // The screens: the derivation is a pure function (install-progress.ts), keyed on the install this visit owns.
   const failedChecks = check ? check.checks.some(row => row.status === 'fail') : false;
   const incompatible = check?.installedIncompatible === true || check?.connect?.incompatible !== undefined;
+  const clientNeed = check?.connect?.incompatible?.clientNeed;
+  const clientBlocked = clientNeed !== undefined;
+  const clientDev = check?.connect?.incompatible?.clientDev === true;
   const connectable = check?.installed !== undefined && !incompatible;
   const rootBlocked = check?.rootInstall === true && ordinary;
   const nameValid = name.trim() !== '' && nameIssue(name.trim(), []) === undefined;
@@ -390,6 +409,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const externalPort = namedPort !== undefined && portOk ? namedPort : check?.port;
   const legacy = legacyInterrupted(progress, check);
   const shownProgress = legacy !== undefined && progress !== null ? { ...progress, busy: legacy, interrupted: true as const } : progress;
+  const interruptedChecking = check === undefined && progress !== null &&
+    (legacy !== undefined || (progress.interrupted === true && progress.busy !== undefined));
   const ids = useId();
 
   /** 「重新检查」/「返回检查」: both drop the polled record first, so a finished operation from an earlier
@@ -435,20 +456,23 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
             <CommandBlock label={row.message} text={checkFixes[row.id]!(ordinary)} />}
         </li>)}
       </ul>}
-      {incompatible && <p className="native-wizard-installed off">{wizardCopy.installedIncompatibleLine(check.installed ?? check.connect.version)}</p>}
+      {incompatible && !clientBlocked && <p className="native-wizard-installed off">{wizardCopy.installedIncompatibleLine(check.installed ?? check.connect.version)}</p>}
       {check.rootInstall && ordinary && <p role="alert">{wizardCopy.rootInstallBlocked}</p>}
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot">
-        <span className="native-wizard-hint">{rootBlocked ? wizardCopy.rootInstallBlocked : failedChecks ? wizardCopy.connectExistingBlocked
+        <span className="native-wizard-hint">{rootBlocked ? wizardCopy.rootInstallBlocked
+          : clientBlocked ? wizardCopy.clientUpdate(clientNeed!, clientDev) : failedChecks ? wizardCopy.connectExistingBlocked
           : !nameValid ? WORKSTATION_COPY.err.name : ''}</span>
         <ActionFeedback action={action} at="open" />
         <ActionFeedback action={action} at="upgrade" />
         <Button onClick={backToConnect} disabled={pending || auto}>{wizardCopy.back}</Button>
-        {incompatible
-          ? <Button kind="primary" busy={action.isBusy('upgrade')} disabled={pending || failedChecks || rootBlocked || !nameValid || auto}
-            onClick={upgradeHost}>{wizardCopy.upgradeHost}</Button>
-          : <Button kind="primary" busy={action.isBusy('open')} disabled={pending || failedChecks || !connectable || rootBlocked || !nameValid || auto}
-            onClick={openHost}>{wizardCopy.connectExisting}</Button>}
+        {clientBlocked
+          ? <Button kind="primary" disabled>{wizardCopy.connectExisting}</Button>
+          : incompatible
+            ? <Button kind="primary" busy={action.isBusy('upgrade')} disabled={pending || failedChecks || rootBlocked || !nameValid || auto}
+              onClick={upgradeHost}>{wizardCopy.upgradeHost}</Button>
+            : <Button kind="primary" busy={action.isBusy('open')} disabled={pending || failedChecks || !connectable || rootBlocked || !nameValid || auto}
+              onClick={openHost}>{wizardCopy.connectExisting}</Button>}
       </footer>
     </section>}
     {displayScreen === 'checks' && <section className="native-wizard-body">
@@ -520,6 +544,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         progress.busy.release !== undefined &&
         ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
       onEndBusy={endBusyOperation} onResume={resumeInterrupted}
+      checking={interruptedChecking} onCleanRecheck={cleanRecheck}
       onRecheck={recheck} onRefresh={refreshProgress} onForce={forceContinue}
       onManage={onManage !== undefined && session !== undefined
         ? () => onManage(name.trim() !== '' ? name.trim() : host.trim(), session) : undefined}
@@ -563,13 +588,14 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
  * account's sudo password goes with it, asked beside the button again (the first start spent it). */
 function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto, ordinary,
   hostJson, ownOpId, ownSince, canAbandon, onAbandon, sudoPassword, onSudoPassword, resumable, onEndBusy, onResume,
-  onRecheck, onRefresh, onForce, onManage, onRetry, onCancel, onBackground }: {
+  checking, onCleanRecheck, onRecheck, onRefresh, onForce, onManage, onRetry, onCancel, onBackground }: {
   action: ReturnType<typeof useAction>;
   progress: NativeProgress; version: string; stationLog?: string; logOpen: boolean; onLogOpen(open: boolean): void;
   notice: string; error: string; pending: boolean; auto: boolean; ordinary: boolean; hostJson: string;
   ownOpId?: string; ownSince: number; canAbandon: boolean; onAbandon(): void;
   sudoPassword: string; onSudoPassword(value: string): void;
-  resumable: boolean; onEndBusy(): void; onResume(): void; onRecheck(): void; onRefresh(): void; onForce(): void;
+  resumable: boolean; checking: boolean; onEndBusy(): void; onResume(): void; onCleanRecheck(): void;
+  onRecheck(): void; onRefresh(): void; onForce(): void;
   onManage?(): void;
   onRetry(): void; onCancel(): void;
   onBackground(): void;
@@ -585,7 +611,8 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
   return <>
     {busy !== undefined
       ? progress.interrupted
-        ? <InterruptedCard busy={busy} hostJson={hostJson} resumable={resumable} onResume={onResume} onRecheck={onRecheck} />
+        ? <InterruptedCard busy={busy} hostJson={hostJson} resumable={resumable} checking={checking}
+          onResume={onResume} onRecheck={onCleanRecheck} onAbandon={onAbandon} abandonBusy={action.isBusy('abandon')} />
         : <BusyCard busy={busy} hostJson={hostJson} onCancel={onEndBusy} />
       : failed
         ? <section className="workstation-dialog-card" data-tone="danger">
