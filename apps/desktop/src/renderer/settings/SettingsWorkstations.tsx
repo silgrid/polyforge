@@ -6,15 +6,16 @@ import type { ClientWorkstation, WorkstationChange } from '../../shared/client-a
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue, parseOrigin } from '../../shared/workstation-install.ts';
-import { clientApp, settle, useClientWorkstations } from '../client-workstations.ts';
+import { clientApp, nativeSetupSsh, remoteInstallBridge, settle, useClientWorkstations } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { phoneShell, usePhone } from '@polyforge/ui/kit/browser';
-import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
+import { ActionFeedback, ConfirmActionDialog, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
 import { ErrorDetail } from '@polyforge/ui/kit/components';
+import { RepinHostPanel } from './SshLoginPanel.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
 import { HostSection } from '../pages/ConfigSections.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 
 const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;
@@ -74,7 +75,7 @@ function ShownHost({ props, target, navigate, hosts }: {
   const connected = Boolean(workstation?.connected);
   const shown = hosts?.current;
   const editable = shown && !shown.local ? shown : undefined;
-  const refreshing = useSettingsAction();
+  const refreshing = useAction();
   useEffect(() => {
     if (editable && target.focus === 'key' && target.host === editable.id) focusKey(currentEdit.current);
   }, [editable?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -96,14 +97,15 @@ function ShownHost({ props, target, navigate, hosts }: {
     </div>
     <div role="tabpanel" hidden={parts.hidden('install')}>
     {workstation && <Section id="versions" title={copy.versions} scope="host" actions={connected && <Button size="small" icon={<Icon name="refresh" />}
-      disabled={refreshing.pending} onClick={() => void refreshing.run(async () => { await props.onRefreshSettings?.(); })}>刷新</Button>}>
+      busy={refreshing.isBusy('refresh')} onClick={() => void refreshing.run(async () => { await props.onRefreshSettings?.(); }, { key: 'refresh', slow: copy.refreshing })}>刷新</Button>}>
       <Row label={copy.bundleVersion}>
         <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code></span>
       </Row>
       {navigate && <Row label={copy.harness} help={copy.harnessHelp}>
         <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>
       </Row>}
-      {refreshing.error && <ErrorDetail className="pf-settings-error" detail={refreshing.detail}>{refreshing.error}</ErrorDetail>}
+      <ActionFeedback action={refreshing} at="refresh" />
+      {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}
     </Section>}
     {workstation && <HostCapacity props={props} hostSection={<HostSection />} />}
     </div>
@@ -174,6 +176,13 @@ function HttpWarning() {
  */
 function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; hosts: ClientHosts; askKey: boolean; onBack: () => void }) {
   const [error, setError] = useState('');
+  const [repinOpen, setRepinOpen] = useState(false);
+  const [repinDone, setRepinDone] = useState(false);
+  const opening = useAction();
+  const app = clientApp();
+  const remote = remoteInstallBridge();
+  const native = app?.nativeRemote;
+  const ssh = remote ? nativeSetupSsh(remote) : undefined;
   // A remote host's tabs: how it is reached (what it runs on shows on its own page).
   const parts = useHostTabs({ connection: true, install: false }, true);
   const removing = useConfirmAction();
@@ -186,12 +195,14 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
 
   async function open() {
     setError('');
-    const result = await hosts.open(row);
-    if (!result || result.ok) return;
-    setError(result.message);
-    if (result.code !== 'key-rejected') return;
-    parts.show('connection');
-    focusKey(edit.current);
+    await opening.run(async () => {
+      const result = await hosts.open(row);
+      if (!result || result.ok) return;
+      setError(result.message);
+      if (result.code !== 'key-rejected') return;
+      parts.show('connection');
+      focusKey(edit.current);
+    }, { key: 'open', slow: copy.opening, handled: true });
   }
 
   async function remove() {
@@ -204,14 +215,26 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
     <Button kind="plain" size="small" icon={<Icon name="back" />} className="pf-settings-host-back" onClick={onBack}>{copy.back}</Button>
     <div ref={heading}><PageHead object title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
       description={row.local ? menu.localHint : undefined}
-      actions={<Button kind="primary" icon={<Icon name="arrow" />} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
+      actions={<Button kind="primary" icon={<Icon name="arrow" />} busy={opening.isBusy('open')} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>} /></div>
+    <ActionFeedback action={opening} at="open" />
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
     {parts.tabs}
     <div role="tabpanel" hidden={parts.hidden('connection')}>
     {row.local ? <Section title={copy.record}><Row label={copy.address}><code>{row.origin}</code></Row></Section>
       : <Section title={copy.record} scope="device"><HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} /></Section>}
     {!row.local && <HostNetwork row={row} hosts={hosts} />}
+    {!row.local && <Section title={copy.certificate} scope="device">
+      <Row label={copy.certFingerprint}><code>{row.certificate?.fingerprint256 ?? copy.certUnpinned}</code></Row>
+      {row.certificate?.validTo && <Row label={copy.certificate}>{copy.certExpiry(row.certificate.validTo)}</Row>}
+      {repinDone && <p role="status">{copy.repinDone}</p>}
+      {repinOpen && ssh && native
+        ? <RepinHostPanel ssh={ssh} bridge={native} row={{ id: row.id, name: row.name }}
+          onClose={() => setRepinOpen(false)}
+          onDone={() => { setRepinOpen(false); setRepinDone(true); hosts.refresh(); }} />
+        : <div className="desktop-dialog-actions"><Button size="small" disabled={!ssh || !native || !native.action}
+          onClick={() => { setRepinDone(false); setRepinOpen(true); }}>{copy.repin}</Button></div>}
+    </Section>}
     {!row.local && <DangerZone>
       <Row label={copy.remove} help={copy.removeHelp}>
         <Button size="small" disabled={removing.busy} onClick={() => removing.ask(true)}>{copy.remove}</Button>

@@ -20,7 +20,7 @@ export function LoginRenewal({ renewal }: { renewal: Renewal }) {
         <Button kind="primary" type="submit" disabled={prompt.busy || !key} aria-busy={prompt.busy || undefined}>
           {prompt.busy ? '登录中…' : '登录'}</Button>
       </>}>
-      <p className="desktop-dialog-message">主机登录已过期（会话到期，或主机密钥已更换）。输入主机密钥后，刚才的操作会继续。</p>
+      <p className="desktop-dialog-message">登录已过期（会话到期，或主机密钥已更换）。在主机上查看主机密钥：/var/lib/polyforge/station/host/host-key（root 安装，用 sudo cat；普通账户在 ~/.local/state/polyforge/station/host/host-key）。输入主机密钥后，刚才的操作会继续。</p>
       <p className="desktop-dialog-message">{renewalText.pairAgain}</p>
       <Field label="主机密钥"><input name="password" type="password" autoComplete="current-password" required data-autofocus=""
         value={key} readOnly={prompt.busy} onChange={event => setKey(event.target.value)} /></Field>

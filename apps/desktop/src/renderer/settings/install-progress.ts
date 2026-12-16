@@ -1,4 +1,5 @@
 // The native host install's stage and step-list rows: pure functions, so the settings' unit tests drive them.
+import type { NativeBusyOp } from '../../shared/native-remote.ts';
 /** install/upgrade/rollback 的当前阶段：0 连接 1 检查 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
@@ -14,35 +15,96 @@ export function installStageOf(input: {
   return !last || last.step === 'preflight' ? 1 : 2;
 }
 
-/** The wizard's screens: ① until a session holds; ③ while an operation shows — this visit's own install or
+export type WizardScreen = 'connect' | 'connect-existing' | 'checks' | 'install' | 'done';
+export type WizardFlow = 'install' | 'connect';
+export type WizardPending = 'connecting' | 'checking' | 'installing' | 'upgrading' | 'opening';
+
+/** The wizard's screens: ① until a session holds, ③ while an operation shows — this visit's own install or
  * another client's busy/interruption card; ④ once our own install committed or the host was opened; else ②.
- * A finished record an earlier visit left behind (a finished uninstall, a failed upgrade) never moves the
- * screen: only an install this visit started, or one still under way that it adopts, does. */
+ * An installed host without a full check shows the connection screen; an expired record is treated as no operation. */
 export function wizardScreenOf(input: {
   connected: boolean;
   opened: boolean;
   progress: {
-    status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked';
+    status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked' | 'expired';
     busy?: unknown;
     op?: { id: string; kind: string; to?: string };
     events?: readonly unknown[];
   } | null;
-  /** The install this visit started or adopted, by its op id. */
+  /** The preflight mode; undefined before any check answered. */
+  checkMode?: 'install' | 'connect';
+  /** An upgrade of the installed host was started from the connection screen. */
+  upgrading?: boolean;
+  /** The operation this visit started or adopted. */
   adopted?: string;
-}): 'connect' | 'checks' | 'install' | 'done' {
+}): WizardScreen {
   if (!input.connected) return 'connect';
-  if (input.opened) return 'done';
   const { progress } = input;
-  if (progress === null) return 'checks';
-  // Another client's live operation or a dead owner's record shows its own card in ③.
-  if (progress.busy !== undefined) return 'install';
-  // An operation still under way keeps ③ — whatever this client recorded, nothing else can start meanwhile.
-  if (['waiting', 'running', 'stuck'].includes(progress.status)) return 'install';
-  const op = progress.op;
-  // A finished record moves the screen only when it is this visit's own install: its commit opens ④, its
-  // failure the retry card; any other outcome stays in ②.
-  if (op === undefined || op.kind !== 'install' || op.id !== input.adopted) return 'checks';
-  return progress.status === 'committed' ? 'done' : 'install';
+  if (progress?.busy !== undefined) return 'install';
+  if (progress && ['waiting', 'running', 'stuck'].includes(progress.status)) return 'install';
+  const op = progress?.op;
+  const ownInstall = op !== undefined && (op.kind === 'install' || op.kind === 'upgrade') && op.id === input.adopted;
+  if (input.opened) return 'done';
+  if (ownInstall) return progress?.status === 'committed' ? 'done' : 'install';
+  if (progress?.status === 'expired') return input.checkMode === 'connect' ? 'connect-existing' : 'checks';
+  if (input.checkMode === 'connect' && !input.upgrading) return 'connect-existing';
+  return 'checks';
+}
+
+/** 4 stages for an install/upgrade, 3 for connecting an existing host; pending moves the bar before any reply. */
+export function wizardStepBar(input: { screen: WizardScreen; flow: WizardFlow; error?: boolean; pending?: WizardPending }):
+  { at: 0 | 1 | 2 | 3; variant: WizardFlow; error?: boolean } {
+  const { screen, flow, pending } = input;
+  let at: 0 | 1 | 2 | 3 = screen === 'connect' ? 0 : screen === 'checks' || screen === 'connect-existing' ? 1
+    : screen === 'install' ? 2 : 3;
+  let variant: WizardFlow = flow;
+  if (pending === 'connecting' || pending === 'checking') {
+    if (screen === 'connect') at = 1;
+  } else if (pending === 'installing' || pending === 'upgrading') {
+    at = 2; variant = 'install';
+  } else if (pending === 'opening' && flow === 'connect') {
+    at = 2;
+  }
+  const error = pending !== undefined ? undefined : input.error === true ? true : undefined;
+  return { at, variant, ...(error !== undefined && { error }) };
+}
+
+/** An install record on the host whose target version neither the current install nor a candidate names:
+ * it belongs to an older visit/version and is shown as the non-resumable interruption card. */
+export function legacyInterrupted(progress: {
+  status: string;
+  busy?: unknown;
+  op?: { id: string; kind: string; to?: string };
+  events?: readonly { step: string; ev: string; detail?: string; code?: string; t?: string; attempt?: number }[];
+} | null | undefined, check: { installed?: string; versions?: readonly { version: string }[] } | undefined): NativeBusyOp | undefined {
+  if (!progress || progress.busy !== undefined || !progress.op || progress.op.kind !== 'install' ||
+      !['waiting', 'running', 'stuck'].includes(progress.status)) return;
+  const to = progress.op.to;
+  const known = to !== undefined && (to === check?.installed || (check?.versions ?? []).some(item => item.version === to));
+  if (known) return;
+  const events = progress.events ?? [];
+  const last = events.at(-1);
+  return { kind: 'install', client: 'desktop', startedAt: events[0]?.t ?? '', step: last?.step ?? 'claim',
+    phase: 'stuck', ...(to !== undefined && { to }), id: progress.op.id, attempt: last?.attempt ?? 1, pid: 0,
+    ...(to !== undefined && { release: to }), events: events.map(event => ({ ...event })) };
+}
+
+/** Seconds elapsed for this visit's own operation; the later of its attempt start and the click time is the floor. */
+export function installElapsedSeconds(input: {
+  progress: { status: string; op?: { id: string; kind: string; to?: string };
+    events: readonly { step: string; ev: string; t?: string; attempt?: number }[] };
+  ownOpId?: string;
+  ownSince: number;
+  now: number;
+}): number | undefined {
+  const { progress } = input;
+  if (!input.ownOpId || progress.op?.id !== input.ownOpId || !['waiting', 'running'].includes(progress.status)) return;
+  const attempt = progress.events.at(-1)?.attempt;
+  const events = attempt === undefined ? progress.events : progress.events.filter(event => event.attempt === attempt);
+  const first = events.find(event => event.t !== undefined)?.t;
+  const parsed = first !== undefined ? Date.parse(first) : NaN;
+  const startedAt = Number.isFinite(parsed) ? parsed : input.ownSince;
+  return Math.max(0, Math.round((input.now - Math.max(startedAt, input.ownSince)) / 1000));
 }
 
 export type InstallStepRow = { step: string; state: 'done' | 'current' | 'fail'; code?: string; at?: string };

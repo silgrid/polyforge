@@ -12,7 +12,7 @@ import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
 type MenuIcon = ComponentType<{ name: 'station' | 'chevron' | 'check' | 'plus' | 'more' }>;
-const { menu, offline: offlineCopy } = WORKSTATION_COPY;
+const { menu, offline: offlineCopy, manual: manualCopy } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
   /** The menu's <details>, so the page can close it when a dialog or the settings open. */
@@ -55,12 +55,18 @@ function shortOrigin(origin: string) {
     return origin;
   }
 }
-const macBadges: Partial<Record<ClientWorkstation['status'], string>> = { offline: menu.offline, 'host-mismatch': menu.hostMismatch };
-/** An offline row says why (the existing probes' classification) instead of its address. */
+/** The row's badge by its offline reason: unreachable, certificate, key and version failures each say which. */
+function macBadge(row: ClientWorkstation) {
+  if (row.status === 'host-mismatch') return offlineCopy.badge['host-mismatch'];
+  if (row.status !== 'offline') return undefined;
+  return (row.offlineReason && offlineCopy.badge[row.offlineReason as keyof typeof offlineCopy.badge]) || menu.offline;
+}
+/** An offline or unaddressed row says why (the existing probes' classification) instead of its address. */
 function macHint(row: ClientWorkstation) {
   const reason = row.offlineReason;
   if (row.local) return menu.localHint;
-  if (row.status !== 'offline' || !reason) return shortOrigin(row.origin);
+  if (row.status === 'host-mismatch') return offlineCopy['host-mismatch'];
+  if (!reason) return shortOrigin(row.origin);
   if (reason === 'unreachable') {
     let port = 443;
     try { port = Number(new URL(row.origin).port) || 443; } catch { /* a saved row's origin is a full origin; keep 443 */ }
@@ -70,7 +76,7 @@ function macHint(row: ClientWorkstation) {
 }
 const macRow = (row: ClientWorkstation): Row => ({
   id: row.id, name: shortHostName(row.name), hint: macHint(row), current: row.current,
-  badge: macBadges[row.status],
+  badge: macBadge(row),
 });
 const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };
 /** The app's reason (offline, refused) under the name, else its address; a host that removed this phone: pair again. */
@@ -171,10 +177,10 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
         <button type="button" className="shell-button" disabled={waiting} onClick={() => {
           close();
           if (phone) phone.openList();
-          else onAdd();
-        }}><Icon name="plus" />{phone ? menu.phoneAdd : menu.add}</button>
-        {!phone && onNative && <button type="button" className="shell-button" disabled={waiting}
-          onClick={() => { close(); onNative(); }}>远程 Linux 原生主机…</button>}
+          else (onNative ?? onAdd)();
+        }}><Icon name="plus" />{phone ? menu.phoneAdd : manualCopy.sshEntryMain}</button>
+        {!phone && <button type="button" className="shell-button" disabled={waiting}
+          onClick={() => { close(); onAdd(); }}>{manualCopy.advancedEntry}</button>}
       </div>}
     </div>
   </details>;

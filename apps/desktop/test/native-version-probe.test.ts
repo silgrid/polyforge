@@ -147,7 +147,7 @@ test('TLS, redirect, and network failures retain their own diagnosis without pro
   for (const [wire, message] of [
     ['net::ERR_CERT_AUTHORITY_INVALID', /HTTPS 证书校验失败或收到重定向；未发送主机密钥/],
     ['redirect not allowed', /HTTPS 证书校验失败或收到重定向；未发送主机密钥/],
-    ['net::ERR_CONNECTION_REFUSED', /主机版本接口不可达；请查看操作进度。/],
+    ['net::ERR_CONNECTION_REFUSED', /^连接被拒绝：https:\/\/host\.fixture\.example\.com 没有接受连接。请确认防火墙已放行 443 和 444（默认 8443 和 8444，或你填的端口 P、P\+1），并确认服务已运行。$/],
   ] as const) {
     const f = fixture(new Error(wire));
     await refuses(f.flow, message);

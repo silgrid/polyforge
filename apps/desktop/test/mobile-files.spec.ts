@@ -74,7 +74,7 @@ async function routeDownloads(page: Page, files: Record<string, HostFile>) {
 async function openFiles(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   // The session list is a drawer at a phone's width, a sidebar in a phone app turned sideways.
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });

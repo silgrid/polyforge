@@ -4,16 +4,16 @@ import {
   WebContentsView,
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ADD_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
-  THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
+  ABORT_WORKSTATION, ADD_WORKSTATION, EDIT_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION,
+  QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
-import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
+import type { LauncherWorkstation, LocalOpView, QuitView } from '../launcher/bridge.ts';
 import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
   githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isUpdateChannel, UPDATE_CHANNELS } from '@polyforge/contract';
@@ -22,7 +22,7 @@ import type {
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { parseHostCert } from '@polyforge/host';
+import { isHostOpOwnerAlive, parseHostCert } from '@polyforge/host';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { appDisplayName, applicationMenu, nameApp } from './app-menu.ts';
 import { quitFlow } from './app-quit.ts';
@@ -32,7 +32,8 @@ import { menuBarIcon } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelOf, effectiveChannel, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
-import { darwinHostPaths } from './darwin-host.ts';
+import { cleanupInterruptedOp, darwinHostPaths, resumeInterruptedOp } from './darwin-host.ts';
+import { parseHostOpState } from './hostop-transport.ts';
 import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import { signInLocalHost } from './local-auth.ts';
@@ -40,6 +41,7 @@ import { createStage } from './host-stage.ts';
 import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
 import { certSha256 } from './host-trust.ts';
+import { probeServerCertificate } from './certificate-probe.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
@@ -294,6 +296,19 @@ async function checkApp() {
 
 // ---- The host list ----
 
+/** A saved host's pinned certificate as its row shows it: fingerprint and the year-month it expires. */
+function certView(cert: string | undefined): { fingerprint256: string; validTo?: string } | undefined {
+  if (cert === undefined) return undefined;
+  const parsed = parseHostCert(cert);
+  if (!parsed) return undefined;
+  let validTo: string | undefined;
+  try {
+    const date = new Date(new X509Certificate(parsed.pem).validTo);
+    if (!Number.isNaN(date.getTime())) validTo = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+  } catch { /* unparsable expiry omits the month */ }
+  return { fingerprint256: parsed.fingerprint256, ...(validTo !== undefined && { validTo }) };
+}
+
 /** Every host as `viewer`'s page sees it: this Mac's own always named first, then the remote ones in the order added. */
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
   // This Mac's own row is always there, whether it is installed and running or not: the launcher offers its
@@ -305,10 +320,12 @@ function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
   }] : [];
   for (const row of remotes.list()) {
     const saved = statuses.get(row.id);
+    const cert = certView(row.cert);
     rows.push({
       id: row.id, local: false, name: row.name, origin: row.origin, current: viewer === row.id,
       status: saved?.status ?? 'unchecked',
-      ...(saved?.status === 'offline' && saved.reason && { offlineReason: saved.reason }),
+      ...(saved?.reason && { offlineReason: saved.reason }),
+      ...(cert && { certificate: cert }),
       proxy: row.proxy ?? 'system',
       // A host on a tailnet: this app has no node that reaches it any more, so the row only offers its removal.
       ...(isTailnetOrigin(row.origin) && { legacy: true as const }),
@@ -333,6 +350,21 @@ function launcherForeground() {
     currentId === undefined && window.contentView.children.at(-1) === launcher;
 }
 
+const localKinds = new Set(['install', 'upgrade', 'rollback', 'uninstall']);
+/** The dead-owner host-op record under darwinPaths.hostOp, read as the launcher's interrupted view. */
+function localHostInterrupted(): LocalOpView | null {
+  if (!existsSync(darwinPaths.hostOp)) return null;
+  try {
+    const state = parseHostOpState(readFileSync(darwinPaths.hostOp, 'utf8'));
+    if (isHostOpOwnerAlive(state) || !localKinds.has(state.kind)) return null;
+    const kind = state.kind as NonNullable<LocalOpView['interrupted']>['kind'];
+    const info = { id: state.id, kind, step: state.step, startedAt: state.startedAt,
+      ...(state.from !== undefined && { from: state.from }), ...(state.to !== undefined && { to: state.to }),
+      resumable: state.phase !== 'stuck' };
+    return { kind, startedAt: state.startedAt, step: state.step, interrupted: info };
+  } catch { return null; }
+}
+
 /** Sends the list to every host page (each with its own `current`) and to the launcher. */
 function announce() {
   for (const host of allHosts()) {
@@ -341,7 +373,7 @@ function announce() {
   if (onLauncherPage()) {
     launcher!.webContents.send(WORKSTATIONS_CHANGED, launcherRows());
     // The local row's own progress follows the same rhythm: the operation's 2 s poll drives each announce.
-    const view = darwinLocal?.op();
+    const view = darwinLocal?.op() ?? localHostInterrupted();
     launcher!.webContents.send(LOCAL_OP, view ?? null);
     // A committed install opens the host by itself, but only while the launcher is the page the user sees; the
     // committed view is consumed here either way, so a reopened launcher neither repeats the end state nor opens
@@ -355,7 +387,7 @@ function announce() {
 function setStatus(id: WorkstationId, status: WorkstationStatus, reason?: WorkstationOfflineReason) {
   const before = statuses.get(id);
   const entry: { status: WorkstationStatus; checkedAt: number; reason?: WorkstationOfflineReason } =
-    { status, checkedAt: Date.now(), ...(status === 'offline' && reason && { reason }) };
+    { status, checkedAt: Date.now(), ...(reason && { reason }) };
   statuses.set(id, entry);
   if (before?.status !== status || before?.reason !== entry.reason) announce();
 }
@@ -407,9 +439,14 @@ function probeHost(row: RemoteRecord): Promise<void> {
   const running = probes.get(row.id);
   if (running) return running;
   const task = remoteSession(row.origin, row.cert).then(profile => probe(netRequest(net, profile, row.origin))).then(answer => {
-    if (remotes.get(row.id)?.origin === row.origin) {
-      setStatus(row.id, answer.status, answer.status === 'offline' ? offlineReasonOf(answer.code, row.cert !== undefined) : undefined);
+    if (remotes.get(row.id)?.origin !== row.origin) return;
+    if (answer.status === 'https-required') { setStatus(row.id, 'unchecked', 'https-required'); return; }
+    if (answer.status === 'online') {
+      // A background probe without credentials cannot prove the saved key works again: keep the refused-key verdict.
+      if (statuses.get(row.id)?.reason !== 'auth-expired') setStatus(row.id, 'online');
+      return;
     }
+    setStatus(row.id, answer.status, answer.status === 'offline' ? offlineReasonOf(answer.code, row.cert !== undefined) : undefined);
   }).finally(() => probes.delete(row.id));
   probes.set(row.id, task);
   return task;
@@ -426,10 +463,15 @@ function probeStale() {
 /** Signs `origin`'s partition in with `key` (its pinned `cert` beyond the system's); `name` names the host in the failure sentences. */
 async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal, cert?: string) {
   const profile = await remoteSession(origin, cert);
-  return signIn({
+  const result = await signIn({
     request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
+  if (!result.ok && result.code === 'tls') {
+    const certificate = await probeServerCertificate(origin);
+    if (certificate) return { ...result, certificate };
+  }
+  return result;
 }
 
 // ---- Host pages ----
@@ -758,7 +800,10 @@ async function openHost(id: WorkstationId): Promise<WorkstationResult> {
 
 /** The native local host's page: signed in with its host key, the same login a remote host's page takes. */
 async function openNativeLocal(): Promise<WorkstationResult> {
-  if (!darwinLocal?.running) return { ok: false, code: 'not-found', message: WORKSTATION_COPY.localHost.notRunning };
+  if (!darwinLocal?.running) {
+    announce();
+    return { ok: false, code: 'not-found', message: WORKSTATION_COPY.localHost.notRunning };
+  }
   if (switching || quitting) return busyFailure(failText.switching);
   const cached = hosts.get(LOCAL_ID);
   if (cached && !cached.contents.isDestroyed()) {
@@ -935,26 +980,77 @@ ipcMain.handle(OPEN_WORKSTATION, async (event, id: unknown) => {
   await remotesLoaded;
   return typeof id === 'string' ? openHost(id) : notFound();
 });
+/** 启动页的手填添加/测试/放弃：独立于主机页 attempts 的归属表，只允许启动页自己的 attempt。 */
+const launcherAttempts = new Map<string, AbortController>();
+async function withLauncherAttempt<T>(id: unknown, task: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+  const attempt = typeof id === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(id) && !launcherAttempts.has(id) ? id : undefined;
+  if (!attempt) return task();
+  const abort = new AbortController();
+  launcherAttempts.set(attempt, abort);
+  try { return await task(abort.signal); }
+  finally { if (launcherAttempts.get(attempt) === abort) launcherAttempts.delete(attempt); }
+}
 ipcMain.handle(ADD_WORKSTATION, (event, input: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
-  const { name, origin, key } = (input ?? {}) as Record<string, unknown>;
-  return addHost({ name, origin, key });
+  const { name, origin, key, cert, attempt } = (input ?? {}) as Record<string, unknown>;
+  return withLauncherAttempt(attempt, signal => addHost({ name, origin, key, cert }, signal));
 });
-// The local row's 安装/启动: the same install the menu bar item runs, or the supervisor's start of the installed host.
-ipcMain.handle(LOCAL_HOST.action, async (event, action: unknown): Promise<WorkstationResult> => {
+ipcMain.handle(TEST_WORKSTATION.invoke, (event, input: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
-  if (!darwinLocal) return notFound();
+  const { origin, key, cert, attempt } = (input ?? {}) as Record<string, unknown>;
+  return withLauncherAttempt(attempt, signal => testHost({ origin, key, cert }, signal));
+});
+ipcMain.handle(ABORT_WORKSTATION.invoke, (event, attempt: unknown) => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  if (typeof attempt !== 'string') return;
+  const abort = launcherAttempts.get(attempt);
+  if (!abort) return;
+  launcherAttempts.delete(attempt);
+  abort.abort();
+});
+ipcMain.handle(EDIT_WORKSTATION.invoke, async (event, id: unknown, change: unknown) => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  await remotesLoaded;
+  return updateHost(id, change, undefined);
+});
+/** The local row's install/start/resume/clean: the menu bar item's own install, the supervisor's start and the
+ * interrupted record's choices; a dead owner blocks start until the user resumes or cleans it. */
+async function localHostAction(action: unknown, local: NonNullable<typeof darwinLocal>): Promise<WorkstationResult> {
   if (action === 'install') {
-    darwinLocal.actions.install();
+    local.actions.install();
     return { ok: true };
   }
   if (action === 'start') {
-    if (existsSync(darwinPaths.hostOp)) return { ok: false, code: 'busy', message: failText.busy };
-    await darwinLocal.supervise();
+    if (existsSync(darwinPaths.hostOp)) {
+      let alive = true;
+      try { alive = isHostOpOwnerAlive(parseHostOpState(readFileSync(darwinPaths.hostOp, 'utf8'))); } catch { alive = true; }
+      if (alive) return { ok: false, code: 'busy', message: failText.busy };
+      announce();
+      return { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.startInterrupted };
+    }
+    await local.supervise();
+    announce();
+    return { ok: true };
+  }
+  if (action === 'resume') {
+    if (!resumeInterruptedOp(darwinPaths)) return { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.cannotResume };
+    announce();
+    return { ok: true };
+  }
+  if (action === 'clean') {
+    try { cleanupInterruptedOp(darwinPaths); }
+    catch (error) { return { ok: false, code: 'busy', message: error instanceof Error ? error.message : WORKSTATION_COPY.manage.failed }; }
     announce();
     return { ok: true };
   }
   return notFound();
+}
+
+// The local row's 安装/启动/续跑/清理: the same install the menu bar item runs, or the supervisor's start of the installed host.
+ipcMain.handle(LOCAL_HOST.action, async (event, action: unknown): Promise<WorkstationResult> => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  if (!darwinLocal) return notFound();
+  return localHostAction(action, darwinLocal);
 });
 // An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers, asked first.
 ipcMain.handle(REMOVE_WORKSTATION.invoke, async (event, id: unknown): Promise<WorkstationResult> => {
@@ -1075,6 +1171,36 @@ async function removeSaved(id: unknown): Promise<WorkstationResult> {
   return { ok: true };
 }
 
+/** Updates a saved host's key and pinned certificate from an SSH repair, then opens it; its name stays. */
+function replaceHost(input: { id: unknown; origin: unknown; key: unknown; cert?: unknown }, signal?: AbortSignal): Promise<WorkstationResult<{ id: WorkstationId }>> {
+  return withSwitch(async () => {
+    await remotesLoaded;
+    const row = typeof input.id === 'string' ? remotes.get(input.id) : undefined;
+    if (!row) return notFound();
+    const origin = text(input.origin) ?? '';
+    const key = text(input.key) ?? '';
+    const cert = text(input.cert);
+    if (cert !== undefined && !parseHostCert(cert)) return networkFailure();
+    const keyProblem = keyIssue(key);
+    if (keyProblem) return issueFailure(keyProblem);
+    const checked = await signInRemote(origin, row.name, key, false, signal, cert);
+    if (signal?.aborted) return cancelled();
+    if (!checked.ok) return checked;
+    const updated = await remotes.update(row.id, { origin, key, ...(cert !== undefined && { cert }) });
+    if (!updated.ok) return issueFailure(updated);
+    if (row.origin !== origin || row.cert !== updated.record.cert) {
+      const old = hosts.get(row.id);
+      if (old) dropHost(old);
+      statuses.delete(row.id);
+    }
+    setStatus(row.id, 'online');
+    announce();
+    const opened = await openRemote(updated.record);
+    if (!opened.ok) return opened;
+    return { ok: true, id: row.id };
+  });
+}
+
 /**
  * A saved remote host's new name, address, key or proxy mode (a page's WorkstationChange). A new proxy mode applies to
  * the host's partition at once: its page reconnects; a new address opens the shown page there.
@@ -1160,7 +1286,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const window = stage?.window;
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
-  aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost,
+  aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, replaceHost,
   async readdressed(id, record) {
     // A committed readdress on saved host `id`: its record moves to the host's new origin and certificate, and its
     // page to the partition they name (the old one's verdicts stay pinned to what they were).
@@ -1264,10 +1390,12 @@ handlePage(CLIENT_WORKSTATIONS.abort, false, (host, id) => {
 handlePage(CLIENT_WORKSTATIONS.test, false, (host, input) => withAttempt(host, (input as { attempt?: unknown } | null)?.attempt,
   signal => testHost(input, signal)));
 async function testHost(input: unknown, signal?: AbortSignal): Promise<WorkstationResult> {
-  const { origin: address, key: given, id } = (input ?? {}) as Record<string, unknown>;
+  const { origin: address, key: given, id, cert: givenCert } = (input ?? {}) as Record<string, unknown>;
   let origin: string;
   try { origin = workstationOrigin(address); }
   catch (error) { return { ok: false, code: 'invalid', field: 'origin', message: (error as Error).message }; }
+  const cert = text(givenCert);
+  if (cert !== undefined && !parseHostCert(cert)) return networkFailure();
   const saved = id === undefined ? undefined : typeof id === 'string' ? remotes.get(id) : undefined;
   if (id !== undefined && !saved) return notFound();
   let key = text(given) ?? '';
@@ -1279,15 +1407,15 @@ async function testHost(input: unknown, signal?: AbortSignal): Promise<Workstati
     if (!stored) return issueFailure(keyIssue('')!);
     key = stored;
   }
-  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal, saved?.cert);
+  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal, cert ?? saved?.cert);
   if (signal?.aborted) return cancelled();
   const noted = remotes.list().find(row => row.origin === origin);
   noteResult(noted?.id, result, noted?.cert !== undefined);
   return result;
 }
 handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
-  const { name, origin, key, attempt } = (draft ?? {}) as Record<string, unknown>;
-  return withAttempt(host, attempt, signal => addHost({ name, origin, key }, signal));
+  const { name, origin, key, cert, attempt } = (draft ?? {}) as Record<string, unknown>;
+  return withAttempt(host, attempt, signal => addHost({ name, origin, key, cert }, signal));
 });
 handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id) : notFound());
 handlePage(CLIENT_WORKSTATIONS.update, true, (_host, id, change, options) => updateHost(id, change, options));

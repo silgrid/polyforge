@@ -19,7 +19,7 @@ async function openPi(page: Page) {
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
@@ -243,7 +243,7 @@ test('a message queued before a reload shows at once and the next one queues beh
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   // The queue the page kept over the reload.

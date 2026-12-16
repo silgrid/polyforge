@@ -64,7 +64,7 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await expect(dialog).toBeVisible();
     await dialog.locator('summary').click();
@@ -72,7 +72,7 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await expect(dialog.locator('pre[aria-label="追加到 authorized_keys"]')).toContainText('AAAAC3NzaC1lZDI1NTE5');
     await expect(dialog.getByRole('button', { name: '复制追加命令' })).toBeVisible();
     // ① 连接: the primary stays gray until the address parses, with the reason beside it.
-    const connect = dialog.getByRole('button', { name: '连接', exact: true });
+    const connect = dialog.getByRole('button', { name: '登录服务器', exact: true });
     await expect(connect).toBeDisabled();
     await expect(dialog.getByText('请先填写有效的服务器地址和端口。')).toBeVisible();
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
@@ -107,13 +107,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await expect(dialog.getByLabel('名称')).toHaveValue('fixture.example.invalid');
     await expect(dialog.getByRole('button', { name: '打开主机' })).toBeEnabled();
     await dialog.getByLabel('名称').fill('Fixture Linux');
-    await dialog.getByRole('button', { name: '打开主机' }).click();
-    await expect(dialog.getByText('已钉住 · SHA256 AA:BB:CC · 2028-02 到期')).toBeVisible();
-    await expect(dialog.getByRole('button', { name: '打开主机' })).toHaveCount(0);
-    await expect(dialog.getByText('主机页面已打开。')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'open', name: 'Fixture Linux' },
-    ]);
     // 管理主机 hands the wizard's own session over: the manage window opens attached, reads the host through it,
     // and closing it leaves the wizard's dialog open.
     await dialog.getByRole('button', { name: '管理主机' }).click();
@@ -124,7 +117,11 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await manage.getByLabel('关闭').click();
     await expect(manage).toHaveCount(0);
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel('关闭').click();
+    // The launcher dialog closes itself after open succeeds (main has presented the host page).
+    await dialog.getByRole('button', { name: '打开主机' }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
+      'fixture-session', { action: 'open', name: 'Fixture Linux' },
+    ]);
     await expect(dialog).toHaveCount(0);
   } finally {
     await launcher.close();
@@ -178,10 +175,10 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     await expect(dialog.getByText('端口 8443 被 caddy 占用。')).toBeVisible();
     // A failed check names its fix, the bar marks ② red, and 安装 stays gray with the reason beside it.
@@ -264,10 +261,10 @@ test('a failed install shows the engine line above the auto-opened log, and offe
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     // ② 检查 passes and the install starts; the polls that follow bring the running op, then its failure.
     await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
@@ -335,10 +332,10 @@ test('a busy host shows the other client\'s operation and ends it only on reques
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     await expect(dialog.getByText('主机上有一项操作正在进行')).toBeVisible();
     await expect(dialog.getByText('升级 0.3.0-rc.6')).toBeVisible();
@@ -398,12 +395,12 @@ test('an interrupted operation offers the cleanup command and the recheck after 
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
-    await expect(dialog.getByText('上次操作中断，没有完成')).toBeVisible();
+    await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toBeVisible();
     await expect(dialog.getByText('这是旧版本安装留下的未完成记录，不能续跑；把记录挪开后可重新安装。')).toBeVisible();
     await expect(dialog.getByText(/host-op\.stale-op_stale\.json/)).toBeVisible();
     await dialog.getByRole('button', { name: '我已清理，重新检查' }).click();
@@ -451,11 +448,11 @@ test('an ordinary account sends its sudo password once with the install and the 
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('登录账户').fill('installer');
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     const password = dialog.getByLabel(/sudo 密码/);
     await password.fill('fixture-sudo-secret');
@@ -509,10 +506,10 @@ test('an earlier visit\'s finished uninstall does not pass for a finished instal
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await page.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     // The finished uninstall never opens ④ and holds no failure card: the fresh preflight owns ②.
     await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
@@ -573,10 +570,10 @@ test('an install adopted on reconnecting retries with the record\'s version, not
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await page.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     // The adopted install shows the record's own version (no preflight ran to choose one).
     await expect(dialog.getByText('正在安装 0.3.0-rc.5-local.20261211T1200')).toBeVisible();
@@ -585,7 +582,7 @@ test('an install adopted on reconnecting retries with the record\'s version, not
     await dialog.getByRole('button', { name: '重试' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
       'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
-        address: 'fixture.example.invalid' } },
+        address: 'fixture.example.invalid', port: 8443 } },
     ]);
   } finally {
     await launcher.close();
@@ -637,10 +634,10 @@ test('a stuck install offers 强制继续 and a manual 查询操作进度 once t
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await page.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     await dialog.getByRole('button', { name: '安装', exact: true }).click();
     // The stuck operation keeps ③ with its reason; the auto-poll stopped, so the manual one offers itself.
@@ -708,11 +705,11 @@ test('an ordinary account\'s failed install asks for the sudo password again bes
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('登录账户').fill('installer');
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await page.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     // The first start spends the sudo password; the failure card asks for it again beside 重试.
     await dialog.getByLabel(/sudo 密码/).fill('fixture-sudo-secret');
@@ -871,6 +868,178 @@ test('a saved tailnet row says it needs migrating and offers only its removal', 
     await expect(page.getByText('旧版主机，需要迁移')).toHaveCount(0);
     const recorded = await page.evaluate(() => Reflect.get(window, 'launcherCalls'));
     expect(recorded).toEqual([['remove', 'r-0123456789abcdef']]);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('an installed host opens the connect screen with only its four details and closes the launcher dialog after open', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-connect-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [], noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-existing' };
+      const version = '0.3.0-rc.5'; let failing = true;
+      const makeCheck = () => ({ mode: 'connect', versions: [], installed: version,
+        checks: [{ id: 'linux', status: 'pass', message: '仅支持 Linux amd64 或 arm64。' },
+          { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
+          { id: 'systemd', status: 'pass', message: 'systemd 已运行。' },
+          failing ? { id: 'host-files', status: 'fail', message: '无法读取主机的配置、证书或主机密钥。' }
+            : { id: 'host-files', status: 'pass', message: '主机配置、证书和主机密钥可读取。' }],
+        connect: { version, origin: 'https://existing.example.invalid:8443', hostname: 'server-name', owner: 'root',
+          cert: { fingerprint256: 'AA:BB:CC:DD', validTo: '2029-01' } } });
+      Object.assign(window, { setupCalls: calls, setFailing: (value: boolean) => { failing = value; }, polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => {
+            calls.push(input);
+            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+              : { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
+          },
+          close: async (id: string) => { calls.push(id); },
+          action: async (id: string, input: { action: string; name?: string }) => {
+            calls.push([id, input]);
+            switch (input.action) {
+              case 'poll': return { ok: true, progress: null };
+              case 'check': return { ok: true, check: makeCheck() };
+              case 'open': if (input.name === 'taken') return { ok: false, code: 'remote-failed', message: '已添加这个连接地址。' };
+                return input.name === 'server-name' ? { ok: true,
+                  opened: { origin: 'https://existing.example.invalid:8443', version, cert: { fingerprint256: 'AA:BB:CC:DD', validTo: '2029-01' } } }
+                  : { ok: false, code: 'invalid', message: '请输入一个远程主机名称（不超过 60 字，不含控制字符）。' };
+              default: return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
+            }
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    // 连接屏只显示已安装版本、只读地址、证书和主机名；失败项禁用主按钮并就近说明。
+    await expect(dialog.getByText('已安装版本')).toBeVisible();
+    await expect(dialog.getByText('0.3.0-rc.5')).toBeVisible();
+    await expect(dialog.getByText('https://existing.example.invalid:8443')).toBeVisible();
+    await expect(dialog.getByText('已钉住 · SHA256 AA:BB:CC:DD · 2029-01 到期')).toBeVisible();
+    await expect(dialog.getByLabel('主机名称')).toHaveValue('server-name');
+    await expect(dialog.getByText('对外访问')).toHaveCount(0);
+    await expect(dialog.getByLabel('端口')).toHaveCount(0);
+    await expect(dialog.getByRole('radiogroup', { name: '版本' })).toHaveCount(0);
+    await expect(dialog.getByText('无法读取主机的配置、证书或主机密钥。')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeDisabled();
+    await expect(dialog.getByText('检查未通过，无法连接。')).toBeVisible();
+    // 返回 ① 再连一次，检查通过；B1 原句透传后再以成功 open 关闭启动页向导。
+    await dialog.getByRole('button', { name: '返回' }).click();
+    await page.evaluate(() => (Reflect.get(window, 'setFailing') as (value: boolean) => void)(false));
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    const connectExisting = dialog.getByRole('button', { name: '连接这台主机' });
+    await expect(connectExisting).toBeEnabled();
+    await dialog.getByLabel('主机名称').fill('taken');
+    await connectExisting.click();
+    await expect(dialog.getByText('已添加这个连接地址。')).toBeVisible();
+    await dialog.getByLabel('主机名称').fill('server-name');
+    await page.evaluate(() => { const real = window.setTimeout; const closers: (() => void)[] = []; Reflect.set(window, 'zeroTimers', closers);
+      window.setTimeout = ((fn: () => void, ms?: number, ...args: unknown[]) => { if (ms === 0) { closers.push(fn); return 0; } return real(fn, ms, ...args); }) as typeof setTimeout; });
+    await connectExisting.click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'open', name: 'server-name' }]);
+    // 完成标题在自动关闭前渲染为「已连接到主机」；启动页定时关闭回调执行后对话框移除。
+    await expect(dialog.getByText('已连接到主机')).toBeVisible();
+    await expect(dialog.getByText('主机页面已打开。')).toBeVisible();
+    await page.evaluate(() => (Reflect.get(window, 'zeroTimers') as (() => void)[]).splice(0).forEach(fn => fn()));
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('the wizard moves its bar on click, clears an expired record, and offers abandon after a minute of waiting', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-pending-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [], noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-pending' };
+      const version = '0.3.0-rc.5-local.20261211T1200';
+      let pendingCheck: (() => void) | undefined, pendingStart: (() => void) | undefined;
+      let delayCheck = true, expired = false, waiting = false;
+      const check = { mode: 'install', port: 8443, versions: [{ version, source: { type: 'dev' } }],
+        checks: [{ id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' }] };
+      Object.assign(window, { setupCalls: calls, releaseCheck: () => pendingCheck?.(), releaseStart: () => pendingStart?.(),
+        setExpired: () => { expired = true; }, setWaiting: () => { expired = false; waiting = true; },
+        polyforgeLauncher: { dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+          workstations: async () => [], localAvailability: async () => null,
+          nativeSetup: {
+            identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+            connect: async (input: { trust?: string }) => {
+              calls.push(input);
+              return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+                : { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
+            },
+            close: async (id: string) => { calls.push(id); },
+            action: async (id: string, input: { action: string }) => {
+              calls.push([id, input]);
+              switch (input.action) {
+                case 'poll': return { ok: true, progress: expired ? { status: 'expired', events: [] } : waiting ? { status: 'waiting',
+                  op: { id: 'op_install', kind: 'install', to: version }, events: [{ step: 'claim', ev: 'start', t: '2026-12-16T12:00:00Z', attempt: 1 }] } : null };
+                case 'check':
+                  if (delayCheck) { delayCheck = false; await new Promise<void>(resolve => { pendingCheck = resolve; }); }
+                  return { ok: true, check };
+                case 'start':
+                  if (!pendingStart) await new Promise<void>(resolve => { pendingStart = resolve; });
+                  return { ok: true };
+                case 'abandon': return { ok: true };
+                default: return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
+              }
+            },
+          } },
+      });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
+    const trust = dialog.getByRole('button', { name: '信任并连接' });
+    await trust.click();
+    // F4: the click moves the step bar and shows the pending block before the check reply arrives.
+    await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('检查');
+    await expect(dialog.getByText('正在通过 SSH 连接…')).toBeVisible();
+    await expect(dialog.locator('button[aria-busy="true"]')).toHaveCount(1);
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as () => void)());
+    await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
+    const install = dialog.getByRole('button', { name: '安装', exact: true });
+    await install.click();
+    await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('安装');
+    await expect(dialog.getByText('正在启动安装…')).toBeVisible();
+    await expect(install).toHaveAttribute('aria-busy', 'true');
+    await page.evaluate(() => (Reflect.get(window, 'releaseStart') as () => void)());
+    // An expired saved record returns to ② with its notice.
+    await page.evaluate(() => (Reflect.get(window, 'setExpired') as () => void)());
+    await expect(dialog.getByText('上次操作记录已失效，已清除。')).toBeVisible({ timeout: 5000 });
+    await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('检查');
+    // A waiting record offers 「放弃这条记录」 after a minute; abandoning drops it and re-checks.
+    await page.evaluate(() => (Reflect.get(window, 'setWaiting') as () => void)());
+    await dialog.getByRole('button', { name: '安装', exact: true }).click();
+    await expect(dialog.getByText('正在等待主机写入操作记录')).toBeVisible({ timeout: 5000 });
+    await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 61_000; });
+    const abandon = dialog.getByRole('button', { name: '放弃这条记录' });
+    await expect(abandon).toBeVisible({ timeout: 4000 });
+    await abandon.click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'abandon' }]);
+    const starts = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string }][])
+      .filter(entry => Array.isArray(entry) && entry[1]?.action === 'start').length);
+    expect(starts).toBe(2);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });

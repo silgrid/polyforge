@@ -397,7 +397,7 @@ function postResponse(page, path, action, click) {
 async function login(page, password, { checkRejection = false, restored = false } = {}) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
-  const field = settings.getByLabel('主机密码');
+  const field = settings.getByLabel('主机密钥');
   const connect = () => settings.getByRole('button', { name: '连接', exact: true }).click();
   if (checkRejection) {
     await field.fill(`wrong-${password}`);

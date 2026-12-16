@@ -64,7 +64,7 @@ test('six idle sessions with background work: every one\'s tab and sidebar mark,
 
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await row(page, names[0]).click();
   for (const name of names.slice(1, 4)) {

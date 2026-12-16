@@ -117,7 +117,7 @@ test('the host serves /app/sw.js no-cache with an ETag; the page registers it wi
   await page.reload();
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   await page.getByRole('button', { name: '设置主机' }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const direct = await page.evaluate(async () => (await fetch('/api/web-auth', { cache: 'no-store' })).json());

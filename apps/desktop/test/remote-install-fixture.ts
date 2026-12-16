@@ -148,6 +148,7 @@ export function installer(overrides: Partial<RemoteInstallDeps> = {}) {
       calls.add.push(input);
       return { ok: true, id: 'r-00000000000000aa' };
     },
+    replaceHost: async input => ({ ok: true, id: input.id }),
     login: { readyTimeout: 5000, keepaliveInterval: 0 },
     ...overrides,
   });

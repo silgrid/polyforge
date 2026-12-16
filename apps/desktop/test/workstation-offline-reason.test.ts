@@ -58,10 +58,19 @@ test('a pinned row\'s TLS failure while opening is the host\'s changed certifica
   assert.equal(f.entry('r-1')?.reason, 'cert-mismatch');
 });
 
-test('a TLS failure without a pin keeps the plain offline badge', () => {
+test('a TLS failure without a pin is an untrusted certificate, not a plain offline badge', () => {
   const f = fixture();
   f.noteResult('r-1', failure('tls'), false);
   assert.equal(f.entry('r-1')?.status, 'offline');
+  assert.equal(f.entry('r-1')?.reason, 'cert-untrusted');
+});
+
+test('a successful sign-in clears a refused saved host key', () => {
+  const f = fixture();
+  f.setStatus('r-1', 'offline', 'auth-expired');
+  // A successful sign-in does clear it.
+  f.noteResult('r-1', { ok: true }, true);
+  assert.equal(f.entry('r-1')?.status, 'online');
   assert.equal(f.entry('r-1')?.reason, undefined);
 });
 

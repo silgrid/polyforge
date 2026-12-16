@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hostVersionIssue, offlineReasonOf, versionAnswerOf } from '../src/main/offline-reason.ts';
 
-test('a probe\'s failure code says why the row is offline: unreachable for a network failure or an unrecognizable answer, a changed pinned certificate otherwise', () => {
+test('a probe\'s failure code says why the row is offline: unreachable, untrusted or changed pinned certificate, https-required', () => {
   for (const code of ['unreachable', 'timeout', 'not-workstation'] as const) {
     assert.equal(offlineReasonOf(code, false), 'unreachable', code);
   }
+  // A pinned row's TLS failure is the host's own certificate having changed; an unpinned one is untrusted.
   assert.equal(offlineReasonOf('tls', true), 'cert-mismatch');
-  // The pin is what makes a TLS failure the host\'s own certificate having changed.
-  assert.equal(offlineReasonOf('tls', false), undefined);
+  assert.equal(offlineReasonOf('tls', false), 'cert-untrusted');
+  assert.equal(offlineReasonOf('https-required' as never, false), 'https-required');
 });
 
 test('failure codes the reason lines say nothing about keep the plain offline badge', () => {

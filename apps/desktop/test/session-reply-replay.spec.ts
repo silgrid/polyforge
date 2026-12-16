@@ -52,7 +52,7 @@ test('switched away and back while a reply streams, the page shows it whole and 
   await page.clock.install();
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   let pane = await open(page, '重放甲');
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
@@ -108,7 +108,7 @@ test('a pull past the history\'s top while a reply streams watches again and kee
   const { id } = await control(page, 'session', { name: '重连丙' }) as { id: string };
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   const pane = await open(page, '重连丙');
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 重连');

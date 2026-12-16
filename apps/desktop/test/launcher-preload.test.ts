@@ -21,8 +21,11 @@ test('the launcher bridge reaches the main process through its own channels', as
   await bridge.workstations();
   await bridge.openWorkstation('local');
   await bridge.addWorkstation({ name: '办公室', origin: 'https://host.example.com', key: 'k' });
+  await bridge.editWorkstation('r-0123456789abcdef', { name: '新名称', origin: 'https://host.example.com' });
   await bridge.localAction('install');
   await bridge.localAction('start');
+  await bridge.localAction('resume');
+  await bridge.localAction('clean');
   await bridge.removeWorkstation('r-0123456789abcdef');
   await bridge.manageWorkstation('r-0123456789abcdef');
   await bridge.forceQuit();
@@ -31,8 +34,11 @@ test('the launcher bridge reaches the main process through its own channels', as
     ['invoke', 'launcher:workstations'],
     ['invoke', 'launcher:open-workstation', 'local'],
     ['invoke', 'launcher:add-workstation', { name: '办公室', origin: 'https://host.example.com', key: 'k' }],
+    ['invoke', 'launcher:edit-workstation', 'r-0123456789abcdef', { name: '新名称', origin: 'https://host.example.com' }],
     ['invoke', 'launcher:local-action', 'install'],
     ['invoke', 'launcher:local-action', 'start'],
+    ['invoke', 'launcher:local-action', 'resume'],
+    ['invoke', 'launcher:local-action', 'clean'],
     ['invoke', 'launcher:remove-workstation', 'r-0123456789abcdef'],
     ['invoke', 'launcher:manage-workstation', 'r-0123456789abcdef'],
     ['invoke', 'launcher:force-quit'],

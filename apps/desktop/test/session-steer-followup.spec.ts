@@ -12,7 +12,7 @@ const message = (page: Page) => page.getByRole('textbox', { name: '消息', exac
 async function open(page: Page, title: RegExp) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: title }).click();
 }

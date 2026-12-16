@@ -42,7 +42,7 @@ async function openRunning(page: Page, reload = false, session = 'Pi 历史 Pi')
     await page.goto('/');
     await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '主机设置' });
-    await settings.getByLabel('主机密码').fill('fixture-secret');
+    await settings.getByLabel('主机密钥').fill('fixture-secret');
     await settings.getByRole('button', { name: '连接', exact: true }).click();
   }
   // A phone keeps the session list behind 会话导航.
@@ -464,7 +464,7 @@ test('a page that joins a woken turn already running shows its notice row as it 
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
@@ -497,7 +497,7 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const login = page.getByRole('dialog', { name: '主机设置' });
-  await login.getByLabel('主机密码').fill('fixture-secret');
+  await login.getByLabel('主机密钥').fill('fixture-secret');
   await login.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 
@@ -554,7 +554,7 @@ test('the Pi extensions line follows the host without a page reload: entering Se
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const login = page.getByRole('dialog', { name: '主机设置' });
-  await login.getByLabel('主机密码').fill('fixture-secret');
+  await login.getByLabel('主机密钥').fill('fixture-secret');
   await login.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });

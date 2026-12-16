@@ -18,7 +18,7 @@ async function trace(request: APIRequestContext) {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
@@ -68,7 +68,7 @@ test('a browser asks once for the key when the work items read meets an expired 
   await page.context().clearCookies();
   await refreshJobs(page).click();
   await expect(prompt(page)).toBeVisible();
-  await expect(prompt(page)).toContainText('主机登录已过期');
+  await expect(prompt(page)).toContainText('登录已过期（会话到期，或主机密钥已更换）');
   // A phone browser or Home Screen app signed in with a pairing code has no key: the prompt names the other way back.
   await expect(prompt(page)).toContainText('或在主机「对外访问 → 手机」里点「添加手机」重新生成配对码');
   await expect(prompt(page).getByLabel('主机密钥')).toBeFocused();
@@ -226,5 +226,5 @@ test('a rotated host key: the Mac app\'s sign-in is refused, the pane says so cl
   await expect(jobsPane(page).getByRole('alert')).toContainText('拒绝了密钥');
   expect(await signIns(page)).toEqual([{ reload: false }]);
   await expect(prompt(page)).toHaveCount(0);
-  await expect(page.getByLabel('主机密码')).toHaveCount(0);
+  await expect(page.getByLabel('主机密钥')).toHaveCount(0);
 });

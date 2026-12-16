@@ -87,7 +87,7 @@ page.on('requestfailed', request => {
 const { id } = await host('session', { name: `流式 ${scenario}` });
 await page.goto(`${base}/app/`);
 await page.getByRole('button', { name: '设置主机', exact: true }).click();
-await page.getByLabel('主机密码').fill('conn-fixture-secret');
+await page.getByLabel('主机密钥').fill('conn-fixture-secret');
 await page.getByRole('button', { name: '连接', exact: true }).click();
 const row = page.getByRole('button', { name: new RegExp(`^流式 ${scenario}`) }).first();
 if (!await row.isVisible().catch(() => false)) await page.getByRole('button', { name: /会话|菜单|打开侧栏/ }).first().click().catch(() => undefined);

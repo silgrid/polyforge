@@ -154,17 +154,25 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
   return host;
 }
 
-const launcherApi = ['addWorkstation', 'dark', 'forceQuit', 'localAction', 'manageWorkstation', 'nativeSetup', 'onLocalOp', 'onQuit',
-  'onStatus', 'onTheme', 'onWorkstations', 'openWorkstation', 'removeWorkstation', 'workstations'];
+const launcherApi = ['abortWorkstation', 'addWorkstation', 'dark', 'editWorkstation', 'forceQuit', 'localAction', 'manageWorkstation',
+  'nativeSetup', 'onLocalOp', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations', 'openWorkstation', 'removeWorkstation', 'testWorkstation',
+  'workstations'];
 const addressKey = 'polyforge.workstation.address';
 const partition = origin => `workstation-${createHash('sha256').update(origin).digest('hex')}`;
-const field = (launcher, label) => launcher.getByLabel(label, { exact: true });
+/** 「手动添加（高级）」 is collapsed by default; expanding it mounts the shared WorkstationDialog. */
+async function openManualForm(launcher) {
+  if (!await launcher.locator('#add').evaluate(details => details.open)) await launcher.locator('#add-title').click();
+  const dialog = launcher.getByRole('dialog', { name: '手动添加（高级）' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
 async function addFromLauncher(launcher, name, origin, hostKey) {
-  if (!await launcher.locator('#add').evaluate(details => details.open)) await launcher.getByText('连接已有主机').click();
-  await field(launcher, '主机名称').fill(name);
-  await field(launcher, '主机地址').fill(origin);
-  await field(launcher, '密钥').fill(hostKey);
-  await launcher.getByRole('button', { name: '保存并连接' }).click();
+  const dialog = await openManualForm(launcher);
+  await dialog.getByLabel('主机名称', { exact: true }).fill(name);
+  await dialog.getByLabel('主机地址', { exact: true }).fill(origin);
+  await dialog.getByLabel('主机密钥', { exact: true }).fill(hostKey);
+  await dialog.getByRole('button', { name: '添加并打开' }).click();
+  return dialog;
 }
 async function quit(app) {
   const exited = once(app.process(), 'exit');
@@ -296,17 +304,20 @@ try {
     client: typeof window.polyforgeClient, footer: document.querySelector('footer').textContent })),
   { node: 'undefined', api: launcherApi, client: 'undefined',
     footer: `Polyforge v${version}` });
-  // Linux has no local host: an empty list, the 「连接已有主机」 form open.
+  // Linux has no local host: an empty list, the main SSH entry and the collapsed advanced form.
   await expect(launcher.getByText('还没有保存的远程主机。')).toBeVisible();
   await expect(launcher.getByRole('button', { name: '本机', exact: true })).toHaveCount(0);
-  await expect(field(launcher, '主机地址')).toBeVisible();
+  await expect(launcher.getByRole('button', { name: '添加远程主机（SSH）', exact: true })).toBeVisible();
+  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
+  await openManualForm(launcher);
   assert.deepEqual(await launcher.evaluate(() => window.polyforgeLauncher.workstations()), []);
   // The previous release's saved address is not read, and not migrated.
   await launcher.evaluate(([name, value]) => localStorage.setItem(name, value), [addressKey, office.origin]);
   await quit(app);
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
-  await expect(field(launcher, '主机地址')).toHaveValue('');
+  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
+  await expect((await openManualForm(launcher)).getByLabel('主机地址', { exact: true })).toHaveValue('');
   // The launcher page follows the app's theme on the client's --canvas token.
   const launcherCanvas = () => launcher.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const canvas = { dark: 'rgb(30, 30, 32)', light: 'rgb(247, 247, 248)' };
@@ -363,25 +374,26 @@ try {
   assert.deepEqual(await windowState(app).then(windows => windows.length), 1);
   await assert.rejects(stat(join(userData, 'remote-workstations.json')), { code: 'ENOENT' });
 
-  // 「连接已有主机」 with a wrong key: the key is refused, nothing is saved.
-  await addFromLauncher(launcher, '办公室', office.origin, 'wrong key');
-  await expect(launcher.getByRole('status')).toHaveText('办公室 拒绝了密钥，请更新密钥。');
-  await expect(field(launcher, '密钥')).toBeFocused();
+  // 「手动添加（高级）」 with a wrong key: the key is refused under its field, nothing is saved.
+  const wrong = await addFromLauncher(launcher, '办公室', office.origin, 'wrong key');
+  await expect(wrong.getByRole('alert')).toHaveText('办公室 的主机密钥已更换或不正确，请更新主机密钥。');
+  await expect(wrong.getByLabel('主机密钥', { exact: true })).toHaveValue('wrong key');
   await assert.rejects(stat(join(userData, 'remote-workstations.json')), { code: 'ENOENT' });
   // §3.1: the main process's net.request carries the host's Origin and counts as same-origin, so the host's origin
   // check (auth.ts sameOrigin) passes over plain HTTP, and over HTTPS below.
   assert.deepEqual(office.posts, [{ origin: office.origin, site: 'same-origin', cookie: false }]);
 
   const opening = app.waitForEvent('window');
-  await field(launcher, '密钥').fill(office.key);
-  await launcher.getByRole('button', { name: '保存并连接' }).click();
+  await wrong.getByLabel('主机密钥', { exact: true }).fill(office.key);
+  await wrong.getByRole('button', { name: '添加并打开' }).click();
   const remote = await opening;
   await expect(remote.getByRole('heading', { name: '办公室 v1' })).toBeVisible({ timeout: 15_000 });
   await expect(remote.getByText('已登录')).toBeVisible();
   await expect.poll(() => visible(app)).toEqual([officeApp]);
   assert.deepEqual(office.pages.map(request => request.authenticated), [true]);
   assert.deepEqual(office.posts.at(-1), { origin: office.origin, site: 'same-origin', cookie: false });
-  await expect(field(launcher, '密钥')).toHaveValue('');
+  await expect(wrong).toHaveCount(0);
+  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
   // userData: the list (0600) without the key, the key in its own 0600 file (format byte 0) in a 0700 directory.
   const saved = JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8'));
   const officeId = saved.workstations[0]?.id;
@@ -563,7 +575,7 @@ try {
   } finally { sshd.close(); }
   // test() saves nothing; with an id and no key it uses the saved key. Over trusted HTTPS the Secure cookie lands too.
   const test = input => client(remote, `test(${JSON.stringify(input)})`);
-  assert.deepEqual(await test({ origin: lab.origin, key: 'wrong' }), { ok: false, code: 'key-rejected', message: '127.0.0.1:' + lab.port + ' 拒绝了密钥，请更新密钥。', field: 'key' });
+  assert.deepEqual(await test({ origin: lab.origin, key: 'wrong' }), { ok: false, code: 'key-rejected', message: '127.0.0.1:' + lab.port + ' 的主机密钥已更换或不正确，请更新主机密钥。', field: 'key' });
   assert.deepEqual(await test({ origin: lab.origin, key: lab.key }), { ok: true });
   assert.deepEqual(await test({ origin: office.origin, id: officeId }), { ok: true });
   assert.deepEqual(await test({ origin: secure.origin, key: secure.key }), { ok: true });
@@ -890,7 +902,7 @@ try {
     env: { ...plainEnv, http_proxy: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, no_proxy: '<-loopback>', NO_PROXY: '<-loopback>' },
   });
   launcher = await app.firstWindow();
-  await expect(field(launcher, '主机地址')).toBeVisible();
+  await expect((await openManualForm(launcher)).getByLabel('主机地址', { exact: true })).toBeVisible();
   const plainApp = `${plain.origin}/app/`;
   const plainOpening = app.waitForEvent('window');
   await addFromLauncher(launcher, '直连测试', plain.origin, plain.key);

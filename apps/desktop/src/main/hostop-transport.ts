@@ -215,6 +215,11 @@ function inspectSnapshot(op: Pick<HostOpRequest, 'id'>, files: HostOpFiles):
 export async function inspectHostOp(transport: HostOpTransport, hostDir: string, op: Pick<HostOpRequest, 'id'>, files: HostOpFiles,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
   const view = inspectSnapshot(op, files);
+  if (view.status === 'stuck') {
+    // A stuck record whose owner is gone is an interruption (old or foreign), not a live operation.
+    const owner = await probeHostOpOwner(transport, view.state);
+    return owner === 'dead' ? { status: 'interrupted', state: view.state, events: view.events } : view;
+  }
   if (view.status !== 'active') {
     // Another client's operation: probe its owner before calling it busy — a dead one is an interruption to show.
     if (view.status !== 'foreign') return view;
@@ -248,6 +253,27 @@ export async function readActiveHostOp(transport: HostOpTransport, hostDir: stri
   if (stateJson === null) return null;
   const state = parseHostOpState(stateJson);
   return { state, events: parseHostOpEvents(await readHostOpFile(transport, posix.join(dir, 'ops', `${state.id}.jsonl`)) ?? '') };
+}
+
+const artifactCheck = `set -eu
+hd=$1; id=$2; s=0; e=0; a=0
+if [ -e "$hd/host-op.json" ]; then s=1; fi
+if [ -e "$hd/ops/$id.jsonl" ]; then e=1; fi
+if [ -e "$hd/host-op.last.json" ] && grep -qF -- "$id" "$hd/host-op.last.json"; then a=1; fi
+printf '{"state":%s,"events":%s,"archive":%s}\\n' "$s" "$e" "$a"`;
+
+/** Whether the host still has any record of `id`: the active state, its event log, or the last archive naming it. */
+export async function readHostRecords(transport: HostOpTransport, hostDir: string, id: string):
+  Promise<{ state: boolean; events: boolean; archive: boolean }> {
+  const dir = hostOpPath(hostDir, 'host state directory');
+  checkHostOpId(id);
+  const r = await transport.exec(['sh', '-c', artifactCheck, 'hostop-artifacts', dir, id], null);
+  if (r.code !== 0) throw new Error('could not read host-op records');
+  let parsed: unknown;
+  try { parsed = JSON.parse(r.stdout.trim()); } catch { throw new Error('invalid host-op records'); }
+  if (!parsed || typeof parsed !== 'object') throw new Error('invalid host-op records');
+  const p = parsed as Record<string, unknown>;
+  return { state: p.state === 1, events: p.events === 1, archive: p.archive === 1 };
 }
 
 // An uninstall whose bundle is already gone cannot replay itself; only the directory removal and the terminal remain.

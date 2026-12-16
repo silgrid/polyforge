@@ -13,7 +13,7 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   expect((await request.post('/__fixture/reset', { data: { butler: true } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
   await tool(page).click();

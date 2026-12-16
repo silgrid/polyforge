@@ -19,7 +19,7 @@ function named(name: string): ts.FunctionDeclaration {
 }
 const announceFactory = new Function('allHosts', 'CLIENT_WORKSTATIONS', 'workstationRows', 'onLauncherPage', 'launcher',
   'WORKSTATIONS_CHANGED', 'launcherRows', 'LOCAL_OP', 'darwinLocal', 'launcherForeground', 'openHost', 'LOCAL_ID',
-  `${stripTypeScriptTypes(named('announce').getText(source))}\nreturn announce;`);
+  'localHostInterrupted', `${stripTypeScriptTypes(named('announce').getText(source))}\nreturn announce;`);
 const foregroundFactory = new Function('stage', 'launcher', 'currentId',
   `${stripTypeScriptTypes(named('launcherForeground').getText(source))}\nreturn launcherForeground;`);
 
@@ -34,7 +34,7 @@ function fixture(view: Record<string, unknown> | undefined, foreground: boolean)
     { webContents: { send: (...args: unknown[]) => sent.push(args) } },
     'workstations-changed', () => [], 'launcher:local-op',
     view === undefined ? undefined : { op: () => consumed ? undefined : view, clearOp: () => { consumed = true; cleared.push(1); } },
-    () => foreground, (id: unknown) => { opened.push(id); return Promise.resolve({ ok: true }); }, 'local');
+    () => foreground, (id: unknown) => { opened.push(id); return Promise.resolve({ ok: true }); }, 'local', () => null);
   const localOps = () => sent.filter(args => args[0] === 'launcher:local-op');
   return { announce, localOps, cleared, opened };
 }

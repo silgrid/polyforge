@@ -5,9 +5,9 @@ import '../renderer/workstations.css';
 export type NativeManageInitial = { host: string; port: number; user: string };
 
 /** An offline remote row's 「管理（SSH）」: the manage window over the host's saved SSH target, unfilled without one. */
-export async function openNativeManage(trigger: HTMLButtonElement, name: string, initial?: NativeManageInitial) {
+export async function openNativeManage(trigger: HTMLButtonElement, name: string, initial?: NativeManageInitial, savedHostId?: string) {
   const { NativeManageWindow } = await import('../renderer/settings/NativeManageWindow.tsx');
-  if (trigger.disabled || document.hidden || document.getElementById('native-manage-dialog')) return;
+  if ((trigger.disabled && trigger.dataset.busy !== 'true') || document.hidden || document.getElementById('native-manage-dialog')) return;
   const container = document.createElement('div');
   container.id = 'native-manage-dialog';
   document.body.append(container);
@@ -18,7 +18,7 @@ export async function openNativeManage(trigger: HTMLButtonElement, name: string,
     trigger.focus();
   };
   const setup = window.polyforgeLauncher.nativeSetup;
-  root.render(<NativeManageWindow bridge={setup} ssh={setup} entry={{ name, online: false }} initial={initial}
+  root.render(<NativeManageWindow bridge={setup} ssh={setup} entry={{ name, online: false }} initial={initial} savedHostId={savedHostId}
     onInstall={() => { close(); void import('./native-setup.tsx').then(({ openNativeSetup }) => openNativeSetup(trigger, initial)); }}
     onClose={close} />);
 }
@@ -27,7 +27,7 @@ export async function openNativeManage(trigger: HTMLButtonElement, name: string,
  * inside it and leaves it open (the wizard dialog still owns the session). */
 export async function openNativeManageSession(trigger: HTMLButtonElement, name: string, session: string) {
   const { NativeManageWindow } = await import('../renderer/settings/NativeManageWindow.tsx');
-  if (trigger.disabled || document.hidden || document.getElementById('native-manage-dialog')) return;
+  if ((trigger.disabled && trigger.dataset.busy !== 'true') || document.hidden || document.getElementById('native-manage-dialog')) return;
   const container = document.createElement('div');
   container.id = 'native-manage-dialog';
   document.body.append(container);

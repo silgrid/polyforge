@@ -43,15 +43,37 @@ export const WORKSTATION_COPY = {
     address: `${TERM.host}地址`,
     scheme: '连接协议',
     addressHintConnect: `填写${TERM.host}实际对外提供的地址和端口。`,
-    httpHint: 'HTTP 会明文传输密钥，只适合内网或 VPN。',
-    key: '密钥',
-    keyHintConnect: `忘记后需要在${TERM.host}上更新。`,
+    httpHint: 'HTTP 会明文传输主机密钥，只适合内网或 VPN。',
+    key: '主机密钥',
+    keyHintConnect: '忘记后需要在主机上更新。',
+    hostKeyFindHint: '主机密钥在主机上的路径：/var/lib/polyforge/station/host/host-key（root 安装；sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。',
     copyFailed: '无法访问剪贴板，请手动复制。',
     cancel: '取消',
     test: '测试',
+    testing: '正在检查服务器…',
     add: '添加并打开',
+    saving: '正在保存…',
     pending: '处理中…',
-    testOk: `测试通过：${TERM.host}可访问，密钥有效。`,
+    testOk: '测试通过：主机可访问，主机密钥有效。',
+  },
+  /** 手动添加（高级）表单：统一入口名、自签证书核对与进行中文案（MANUAL）。 */
+  manual: {
+    sshEntryMain: '添加远程主机（SSH）',
+    advancedEntry: '手动添加（高级）',
+    formTitle: '手动添加（高级）',
+    sshEntry: '通过 SSH 连接（自动读取证书和主机密钥）',
+    certTitle: (host: string) => `无法验证 ${host} 的 HTTPS 证书`,
+    certFingerprint: '证书 SHA-256 指纹',
+    certExpiry: (month: string) => `${month} 到期`,
+    certVerifyHint: '在服务器上运行下面的命令核对指纹：',
+    certCommandRoot: 'openssl x509 -in /var/lib/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256',
+    certCommandOrdinary: 'openssl x509 -in ~/.local/state/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256',
+    certCommandLabelRoot: '服务器核对命令（root 安装）',
+    certCommandLabelOrdinary: '服务器核对命令（普通账户）',
+    certVerified: '我已核对，指纹一致',
+    certRetry: '信任证书并连接',
+    certRetryHint: '请先勾选已核对指纹一致。',
+    pendingInspect: '正在读取证书…',
   },
   err: {
     address: '请输入完整的 HTTP 或 HTTPS 地址。',
@@ -61,22 +83,18 @@ export const WORKSTATION_COPY = {
     name: `请输入一个${TERM.remote}名称（不超过 60 字，不含控制字符）。`,
     nameTaken: `这个${TERM.host}名称已存在。`,
     port: '请输入 1 到 65535 之间的端口。',
-    key: `请输入${TERM.host}密钥。`,
-    keyChars: '密钥不能含控制字符，且不超过 4096 字节。',
+    key: '请输入主机密钥。',
+    keyChars: '主机密钥不能含控制字符，且不超过 4096 字节。',
     /** A proxy mode the main process refuses (never from a page of this version). */
     network: `${TERM.host}的网络设置无效。`,
   },
   fail: {
-    keyRejected: (name: string) => `${name} 拒绝了密钥，请更新密钥。`,
+    keyRejected: (name: string) => `${name} 的主机密钥已更换或不正确，请更新主机密钥。`,
     offline: (name: string) => `${name} 当前离线。`,
     /** An HTTPS certificate the system's trust does not verify. */
     tls: (name: string) => `无法验证 ${name} 的 HTTPS 证书。`,
-    /**
-     * A saved HTTP address whose port now answers TLS (main/remote-auth.ts): the installer moved the host to HTTPS on the
-     * same host and port . The add dialog's SSH login reads its CA and moves the saved one (「直接连接」).
-     */
-    movedToHttps: (name: string) =>
-      `${name} 已改用 HTTPS（远程${TERM.host}升级镜像后只走 HTTPS）：用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，会经 SSH 取回证书并改好保存的地址（不重装）。`,
+    /** A plain HTTP address whose port answers TLS: tell the user to use https://. */
+    httpsOnly: '这个地址是 HTTPS，请改用 https://',
     hostMismatch: `地址与${TERM.host}安装时的地址不一致（主机名或端口不同）。`,
     notWorkstation: `这个地址不是 Polyforge ${TERM.host}。`,
     rateLimited: (seconds: number) => `登录尝试过多，请 ${seconds} 秒后重试。`,
@@ -101,9 +119,9 @@ export const WORKSTATION_COPY = {
     open: `打开${TERM.host}`,
     /** Only this Mac's record of a host goes (K3, K4): the entry says so. */
     remove: '从这台 Mac 移除',
-    removeHelp: `只删这台 Mac 上的地址和密钥，服务器上的${TERM.host}不动。`,
+    removeHelp: `只删这台 Mac 上的地址和主机密钥，服务器上的${TERM.host}不动。`,
     removeTitle: (name: string) => `从这台 Mac 移除「${name}」？`,
-    removeBody: [`只删这台 Mac 上的地址和密钥。`, `服务器上的${TERM.host}和数据不动。`],
+    removeBody: ['只删这台 Mac 上的地址和主机密钥。', `服务器上的${TERM.host}和数据不动。`],
     removeConfirm: '移除',
     removed: (name: string) => `已移除 ${name}。`,
     /**
@@ -113,11 +131,14 @@ export const WORKSTATION_COPY = {
     name: '名称',
     address: '地址',
     /** The address and key, saved together in place. */
-    link: '地址与密钥',
+    link: '地址与主机密钥',
     /** The section of a remote host's name, address and key: this Mac's record of it. */
     record: '连接',
     connected: '已连接',
     disconnected: '未连接',
+    refreshing: '正在刷新…',
+    opening: `正在打开${TERM.host}…`,
+    removing: '正在移除…',
     /** A remote host's network block on its card: the proxy switch. */
     network: '网络',
     /** A remote host's proxy mode (ClientWorkstation.proxy), a switch on its card. */
@@ -135,10 +156,17 @@ export const WORKSTATION_COPY = {
     signIn: '登录',
     signOutLabel: '此浏览器',
     signOut: '退出此浏览器',
-    signOutHelp: `退出后需再输入${TERM.host}密钥才能打开。`,
+    signOutHelp: '退出后需再输入主机密钥才能打开。',
     signOutTitle: '退出此浏览器？',
-    signOutBody: `此浏览器会退出此${TERM.host}，再打开时需输入${TERM.host}密钥。`,
+    signOutBody: '此浏览器会退出此主机，再打开时需输入主机密钥。',
     signOutConfirm: '退出',
+    certificate: '证书',
+    certFingerprint: '证书指纹',
+    certExpiry: (month: string) => `${month} 到期`,
+    certUnpinned: '未钉住证书；使用系统信任。',
+    repin: '通过 SSH 重新钉证书',
+    repinDone: '已重新钉证书。',
+    repinPending: '正在重新钉证书…',
   },
   launcher: {
     heading: `连接${TERM.host}`,
@@ -146,6 +174,11 @@ export const WORKSTATION_COPY = {
     empty: `还没有保存的${TERM.remote}。`,
     form: `连接已有${TERM.host}`,
     submit: '保存并连接',
+    reading: `正在读取已保存的${TERM.host}…`,
+    installing: `正在安装${TERM.host}…`,
+    starting: `正在启动${TERM.host}…`,
+    removing: (name: string) => `正在移除 ${name}…`,
+    managing: `正在打开原生${TERM.host}管理…`,
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
     /** The local row's own operation (the menu bar item's install among them): the step line while it runs, its ends. */
     localOp: {
@@ -187,11 +220,6 @@ export const WORKSTATION_COPY = {
     failed: (reason: string) => `导入失败：${reason}`,
     pending: '正在导入中…',
   },
-  /** This Mac's own host: the launcher row and the local login's failure sentences. */
-  localHost: {
-    notRunning: '本机主机未在运行',
-    notReady: '本机主机还没有就绪，请稍后再试。',
-  },
   /**
    * Quitting the Mac app (main/app-quit.ts, the launcher's quit view): this Mac's host stops, kept and not removed; a
    * remote host's page only disconnects, and nothing here may read as if that host stopped too.
@@ -215,20 +243,21 @@ export const WORKSTATION_COPY = {
     user: '用户',
     userHint: rootOnly,
     auth: '登录方式',
-    authKey: '应用公钥',
+    authKey: 'SSH 公钥（本应用）',
     authPassword: '密码（只用这一次，不保存）',
     password: '密码',
-    publicKey: '应用公钥',
+    publicKey: 'SSH 公钥（本应用）',
     fingerprint: '指纹',
-    copyKey: '复制公钥',
+    copyKey: '复制 SSH 公钥（本应用）',
     copyAppend: '复制追加命令',
     appendHint: '在服务器上以 root 运行这条命令（普通账号可先 sudo -i）。',
     keyCopied: '已复制公钥。',
     appendCopied: '已复制追加命令。',
-    regenerated: '应用公钥已重新生成，需要重新加到服务器。',
+    regenerated: 'SSH 公钥（本应用）已重新生成，需要重新加到服务器。',
     connecting: '正在登录…',
-    keyNotOnServer: '服务器还没有这把公钥：在服务器上运行追加命令后点「重试」，或改用密码。',
-    passwordRejected: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用公钥。',
+    keyNotOnServer: '服务器还没有这把 SSH 公钥（本应用）：在服务器上运行追加命令后点「重试」，或改用密码。',
+    passwordRejected: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用 SSH 公钥（本应用）。',
+    hostKeyPathHint: '服务器上的主机密钥在 /var/lib/polyforge/station/host/host-key（root 安装，用 sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。',
     hostUnknownTitle: (host: string, port: number) => `首次连接 ${host}:${port}`,
     verifyHint: '可在服务器上运行下面的命令核对指纹：',
     trust: '信任并继续',
@@ -247,7 +276,7 @@ export const WORKSTATION_COPY = {
       'host-unknown': '首次连接这台服务器，请先核对指纹。',
       'host-changed': '服务器指纹变了（重装或被冒充），请先在服务器上核对。',
       'auth-rejected': '服务器拒绝了登录。',
-      'password-not-allowed': '服务器禁止密码登录：先以 root 运行追加命令，再用公钥。',
+      'password-not-allowed': '服务器禁止密码登录：先以 root 运行追加命令，再用 SSH 公钥（本应用）。',
       'key-not-accepted': '公钥已写入但未被接受，请检查 sshd 的公钥登录设置（PubkeyAuthentication、PermitRootLogin、AuthorizedKeysFile）。',
       'not-root': rootOnly,
       disconnected: '连接已断开，操作可能仍在服务器上继续。',
@@ -279,8 +308,34 @@ export const WORKSTATION_COPY = {
     /** The folded app key block: what a server still without it needs done. */
     publicKeySummary: '还没授权？把 SSH 公钥（本应用）加到服务器的 ~/.ssh/authorized_keys',
     appendTitle: '追加到 authorized_keys',
-    connect: '连接',
+    clientUpdate: (need: string, dev: boolean) => dev ? `请用开发版重新构建客户端（需要 ${need} 或更新版本）。` : `请先更新客户端（需要 ${need} 或更新版本）。`,
+    connect: '登录服务器',
     connectBlocked: '请先填写有效的服务器地址和端口。',
+    connecting: '正在通过 SSH 连接…',
+    checking: '正在检查服务器…',
+    connectingHost: '正在连接主机…',
+    startingInstall: '正在启动安装…',
+    requesting: '正在发送请求…',
+    pendingUpgrade: '正在升级主机…',
+    pendingAbandon: '正在放弃…',
+    connectedTitle: '已连接到主机',
+    existingVersion: '已安装版本',
+    existingAddress: '主机地址',
+    existingCert: '证书',
+    existingHostname: '主机名称',
+    certUnpinned: '未发现主机证书',
+    rootInstallBlocked: '这台主机由 root 安装，请用 root 登录',
+    connectExistingBlocked: '检查未通过，无法连接。',
+    upgradeHost: '升级主机',
+    abandonRecord: '放弃这条记录',
+    staleRemoved: '已清除旧的操作记录。',
+    versionTimeout: (origin: string, port: number) =>
+      `主机版本接口超时：${origin} 无响应。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+    versionRefused: (origin: string, port: number) =>
+      `连接被拒绝：${origin} 没有接受连接。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+    versionUnreachable: (origin: string, port: number) =>
+      `连不上主机版本接口 ${origin}。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+    versionTls: 'HTTPS 证书校验失败或收到重定向；未发送主机密钥。',
     verified: '我已核对，指纹一致',
     trust: '信任并连接',
     back: '返回',
@@ -293,14 +348,14 @@ export const WORKSTATION_COPY = {
     versionTitle: '版本',
     recheck: '重新检查',
     install: '安装',
-    connectExisting: '连接',
+    connectExisting: '连接这台主机',
     installBlocked: '检查未通过，无法安装。',
     /** The grayed install's reason when the external address is not a DNS name or an IPv4 literal. */
     addressBlocked: '对外地址需为合法的域名或 IP。',
     portRange: '端口需为 1024–65534 之间的整数。',
     noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
-    installedIncompatibleLine: '已装版本与当前 Polyforge 不兼容；可先安装上面的兼容版本。',
+    installedIncompatibleLine: (version: string) => `主机版本 ${version} 与当前 Polyforge 不兼容，请先升级主机。`,
     sudoLabel: 'sudo 密码（安装时用一次；免密 sudo 可留空）',
     /** ③ 安装。 */
     backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
@@ -333,6 +388,9 @@ export const WORKSTATION_COPY = {
   install: {
     /** StepBar ①–④。 */
     stage: { connect: '连接', precheck: '检查', install: '安装', done: '完成' } as const,
+    /** 连接已有主机的步骤条（不显示安装段）。 */
+    stageConnect: { connect: '连接', precheck: '检查', done: '完成' } as const,
+    expired: '上次操作记录已失效，已清除。',
     /** hostop 每个 step 名的中文；键与 packages/host 的 HOST_OP_STEPS 一一对应（对齐由测试断言）。 */
     step: { claim: '领取操作', preflight: '预检', 'host-files': '传输主机文件', pause: '等待主机空闲',
       stop: '停止主机', snapshot: '保存数据快照', select: '切换版本', migrate: '迁移数据', start: '启动主机',
@@ -356,7 +414,8 @@ export const WORKSTATION_COPY = {
     stepsTitle: '安装步骤',
     /** What a polled operation's own line says of its status, when it has no more specific reason. */
     status: { waiting: '正在等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
-      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作' } as Record<string, string>,
+      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
+      expired: '操作记录已失效' } as Record<string, string>,
     /** The step list's markers and the elapsed time beside the running one. */
     running: '进行中',
     doneMark: '✓',
@@ -376,6 +435,7 @@ export const WORKSTATION_COPY = {
     heading: '主机上有一项操作正在进行',
     /** 属主已死：上次操作中断，未完成；详情在下面的行里。 */
     interruptedTitle: '上次操作中断，没有完成',
+    oldInterruptedTitle: '上次操作中断（旧版本，不能续跑）',
     clientLabel: '发起方',
     startedLabel: '开始时间',
     /** busy 卡「种类」行的标签。 */
@@ -420,6 +480,29 @@ export const WORKSTATION_COPY = {
     /** HostMemoryNotice's toast after an OOM kill in the host's cgroup. */
     oom: `${TERM.host}内存不足，结束了一个进程。`,
   },
+  rowMenu: {
+    more: (name: string) => `${name} 的更多操作`,
+    edit: '编辑名称/地址',
+    repin: '重新钉证书并更新主机密钥（SSH）',
+    manage: '管理（SSH）',
+    remove: '移除',
+    save: '保存',
+    repinSubmit: '通过 SSH 连接并更新',
+    pendingRepin: '正在重新钉证书…',
+  },
+  localHost: {
+    notRunning: '本机主机未在运行',
+    startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
+    interruptedTitle: '上次操作中断，没有完成',
+    resume: '续跑',
+    clean: '清理记录',
+    cannotResume: '这条中断记录不能续跑；请清理记录后重试。',
+    cannotResumeHint: '这条中断记录不能续跑；请清理记录后重试。',
+    cleanDone: '已清理中断记录。',
+    notReady: '本机主机还没有就绪，请稍后再试。',
+    pendingResume: '正在续跑…',
+    pendingClean: '正在清理记录…',
+  },
   /**
    * Why a saved remote host is offline (the reason line under an offline row, and the open attempt's own words): the
    * classifications the existing probes and sign-ins make, never a new request.
@@ -427,11 +510,19 @@ export const WORKSTATION_COPY = {
   offline: {
     /** `port` is the row's own port (443 without one); the preview port is the one after it. */
     unreachable: (port: number) => `连不上${TERM.host}；请检查网络，并在防火墙放行 ${port} 与 ${port + 1}（预览端口）。`,
-    'cert-mismatch': `证书与保存的指纹不符；用「连接已有${TERM.host}」重新钉证书。`,
+    'cert-untrusted': `这台${TERM.host}的 HTTPS 证书不受系统信任；请通过 SSH 重新钉证书。`,
+    'cert-mismatch': `证书与保存的指纹不符；用「重新钉证书」经 SSH 更新。`,
     incompatible: `版本不兼容；需先升级${TERM.host}或更新 Polyforge。`,
-    'auth-expired': `登录已过期；重新连接或经 SSH 管理。`,
+    'auth-expired': `主机密钥已更换或不正确；重新连接或更新主机密钥。`,
+    'host-mismatch': `地址与${TERM.host}安装时的地址不一致（主机名或端口不同）；请编辑地址或重新钉证书。`,
+    'https-required': '这个地址是 HTTPS，请改用 https://。',
     reconnect: '重新连接',
     manage: '管理（SSH）',
+    repin: '重新钉证书',
+    edit: '编辑地址',
+    updateKey: '更新主机密钥',
+    badge: { unreachable: '离线', 'cert-untrusted': '证书不受信', 'cert-mismatch': '证书不符', incompatible: '版本不兼容',
+      'auth-expired': '主机密钥被拒', 'host-mismatch': '地址不符' },
     /** The open attempt's words when the version declaration is not a shape this client can work with. */
     version: {
       invalid: `无法确认${TERM.host}的版本声明。`,
@@ -464,9 +555,14 @@ export const WORKSTATION_COPY = {
     connectPort: 'SSH 端口',
     connectUser: 'SSH 账户',
     connect: '通过 SSH 连接',
+    connecting: '正在通过 SSH 连接…',
+    checking: '正在检查主机…',
+    requesting: '正在发送请求…',
+    starting: '正在执行操作…',
+    saving: '正在保存…',
     trust: '信任指纹并连接',
     verifiedCheck: '我已在服务器上核对指纹',
-    publicKey: '显示应用公钥',
+    publicKey: '显示 SSH 公钥（本应用）',
     invalidTarget: '请输入有效的 SSH 地址和端口。',
     /** 版本区：高于已装版本的候选与回退。 */
     newer: (version: string) => `有新版本 ${version}`,
