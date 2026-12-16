@@ -348,12 +348,15 @@ export class NativeRemote {
 
   private async gather(userPort?: number) {
     const ordinary = this.account;
-    const [machine, account, glibc, tools, git, otherPf, hostJson, legacy, owner, listeners, disk] = await Promise.all([
+    // sshd's default MaxSessions allows 10 exec channels per connection, so gather runs in two batches.
+    const [machine, account, glibc, tools, git, otherPf, hostJson, listeners, disk] = await Promise.all([
       this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('getconf', 'GNU_LIBC_VERSION'),
       this.output('sh', '-c', toolsScript), this.output('git', '--version'),
       this.deps.exec(['sh', '-c', otherPfProbe], null), this.output('cat', '--', `${this.hostDir}/host.json`),
-      this.deps.exec(legacyUnits, null), this.ownsHost(this.hostDir, ordinary?.uid ?? '0'),
       this.output('ss', '-H', '-ltnp'), this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
+    ]);
+    const [legacy, owner] = await Promise.all([
+      this.deps.exec(legacyUnits, null), this.ownsHost(this.hostDir, ordinary?.uid ?? '0'),
     ]);
     const configured = configuredPorts(json(hostJson ?? ''));
     const named = userPort !== undefined && (!Number.isInteger(userPort) || userPort < 1024 || userPort > 65534);

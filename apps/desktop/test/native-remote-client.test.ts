@@ -104,6 +104,20 @@ function launched(intent: NativeIntent | null): NativeOp {
   return op;
 }
 
+test('the full preflight keeps concurrent SSH exec channels within sshd default MaxSessions', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  let active = 0, peak = 0;
+  f.deps.exec = async (argv, stdin) => {
+    active++;
+    peak = Math.max(peak, active);
+    try { await new Promise(resolve => setTimeout(resolve, 5)); return await exec(argv, stdin); }
+    finally { active--; }
+  };
+  await new NativeRemote(f.deps).preflight(undefined, { full: true });
+  assert.ok(peak <= 10, `gather opened ${peak} exec channels at once`);
+});
+
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
   const f = fixture();
   const flow = new NativeRemote(f.deps);
