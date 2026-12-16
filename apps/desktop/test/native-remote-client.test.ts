@@ -432,6 +432,21 @@ test('host status and start-host run the current hostop over SSH and reject bad 
   broken = true;
   await assert.rejects(flow.hostStatus(), /无法读取主机状态/);
   await assert.rejects(flow.startHost(), /无法启动主机/);
+  for (const reply of [
+    { code: 127, stdout: '', stderr: '' },
+    { code: 127, stdout: '', stderr: '/bin/sh: 1: exec: /opt/polyforge/current/runtime/bin/node: not found\n' },
+    { code: 1, stdout: '', stderr: `/bin/sh: /opt/polyforge/current/hostop/hostop.mjs: No such file or directory\n` },
+  ]) {
+    f.deps.exec = async () => reply;
+    await assert.rejects(flow.hostStatus(), /主机尚未安装/);
+  }
+  for (const reply of [
+    { code: 1, stdout: '', stderr: 'No such file or directory\n' },
+    { code: 2, stdout: '', stderr: 'hostop: internal error\n' },
+  ]) {
+    f.deps.exec = async () => reply;
+    await assert.rejects(flow.hostStatus(), /无法读取主机状态/);
+  }
 });
 
 test('an unsupported system still fails closed', async () => {

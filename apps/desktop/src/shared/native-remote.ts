@@ -579,7 +579,11 @@ export class NativeRemote {
 
   /** The host's read-only status, read by the current release's hostop over SSH. */
   async hostStatus(): Promise<HostStatus> {
-    const reply = await this.deps.exec([`${this.installDir}/current/runtime/bin/node`, `${this.installDir}/current/hostop/hostop.mjs`, 'status'], null);
+    const current = `${this.installDir}/current`;
+    const reply = await this.deps.exec([`${current}/runtime/bin/node`, `${current}/hostop/hostop.mjs`, 'status'], null);
+    if (reply.code === 127 || /No such file|not found/i.test(reply.stderr) && reply.stderr.includes(`${current}/`)) {
+      throw new NativeClientError('主机尚未安装。');
+    }
     const value = reply.code === 0 ? json(reply.stdout.trim()) : undefined;
     if (!isRecord(value) || value.v !== 1 || typeof value.installed !== 'boolean' || typeof value.hold !== 'boolean' ||
         !isRecord(value.services) || !isRecord(value.ports) || !isRecord(value.logs)) {

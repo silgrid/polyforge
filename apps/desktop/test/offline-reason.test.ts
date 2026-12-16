@@ -36,10 +36,15 @@ test('the version declaration is judged by the native connect\'s rules', () => {
   assert.deepEqual(hostVersionIssue({ version: '0.3.0-rc.4', minClient: '0.3.0' }, client, minHost), { issue: 'host-outdated', need: minHost });
 });
 
-test('a connection report after a failed probe marks the row disconnected, and a reachable probe leaves it alone', () => {
+test('a connection report after a failed probe marks unreachable or unexplained rows disconnected, and keeps named verdicts', () => {
   assert.equal(connectionReportAfterProbe(true), undefined);
   assert.equal(connectionReportAfterProbe(true, { status: 'offline', reason: 'auth-expired' }), undefined);
   assert.deepEqual(connectionReportAfterProbe(false, { status: 'offline', reason: 'unreachable' }), { status: 'offline', reason: 'disconnected' });
-  assert.deepEqual(connectionReportAfterProbe(false, { status: 'unchecked', reason: 'https-required' }), { status: 'unchecked', reason: 'disconnected' });
+  assert.deepEqual(connectionReportAfterProbe(false, { status: 'offline' }), { status: 'offline', reason: 'disconnected' });
   assert.deepEqual(connectionReportAfterProbe(false), { status: 'offline', reason: 'disconnected' });
+  for (const reason of ['cert-mismatch', 'cert-untrusted', 'https-required', 'auth-expired', 'incompatible'] as const) {
+    assert.equal(connectionReportAfterProbe(false, { status: 'offline', reason }), undefined, reason);
+  }
+  assert.equal(connectionReportAfterProbe(false, { status: 'host-mismatch' }), undefined);
+  assert.equal(connectionReportAfterProbe(false, { status: 'unchecked', reason: 'https-required' }), undefined);
 });

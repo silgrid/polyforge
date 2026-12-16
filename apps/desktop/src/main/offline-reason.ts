@@ -17,11 +17,13 @@ export function offlineReasonOf(code: WorkstationFailureCode, pinned: boolean): 
   return undefined;
 }
 
-/** After a connection-bar report went down: a failed probe marks the row disconnected, a reachable one leaves it alone. */
+/** After a connection-bar report went down: only an unreachable or unexplained failed probe becomes `disconnected`;
+ * a probe that named another reason or status keeps it. A reachable probe leaves the row alone. */
 export function connectionReportAfterProbe(reachable: boolean, current?: { status: WorkstationStatus; reason?: WorkstationOfflineReason }):
   { status: WorkstationStatus; reason: WorkstationOfflineReason } | undefined {
   if (reachable) return undefined;
-  return { status: current && current.status !== 'online' ? current.status : 'offline', reason: 'disconnected' };
+  if (current && (current.status !== 'offline' || current.reason !== undefined && current.reason !== 'unreachable')) return undefined;
+  return { status: 'offline', reason: 'disconnected' };
 }
 
 /** What the HTTP status of a /api/version answer is: the body carries the declaration to judge; the endpoint is
