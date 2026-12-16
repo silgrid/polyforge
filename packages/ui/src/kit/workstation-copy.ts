@@ -145,6 +145,26 @@ export const WORKSTATION_COPY = {
     form: `连接已有${TERM.host}`,
     submit: '保存并连接',
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
+    /** The local row's own operation (the menu bar item's install among them): the step line while it runs, its ends. */
+    localOp: {
+      starting: '正在准备…',
+      running: (step: string, elapsed: string) => `${step}，已用 ${elapsed}`,
+      committed: '已完成。',
+      rolledBack: '没有完成，已回到原版本。',
+      /** A failed operation names the reason; 重试 runs the same install again. */
+      failed: (reason: string) => `没有完成：${reason}`,
+      retry: '重试',
+      /** Why a hostop failure code ends a local operation; a code without a line shows itself. */
+      fail: {
+        'hostop-readiness-timeout': '主机启动后迟迟没有就绪',
+        'hostop-app-start-timeout': '主机迟迟没有启动',
+        'hostop-app-stop-timeout': '主机迟迟没有停止',
+        'hostop-pause-failed': '等待主机空闲失败',
+        'hostop-io': '读写主机文件出错',
+        busy: '上一次操作尚未结束',
+      },
+      unknownFail: '未知原因',
+    },
   },
   /**
    * Quitting the Mac app (main/app-quit.ts, the launcher's quit view): this Mac's host stops, kept and not removed; a
@@ -221,6 +241,20 @@ export const WORKSTATION_COPY = {
     target: (user: string, host: string, port: number) => `${user}@${host}:${port}`,
     hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
     copied: '已复制。',
+  },
+  install: {
+    /** hostop 每个 step 名的中文；键与 packages/host 的 HOST_OP_STEPS 一一对应。The step table is the part
+     * every consumer reads first; the rest of this segment belongs to the remote install progress UI. */
+    step: { claim: '领取操作', preflight: '预检', 'host-files': '传输主机文件', pause: '等待主机空闲',
+      stop: '停止主机', snapshot: '保存数据快照', select: '切换版本', migrate: '迁移数据', start: '启动主机',
+      verify: '就绪检查', commit: '提交', cancel: '正在取消', 'undo-stop': '回退：停止主机',
+      'undo-select': '回退：切回版本', 'undo-data': '回退：恢复数据', 'undo-start': '回退：启动主机',
+      'undo-verify': '回退：就绪检查', 'undo-commit': '回退：提交', 'aihub-check': '检查 AIHub',
+      'aihub-pause': '等待 AIHub 空闲', 'aihub-stop': '停止 AIHub', 'aihub-apply': '应用 AIHub 变更',
+      'aihub-start': '启动 AIHub', 'aihub-ready': '等待 AIHub 就绪', 'aihub-commit': '恢复运行',
+      'readdress-apply': '改写对外地址', 'readdress-restart': '重启主机', 'readdress-ready': '等待主机就绪',
+      'uninstall-pause': '等待主机空闲', 'uninstall-stop': '停止主机', 'uninstall-system': '删除系统服务',
+      'uninstall-files': '删除安装文件', 'uninstall-cancel': '正在取消卸载' },
   },
   check: {
     copyFix: '复制',

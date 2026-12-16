@@ -16,7 +16,7 @@ test('empty launcher opens native setup, confirms the SSH fingerprint and offers
       const calls: unknown[] = [];
       const version = '0.3.0-rc.5-local.20261211T1200';
       Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop,
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
         nativeSetup: {
           identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
@@ -160,7 +160,7 @@ test('an ordinary account sends its sudo password once with the install and the 
       const calls: unknown[] = [];
       const version = '0.3.0-rc.5-local.20261211T1200';
       Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop,
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
         nativeSetup: {
           identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
@@ -203,7 +203,7 @@ test('the launcher\'s local row offers 安装, 启动 and 打开 by its phase', 
       const calls: unknown[] = [];
       const noop = () => {};
       Object.assign(window, { launcherCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onQuit: noop, forceQuit: async () => ({ ok: true }),
+        dark: false, onTheme: noop, onStatus: noop, onQuit: noop, onLocalOp: noop, forceQuit: async () => ({ ok: true }),
         onWorkstations: (listener: (rows: object[]) => void) => { Object.assign(window, { pushRows: listener }); },
         workstations: async () => Reflect.get(window, 'rows') ?? [],
         openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
@@ -244,6 +244,55 @@ test('the launcher\'s local row offers 安装, 启动 and 打开 by its phase', 
   }
 });
 
+test('the local row shows the install progress, opens the host when it commits, and offers 重试 after a failure', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-local-op-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      const noop = () => {};
+      Object.assign(window, { launcherCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onQuit: noop, forceQuit: async () => ({ ok: true }),
+        onWorkstations: (listener: (rows: object[]) => void) => { Object.assign(window, { pushRows: listener }); },
+        onLocalOp: (listener: (view: object | null) => void) => { Object.assign(window, { pushOp: listener }); },
+        workstations: async () => Reflect.get(window, 'rows') ?? [],
+        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+        addWorkstation: async () => ({ ok: true }),
+        localAction: async (action: string) => { calls.push(['local', action]); return { ok: true }; },
+        removeWorkstation: async (id: string) => { calls.push(['remove', id]); return { ok: true }; },
+        nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: true }), action: async () => ({ ok: true }), close: async () => {} },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    const push = (row: object) =>
+      page.evaluate(r => { (Reflect.get(window, 'pushRows') as (rows: object[]) => void)([r]); }, row);
+    const pushOp = (view: object | null) =>
+      page.evaluate(v => { (Reflect.get(window, 'pushOp') as ((v: object | null) => void))(v); }, view);
+    const localRow = (phase: string) =>
+      ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'offline', localPhase: phase });
+    const calls = () => page.evaluate(() => Reflect.get(window, 'launcherCalls'));
+    const progress = page.locator('#local-op-line');
+    // An install under way: the line under the row names the step in Chinese with the time, and 安装 cannot re-click.
+    await push(localRow('absent'));
+    await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'host-files' });
+    await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
+    await expect(progress).toHaveText(/传输主机文件，已用 \d+ ?[分秒]/);
+    // Committed: the launcher opens this Mac's host by itself, once, without another click.
+    await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'commit', done: 'committed' });
+    await expect.poll(calls).toContainEqual(['open', 'local']);
+    await expect(progress).toHaveText('已完成。');
+    // A failure names the reason and offers 重试, which runs the same install again.
+    await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'verify', done: 'failed', code: 'hostop-readiness-timeout' });
+    await expect(progress).toHaveText('没有完成：主机启动后迟迟没有就绪');
+    await page.getByRole('button', { name: '重试' }).click();
+    await expect.poll(calls).toContainEqual(['local', 'install']);
+    expect(await calls()).toEqual([['open', 'local'], ['local', 'install']]);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
 test('a saved tailnet row says it needs migrating and offers only its removal', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'launcher-legacy-row-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
@@ -254,7 +303,7 @@ test('a saved tailnet row says it needs migrating and offers only its removal', 
       const local = { id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'online', localPhase: 'running' };
       const legacy = { id: 'r-0123456789abcdef', local: false, name: '旧容器主机', origin: 'https://box.tail1234.ts.net', status: 'unchecked', legacy: true };
       Object.assign(window, { launcherCalls: calls, rows: [local, legacy], polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onQuit: noop, forceQuit: async () => ({ ok: true }),
+        dark: false, onTheme: noop, onStatus: noop, onQuit: noop, onLocalOp: noop, forceQuit: async () => ({ ok: true }),
         onWorkstations: (listener: (rows: object[]) => void) => { Object.assign(window, { pushRows: listener }); },
         workstations: async () => Reflect.get(window, 'rows'),
         openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },

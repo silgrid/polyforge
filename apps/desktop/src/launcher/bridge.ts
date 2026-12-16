@@ -17,6 +17,23 @@ export const ADD_WORKSTATION = 'launcher:add-workstation';
  * `localPhase` — the same operations the menu bar item offers.
  */
 export const LOCAL_HOST = { action: 'launcher:local-action' } as const;
+/**
+ * This Mac's host operation's progress (main → the launcher's page): each announce sends the operation under way
+ * (or just finished), null when none — the 2 s poll of the operation itself is the push rhythm.
+ */
+export const LOCAL_OP = 'launcher:local-op';
+/** 本机主机一次操作（安装/升级/回退/卸载）的进度：主进程每次变化推给启动窗口。 */
+export type LocalOpView = {
+  kind: 'install' | 'upgrade' | 'rollback' | 'uninstall';
+  /** 操作开始（claim 写入）时刻，ISO 字符串；渲染端用它算「已用时间」。 */
+  startedAt: string;
+  /** 当前 hostop step 名（中文文案查 WORKSTATION_COPY.install.step）；终态后是最后到达的 step。 */
+  step?: string;
+  /** 终态；进行中为 undefined。 */
+  done?: 'committed' | 'rolled-back' | 'failed';
+  /** failed 时的 hostop 错误码（如 hostop-readiness-timeout）。 */
+  code?: string;
+};
 /** An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;
 /**
@@ -50,6 +67,8 @@ export type Launcher = {
   addWorkstation: (input: { name: string; origin: string; key: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
   /** The local row's 安装/启动: the menu bar item's own install, or the supervisor's start of the installed host. */
   localAction: (action: 'install' | 'start') => Promise<WorkstationResult>;
+  /** The local row's operation progress (LOCAL_OP): the current step while it runs, its end when it has one; null = none. */
+  onLocalOp: (listener: (view: LocalOpView | null) => void) => void;
   /** An unreachable tailnet row's 「删除此条目」: removes the saved host from this Mac, asking first. */
   removeWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   onStatus: (listener: (message: string, busy: boolean) => void) => void;

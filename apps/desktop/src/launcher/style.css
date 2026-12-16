@@ -150,7 +150,7 @@ input:focus-visible { outline-offset: -1px; }
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "name badge" "hint badge";
+  grid-template-areas: "name badge" "hint badge" "op op";
   align-items: center;
   column-gap: 8px;
   padding: 6px 8px;
@@ -182,6 +182,11 @@ input:focus-visible { outline-offset: -1px; }
 .legacy-tools { grid-area: badge; display: flex; gap: 6px; align-items: center; }
 .host-remove { padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font-size: 11px; }
 .host-remove:hover:not(:disabled) { background: var(--hover); }
+/* The local row's own operation: the step line while it runs, its reason and 重试 when it failed. */
+.local-op { grid-area: op; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
+/* Above the row button's whole-row ::after overlay, so 重试 itself takes its clicks. */
+.local-op-retry { position: relative; z-index: 1; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font-size: 11px; }
+.local-op-retry:hover:not(:disabled) { background: var(--hover); }
 
 details { margin-top: 14px; }
 summary { color: var(--dim); font-size: 12px; font-weight: 650; cursor: default; }
