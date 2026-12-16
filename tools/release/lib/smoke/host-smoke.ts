@@ -1,16 +1,17 @@
 // host-smoke's driver: the client's own headless start and query code (nativeUIFlow over the client's SSH login) runs one
-// account's lifecycle against host-smoke.sh's throwaway systemd container. Test only: the account's key and password
-// are this run's, the container is deleted after it. Before anything installs, the account's home gets a foreign pf
-// (an identity and a config of another AIHub): the host must come up on its own state directories and never touch them.
+// account's lifecycle against host-smoke.sh's throwaway Ubuntu container. Test only: the account's key is this run's,
+// the container is deleted after it. Before anything installs, the account's home gets a foreign pf (an identity and a
+// config of another AIHub): the host must come up on its own state directories and never touch them.
 //   node --conditions=source host-smoke.ts CONFIG.json
-// CONFIG: {host, port, user, hostKey (the server's raw public key, base64), privateKey (path), passwordFile (path, sudo
-// account only), container, clientVersion, versions: {a, b, c}, work}. The three tars are in the account's dev-builds
-// directory on the host. a < b are good builds of the release commit, c is b's commit with a station that never becomes
-// ready. Exit 0 when every phase passed; each phase prints one line.
+// CONFIG: {host, port, user, hostKey (the server's raw public key, base64), privateKey (path), container, clientVersion,
+// versions: {a, b, c}, work}. The three tars are in the account's dev-builds directory on the host. a < b are good
+// builds of the release commit, c is b's commit with a station that never becomes ready. Exit 0 when every phase
+// passed; each phase prints one line.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { HostStartResult, HostStatus } from '@polyforge/host';
 import { login } from '../../../../apps/desktop/src/main/ssh-session.ts';
 import { nativeUIFlow } from '../../../../apps/desktop/src/main/remote-install-native.ts';
 import type { NativeProgress, NativeStart } from '../../../../apps/desktop/src/shared/native-remote.ts';
@@ -18,47 +19,53 @@ import type { NativeProgress, NativeStart } from '../../../../apps/desktop/src/s
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const { host, port, user, container, clientVersion, versions, work } = config;
 const root = user === 'root';
-const target = Object.freeze({ host, port, user });
+let target = { host, port, user };
 const known = Buffer.from(config.hostKey, 'base64');
 const privateKey = readFileSync(config.privateKey, 'utf8');
-const password = root ? '' : readFileSync(config.passwordFile, 'utf8').trim();
 const install = root ? '/opt/polyforge' : `/home/${user}/.local/lib/polyforge`;
 const state = root ? '/var/lib/polyforge/station' : `/home/${user}/.local/state/polyforge/station`;
 const terminal = new Set(['committed', 'rolled-back', 'failed']);
-// The one blocked state that passes by itself: another client's attempt holds the operation.
-const busyReason = '主机有另一项操作正在进行。';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const fail = (message: string): never => { throw new Error(message); };
 
 function inContainer(...argv: string[]): string {
   return execFileSync('docker', ['exec', container, ...argv], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
+function publishedPort(): number {
+  const out = execFileSync('docker', ['port', container, '22/tcp'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const number = Number(out.split('\n')[0]?.split(':').pop());
+  if (!Number.isInteger(number) || number < 1 || number > 65535) fail(`container ${container}: no published SSH port (${out})`);
+  return number;
+}
 const current = () => inContainer('readlink', '--', `${install}/current`).replace(/^releases\//, '');
 const marker = () => inContainer('sqlite3', `${state}/aihub/data/aihub.db`, 'SELECT v FROM pf_smoke_marker');
 
 type Session = Awaited<ReturnType<typeof open>>;
-async function open(userData: string) {
+async function open(userData: string, retryUntil = 0) {
   await mkdir(userData, { recursive: true, mode: 0o700 });
-  const result = await login(target, { privateKey }, { known });
+  let result = await login(target, { privateKey }, { known }, retryUntil ? { readyTimeout: 5_000 } : {});
+  while (!result.ok && Date.now() < retryUntil) {
+    await sleep(1_000);
+    result = await login(target, { privateKey }, { known }, { readyTimeout: 5_000 });
+  }
   if (!result.ok) fail(`SSH login failed: ${result.code}`);
   const { connection, hostKey } = result as Extract<typeof result, { ok: true }>;
   const unused = async (): Promise<never> => fail('outside the headless smoke');
   const { remote } = await nativeUIFlow({
-    target, hostKey, connection, userData, open: unused, ...(!root && { password }),
+    target, hostKey, connection, userData, open: unused,
     desktop: { clientVersion, version: unused, confirm: unused, confirmRequest: unused, catalogue: async () => null },
   });
   return { connection, remote, close: () => { connection.end(); return connection.closed; } };
 }
 
-// Polls until the operation ends: a poll resumes an interrupted operation itself; an ordinary uninstall's sudo step
-// runs with the account's password.
+// Polls until the operation ends: a poll resumes an interrupted operation itself.
 async function settle(session: Session, limit = 600_000): Promise<NativeProgress> {
   const deadline = Date.now() + limit;
   while (Date.now() < deadline) {
     const progress = await session.remote.poll();
     if (progress && terminal.has(progress.status)) return progress;
-    if (progress?.needsSudo && !await session.remote.continueUninstall()) fail('uninstall: the sudo step did not run');
-    if (progress?.status === 'blocked' && progress.reason !== busyReason) fail(`operation blocked: ${progress.reason ?? '?'}`);
+    // A blocked card that names the foreign operation holding the host passes by itself once it ends.
+    if (progress?.status === 'blocked' && !progress.busy) fail(`operation blocked: ${progress.reason ?? '?'}`);
     await sleep(2_000);
   }
   return fail('operation did not end in time');
@@ -69,7 +76,130 @@ function expect(progress: NativeProgress, status: string, what: string) {
 const say = (line: string) => console.log(`${user}: ${line}`);
 const lastId = () => JSON.parse(inContainer('cat', `${state}/host/host-op.last.json`)).id as string;
 const eventsOf = (id: string) => inContainer('cat', `${state}/host/ops/${id}.jsonl`).split('\n').map(line => JSON.parse(line));
-const kill9 = () => execFileSync('docker', ['exec', container, 'pkill', '-9', '-f', 'hostop/hostop.mjs'], { stdio: 'ignore' });
+// Lifecycle operations run the same hostop bundle as the supervisor: kill only an operation process.
+const kill9 = () => execFileSync('docker', ['exec', container, 'pkill', '-9', '-f',
+  'hostop/hostop.mjs (install|upgrade|rollback|uninstall|readdress|aihub-)'], { stdio: 'ignore' });
+
+const SUPERVISOR_PATTERN = '[h]ostop/hostop.mjs supervise';
+const STATION_PATTERN = '[s]tation/station.mjs';
+const AIHUB_PATTERN = '[s]tation/aihub/aihub';
+function pids(pattern: string): number[] {
+  const out = inContainer('sh', '-c', `pgrep -f '${pattern}' || true`);
+  return out ? out.split('\n').map(line => Number(line.trim())).filter(Number.isSafeInteger) : [];
+}
+const summarize = (s: HostStatus) => JSON.stringify({
+  installed: s.installed, current: s.current, hold: s.hold, supervisor: s.supervisor,
+  services: s.services, ports: s.ports, ...(s.stationIssue && { stationIssue: s.stationIssue }),
+});
+async function waitHost(session: Session, what: string, ready: (status: HostStatus) => boolean, timeout = 180_000): Promise<HostStatus> {
+  const deadline = Date.now() + timeout;
+  let seen = 'no status yet';
+  for (;;) {
+    try {
+      const status = await session.remote.hostStatus();
+      seen = summarize(status);
+      if (ready(status)) return status;
+    } catch (error) {
+      seen = error instanceof Error ? error.message : String(error);
+    }
+    if (Date.now() >= deadline) fail(`${what}: ${seen}`);
+    await sleep(1_000);
+  }
+}
+function expectOneProcess(label: string, pattern: string, pid: number | undefined) {
+  const found = pids(pattern);
+  if (pid === undefined || found.length !== 1 || found[0] !== pid) {
+    fail(`${label}: expected one process (status pid ${pid ?? 'missing'}), found [${found.join(', ')}]`);
+  }
+}
+async function waitRunning(session: Session, label: string, timeout = 180_000): Promise<HostStatus> {
+  const status = await waitHost(session, `${label}: supervisor, station and AIHub not running or ports closed`,
+    s => s.supervisor.running && s.services.station.running && s.services.aihub.running &&
+      s.ports.page.listening && s.ports.aihub.listening, timeout);
+  expectOneProcess(`${label} supervisor`, SUPERVISOR_PATTERN, status.supervisor.pid);
+  expectOneProcess(`${label} station`, STATION_PATTERN, status.services.station.pid);
+  expectOneProcess(`${label} aihub`, AIHUB_PATTERN, status.services.aihub.pid);
+  return status;
+}
+
+async function killStation(session: Session) {
+  const before = await waitRunning(session, 'kill station');
+  const old = before.services.station.pid;
+  if (old === undefined) fail('kill station: status has no station pid');
+  inContainer('kill', String(old));
+  const after = await waitHost(session, `kill station: supervisor did not restart station ${old}`,
+    s => s.supervisor.running && s.services.station.running && s.services.station.pid !== undefined &&
+      s.services.station.pid !== old && s.services.aihub.running && s.ports.page.listening);
+  expectOneProcess('kill station supervisor', SUPERVISOR_PATTERN, after.supervisor.pid);
+  expectOneProcess('kill station station', STATION_PATTERN, after.services.station.pid);
+  expectOneProcess('kill station aihub', AIHUB_PATTERN, after.services.aihub.pid);
+  say(`killed station ${old}: supervisor restarted it as ${after.services.station.pid}, page listening`);
+}
+
+async function killSupervisor(session: Session) {
+  const before = await waitRunning(session, 'kill -9 supervisor');
+  const oldSupervisor = before.supervisor.pid, oldStation = before.services.station.pid, oldHub = before.services.aihub.pid;
+  inContainer('pkill', '-9', '-f', SUPERVISOR_PATTERN);
+  await waitHost(session, 'kill -9 supervisor: supervisor still alive or station stopped',
+    s => !s.supervisor.running && s.services.station.running && s.services.station.pid === oldStation &&
+      s.services.aihub.running && s.ports.page.listening, 30_000);
+  const stragglers = pids(SUPERVISOR_PATTERN);
+  if (stragglers.length) fail(`kill -9 supervisor: supervisor process still present [${stragglers.join(', ')}]`);
+  const started = await session.remote.startHost();
+  if (!started.started) fail(`kill -9 supervisor: start-host returned ${JSON.stringify(started)}`);
+  const after = await waitRunning(session, 'kill -9 supervisor takeover');
+  if (after.supervisor.pid === oldSupervisor || after.services.station.pid === oldStation || after.services.aihub.pid === oldHub) {
+    fail(`kill -9 supervisor: services were not replaced (supervisor ${oldSupervisor}->${after.supervisor.pid}, ` +
+      `station ${oldStation}->${after.services.station.pid}, aihub ${oldHub}->${after.services.aihub.pid})`);
+  }
+  say(`killed -9 supervisor ${oldSupervisor}: station ${oldStation} kept serving; start-host replaced the set with ` +
+    `supervisor ${after.supervisor.pid}, station ${after.services.station.pid}, aihub ${after.services.aihub.pid}`);
+}
+
+async function concurrentStartHost(session: Session, userData: string) {
+  const before = await waitRunning(session, 'concurrent start-host');
+  const oldStation = before.services.station.pid, oldHub = before.services.aihub.pid;
+  inContainer('pkill', '-9', '-f', SUPERVISOR_PATTERN);
+  await waitHost(session, 'concurrent start-host: supervisor still alive', s => !s.supervisor.running, 30_000);
+  const twin = await open(userData);
+  let results: HostStartResult[];
+  try {
+    results = await Promise.all([session.remote.startHost(), twin.remote.startHost()]);
+  } finally {
+    await twin.close();
+  }
+  for (const result of results) {
+    if (!(result.started || result.reason === 'already-running')) fail(`concurrent start-host: unexpected result ${JSON.stringify(result)}`);
+  }
+  if (!results.some(result => result.started)) fail(`concurrent start-host: neither call started a supervisor (${JSON.stringify(results)})`);
+  const after = await waitRunning(session, 'concurrent start-host');
+  const supervisors = pids(SUPERVISOR_PATTERN);
+  if (supervisors.length !== 1) fail(`concurrent start-host: found ${supervisors.length} supervisors [${supervisors.join(', ')}]`);
+  if (after.services.station.pid === oldStation || after.services.aihub.pid === oldHub) {
+    fail(`concurrent start-host: old services were reused (station ${oldStation}, aihub ${oldHub})`);
+  }
+  say(`two concurrent start-host calls (${JSON.stringify(results)}): one supervisor ${supervisors[0]}, ` +
+    `one station ${after.services.station.pid}, one aihub ${after.services.aihub.pid}`);
+}
+
+async function restartContainer(session: Session, userData: string): Promise<Session> {
+  await waitRunning(session, 'container restart');
+  session.connection.destroy();
+  await session.close();
+  execFileSync('docker', ['restart', container], { stdio: ['ignore', 'ignore', 'pipe'] });
+  target.port = publishedPort();
+  const reopened = await open(userData, Date.now() + 60_000);
+  const stopped = await waitHost(reopened, 'container restart: services still present after restart',
+    s => !s.supervisor.running && !s.services.station.running && !s.services.aihub.running &&
+      !s.ports.page.listening && !s.ports.aihub.listening, 60_000);
+  if (!stopped.installed) fail('container restart: host no longer reports installed');
+  const started = await reopened.remote.startHost();
+  if (!started.started) fail(`container restart: start-host returned ${JSON.stringify(started)}`);
+  const after = await waitRunning(reopened, 'container restart recovery');
+  say(`container restart: status showed everything stopped; start-host restored supervisor ${after.supervisor.pid}, ` +
+    `station ${after.services.station.pid}, aihub ${after.services.aihub.pid}`);
+  return reopened;
+}
 
 // The account's own pf: a foreign AIHub identity and configuration in the account's home directories,
 // planted before anything installs, with a digest that must never change. Planted as the account itself:
@@ -108,7 +238,7 @@ async function underway(session: Session) {
 }
 
 async function previous(session: Session): Promise<Extract<NativeStart, { kind: 'rollback' }>> {
-  const found = (await session.remote.preflight()).previous;
+  const found = (await session.remote.preflight(undefined, { full: true })).previous;
   return { kind: 'rollback', previous: found ?? fail('no previous release to roll back to') };
 }
 
@@ -121,7 +251,7 @@ async function main() {
   plantAccountPf();
   const foreignBefore = accountDigests();
 
-  // 1. first install of N-1 (the sudo account: its one sudo for the system files)
+  // 1. first install of N-1
   await session.remote.start({ kind: 'install', version: versions.a, address: 'pf-smoke' });
   expect(await settle(session), 'committed', 'install N-1');
   if (current() !== versions.a) fail(`after install current is ${current()}`);
@@ -160,7 +290,7 @@ async function main() {
       try { kill9(); } catch { /* the step may have ended between the poll and the kill */ }
       session.connection.destroy();
       session = await open(join(work, 'profile'));
-    } else if (progress?.status === 'blocked' && progress.reason !== busyReason) {
+    } else if (progress?.status === 'blocked' && !progress.busy) {
       fail(`interrupted rollback blocked: ${progress.reason ?? ''}`);
     }
     await sleep(1_000);
@@ -206,6 +336,12 @@ async function main() {
   if (marker() !== token) fail('reinstall: the built-in AIHub lost its data');
   if (JSON.stringify(accountDigests()) !== JSON.stringify(foreignBefore)) fail('reinstall: the account pf directories changed');
   say(`uninstalled ${version} keeping data, reinstalled ${versions.a}: AIHub marker intact`);
+
+  // 7. supervision and recovery across process kills and a container restart
+  await killStation(session);
+  await killSupervisor(session);
+  await concurrentStartHost(session, join(work, 'start-twin'));
+  session = await restartContainer(session, join(work, 'restart'));
   await session.close();
 }
 
