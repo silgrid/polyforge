@@ -27,7 +27,7 @@ export async function openLongSession(page: Page, request: APIRequestContext, ph
     messages: history, entryIds: history.map((_, index) => `row-${index}`), hasMore: false } } }));
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();

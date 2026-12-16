@@ -37,7 +37,7 @@ test('a gap the host cannot fill while the turn runs a tool drops the stale half
   const { id } = await control(page, 'session', { name: '缺口' }) as { id: string };
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: /^缺口/ }).first().click();
   const pane = page.locator('.conversation-pane[data-selected="true"]');

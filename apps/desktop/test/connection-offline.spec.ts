@@ -36,7 +36,7 @@ const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__
 async function signIn(page: Page) {
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   // The host keeps the page's tabs: an earlier test's may open again.
   await expect(page.getByText('对话', { exact: true })).toBeVisible();

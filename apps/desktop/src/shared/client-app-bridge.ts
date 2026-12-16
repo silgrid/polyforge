@@ -59,7 +59,7 @@ export type ClientWorkstation = {
 
 export type WorkstationFailureCode =
   | 'invalid' | 'duplicate' | 'not-found' | 'busy'
-  | 'unreachable' | 'timeout' | 'tls' | 'not-workstation' | 'host-mismatch'
+  | 'unreachable' | 'timeout' | 'tls' | 'not-workstation' | 'host-mismatch' | 'https-required'
   | 'key-rejected' | 'rate-limited' | 'load-failed'
   /** The page abandoned the call (abort): its dialog closed meanwhile. */
   | 'cancelled';
@@ -73,10 +73,12 @@ export type WorkstationFailure = {
   field?: 'name' | 'origin' | 'key' | 'install';
   /** Seconds, for 'rate-limited'. */
   retryAfter?: number;
+  /** code === 'tls' 时：服务器叶证书，供用户核对后回传 cert 重试/添加。 */
+  certificate?: { pem: string; fingerprint256: string; validTo?: string };
 };
 export type WorkstationResult<T extends object = object> = ({ ok: true } & T) | WorkstationFailure;
 
-export type WorkstationDraft = { name: string; origin: string; key: string };
+export type WorkstationDraft = { name: string; origin: string; key: string; cert?: string; attempt?: string };
 /**
  * An empty or missing key keeps the saved one: a generated key is shown only once. `proxy` (a remote host's, see
  * ClientWorkstation.proxy) needs no sign-in; a Mac app before dev.29 ignores it.
@@ -97,7 +99,7 @@ export type ClientWorkstations = {
    * Saves nothing: reachable, a Polyforge host, Host matches, key accepted. With `id` and no `key`, uses the saved key.
    * `attempt`: the page's id for this call, which abort() abandons.
    */
-  test(input: { origin: string; key?: string; id?: WorkstationId; attempt?: string }): Promise<WorkstationResult>;
+  test(input: { origin: string; key?: string; id?: WorkstationId; cert?: string; attempt?: string }): Promise<WorkstationResult>;
   /** Checks, signs in, saves, then opens; any failure saves nothing. `attempt` as test's: abandoned before saving, nothing is saved. */
   add(draft: WorkstationDraft & { attempt?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
   /**

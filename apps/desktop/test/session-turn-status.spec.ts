@@ -33,7 +33,7 @@ async function control(page: Page, path: string, data: Record<string, unknown> =
 async function signIn(page: Page, name: string) {
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   // A phone keeps the session list behind 会话导航.
   if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();

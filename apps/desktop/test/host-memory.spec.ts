@@ -16,7 +16,7 @@ async function signIn(page: Page) {
     return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   })).toBe(true);
   await login.click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }

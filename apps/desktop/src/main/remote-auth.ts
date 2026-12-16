@@ -4,6 +4,8 @@
 // minute; a Host that is not the installed origin's gets 403 before any route. The request function is injected:
 // index.ts passes netRequest, bound to the host's own partition, so the cookie lands where its page reads it.
 import type { ClientRequest, IncomingMessage, Net, Session } from 'electron';
+import { connect as tlsConnect } from 'node:tls';
+import { isIP } from 'node:net';
 import type { WorkstationStatus } from '@polyforge/ui/kit/browser';
 import type { WorkstationFailure, WorkstationFailureCode, WorkstationResult } from '../shared/client-app-bridge.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -13,14 +15,40 @@ const PROBE_TIMEOUT = 5_000;
 const LOGIN_TIMEOUT = 10_000;
 const defaultMaxBody = 64 * 1024;
 
-export type AuthRequest = (request: {
+export type AuthRequest = ((request: {
   method: 'GET' | 'POST' | 'DELETE';
   /** JSON for a POST. */
   body?: string;
   /** 'include' sends and stores the partition's cookies; 'omit' neither sends nor stores any. */
   credentials: 'include' | 'omit';
   timeout: number;
-}) => Promise<{ status: number; body: string; retryAfter?: string }>;
+}) => Promise<{ status: number; body: string; retryAfter?: string }>) & {
+  /** The requested origin; netRequest writes it. */
+  origin?: string;
+  /** Only for an http:// origin: one TLS handshake to the same host:port; netRequest writes it. */
+  probeTls?: () => Promise<boolean>;
+};
+
+/** One TLS handshake to `origin`'s host:port (no certificate verification, no HTTP request): true when it speaks TLS. */
+export function tlsReachable(origin: string, timeoutMs = 3000): Promise<boolean> {
+  let url: URL;
+  try { url = new URL(origin); } catch { return Promise.resolve(false); }
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+  return new Promise(resolve => {
+    let done = false;
+    const finish = (value: boolean) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(value);
+    };
+    const socket = tlsConnect({ host, port, ...(isIP(host) ? {} : { servername: host }), rejectUnauthorized: false, timeout: timeoutMs });
+    socket.once('secureConnect', () => finish(true));
+    socket.once('error', () => finish(false));
+    socket.once('timeout', () => finish(false));
+  });
+}
 
 /** Why a request got no answer. A redirect is refused: the host answers /api/web-auth itself. */
 export class AuthNetworkError extends Error {
@@ -106,11 +134,14 @@ export function netCall(net: Pick<Net, 'request'>, profile: Session, origin: str
  * fails as unreachable.
  */
 export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal): AuthRequest {
-  return async ({ method, body, credentials, timeout }) => {
+  const request: AuthRequest = async ({ method, body, credentials, timeout }) => {
     const answer = await netCall(net, profile, origin, path, { method, body, credentials, timeout, maxBody: defaultMaxBody, signal });
     const retryAfter = answer.headers['retry-after'];
     return { status: answer.status, body: answer.body.toString('utf8'), ...(retryAfter && { retryAfter }) };
   };
+  request.origin = origin;
+  if (origin.startsWith('http://')) request.probeTls = () => tlsReachable(origin);
+  return request;
 }
 
 function json(text: string): unknown {
@@ -119,7 +150,7 @@ function json(text: string): unknown {
 
 /** What a sign-in or a probe can answer. */
 type AuthFailureCode = Extract<WorkstationFailureCode,
-  'key-rejected' | 'rate-limited' | 'host-mismatch' | 'tls' | 'unreachable' | 'timeout' | 'not-workstation'>;
+  'key-rejected' | 'rate-limited' | 'host-mismatch' | 'tls' | 'unreachable' | 'timeout' | 'not-workstation' | 'https-required'>;
 
 /** The failure for `code` in the page's words; `name` is the host's name, or its address while it has none. */
 export function authFailure(code: AuthFailureCode, name: string, retryAfter?: number): WorkstationFailure {
@@ -131,17 +162,21 @@ export function authFailure(code: AuthFailureCode, name: string, retryAfter?: nu
     unreachable: fail.offline(name),
     timeout: fail.timeout,
     'not-workstation': fail.notWorkstation,
+    'https-required': fail.httpsOnly,
   }[code];
   return {
     ok: false, code, message,
     ...(code === 'key-rejected' && { field: 'key' as const }),
-    ...(code === 'host-mismatch' && { field: 'origin' as const }),
+    ...((code === 'host-mismatch' || code === 'https-required') && { field: 'origin' as const }),
     ...(code === 'rate-limited' && { retryAfter: retryAfter ?? 60 }),
   };
 }
 
-function networkFailure(error: unknown, name: string): WorkstationFailure {
+async function networkFailure(request: AuthRequest, error: unknown, name: string): Promise<WorkstationFailure> {
   if (!(error instanceof AuthNetworkError)) return authFailure('unreachable', name);
+  if (request.origin?.startsWith('http://') && request.probeTls && await request.probeTls().catch(() => false)) {
+    return authFailure('https-required', name);
+  }
   return authFailure(error.kind === 'redirect' ? 'not-workstation' : error.kind, name);
 }
 
@@ -165,8 +200,8 @@ async function ask(request: AuthRequest, name: string, credentials: 'include' | 
   let response;
   try {
     response = await request({ method: 'GET', credentials, timeout: PROBE_TIMEOUT });
-  } catch (error) { return networkFailure(error, name); }
-  if (response.status === 400 && httpsFront.test(response.body)) return { ok: false, code: 'not-workstation', message: fail.movedToHttps(name) };
+  } catch (error) { return networkFailure(request, error, name); }
+  if (response.status === 400 && httpsFront.test(response.body)) return authFailure('https-required', name);
   // A GET without an Origin header passes the host's origin check, so its only 403 is the Host check.
   if (response.status === 403) return authFailure('host-mismatch', name);
   if (response.status >= 500) return authFailure('unreachable', name);
@@ -178,13 +213,14 @@ async function ask(request: AuthRequest, name: string, credentials: 'include' | 
 }
 
 /** A probe's status, with why an offline answer was offline: the row's reason line (offline-reason.ts). */
-export type ProbeAnswer = { status: 'online' } | { status: 'host-mismatch' } | { status: 'offline'; code: WorkstationFailureCode };
+export type ProbeAnswer = { status: 'online' } | { status: 'host-mismatch' } | { status: 'https-required' } | { status: 'offline'; code: WorkstationFailureCode };
 
 /** A background probe, credentials omitted (§4): the status it leaves, with the offline answer's own failure code. */
 export async function probe(request: AuthRequest): Promise<ProbeAnswer> {
   const answer = await ask(request, '', 'omit');
   if (answer.ok) return { status: 'online' };
   if (answer.code === 'host-mismatch') return { status: 'host-mismatch' };
+  if (answer.code === 'https-required') return { status: 'https-required' };
   return { status: 'offline', code: answer.code };
 }
 
@@ -210,7 +246,7 @@ export async function signIn({ request, name, key, hasCookie, reuse }: SignIn): 
   let response;
   try {
     response = await request({ method: 'POST', body: JSON.stringify({ password: key }), credentials: 'include', timeout: LOGIN_TIMEOUT });
-  } catch (error) { return networkFailure(error, name); }
+  } catch (error) { return networkFailure(request, error, name); }
   if (response.status === 401) return authFailure('key-rejected', name);
   if (response.status === 429) {
     const seconds = Number(response.retryAfter);

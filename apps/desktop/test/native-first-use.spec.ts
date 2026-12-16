@@ -63,7 +63,7 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await expect(dialog).toBeVisible();
     // ① 连接: the primary stays gray until the address parses, with the reason beside it.
@@ -170,7 +170,7 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -256,7 +256,7 @@ test('a failed install shows the engine line above the auto-opened log, and offe
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -327,7 +327,7 @@ test('a busy host shows the other client\'s operation and ends it only on reques
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -390,7 +390,7 @@ test('an interrupted operation offers the cleanup command and the recheck after 
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -443,7 +443,7 @@ test('an ordinary account sends its sudo password once with the install and the 
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('登录账户').fill('installer');
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
@@ -501,7 +501,7 @@ test('an earlier visit\'s finished uninstall does not pass for a finished instal
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await page.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -565,7 +565,7 @@ test('an install adopted on reconnecting retries with the record\'s version, not
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await page.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -629,7 +629,7 @@ test('a stuck install offers 强制继续 and a manual 查询操作进度 once t
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await page.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -700,7 +700,7 @@ test('an ordinary account\'s failed install asks for the sudo password again bes
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('登录账户').fill('installer');
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
@@ -912,7 +912,7 @@ test('an installed host opens the connect screen with only its four details and 
       } });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
@@ -999,7 +999,7 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
       });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();

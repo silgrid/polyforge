@@ -24,7 +24,7 @@ test('设置 › 使用偏好 has 显示思考过程, on until turned off', asyn
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const host = page.getByRole('dialog', { name: '主机设置' });
-  await host.getByLabel('主机密码').fill('fixture-secret');
+  await host.getByLabel('主机密钥').fill('fixture-secret');
   await host.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).first().click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });

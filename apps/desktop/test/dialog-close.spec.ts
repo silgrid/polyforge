@@ -26,7 +26,7 @@ async function holdLogin(page: Page) {
 
 async function startSignIn(page: Page) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await signInDialog(page).getByLabel('主机密码').fill('fixture-secret');
+  await signInDialog(page).getByLabel('主机密钥').fill('fixture-secret');
   await signInDialog(page).getByRole('button', { name: '连接', exact: true }).click();
   await expect(signInDialog(page).getByRole('button', { name: '连接中…' })).toBeDisabled();
 }
@@ -67,8 +67,8 @@ test('主机设置 closes on × or Esc while it signs in: the sign-in is aborted
 
   // A new sign-in is not refused as one 「正在连接」, and nothing late from the dropped ones lands in it.
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await expect(signInDialog(page).getByLabel('主机密码')).toHaveValue('');
-  await signInDialog(page).getByLabel('主机密码').fill('fixture-secret');
+  await expect(signInDialog(page).getByLabel('主机密钥')).toHaveValue('');
+  await signInDialog(page).getByLabel('主机密钥').fill('fixture-secret');
   await signInDialog(page).getByRole('button', { name: '连接', exact: true }).click();
   await expect(signInDialog(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
@@ -88,19 +88,19 @@ test('a sign-in dropped after the host accepted it, settling late, leaves the pa
     await route.fallback();
   });
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await signInDialog(page).getByLabel('主机密码').fill('fixture-secret');
+  await signInDialog(page).getByLabel('主机密钥').fill('fixture-secret');
   await signInDialog(page).getByRole('button', { name: '连接', exact: true }).click();
   await seen.promise;
   await page.keyboard.press('Escape');
   await expect(signInDialog(page)).toHaveCount(0);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await signInDialog(page).getByLabel('主机密码').fill('typed-meanwhile');
+  await signInDialog(page).getByLabel('主机密钥').fill('typed-meanwhile');
   const settled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/client-state');
   gate.resolve();
   await settled;
   // The dropped attempt settles right after its read: then the field still holds what was typed.
   await page.waitForTimeout(300);
   await expect(page.getByRole('heading', { name: '选择会话' })).toHaveCount(0);
-  await expect(signInDialog(page).getByLabel('主机密码')).toHaveValue('typed-meanwhile');
+  await expect(signInDialog(page).getByLabel('主机密钥')).toHaveValue('typed-meanwhile');
   await expect(signInDialog(page).getByRole('button', { name: '连接', exact: true })).toBeEnabled();
 });

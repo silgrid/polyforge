@@ -29,18 +29,10 @@
         <ul id="hosts" aria-labelledby="hosts-title"></ul>
         <p id="hosts-empty" class="hint" hidden></p>
         <p id="action-feedback" class="action-feedback" role="status" hidden></p>
-        <button type="button" id="native-setup" class="button primary">安装远程 Linux 原生主机</button>
-        <details id="add">
+        <button type="button" id="native-setup" class="button primary">添加远程主机（SSH）</button>
+        <details id="add" class="manual-add">
           <summary id="add-title"></summary>
-          <form aria-labelledby="add-title" novalidate>
-            <label for="host-name"></label>
-            <input id="host-name" name="name" autocomplete="off" spellcheck="false" />
-            <label for="host-address"></label>
-            <input id="host-address" name="origin" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://host.example.com:8443" />
-            <label for="host-key"></label>
-            <input id="host-key" name="key" type="password" autocomplete="off" />
-            <button type="submit" class="button primary"></button>
-          </form>
+          <div id="manual-add-host"></div>
         </details>
       </section>
       <p role="status" id="status"></p>

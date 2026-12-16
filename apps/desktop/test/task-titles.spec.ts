@@ -16,7 +16,7 @@ for (const width of [1440, 390]) test.describe(`task titles at ${width}px`, () =
     await page.route(url => url.pathname === '/api/polyforge/tasks', route => route.fulfill({ json: { tasks, pairs: [] } }));
     await page.goto('/');
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByLabel('主机密钥').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     const toggle = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
     await expect(toggle).toBeEnabled();

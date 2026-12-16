@@ -12,7 +12,7 @@ import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
 type MenuIcon = ComponentType<{ name: 'station' | 'chevron' | 'check' | 'plus' | 'more' }>;
-const { menu, offline: offlineCopy } = WORKSTATION_COPY;
+const { menu, offline: offlineCopy, manual: manualCopy } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
   /** The menu's <details>, so the page can close it when a dialog or the settings open. */
@@ -177,10 +177,10 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
         <button type="button" className="shell-button" disabled={waiting} onClick={() => {
           close();
           if (phone) phone.openList();
-          else onAdd();
-        }}><Icon name="plus" />{phone ? menu.phoneAdd : menu.add}</button>
-        {!phone && onNative && <button type="button" className="shell-button" disabled={waiting}
-          onClick={() => { close(); onNative(); }}>远程 Linux 原生主机…</button>}
+          else (onNative ?? onAdd)();
+        }}><Icon name="plus" />{phone ? menu.phoneAdd : manualCopy.sshEntryMain}</button>
+        {!phone && <button type="button" className="shell-button" disabled={waiting}
+          onClick={() => { close(); onAdd(); }}>{manualCopy.advancedEntry}</button>}
       </div>}
     </div>
   </details>;

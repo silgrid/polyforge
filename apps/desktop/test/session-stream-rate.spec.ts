@@ -30,7 +30,7 @@ async function open(page: Page, session: string) {
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: session, exact: true }).click();
   await expect(thread(page).locator('article.session-message').first()).toBeVisible();

@@ -17,7 +17,7 @@ async function signedIn(page: Page) {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();

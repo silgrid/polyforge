@@ -16,7 +16,7 @@ const labels = { jobs: '运行态', files: '文件', messages: '团队消息', s
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
   await expect(page.locator('.conversation-pane[data-session="seed-pi"]')).toBeVisible();

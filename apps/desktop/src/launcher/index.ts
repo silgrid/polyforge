@@ -1,8 +1,10 @@
 import { version } from '../../package.json';
+import type { Root } from 'react-dom/client';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { createAction } from '@polyforge/ui/kit/browser';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
+import { launcherHosts } from './manual-host.ts';
 
 declare global {
   interface Window { polyforgeLauncher: Launcher }
@@ -16,11 +18,6 @@ const hostList = $<HTMLUListElement>('#hosts');
 const hostsEmpty = $<HTMLElement>('#hosts-empty');
 const add = $<HTMLDetailsElement>('#add');
 const nativeSetup = $<HTMLButtonElement>('#native-setup');
-const form = $<HTMLFormElement>('#add form');
-const nameInput = $<HTMLInputElement>('#host-name');
-const addressInput = $<HTMLInputElement>('#host-address');
-const keyInput = $<HTMLInputElement>('#host-key');
-const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
 const status = $('#status');
 const feedback = $<HTMLElement>('#action-feedback');
 // The quit's box (main/app-quit.ts): this page shows only it, until the app quits.
@@ -36,12 +33,8 @@ $('#version').textContent = `Polyforge v${version}`;
 $('#connection-title').textContent = copy.launcher.heading;
 $('#hosts-title').textContent = copy.launcher.saved;
 hostsEmpty.textContent = copy.launcher.empty;
-$('#add-title').textContent = copy.launcher.form;
-form.querySelector('label[for=host-name]')!.textContent = copy.dialog.name;
-nameInput.placeholder = copy.dialog.namePlaceholder;
-form.querySelector('label[for=host-address]')!.textContent = copy.dialog.address;
-form.querySelector('label[for=host-key]')!.textContent = copy.dialog.key;
-submit.textContent = copy.launcher.submit;
+nativeSetup.textContent = copy.manual.sshEntryMain;
+$('#add-title').textContent = copy.manual.advancedEntry;
 // The window shows only after this page has loaded, so the first frame already has the theme.
 const showTheme = (dark: boolean) => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; };
 showTheme(window.polyforgeLauncher.dark);
@@ -62,7 +55,7 @@ function updateButtons() {
     if (mine) { button.dataset.busy = 'true'; button.setAttribute('aria-busy', 'true'); }
     else { delete button.dataset.busy; button.removeAttribute('aria-busy'); }
   }
-  for (const control of [nameInput, addressInput, keyInput, submit, nativeSetup]) control.disabled = busy;
+  nativeSetup.disabled = busy;
   feedback.textContent = snapshot.slow;
   feedback.hidden = !snapshot.slow;
   for (const node of document.querySelectorAll<HTMLElement>('[data-action-feedback]')) {
@@ -341,8 +334,6 @@ document.addEventListener('keydown', event => {
 async function refreshHosts() {
   try {
     rows = await window.polyforgeLauncher.workstations();
-    // The form starts open while there is no remote host to pick.
-    add.open = !rows.some(row => !row.local);
     renderHosts();
   } catch { showStatus('无法读取已保存的主机。'); }
 }
@@ -528,32 +519,48 @@ if (quitView) {
 } else {
   showConnection();
 }
-nativeSetup.addEventListener('click', async () => {
+async function openLauncherWizard() {
   try {
     const { openNativeSetup } = await import('./native-setup.tsx');
     if (!busy) await openNativeSetup(nativeSetup);
   } catch {
     showStatus('无法打开原生主机安装，请重试。');
   }
-});
-form.addEventListener('submit', async event => {
-  event.preventDefault();
-  if (busy) return;
-  const input = { name: nameInput.value, origin: addressInput.value, key: keyInput.value };
-  showStatus(copy.menu.opening(input.name.trim() || input.origin.trim()), true);
+}
+nativeSetup.addEventListener('click', () => { void openLauncherWizard(); });
+
+// 「手动添加（高级）」: collapsed until opened; the shared WorkstationDialog mounts on first expand and unmounts on close.
+let manualRoot: Root | undefined;
+function unmountManual() {
+  const root = manualRoot;
+  manualRoot = undefined;
+  root?.unmount();
+  $('#manual-add-host').replaceChildren();
+}
+function closeManual() {
+  unmountManual();
+  add.open = false;
+}
+async function mountManual() {
+  if (manualRoot) return;
   try {
-    const result = await window.polyforgeLauncher.addWorkstation(input);
-    if (!result.ok) {
-      showStatus(result.message);
-      const fields: Record<string, HTMLInputElement> = { name: nameInput, origin: addressInput, key: keyInput };
-      const field = fields[result.field ?? 'origin'] ?? addressInput;
-      field.focus();
-      return;
-    }
-    showStatus('');
-    form.reset();
-    add.open = false;
+    const [{ createRoot }, { createElement }, { WorkstationDialog }] = await Promise.all([
+      import('react-dom/client'), import('react'), import('../renderer/settings/WorkstationDialog.tsx'),
+    ]);
+    if (!add.open || manualRoot) return;
+    manualRoot = createRoot($('#manual-add-host'));
+    manualRoot.render(createElement(WorkstationDialog, {
+      hosts: launcherHosts(() => rows),
+      title: copy.manual.formTitle,
+      onClose: closeManual,
+      onSsh: () => { closeManual(); void openLauncherWizard(); },
+      onAdded: () => { closeManual(); void refreshHosts(); },
+    }));
   } catch {
-    showStatus(`无法保存${TERM.host}，请重试。`);
+    showStatus('无法打开手动添加，请重试。');
   }
+}
+add.addEventListener('toggle', () => {
+  if (add.open) void mountManual();
+  else unmountManual();
 });
