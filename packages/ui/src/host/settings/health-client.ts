@@ -16,7 +16,7 @@ export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: 
 export type HealthDisk = { totalBytes: number; usedBytes: number; availableBytes: number };
 const activeStates = ['active', 'inactive', 'failed', 'transitioning', 'not-found', 'unknown'] as const;
 export type UnitHealth = { active: typeof activeStates[number]; enabled: boolean | null };
-export type NativeServices = { aihub: UnitHealth; station: UnitHealth; hold: boolean | null; unfinished: boolean | null };
+export type NativeServices = { supervisor?: UnitHealth; aihub: UnitHealth; station: UnitHealth; hold: boolean | null; unfinished: boolean | null };
 // The Mac host's own node ships with the Bundle and cannot be missing: an unreadable answer is a state, not an absence.
 const tailscaleStates = ['unavailable', 'signed-out', 'not-running', 'no-certificate',
   'serve-unavailable', 'serve-not-ready', 'serving'] as const;
