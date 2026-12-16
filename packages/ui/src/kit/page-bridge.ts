@@ -16,7 +16,7 @@ export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchec
  * cannot be reached (firewall the row's port and the one after it, the preview port), a pinned certificate the host
  * does not serve, a host version this client cannot work with, or a saved key the host refused.
  */
-export type WorkstationOfflineReason = 'unreachable' | 'cert-untrusted' | 'cert-mismatch' | 'incompatible' | 'auth-expired' | 'https-required';
+export type WorkstationOfflineReason = 'unreachable' | 'cert-untrusted' | 'cert-mismatch' | 'incompatible' | 'auth-expired' | 'https-required' | 'disconnected';
 export type SshFailureCode =
   | 'invalid' | 'busy' | 'not-found' | 'unreachable' | 'timeout'
   | 'host-unknown' | 'host-changed'

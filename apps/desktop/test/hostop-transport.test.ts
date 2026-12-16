@@ -133,17 +133,14 @@ const launch = (op: HostOpRequest) => buildHostOpLaunch('linux-user', buildHostO
 test('launch plans preserve argument boundaries across root, user and local modes', () => {
   const argv = buildHostOpArgv(op);
   assert.deepEqual(argv, cmd);
-  assert.throws(() => buildHostOpLaunch('linux-root', argv), /invalid systemd/);
   const root = buildHostOpArgv({ ...op, releaseDir: `/opt/polyforge/releases/${op.to}` });
-  const systemd = buildHostOpLaunch('linux-root', root);
-  assert.match(systemd.argv[1]!, new RegExp(`^--unit=polyforge-op-${op.id}-[0-9a-f]{8}$`));
-  assert.deepEqual(systemd, { method: 'exec', argv: ['/usr/bin/systemd-run', systemd.argv[1], '--collect', '--', ...root] });
-  // Two launches of one operation (a rerun from two clients) are two units; the host's claim picks the one that runs.
-  assert.notEqual(buildHostOpLaunch('linux-root', root).argv[1], systemd.argv[1]);
-  assert.deepEqual(buildHostOpLaunch('linux-user', argv), {
+  const detached = {
     method: 'exec', argv: ['/bin/sh', '-c', 'exec /usr/bin/setsid -f /usr/bin/nohup /usr/bin/env -u NODE_OPTIONS -u NODE_PATH "$@" </dev/null >/dev/null 2>&1',
-      'hostop', ...cmd],
-  });
+      'hostop', ...root],
+  };
+  assert.deepEqual(buildHostOpLaunch('linux-root', root), detached);
+  assert.deepEqual(buildHostOpLaunch('linux-user', root), detached);
+  assert.equal(buildHostOpLaunch('linux-root', root).argv.includes('/usr/bin/systemd-run'), false);
   assert.deepEqual(buildHostOpLaunch('local', argv), {
     method: 'spawn', argv: cmd, options: { detached: true, stdio: 'ignore' },
   });
@@ -397,16 +394,6 @@ test('a replay runs the command recorded on the host, not one rebuilt from the c
   assert.equal(result.status, 'resume');
   if (result.status !== 'resume') return;
   assert.deepEqual(result.argv, [...cmd.with(8, 'another client'), '--resume']);
-});
-
-test('an uninstall waiting for sudo is reported, not replayed', async t => {
-  const host = fakeHost(t);
-  const { transport } = host.connect();
-  host.save({ ...state, step: 'uninstall-system' });
-  host.append(op.id, event('wait', { step: 'uninstall-system', code: 'needs-sudo' }));
-  assert.equal((await pollHostOp(transport, host.host, op)).status, 'needs-sudo');
-  host.append(op.id, event('start', { step: 'uninstall-system' }));
-  assert.equal((await pollHostOp(transport, host.host, op)).status, 'resume');
 });
 
 test('an uninstall whose bundle is gone is finished by the client: rm -rf, committed, record archived', async t => {

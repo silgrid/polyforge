@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { nativeIntentKey } from '../src/main/native-ordinary-install.ts';
+import { nativeIntentKey } from '../src/main/remote-install-native.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';

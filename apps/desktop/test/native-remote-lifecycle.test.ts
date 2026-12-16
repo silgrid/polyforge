@@ -29,7 +29,7 @@ function fixture() {
     if (args[3] === 'hostop-read') return args[4].endsWith('/host-op.json') ? (f.files.stateJson === '' ? result('', 44) : result(f.files.stateJson)) : result(f.files.eventJsonl);
     if (args[3] === 'hostop-pid') return f.dead ? result(`${state.bootId}\nabsent\n`) : result(`${state.bootId}\n7 (node) S ${Array(18).fill('0').join(' ')} 10 more\n`);
     if (args[2] === 'request') return f.reply;
-    if (args[0] === '/usr/bin/systemd-run' || args[3] === 'hostop') return result();
+    if (args[3] === 'hostop') return result();
     assert.fail('unexpected fixture command');
   } };
   return { f, transport };
@@ -39,11 +39,10 @@ test('uninstall launches the current release detached for either account', async
   const { f, transport } = fixture();
   assert.deepEqual(buildHostOpArgv(op), argv);
   await startHostOp(transport, 'linux-root', op);
-  const unit = f.calls.at(-1)?.[1] ?? '';
-  assert.match(unit, new RegExp(`^--unit=polyforge-op-${op.id}-[0-9a-f]{8}$`));
-  assert.deepEqual(f.calls.at(-1), ['/usr/bin/systemd-run', unit, '--collect', '--', ...argv]);
-  await startHostOp(transport, 'linux-user', op);
   assert.deepEqual(f.calls.at(-1)?.slice(3), ['hostop', ...argv]);
+  const root = f.calls.at(-1);
+  await startHostOp(transport, 'linux-user', op);
+  assert.deepEqual(f.calls.at(-1), root);
 });
 
 test('uninstall reads the current release, persists its intent after confirmation and then launches', async () => {

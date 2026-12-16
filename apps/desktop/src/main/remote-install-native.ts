@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
@@ -8,13 +8,17 @@ import { isRecord } from '@polyforge/contract';
 import type { HostOpState } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
-import { nativeIntentKey, rootSetupArgv, runSudo, uninstallProgram } from './native-ordinary-install.ts';
+import { stationLogExcerptText } from './darwin-host.ts';
 import type { NativeHostCandidate, NativeHostSelection } from './native-host-catalogue.ts';
 import { pollHostOp, probeHostOpOwner, readActiveHostOp, readHostRecords, resumeHostOp, startHostOp } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { lifecycleRequestOffer, sendLifecycleRequest } from './remote-install-lifecycle.ts';
 import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
 import type { SshConnection } from './ssh-session.ts';
+
+export function nativeIntentKey(target: SshTarget, key: SshHostKey): string {
+  return createHash('sha256').update(JSON.stringify([target.host, target.port, target.user, key.fingerprint])).digest('hex');
+}
 
 const blocked = {
   'pid-unknown': '无法确认主机操作进程；没有重跑。',
@@ -42,8 +46,6 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
     }
     case 'running': case 'waiting': case 'stuck': return { status, events };
     case 'resume': return { status: 'running', events, interrupted: true, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
-    case 'needs-sudo': return { status: 'waiting', events, needsSudo: true, reason: '服务已停止；请输入 sudo 密码以删除系统服务，然后继续卸载。',
-      afterSudo: () => resume(inspection) };
     case 'busy': case 'interrupted': {
       // Another client's operation: the card shows it (busy while its owner lives, an interruption once it does not).
       const shown = trimHostOpEvents(events);
@@ -68,7 +70,7 @@ export type NativeDesktop = {
 };
 
 type DesktopLogin = { desktop: NativeDesktop; userData: string; target: SshTarget; hostKey: SshHostKey;
-  connection: SshConnection; open: NativeDeps['open']; password?: string };
+  connection: SshConnection; open: NativeDeps['open'] };
 
 async function ordinaryAccount(connection: SshConnection, user: string): Promise<OrdinaryNativeAccount> {
   const r = await connection.execArgv(['getent', 'passwd', user], null);
@@ -88,9 +90,9 @@ function resumedOp(state: HostOpState): NativeAdoptedOp {
     ...(state.cmd.includes('--delete-data') && { deleteData: true }) };
 }
 
-/** One desktop action on its SSH session; an ordinary account's password, if given, serves only this action's sudo. */
+/** One desktop action on its SSH session. */
 export async function nativeUIFlow(input: DesktopLogin) {
-  const { desktop, userData, target, hostKey, connection, open, password } = input;
+  const { desktop, userData, target, hostKey, connection, open } = input;
   const transport = { exec: connection.execArgv.bind(connection) };
   const long = { exec: (argv: readonly string[], stdin: string | null) => transport.exec(argv, stdin, 660_000) };
   const account = target.user === 'root' ? undefined : await ordinaryAccount(connection, target.user);
@@ -161,13 +163,9 @@ export async function nativeUIFlow(input: DesktopLogin) {
       return resumedOp(active.state);
     },
     stationLog: async () => {
-      const r = await transport.exec(['journalctl', '-u', 'polyforge-station', '-n', '20', '--no-pager'], null);
-      return r.code === 0 ? r.stdout.slice(0, 8000) : '';
+      const r = await transport.exec(['/bin/sh', '-c', 'tail -n 200 -- "$1" 2>/dev/null || true', 'polyforge-station-log', `${hostDir}/logs/station.log`], null);
+      return stationLogExcerptText(r.stdout);
     },
-    ...(account && {
-      setup: (archive: string, sha256: string) => runSudo(transport, rootSetupArgv(archive, sha256, account.user), password),
-      removeSystem: () => runSudo(transport, uninstallProgram, password),
-    }),
     readIntent,
     writeIntent,
     clearIntent,

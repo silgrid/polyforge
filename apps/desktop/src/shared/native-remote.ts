@@ -1,7 +1,7 @@
 import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
 import { X509Certificate } from 'node:crypto';
 import { parseHostCert } from '@polyforge/host';
-import type { HostOpEvent, HostOpState } from '@polyforge/host';
+import type { HostOpEvent, HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
@@ -100,8 +100,6 @@ export type NativeProgress = {
   busy?: NativeBusyOp;
   /** 中断语义：own 操作已自动续跑（现有 resume 语义），或外来操作的属主已死（busy 卡换中断标题）。 */
   interrupted?: true;
-  /** An ordinary uninstall waits for the root uninstall program, run with the account's sudo password. */
-  needsSudo?: true;
 };
 /** The operation host-op.json names, as the busy card shows it (the recorded command line stays in main). */
 export type NativeBusyOp = {
@@ -129,7 +127,7 @@ export type NativeDeps = {
   catalogue(platform: NativePlatform): Promise<NativeChannelCandidate | null>;
   start(op: NativeOp): Promise<void>;
   poll(dir: string, op: NativeOp | NativeAdoptedOp, recovery?: NativeRecovery): Promise<NativeProgress & {
-    resume?: { run(): Promise<void>; recovery: NativeRecovery }; afterSudo?(): Promise<void>;
+    resume?: { run(): Promise<void>; recovery: NativeRecovery };
   }>;
   readIntent(): Promise<NativeIntent | null>;
   writeIntent(intent: NativeIntent): Promise<void>;
@@ -146,9 +144,6 @@ export type NativeDeps = {
   resumeActive?(hostDir: string): Promise<NativeAdoptedOp | null>;
   /** The station service's last log lines, read-only over SSH; '' when this account cannot read them. */
   stationLog?(): Promise<string>;
-  /** Ordinary accounts only: the one sudo call of a first install (system files) and of an uninstall. */
-  setup?(archive: string, sha256: string): Promise<void>;
-  removeSystem?(): Promise<void>;
   request?(op: NativeOp | NativeAdoptedOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
   newId(): string;
   version(origin: string, cert?: string): Promise<unknown>;
@@ -265,15 +260,13 @@ case $old in ''|"$4"|*[!A-Za-z0-9.+-]*) exit 0 ;; esac
 ! grep -qsF "\\"$old\\"" "$1/previous.json" "$1/host-op.json" "$1/host-op.last.json" || exit 0
 rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar"`;
 
-const stationService = ['systemctl', 'show', '--property=LoadState,User', '--', 'polyforge-station.service'];
+const ownerStat = `[ -e "$1" ] || exit 44
+stat -c %u -- "$1"`;
+const legacyUnits = ['test', '-e', '/etc/systemd/system/polyforge-station.service', '-o', '-e', '/etc/systemd/system/polyforge-aihub.service'];
+const toolsScript = 'for tool in curl tar sha256sum setsid nohup openssl; do command -v "$tool" >/dev/null || exit 1; done';
+const ownerCopy = { pass: '主机文件归属正确。', fail: '主机由其他账户安装，无法确认归属。' };
 type Probe = Awaited<ReturnType<NativeDeps['exec']>>;
 const isRoot = (reply: Probe) => reply.code === 0 && !reply.stderr && reply.stdout.trim() === '0';
-function stationOwner(unit: Probe) {
-  const owner = /^User=(.*)$/m.exec(unit.stdout)?.[1];
-  const loaded = /^LoadState=(.*)$/m.exec(unit.stdout)?.[1];
-  const own = unit.code === 0 && !unit.stderr && loaded === 'loaded' && (owner === '' || owner === 'root' || owner === '0');
-  return { loaded, own };
-}
 const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fail');
 export const deletedReason = '已卸载并删除数据；工作空间和主机列表条目保留。';
 
@@ -347,18 +340,20 @@ export class NativeRemote {
     return previous;
   }
 
+  /** host.json's owner matches this login's account; an absent file (not installed) passes. */
+  private async ownsHost(hostDir: string, uid: string): Promise<boolean> {
+    const r = await this.deps.exec(['sh', '-c', ownerStat, 'native-owner', `${hostDir}/host.json`], null);
+    return r.code === 44 || r.code === 0 && !r.stderr && r.stdout.trim() === uid;
+  }
+
   private async gather(userPort?: number) {
     const ordinary = this.account;
-    const [machine, account, kernel, glibc, systemd, pid1, unit] = await Promise.all([
-      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
-      this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
-    ]);
-    const [listeners, hostJson, disk, tools, git, otherPf] = await Promise.all([
-      this.output('ss', '-H', '-ltnp'), this.output('cat', '--', `${this.hostDir}/host.json`),
-      this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
-      this.output('sh', '-c', ordinary ? 'for tool in tar sha256sum sudo setsid nohup openssl; do command -v "$tool" >/dev/null || exit 1; done' :
-        'for tool in curl tar sha256sum systemd-run openssl; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
-      this.deps.exec(['sh', '-c', otherPfProbe], null),
+    const [machine, account, glibc, tools, git, otherPf, hostJson, legacy, owner, listeners, disk] = await Promise.all([
+      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('getconf', 'GNU_LIBC_VERSION'),
+      this.output('sh', '-c', toolsScript), this.output('git', '--version'),
+      this.deps.exec(['sh', '-c', otherPfProbe], null), this.output('cat', '--', `${this.hostDir}/host.json`),
+      this.deps.exec(legacyUnits, null), this.ownsHost(this.hostDir, ordinary?.uid ?? '0'),
+      this.output('ss', '-H', '-ltnp'), this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
     ]);
     const configured = configuredPorts(json(hostJson ?? ''));
     const named = userPort !== undefined && (!Number.isInteger(userPort) || userPort < 1024 || userPort > 65534);
@@ -369,26 +364,17 @@ export class NativeRemote {
     const check = (id: string, ok: unknown, yes: string, no: string, severity: 'warn' | 'fail' = 'fail') =>
       checks.push({ id, status: ok ? 'pass' : severity, message: ok ? yes : no });
     const libc = /^glibc (\d+)\.(\d+)$/.exec(glibc ?? '');
-    const station = stationOwner(unit);
-    const { loaded } = station;
-    const own = ordinary ? unit.code === 0 && !unit.stderr && loaded === 'loaded' && /^User=(.*)$/m.exec(unit.stdout)?.[1] === ordinary.user : station.own;
     const root = isRoot(account);
     const diskRows = disk?.split('\n').slice(1);
     check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
     if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
       `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
     else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
-    check('systemd', systemd?.startsWith('systemd ') && pid1 === 'systemd', 'systemd 已运行。', '需要以 systemd 启动；WSL2 请开启 [boot] systemd=true。');
-    if (/microsoft/i.test(kernel ?? '')) {
-      const wsl = await this.output('cat', '--', '/etc/wsl.conf');
-      const boot = /(?:^|\n)\s*\[boot\]\s*\n([^]*?)(?=\n\s*\[|$)/i.exec(wsl ?? '')?.[1];
-      check('wsl', /^\s*systemd\s*=\s*true\s*(?:[#;].*)?$/im.test(boot ?? ''), 'WSL2 已启用 systemd。', '请在 /etc/wsl.conf 的 [boot] 段开启 systemd=true 后重启 WSL2。');
-    }
     check('glibc', libc && (+libc[1] > 2 || +libc[1] === 2 && +libc[2] >= 28), 'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
-    check('tools', tools !== undefined, '安装工具齐全。', ordinary ? '请安装 tar、sha256sum、sudo、setsid、nohup 和 openssl。' :
-      '请安装 curl、tar、sha256sum、systemd-run 和 openssl。');
+    check('tools', tools !== undefined, '安装工具齐全。', '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。');
     check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn');
-    check('owner', own || loaded === 'not-found', '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
+    check('owner', owner, ownerCopy.pass, ownerCopy.fail);
+    check('legacy-units', legacy.code === 1, '没有旧的 systemd 单元。', '发现旧的 systemd 单元，请先移除后重试。');
     // A pf of the account's own (an interactive install) runs beside the host's own directories; warn, never block.
     if (otherPfRunning(otherPf.code)) checks.push({ id: 'other-pf-daemon', status: 'warn', message: WORKSTATION_COPY.check.otherPf });
     checks.push(ports
@@ -397,12 +383,7 @@ export class NativeRemote {
         '端口需为 1024–65534 之间的整数。' : (picked as { error: string }).error });
     check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。',
       ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
-    if (ordinary) {
-      const killUser = await this.output('/usr/bin/busctl', 'get-property', 'org.freedesktop.login1', '/org/freedesktop/login1',
-        'org.freedesktop.login1.Manager', 'KillUserProcesses');
-      check('detach', killUser === 'b false', '断开 SSH 后保留主机操作。', '不能确认 SSH 退出后保留普通账户进程。');
-    }
-    const current = (ordinary ? own : root) ? await this.currentVersion() : undefined;
+    const current = (ordinary ? owner : root) ? await this.currentVersion() : undefined;
     const usable = platform && (root || ordinary);
     const [artifacts, channel] = usable ? await Promise.all([this.catalog(platform), this.deps.catalogue(platform).catch(() => undefined)]) : [[], null];
     if (usable) check('channel', channel !== undefined, '已读取更新频道。', '暂时连不上频道；仍可安装开发版。', 'warn');
@@ -411,13 +392,9 @@ export class NativeRemote {
       previous: root || current ? await this.previous() : undefined, ports };
   }
 
-  /** An ordinary account sees a root-owned installation (a resolvable root current or a root station unit). A leftover
-   * root host.json from a data-keeping uninstall is not an installation: the root current link is gone with it. */
+  /** An ordinary account sees a root-owned installation only through a resolvable /opt/polyforge/current. */
   private async rootLayoutSeen(): Promise<boolean> {
-    if (!this.account) return false;
-    if (await this.versionAt(installDir) !== undefined) return true;
-    const station = stationOwner(await this.deps.exec(stationService, null));
-    return station.loaded === 'loaded' && station.own;
+    return this.account !== undefined && await this.versionAt(installDir) !== undefined;
   }
 
   private async versionAt(installDir: string): Promise<string | undefined> {
@@ -452,10 +429,10 @@ export class NativeRemote {
   private async connectPreflight(version: string, installDirUsed: string, hostDir: string,
     owner: NativeConnectInfo['owner'], rootInstall: boolean): Promise<NativePreflight> {
     const ordinary = this.account;
-    const [machine, account, systemd, pid1, hostJson, keyResult] = await Promise.all([
-      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('systemctl', '--version'),
-      this.output('ps', '-p', '1', '-o', 'comm='),
+    const [machine, account, hostJson, keyResult, hostOwner] = await Promise.all([
+      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null),
       this.output('cat', '--', `${hostDir}/host.json`), this.deps.exec(['cat', '--', `${hostDir}/host-key`], null),
+      this.ownsHost(hostDir, ordinary?.uid ?? '0'),
     ]);
     const platform = platformOf(machine);
     const root = isRoot(account);
@@ -466,7 +443,7 @@ export class NativeRemote {
     if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
       `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
     else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
-    check('systemd', systemd?.startsWith('systemd ') && pid1 === 'systemd', 'systemd 已运行。', '需要以 systemd 启动；WSL2 请开启 [boot] systemd=true。');
+    check('owner', hostOwner, ownerCopy.pass, ownerCopy.fail);
     const record = json(hostJson ?? '');
     const originOk = isRecord(record) && typeof record.origin === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin);
     const key = keyResult.stdout.replace(/\r?\n$/, '');
@@ -585,17 +562,6 @@ export class NativeRemote {
     return true;
   }
 
-  /** Runs the root uninstall program with sudo, then resumes the waiting uninstall. */
-  async continueUninstall(): Promise<boolean> {
-    const intent = await this.deps.readIntent();
-    if (intent?.op.kind !== 'uninstall' || !this.deps.removeSystem) return false;
-    const progress = await this.deps.poll(this.hostDir, intent.op, intent.recovery);
-    if (!progress.afterSudo) return false;
-    await this.deps.removeSystem();
-    await progress.afterSudo();
-    return true;
-  }
-
   async sendRequest(target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
     const intent = await this.deps.readIntent();
     // The busy card ends an operation this client never started, so its target names another id (or none saved yet).
@@ -606,6 +572,27 @@ export class NativeRemote {
   /** The station service's last log lines (read-only), for an install's failure card. */
   async stationLog(): Promise<string> {
     return await this.deps.stationLog?.() ?? '';
+  }
+
+  /** The host's read-only status, read by the current release's hostop over SSH. */
+  async hostStatus(): Promise<HostStatus> {
+    const reply = await this.deps.exec([`${this.installDir}/current/runtime/bin/node`, `${this.installDir}/current/hostop/hostop.mjs`, 'status'], null);
+    const value = reply.code === 0 ? json(reply.stdout.trim()) : undefined;
+    if (!isRecord(value) || value.v !== 1 || typeof value.installed !== 'boolean' || typeof value.hold !== 'boolean' ||
+        !isRecord(value.services) || !isRecord(value.ports) || !isRecord(value.logs)) {
+      throw new NativeClientError('无法读取主机状态。');
+    }
+    return value as unknown as HostStatus;
+  }
+
+  /** Starts the host's supervisor from the current release; refuses with the hostop result when it cannot start. */
+  async startHost(): Promise<HostStartResult> {
+    const reply = await this.deps.exec([`${this.installDir}/current/runtime/bin/node`, `${this.installDir}/current/hostop/hostop.mjs`, 'start-host'], null);
+    const value = reply.code === 0 ? json(reply.stdout.trim()) : undefined;
+    if (!isRecord(value) || typeof value.started !== 'boolean' || value.started === false && typeof value.reason !== 'string') {
+      throw new NativeClientError('无法启动主机。');
+    }
+    return value as unknown as HostStartResult;
   }
 
   /** The interruption card's 「续跑」: replays the recorded command with --resume and adopts the operation. */
@@ -651,21 +638,17 @@ export class NativeRemote {
       const found = await this.release(to);
       if (found) {
         this.checkCompatibility(found.meta, to);
-        return { to, releaseDir: `${this.releases}/${to}`, releaseSource: found.source, archive: undefined, ports: undefined };
+        return { to, releaseDir: `${this.releases}/${to}`, releaseSource: found.source, ports: undefined };
       }
     }
     const { checks, artifacts, channel, ports } = await this.gather(input.kind === 'install' ? input.port : undefined);
     if (failed(checks)) throw new NativeClientError('主机预检未通过，请重新检查。');
     const dev = artifacts.find(item => item.version === to);
-    let artifact: Artifact, archive: string;
-    if (dev) {
-      artifact = { version: to, sha256: await this.devDigest(dev), source: { type: 'dev', path: dev.path } };
-      archive = dev.path;
-    } else if (channel?.version === to) {
-      artifact = { version: to, sha256: channel.sha256, source: { type: 'channel', url: channel.url } };
-      archive = `${this.releases}/.dl/${to}.tar`;
-    } else throw new NativeClientError('找不到选定的版本，请重新检查。');
-    return { to, ...await this.fetch(artifact), archive, ports };
+    let artifact: Artifact;
+    if (dev) artifact = { version: to, sha256: await this.devDigest(dev), source: { type: 'dev', path: dev.path } };
+    else if (channel?.version === to) artifact = { version: to, sha256: channel.sha256, source: { type: 'channel', url: channel.url } };
+    else throw new NativeClientError('找不到选定的版本，请重新检查。');
+    return { to, ...await this.fetch(artifact), ports };
   }
 
   /** The upgrade this host's last finished operation rolled back is not offered again by itself; manual upgrade still is. */
@@ -716,7 +699,6 @@ export class NativeRemote {
 
   async start(input: NativeStart): Promise<void> {
     await this.requireIdle();
-    if (input.kind === 'install' && this.account && !this.deps.setup) throw new NativeClientError('普通账户安装需要一次 sudo。');
     let op: NativeOp;
     const identity = { id: this.deps.newId(), client: 'desktop' };
     if (input.kind === 'rollback') {
@@ -739,9 +721,7 @@ export class NativeRemote {
       op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
         releaseSource: currentSource, targetSource };
     } else {
-      const { to, releaseDir, releaseSource, archive, ports } = await this.prepareRelease(input);
-      // An ordinary account's install writes its system files with one sudo before the operation starts.
-      if (input.kind === 'install' && this.account) await this.deps.setup!(archive!, releaseSource.sha256);
+      const { to, releaseDir, releaseSource, ports } = await this.prepareRelease(input);
       const candidate = { ...identity, to, releaseDir, releaseSource };
       // Unreachable in practice: preflight already fails without a choice; the type needs the pair on every install.
       if (input.kind === 'install' && !ports) throw new NativeClientError('主机预检未通过，请重新检查。');
@@ -777,15 +757,15 @@ export class NativeRemote {
     const intent = await this.deps.readIntent();
     if (!intent) return await this.foreign();
     const observed = await this.observe(intent);
-    const { resume, status, events, reason, requestTarget, needsSudo, busy, interrupted } = observed;
+    const { resume, status, events, reason, requestTarget, busy, interrupted } = observed;
     if (resume) {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
     }
     // A committed readdress keeps its intent until main has applied the new origin and certificate to the saved record;
     // a failed update then retries on the next poll instead of leaving the record behind.
-    const pendingReaddress = intent.op.kind === 'readdress' && status === 'committed' && !needsSudo;
-    if (['committed', 'rolled-back', 'failed'].includes(status) && !needsSudo && !pendingReaddress) {
+    const pendingReaddress = intent.op.kind === 'readdress' && status === 'committed';
+    if (['committed', 'rolled-back', 'failed'].includes(status) && !pendingReaddress) {
       await this.deps.clearIntent?.();
     } else if (!pendingReaddress && await this.expiredIntent(intent, observed)) {
       await this.deps.clearIntent?.();
@@ -793,7 +773,7 @@ export class NativeRemote {
     }
     // A saved intent already at its end cannot hide a fresh foreign operation: the busy card still shows it.
     const afterEnd = ['committed', 'rolled-back', 'failed'].includes(status) ? await this.foreign(intent.op.id) : undefined;
-    return afterEnd ?? { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }), ...(needsSudo && { needsSudo }),
+    return afterEnd ?? { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }),
       ...(busy && { busy }), ...(interrupted && { interrupted }), ...(intent.op.kind === 'readdress' && { readdress: true as const }),
       ...(!afterEnd && { op: { id: intent.op.id, kind: intent.op.kind,
         ...(intent.op.kind === 'install' && { to: intent.op.to }) } }),

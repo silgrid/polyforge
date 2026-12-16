@@ -3,7 +3,7 @@ import { appendFileSync, closeSync, existsSync, readFileSync, renameSync, writeF
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
-import { isHostOpOwnerAlive, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type TailscaleCli } from '@polyforge/host';
+import { isHostOpOwnerAlive, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type TailscaleCli } from '@polyforge/host';
 import { openHostLog, superviseDarwinHost } from './darwin-supervisor.ts';
 import { parseHostOpState } from './hostop-transport.ts';
 
@@ -220,15 +220,21 @@ export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appNam
   ];
 }
 
-/** The station log as a failure view shows it: the engine's own verdict (its last `pf daemon:` line) and the tail,
- * the same take as the remote dialog's journalctl read. */
+/** The engine's last `pf daemon:` verdict since the latest supervisor start marker, plus the log tail. */
+export function stationLogExcerptText(text: string, lines = 20): string {
+  const all = text.split('\n').filter(line => line.trim() !== '');
+  const marker = all.findLastIndex(line => SERVICE_START_MARKER_RE.test(line));
+  const recent = marker >= 0 ? all.slice(marker + 1) : all;
+  const tail = all.slice(-lines);
+  const verdict = recent.filter(line => line.startsWith('pf daemon:')).at(-1);
+  return `${verdict !== undefined && !tail.includes(verdict) ? `${verdict}\n` : ''}${tail.join('\n')}`.slice(0, 8_000);
+}
+
+/** The station log as a failure view shows it: the engine's own verdict (its last `pf daemon:` line) and the tail. */
 export function stationLogExcerpt(paths: DarwinHostPaths, lines = 20): string {
   let text = '';
   try { text = readFileSync(join(darwinHostLogDir(paths), 'station.log'), 'utf8'); } catch { return ''; }
-  const all = text.split('\n').filter(line => line.trim() !== '');
-  const tail = all.slice(-lines);
-  const verdict = all.filter(line => line.startsWith('pf daemon:')).at(-1);
-  return `${verdict !== undefined && !tail.includes(verdict) ? `${verdict}\n` : ''}${tail.join('\n')}`.slice(0, 8_000);
+  return stationLogExcerptText(text, lines);
 }
 
 /** A log's last lines — hostop's own words for why it never came up. */

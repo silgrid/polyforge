@@ -10,9 +10,10 @@ import { NATIVE_SETUP } from '../launcher/bridge.ts';
 import { aihubAddress } from '../shared/aihub-upgrade.ts';
 import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
-import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
+import { LAUNCHER_NATIVE_CHECK, NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
 import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRemote } from '../shared/native-remote.ts';
+import type { HostStartResult, HostStatus } from '@polyforge/host';
 import type {
   HostDirectories, SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
@@ -31,8 +32,8 @@ const { ssh: sshCopy } = WORKSTATION_COPY;
 
 /** Every action the native bridge accepts (nativeAction's own check): the wizard and the manage window send the
  * same set whichever side of the bridge they sit on, so the launcher's whitelist is the list itself. */
-const NATIVE_ACTIONS = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue',
-  'readdress', 'station-log', 'resume-interrupted', 'abandon'] as const;
+const NATIVE_ACTIONS = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'readdress',
+  'station-log', 'resume-interrupted', 'abandon', 'status', 'start-host'] as const;
 
 const maxSessions = 4;
 
@@ -65,6 +66,8 @@ export type RemoteInstallDeps = {
   aihubSource?(arch: AihubArch): Promise<AihubSource | null>;
   /** A shared AIHub's upgrade job changed (null: dismissed); for every host page. */
   notifyAihubUpgrade?(aihub: string, job: AihubUpgradeJob | null): void;
+  /** After a check window starts the saved host: main probes that row again after a short delay. */
+  recheckHost?(id: WorkstationId): void;
   login?: LoginOptions;
   native?: NativeDesktop;
 };
@@ -199,10 +202,10 @@ export class RemoteInstaller {
   }
 
   /** A login to a saved target with the app key; its server key must be the remembered one. */
-  private async appKeyLogin(target: SshTarget): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
+  private async appKeyLogin(target: SshTarget): Promise<{ ok: true; connection: SshConnection; hostKey: SshHostKey } | SshFailure> {
     const key = await (await this.sshStore()).appKey();
     const result = await this.login(target, { privateKey: key.privateKey });
-    return result.ok ? { ok: true, connection: result.connection } : this.loginFailure(result, 'key');
+    return result.ok ? { ok: true, connection: result.connection, hostKey: result.hostKey } : this.loginFailure(result, 'key');
   }
 
   private async keyLogin(session: Session): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
@@ -307,20 +310,48 @@ export class RemoteInstaller {
     return this.deps.native !== undefined;
   }
 
+  /** After a check window started the saved host: probe its row once more after a short delay. */
+  private scheduleRecheck(hostId: WorkstationId | undefined) {
+    if (!hostId || !this.deps.saved().some(row => row.id === hostId)) return;
+    this.deps.recheckHost?.(hostId);
+  }
+
+  /** Runs a saved host's 「检查」 over its saved SSH target with the app key; no saved target answers not-found. */
+  async savedHostCheck(owner: number, hostId: unknown, action: unknown): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>> {
+    const desktop = this.deps.native;
+    const input = isRecord(action) ? action : {};
+    if (!desktop || typeof hostId !== 'string' || (input.action !== 'status' && input.action !== 'start-host')) return failure('not-found');
+    const target = (await this.targets())[hostId as WorkstationId];
+    if (!target || !this.deps.saved().some(row => row.id === hostId)) return failure('not-found');
+    const login = await this.appKeyLogin(target);
+    if (!login.ok) return login;
+    try {
+      const { remote } = await nativeUIFlow({ desktop, connection: login.connection, userData: this.deps.userData, target, hostKey: login.hostKey,
+        open: async () => { throw new NativeClientError('检查窗口不登录主机页面。'); } });
+      if (input.action === 'status') return { ok: true as const, status: await remote.hostStatus() };
+      const start = await remote.startHost();
+      this.scheduleRecheck(hostId as WorkstationId);
+      return { ok: true as const, start };
+    } catch (error) {
+      return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : WORKSTATION_COPY.manage.failed });
+    } finally {
+      login.connection.end();
+    }
+  }
+
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
     check?: NativePreflight; progress?: NativeProgress | null;
     opened?: { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }; requested?: boolean;
     manage?: NativeManage; stationLog?: string;
+    status?: HostStatus; start?: HostStartResult;
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
     if (!desktop || typeof input.action !== 'string' || !(NATIVE_ACTIONS as readonly string[]).includes(input.action)) return failure('not-found');
-    const password = typeof input.password === 'string' && input.password !== '' ? input.password : undefined;
-    if (password !== undefined && (password.length > 1024 || /[\0\r\n]/.test(password))) return failure('remote-failed', { message: 'sudo 密码不能包含换行。' });
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       try {
-        const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey, password,
+        const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey,
           open: async (origin, name, key, cert, savedId) => {
             const store = await this.sshStore();
             await bindOpenedHost({
@@ -346,6 +377,13 @@ export class RemoteInstaller {
           await remote.readdress(input.address, input.rotateCert === true);
           return { ok: true as const };
         }
+        if (input.action === 'status' || input.action === 'start-host') {
+          if (input.hostId !== undefined && typeof input.hostId !== 'string') return failure('remote-failed');
+          if (input.action === 'status') return { ok: true as const, status: await remote.hostStatus() };
+          const start = await remote.startHost();
+          this.scheduleRecheck(input.hostId as WorkstationId | undefined);
+          return { ok: true as const, start };
+        }
         if (input.action === 'open' && typeof input.name === 'string') {
           const savedId = typeof input.savedId === 'string' ? input.savedId : undefined;
           return { ok: true as const, opened: await remote.connect(input.name, savedId) };
@@ -366,7 +404,6 @@ export class RemoteInstaller {
             await desktop.confirm(session.target, { kind, version, ...(kind === 'aihub-restore' && { snapshot: snapshot as string }) }) && this.live(session));
           return started ? { ok: true as const } : failure('cancelled');
         }
-        if (input.action === 'continue') return await remote.continueUninstall() ? { ok: true as const } : failure('not-found');
         if (input.action === 'station-log') return { ok: true as const, stationLog: await remote.stationLog() };
         if (input.action === 'resume-interrupted') return await remote.resumeInterrupted() ? { ok: true as const } : failure('not-found');
         if (input.action === 'abandon') { await remote.abandon(); return { ok: true as const }; }
@@ -605,6 +642,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     return core.nativeAction(owner, id, input);
   });
   setup(NATIVE_SETUP.close, false, (owner, id) => core.close(owner, id));
+  setup(LAUNCHER_NATIVE_CHECK, true, (owner, hostId, input) => core.savedHostCheck(owner, hostId, input));
   handle(channel.identity, false, () => core.identity());
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));
@@ -613,6 +651,9 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(NATIVE_REMOTE_IPC.action, true, (owner, id, action) => core.nativeAction(owner, id, action));
   // Any host page acts on its own saved host only; the main process maps the page to the host.
   handle(NATIVE_REMOTE_IPC.update, false, function (_owner, action) { return core.nativeUpdate(host.sender(this)?.id, action); });
+  handle(NATIVE_REMOTE_IPC.check, true, function (owner, hostId, input) {
+    return typeof hostId === 'string' && host.sender(this)?.id === hostId ? core.savedHostCheck(owner, hostId, input) : failure('not-found');
+  });
   // A shared AIHub's SSH target and upgrade: the jobs are the app's, not a page's; their run is detached on the server,
   // so neither a closed page nor quitting stops it. Only the Mac app's pages reach these; a step agent has no way to this
   // process.
