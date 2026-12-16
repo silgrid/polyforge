@@ -72,15 +72,18 @@ const eventsOf = (id: string) => inContainer('cat', `${state}/host/ops/${id}.jso
 const kill9 = () => execFileSync('docker', ['exec', container, 'pkill', '-9', '-f', 'hostop/hostop.mjs'], { stdio: 'ignore' });
 
 // The account's own pf: a foreign AIHub identity and configuration in the account's home directories,
-// planted before anything installs, with a digest that must never change.
+// planted before anything installs, with a digest that must never change. Planted as the account itself:
+// the directories belong to it, the way a pf it runs would leave them.
 const accountHome = root ? '/root' : `/home/${user}`;
 const accountDirs = [`${accountHome}/.local/share/polyforge`, `${accountHome}/.config/polyforge`];
+const inContainerAs = (as: string, ...argv: string[]) =>
+  execFileSync('docker', ['exec', '-u', as, container, ...argv], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const accountDigests = () => accountDirs.map(dir => inContainer('sh', '-c',
   `cd '${dir}' && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1`));
 function plantAccountPf() {
   const identity = JSON.stringify({ v: 1, server: 'http://127.0.0.1:1', user_id: 'usr_foreign', api_key: 'foreign' });
   const config = '[hub.default]\nserver = "http://127.0.0.1:1"\napi_key = "foreign"\n';
-  inContainer('sh', '-c', `mkdir -p '${accountDirs[0]}/cells/default' '${accountDirs[1]}' && ` +
+  inContainerAs(user, 'sh', '-c', `mkdir -p '${accountDirs[0]}/cells/default' '${accountDirs[1]}' && ` +
     `printf '%s' '${identity}' > '${accountDirs[0]}/cells/default/identity.json' && ` +
     `printf '%s' '${config}' > '${accountDirs[1]}/config.toml'`);
 }
