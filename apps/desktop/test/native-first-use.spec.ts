@@ -185,9 +185,11 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
     // A failed check names its fix, the bar marks ② red, and 安装 stays gray with the reason beside it.
     await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup openssl')).toBeVisible();
     const legacyFix = dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]');
-    await expect(legacyFix).toContainText('systemctl disable --now polyforge-station.service polyforge-aihub.service');
-    await expect(legacyFix).toContainText('rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service');
-    await expect(legacyFix).not.toContainText('sudo ');
+    expect(await legacyFix.textContent()).toBe([
+      'systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service',
+      'rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service /etc/systemd/system/polyforge-tailscale.service /etc/sudoers.d/polyforge',
+      'systemctl daemon-reload',
+    ].join('\n'));
     await expect(dialog.locator('.workstation-dialog-steps li[data-error="true"]')).toHaveText(/检查/);
     // The stage that finished shows its ✓ mark, the failed one its !.
     await expect(dialog.locator('.workstation-dialog-steps li[data-state="done"]')).toHaveText('✓连接');
@@ -588,8 +590,11 @@ test('an ordinary account sees no sudo password field and runs legacy unit clean
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     await expect(dialog.getByText('发现旧的 systemd 单元，请先移除后重试。')).toBeVisible();
-    await expect(dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]')).toContainText(
-      'sudo rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service');
+    const legacyFix = dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]');
+    await expect(legacyFix).toContainText(
+      'sudo systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service');
+    await expect(legacyFix).toContainText(
+      'sudo rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service /etc/systemd/system/polyforge-tailscale.service /etc/sudoers.d/polyforge');
     await expect(dialog.getByLabel(/sudo 密码/)).toHaveCount(0);
     await dialog.getByRole('button', { name: '重新检查' }).click();
     await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
