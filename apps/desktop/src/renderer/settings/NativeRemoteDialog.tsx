@@ -1,7 +1,6 @@
 // 「添加远程 Linux 主机」：四步向导 ① 连接 ② 检查 ③ 安装 ④ 完成。安装向导只管装与连接已有主机；
 // 升级、回滚、改地址、AIHub、卸载在单独的「管理主机」窗口。每个句子的键见 packages/ui/src/kit/workstation-copy.ts。
 import { useEffect, useId, useRef, useState } from 'react';
-import type { SshFailure, SshIdentity } from '../../shared/client-app-bridge.ts';
 import type { NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { nameIssue, parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
@@ -9,7 +8,9 @@ import { settleRemote } from '../client-workstations.ts';
 import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
 import { copyText, useNow } from '@polyforge/ui/kit/browser';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { BusyCard, CommandBlock, HostKeyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
+import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
+import { SshLoginPanel } from './SshLoginPanel.tsx';
+import type { SshConnected } from './SshLoginPanel.tsx';
 import { engineRefusalLine, installBarOf, installElapsedSeconds, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
 import type { WizardFlow as InstallFlow, WizardPending } from './install-progress.ts';
 import './settings-remote.css';
@@ -35,10 +36,12 @@ const hostJsonOf = (ordinary: boolean) => ordinary ? '"$HOME/.local/state/polyfo
 
 type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
 
-export function NativeRemoteDialog({ bridge, ssh, initial, autoCloseOnOpen, onManage, onClose }: {
+export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoCloseOnOpen, onManage, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; onClose(): void;
   /** The saved SSH target to start from (an offline row's 「管理（SSH）」): absent, the fields start empty. */
   initial?: { host: string; port: number; user: string };
+  /** A saved row's repin flow: SSH success binds its target and open updates that row. */
+  initialSavedId?: string;
   /** Opened from the launcher: close once open succeeded (main already presented the host page). */
   autoCloseOnOpen?: boolean;
   /** ④/失败卡「管理主机」: hand this dialog's SSH session to the manage window (the page renders it beside this
@@ -48,12 +51,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, autoCloseOnOpen, onMa
   const [host, setHost] = useState(initial?.host ?? '');
   const [port, setPort] = useState(initial ? String(initial.port) : '22');
   const [user, setUser] = useState(initial?.user ?? 'root');
-  const [authMethod, setAuthMethod] = useState<'key' | 'password'>('key');
-  const [sshPassword, setSshPassword] = useState('');
-  const [identity, setIdentity] = useState<SshIdentity>();
+  const [savedId] = useState(initialSavedId);
   const [session, setSession] = useState<string>();
-  const [fingerprint, setFingerprint] = useState<SshFailure>();
-  const [verified, setVerified] = useState(false);
   const [check, setCheck] = useState<NativePreflight>();
   const [address, setAddress] = useState('');
   const [pagePort, setPagePort] = useState('');
@@ -169,33 +168,19 @@ export function NativeRemoteDialog({ bridge, ssh, initial, autoCloseOnOpen, onMa
     return result;
   }
 
-  async function login(trust?: string) {
-    if (!target.ok || !ssh) { setError(wizardCopy.connectBlocked); return; }
-    act('connect', wizardCopy.connecting, 'checking', async () => {
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
-      attempt.current = id;
-      const auth = authMethod === 'password' ? { method: 'password' as const, password: sshPassword } : { method: 'key' as const };
-      const result = await settleRemote(() => ssh.connect({
-        host: target.host, port: target.port, ...(chooseAccount && { user: target.user }), attempt: id, trust,
-        ...(chooseAccount && { auth }),
-      }));
-      setSshPassword('');
-      if (!result.ok) {
-        setFingerprint(result.code === 'host-unknown' || result.code === 'host-changed' ? result : undefined);
-        setVerified(false);
-        throw new Error(result.message);
-      }
-      active.current = result.session;
-      setSession(result.session);
-      setFingerprint(undefined);
-      setAddress(current => current.trim() ? current : target.host);
-      setName(current => current.trim() ? current : target.host);
-      const reply = await request(result.session, { action: 'poll' });
-      const polled = reply.progress ?? null;
-      // Always check: the connection screen needs the installed details, and the busy card needs resumable knowledge.
-      try { await request(result.session, { action: 'check' }); }
-      catch (failed) { if (!polled || polled.busy === undefined) throw failed; }
-    });
+  async function connected(result: SshConnected) {
+    active.current = result.session;
+    setSession(result.session);
+    setHost(result.target.host);
+    setPort(String(result.target.port));
+    setUser(result.target.user);
+    setAddress(current => current.trim() ? current : result.target.host);
+    const reply = await request(result.session, { action: 'poll' });
+    const polled = reply.progress ?? null;
+    // Always check: the connection screen needs the installed details, and the busy card needs resumable knowledge.
+    try { await request(result.session, { action: 'check' }); }
+    catch (failed) { if (!polled || polled.busy === undefined) throw failed; }
+    setName(current => current.trim() ? current : result.target.host);
   }
 
   function backToConnect() {
@@ -213,8 +198,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, autoCloseOnOpen, onMa
     setCandidate('');
     setCheckedPort(undefined);
     setPagePort('');
-    setFingerprint(undefined);
-    setVerified(false);
     setNotice('');
     action.clearError();
   }
@@ -299,7 +282,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, autoCloseOnOpen, onMa
   function openHost() {
     if (!session) return;
     act('open', wizardCopy.connectingHost, 'opening', async () => {
-      await request(session, { action: 'open', name: name.trim() || checkRef.current?.connect?.hostname || host.trim() });
+      await request(session, { action: 'open', name: name.trim() || checkRef.current?.connect?.hostname || host.trim(),
+        ...(savedId !== undefined && { savedId }) });
     });
   }
 
@@ -423,59 +407,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, autoCloseOnOpen, onMa
   return <Dialog title={wizardCopy.title} onClose={onClose} size="large">
     <InstallStepBar at={bar.at} error={bar.error} variant={bar.variant} />
     {pendingAction && <p className="native-wizard-pending" role="status">{pendingAction.label}</p>}
-    {displayScreen === 'connect' && <section className="native-wizard-body">
-      <div className="native-wizard-row2">
-        <Field label={wizardCopy.address} className="native-wizard-grow">
-          <input value={host} disabled={pending} spellCheck={false} autoComplete="off" autoFocus
-            onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} />
-        </Field>
-        <Field label={wizardCopy.port} className="native-wizard-port">
-          <input inputMode="numeric" value={port} disabled={pending}
-            onChange={event => { setPort(event.target.value); setFingerprint(undefined); setVerified(false); }} />
-        </Field>
-      </div>
-      {chooseAccount && <Field label={wizardCopy.user} hint={wizardCopy.userHint}>
-        <input value={user} disabled={pending} spellCheck={false} autoComplete="off"
-          onChange={event => { setUser(event.target.value); setFingerprint(undefined); setVerified(false); }} />
-      </Field>}
-      <div className="native-wizard-field">
-        <span className="desktop-field-label">{wizardCopy.authLabel}</span>
-        <div className="native-wizard-seg" role="radiogroup" aria-label={wizardCopy.authLabel}>
-          {(['key', 'password'] as const).map(method => <button key={method} type="button" role="radio"
-            aria-checked={authMethod === method} className={authMethod === method ? 'on' : undefined} disabled={pending}
-            onClick={() => setAuthMethod(method)}>{method === 'key' ? sshCopy.authKey : wizardCopy.authPassword}</button>)}
-        </div>
-      </div>
-      {authMethod === 'password' && <Field label={wizardCopy.authPassword}>
-        <input type="password" value={sshPassword} disabled={pending} autoComplete="off"
-          onChange={event => setSshPassword(event.target.value)} />
-      </Field>}
-      <details className="native-wizard-key" onToggle={event => {
-        if (event.currentTarget.open && !identity && ssh) background('identity', async () => setIdentity(await ssh.identity()));
-      }}>
-        <summary>{wizardCopy.publicKeySummary}</summary>
-        {identity ? <CommandBlock label={sshCopy.publicKey} text={identity.publicKey} copyLabel={sshCopy.copyKey} copied={sshCopy.keyCopied} />
-          : <p className="desktop-field-hint" role="status">{dialogCopy.pending}</p>}
-      </details>
-      {target.ok && fingerprint?.hostKey && <>
-        <HostKeyCard failure={{ ...fingerprint, hostKey: fingerprint.hostKey }} target={target} verified={verified} onVerified={setVerified} />
-        {fingerprint.code !== 'host-changed' && <label className="workstation-dialog-check">
-          <input type="checkbox" checked={verified} disabled={pending} onChange={event => setVerified(event.target.checked)} />{wizardCopy.verified}
-        </label>}
-      </>}
-      {error && <p role="alert">{error}</p>}
-      <footer className="native-wizard-foot">
-        {fingerprint === undefined && <span className="native-wizard-hint">{target.ok ? wizardCopy.connectHint : wizardCopy.connectBlocked}</span>}
-        <ActionFeedback action={action} at="connect" />
-        {fingerprint === undefined
-          ? <Button onClick={onClose}>{wizardCopy.cancel}</Button>
-          : <Button onClick={() => { setFingerprint(undefined); setVerified(false); }}>{wizardCopy.back}</Button>}
-        <Button kind="primary" busy={action.isBusy('connect')}
-          disabled={pending || !target.ok || (fingerprint !== undefined && !verified)}
-          onClick={() => login(verified && fingerprint?.hostKey ? fingerprint.hostKey.fingerprint : undefined)}>
-          {fingerprint ? wizardCopy.trust : wizardCopy.connect}</Button>
-      </footer>
-    </section>}
+    {displayScreen === 'connect' && <SshLoginPanel ssh={ssh}
+      initial={target.ok ? { host: target.host, port: target.port, user: target.user } : initial} savedHostId={savedId} chooseAccount={chooseAccount}
+      allowPassword={chooseAccount} submitLabel={wizardCopy.connect} trustLabel={wizardCopy.trust}
+      cancelLabel={wizardCopy.cancel} onCancel={onClose} backLabel={wizardCopy.back} onBack={() => {}}
+      pendingLabel={wizardCopy.connecting} onConnected={connected}
+      onPending={label => setPendingAction({ kind: 'checking', key: 'connect', label })}
+      onSettled={() => setPendingAction(undefined)} />}
     {displayScreen === 'connect-existing' && check?.connect && <section className="native-wizard-body">
       {notice && <p role="status">{notice}</p>}
       <dl className="native-wizard-info">

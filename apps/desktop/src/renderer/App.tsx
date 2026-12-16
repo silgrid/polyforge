@@ -333,7 +333,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {nativeManage && nativeRemote && ('row' in nativeManage
       ? <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh}
         entry={{ name: nativeManage.row.name, online: nativeManage.row.status !== 'offline' }} initial={nativeManage.target}
-        onClose={() => setNativeManage(undefined)} />
+        savedHostId={nativeManage.row.id} onClose={() => setNativeManage(undefined)} />
       : <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh} entry={{ name: nativeManage.name, online: true }}
         attached={{ session: nativeManage.session }} onClose={() => setNativeManage(undefined)} />)}
     {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate bridge={nativeRemote} />}

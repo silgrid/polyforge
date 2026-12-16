@@ -5,14 +5,13 @@
 // interruption cards come from RemoteInstallSteps.tsx (whose own styles this window imports too: the launcher shows
 // it without the wizard dialog that would otherwise bring them).
 import { useEffect, useRef, useState } from 'react';
-import type { SshFailure } from '../../shared/client-app-bridge.ts';
 import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
-import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { compareHostVersions } from '@polyforge/contract';
-import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
-import { BusyCard, HostKeyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
+import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
+import { BusyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
+import { SshLoginPanel } from './SshLoginPanel.tsx';
 import { installStageOf } from './install-progress.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import './settings-remote.css';
@@ -43,12 +42,14 @@ const certDaysLeft = (validTo: string): number | undefined => {
 /** The host whose row opened the window: its name for the title, and whether that row was online. */
 export type NativeManageEntry = { name: string; online: boolean };
 
-export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, attached, onClose }: {
+export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, onInstall, attached, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>;
   ssh?: NativeSetupSsh;
   entry?: NativeManageEntry;
   /** The saved SSH target to start from (an offline row's or a host list row's 「管理」); without one the fields start empty. */
   initial?: { host: string; port: number; user: string };
+  /** The saved host's id: a successful SSH login binds its target for later maintenance. */
+  savedHostId?: string;
   /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
   onInstall?(): void;
   /** The wizard's own connected SSH session, handed over from its completion or failure page: the window starts
@@ -62,9 +63,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const chooseAccount = !!ssh;
   const ordinary = chooseAccount && user.trim() !== 'root';
   const [session, setSession] = useState<string | undefined>(attached?.session);
-  const [fingerprint, setFingerprint] = useState<SshFailure>();
-  const [verified, setVerified] = useState(false);
-  const [pending, setPending] = useState(false);
+  const feedback = useAction();
+  const pending = feedback.busy;
   const [error, setError] = useState('');
   const [requestNotice, setRequestNotice] = useState('');
   const [check, setCheck] = useState<NativePreflight>();
@@ -79,10 +79,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const [auto, setAuto] = useState(false);
   const [publicKey, setPublicKey] = useState('');
   const [password, setPassword] = useState('');
-  const attempt = useRef<string>(undefined);
   const active = useRef<string>(undefined);
-  const locked = useRef(false);
-  const target = parseSshTarget({ host, port: parsePort(port), user });
   // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
   // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
   const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
@@ -90,18 +87,16 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const ownsSession = attached === undefined;
   useEffect(() => () => {
     if (!ownsSession) return;
-    const id = active.current ?? attempt.current;
+    const id = active.current;
     if (id) void ssh?.close(id).catch(() => {});
   }, [ssh, ownsSession]);
 
-  async function run(task: () => Promise<void>) {
-    if (locked.current) return;
-    locked.current = true;
-    setPending(true);
-    setError('');
-    try { await task(); }
-    catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
-    finally { locked.current = false; setPending(false); }
+  async function run(task: () => Promise<void>, slow?: string, key = 'manage') {
+    await feedback.run(async () => {
+      setError('');
+      try { await task(); }
+      catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
+    }, { key, slow, handled: true });
   }
 
   async function request(id: string, input: NativeRemoteAction) {
@@ -133,24 +128,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       try { await request(id, input); }
       catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
     }
-  }
-
-  async function login(trust?: string) {
-    if (!target.ok || !ssh) { setError(manageCopy.invalidTarget); return; }
-    await run(async () => {
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
-      attempt.current = id;
-      const result = await settleRemote(() => ssh.connect({ host: target.host, port: target.port, ...(chooseAccount && { user: target.user }), attempt: id, trust }));
-      if (!result.ok) {
-        setFingerprint(result.code === 'host-unknown' ? result : undefined);
-        setVerified(false);
-        throw new Error(result.message);
-      }
-      active.current = result.session;
-      setSession(result.session);
-      setFingerprint(undefined);
-      await initialReads(result.session);
-    });
   }
 
   // A handed-over session starts inside the window without the login half.
@@ -191,7 +168,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   }, [session, pending, check, progress?.interrupted, progress?.busy]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per interruption card.
 
   const action = (input: NativeRemoteAction) => {
-    if (session) void run(async () => { await request(session, input); });
+    if (session) void run(async () => { await request(session, input); }, manageCopy.checking, 'poll');
   };
   function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' | 'continue' }>) {
     if (!session) return;
@@ -202,7 +179,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       setRequestNotice('');
       try { await request(session, { ...input, ...sudo }); }
       finally { setAuto(true); }
-    });
+    }, manageCopy.starting, 'start');
   }
   function changeOperation(requestAction: NativeRequestAction) {
     const requestTarget = progress?.requestTarget;
@@ -217,7 +194,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
         try { await request(session, { action: 'poll' }); }
         catch { setAuto(false); }
       }
-    });
+    }, manageCopy.requesting, 'request');
   }
   // The busy card's 「结束这个操作」: the operation being ended is another client's.
   function endBusyOperation() {
@@ -233,14 +210,14 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
         try { await request(session, { action: 'poll' }); }
         catch { setAuto(false); }
       }
-    });
+    }, manageCopy.requesting, 'request');
   }
   function resumeInterrupted() {
     if (!session) return;
     void run(async () => {
       try { await request(session, { action: 'resume-interrupted' }); }
       finally { setAuto(true); }
-    });
+    }, manageCopy.requesting, 'resume');
   }
   const installed = manage?.version ?? undefined;
   // Every operation needs an installed host and an idle one; the sudo continuation is the one exception (it runs while
@@ -255,37 +232,37 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const upgradeTo = check && installed !== undefined
     ? check.versions.find(candidate => compareHostVersions(candidate.version, installed) > 0) : undefined;
   const originAddress = addressOfOrigin(manage?.origin ?? '');
-  const hostKey = fingerprint?.hostKey;
   const sections = Object.keys(manageCopy.nav) as (keyof typeof manageCopy.nav)[];
   return <Dialog title={manageCopy.title(entry?.name ?? host)} onClose={onClose} size="large" className="native-manage">
     {!session ? <>
-      {chooseAccount && <Field label={manageCopy.connectUser}><input value={user} disabled={pending}
-        onChange={event => { setUser(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>}
-      <Field label={manageCopy.connectHost}><input value={host} disabled={pending} onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
-      <Field label={manageCopy.connectPort}><input inputMode="numeric" value={port} disabled={pending} onChange={event => { setPort(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
-      {target.ok && fingerprint && hostKey && <>
-        <HostKeyCard failure={{ ...fingerprint, hostKey }} target={target} verified={verified} onVerified={setVerified} />
-        <label className="workstation-dialog-check">
-          <input type="checkbox" checked={verified} disabled={pending} onChange={event => setVerified(event.target.checked)} />{manageCopy.verifiedCheck}
-        </label>
-      </>}
-      <Button disabled={pending || Boolean(fingerprint && !verified)} onClick={() => void login(verified ? hostKey?.fingerprint : undefined)}>{fingerprint ? manageCopy.trust : manageCopy.connect}</Button>{' '}
-      <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>{manageCopy.publicKey}</Button>
+      <SshLoginPanel ssh={ssh} initial={initial} savedHostId={savedHostId} chooseAccount={chooseAccount}
+        submitLabel={manageCopy.connect} trustLabel={manageCopy.trust} pendingLabel={manageCopy.connecting} disabled={pending}
+        onConnected={async result => {
+          active.current = result.session;
+          setSession(result.session);
+          setHost(result.target.host);
+          setPort(String(result.target.port));
+          setUser(result.target.user);
+          await initialReads(result.session);
+        }} />
+      <p><Button busy={feedback.isBusy('identity')} disabled={pending} onClick={() => void run(async () => {
+        if (ssh) setPublicKey((await ssh.identity()).publicKey);
+      }, manageCopy.checking, 'identity')}>{manageCopy.publicKey}</Button></p>
       {publicKey && <p><code>{publicKey}</code></p>}
-    </> : <div className="native-manage-split">
+        </> : <div className="native-manage-split">
       <nav className="native-manage-side" aria-label={manageCopy.title(entry?.name ?? host)}>
         {sections.map(name => <button key={name} type="button" className="native-manage-nav"
           data-danger={name === 'uninstall' || undefined} aria-current={section === name || undefined}
           disabled={pending} onClick={() => setSection(name)}>{manageCopy.nav[name]}</button>)}
       </nav>
       <div className="native-manage-pane">
-        <p className="native-manage-line"><Button size="small" disabled={pending || auto} onClick={() => void run(async () => {
+        <p className="native-manage-line"><Button size="small" busy={feedback.isBusy('refresh')} disabled={pending || auto} onClick={() => void run(async () => {
           await request(session, { action: 'poll' });
           for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
             try { await request(session, input); }
             catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
           }
-        })}>{manageCopy.refresh}</Button></p>
+        }, manageCopy.checking, 'refresh')}>{manageCopy.refresh}</Button></p>
         {ordinary && <Field label={manageCopy.sudoLabel}>
           <input type="password" autoComplete="off" value={password} disabled={pending} onChange={event => setPassword(event.target.value)} />
         </Field>}
@@ -300,12 +277,12 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
               onResume={resumeInterrupted} />
             : <BusyCard busy={busy} hostJson={hostJson} onCancel={endBusyOperation} />)}
           {!busy && progress.interrupted && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
-          {progress.needsSudo && <Button disabled={pending} onClick={() => start({ action: 'continue' })}>{manageCopy.sudoContinue}</Button>}
+          {progress.needsSudo && <Button busy={feedback.isBusy('start')} disabled={pending} onClick={() => start({ action: 'continue' })}>{manageCopy.sudoContinue}</Button>}
           {progress.requestTarget && <p>
-            <Button disabled={pending} onClick={() => changeOperation('force')}>{manageCopy.force}</Button>{' '}
-            <Button disabled={pending} onClick={() => changeOperation('cancel')}>{manageCopy.cancelOp}</Button>
+            <Button busy={feedback.isBusy('request')} disabled={pending} onClick={() => changeOperation('force')}>{manageCopy.force}</Button>{' '}
+            <Button busy={feedback.isBusy('request')} disabled={pending} onClick={() => changeOperation('cancel')}>{manageCopy.cancelOp}</Button>
           </p>}
-          <p><Button size="small" disabled={pending || auto} onClick={() => action({ action: 'poll' })}>{manageCopy.pollNow}</Button></p>
+          <p><Button size="small" busy={feedback.isBusy('poll')} disabled={pending || auto} onClick={() => action({ action: 'poll' })}>{manageCopy.pollNow}</Button></p>
         </>}
         {requestNotice && <p role="status">{requestNotice}</p>}
         {section === 'overview' && <section className="native-manage-section" aria-label={manageCopy.nav.overview}>
@@ -324,10 +301,10 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
         {section === 'version' && <section className="native-manage-section" aria-label={manageCopy.nav.version}>
           <p className="native-manage-line">{upgradeTo !== undefined
             ? <><span>{manageCopy.newer(upgradeTo.version)}</span>
-              <Button kind="primary" size="small" disabled={!idle} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: upgradeTo.version } })}>{manageCopy.upgrade}</Button></>
+              <Button kind="primary" size="small" busy={feedback.isBusy('start')} disabled={!idle} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: upgradeTo.version } })}>{manageCopy.upgrade}</Button></>
             : <span>{manageCopy.noNewer}</span>}</p>
           {check?.previous && <p className="native-manage-line">
-            <Button size="small" disabled={!idle} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>{manageCopy.rollback(check.previous.version)}</Button>
+            <Button size="small" busy={feedback.isBusy('start')} disabled={!idle} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>{manageCopy.rollback(check.previous.version)}</Button>
           </p>}
         </section>}
         {section === 'access' && manage && <section className="native-manage-section" aria-label={manageCopy.nav.access}>
@@ -337,12 +314,12 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
             <input type="checkbox" checked={rotate} disabled={pending || auto} onChange={event => setRotate(event.target.checked)} />{manageCopy.rotateLabel}
           </label>
           <p className="native-manage-line">
-            <Button kind="primary" size="small" disabled={pending || auto || installed === undefined || !hostWithPort.test(manageAddress.trim())}
+            <Button kind="primary" size="small" busy={feedback.isBusy('readdress')} disabled={pending || auto || installed === undefined || !hostWithPort.test(manageAddress.trim())}
               onClick={() => void run(async () => {
                 setRequestNotice('');
                 try { await request(session, { action: 'readdress', address: manageAddress.trim(), ...(rotate && { rotateCert: true as const }) }); }
                 finally { setAuto(true); }
-              })}>{manageCopy.saveAddress}</Button>
+              }, manageCopy.saving, 'readdress')}>{manageCopy.saveAddress}</Button>
             {manage.cert?.validTo !== undefined &&
               <span className="native-manage-hint" data-warn={(certDaysLeft(manage.cert.validTo) ?? Infinity) <= 60 || undefined}>
                 {manageCopy.certExpiry(manage.cert.validTo)}</span>}
@@ -356,23 +333,23 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
               <Field label={manageCopy.snapshotLabel}><select value={snapshot} disabled={pending || auto} onChange={event => setSnapshot(event.target.value)}>
                 {manage.snapshots.map(name => <option key={name}>{name}</option>)}
               </select></Field>{' '}
-              <Button size="small" disabled={pending || auto || !snapshot} onClick={() => start({ action: 'aihub', kind: 'aihub-restore', snapshot })}>{manageCopy.restore}</Button>
+              <Button size="small" busy={feedback.isBusy('start')} disabled={pending || auto || !snapshot} onClick={() => start({ action: 'aihub', kind: 'aihub-restore', snapshot })}>{manageCopy.restore}</Button>
             </p>
             : <p>{manageCopy.noSnapshots}</p>)}
           {manage.version !== null && <Field label={manageCopy.typeHost(manage.hostname)}>
             <input value={typedAihub} autoComplete="off" disabled={pending || auto} onChange={event => setTypedAihub(event.target.value)} />
           </Field>}
           {manage.version !== null && <p className="native-manage-line">
-            <Button kind="danger" size="small" disabled={pending || auto || typedAihub !== manage.hostname}
+            <Button kind="danger" size="small" busy={feedback.isBusy('start')} disabled={pending || auto || typedAihub !== manage.hostname}
               onClick={() => start({ action: 'aihub', kind: 'aihub-delete' })}>{manageCopy.deleteAihub}</Button>{' '}
-            <Button kind="danger" size="small" disabled={pending || auto || typedAihub !== manage.hostname}
+            <Button kind="danger" size="small" busy={feedback.isBusy('start')} disabled={pending || auto || typedAihub !== manage.hostname}
               onClick={() => start({ action: 'aihub', kind: 'aihub-clear' })}>{manageCopy.clearQuarantine}</Button>
           </p>}
         </section>}
         {section === 'uninstall' && manage && <section className="native-manage-section" aria-label={manageCopy.nav.uninstall}>
           <p className="native-manage-line">
-            <Button size="small" disabled={!idle} onClick={() => start({ action: 'uninstall', version: installed! })}>{manageCopy.uninstallKeep}</Button>{' '}
-            <Button kind="danger" size="small" disabled={!idle || typedUninstall !== manage.hostname}
+            <Button size="small" busy={feedback.isBusy('start')} disabled={!idle} onClick={() => start({ action: 'uninstall', version: installed! })}>{manageCopy.uninstallKeep}</Button>{' '}
+            <Button kind="danger" size="small" busy={feedback.isBusy('start')} disabled={!idle || typedUninstall !== manage.hostname}
               onClick={() => start({ action: 'uninstall', version: installed!, deleteData: true })}>{manageCopy.uninstallRemove}</Button>
           </p>
           <p className="native-manage-hint">{manageCopy.dataNote}</p>
@@ -383,6 +360,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       </div>
     </div>
     }
+    <ActionFeedback action={feedback} />
     {error && <p role="alert">{error}</p>}
   </Dialog>;
 }

@@ -159,8 +159,8 @@ input:focus-visible { outline-offset: -1px; }
 #hosts li {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "name badge" "hint badge" "op op" "log log";
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "name badge menu" "hint badge menu" "op op op" "log log log";
   align-items: center;
   column-gap: 8px;
   padding: 6px 8px;
@@ -225,3 +225,23 @@ details .button { width: 100%; margin-top: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 
 footer { padding: 0 16px 12px; color: var(--muted); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* A saved remote row's 「⋯」 menu, repair buttons and local interruption block. */
+.host-more { grid-area: menu; position: relative; z-index: 1; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font-size: 13px; line-height: 1.2; }
+.host-more:hover:not(:disabled) { background: var(--hover); }
+.host-menu { position: absolute; right: 8px; top: 32px; z-index: 5; display: grid; min-width: 220px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .16); }
+.host-menu-item { padding: 5px 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font-size: 12px; text-align: start; }
+.host-menu-item:hover:not(:disabled) { background: var(--hover); }
+.host-menu-item:disabled { opacity: .55; }
+.host-tools { flex-wrap: wrap; justify-content: flex-end; }
+.local-interrupted { grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
+.local-interrupted-meta { color: var(--muted); }
+.local-op-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.action-feedback { color: var(--muted); font-size: 12px; }
+.row-edit-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--desktop-scrim); }
+.row-edit-dialog { display: grid; gap: 8px; width: min(320px, calc(100% - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--desktop-dialog-shadow); }
+.row-edit-dialog label { margin: 4px 0 0; }
+.row-edit-dialog input { width: 100%; }
+.row-edit-error { color: var(--red); font-size: 12px; }
+.row-edit-error:empty { display: none; }
+.row-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

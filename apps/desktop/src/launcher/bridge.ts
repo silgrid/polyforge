@@ -15,6 +15,7 @@ export const ADD_WORKSTATION = 'launcher:add-workstation';
 /** 启动页手动添加（高级）表单的测试与放弃：main 校验 fromLauncher 与 attempt 归属。 */
 export const TEST_WORKSTATION = { invoke: 'launcher:test-workstation' } as const;
 export const ABORT_WORKSTATION = { invoke: 'launcher:abort-workstation' } as const;
+export const EDIT_WORKSTATION = { invoke: 'launcher:edit-workstation' } as const;
 /**
  * This Mac's own host row, always present in the launcher's list: the row's button installs or starts it by its
  * `localPhase` — the same operations the menu bar item offers.
@@ -42,6 +43,9 @@ export type LocalOpView = {
   version?: string;
   /** 失败时的日志摘录：就绪失败是 station 日志（一条 `pf daemon:` 行 + 尾 20 行），hostop 过早退出是其日志尾行。 */
   log?: string;
+  /** host-op.json 属主已死、等待用户选择续跑或清理时填充；无进行中的操作进度。 */
+  interrupted?: { id: string; kind: 'install' | 'upgrade' | 'rollback' | 'uninstall'; step: string; startedAt: string;
+    from?: string; to?: string; resumable: boolean };
 };
 /** An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;
@@ -79,12 +83,14 @@ export type Launcher = {
   openWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   /** 「手动添加（高级）」: checks the address and key by signing in, saves the host, then opens it. */
   addWorkstation: (input: WorkstationDraft & { cert?: string; attempt?: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
+  /** A saved row's 编辑名称/地址: validates and saves the change. */
+  editWorkstation: (id: WorkstationId, change: { name?: string; origin?: string }) => Promise<WorkstationResult>;
   /** 「测试」: checks the address and key without saving; `cert` pins a verified self-signed certificate. */
   testWorkstation: (input: { origin: string; key?: string; cert?: string; attempt?: string }) => Promise<WorkstationResult>;
   /** Abandons this launcher's test or add `attempt` still running. */
   abortWorkstation: (attempt: string) => Promise<void>;
-  /** The local row's 安装/启动: the menu bar item's own install, or the supervisor's start of the installed host. */
-  localAction: (action: 'install' | 'start') => Promise<WorkstationResult>;
+  /** The local row's 安装/启动/续跑/清理: the menu bar item's own operations and the interrupted record's choices. */
+  localAction: (action: 'install' | 'start' | 'resume' | 'clean') => Promise<WorkstationResult>;
   /** The local row's operation progress (LOCAL_OP): the current step while it runs, its end when it has one; null = none. */
   onLocalOp: (listener: (view: LocalOpView | null) => void) => void;
   /** An unreachable tailnet row's 「删除此条目」: removes the saved host from this Mac, asking first. */

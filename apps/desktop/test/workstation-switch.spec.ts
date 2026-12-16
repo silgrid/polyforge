@@ -200,7 +200,8 @@ test('「添加远程主机」 takes the name, address and typed key, and shows 
 test('a saved host answering as another host says 地址不符 in the host menu, as its own page does @host30', async ({ page }) => {
   await openSignedIn(page, { rows: [localRow(), { ...office, status: 'host-mismatch' }] });
   await summary(page).click();
-  await expect(options(page).getByRole('button', { name: /^办公室 Linux/ })).toHaveText(/^办公室 Linuxhttps:\/\/office\.example\.com:8443地址不符$/);
+  await expect(options(page).getByRole('button', { name: /^办公室 Linux/ }))
+    .toHaveText(/^办公室 Linux地址与主机安装时的地址不一致（主机名或端口不同）；请编辑地址或重新钉证书。地址不符$/);
   await page.keyboard.press('Escape');
   await manageHost(page, '办公室 Linux');
   await expect(settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('heading', { name: /^办公室 Linux/ }))

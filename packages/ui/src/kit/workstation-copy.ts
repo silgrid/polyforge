@@ -160,6 +160,13 @@ export const WORKSTATION_COPY = {
     signOutTitle: '退出此浏览器？',
     signOutBody: '此浏览器会退出此主机，再打开时需输入主机密钥。',
     signOutConfirm: '退出',
+    certificate: '证书',
+    certFingerprint: '证书指纹',
+    certExpiry: (month: string) => `${month} 到期`,
+    certUnpinned: '未钉住证书；使用系统信任。',
+    repin: '通过 SSH 重新钉证书',
+    repinDone: '已重新钉证书。',
+    repinPending: '正在重新钉证书…',
   },
   launcher: {
     heading: `连接${TERM.host}`,
@@ -338,7 +345,7 @@ export const WORKSTATION_COPY = {
     portRange: '端口需为 1024–65534 之间的整数。',
     noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
-    installedIncompatibleLine: (version: string) => `主机版本 ${version} 与客户端不兼容，请先升级主机。`,
+    installedIncompatibleLine: (version: string) => `主机版本 ${version} 与当前 Polyforge 不兼容，请先升级主机。`,
     sudoLabel: 'sudo 密码（安装时用一次；免密 sudo 可留空）',
     /** ③ 安装。 */
     backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
@@ -462,6 +469,29 @@ export const WORKSTATION_COPY = {
     /** HostMemoryNotice's toast after an OOM kill in the host's cgroup. */
     oom: `${TERM.host}内存不足，结束了一个进程。`,
   },
+  rowMenu: {
+    more: (name: string) => `${name} 的更多操作`,
+    edit: '编辑名称/地址',
+    repin: '重新钉证书并更新主机密钥（SSH）',
+    manage: '管理（SSH）',
+    remove: '移除',
+    save: '保存',
+    repinSubmit: '通过 SSH 连接并更新',
+    pendingRepin: '正在重新钉证书…',
+  },
+  localHost: {
+    notRunning: '本机主机未在运行',
+    startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
+    interruptedTitle: '上次操作中断，没有完成',
+    resume: '续跑',
+    clean: '清理记录',
+    cannotResume: '这条中断记录不能续跑；请清理记录后重试。',
+    cannotResumeHint: '这条中断记录不能续跑；请清理记录后重试。',
+    cleanDone: '已清理中断记录。',
+    notReady: '本机主机还没有就绪，请稍后再试。',
+    pendingResume: '正在续跑…',
+    pendingClean: '正在清理记录…',
+  },
   /**
    * Why a saved remote host is offline (the reason line under an offline row, and the open attempt's own words): the
    * classifications the existing probes and sign-ins make, never a new request.
@@ -469,11 +499,19 @@ export const WORKSTATION_COPY = {
   offline: {
     /** `port` is the row's own port (443 without one); the preview port is the one after it. */
     unreachable: (port: number) => `连不上${TERM.host}；请检查网络，并在防火墙放行 ${port} 与 ${port + 1}（预览端口）。`,
-    'cert-mismatch': `证书与保存的指纹不符；用「连接已有${TERM.host}」重新钉证书。`,
+    'cert-untrusted': `这台${TERM.host}的 HTTPS 证书不受系统信任；请通过 SSH 重新钉证书。`,
+    'cert-mismatch': `证书与保存的指纹不符；用「重新钉证书」经 SSH 更新。`,
     incompatible: `版本不兼容；需先升级${TERM.host}或更新 Polyforge。`,
-    'auth-expired': `登录已过期；重新连接或经 SSH 管理。`,
+    'auth-expired': `主机密钥已更换或不正确；重新连接或更新主机密钥。`,
+    'host-mismatch': `地址与${TERM.host}安装时的地址不一致（主机名或端口不同）；请编辑地址或重新钉证书。`,
+    'https-required': '这个地址是 HTTPS，请改用 https://。',
     reconnect: '重新连接',
     manage: '管理（SSH）',
+    repin: '重新钉证书',
+    edit: '编辑地址',
+    updateKey: '更新主机密钥',
+    badge: { unreachable: '离线', 'cert-untrusted': '证书不受信', 'cert-mismatch': '证书不符', incompatible: '版本不兼容',
+      'auth-expired': '主机密钥被拒', 'host-mismatch': '地址不符' },
     /** The open attempt's words when the version declaration is not a shape this client can work with. */
     version: {
       invalid: `无法确认${TERM.host}的版本声明。`,

@@ -1,6 +1,7 @@
 import { version } from '../../package.json';
 import type { Root } from 'react-dom/client';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { createAction } from '@polyforge/ui/kit/browser';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
 import { launcherHosts } from './manual-host.ts';
@@ -10,6 +11,7 @@ declare global {
 }
 
 const copy = WORKSTATION_COPY;
+const actions = createAction();
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 const connection = $<HTMLElement>('#connection');
 const hostList = $<HTMLUListElement>('#hosts');
@@ -17,6 +19,7 @@ const hostsEmpty = $<HTMLElement>('#hosts-empty');
 const add = $<HTMLDetailsElement>('#add');
 const nativeSetup = $<HTMLButtonElement>('#native-setup');
 const status = $('#status');
+const feedback = $<HTMLElement>('#action-feedback');
 // The quit's box (main/app-quit.ts): this page shows only it, until the app quits.
 const quitView = window.location.search === QUIT_LAUNCHER_SEARCH;
 let rows: LauncherWorkstation[] = [];
@@ -24,6 +27,7 @@ let busy = false;
 // The local row's operation (LOCAL_OP): the step line while it runs, its end states under the row's button.
 let localOp: LocalOpView | null = null;
 let opTicker: number | undefined;
+let openMenu: string | undefined;
 
 $('#version').textContent = `Polyforge v${version}`;
 $('#connection-title').textContent = copy.launcher.heading;
@@ -36,14 +40,34 @@ const showTheme = (dark: boolean) => { document.documentElement.dataset.theme = 
 showTheme(window.polyforgeLauncher.dark);
 window.polyforgeLauncher.onTheme(showTheme);
 
-function setBusy(value: boolean) {
-  busy = value;
-  for (const button of hostList.querySelectorAll<HTMLButtonElement>('button')) {
-    button.disabled = busy || button.dataset.inert === 'true' ||
-      // An operation under way owns the local row: its button cannot start another one.
-      (button.dataset.local === 'true' && localOp !== null && localOp.done === undefined);
+/** Whether a local host operation owns the row's button (an interrupted record waits for resume/clean instead). */
+function localOpBusy() {
+  return localOp !== null && localOp.done === undefined && !localOp.interrupted;
+}
+
+/** Applies the action store's busy state and slow sentence to every action button and the feedback line. */
+function updateButtons() {
+  const snapshot = actions.getSnapshot();
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-action-key]')) {
+    const mine = snapshot.busy && snapshot.active === button.dataset.actionKey;
+    button.disabled = busy || button.dataset.baseDisabled === 'true' || button.dataset.inert === 'true' ||
+      (button.dataset.local === 'true' && localOpBusy()) || mine;
+    if (mine) { button.dataset.busy = 'true'; button.setAttribute('aria-busy', 'true'); }
+    else { delete button.dataset.busy; button.removeAttribute('aria-busy'); }
   }
   nativeSetup.disabled = busy;
+  feedback.textContent = snapshot.slow;
+  feedback.hidden = !snapshot.slow;
+  for (const node of document.querySelectorAll<HTMLElement>('[data-action-feedback]')) {
+    const key = node.dataset.actionFeedback;
+    node.textContent = snapshot.slow && snapshot.active === key ? snapshot.slow : '';
+  }
+}
+actions.subscribe(updateButtons);
+
+function setBusy(value: boolean) {
+  busy = value;
+  updateButtons();
 }
 
 function showStatus(message: string, connecting = false) {
@@ -52,21 +76,49 @@ function showStatus(message: string, connecting = false) {
   setBusy(connecting);
 }
 
+/** A saved remote row's badge: an offline reason distinguishes the certificate, key and version failures. */
 function badge(row: LauncherWorkstation) {
   if (row.local) return '';
-  return row.status === 'unchecked' ? '' : copy.settings.status[row.status];
+  if (row.status === 'offline') {
+    return (row.offlineReason && copy.offline.badge[row.offlineReason as keyof typeof copy.offline.badge]) || copy.menu.offline;
+  }
+  return row.status === 'host-mismatch' ? copy.offline.badge['host-mismatch'] : '';
 }
 
-/** An offline remote row's reason sentence, from why the probes and sign-ins already classified it. */
+/** An offline/blocked remote row's reason sentence, from why the probes and sign-ins already classified it. */
 function offlineText(row: LauncherWorkstation) {
+  if (row.local || row.legacy) return '';
+  if (row.status === 'host-mismatch') return copy.offline['host-mismatch'];
+  if (row.status !== 'offline' && row.offlineReason !== 'https-required') return '';
   const reason = row.offlineReason;
-  if (!reason || row.local || row.legacy || row.status !== 'offline') return '';
+  if (!reason) return '';
   if (reason === 'unreachable') {
     let port = 443;
-    try { port = Number(new URL(row.origin).port) || 443; } catch { /* the saved address is a full origin; keep 443 */ }
+    try { port = Number(new URL(row.origin).port) || 443; } catch { /* a saved address is a full origin; keep 443 */ }
     return copy.offline.unreachable(port);
   }
   return copy.offline[reason];
+}
+
+type Repair = { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> };
+
+/** The repair buttons an offline row offers for its reason (or a plain offline row's reconnect/manage). */
+function repairsFor(row: LauncherWorkstation): Repair[] {
+  const reason = row.offlineReason;
+  const reconnect: Repair = { id: 'reconnect', label: copy.offline.reconnect, run: async () => { await open(row); } };
+  const manage: Repair = { id: 'manage', label: copy.offline.manage, run: async trigger => { await manageHost(row, trigger); } };
+  const repin: Repair = { id: 'repin', label: copy.offline.repin, run: async trigger => { await repinRow(row, trigger); } };
+  const edit: Repair = { id: 'edit', label: copy.offline.edit, run: async () => { openEditDialog(row); } };
+  if (!reason) {
+    if (row.status === 'host-mismatch') return [edit, repin];
+    return [reconnect, manage];
+  }
+  if (reason === 'unreachable') return [reconnect, manage];
+  if (reason === 'cert-untrusted' || reason === 'cert-mismatch') return [repin, reconnect];
+  if (reason === 'auth-expired') return [{ id: 'repin', label: copy.offline.updateKey, run: repin.run }, manage];
+  if (reason === 'incompatible') return [manage];
+  if (reason === 'https-required') return [edit];
+  return [reconnect, manage];
 }
 
 /** This Mac's own row's button, by the row's phase: install while the host is absent, start while it is stopped. */
@@ -113,6 +165,7 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
   op.append(line);
   if (localOp!.done === 'failed') {
     const retry = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.launcher.localOp.retry });
+    retry.dataset.actionKey = 'local:install';
     retry.addEventListener('click', () => { void localAction(row, 'install'); });
     op.append(retry);
   }
@@ -131,6 +184,32 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
   return area;
 }
 
+/** The dead-owner host-op record: resume when it can, clean always; a stuck record says why it cannot resume. */
+function renderInterrupted(interrupted: NonNullable<LocalOpView['interrupted']>, described: string[]) {
+  const box = document.createElement('div');
+  box.className = 'local-interrupted';
+  const title = Object.assign(document.createElement('strong'), { textContent: copy.localHost.interruptedTitle });
+  const meta = Object.assign(document.createElement('span'), { className: 'local-interrupted-meta',
+    textContent: `${copy.busy.kind[interrupted.kind]}${interrupted.to ?? interrupted.from ? ` ${interrupted.to ?? interrupted.from}` : ''} · ${WORKSTATION_COPY.install.step[interrupted.step as keyof typeof WORKSTATION_COPY.install.step] ?? interrupted.step} · ${interrupted.startedAt}` });
+  box.append(title, meta);
+  if (!interrupted.resumable) box.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: copy.localHost.cannotResumeHint }));
+  const tools = Object.assign(document.createElement('span'), { className: 'local-op-actions' });
+  if (interrupted.resumable) {
+    const resume = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.localHost.resume });
+    resume.dataset.actionKey = 'local:resume';
+    resume.addEventListener('click', () => { void localAction(rows.find(row => row.local)!, 'resume'); });
+    tools.append(resume);
+  }
+  const clean = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.localHost.clean });
+  clean.dataset.actionKey = 'local:clean';
+  clean.addEventListener('click', () => { void localAction(rows.find(row => row.local)!, 'clean'); });
+  tools.append(clean, Object.assign(document.createElement('span'), { className: 'action-feedback', role: 'status' }));
+  (tools.lastElementChild as HTMLElement).dataset.actionFeedback = 'local:clean';
+  box.append(tools);
+  described.push();
+  return box;
+}
+
 function renderHosts() {
   hostList.replaceChildren(...rows.map(row => {
     const item = document.createElement('li');
@@ -139,6 +218,10 @@ function renderHosts() {
     if (row.local) {
       button.dataset.local = 'true';
       button.textContent = localLabel[row.localPhase ?? 'running'];
+      const localKind = row.localPhase === 'absent' ? 'install' : 'start';
+      button.dataset.actionKey = `local:${localKind}`;
+    } else {
+      button.dataset.actionKey = `open:${row.id}`;
     }
     const hint = Object.assign(document.createElement('span'), {
       className: 'host-hint', id: `host-hint-${row.id}`, textContent: row.local ? copy.menu.localHint : offlineText(row) || row.origin,
@@ -146,21 +229,32 @@ function renderHosts() {
     const described = [hint.id];
     item.append(button, hint);
     const text = badge(row);
-    if (text) {
+    const reasonText = offlineText(row);
+    if (text || reasonText) {
       const state = Object.assign(document.createElement('span'), { className: `badge ${row.status}`, id: `host-status-${row.id}`, textContent: text });
       described.push(state.id);
-      if (offlineText(row)) {
-        // An offline remote row: the badge column holds the mark with the reason's two ways in — open again, or the SSH side.
-        const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools' });
-        const reconnect = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: copy.offline.reconnect });
-        reconnect.addEventListener('click', () => { void open(row); });
-        const manageButton = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: copy.offline.manage });
-        manageButton.addEventListener('click', () => { void manageHost(row, manageButton); });
-        tools.append(state, reconnect, manageButton);
+      if (reasonText) {
+        const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools host-tools' });
+        if (text) tools.append(state);
+        for (const repair of repairsFor(row)) {
+          const actionButton = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: repair.label });
+          if (repair.id !== 'edit') {
+            actionButton.dataset.actionKey = repair.id === 'reconnect' ? `open:${row.id}`
+              : `${repair.id}:${row.id}`;
+          }
+          actionButton.addEventListener('click', event => {
+            event.stopPropagation();
+            void repair.run(actionButton);
+          });
+          tools.append(actionButton);
+        }
         item.append(tools);
-      } else item.append(state);
+      } else if (text) item.append(state);
     }
-    if (row.local && localOp) item.append(renderLocalOp(row, described));
+    if (row.local && localOp) {
+      if (localOp.interrupted) item.append(renderInterrupted(localOp.interrupted, described));
+      else item.append(renderLocalOp(row, described));
+    }
     if (row.legacy) {
       // A tailnet host: the row cannot be opened, so the name is inert and the badge column holds the mark with
       // the only thing this Mac can still do with the entry — remove it.
@@ -168,21 +262,74 @@ function renderHosts() {
       const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools' });
       const mark = Object.assign(document.createElement('span'), { className: 'badge', id: `host-status-${row.id}`, textContent: legacyMark });
       const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: legacyRemove });
+      remove.dataset.actionKey = `remove:${row.id}`;
       remove.addEventListener('click', () => { void removeRow(row); });
       tools.append(mark, remove);
       described.push(mark.id);
       item.append(tools);
-    } else if (row.local && row.localPhase !== 'running') {
-      button.addEventListener('click', () => { void localAction(row); });
     } else {
-      button.addEventListener('click', () => { void open(row); });
+      // Every saved remote row gets the 「⋯」 menu; the local row has none.
+      if (!row.local) {
+        const more = Object.assign(document.createElement('button'), { type: 'button', className: 'host-more', textContent: '⋯' });
+        more.setAttribute('aria-label', copy.rowMenu.more(row.name));
+        more.setAttribute('aria-haspopup', 'menu');
+        more.setAttribute('aria-expanded', openMenu === row.id ? 'true' : 'false');
+        more.addEventListener('click', event => {
+          event.stopPropagation();
+          openMenu = openMenu === row.id ? undefined : row.id;
+          renderHosts();
+        });
+        item.append(more);
+        if (openMenu === row.id) {
+          const menu = Object.assign(document.createElement('div'), { className: 'host-menu' });
+          menu.setAttribute('role', 'menu');
+          menu.setAttribute('aria-label', copy.rowMenu.more(row.name));
+          const entries: { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> | void }[] = [
+            { id: 'edit', label: copy.rowMenu.edit, run: () => { openEditDialog(row); } },
+            { id: 'repin', label: copy.rowMenu.repin, run: trigger => repinRow(row, trigger) },
+            { id: 'manage', label: copy.rowMenu.manage, run: trigger => manageHost(row, trigger) },
+            { id: 'remove', label: copy.rowMenu.remove, run: () => removeRow(row) },
+          ];
+          for (const entry of entries) {
+            const choice = Object.assign(document.createElement('button'), { type: 'button', className: 'host-menu-item', textContent: entry.label });
+            choice.setAttribute('role', 'menuitem');
+            choice.dataset.actionKey = `${entry.id}:${row.id}`;
+            choice.addEventListener('click', event => {
+              event.stopPropagation();
+              openMenu = undefined;
+              renderHosts();
+              void entry.run(more);
+            });
+            menu.append(choice);
+          }
+          item.append(menu);
+        }
+      }
+      if (row.local && row.localPhase !== 'running') {
+        button.addEventListener('click', () => { void localAction(row); });
+      } else {
+        button.addEventListener('click', () => { void open(row); });
+      }
     }
-    button.setAttribute('aria-describedby', described.join(' '));
+    button.setAttribute('aria-describedby', described.filter(Boolean).join(' '));
     return item;
   }));
   hostsEmpty.hidden = rows.some(row => !row.local);
-  setBusy(busy);
+  updateButtons();
 }
+
+document.addEventListener('click', event => {
+  if (openMenu === undefined) return;
+  const target = event.target as Element | null;
+  if (target?.closest('.host-menu, .host-more')) return;
+  openMenu = undefined;
+  renderHosts();
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || openMenu === undefined) return;
+  openMenu = undefined;
+  renderHosts();
+});
 
 async function refreshHosts() {
   try {
@@ -200,7 +347,7 @@ window.polyforgeLauncher.onStatus((message, waiting) => showStatus(message, wait
 window.polyforgeLauncher.onLocalOp(view => {
   localOp = view;
   // The elapsed time walks once a second while the operation runs; nothing of it ticks after it ends.
-  if (view && !view.done) {
+  if (view && !view.done && !view.interrupted) {
     if (opTicker === undefined) opTicker = window.setInterval(() => {
       const line = document.getElementById('local-op-line');
       if (line) line.textContent = localOpText();
@@ -209,51 +356,121 @@ window.polyforgeLauncher.onLocalOp(view => {
   renderHosts();
 });
 
+/** Runs one row action through the shared action store: immediate busy, slow text after 300ms, one at a time. */
+async function runAction(key: string, slow: string | undefined, work: () => Promise<void> | void) {
+  showStatus('');
+  await actions.run(async () => {
+    try { await work(); }
+    catch (error) {
+      showStatus(error instanceof Error ? error.message : WORKSTATION_COPY.manage.failed);
+    }
+  }, { key, ...(slow !== undefined && { slow }) });
+}
+
 async function open(row: LauncherWorkstation) {
-  if (busy) return;
-  showStatus(copy.menu.opening(row.name), true);
-  try {
-    const result = await window.polyforgeLauncher.openWorkstation(row.id);
-    showStatus(result.ok ? '' : result.message);
-  } catch {
-    showStatus(`无法打开${TERM.host}，请重试。`);
-  }
+  await runAction(`open:${row.id}`, copy.menu.opening(row.name), async () => {
+    try {
+      const result = await window.polyforgeLauncher.openWorkstation(row.id);
+      showStatus(result.ok ? '' : result.message);
+    } catch {
+      showStatus(`无法打开${TERM.host}，请重试。`);
+    }
+  });
 }
 
-/** The local row's 安装/启动: the menu bar item's own operations, so both places behave the same. */
-async function localAction(row: LauncherWorkstation, action: 'install' | 'start' = row.localPhase === 'absent' ? 'install' : 'start') {
-  if (busy) return;
-  showStatus(action === 'install' ? `正在安装${TERM.host}…` : `正在启动${TERM.host}…`, true);
-  try {
-    const result = await window.polyforgeLauncher.localAction(action);
-    showStatus(result.ok ? '' : result.message);
-  } catch {
-    showStatus('无法操作本机主机，请重试。');
-  }
+/** The local row's 安装/启动/续跑/清理: the menu bar item's own operations, so both places behave the same. */
+async function localAction(row: LauncherWorkstation, action: 'install' | 'start' | 'resume' | 'clean' = row.localPhase === 'absent' ? 'install' : 'start') {
+  const slow = action === 'install' ? copy.launcher.installing : action === 'start' ? copy.launcher.starting
+    : action === 'resume' ? copy.localHost.pendingResume : copy.localHost.pendingClean;
+  await runAction(`local:${action}`, slow, async () => {
+    try {
+      const result = await window.polyforgeLauncher.localAction(action);
+      showStatus(result.ok ? (action === 'clean' ? copy.localHost.cleanDone : '') : result.message);
+    } catch {
+      showStatus('无法操作本机主机，请重试。');
+    }
+  });
 }
 
-/** An unreachable tailnet row's 「删除此条目」. */
+/** A saved row's 「移除」: the main process asks first, then removes the record, key and target. */
 async function removeRow(row: LauncherWorkstation) {
-  if (busy) return;
-  showStatus(`正在移除 ${row.name}…`, true);
-  try {
-    const result = await window.polyforgeLauncher.removeWorkstation(row.id);
-    showStatus(result.ok ? '' : result.message);
-  } catch {
-    showStatus(`无法移除${TERM.host}，请重试。`);
-  }
+  await runAction(`remove:${row.id}`, row.legacy ? undefined : copy.launcher.removing(row.name), async () => {
+    try {
+      const result = await window.polyforgeLauncher.removeWorkstation(row.id);
+      showStatus(result.ok ? '' : result.message);
+    } catch {
+      showStatus(`无法移除${TERM.host}，请重试。`);
+    }
+  });
 }
 
-/** An offline remote row's 「管理（SSH）」: the manage window over the host's saved SSH target, unfilled without one. */
+/** A saved row's 「管理（SSH）」: the manage window over the host's saved SSH target, unfilled without one. */
 async function manageHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
-  if (busy) return;
-  try {
-    const initial = await window.polyforgeLauncher.manageWorkstation(row.id);
-    const { openNativeManage } = await import('./native-manage.tsx');
-    await openNativeManage(trigger, row.name, initial ?? undefined);
-  } catch {
-    showStatus('无法打开原生主机管理，请重试。');
-  }
+  await runAction(`manage:${row.id}`, copy.launcher.managing, async () => {
+    try {
+      const initial = await window.polyforgeLauncher.manageWorkstation(row.id);
+      const { openNativeManage } = await import('./native-manage.tsx');
+      await openNativeManage(trigger, row.name, initial ?? undefined, row.id);
+    } catch {
+      showStatus('无法打开原生主机管理，请重试。');
+    }
+  });
+}
+
+/** A saved row's 「重新钉证书并更新主机密钥（SSH）」: open the wizard with its saved target and saved id. */
+async function repinRow(row: LauncherWorkstation, trigger: HTMLButtonElement) {
+  await runAction(`repin:${row.id}`, copy.rowMenu.pendingRepin, async () => {
+    try {
+      const target = await window.polyforgeLauncher.manageWorkstation(row.id);
+      const { openNativeSetup } = await import('./native-setup.tsx');
+      await openNativeSetup(trigger, { ...(target ?? {}), savedId: row.id, repin: true });
+    } catch {
+      showStatus('无法打开原生主机安装，请重试。');
+    }
+  });
+}
+
+/** The row's name/address editor: both fields validate in the main process and a refusal stays beside them. */
+function openEditDialog(row: LauncherWorkstation) {
+  const backdrop = Object.assign(document.createElement('div'), { className: 'row-edit-backdrop' });
+  const dialog = Object.assign(document.createElement('form'), { className: 'row-edit-dialog' });
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', copy.rowMenu.edit);
+  const nameLabel = Object.assign(document.createElement('label'), { textContent: copy.dialog.name, htmlFor: 'row-edit-name' });
+  const nameField = Object.assign(document.createElement('input'), { id: 'row-edit-name', value: row.name });
+  const originLabel = Object.assign(document.createElement('label'), { textContent: copy.dialog.address, htmlFor: 'row-edit-origin' });
+  const originField = Object.assign(document.createElement('input'), { id: 'row-edit-origin', value: row.origin });
+  const error = Object.assign(document.createElement('p'), { className: 'row-edit-error', role: 'alert' });
+  const actionsRow = document.createElement('div');
+  actionsRow.className = 'row-edit-actions';
+  const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'button', textContent: copy.dialog.cancel });
+  const save = Object.assign(document.createElement('button'), { type: 'submit', className: 'button primary', textContent: copy.rowMenu.save });
+  const key = `edit:${row.id}`;
+  save.dataset.actionKey = key;
+  const close = () => { document.removeEventListener('keydown', onKey); backdrop.remove(); };
+  const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  cancel.addEventListener('click', close);
+  dialog.addEventListener('submit', event => {
+    event.preventDefault();
+    error.textContent = '';
+    void runAction(key, copy.dialog.saving, async () => {
+      try {
+        const result = await window.polyforgeLauncher.editWorkstation(row.id, { name: nameField.value, origin: originField.value });
+        if (!result.ok) { error.textContent = result.message; return; }
+        close();
+        await refreshHosts();
+      } catch {
+        error.textContent = `无法保存${TERM.host}，请重试。`;
+      }
+    });
+  });
+  actionsRow.append(cancel, save);
+  dialog.append(nameLabel, nameField, originLabel, originField, error, actionsRow);
+  backdrop.append(dialog);
+  document.body.append(backdrop);
+  nameField.focus();
 }
 
 function showConnection() {
