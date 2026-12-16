@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import {
   clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostPort, hostTailscaleEnabled,
   powerGuard, resumeInterruptedOp, setHostTailscaleEnabled, startDarwinHost,
@@ -550,4 +552,22 @@ test('a login refused while one runs; a tailnet without HTTPS certificates names
   assert.deepEqual(await host.mobile.login(''), { ok: false, code: 'busy', message: '上一次登录或发布还没有结束，请稍候。' });
   assert.deepEqual(await first, { ok: false, code: 'https-unavailable',
     message: 'tailnet 未启用 HTTPS 证书，手机无法经 ts.net 访问；请在 Tailscale 管理后台的 DNS 页开启后重试。' });
+});
+
+test('a local install beside the account\'s own running pf says so once and still installs', async t => {
+  const f = app(t, 'committed');
+  await f.host.boot();
+  // The account's own pf answers on the account socket: one sentence, then the ordinary install flow.
+  const socket = join(f.paths.home, '.local/share/polyforge/daemon.sock');
+  mkdirSync(join(socket, '..'), { recursive: true });
+  const server = createServer(() => {});
+  await new Promise<void>(resolve => server.listen(socket, resolve));
+  try {
+    f.host.actions.install();
+    assert.equal(await f.message, WORKSTATION_COPY.check.otherPf);
+    for (let i = 0; i < 200 && !f.launched.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.launched.length, 1);
+  } finally {
+    server.close();
+  }
 });

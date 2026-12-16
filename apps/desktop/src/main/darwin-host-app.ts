@@ -18,6 +18,8 @@ import {
 } from './darwin-host-release.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { pickOffer } from '../shared/native-remote.ts';
+import { detectOtherPf } from './other-pf.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { LocalOpView } from '../launcher/bridge.ts';
 
 export type DarwinAppDeps = {
@@ -263,6 +265,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     openAtLogin(on: boolean) { writeLoginItem(deps.login, on, deps.platform); render(); },
     install() {
       if (operating || preparing) return;
+      // An account pf running beside the host's own directories changes nothing here: one sentence, then on.
+      void detectOtherPf(paths.home).then(running => { if (running) deps.notify(WORKSTATION_COPY.check.otherPf); });
       // The offer and the package arrive before the operation's own steps: the row shows that phase too (its button
       // cannot start a second one meanwhile), and every failure here ends in the row's view, not only a notification.
       preparing = true;

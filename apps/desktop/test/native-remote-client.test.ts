@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostOpResume } from '../src/main/hostop-transport.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { HostOpState } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
 import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
@@ -646,4 +647,20 @@ test('a foreign operation also shows after this client\'s own operation reached 
   const progress = await new NativeRemote(f.deps).poll();
   assert.equal(progress?.status, 'blocked');
   assert.equal(progress?.busy?.id, 'op_foreign');
+});
+
+test('a pf of the account\'s own is one warn row, and none when its socket is dead or absent', async () => {
+  const absent = fixture();
+  const flow = new NativeRemote(absent.deps);
+  // The fixture's shell answers like a host without a live account pf: no row at all.
+  assert.equal((await flow.preflight()).checks.find(row => row.id === 'other-pf-daemon'), undefined);
+  const f = fixture();
+  const exec = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => argv[0] === 'sh' && argv[2]?.includes('daemon.sock')
+    ? { code: 1, stdout: '', stderr: '' } : exec(argv, stdin);
+  const check = await new NativeRemote(f.deps).preflight();
+  const row = check.checks.find(row => row.id === 'other-pf-daemon');
+  assert.equal(row?.status, 'warn');
+  assert.equal(row?.message, WORKSTATION_COPY.check.otherPf);
+  assert.equal(check.checks.some(row => row.status === 'fail'), false);
 });

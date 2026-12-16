@@ -124,7 +124,8 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   const save = (path, text) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text); };
   save(join(data, 'aihub.db'), 'old');
   save(join(aihub, 'snapshots/snap-1/manifest.json'), '{}');
-  const path = join(home, '.config/polyforge/config.toml');
+  const path = join(home, '.local/state/polyforge/station/config/config.toml');
+  mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
   const file = configFile(path), section = { hub: 'default' };
   await file.update(section, { server: 'http://localhost', user_id: 'usr_kept', api_key: 'prior' }, file.read(section));
   const other = { hub: 'remote' };

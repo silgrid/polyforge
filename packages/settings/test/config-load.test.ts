@@ -30,6 +30,15 @@ test('config paths use the invocation home and absolute XDG override, even for t
   });
 });
 
+test('POLYFORGE_CONFIG_DIR names the config directory itself, ahead of the XDG override', async () => {
+  const home = tempDir();
+  const dir = join(home, 'state/config');
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), POLYFORGE_CONFIG_DIR: dir };
+  await settings.withEnv(env, async () => {
+    assert.equal(settings.defaultConfigPath(), join(dir, 'config.toml'));
+  });
+});
+
 test('host defaults use host resources and expand only home-relative paths without changing the snapshot', () => {
   const env = { HOME: '/demo', POLYFORGE_DATA_DIR: '/data' };
   const defaults = settings.resolveHost({}, env);

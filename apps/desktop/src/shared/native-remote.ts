@@ -4,6 +4,7 @@ import type { HostOpEvent, HostOpState } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
+import { otherPfProbe, otherPfRunning } from '../main/other-pf.ts';
 
 /** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
 const installDir = '/opt/polyforge';
@@ -296,11 +297,12 @@ export class NativeRemote {
       this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
       this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
     ]);
-    const [listeners, hostJson, disk, tools, git] = await Promise.all([
+    const [listeners, hostJson, disk, tools, git, otherPf] = await Promise.all([
       this.output('ss', '-H', '-ltnp'), this.output('cat', '--', `${this.hostDir}/host.json`),
       this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
       this.output('sh', '-c', ordinary ? 'for tool in tar sha256sum sudo setsid nohup openssl; do command -v "$tool" >/dev/null || exit 1; done' :
         'for tool in curl tar sha256sum systemd-run openssl; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
+      this.deps.exec(['sh', '-c', otherPfProbe], null),
     ]);
     const configured = configuredPorts(json(hostJson ?? ''));
     const named = userPort !== undefined && (!Number.isInteger(userPort) || userPort < 1024 || userPort > 65534);
@@ -331,6 +333,8 @@ export class NativeRemote {
       '请安装 curl、tar、sha256sum、systemd-run 和 openssl。');
     check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn');
     check('owner', own || loaded === 'not-found', '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
+    // A pf of the account's own (an interactive install) runs beside the host's own directories; warn, never block.
+    if (otherPfRunning(otherPf.code)) checks.push({ id: 'other-pf-daemon', status: 'warn', message: WORKSTATION_COPY.check.otherPf });
     checks.push(ports
       ? { id: 'ports', status: 'pass', message: `将使用 ${ports.port}、${ports.port + 1}（AIHub ${ports.aihubPort}）。` }
       : { id: 'ports', status: 'fail', message: listeners === undefined ? '请安装 iproute2。' : named ?

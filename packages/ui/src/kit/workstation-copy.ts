@@ -313,6 +313,8 @@ export const WORKSTATION_COPY = {
   },
   check: {
     copyFix: '复制',
+    /** The warn row of a preflight that found the account already running its own pf beside the host's directories. */
+    otherPf: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。',
   },
   resources: {
     /** HostMemoryNotice's toast after an OOM kill in the host's cgroup. */

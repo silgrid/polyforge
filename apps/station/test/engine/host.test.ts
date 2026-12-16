@@ -246,3 +246,46 @@ test('the data-dir lock: a live holder refuses the start naming its pid; nothing
     await rm(w.dir, { recursive: true, force: true });
   }
 });
+
+test('the engine assembles from the host state directories while the account\'s own pf sits untouched in its home', T, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pf-e6-'));
+  try {
+    const home = join(dir, 'home'), workspace = join(dir, 'ws');
+    await mkdir(workspace, { recursive: true });
+    // The account's own pf: a foreign AIHub identity and configuration in the account's home directories.
+    const accountCell = join(home, '.local/share/polyforge/cells/default');
+    await mkdir(accountCell, { recursive: true });
+    const accountIdentity = join(accountCell, 'identity.json');
+    await writeFile(accountIdentity, JSON.stringify({ server: 'http://127.0.0.1:1', user_id: 'usr_foreign' }));
+    const accountConfigDir = join(home, '.config/polyforge');
+    await mkdir(accountConfigDir, { recursive: true });
+    const accountConfig = join(accountConfigDir, 'config.toml');
+    await writeFile(accountConfig, '[hub.default]\nserver = "http://127.0.0.1:1"\napi_key = "foreign"\n');
+    const before = await Promise.all([readFile(accountIdentity), readFile(accountConfig)]);
+    // The native host's own directories, as station.env names them: no launch flag points anywhere.
+    const state = join(home, '.local/state/polyforge/station');
+    await mkdir(join(state, 'config'), { recursive: true });
+    await writeFile(join(state, 'config/config.toml'),
+      `[hub.default]\nserver = "http://127.0.0.1:9"\napi_key = "k-e6"\n[workspace."${workspace}"]\nname = "ws"\nproject.p.hub = "default"\n`);
+    const w: World = {
+      dir, sock: join(state, 'engine/daemon.sock'), dataDir: join(state, 'engine'), workspace, config: join(state, 'config/config.toml'),
+      env: { HOME: home, PATH: process.env.PATH ?? '/usr/bin:/bin',
+        POLYFORGE_DATA_DIR: join(state, 'engine'), POLYFORGE_CONFIG_DIR: join(state, 'config') },
+    };
+    const r = station(w, ['--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi', '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0']);
+    try {
+      // The engine read the host's own config (the workspace mapping) and served on the host's own socket.
+      const res = await waitStatus(r, w.sock);
+      assert.equal(res.status, 200, res.body);
+      assert.deepEqual(JSON.parse(res.body).workspaces, [workspace]);
+      assert.equal((await stat(join(state, 'engine/cells/default/identity.json'))).isFile(), true);
+      // The account's own pf directories are byte for byte what they were.
+      assert.deepEqual(await readFile(accountIdentity), before[0]);
+      assert.deepEqual(await readFile(accountConfig), before[1]);
+    } finally {
+      await stop(r);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

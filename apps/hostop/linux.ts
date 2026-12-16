@@ -160,7 +160,10 @@ export function requireRootControlled(path: string) {
 const visudo = '/usr/sbin/visudo';
 const unitPath = (unit: string) => join('/etc/systemd/system', unit);
 export const sudoersPath = '/etc/sudoers.d/polyforge';
-export const pfWrapper = (install: string) => `#!/bin/sh\nexec ${install}/current/bin/pf "$@"\n`;
+// The wrapper pins the host's own engine data and config directories (the state dir's engine and config), so `pf` in a
+// terminal on the host reaches the host's engine, never the account's own pf under ~/.local/share/polyforge.
+export const pfWrapper = (install: string, state: string) =>
+  `#!/bin/sh\nPOLYFORGE_DATA_DIR='${state}/engine'\nPOLYFORGE_CONFIG_DIR='${state}/config'\nexport POLYFORGE_DATA_DIR POLYFORGE_CONFIG_DIR\nexec ${install}/current/bin/pf "$@"\n`;
 export function installed(path: string, content: string, mode: number): boolean {
   const st = node(path);
   return !!st?.isFile() && (st.mode & 0o7777) === mode && readFileSync(path, 'utf8') === content;
@@ -279,13 +282,14 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     if (!node(aside) || !regular(join(data, 'aihub.db'))) denied('aihub-restore-incomplete');
   };
   const quarantine = join(aihub, 'quarantine');
-  const settings = configFile(join(account.home, '.config/polyforge/config.toml'));
+  const settings = configFile(join(state, 'config', 'config.toml'));
   const section = { hub: 'default' };
   const identity = () => {
     try { return settings.read(section); } catch { return denied('hostop-identity-failed'); }
   };
   const init = async (v: string, current = identity(), keep?: string) => {
     mkdirSync(aihub, { recursive: true, mode: 0o700 });
+    mkdirSync(join(state, 'config'), { recursive: true, mode: 0o700 });
     const r = await hub(v, 'init', ['--key-out', initKey, ...keep ? ['--user-id', keep] : []]);
     if (r.stderr.includes('aihub-identity-mismatch')) denied('aihub-identity-mismatch');
     check(r, 'aihub-init-failed');
@@ -300,6 +304,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const writeEnv = async (origin: string, preview: string) => {
     const config = hostConfig();
     await atomic(join(host, 'station.env'), `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_AIHUB_PORT=${config.aihubPort}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
+      `POLYFORGE_DATA_DIR=${join(state, 'engine')}\nPOLYFORGE_CONFIG_DIR=${join(state, 'config')}\n` +
       `PATH=${selected}/bin:${account.home}/.local/bin:${systemPath}\nLANG=${app?.lang ?? 'C.UTF-8'}\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`);
   };
   // The certificate pair rides the platform's own command runner, so a test's stand-in counts as the system's openssl.
@@ -347,7 +352,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (!existing) await atomic(key, `${randomBytes(32).toString('base64url')}\n`, 0o600, true);
       else if (!existing.isFile() || existing.uid !== account.uid || (existing.mode & 0o777) !== 0o600) denied('hostop-host-key-invalid');
       mkdirSync(dirname(entry), { recursive: true });
-      const wrapper = pfWrapper(install);
+      const wrapper = pfWrapper(install, state);
       if (!node(entry)) await atomic(entry, wrapper, 0o755, true);
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
       await writeEnv(origin, preview);

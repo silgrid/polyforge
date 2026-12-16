@@ -4,7 +4,7 @@ import { durationNanos } from '@polyforge/kernel';
 
 /** The parsed launch: every Go DefineDaemonFlags flag, durations in ms (0 = the documented default). */
 export interface EngineLaunch {
-  /** --config: the Host file (default ~/.config/polyforge/config.toml) */
+  /** --config: the Host file (default env POLYFORGE_CONFIG_DIR, else ~/.config/polyforge/config.toml) */
   config: string;
   /** --socket: the station's unix socket ("" = env PF_DAEMON_SOCKET, else host.socket, else the default) */
   socket: string;

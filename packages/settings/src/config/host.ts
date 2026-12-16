@@ -19,6 +19,9 @@ export function defaultDaemonSocket(env: Env = configEnv()): string {
 }
 
 export function defaultConfigPath(env: Env = configEnv()): string {
+  // POLYFORGE_CONFIG_DIR points straight at polyforge's own config directory (the native host's <state>/config),
+  // so a host never reads the account's ~/.config/polyforge; XDG_CONFIG_HOME keeps serving an interactive account.
+  if (env.POLYFORGE_CONFIG_DIR) return join(env.POLYFORGE_CONFIG_DIR, 'config.toml');
   const xdg = env.XDG_CONFIG_HOME;
   const base = xdg && isAbsolute(xdg) ? xdg : join(userHomeDir(env), '.config');
   return join(base, 'polyforge', 'config.toml');
