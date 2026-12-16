@@ -21,14 +21,17 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
   let mode = '';
   let after = 'committed';
   let manageData = manage;
+  let connectMode = 'ok';
   const busy = { kind: 'upgrade', client: '另一台电脑', startedAt: '12-16 10:00', step: 'start', phase: 'running', id: 'op-1', attempt: 1, pid: 1234, events: [] };
   const rows = [
     { id: 'r-native', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false, status: 'online' },
-    { id: 'r-docker', local: false, name: 'docker-host', origin: 'https://198.51.100.20', current: false, status: 'online' },
+    { id: 'r-docker', local: false, name: 'docker-host', origin: 'https://198.51.100.20', current: false, status: 'online',
+      certificate: { fingerprint256: 'AA:BB:CC', validTo: '2028-02' } },
   ];
   Object.assign(window, { setupCalls: calls, nativeActions: actions,
     setMode: (value: string) => { mode = value; }, setAfter: (value: string) => { after = value; },
-    setManage: (value: Record<string, unknown>) => { manageData = value; }, polyforgeClient: {
+    setManage: (value: Record<string, unknown>) => { manageData = value; },
+    setConnectMode: (value: string) => { connectMode = value; }, polyforgeClient: {
     workstations: {
       list: async () => rows,
       refresh: async () => rows, onChange: noop, generateKey: noop, test: noop, add: noop, open: noop, update: noop,
@@ -37,7 +40,13 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
     remoteInstall: {
       identity: async () => ({ publicKey: 'ssh-ed25519 fixture-public-key' }),
       targets: async () => ({ 'r-native': { host: '203.0.113.10', port: 22022, user: 'root' } }),
-      connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'host-session', hostKey, keyAdded: false }; },
+      connect: async (input: { trust?: string }) => {
+        calls.push(input);
+        if (connectMode === 'unknown' && input.trust === undefined) {
+          return { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
+        }
+        return { ok: true, session: 'host-session', hostKey, keyAdded: false };
+      },
       close: async (id: string) => { calls.push(id); },
     },
     nativeRemote: {
@@ -112,12 +121,46 @@ test('the host list\'s 管理 opens the manage window for a saved SSH target and
   await remove.click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'uninstall', version: '0.3.0-rc.5', deleteData: true });
-  // A row without a saved SSH target keeps going to that host's page in 设置.
+  // A row without a saved SSH target keeps going to that host's page in 设置; its certificate section and repin entry show.
   await dialog.getByRole('button', { name: '关闭' }).click();
   await page.locator('.shell-station-menu > summary').click();
   await page.getByRole('button', { name: '管理 docker-host…' }).click();
   await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '管理 docker-host' })).toHaveCount(0);
+  const detail = page.getByRole('dialog', { name: '设置', exact: true }).getByRole('region', { name: 'docker-host' });
+  await expect(detail.getByText('证书指纹')).toBeVisible();
+  await expect(detail.getByText('AA:BB:CC')).toBeVisible();
+  await expect(detail.getByText('2028-02 到期')).toBeVisible();
+  await detail.getByRole('button', { name: '通过 SSH 重新钉证书' }).click();
+  await expect(detail.getByRole('button', { name: '通过 SSH 连接并更新' })).toBeVisible();
+  await detail.getByRole('button', { name: '取消' }).click();
+  await expect(detail.getByRole('button', { name: '通过 SSH 重新钉证书' })).toBeVisible();
+});
+
+test('the manage login uses the shared SSH panel: password auth, host-key verification and immediate busy', async ({ page }) => {
+  await page.addInitScript(pageStub, { manage: installedManage });
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.locator('.shell-station-menu > summary').click();
+  await page.getByRole('button', { name: '管理 box…' }).click();
+  const dialog = page.getByRole('dialog', { name: '管理 box' });
+  await page.evaluate(() => (window as unknown as { setConnectMode(value: string): void }).setConnectMode('unknown'));
+  await dialog.getByRole('radio', { name: '密码' }).click();
+  await dialog.getByLabel(/密码/).fill('fixture-ssh-secret');
+  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+  await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
+  const trust = dialog.getByRole('button', { name: '信任指纹并连接' });
+  await expect(trust).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: '我已在服务器上核对指纹' }).check();
+  await trust.click();
+  await expect(dialog.getByRole('region', { name: '概览' })).toBeVisible();
+  const connects = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string; trust?: string; auth?: { method: string; password?: string } }[])
+    .filter(input => typeof input.attempt === 'string'));
+  expect(connects.map(input => [input.trust, input.auth?.method, input.auth?.password])).toEqual([
+    [undefined, 'password', 'fixture-ssh-secret'],
+    ['SHA256:fixture-host', 'password', 'fixture-ssh-secret'],
+  ]);
 });
 
 test('the access and AIHub sections save the address with its rotation and run the snapshot actions behind the danger gate', async ({ page }) => {
@@ -258,6 +301,8 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
     await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
     await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22');
     await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'setupCalls') as { savedHostId?: string }[])
+      .some(input => input?.savedHostId === 'r-box'))).toBe(true);
     // No current native install: the window says so and its main action hands over to the install wizard.
     await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
     await dialog.getByRole('button', { name: '打开安装向导' }).click();

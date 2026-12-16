@@ -14,7 +14,7 @@ export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolea
     /** The busy card's 「结束这个操作」: the operation being ended is not this client's own. */
     other?: { kind: HostOpKind; client: string } };
 export type NativeSetupSsh = Pick<RemoteInstall, 'identity' | 'close'> & {
-  connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string; auth?: SshAuth }): ReturnType<RemoteInstall['connect']>;
+  connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string; auth?: SshAuth; savedHostId?: string }): ReturnType<RemoteInstall['connect']>;
 };
 export type NativeRemoteBridge = {
   available(): Promise<boolean>;

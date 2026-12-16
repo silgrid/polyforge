@@ -38,6 +38,8 @@ export type ClientWorkstation = {
    * plain offline badge without one. Absent on this Mac's own row and in an app that did not classify.
    */
   offlineReason?: WorkstationOfflineReason;
+  /** The remote host's pinned certificate; absent when it uses system trust. */
+  certificate?: { fingerprint256: string; validTo?: string };
   /**
    * A remote host: whether this Mac reaches it through its system proxy (the default) or directly; update() changes it
    * and the host's page uses it at once. Absent for this Mac's host (always direct) and in a Mac app before dev.29.
@@ -171,7 +173,7 @@ export type RemoteInstall = {
    * (and `replace` for a changed one). A password login adds the app key to /root/.ssh/authorized_keys and checks it.
    * `attempt`: the page's id for this login, which close() abandons while it runs (16–64 of A–Z a–z 0–9 _ -).
    */
-  connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean; attempt?: string }):
+  connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean; attempt?: string; savedHostId?: WorkstationId }):
     Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>>;
   /**
    * The subdirectories of `path` ('.' the login's home) on the saved host `host`, read over SFTP with its saved SSH

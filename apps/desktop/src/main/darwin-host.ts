@@ -75,6 +75,13 @@ export function resumeInterruptedOp(paths: DarwinHostPaths, launch: (argv: reado
   return true;
 }
 
+/** Moves a dead owner's host-op.json aside as host-op.stale-<id>.json; no record is fine, an unreadable one throws. */
+export function cleanupInterruptedOp(paths: DarwinHostPaths): void {
+  if (!existsSync(paths.hostOp)) return;
+  const state = parseHostOpState(readFileSync(paths.hostOp, 'utf8'));
+  renameSync(paths.hostOp, join(paths.hostDir, `host-op.stale-${state.id}.json`));
+}
+
 export function hostPort(paths: DarwinHostPaths): number {
   try {
     const port = JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).port;

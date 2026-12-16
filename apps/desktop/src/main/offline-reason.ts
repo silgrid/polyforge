@@ -12,7 +12,8 @@ import type { WorkstationFailureCode } from '../shared/client-app-bridge.ts';
  */
 export function offlineReasonOf(code: WorkstationFailureCode, pinned: boolean): WorkstationOfflineReason | undefined {
   if (code === 'unreachable' || code === 'timeout' || code === 'not-workstation') return 'unreachable';
-  if (code === 'tls' && pinned) return 'cert-mismatch';
+  if (code === 'tls') return pinned ? 'cert-mismatch' : 'cert-untrusted';
+  if ((code as string) === 'https-required') return 'https-required';
   return undefined;
 }
 
