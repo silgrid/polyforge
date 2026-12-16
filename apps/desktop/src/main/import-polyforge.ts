@@ -6,10 +6,14 @@ import * as fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { writePrivateAtomic } from './private-file.ts';
 import { IMPORT_OFFER } from '../launcher/bridge.ts';
-import type { ImportResult, ImportStatus } from '../launcher/bridge.ts';
+import type { ImportResult as BridgeImportResult, ImportStatus } from '../launcher/bridge.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 export { IMPORT_OFFER };
-export type { ImportResult, ImportStatus };
+export type ImportResult =
+  | (Extract<BridgeImportResult, { ok: true }> & { notice?: string })
+  | Extract<BridgeImportResult, { ok: false }>;
+export type { ImportStatus };
 
 export const DEV_CLIENT_NAME = 'Polyforge Dev';
 const SOURCE_CLIENT_NAME = 'Polyforge';
@@ -96,6 +100,8 @@ export async function importFromPolyforge({ appData, userData }: { appData: stri
     if (!await hasSourceData(source)) return { ok: false, message: '没有可导入的 Polyforge 数据。' };
     if (!marker.exists && await hasTargetData(userData)) return { ok: false, message: 'Polyforge Dev 已有自己的主机或 SSH 数据，不能覆盖导入。' };
 
+    // A resumed import into a target that already has its own SSH identity skips the SSH group as a whole.
+    const skipSsh = marker.exists && marker.choice === 'importing' && await exists(join(userData, SSH_DIR, 'id_ed25519'));
     const rels: string[] = [];
     if (await exists(join(source, KEYS_DIR))) {
       for (const name of (await fs.readdir(join(source, KEYS_DIR))).sort()) {
@@ -103,8 +109,8 @@ export async function importFromPolyforge({ appData, userData }: { appData: stri
         if (found.isFile()) rels.push(join(KEYS_DIR, name));
       }
     }
-    for (const name of SSH_FILES) if (await exists(join(source, SSH_DIR, name))) rels.push(join(SSH_DIR, name));
-    // The host list goes last: only once every key and SSH file is in place does the target look like a host list.
+    if (!skipSsh) for (const name of SSH_FILES) if (await exists(join(source, SSH_DIR, name))) rels.push(join(SSH_DIR, name));
+    // The host list goes last: only once every selected key and SSH file is in place does the target look like a host list.
     if (await exists(join(source, LIST_FILE))) rels.push(LIST_FILE);
 
     const previousMarker = marker.exists ? marker.bytes : undefined;
@@ -131,7 +137,8 @@ export async function importFromPolyforge({ appData, userData }: { appData: stri
         copied.push(rel);
       }
       await writeMarker(userData, 'imported');
-      return { ok: true, hosts: await hostCount(userData), copied };
+      return { ok: true, hosts: await hostCount(userData), copied,
+        ...(skipSsh && { notice: WORKSTATION_COPY.importHosts.sshSkipped }) };
     } catch (error) {
       for (const path of created.reverse()) await fs.rm(path, { force: true }).catch(() => {});
       for (const dir of createdDirs.reverse()) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});

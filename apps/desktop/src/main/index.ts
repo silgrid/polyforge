@@ -1283,6 +1283,26 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
   return { ok: true };
 }
 
+/** After a committed readdress moves saved host `id`: update its origin and certificate, then reopen the shown page.
+ * A duplicate origin warns and returns so the saved intent clears; other failures throw so the next poll retries. */
+async function applyReaddressed(id: WorkstationId, record: { origin: string; cert?: string }): Promise<void> {
+  // The page moves to the partition the new origin and certificate name; the old one's verdicts stay pinned.
+  const row = remotes.get(id);
+  if (!row) return;
+  const updated = await remotes.update(id, { origin: record.origin, ...(record.cert !== undefined && { cert: record.cert }) });
+  if (!updated.ok) {
+    if (updated.code === 'duplicate') {
+      await appUpdateDialog({ type: 'warning',
+        message: '新地址已被另一条已保存主机使用；请先删除那一行，再重新修改对外地址。' }).catch(() => {});
+      return;
+    }
+    throw new NativeClientError(updated.message);
+  }
+  if (currentId === id) await openRemote(updated.record).catch(error => console.error('Cannot reopen a readdressed host:', error));
+  forget(row);
+  announce();
+}
+
 // The native SSH setup (remote-install.ts) adds the hosts it installs or connects through addHost.
 const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting,
   sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host, id: host.id }; },
@@ -1292,17 +1312,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
   aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, replaceHost,
-  async readdressed(id, record) {
-    // A committed readdress on saved host `id`: its record moves to the host's new origin and certificate, and its
-    // page to the partition they name (the old one's verdicts stay pinned to what they were).
-    const row = remotes.get(id);
-    if (!row) return;
-    const updated = await remotes.update(id, { origin: record.origin, ...(record.cert !== undefined && { cert: record.cert }) });
-    if (!updated.ok) return;
-    if (currentId === id) await openRemote(updated.record).catch(error => console.error('Cannot reopen a readdressed host:', error));
-    forget(row);
-    announce();
-  }, native: {
+  readdressed: applyReaddressed, native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
     channel: effectiveChannel(updateChannel), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
