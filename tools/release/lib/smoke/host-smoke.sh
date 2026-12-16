@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# host-smoke.sh: the native host's lifecycle on throwaway systemd hosts, driven by the client's own headless code
-# (host-smoke.ts). Test only: the containers run privileged (systemd as PID 1), listen on loopback only, and are
-# deleted at the end with their image, whatever the outcome.
+# host-smoke.sh: the native host's lifecycle on throwaway Ubuntu hosts with sshd, driven by the client's own headless
+# code (host-smoke.ts). Test only: the containers run unprivileged (sshd as PID 1, no sudo), listen on loopback only,
+# and are deleted at the end with their image, whatever the outcome.
 # Usage: host-smoke.sh --source DIR --commit SHA --pf-artifact DIR --runtime DIR --tailscale DIR --web DIR --hostop FILE --version V
 #                      --min-client V --work DIR --prefix NAME
 #   --source       a product tree with its dependencies installed (the snapshot): its packer, pf build and client code
@@ -13,12 +13,14 @@
 #                  from the same inputs; c's station never becomes ready (the bad candidate)
 # The client can install developer builds only, so the release's own tars are not the ones installed here: a and b
 # stand for N-1 and N, from the same commit.
-# Per account (root, then a sudo account with a password, each on a fresh host): install a → upgrade b → c rolls back
+# Per account (root, then an ordinary account without sudo, each on a fresh host): install a → upgrade b → c rolls back
 # by itself → manual rollback with SSH dropped and the operation killed -9 at each step → two clients rerun one
 # interrupted operation at once, one attempt runs it → uninstall keeping data → install again → the built-in AIHub's
-# data survived every step. Exit 0 only when both accounts pass.
+# data survived every step; then the supervisor restarts a killed station, start-host replaces a killed supervisor
+# (also when two clients ask at once), and a container restart leaves everything stopped until start-host restores it.
+# Exit 0 only when both accounts pass.
 set -euo pipefail
-usage() { sed -n '5,12p' "$0" >&2; exit 2; }
+usage() { sed -n '5,13p' "$0" >&2; exit 2; }
 src='' commit='' artifact='' runtime='' tailscale='' web='' hostop='' version='' min_client='' work='' prefix=''
 while (( $# )); do
   [[ $# -ge 2 ]] || usage
@@ -36,9 +38,9 @@ image=${prefix}image
 say() { printf 'host-smoke: %s\n' "$*"; }
 # shellcheck disable=SC2317  # run by the EXIT trap
 cleanup() {
-  docker rm -f "${prefix}root" "${prefix}sudo" > /dev/null 2>&1 || true
+  docker rm -f "${prefix}root" "${prefix}ordinary" > /dev/null 2>&1 || true
   docker rmi -f "$image" > /dev/null 2>&1 || true
-  rm -f "$work/key" "$work/key.pub" "$work/password"   # this run's only: the hosts that took them are gone
+  rm -f "$work/key" "$work/key.pub"   # this run's only: the hosts that took them are gone
   rm -rf "$work"/art-* "$work/bad"   # unpacked copies of the shipped pf/aihub/hostop (the artifact scan covers the originals)
 }
 trap cleanup EXIT
@@ -79,26 +81,22 @@ say "builds: ${versions[*]} (the last one's station exits at once)"
 # 2. the host image
 docker build -q -t "$image" "$here/host-smoke" > "$work/image.log" 2>&1 || { say "image build failed ($work/image.log)"; exit 1; }
 ssh-keygen -q -t ed25519 -N '' -C host-smoke -f "$work/key"
-head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$work/password"
 
 # host NAME USER: a fresh host for one account; prints the driver's config path
 host() {
-  local name=$prefix$1 user=$2 port dev
+  local name=$prefix$1 user=$2 port dev home keys
   docker rm -f "$name" > /dev/null 2>&1 || true
-  docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -p 127.0.0.1::22 "$image" > /dev/null
-  local i state=''
+  docker run -d --name "$name" -p 127.0.0.1::22 "$image" > /dev/null
+  port=$(docker port "$name" 22/tcp 2> /dev/null | head -n 1 || true)
+  port=${port##*:}
+  [[ -n $port ]] || { say "$name: sshd port not published" >&2; return 1; }
+  local i up=''
   for (( i = 0; i < 120; i++ )); do
-    state=$(docker exec "$name" systemctl is-system-running 2> /dev/null || true)
-    [[ $state != running && $state != degraded ]] || break
+    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then up=1; break; fi
     sleep 1
   done
-  [[ $state == running || $state == degraded ]] || { say "$name: systemd did not come up ($state)" >&2; return 1; }
-  docker exec "$name" sh -c 'rm -f /etc/ssh/ssh_host_rsa_key* /etc/ssh/ssh_host_ecdsa_key* && systemctl restart ssh'
-  if [[ $user != root ]]; then
-    docker exec "$name" useradd -m -s /bin/bash -G sudo "$user"
-    docker exec -i "$name" chpasswd <<< "$user:$(cat "$work/password")"
-  fi
-  local home keys
+  [[ -n $up ]] || { say "$name: sshd did not accept connections" >&2; return 1; }
+  if [[ $user != root ]]; then docker exec "$name" useradd -m -s /bin/bash "$user"; fi
   home=$(docker exec "$name" getent passwd "$user" | cut -d : -f6)
   dev=$home/.polyforge/dev-builds/host keys=$home/.ssh
   docker exec "$name" install -d -m 0700 -o "$user" -g "$user" "$keys"
@@ -106,18 +104,16 @@ host() {
   docker cp "$work/key.pub" "$name:$keys/authorized_keys"
   docker cp "$work/builds/." "$name:$dev/"
   docker exec "$name" sh -c "chown -R $user:$user '$keys' '$dev' && chmod 0600 '$keys/authorized_keys' && chmod 0644 '$dev'/*"
-  port=$(docker port "$name" 22/tcp | head -n 1)
-  port=${port##*:}
   jq -n --arg port "$port" --arg user "$user" --arg key "$(docker exec "$name" cut -d ' ' -f2 /etc/ssh/ssh_host_ed25519_key.pub)" \
     --arg container "$name" --arg client "$version" --arg a "${versions[0]}" --arg b "${versions[1]}" --arg c "${versions[2]}" \
     --arg work "$work/$1" --arg dir "$work" \
-    '{host: "127.0.0.1", port: ($port | tonumber), user: $user, hostKey: $key, privateKey: "\($dir)/key", passwordFile: "\($dir)/password",
+    '{host: "127.0.0.1", port: ($port | tonumber), user: $user, hostKey: $key, privateKey: "\($dir)/key",
       container: $container, clientVersion: $client, versions: {a: $a, b: $b, c: $c}, work: $work}' > "$work/$1.json"
   printf '%s\n' "$work/$1.json"
 }
 
 rc=0
-for account in root:root sudo:pfsmoke; do
+for account in root:root ordinary:pfsmoke; do
   name=${account%%:*} user=${account#*:}
   cfg=$(host "$name" "$user")
   say "$user on $prefix$name"
@@ -126,8 +122,12 @@ for account in root:root sudo:pfsmoke; do
     say "$user: pass"
   else
     rc=1
-    say "$user: FAIL (host journal: $work/$name-journal.log)"
-    docker exec "$prefix$name" journalctl --no-pager -n 400 > "$work/$name-journal.log" 2>&1 || true
+    if [[ $user == root ]]; then state=/var/lib/polyforge/station; else state=/home/$user/.local/state/polyforge/station; fi
+    say "$user: FAIL (host logs: $work/$name-logs/)"
+    mkdir -p "$work/$name-logs"
+    if docker exec "$prefix$name" test -d "$state/host/logs"; then
+      docker cp "$prefix$name:$state/host/logs/." "$work/$name-logs/" 2>/dev/null || true
+    fi
   fi
   docker rm -f "$prefix$name" > /dev/null 2>&1 || true
 done
