@@ -34,7 +34,8 @@ test('HOST_OP_STEPS names 32 steps and the initial one is among them', () => {
   assert.ok(steps.has('claim'));
 });
 
-test('every hostop step name has a Chinese label in the copy', () => {
+test('every hostop step name has one Chinese label in the copy, and no label names a step the runtime never writes', () => {
   const labels = WORKSTATION_COPY.install.step;
+  assert.deepEqual([...Object.keys(labels)].sort(), [...HOST_OP_STEPS].sort());
   for (const name of HOST_OP_STEPS) assert.equal(typeof labels[name], 'string', `${name} has no label`);
 });
