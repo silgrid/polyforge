@@ -139,8 +139,8 @@ export function localHostOffer(current: string, clientVersion: string, dev?: Dar
   return offer && prepared?.version === offer.version ? prepared : offer;
 }
 
-/** hostop's own process handle: the exit event of the launch, all operate() needs to see it never came up. */
-export type OpChild = { once(event: 'exit', listener: () => void): unknown };
+/** hostop's own process handle: its exit or spawn-error event, all operate() needs to see it never came up. */
+export type OpChild = { once(event: 'exit' | 'error', listener: () => void): unknown };
 export type OpLaunch = (argv: readonly string[], logFile: string) => OpChild | void;
 
 /** Starts the operation's hostop from its own release, outside the app's process group, its output in hostop.log;

@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { closeSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
@@ -37,7 +37,12 @@ export const spawnDetached = (argv: readonly string[], logFile?: string) => {
     if (log !== undefined) closeSync(log);
   }
   // A missing release (an uninstall that already removed it) is reported by the operation log, not by a crash here.
-  child.on('error', () => {}).unref();
+  // A failed spawn (a missing or non-executable file) never emits an exit: its error in the log is the only trace.
+  child.on('error', error => {
+    if (logFile === undefined) return;
+    try { appendFileSync(logFile, `${error instanceof Error ? error.message : String(error)}\n`); } catch { /* best-effort */ }
+  });
+  child.unref();
   return child;
 };
 
@@ -87,9 +92,14 @@ export function hostAihubPort(paths: DarwinHostPaths): number {
   return 8420;
 }
 
+/** The host's own engine answers on the state directory's socket with the state directory's config (hostop's own
+ * pf calls take the same flags), so the menu's questions never reach an account's own pf. */
+const hostPfFlags = (paths: DarwinHostPaths) =>
+  ['--config', join(paths.state, 'config', 'config.toml'), '--socket', join(paths.state, 'engine', 'daemon.sock')];
+
 /** What `pf --json ops status` says is running: a work item's step or a task round keeps the Mac awake. */
 export async function hostBusy(paths: DarwinHostPaths, run: Run = runFile): Promise<boolean> {
-  const r = await run(join(paths.current, 'bin/pf'), ['--json', 'ops', 'status']);
+  const r = await run(join(paths.current, 'bin/pf'), [...hostPfFlags(paths), '--json', 'ops', 'status']);
   try {
     const status = JSON.parse(r.stdout);
     return r.code === 0 && ((status.queue?.running ?? 0) > 0 || (status.tasks?.running ?? 0) > 0);
@@ -221,7 +231,7 @@ export function hostLogTail(logFile: string, lines: number): string {
 
 /** `pf pause --host` / `pf resume --host` on the running release; resolves whether the host is idle. */
 export async function setHostPaused(paths: DarwinHostPaths, paused: boolean, run: Run = runFile): Promise<boolean> {
-  const r = await run(join(paths.current, 'bin/pf'), ['--json', paused ? 'pause' : 'resume', '--host']);
+  const r = await run(join(paths.current, 'bin/pf'), [...hostPfFlags(paths), '--json', paused ? 'pause' : 'resume', '--host']);
   if (r.code !== 0) throw new Error(paused ? '无法暂停本机主机。' : '无法恢复本机主机。');
   try { return JSON.parse(r.stdout).idle === true; } catch { return false; }
 }

@@ -126,8 +126,9 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
   described.push(line.id);
   const area = document.createDocumentFragment();
   area.append(op);
-  // A failed operation shows its log excerpt too: the engine's own verdict and the tail, like the remote dialog.
-  if (localOp!.done === 'failed' && localOp!.log) {
+  // A failed or rolled-back operation shows its log excerpt too: the engine's own verdict and the tail, like the
+  // remote dialog.
+  if (localOp!.log) {
     const block = document.createElement('div');
     block.className = 'local-op-log';
     block.append(Object.assign(document.createElement('span'), { textContent: copy.launcher.localOp.logTitle }));

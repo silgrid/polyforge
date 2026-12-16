@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -294,7 +294,7 @@ test('a service log opens 0600 under a missing state directory and rotates the o
   assert.equal(statSync(file).size, 5);
 });
 
-test('the poll rotates an oversize log mid-append, each service to its own file', t => {
+test('the poll caps an oversize log by copying it aside and truncating the live file in place, each service to its own', t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
   const dir = mkdtempSync(join(tmpdir(), 'darwin-supervisor-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -302,12 +302,18 @@ test('the poll rotates an oversize log mid-append, each service to its own file'
   const file = join(logDir, 'aihub.log');
   mkdirSync(logDir, { recursive: true });
   writeFileSync(file, 'y'.repeat(LOG_LIMIT + 1));
+  // The running child's own descriptor: an append fd on the file by name, held open across the rotation.
+  const live = openSync(file, 'a');
   const host = superviseDarwinHost({ holdPath: join(dir, 'hold'), logDir, command: () => ({ file: 'aihub', args: [] }) },
     { spawn: () => Object.assign(new EventEmitter(), { pid: 1, kill: () => true }), probeHub: () => Promise.resolve(false) });
   t.mock.timers.tick(200);
+  // The oversize content became the kept generation; the live file starts over and keeps taking the child's lines.
   assert.equal(statSync(`${file}.1`).size, LOG_LIMIT + 1);
-  assert.equal(existsSync(file), false);
+  assert.equal(statSync(file).size, 0);
+  writeSync(live, 'keeps writing\n');
+  assert.equal(readFileSync(file, 'utf8'), 'keeps writing\n');
   assert.equal(existsSync(join(logDir, 'station.log')), false);
+  closeSync(live);
   void host.quit();
 });
 

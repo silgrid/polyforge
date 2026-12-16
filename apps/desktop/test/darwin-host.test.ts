@@ -4,11 +4,12 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import ts from 'typescript';
 import type { MenuItemConstructorOptions } from 'electron';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import {
-  clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostLogTail, hostPort, hostTailscaleEnabled,
-  powerGuard, resumeInterruptedOp, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt,
+  clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostBusy, hostLogTail, hostPort, hostTailscaleEnabled,
+  powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt,
 } from '../src/main/darwin-host.ts';
 import { darwinLocalHost, type DarwinAppDeps } from '../src/main/darwin-host-app.ts';
 import { darwinReaddress, localHostOffer, newestDevBuild, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
@@ -469,15 +470,17 @@ test('the app update first pauses the local host and refuses while a host operat
   const f = app(t, 'committed', [false, false]);
   const pf = join(f.paths.releases, A, 'bin/pf');
   mkdirSync(join(f.paths.releases, A, 'bin'));
-  const reply = (idle: boolean) => writeFileSync(pf, `#!/bin/sh\necho "$3 $*" >> "${f.paths.home}/pf.log"\necho '{"paused":true,"idle":${idle}}'\n`, { mode: 0o755 });
+  const reply = (idle: boolean) => writeFileSync(pf, `#!/bin/sh\necho "$*" >> "${f.paths.home}/pf.log"\necho '{"paused":true,"idle":${idle}}'\n`, { mode: 0o755 });
   await f.host.boot();
   reply(true);
   assert.equal(await f.host.pauseForUpdate(), true);
   reply(false);
   // Not idle: the user neither forces nor waits, so the update is dropped and the host takes work again.
   assert.equal(await f.host.pauseForUpdate(), false);
-  assert.deepEqual(readFileSync(join(f.paths.home, 'pf.log'), 'utf8').trim().split('\n').map(line => line.split(' ').slice(1, 3).join(' ')),
-    ['--json pause', '--json pause', '--json resume']);
+  // Every call names the host's own engine: its config file and socket, not any account-wide defaults.
+  const flags = `--config ${join(f.paths.state, 'config', 'config.toml')} --socket ${join(f.paths.state, 'engine', 'daemon.sock')}`;
+  assert.deepEqual(readFileSync(join(f.paths.home, 'pf.log'), 'utf8').trim().split('\n'),
+    [`${flags} --json pause --host`, `${flags} --json pause --host`, `${flags} --json resume --host`]);
   writeFileSync(f.paths.hostOp, opState({}));
   assert.equal(await f.host.pauseForUpdate(), false);
 });
@@ -589,11 +592,12 @@ function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
   symlinkSync(`releases/${A}`, paths.current);
   const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
   let notified: (message: string) => void = () => {};
+  const notes: string[] = [];
   const message = new Promise<string>(resolve => { notified = resolve; });
   const menus: MenuItemConstructorOptions[][] = [];
   const host = darwinLocalHost({
     paths, platform: 'darwin', login,
-    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
+    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => { notes.push(text); notified(text); }, confirm: async () => false,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
     channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
@@ -602,19 +606,18 @@ function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
     ...over,
   });
   t.after(() => host.quit());
-  return { paths, host, menus, message };
+  return { paths, host, menus, message, notes };
 }
 
-/** A hostop that exits at once: `logText` lands in its log, and an `opEvent` (a terminal one) its record. */
-function exitingLaunch(logText?: string, opEvent?: string): NonNullable<DarwinAppDeps['launch']> {
+/** A hostop that exits at once: `logText` lands in its log, and `opEvent` (the full event) its record. */
+function exitingLaunch(logText?: string, opEvent?: Record<string, unknown>): NonNullable<DarwinAppDeps['launch']> {
   return (argv, logFile) => {
     mkdirSync(dirname(logFile), { recursive: true });
     if (logText !== undefined) writeFileSync(logFile, logText);
     if (opEvent !== undefined) {
       const ops = join(dirname(dirname(logFile)), 'ops');
       mkdirSync(ops, { recursive: true });
-      writeFileSync(join(ops, `${argv[4]}.jsonl`),
-        `${JSON.stringify({ t: 'now', attempt: 1, step: opEvent, ev: opEvent })}\n`);
+      writeFileSync(join(ops, `${argv[4]}.jsonl`), `${JSON.stringify(opEvent)}\n`);
     }
     const exits: (() => void)[] = [];
     setImmediate(() => { for (const fire of exits) fire(); });
@@ -634,7 +637,7 @@ test('a hostop that exits before recording anything ends the row failed with its
 });
 
 test('a hostop that exits after its record is no early exit', async t => {
-  const f = loneHost(t, { launch: exitingLaunch(undefined, 'committed') });
+  const f = loneHost(t, { launch: exitingLaunch(undefined, { t: 'now', attempt: 1, step: 'verify', ev: 'committed' }) });
   await f.host.boot();
   f.host.actions.install();
   assert.equal(await f.message, '本机主机已更新。');
@@ -668,11 +671,18 @@ test('the local offer rules: dev builds win, a -local. client takes dev builds o
   assert.equal(localHostOffer(A, '0.3.0'), undefined);
 });
 
-test('a developer client without a developer build offers nothing and says where to put one', async t => {
-  const { host, menus, message } = loneHost(t, { clientVersion: `${B}-local.20261215T0400` });
+test('a developer client without a developer build offers nothing; the row says where to put one, no notification', async t => {
+  const { host, menus, notes } = loneHost(t, { clientVersion: `${B}-local.20261215T0400` });
   await host.boot();
-  assert.equal(await message, '本应用是开发版，装不了频道里的主机包；把开发版主机包放进 ~/.polyforge/dev-builds/host/ 再试。');
   assert.equal(labels(menus.at(-1)!).includes(`更新本机主机到 ${B}`), false);
+  // The boot-time refresh stays quiet; the hint appears in the row's own progress area when the user installs.
+  host.actions.install();
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  let view = host.op()!;
+  for (let polls = 0; view.done === undefined && polls < 200; polls++) { await tick(); view = host.op()!; }
+  assert.deepEqual({ ...view, startedAt: 'x' }, { kind: 'install', startedAt: 'x', done: 'failed',
+    code: WORKSTATION_COPY.launcher.localOp.needDevBuild });
+  assert.deepEqual(notes, []);
 });
 
 test('a developer build is offered over the channel for a release client too', async t => {
@@ -704,4 +714,119 @@ test('the station log excerpt carries the last pf daemon line and the tail; the 
   assert.equal(hostLogTail(join(logDir, 'hostop.log'), 5), 'two\nthree\nfour\nfive\nsix');
   rmSync(join(paths.hostDir, 'host-op.json'), { force: true });
   assert.equal(hostLogTail(join(paths.hostDir, 'no-such.log'), 5), '');
+});
+
+test('the busy check and the pause reach the host\'s own engine with its config and socket', async t => {
+  const paths = home(t);
+  const asked: string[][] = [];
+  const run = async (file: string, args: string[]) => {
+    asked.push([file, ...args]);
+    return { code: 0, stdout: asked.length === 1 ? '{"queue":{"running":1},"tasks":{"running":0}}' : '{"paused":true,"idle":true}' };
+  };
+  assert.equal(await hostBusy(paths, run), true);
+  assert.equal(await setHostPaused(paths, true, run), true);
+  const flags = ['--config', join(paths.state, 'config', 'config.toml'), '--socket', join(paths.state, 'engine', 'daemon.sock')];
+  assert.deepEqual(asked, [
+    [join(paths.current, 'bin/pf'), ...flags, '--json', 'ops', 'status'],
+    [join(paths.current, 'bin/pf'), ...flags, '--json', 'pause', '--host'],
+  ]);
+});
+
+test('a hostop whose spawn fails (an error, no exit) ends the row failed the same way', async t => {
+  const f = loneHost(t, { launch: () => {
+    const errors: (() => void)[] = [];
+    setImmediate(() => { for (const fire of errors) fire(); });
+    const handle: OpChild = { once(event, listener) { if (event === 'error') errors.push(listener); return handle; } };
+    return handle;
+  } });
+  await f.host.boot();
+  f.host.actions.install();
+  assert.equal(await f.message, '本机主机操作失败，主机已停住，需要处理。（hostop-exited-early）');
+  const view = f.host.op()!;
+  assert.deepEqual({ ...view, startedAt: 'x' }, { kind: 'upgrade', version: B, startedAt: 'x', done: 'failed', code: 'hostop-exited-early' });
+});
+
+test('a hostop that exits long after its launch, leaving no record, still ends the row failed', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const paths = home(t);
+  release(paths, A, 'a');
+  release(paths, B, 'b');
+  symlinkSync(`releases/${A}`, paths.current);
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const gates: (() => void)[] = [];
+  const listeners: (() => void)[] = [];
+  const handle: OpChild = { once(_event, listener) { listeners.push(listener); return handle; } };
+  let notified: (message: string) => void = () => {};
+  const message = new Promise<string>(resolve => { notified = resolve; });
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    start: async () => ({ quit: async () => true }),
+    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
+    launch: () => handle,
+  });
+  t.after(() => host.quit());
+  await host.boot();
+  host.actions.install();
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const untilGate = async () => { while (!gates.length) await tick(); };
+  await untilGate();
+  // Far past any launch-time grace: the process is only now gone, and it never left a record.
+  t.mock.timers.tick(60_000);
+  gates.shift()!();
+  await untilGate();
+  for (const fire of listeners) fire();
+  gates.shift()!();
+  assert.equal(await message, '本机主机操作失败，主机已停住，需要处理。（hostop-exited-early）');
+  assert.equal(host.op()!.code, 'hostop-exited-early');
+});
+
+test('a readiness failure that rolls back keeps the station log excerpt in the row\'s view', async t => {
+  const f = loneHost(t, { launch: exitingLaunch(undefined,
+    { t: 'now', attempt: 1, step: 'verify', ev: 'rolled-back', code: 'hostop-readiness-timeout' }) });
+  await f.host.boot();
+  mkdirSync(join(f.paths.hostDir, 'logs'), { recursive: true });
+  writeFileSync(join(f.paths.hostDir, 'logs', 'station.log'), 'pf daemon: refusing to start: no engine\nstation line\n');
+  f.host.actions.install();
+  assert.equal(await f.message, '本机主机更新失败，已回到原版本。（hostop-readiness-timeout）');
+  const view = f.host.op()!;
+  assert.equal(view.done, 'rolled-back');
+  assert.equal(view.code, 'hostop-readiness-timeout');
+  assert.equal(view.log, 'pf daemon: refusing to start: no engine\nstation line');
+});
+
+test('a failed spawn writes its error into the log and emits no exit', async t => {
+  const paths = home(t);
+  const logFile = join(paths.hostDir, 'logs', 'hostop.log');
+  const child = spawnDetached([join(paths.hostDir, 'no-such-binary'), 'upgrade'], logFile);
+  let exited = false;
+  child.once('exit', () => { exited = true; });
+  await new Promise(resolve => child.once('error', resolve));
+  await new Promise(setImmediate);
+  assert.equal(exited, false);
+  assert.match(readFileSync(logFile, 'utf8'), /no-such-binary/);
+});
+
+test('the local host wiring reports the release version, not the package version', () => {
+  // The packaged app's own version is Resources/release.json's — package.json's number knows nothing of a `-local.`
+  // developer build, and the injected clientVersion of these unit tests cannot see the wiring in main/index.ts.
+  const source = ts.createSourceFile('index.ts', readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf-8'),
+    ts.ScriptTarget.Latest, true);
+  const versions: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'darwinLocalHost') {
+      const inside = (nested: ts.Node): void => {
+        if (ts.isPropertyAssignment(nested) && ts.isIdentifier(nested.name) && nested.name.text === 'clientVersion')
+          versions.push(nested.initializer.getText(source));
+        nested.forEachChild(inside);
+      };
+      node.forEachChild(inside);
+    }
+    node.forEachChild(visit);
+  };
+  visit(source);
+  assert.deepEqual(versions, ['(release ?? app.getVersion()).replace(/^v/, \'\')', '(release ?? app.getVersion()).replace(/^v/, \'\')']);
 });

@@ -1358,7 +1358,7 @@ void app.whenReady().then(() => {
     try { tray = new Tray(menuBarImage()); } catch (error) { console.error('Cannot show the menu bar item:', error); }
     darwinLocal = darwinLocalHost({
       paths: darwinPaths,
-      clientVersion: app.getVersion(),
+      clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
       changed: announce,
       tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
       notify: body => new Notification({ title: APP_NAME, body }).show(),
@@ -1379,7 +1379,7 @@ void app.whenReady().then(() => {
       ipc: ipcMain,
       async channel() {
         const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
-          channel: effectiveChannel(updateChannel), platform: 'darwin/arm64', clientVersion: app.getVersion(),
+          channel: effectiveChannel(updateChannel), platform: 'darwin/arm64', clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
         });
         return found ? { version: found.selection.version, sha256: found.sha256, source: { type: 'channel', url: found.url } } : undefined;
       },
