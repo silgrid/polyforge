@@ -322,6 +322,14 @@ function onLauncherPage() {
   return !quitting && !!launcher && !launcher.webContents.isDestroyed() && launcher.webContents.getURL() === launcherPage?.url;
 }
 
+/** Whether the launcher's page is the one the user is looking at right now: a host page on top of it, the window
+ * hidden, or another app in front all mean they are not — the just-installed host must not pull them away. */
+function launcherForeground() {
+  const window = stage?.window;
+  return !!window && !window.isDestroyed() && window.isVisible() && window.isFocused() &&
+    currentId === undefined && window.contentView.children.at(-1) === launcher;
+}
+
 /** Sends the list to every host page (each with its own `current`) and to the launcher. */
 function announce() {
   for (const host of allHosts()) {
@@ -330,7 +338,13 @@ function announce() {
   if (onLauncherPage()) {
     launcher!.webContents.send(WORKSTATIONS_CHANGED, launcherRows());
     // The local row's own progress follows the same rhythm: the operation's 2 s poll drives each announce.
-    launcher!.webContents.send(LOCAL_OP, darwinLocal?.op() ?? null);
+    const view = darwinLocal?.op();
+    launcher!.webContents.send(LOCAL_OP, view ?? null);
+    // A committed install opens the host by itself, but only while the launcher is the page the user sees; the
+    // committed view is consumed here either way, so a reopened launcher neither repeats the end state nor opens
+    // the host a second time.
+    if (view?.done === 'committed' && view.kind === 'install' && launcherForeground()) void openHost(LOCAL_ID);
+    if (view?.done === 'committed') darwinLocal?.clearOp();
   }
 }
 
