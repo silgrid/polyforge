@@ -10,7 +10,8 @@ import { viteHarness } from './vite-harness.ts';
 
 /**
  * The page's polyforgeClient stub: two host rows (the native one with a saved SSH target), the action log on
- * window.nativeActions, and window.setMode / setAfter driving what poll and the operation starts answer.
+ * window.nativeActions, and window.setMode / setAfter / setManage driving what poll, the operation starts and the
+ * manage reads answer.
  */
 export function pageStub({ manage }: { manage: Record<string, unknown> }) {
   const noop = () => {};
@@ -19,13 +20,15 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
   const actions: unknown[] = [];
   let mode = '';
   let after = 'committed';
+  let manageData = manage;
   const busy = { kind: 'upgrade', client: '另一台电脑', startedAt: '12-16 10:00', step: 'start', phase: 'running', id: 'op-1', attempt: 1, pid: 1234, events: [] };
   const rows = [
     { id: 'r-native', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false, status: 'online' },
     { id: 'r-docker', local: false, name: 'docker-host', origin: 'https://198.51.100.20', current: false, status: 'online' },
   ];
   Object.assign(window, { setupCalls: calls, nativeActions: actions,
-    setMode: (value: string) => { mode = value; }, setAfter: (value: string) => { after = value; }, polyforgeClient: {
+    setMode: (value: string) => { mode = value; }, setAfter: (value: string) => { after = value; },
+    setManage: (value: Record<string, unknown>) => { manageData = value; }, polyforgeClient: {
     workstations: {
       list: async () => rows,
       refresh: async () => rows, onChange: noop, generateKey: noop, test: noop, add: noop, open: noop, update: noop,
@@ -45,10 +48,12 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
           ? { status: 'blocked', busy, events: [] }
           : mode === 'interrupted'
             ? { status: 'blocked', interrupted: true, busy: { ...busy, kind: 'install', id: 'op-2', release: '0.3.0-rc.5' }, events: [] }
-            : mode === 'running' ? { status: 'running', events: [{ step: 'claim', ev: 'start', t: '2026-12-16T10:00:00Z' }] } : null };
+            : mode === 'running' ? { status: 'running', events: [{ step: 'claim', ev: 'start', t: '2026-12-16T10:00:00Z' }] }
+            : mode === 'committed' ? { status: 'committed', events: [{ step: 'commit', ev: 'committed', t: '2026-12-16T10:00:00Z' }] }
+            : null };
         if (input.action === 'check') return { ok: true, check: { checks: [], versions: [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }], installed: '0.3.0-rc.5',
           previous: { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: 'snap-previous' } } };
-        if (input.action === 'check-uninstall') return { ok: true, manage };
+        if (input.action === 'check-uninstall') return { ok: true, manage: manageData };
         // Every operation's own reply: a committed end, or an ordinary uninstall waiting for its sudo continuation.
         return { ok: true, progress: after === 'sudo-wait' ? { status: 'waiting', needsSudo: true, events: [] }
           : { status: 'committed', events: [{ step: 'verify', ev: 'done', t: '2026-12-16T10:00:00Z' }] } };
@@ -144,6 +149,8 @@ test('the access and AIHub sections save the address with its rotation and run t
   await remove.click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'aihub', kind: 'aihub-delete' });
+  // The delete's committed end re-read the manage data, which re-arms the danger gate: retype before the clear.
+  await aihub.getByLabel('输入主机名 box 以启用删除操作').fill('box');
   await clear.click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'aihub', kind: 'aihub-clear' });
@@ -228,6 +235,10 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
           connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
           close: async (id: string) => { calls.push(id); },
           action: async (_id: string, input: { action: string }) => {
+            // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
+            const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
+              'continue', 'readdress', 'station-log', 'resume-interrupted'];
+            if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
             calls.push(input);
             if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
             if (input.action === 'check-uninstall') return { ok: true, manage: { version: null, hostname: 'box', snapshots: [] } };
@@ -251,7 +262,117 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
     await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
     await dialog.getByRole('button', { name: '打开安装向导' }).click();
     await expect(page.locator('#native-setup-dialog .desktop-dialog')).toBeVisible();
+    // The wizard starts from the window's own saved SSH target.
+    await expect(page.locator('#native-setup-dialog').getByLabel('服务器地址')).toHaveValue('203.0.113.10');
+    await expect(page.locator('#native-setup-dialog').getByLabel('SSH 端口')).toHaveValue('22');
     await expect(dialog).toHaveCount(0);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('an operation\'s end re-reads the section data, and 刷新 re-reads it on demand', async ({ page }) => {
+  const dialog = await openManagedWindow(page, installedManage);
+  // The next manage read answers a newer version; only a re-read can show it (the window keeps what it had).
+  await page.evaluate(() => (window as unknown as { setManage(value: Record<string, unknown>): void }).setManage(
+    { version: '0.3.0-rc.6', hostname: 'box', snapshots: ['20261211T093210Z-a'], origin: 'https://203.0.113.7:8443' }));
+  await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('committed'));
+  await dialog.getByRole('button', { name: '版本', exact: true }).click();
+  await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
+  await expect(dialog.getByText('操作已完成')).toBeVisible();
+  // The committed end re-read the manage data once: the overview shows the new version without a reconnect.
+  await dialog.getByRole('button', { name: '概览' }).click();
+  await expect(dialog.getByRole('region', { name: '概览' })).toContainText('0.3.0-rc.6');
+  // 刷新 re-reads the waiting operation and both lists on demand.
+  const reads = () => page.evaluate(() => {
+    const actions = Reflect.get(window, 'nativeActions') as { action: string }[];
+    const count = (name: string) => actions.filter(action => action.action === name).length;
+    return { poll: count('poll'), check: count('check'), uninstall: count('check-uninstall') };
+  });
+  await expect.poll(async () => (await reads()).check).toBeGreaterThanOrEqual(2);
+  await expect.poll(async () => (await reads()).uninstall).toBeGreaterThanOrEqual(2);
+  const before = await reads();
+  await dialog.getByRole('button', { name: '刷新' }).click();
+  await expect.poll(async () => (await reads()).poll).toBeGreaterThan(before.poll);
+  await expect.poll(async () => (await reads()).check).toBeGreaterThan(before.check);
+  await expect.poll(async () => (await reads()).uninstall).toBeGreaterThan(before.uninstall);
+});
+
+test('the access section shows the certificate\'s expiry, amber within the health check\'s sixty days', async ({ page }) => {
+  const dialog = await openManagedWindow(page, { ...installedManage, cert: { validTo: '2028-02' } });
+  await dialog.getByRole('button', { name: '对外访问' }).click();
+  const access = dialog.getByRole('region', { name: '对外访问' });
+  const far = access.getByText('证书 2028-02 到期');
+  await expect(far).toBeVisible();
+  await expect(far).not.toHaveAttribute('data-warn');
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  // A certificate inside the sixty-day threshold colors its expiry line like the health check's warning.
+  const expiring = await openManagedWindow(page, { ...installedManage, cert: { validTo: '2027-01' } });
+  await expiring.getByRole('button', { name: '对外访问' }).click();
+  const warn = expiring.getByRole('region', { name: '对外访问' }).getByText('证书 2027-01 到期');
+  await expect(warn).toBeVisible();
+  await expect(warn).toHaveAttribute('data-warn', 'true');
+});
+
+test('the manage window the launcher opens can upgrade and uninstall through the launcher\'s whitelist', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-manage-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+      const calls: unknown[] = [];
+      // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
+      const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
+        'continue', 'readdress', 'station-log', 'resume-interrupted'];
+      let started = false;
+      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [
+          { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
+            status: 'offline', offlineReason: 'auth-expired' },
+        ],
+        localAvailability: async () => null,
+        manageWorkstation: async () => ({ host: '203.0.113.10', port: 22, user: 'root' }),
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
+          close: async (id: string) => { calls.push(id); },
+          action: async (_id: string, input: { action: string }) => {
+            if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
+            calls.push(input);
+            if (input.action === 'check') return { ok: true, check: { checks: [],
+              versions: [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }], installed: '0.3.0-rc.5' } };
+            if (input.action === 'check-uninstall') return { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: [] } };
+            if (input.action === 'poll') return started
+              ? { ok: true, progress: { status: 'committed', events: [{ step: 'commit', ev: 'committed', t: '2026-12-16T10:00:00Z' }] } }
+              : { ok: true, progress: null };
+            if (input.action === 'start' || input.action === 'uninstall') { started = true; return { ok: true }; }
+            return { ok: true };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
+    await manageEntry.focus();
+    await manageEntry.press('Enter');
+    const dialog = page.getByRole('dialog', { name: '管理 box' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+    await expect(dialog.getByRole('region', { name: '概览' })).toBeVisible();
+    // 版本: the upgrade crosses the launcher bridge and finishes.
+    await dialog.getByRole('button', { name: '版本', exact: true }).click();
+    await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
+    await expect(dialog.getByText('操作已完成')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.6' } });
+    // 卸载: the keep-data uninstall crosses the same bridge.
+    await dialog.getByRole('button', { name: '卸载', exact: true }).click();
+    await dialog.getByRole('region', { name: '卸载' }).getByRole('button', { name: '卸载，保留数据' }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      { action: 'uninstall', version: '0.3.0-rc.5' });
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });

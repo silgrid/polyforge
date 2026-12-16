@@ -7,7 +7,7 @@ import type { Connection, Harness, Session, TaskRow } from '@polyforge/contract'
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
-import { clientApp, remoteInstallBridge, useClientWorkstations } from './client-workstations.ts';
+import { clientApp, nativeSetupSsh, remoteInstallBridge, useClientWorkstations } from './client-workstations.ts';
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { call } from '@polyforge/ui/kit/browser';
@@ -134,10 +134,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const nativeRemote = clientApp()?.nativeRemote;
   const [nativeSsh] = useState<NativeSetupSsh | undefined>(() => {
     const remote = remoteInstallBridge();
-    return remote && {
-      identity: () => remote.identity(), close: id => remote.close(id),
-      connect: input => remote.connect({ ...input, user: input.user ?? 'root', auth: { method: 'key' } }),
-    };
+    return remote && nativeSetupSsh(remote);
   });
   const [nativeAvailable, setNativeAvailable] = useState(false);
   useEffect(() => {

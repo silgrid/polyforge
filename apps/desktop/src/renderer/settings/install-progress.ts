@@ -14,6 +14,37 @@ export function installStageOf(input: {
   return !last || last.step === 'preflight' ? 1 : 2;
 }
 
+/** The wizard's screens: ① until a session holds; ③ while an operation shows — this visit's own install or
+ * another client's busy/interruption card; ④ once our own install committed or the host was opened; else ②.
+ * A finished record an earlier visit left behind (a finished uninstall, a failed upgrade) never moves the
+ * screen: only an install this visit started, or one still under way that it adopts, does. */
+export function wizardScreenOf(input: {
+  connected: boolean;
+  opened: boolean;
+  progress: {
+    status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked';
+    busy?: unknown;
+    op?: { id: string; kind: string; to?: string };
+    events?: readonly unknown[];
+  } | null;
+  /** The install this visit started or adopted, by its op id. */
+  adopted?: string;
+}): 'connect' | 'checks' | 'install' | 'done' {
+  if (!input.connected) return 'connect';
+  if (input.opened) return 'done';
+  const { progress } = input;
+  if (progress === null) return 'checks';
+  // Another client's live operation or a dead owner's record shows its own card in ③.
+  if (progress.busy !== undefined) return 'install';
+  // An operation still under way keeps ③ — whatever this client recorded, nothing else can start meanwhile.
+  if (['waiting', 'running', 'stuck'].includes(progress.status)) return 'install';
+  const op = progress.op;
+  // A finished record moves the screen only when it is this visit's own install: its commit opens ④, its
+  // failure the retry card; any other outcome stays in ②.
+  if (op === undefined || op.kind !== 'install' || op.id !== input.adopted) return 'checks';
+  return progress.status === 'committed' ? 'done' : 'install';
+}
+
 export type InstallStepRow = { step: string; state: 'done' | 'current' | 'fail'; code?: string; at?: string };
 
 /** The step list's rows, finalized by the last attempt only: an earlier attempt's failure must not outlive a resume.

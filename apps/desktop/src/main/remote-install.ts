@@ -29,6 +29,11 @@ import type { LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-
 
 const { ssh: sshCopy } = WORKSTATION_COPY;
 
+/** Every action the native bridge accepts (nativeAction's own check): the wizard and the manage window send the
+ * same set whichever side of the bridge they sit on, so the launcher's whitelist is the list itself. */
+const NATIVE_ACTIONS = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue',
+  'readdress', 'station-log', 'resume-interrupted'] as const;
+
 const maxSessions = 4;
 
 /** After a password login: root only, then authorizedKeyCommand and the SELinux labels where there are any. */
@@ -275,7 +280,7 @@ export class RemoteInstaller {
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
-    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue', 'readdress', 'station-log', 'resume-interrupted'].includes(input.action)) return failure('not-found');
+    if (!desktop || typeof input.action !== 'string' || !(NATIVE_ACTIONS as readonly string[]).includes(input.action)) return failure('not-found');
     const password = typeof input.password === 'string' && input.password !== '' ? input.password : undefined;
     if (password !== undefined && (password.length > 1024 || /[\0\r\n]/.test(password))) return failure('remote-failed', { message: 'sudo 密码不能包含换行。' });
     return this.request(owner, id, session => this.withLogin(session, async connection => {
@@ -546,10 +551,10 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: (auth as SshAuth | undefined) ?? { method: 'key' } });
   });
   setup(NATIVE_SETUP.action, true, (owner, id, input) => {
-    const { action, start } = record(input);
-    // station-log is the install failure card's tail: the launcher wizard needs it as much as the host page.
-    if (action !== 'check' && action !== 'poll' && action !== 'open' && action !== 'station-log' &&
-        !(action === 'start' && record(start).kind === 'install')) return failure('not-found');
+    // The launcher's own surfaces sit on this bridge: the install wizard and the manage window it opens send every
+    // action the host pages can; the mutations still pass the confirmations inside nativeAction.
+    const { action } = record(input);
+    if (typeof action !== 'string' || !(NATIVE_ACTIONS as readonly string[]).includes(action)) return failure('not-found');
     return core.nativeAction(owner, id, input);
   });
   setup(NATIVE_SETUP.close, false, (owner, id) => core.close(owner, id));

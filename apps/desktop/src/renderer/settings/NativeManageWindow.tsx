@@ -1,8 +1,9 @@
 // The manage window of a native remote Linux host (design 「管理主机」): the left nav's five sections — 概览, 版本,
 // 对外访问, AIHub 数据, 卸载 — each holding one kind of operation the install wizard no longer has: upgrade,
 // rollback, readdress with its certificate rotation, the AIHub snapshot actions and uninstall. Every sentence comes
-// from shared/workstation-copy.ts's manage section; the step list, the busy and the interruption cards come from
-// RemoteInstallSteps.tsx.
+// from packages/ui/src/kit/workstation-copy.ts's manage section; the step list, the busy and the interruption cards
+// come from RemoteInstallSteps.tsx (whose own styles this window imports too: the launcher shows it without the
+// wizard dialog that would otherwise bring them).
 import { useEffect, useRef, useState } from 'react';
 import type { SshFailure } from '../../shared/client-app-bridge.ts';
 import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
@@ -14,11 +15,12 @@ import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
 import { BusyCard, HostKeyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
 import { installStageOf } from './install-progress.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import './settings-remote.css';
 import './native-manage.css';
 
 const manageCopy = WORKSTATION_COPY.manage;
 const busyCopy = WORKSTATION_COPY.busy;
-const statusText = manageCopy.statusText;
+const statusText = WORKSTATION_COPY.install.status;
 const terminal = (progress: NativeProgress | null) => progress && (progress.needsSudo ||
   ['committed', 'failed', 'rolled-back', 'stuck'].includes(progress.status) || progress.status === 'blocked' && !progress.busy);
 /** The address shape a readdress accepts: a DNS name or an IPv4 literal, with an optional port. */
@@ -30,11 +32,18 @@ const addressOfOrigin = (origin: string): string => {
     return url.port ? `${url.hostname}:${url.port}` : url.hostname;
   } catch { return ''; }
 };
+/** A certificate's remaining days from its year-month expiry (its month's last day): the health check's sixty-day
+ * threshold colors the access section's expiry line. */
+const certDaysLeft = (validTo: string): number | undefined => {
+  const match = /^(\d{4})-(\d{2})$/.exec(validTo);
+  if (!match) return undefined;
+  return Math.ceil((Date.UTC(+match[1], +match[2], 0) - Date.now()) / 86_400_000);
+};
 
 /** The host whose row opened the window: its name for the title, and whether that row was online. */
 export type NativeManageEntry = { name: string; online: boolean };
 
-export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onClose }: {
+export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, attached, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>;
   ssh?: NativeSetupSsh;
   entry?: NativeManageEntry;
@@ -42,6 +51,9 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
   initial?: { host: string; port: number; user: string };
   /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
   onInstall?(): void;
+  /** The wizard's own connected SSH session, handed over from its completion or failure page: the window starts
+   * inside it and never closes it (the wizard's dialog still owns the session). */
+  attached?: { session: string };
   onClose(): void;
 }) {
   const [host, setHost] = useState(initial?.host ?? '');
@@ -49,7 +61,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
   const [user, setUser] = useState(initial?.user ?? 'root');
   const chooseAccount = !!ssh;
   const ordinary = chooseAccount && user.trim() !== 'root';
-  const [session, setSession] = useState<string>();
+  const [session, setSession] = useState<string | undefined>(attached?.session);
   const [fingerprint, setFingerprint] = useState<SshFailure>();
   const [verified, setVerified] = useState(false);
   const [pending, setPending] = useState(false);
@@ -74,10 +86,13 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
   // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
   // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
   const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
+  // A session handed over by the wizard stays the wizard's: closing this window leaves it open.
+  const ownsSession = attached === undefined;
   useEffect(() => () => {
+    if (!ownsSession) return;
     const id = active.current ?? attempt.current;
     if (id) void ssh?.close(id).catch(() => {});
-  }, [ssh]);
+  }, [ssh, ownsSession]);
 
   async function run(task: () => Promise<void>) {
     if (locked.current) return;
@@ -110,6 +125,16 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
     return result;
   }
 
+  // Connected: what waits (poll), the version candidates and the uninstall data, read-only; a failed read of the
+  // versions or the data does not stop the rest, the sections show what they got.
+  async function initialReads(id: string) {
+    await request(id, { action: 'poll' });
+    for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
+      try { await request(id, input); }
+      catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
+    }
+  }
+
   async function login(trust?: string) {
     if (!target.ok || !ssh) { setError(manageCopy.invalidTarget); return; }
     await run(async () => {
@@ -124,15 +149,15 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
       active.current = result.session;
       setSession(result.session);
       setFingerprint(undefined);
-      // Connected: what waits (poll), the version candidates and the uninstall data, read-only; a failed read of the
-      // versions or the data does not stop the rest, the sections show what they got.
-      await request(result.session, { action: 'poll' });
-      for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
-        try { await request(result.session, input); }
-        catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
-      }
+      await initialReads(result.session);
     });
   }
+
+  // A handed-over session starts inside the window without the login half.
+  useEffect(() => {
+    if (!attached) return;
+    void run(() => initialReads(attached.session));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- The one handover this window opens with.
 
   useEffect(() => {
     // The loop keys on each poll's own reply: an instant one can start and end inside one task, where the pending
@@ -144,6 +169,17 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
     }), 2000);
     return () => clearTimeout(timer);
   }, [auto, session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps -- Each turn schedules only the next poll.
+  // An operation's end leaves the sections' data stale (the version, the snapshots, the address); each terminal state
+  // re-reads the candidates and the uninstall data once, and 刷新 below does the same on demand.
+  const reread = useRef<NativeProgress | null>(null);
+  useEffect(() => {
+    if (!session || pending || !progress) return;
+    if (!['committed', 'failed', 'rolled-back'].includes(progress.status)) { reread.current = null; return; }
+    if (reread.current === progress) return;
+    reread.current = progress;
+    void run(async () => { for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
+      try { await request(session, input); } catch { /* the sections keep what they have */ } } });
+  }, [session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps -- One re-read per terminal state.
   // The interruption card's 「续跑」 keys on the release this session knows: a preflight lists the versions and the
   // one installed. One preflight per card — a failed fetch is not retried until another record appears.
   const checkedFor = useRef<string>(undefined);
@@ -176,7 +212,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
       setProgress(status => status && { ...status, requestTarget: undefined });
       try {
         const reply = await request(session, { action: 'request', request: requestAction, target: requestTarget });
-        setRequestNotice(reply.requested === true ? manageCopy.requested : manageCopy.notAccepted);
+        setRequestNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
       } finally {
         try { await request(session, { action: 'poll' }); }
         catch { setAuto(false); }
@@ -192,7 +228,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
       try {
         const reply = await request(session, { action: 'request', request: 'cancel', target: { id: busy.id, attempt: busy.attempt },
           other: { kind: busy.kind, client: busy.client } });
-        setRequestNotice(reply.requested === true ? manageCopy.requested : manageCopy.notAccepted);
+        setRequestNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
       } finally {
         try { await request(session, { action: 'poll' }); }
         catch { setAuto(false); }
@@ -243,6 +279,13 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
           disabled={pending} onClick={() => setSection(name)}>{manageCopy.nav[name]}</button>)}
       </nav>
       <div className="native-manage-pane">
+        <p className="native-manage-line"><Button size="small" disabled={pending || auto} onClick={() => void run(async () => {
+          await request(session, { action: 'poll' });
+          for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
+            try { await request(session, input); }
+            catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
+          }
+        })}>{manageCopy.refresh}</Button></p>
         {ordinary && <Field label={manageCopy.sudoLabel}>
           <input type="password" autoComplete="off" value={password} disabled={pending} onChange={event => setPassword(event.target.value)} />
         </Field>}
@@ -300,6 +343,9 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
                 try { await request(session, { action: 'readdress', address: manageAddress.trim(), ...(rotate && { rotateCert: true as const }) }); }
                 finally { setAuto(true); }
               })}>{manageCopy.saveAddress}</Button>
+            {manage.cert?.validTo !== undefined &&
+              <span className="native-manage-hint" data-warn={(certDaysLeft(manage.cert.validTo) ?? Infinity) <= 60 || undefined}>
+                {manageCopy.certExpiry(manage.cert.validTo)}</span>}
             {originAddress !== '' && manageAddress.trim() !== originAddress && !rotate &&
               <span className="native-manage-hint" role="alert">{manageCopy.iphoneHint}</span>}
           </p>

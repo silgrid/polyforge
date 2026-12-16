@@ -120,9 +120,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness } = state;
-  // 「管理主机」窗口：主机列表行的 ⋯。有保存 SSH target 的原生远程行打开它；本机行、Docker 行和没有
-  // target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
-  const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } }>();
+  // 「管理主机」窗口：主机列表行的 ⋯，或向导完成/失败页移交的会话。有保存 SSH target 的原生远程行用它；
+  // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
+  const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
+    { name: string; session: string }>();
   const openNativeManage = async (row: ClientWorkstation) => {
     if (row.local || row.legacy || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
     const targets = await remoteInstallBridge()?.targets().catch(() => undefined);
@@ -324,10 +325,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     </Dialog>}
     {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
       onClose={() => setDialog(undefined)} />}
-    {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} ssh={nativeSsh} onClose={() => setDialog(undefined)} />}
-    {nativeManage && nativeRemote && <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh}
-      entry={{ name: nativeManage.row.name, online: nativeManage.row.status !== 'offline' }} initial={nativeManage.target}
-      onClose={() => setNativeManage(undefined)} />}
+    {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} ssh={nativeSsh}
+      onManage={(name, session) => setNativeManage({ name, session })}
+      onClose={() => setDialog(undefined)} />}
+    {nativeManage && nativeRemote && ('row' in nativeManage
+      ? <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh}
+        entry={{ name: nativeManage.row.name, online: nativeManage.row.status !== 'offline' }} initial={nativeManage.target}
+        onClose={() => setNativeManage(undefined)} />
+      : <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh} entry={{ name: nativeManage.name, online: true }}
+        attached={{ session: nativeManage.session }} onClose={() => setNativeManage(undefined)} />)}
     {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate bridge={nativeRemote} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>

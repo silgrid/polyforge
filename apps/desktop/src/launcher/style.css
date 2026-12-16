@@ -14,6 +14,8 @@
   --line: #dddddf;
   --blue: #245bce;
   --blue-hover: #1d4eb5;
+  --blue-bg: #edf2fc;
+  --amber: #8a4b07;
   --nav-active: #e6e6e9;
   --red: #9c3341;
   --red-bg: #ffeaec;
@@ -35,6 +37,8 @@
   --line: #3b3b40;
   --blue: #a4c2f4;
   --blue-hover: #c3d8fa;
+  --blue-bg: #263348;
+  --amber: #ffd188;
   --nav-active: #37373c;
   --red: #ffb4bf;
   --red-bg: #4a2931;

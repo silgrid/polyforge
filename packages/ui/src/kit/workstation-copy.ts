@@ -280,6 +280,8 @@ export const WORKSTATION_COPY = {
     install: '安装',
     connectExisting: '连接',
     installBlocked: '检查未通过，无法安装。',
+    /** The grayed install's reason when the external address is not a DNS name or an IPv4 literal. */
+    addressBlocked: '对外地址需为合法的域名或 IP。',
     portRange: '端口需为 1024–65534 之间的整数。',
     noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
@@ -296,6 +298,8 @@ export const WORKSTATION_COPY = {
     copyDiagnostic: '复制诊断信息',
     backToCheck: '返回检查',
     retry: '重试',
+    /** ④/失败卡: hand this dialog's SSH session to the manage window. */
+    manage: '管理主机',
     /** ④ 完成。 */
     doneTitle: '主机已装好',
     rowName: '名称',
@@ -359,7 +363,6 @@ export const WORKSTATION_COPY = {
     interruptedTitle: '上次操作中断，没有完成',
     clientLabel: '发起方',
     startedLabel: '开始时间',
-    stepLabel: '当前步骤',
     /** busy 卡「种类」行的标签。 */
     kindLabel: '操作',
     /** 「结束这个操作」与它的二次确认。 */
@@ -474,16 +477,12 @@ export const WORKSTATION_COPY = {
     typeHost: (hostname: string) => `输入主机名 ${hostname} 以启用删除操作`,
     sudoContinue: '用 sudo 密码继续卸载',
     sudoLabel: 'sudo 密码（升级和卸载时用一次；免密 sudo 可留空）',
-    /** 迸度条：状态句与请求回执。 */
-    progressTitle: '操作进度',
-    statusText: {
-      waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
-      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
-    } as const,
+    /** 进度区的手动按钮；状态句共用 install 段的列表。 */
     pollNow: '查询操作进度',
-    requested: '主机已记录请求；处理结果以操作进度为准。',
-    notAccepted: '主机未接受请求；请查看最新进度。',
+    refresh: '刷新',
     force: '强制继续',
     cancelOp: '取消主机操作',
+    /** 对外访问区：主机证书的到期年月。 */
+    certExpiry: (month: string) => `证书 ${month} 到期`,
   },
 } as const;
