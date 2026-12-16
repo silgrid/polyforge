@@ -7,14 +7,14 @@ export const NATIVE_REMOTE_IPC = { available: 'client-native-remote:available', 
 // port: the page port the user named for an install's preflight (absent: the host picks a free pair itself).
 export type NativeRemoteAction = { action: 'check'; port?: number } | { action: 'poll' | 'check-uninstall' | 'station-log' | 'resume-interrupted' } |
   { action: 'start'; start: NativeStart; password?: string } |
-  { action: 'open'; name: string } | { action: 'uninstall'; version: string; deleteData?: true } | { action: 'continue'; password?: string } |
+  { action: 'open'; name: string; savedId?: string } | { action: 'uninstall'; version: string; deleteData?: true } | { action: 'continue'; password?: string } |
   { action: 'aihub'; kind: NativeAihubKind; snapshot?: string } |
   { action: 'readdress'; address: string; rotateCert?: true } |
   { action: 'request'; request: NativeRequestAction; target: NativeRequestTarget;
     /** The busy card's 「结束这个操作」: the operation being ended is not this client's own. */
     other?: { kind: HostOpKind; client: string } };
 export type NativeSetupSsh = Pick<RemoteInstall, 'identity' | 'close'> & {
-  connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string; auth?: SshAuth }): ReturnType<RemoteInstall['connect']>;
+  connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string; auth?: SshAuth; savedHostId?: string }): ReturnType<RemoteInstall['connect']>;
 };
 export type NativeRemoteBridge = {
   available(): Promise<boolean>;

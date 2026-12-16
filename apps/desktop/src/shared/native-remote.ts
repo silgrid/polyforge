@@ -131,7 +131,7 @@ export type NativeDeps = {
   request?(op: NativeOp | NativeAdoptedOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
   newId(): string;
   version(origin: string, cert?: string): Promise<unknown>;
-  open(origin: string, name: string, key: string, cert?: string): Promise<void>;
+  open(origin: string, name: string, key: string, cert?: string, savedId?: string): Promise<void>;
   clientVersion: string;
   minHost: string;
 };
@@ -694,7 +694,7 @@ export class NativeRemote {
     return info.version;
   }
 
-  async connect(name: string): Promise<{ origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }> {
+  async connect(name: string, savedId?: string): Promise<{ origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }> {
     const issue = nameIssue(name, []);
     if (issue) throw new NativeClientError(issue.message);
     const origin = await this.origin();
@@ -712,7 +712,7 @@ export class NativeRemote {
     const result = await this.deps.exec(['cat', '--', `${this.hostDir}/host-key`], null);
     const key = result.stdout.replace(/\r?\n$/, '');
     if (result.code !== 0 || keyIssue(key)) throw new NativeClientError('无法读取原生主机密钥。');
-    await this.deps.open(origin, name, key, cert);
+    await this.deps.open(origin, name, key, cert, savedId);
     const certInfo = parsedCert && { fingerprint256: parsedCert.fingerprint256, ...certExpiry(parsedCert.pem) };
     return { origin, version, ...(certInfo !== undefined && { cert: certInfo }) };
   }

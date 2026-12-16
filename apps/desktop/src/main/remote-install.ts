@@ -57,6 +57,8 @@ export type RemoteInstallDeps = {
   saved(): readonly SavedHost[];
   /** main/index.ts addHost: checks, signs in, saves and opens (the calling page is detached and kept). */
   addHost(input: { name: string; origin: string; key: string; cert?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
+  /** Same origin or a named saved host: update that row's key and pinned certificate, then open it. */
+  replaceHost(input: { id: WorkstationId; origin: string; key: string; cert?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
   /** After a readdress committed on the saved host `id`: main updates its record (origin, pinned certificate) and page. */
   readdressed?(id: WorkstationId, record: { origin: string; cert?: string }): Promise<void>;
   /** The channel's newest shared AIHub for an arch (aihub-source.ts), for its 「升级…」; null for none, throws when unreadable. */
@@ -241,6 +243,8 @@ export class RemoteInstaller {
     const trust = typeof value.trust === 'string' ? value.trust : undefined;
     const replace = value.replace === true;
     const where: SshTarget = { host: target.host, port: target.port, user: target.user };
+    const savedHostId = typeof value.savedHostId === 'string' && this.deps.saved().some(row => row.id === value.savedHostId)
+      ? value.savedHostId as WorkstationId : undefined;
     const key = await (await this.sshStore()).appKey();
     const first = await this.login(where, auth.method === 'key' ? { privateKey: key.privateKey } : { password: auth.password }, trust, replace, signal);
     if (!first.ok) return this.loginFailure(first, auth.method);
@@ -259,6 +263,7 @@ export class RemoteInstaller {
     for (const other of idle.slice(0, Math.max(0, idle.length - maxSessions + 1))) this.sessions.delete(other.id);
     const session: Session = { id: newId(), owner, target: where, hostKey: first.hostKey, busy: false };
     this.sessions.set(session.id, session);
+    if (savedHostId !== undefined) await (await this.sshStore()).saveTarget(savedHostId, where);
     return { ok: true, session: session.id, hostKey: first.hostKey, keyAdded };
   }
 
@@ -286,12 +291,19 @@ export class RemoteInstaller {
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       try {
         const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey, password,
-          open: async (origin, name, key, cert) => {
+          open: async (origin, name, key, cert, savedId) => {
             if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
-            if (this.deps.saved().some(row => row.origin === origin)) throw new NativeClientError('该地址已保存，请从主机列表打开。');
-            const added = await this.deps.addHost({ name, origin, key, ...(cert !== undefined && { cert }) });
-            if (!added.ok) throw new NativeClientError('HTTPS 登录或保存失败，请核对主机名称与服务状态。');
-            await (await this.sshStore()).saveTarget(added.id, session.target);
+            const rows = this.deps.saved();
+            const target = savedId !== undefined ? rows.find(row => row.id === savedId) : rows.find(row => row.origin === origin);
+            if (target) {
+              const updated = await this.deps.replaceHost({ id: target.id, origin, key, ...(cert !== undefined && { cert }) });
+              if (!updated.ok) throw new NativeClientError(updated.message || WORKSTATION_COPY.manage.failed);
+              await (await this.sshStore()).saveTarget(target.id, session.target);
+            } else {
+              const added = await this.deps.addHost({ name, origin, key, ...(cert !== undefined && { cert }) });
+              if (!added.ok) throw new NativeClientError(added.message || WORKSTATION_COPY.manage.failed);
+              await (await this.sshStore()).saveTarget(added.id, session.target);
+            }
           },
         });
         if (input.action === 'check') {
@@ -313,7 +325,9 @@ export class RemoteInstaller {
           await remote.readdress(input.address, input.rotateCert === true);
           return { ok: true as const };
         }
-        if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await remote.connect(input.name) };
+        if (input.action === 'open' && typeof input.name === 'string') {
+          return { ok: true as const, opened: await remote.connect(input.name, typeof input.savedId === 'string' ? input.savedId : undefined) };
+        }
         if (input.action === 'check-uninstall') return { ok: true as const, manage: await remote.manage() };
         if (input.action === 'uninstall') {
           if (typeof input.version !== 'string' || (input.deleteData !== undefined && input.deleteData !== true)) return failure('remote-failed');
@@ -543,12 +557,13 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   const setup = bind(host.launcherSender, false);
   setup(NATIVE_SETUP.identity, true, () => core.identity());
   setup(NATIVE_SETUP.connect, true, (owner, input) => {
-    const { host, port, attempt, trust, user, auth } = record(input);
+    const { host, port, attempt, trust, user, auth, savedHostId } = record(input);
     if (typeof attempt !== 'string' || !attemptId.test(attempt)) return failure('remote-failed');
     // The wizard sends the app key or a one-off password (sshAuthIssue checks it); an absent auth is the app key.
     const authIssue = auth === undefined ? undefined : sshAuthIssue(auth);
     if (authIssue) return remoteIssueFailure(authIssue);
-    return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: (auth as SshAuth | undefined) ?? { method: 'key' } });
+    return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: (auth as SshAuth | undefined) ?? { method: 'key' },
+      ...(typeof savedHostId === 'string' && { savedHostId }) });
   });
   setup(NATIVE_SETUP.action, true, (owner, id, input) => {
     // The launcher's own surfaces sit on this bridge: the install wizard and the manage window it opens send every
