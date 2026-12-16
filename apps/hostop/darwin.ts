@@ -59,7 +59,9 @@ export function darwinUninstallPlatform(account: Account, layout: ReturnType<typ
   const host = join(layout.state, 'host');
   const port = () => { try { return JSON.parse(readFileSync(join(host, 'host.json'), 'utf8')).port as number; } catch { return 30143; } };
   const pf = async (action: 'pause' | 'resume') => {
-    const r = await cmd(join(layout.install, 'releases', version, 'bin/pf'), ['--json', action, '--host'], account.home);
+    // The host's own engine answers on the state directory's socket with the state directory's config (linux.ts).
+    const flags = ['--config', join(layout.state, 'config', 'config.toml'), '--socket', join(layout.state, 'engine', 'daemon.sock')];
+    const r = await cmd(join(layout.install, 'releases', version, 'bin/pf'), [...flags, '--json', action, '--host'], account.home);
     const reply = (() => { try { return JSON.parse(r.stdout); } catch { return {}; } })();
     if (r.code || reply?.paused !== (action === 'pause')) throw new OpError(`hostop-${action}-failed`);
     return reply;

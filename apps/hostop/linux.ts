@@ -227,7 +227,10 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   };
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
-  const pf = (v: string, args: string[], timeout?: number) => call(join(release(v), 'bin/pf'), args, timeout);
+  // The host's own pf calls reach the host's own engine: the flags name the state directory's config and socket,
+  // where the station serves — the account's home has nothing of the host's, and the calls run without its env.
+  const pfFlags = ['--config', join(state, 'config', 'config.toml'), '--socket', join(state, 'engine', 'daemon.sock')];
+  const pf = (v: string, args: string[], timeout?: number) => call(join(release(v), 'bin/pf'), [...pfFlags, ...args], timeout);
   const hub = (v: string, action: string, args: string[]) => pf(v, ['aihub', action, '--data-dir', data, ...args], 15 * 60_000);
   const check = (r: Result, error: string) => {
     if (r.code && /CORE-508|\bLOCK_HELD\b/.test(r.stderr)) denied('aihub-lock-held');

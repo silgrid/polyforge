@@ -18,7 +18,7 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
     assert.equal(file, pf);
     assert.equal(cwd, home);
     calls.push([...args, ...(input ? [`<stdin ${input === `${key}\n` ? 'key' : input}>`] : [])]);
-    if (args[1] === 'init') {
+    if (args[5] === 'init') {
       writeFileSync(args[args.indexOf('--key-out') + 1], `${key}\n`, { mode: 0o600 });
       return { code: 0, stdout: 'aihub init: created the user usr_Fixture1 (writer) and the project workstation; the key is in … (0600)\n', stderr: '' };
     }
@@ -26,8 +26,10 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
   });
   await p.init(version);
   const state = `${home}/.local/state/polyforge/station/aihub`;
+  // The pf call carries the host's own config and socket: the state directory's, never the account's.
   assert.deepEqual(calls, [
-    ['aihub', 'init', '--data-dir', `${state}/data`, '--key-out', `${state}/hostop-init.key`],
+    ['--config', `${home}/.local/state/polyforge/station/config/config.toml`, '--socket', `${home}/.local/state/polyforge/station/engine/daemon.sock`,
+     'aihub', 'init', '--data-dir', `${state}/data`, '--key-out', `${state}/hostop-init.key`],
   ]);
   const path = join(home, '.local/state/polyforge/station/config/config.toml');
   assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
@@ -95,7 +97,7 @@ test('a failed config write fails the step so a replay runs init and the writes 
   const file = configFile(path), section = { hub: 'default' };
   let attempts = 0;
   const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', address: '192.0.2.10:8443' }, async (_file, args) => {
-    assert.equal(args[1], 'init');
+    assert.equal(args[5], 'init');
     if (++attempts === 1) await file.update(section, { server: 'http://example.invalid', max_jobs: 7 }, file.read(section));
     writeFileSync(args[args.indexOf('--key-out') + 1], 'cd'.repeat(24));
     return { code: 0, stdout: 'aihub init: the user usr_x was already there\n', stderr: '' };
@@ -116,8 +118,9 @@ test('socket readiness requires a matching live host watch with jobs and cells',
   const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ready', kind: 'install' }, async (_, args, cwd, timeout) => {
     assert.equal(cwd, home);
     assert.equal(timeout, 2000);
-    if (args.join(' ') === '--json version') return { code: 0, stdout: JSON.stringify({ version }) };
-    assert.deepEqual(args, ['--json', 'watch', '--host']);
+    if (args.at(-2) === '--json' && args.at(-1) === 'version') return { code: 0, stdout: JSON.stringify({ version }) };
+    assert.deepEqual(args.slice(-3), ['--json', 'watch', '--host']);
+    assert.deepEqual(args.slice(0, 4), ['--config', `${home}/.local/state/polyforge/station/config/config.toml`, '--socket', `${home}/.local/state/polyforge/station/engine/daemon.sock`]);
     return { code, stdout: JSON.stringify(status) };
   });
   for (status of [null, { ...good, version: 'other' }, { ...good, shutting_down: true }, { ...good, jobs: {} }, { ...good, cells: null }]) {

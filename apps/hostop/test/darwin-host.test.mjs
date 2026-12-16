@@ -123,7 +123,7 @@ test('a Mac uninstall stops the app\'s services through the hold file and remove
   writeFileSync(layout.entry, '#!/bin/sh\n');
   const calls = [];
   const cmd = async (file, args) => {
-    calls.push([file.split('/').pop(), ...args.slice(0, 2)]);
+    calls.push([file.split('/').pop(), ...args]);
     if (file === '/usr/sbin/lsof') return existsSync(join(layout.state, 'host/hold')) ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: '9\n', stderr: '' };
     return { code: 0, stdout: '{"paused":true,"idle":true}', stderr: '' };
   };
@@ -132,7 +132,7 @@ test('a Mac uninstall stops the app\'s services through the hold file and remove
     finish: event => { state.terminal = event.ev; } };
   assert.equal(await runUninstall(run, darwinUninstallPlatform(account, layout, A, cmd, darwinServices(layout.state, cmd, async () => {}))), 'committed');
   assert.equal(state.terminal, 'committed');
-  assert(calls.some(([file, a, b]) => file === 'pf' && a === '--json' && b === 'pause'));
+  assert(calls.some(([file, ...args]) => file === 'pf' && args.includes('--json') && args.includes('pause')));
   assert.equal(existsSync(layout.install), false);
   assert.equal(existsSync(layout.entry), false);
   assert.equal(existsSync(join(layout.state, 'host/hold')), true);
@@ -154,7 +154,7 @@ test('a Mac uninstall that deletes the data signs the built-in node out first an
   writeFileSync(accountConfig, 'foreign config');
   const calls = [];
   const cmd = async (file, args) => {
-    calls.push([file.split('/').pop(), ...args.slice(0, 2)]);
+    calls.push([file.split('/').pop(), ...args]);
     if (file === '/usr/sbin/lsof') return existsSync(join(layout.state, 'host/hold')) ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: '9\n', stderr: '' };
     if (file.endsWith('/tailscale/tailscale')) throw new Error('node down');
     return { code: 0, stdout: '{"paused":true,"idle":true}', stderr: '' };

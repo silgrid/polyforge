@@ -96,9 +96,9 @@ async function fixture(t, account) {
             if (kill === 'helper') process.kill(process.pid, 'SIGKILL');
             return result();
           }
-          if (path.endsWith('/bin/pf') && args[2] === '--host') {
-            if (args[1] === 'pause' && c.request) requestHostOp(host, ${JSON.stringify(id)}, readHostOp(host).attempt, c.request);
-            return args[1] === 'pause' ? result(JSON.stringify({ paused: true, idle: !c.request })) : result('{"paused":false}');
+          if (path.endsWith('/bin/pf') && args.at(-1) === '--host') {
+            if (args.includes('pause') && c.request) requestHostOp(host, ${JSON.stringify(id)}, readHostOp(host).attempt, c.request);
+            return args.includes('pause') ? result(JSON.stringify({ paused: true, idle: !c.request })) : result('{"paused":false}');
           }
           throw Error('unexpected fake command ' + path + ' ' + args.join(' '));
         }

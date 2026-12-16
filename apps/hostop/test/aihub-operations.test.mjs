@@ -133,14 +133,14 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   const calls = [];
   const cmd = async (file, args, _home, _timeout, input) => {
     assert.equal(input, undefined);
-    calls.push(args.slice(0, 2).join(' '));
-    if (args[0] === 'aihub' && args[1] === 'init') {
+    calls.push(args.slice(4, 6).join(' '));
+    if (args[4] === 'aihub' && args[5] === 'init') {
       assert.equal(args[args.indexOf('--user-id') + 1], 'usr_kept');
       save(join(data, 'aihub.db'), 'new');
       writeFileSync(args[args.indexOf('--key-out') + 1], `key-${calls.length}\n`);
       return { code: 0, stdout: 'created usr_kept\n', stderr: '' };
     }
-    if (args[0] === 'aihub' && args[1] === 'restore') {
+    if (args[4] === 'aihub' && args[5] === 'restore') {
       save(join(args[args.indexOf('--aside') + 1], 'aihub.db'), 'replaced');
       save(join(data, 'aihub.db'), 'restored');
       return { code: 0, stdout: '', stderr: '' };

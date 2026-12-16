@@ -11,7 +11,8 @@ async function schema(code, stdout = '', stderr = '') {
   const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'schema', kind: 'upgrade' },
     async (file, args, cwd) => {
       assert.equal(file, `${home}/.local/lib/polyforge/releases/${version}/bin/pf`);
-      assert.deepEqual(args, ['aihub', 'migrate', '--data-dir', store, '--check']);
+      assert.deepEqual(args, ['--config', `${home}/.local/state/polyforge/station/config/config.toml`,
+        '--socket', `${home}/.local/state/polyforge/station/engine/daemon.sock`, 'aihub', 'migrate', '--data-dir', store, '--check']);
       assert.equal(cwd, home);
       return { code, stdout, stderr };
     });
