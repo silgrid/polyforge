@@ -91,6 +91,8 @@ export type ClientWorkstations = {
   list(): Promise<ClientWorkstation[]>;
   /** Probes every remote host now (in parallel, 5 s each). */
   refresh(): Promise<ClientWorkstation[]>;
+  /** Reports the page's connection bar going down or recovering; main probes once before marking the row disconnected. */
+  reportConnection?(down: boolean): void;
   /** Calls `listener` whenever the list or a status changes; returns the unsubscribe function. */
   onChange(listener: (rows: ClientWorkstation[]) => void): () => void;
   /** A new key: base64url of 32 random bytes. */
@@ -358,6 +360,7 @@ export const CLIENT_UPDATE_CHANNEL = {
 export const CLIENT_WORKSTATIONS = {
   list: 'client-workstations:list',
   refresh: 'client-workstations:refresh',
+  reportConnection: 'client-workstations:report-connection',
   changed: 'client-workstations:changed',
   generateKey: 'client-workstations:generate-key',
   test: 'client-workstations:test',

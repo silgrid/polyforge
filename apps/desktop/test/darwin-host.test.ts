@@ -9,7 +9,7 @@ import type { MenuItemConstructorOptions } from 'electron';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import {
   clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostBusy, hostLogTail, hostPort, hostTailscaleEnabled,
-  powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt,
+  powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt, stationLogExcerptText,
 } from '../src/main/darwin-host.ts';
 import { darwinLocalHost, type DarwinAppDeps } from '../src/main/darwin-host-app.ts';
 import { darwinReaddress, localHostOffer, newestDevBuild, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
@@ -712,6 +712,17 @@ test('the station log excerpt carries the last pf daemon line and the tail; the 
   writeFileSync(file, 'first\npf daemon: down\nlast');
   assert.equal(stationLogExcerpt(paths), 'first\npf daemon: down\nlast');
   assert.equal(stationLogExcerpt(paths), readFileSync(file, 'utf8'));
+  // Only a verdict after the latest supervisor start marker is named as current.
+  const marked = ['pf daemon: old verdict', '--- polyforge start 2026-12-16T12:00:00.000Z ---',
+    ...Array.from({ length: 25 }, (_, i) => `line ${i}`), 'pf daemon: new verdict'].join('\n');
+  const excerptMarked = stationLogExcerptText(marked);
+  assert.equal(excerptMarked.includes('old verdict'), false);
+  assert.equal(excerptMarked.split('\n').at(-1), 'pf daemon: new verdict');
+  assert.equal(excerptMarked.split('\n').length, 20);
+  const noVerdict = stationLogExcerptText(['pf daemon: old verdict', '--- polyforge start 2026-12-16T12:00:00.000Z ---',
+    ...Array.from({ length: 25 }, (_, i) => `line ${i}`)].join('\n'));
+  assert.equal(noVerdict.includes('old verdict'), false);
+  assert.equal(noVerdict.split('\n').at(-1), 'line 24');
   writeFileSync(join(logDir, 'hostop.log'), ['one', 'two', 'three', 'four', 'five', 'six'].join('\n'));
   assert.equal(hostLogTail(join(logDir, 'hostop.log'), 5), 'two\nthree\nfour\nfive\nsix');
   rmSync(join(paths.hostDir, 'host-op.json'), { force: true });

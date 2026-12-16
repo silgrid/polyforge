@@ -48,14 +48,15 @@ function fixture() {
   const deps: NativeDeps = {
     async exec(argv) {
       calls.push([...argv]);
+      if (argv[0] === 'sh' && argv[3] === 'native-owner') {
+        return argv.at(-1) === `${hostDir}/host.json` ? { code: 0, stdout: '0\n', stderr: '' } : { code: 44, stdout: '', stderr: '' };
+      }
       if (argv.at(-1) === `${hostDir}/tls/server.crt`) {
         return tlsCrt === undefined ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: tlsCrt, stderr: '' };
       }
       const stdout = ({
         'uname -sm': 'Linux x86_64', 'id -u': '0', 'uname -r': '6.8.0-linux',
-        'getconf GNU_LIBC_VERSION': 'glibc 2.28', 'systemctl --version': 'systemd 255',
-        'ps -p 1 -o comm=': 'systemd', 'systemctl show --property=LoadState,User -- polyforge-station.service': 'LoadState=not-found\nUser=',
-        'ss -H -ltnp': '',
+        'getconf GNU_LIBC_VERSION': 'glibc 2.28', 'ss -H -ltnp': '',
         [`cat -- ${hostDir}/host.json`]: hostJson,
         'df -Pk -- /opt /var/lib': 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 9000000 1 8000000 0% /\n/dev/a 9000000 1 8000000 0% /',
         'getent passwd 0': 'root:x:0:0:root:/root:/bin/bash',
@@ -246,9 +247,8 @@ test('ordinary manual operations reuse account paths and require the selected ar
     assert(!argv.includes('sudo') && !argv.includes('/usr/bin/sudo') && !argv.includes('systemd-run'));
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
     if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
-    if (argv[0] === 'systemctl' && argv[1] === 'show') return { code: 0, stdout: 'LoadState=loaded\nUser=fixture', stderr: '' };
+    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     if (argv[0] === 'cat' && argv.at(-1) === `${install}/releases/${previous.version}/.release.json`) {
       // Once: the snapshot vanishes after the rollback read it, so the last check before launch refuses it.
       if (!snapshotVanished) {
@@ -269,7 +269,6 @@ test('ordinary manual operations reuse account paths and require the selected ar
   };
   const flow = new NativeRemote(f.deps, account);
   assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [dev(version)]);
-  await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
   await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
   assert.deepEqual(f.order, []);
   await flow.start({ kind: 'upgrade', version });
@@ -286,7 +285,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
   assert.deepEqual(f.order, ['prepare', 'persist', 'start', 'persist', 'start']);
 });
 
-test('an ordinary first install takes the package, then runs root setup with sudo, then starts the operation', async () => {
+test('an ordinary first install prepares and starts under the account without sudo', async () => {
   const f = fixture();
   const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
   const install = `${account.home}/.local/lib/polyforge`;
@@ -294,18 +293,15 @@ test('an ordinary first install takes the package, then runs root setup with sud
   f.deps.exec = async (argv, stdin) => {
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
     if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
+    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
   };
   f.deps.prepare = async (dir, artifact) => { assert.equal(dir, `${install}/releases`); f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });  return `${dir}/${artifact.version}`; };
-  const setups: string[][] = [];
-  f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
   const flow = new NativeRemote(f.deps, account);
   assert.equal((await flow.preflight(undefined, { full: true })).checks.some(row => row.status === 'fail'), false);
   await flow.start({ kind: 'install', version, address: installAddress });
-  assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
-  assert.deepEqual(setups, [[`${account.home}/.polyforge/dev-builds/host/${archive}`, sha256]]);
+  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
   assert.equal(f.intent?.op.releaseDir, `${install}/releases/${version}`);
 });
 
@@ -317,13 +313,12 @@ test('an ordinary reinstall after a data-keeping uninstall proceeds with the kep
   f.deps.exec = async (argv, stdin) => {
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
     if (argv[0] === 'readlink') return { code: 1, stdout: '', stderr: '' };
+    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace(`${account.home}/.local/state/polyforge/station`, '/var/lib/polyforge/station')
       .replace('/home/fixture/', '/root/')), stdin);
   };
   f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 }); return `${dir}/${artifact.version}`; };
-  f.deps.setup = async () => { f.order.push('setup'); };
   await f.deps.writeIntent({ op: { id: 'op_u', kind: 'uninstall', from: previous.current, client: 'desktop',
     releaseDir: `${install}/releases/${previous.current}`, releaseSource: { type: 'dev', sha256 } } });
   f.deps.poll = async () => ({ status: 'committed', events: [] });
@@ -331,31 +326,29 @@ test('an ordinary reinstall after a data-keeping uninstall proceeds with the kep
   const flow = new NativeRemote(f.deps, account);
   assert.equal((await flow.preflight(undefined, { full: true })).checks.some(row => row.status === 'fail'), false);
   await flow.start({ kind: 'install', version, address: installAddress });
-  assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
+  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
   assert.equal(f.intent?.op.kind, 'install');
 });
 
-test('a failed sudo leaves no operation, and a repeated install reuses the staged package', async () => {
+test('a repeated install reuses the staged package without sudo', async () => {
   const f = fixture();
   const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
   const exec = f.deps.exec;
   f.deps.exec = async (argv, stdin) => argv[0] === 'id' ? { code: 0, stdout: '1000', stderr: '' } :
     argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current' ? { code: 1, stdout: '', stderr: '' } :
-    argv[0] === '/usr/bin/busctl' ?
-    { code: 0, stdout: 'b false', stderr: '' } : exec(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
+    argv[0] === 'sh' && argv[3] === 'native-owner' ? { code: 44, stdout: '', stderr: '' } :
+    exec(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
       .replace('/home/fixture/', '/root/').replace(/^\/home\/fixture$/, '/opt')), stdin);
   f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });  return `${dir}/${artifact.version}`; };
-  let denied = true;
-  f.deps.setup = async () => { f.order.push('setup'); if (denied) throw new Error('sudo 密码错误，请重新输入。'); };
+  f.deps.poll = async dir => { assert.equal(dir, `${account.home}/.local/state/polyforge/station/host`); return { status: 'committed', events: [] }; };
   const flow = new NativeRemote(f.deps, account);
-  await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }), /密码错误/);
-  assert.equal(f.intent, null);
-  denied = false;
   await flow.start({ kind: 'install', version, address: installAddress });
-  assert.deepEqual(f.order, ['prepare', 'setup', 'prepare', 'setup', 'persist', 'start']);
+  f.order.length = 0;
+  await flow.start({ kind: 'install', version, address: installAddress });
+  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
 });
 
-test('both accounts resume a dead operation automatically; an uninstall waiting for sudo continues only on request', async () => {
+test('both accounts resume a dead operation automatically', async () => {
   for (const account of [undefined, { user: 'fixture', uid: '1000', home: '/home/fixture' }]) {
     const f = fixture();
     const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
@@ -367,17 +360,64 @@ test('both accounts resume a dead operation automatically; an uninstall waiting 
     assert.deepEqual(f.order.slice(-2), ['persist', 'resume']);
     assert.deepEqual(f.intent?.recovery, recovery);
   }
+});
+
+test('legacy systemd units fail preflight, tools no longer need sudo, and host.json ownership decides the owner check', async () => {
   const f = fixture();
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
-  await f.deps.writeIntent({ op: { id: 'op_u', kind: 'uninstall', from: version, client: 'desktop', releaseDir: `${releases}/${version}`,
-    releaseSource: { type: 'dev', sha256 } } });
-  f.deps.poll = async () => ({ status: 'waiting', events: [], needsSudo: true, async afterSudo() { f.order.push('resume'); } });
-  f.deps.removeSystem = async () => { f.order.push('sudo'); };
-  f.order.length = 0;
-  assert.equal((await new NativeRemote(f.deps, account).poll())?.needsSudo, true);
-  assert.deepEqual(f.order, []);
-  assert.equal(await new NativeRemote(f.deps, account).continueUninstall(), true);
-  assert.deepEqual(f.order, ['sudo', 'resume']);
+  const base = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => {
+    if (argv[0] === 'test' && argv[1] === '-e' && argv.includes('/etc/systemd/system/polyforge-aihub.service')) return { code: 0, stdout: '', stderr: '' };
+    return base(argv, stdin);
+  };
+  const legacy = await new NativeRemote(f.deps).preflight(undefined, { full: true });
+  assert.equal(legacy.checks.find(row => row.id === 'legacy-units')?.status, 'fail');
+  assert.equal(legacy.checks.find(row => row.id === 'legacy-units')?.message, '发现旧的 systemd 单元，请先移除后重试。');
+  assert.equal(legacy.checks.some(row => row.id === 'systemd' || row.id === 'wsl' || row.id === 'detach'), false);
+  const tools = fixture();
+  const toolsBase = tools.deps.exec;
+  tools.deps.exec = (argv, stdin) => argv[0] === 'sh' && argv[2]?.startsWith('for tool in') ? Promise.resolve({ code: 1, stdout: '', stderr: '' }) : toolsBase(argv, stdin);
+  const missing = await new NativeRemote(tools.deps).preflight(undefined, { full: true });
+  assert.equal(missing.checks.find(row => row.id === 'tools')?.message, '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。');
+  const owned = fixture();
+  const ownedBase = owned.deps.exec;
+  owned.deps.exec = (argv, stdin) => argv[0] === 'sh' && argv[3] === 'native-owner' ? Promise.resolve({ code: 0, stdout: '1000\n', stderr: '' }) : ownedBase(argv, stdin);
+  const wrong = await new NativeRemote(owned.deps).preflight(undefined, { full: true });
+  assert.equal(wrong.checks.find(row => row.id === 'owner')?.status, 'fail');
+  assert.match(wrong.checks.find(row => row.id === 'owner')?.message ?? '', /其他账户/);
+  const absent = fixture();
+  const absentBase = absent.deps.exec;
+  absent.deps.exec = (argv, stdin) => argv[0] === 'sh' && argv[3] === 'native-owner' ? Promise.resolve({ code: 44, stdout: '', stderr: '' }) : absentBase(argv, stdin);
+  assert.equal((await new NativeRemote(absent.deps).preflight(undefined, { full: true })).checks.find(row => row.id === 'owner')?.status, 'pass');
+});
+
+test('host status and start-host run the current hostop over SSH and reject bad answers', async () => {
+  const f = fixture();
+  const base = f.deps.exec;
+  const status = { v: 1, account: 'root', installed: true, current: previous.current, hold: false, hostOp: null,
+    supervisor: { running: false }, services: { aihub: { running: false }, station: { running: false } },
+    ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+    logs: { supervisor: '', station: '', aihub: '' } };
+  const answers: Record<string, { code: number; stdout: string }> = {
+    status: { code: 0, stdout: JSON.stringify(status) },
+    'start-host': { code: 0, stdout: JSON.stringify({ started: true }) },
+  };
+  let broken = false;
+  f.deps.exec = async (argv, stdin) => {
+    if (argv[0] === '/opt/polyforge/current/runtime/bin/node' && argv[1] === '/opt/polyforge/current/hostop/hostop.mjs') {
+      if (broken) return { code: 0, stdout: '{bad', stderr: '' };
+      const answer = answers[argv[2]!]!;
+      return { ...answer, stderr: '' };
+    }
+    return base(argv, stdin);
+  };
+  const flow = new NativeRemote(f.deps);
+  assert.deepEqual(await flow.hostStatus(), status);
+  assert.deepEqual(await flow.startHost(), { started: true });
+  answers['start-host'] = { code: 0, stdout: JSON.stringify({ started: false, reason: 'hold' }) };
+  assert.deepEqual(await flow.startHost(), { started: false, reason: 'hold' });
+  broken = true;
+  await assert.rejects(flow.hostStatus(), /无法读取主机状态/);
+  await assert.rejects(flow.startHost(), /无法启动主机/);
 });
 
 test('an unsupported system still fails closed', async () => {
@@ -386,7 +426,7 @@ test('an unsupported system still fails closed', async () => {
   f.deps.exec = (argv, stdin) => argv[0] === 'getconf' ? Promise.resolve({ code: 0, stdout: 'glibc 2.27', stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight(undefined, { full: true });
-  assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'systemd', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk', 'channel']);
+  assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk', 'channel']);
   assert.deepEqual(check.checks.filter(row => row.status === 'fail').map(row => row.id), ['glibc']);
   await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
   assert.deepEqual(f.order, []);
@@ -436,9 +476,6 @@ test('the desktop adapter preserves transport recovery decisions', async () => {
   const calls: Pick<HostOpResume, 'state'>[] = [];
   const resume = async (input: Pick<HostOpResume, 'state'>) => { calls.push(input); };
   const progress = nativeProgress(decision, resume);
-  const waiting = nativeProgress({ status: 'needs-sudo', state, events: [] }, resume);
-  assert.equal(waiting.needsSudo, true);
-  assert.equal(waiting.resume, undefined);
   assert.equal(progress.status, 'running');
   assert.equal(progress.resume?.recovery, recovery);
   assert.deepEqual(calls, []);
@@ -521,7 +558,7 @@ test('an unreadable channel only warns in preflight; a version no source offers 
   await assert.rejects(flow.start({ kind: 'install', version: channelVersion, address: installAddress }), /找不到/);
 });
 
-test('an ordinary channel install downloads as the account, then root setup copies the archive from .dl', async () => {
+test('an ordinary channel install downloads and prepares under the account without sudo', async () => {
   const f = fixture();
   const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
   const install = `${account.home}/.local/lib/polyforge`;
@@ -529,18 +566,15 @@ test('an ordinary channel install downloads as the account, then root setup copi
   f.deps.exec = async (argv, stdin) => {
     if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
     if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
+    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
     if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
   };
   const prepare = f.deps.prepare;
   f.deps.prepare = (dir, artifact) => prepare(dir.replace(install, '/opt/polyforge'), artifact).then(() => `${dir}/${artifact.version}`);
   f.deps.catalogue = async () => candidate;
-  const setups: string[][] = [];
-  f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
   await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion, address: installAddress });
-  assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
-  assert.deepEqual(setups, [[`${install}/releases/.dl/${channelVersion}.tar`, channelSha]]);
+  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
 });
 
 function updateFixture() {
@@ -710,7 +744,7 @@ test('connect preflight reads only connection info and never runs install-only c
   f.deps.exec = (argv, stdin) => argv.join(' ') === 'uname -n' ? Promise.resolve({ code: 0, stdout: 'box-name\n', stderr: '' }) : base(argv, stdin);
   const check = await new NativeRemote(f.deps).preflight();
   assert.equal(check.mode, 'connect'); assert.deepEqual(check.versions, []); assert.equal(check.installed, previous.current);
-  assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'systemd', 'host-files']);
+  assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'owner', 'host-files']);
   assert.deepEqual(check.checks.filter(row => row.status === 'fail'), []);
   assert.equal(check.connect?.version, previous.current); assert.equal(check.connect?.origin, origin);
   assert.equal(check.connect?.hostname, 'box-name'); assert.equal(check.connect?.owner, 'root');
@@ -730,16 +764,13 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
   // only a resolvable /opt/polyforge/current or a root station unit marks one.
   const g = fixture(); const base = g.deps.exec;
   let rootCurrent: string | undefined;
-  let rootUnit = false;
   g.deps.exec = async (argv, stdin) => {
     const line = argv.join(' ');
     if (line === 'id -u') return { code: 0, stdout: '1000', stderr: '' };
     if (line === 'test -f /var/lib/polyforge/station/host/host.json') return { code: 0, stdout: '', stderr: '' };
     if (argv[0] === 'df') return base(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
     if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return rootCurrent === undefined ?
       { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: `releases/${rootCurrent}\n`, stderr: '' };
-    if (argv[0] === 'systemctl' && argv[1] === 'show') return { code: 0, stdout: rootUnit ? 'LoadState=loaded\nUser=root' : 'LoadState=not-found\nUser=', stderr: '' };
     return base(argv, stdin);
   };
   const plain = await new NativeRemote(g.deps, ordinary).preflight(undefined, { full: true });
@@ -749,8 +780,8 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
   const root = await new NativeRemote(g.deps, ordinary).preflight();
   assert.equal(root.mode, 'connect'); assert.equal(root.rootInstall, true); assert.equal(root.connect?.owner, 'root');
   assert.equal(root.checks.find(row => row.id === 'root-install')?.message, WORKSTATION_COPY.wizard.rootInstallBlocked);
-  rootCurrent = undefined; rootUnit = true;
-  assert.equal((await new NativeRemote(g.deps, ordinary).preflight()).rootInstall, true);
+  rootCurrent = undefined;
+  assert.equal((await new NativeRemote(g.deps, ordinary).preflight()).rootInstall, undefined);
 });
 
 test('connect preflight names the required client version and whether this client is a dev build', async () => {

@@ -48,8 +48,9 @@ import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { DEV_CLIENT_NAME, importFromPolyforge, importOffer, skipImport } from './import-polyforge.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
-import { hostVersionIssue, offlineReasonOf, versionAnswerOf } from './offline-reason.ts';
+import { connectionReportAfterProbe, hostVersionIssue, offlineReasonOf, versionAnswerOf } from './offline-reason.ts';
 import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
+import { LAUNCHER_WORKSTATIONS_REFRESH } from '../shared/native-remote-bridge.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -211,7 +212,7 @@ let stage: Stage | undefined;
 let launcher: WebContentsView | undefined;
 /** Each remote host's last known status, and why it is offline when it is (the row's reason line). */
 const statuses = new Map<WorkstationId, { status: WorkstationStatus; checkedAt: number; reason?: WorkstationOfflineReason }>();
-const probes = new Map<WorkstationId, Promise<void>>();
+const probes = new Map<WorkstationId, Promise<boolean>>();
 /** One switch at a time: concurrent opens and adds are busy. */
 let switching = false;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
@@ -443,17 +444,18 @@ function probedOnline(id: WorkstationId) {
   else setStatus(id, 'online');
 }
 
-function probeHost(row: RemoteRecord): Promise<void> {
+function probeHost(row: RemoteRecord): Promise<boolean> {
   const running = probes.get(row.id);
   if (running) return running;
   const task = remoteSession(row.origin, row.cert).then(profile => probe(netRequest(net, profile, row.origin))).then(answer => {
-    if (remotes.get(row.id)?.origin !== row.origin) return;
-    if (answer.status === 'https-required') { setStatus(row.id, 'unchecked', 'https-required'); return; }
+    if (remotes.get(row.id)?.origin !== row.origin) return false;
+    if (answer.status === 'https-required') { setStatus(row.id, 'unchecked', 'https-required'); return false; }
     if (answer.status === 'online') {
       probedOnline(row.id);
-      return;
+      return true;
     }
     setStatus(row.id, answer.status, answer.status === 'offline' ? offlineReasonOf(answer.code, row.cert !== undefined) : undefined);
+    return false;
   }).finally(() => probes.delete(row.id));
   probes.set(row.id, task);
   return task;
@@ -888,6 +890,16 @@ async function startUp() {
     window.show();
     tell(WORKSTATION_COPY.menu.opening(row.name), true);
   }, quietOpen);
+  await probeHost(row);
+  if (statuses.get(row.id)?.status !== 'online') {
+    done = true;
+    clearTimeout(reveal);
+    if (!active()) return;
+    window.show();
+    announce();
+    tell('');
+    return;
+  }
   const result = await openHost(target);
   done = true;
   clearTimeout(reveal);
@@ -980,6 +992,12 @@ ipcMain.handle(WORKSTATIONS, async event => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
   await remotesLoaded;
   probeStale();
+  return launcherRows();
+});
+ipcMain.handle(LAUNCHER_WORKSTATIONS_REFRESH, async event => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  await remotesLoaded;
+  await Promise.all(remotes.list().map(probeHost));
   return launcherRows();
 });
 ipcMain.handle(OPEN_WORKSTATION, async (event, id: unknown) => {
@@ -1312,7 +1330,15 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
   aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, replaceHost,
-  readdressed: applyReaddressed, native: {
+  readdressed: applyReaddressed,
+  recheckHost(id) {
+    setTimeout(() => {
+      const row = remotes.get(id);
+      if (!row || quitting) return;
+      void probeHost(row).then(announce);
+    }, 3_000);
+  },
+  native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
     channel: effectiveChannel(updateChannel), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
@@ -1333,9 +1359,8 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const where = `${target.user}@${target.host}:${target.port}`;
     if (input.kind === 'uninstall') {
       const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 ${where} 上的原生主机 ${input.version}${input.deleteData ? '并删除数据' : ''}？`,
-        detail: (input.deleteData ? '将停用并删除主机服务和安装文件，最后永久删除主机状态和 AIHub 数据（含快照与隔离区）；工作空间和主机列表条目保留。'
-          : '将停用并删除主机服务和安装文件；状态、AIHub 数据、工作空间和主机列表条目都保留。') +
-          (target.user === 'root' ? '' : '服务停止后需要输入一次 sudo 密码。'),
+        detail: input.deleteData ? '将停用并删除主机服务和安装文件，最后永久删除主机状态和 AIHub 数据（含快照与隔离区）；工作空间和主机列表条目保留。'
+          : '将停用并删除主机服务和安装文件；状态、AIHub 数据、工作空间和主机列表条目都保留。',
         buttons: ['返回', input.deleteData ? '卸载并删除数据' : '卸载并保留数据'], defaultId: 0, cancelId: 0 });
       return response === 1;
     }
@@ -1438,6 +1463,22 @@ handlePage(CLIENT_WORKSTATIONS.remove, true, (_host, id) => removeSaved(id));
 // Any host page may sign its own host in again (a detached page can meet the expiry too); it reloads after unless asked not to.
 handlePage(CLIENT_WORKSTATIONS.signInAgain, false, (host, options) => signInAgain(host, options));
 
+// A host page's connection bar went down or recovered: one probe decides whether the row is disconnected.
+ipcMain.on(CLIENT_WORKSTATIONS.reportConnection, (event, down: unknown) => {
+  const host = senderHost(event);
+  if (!host || host.id === LOCAL_ID) return;
+  const row = remotes.get(host.id);
+  if (!row) return;
+  if (down === true) {
+    void probeHost(row).then(reachable => {
+      if (!remotes.get(row.id) || remotes.get(row.id)?.origin !== row.origin) return;
+      const update = connectionReportAfterProbe(reachable, statuses.get(row.id));
+      if (update) setStatus(row.id, update.status, update.reason);
+    });
+  } else if (down === false && statuses.get(row.id)?.reason === 'disconnected') {
+    setStatus(row.id, 'online');
+  }
+});
 ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown, canvas: unknown) => {
   const host = senderHost(event);
   if (!host || !isThemeSource(theme)) return;

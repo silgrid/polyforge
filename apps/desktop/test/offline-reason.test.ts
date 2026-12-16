@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/main/offline-reason.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hostVersionIssue, offlineReasonOf, versionAnswerOf } from '../src/main/offline-reason.ts';
+import { connectionReportAfterProbe, hostVersionIssue, offlineReasonOf, versionAnswerOf } from '../src/main/offline-reason.ts';
 
 test('a probe\'s failure code says why the row is offline: unreachable, untrusted or changed pinned certificate, https-required', () => {
   for (const code of ['unreachable', 'timeout', 'not-workstation'] as const) {
@@ -34,4 +34,12 @@ test('the version declaration is judged by the native connect\'s rules', () => {
   assert.deepEqual(hostVersionIssue({ version: '0.4.0', minClient: '0.3.0', extra: 1 }, client, minHost), undefined);
   assert.deepEqual(hostVersionIssue({ version: '0.4.0', minClient: '0.5.0' }, client, minHost), { issue: 'client-outdated', need: '0.5.0' });
   assert.deepEqual(hostVersionIssue({ version: '0.3.0-rc.4', minClient: '0.3.0' }, client, minHost), { issue: 'host-outdated', need: minHost });
+});
+
+test('a connection report after a failed probe marks the row disconnected, and a reachable probe leaves it alone', () => {
+  assert.equal(connectionReportAfterProbe(true), undefined);
+  assert.equal(connectionReportAfterProbe(true, { status: 'offline', reason: 'auth-expired' }), undefined);
+  assert.deepEqual(connectionReportAfterProbe(false, { status: 'offline', reason: 'unreachable' }), { status: 'offline', reason: 'disconnected' });
+  assert.deepEqual(connectionReportAfterProbe(false, { status: 'unchecked', reason: 'https-required' }), { status: 'unchecked', reason: 'disconnected' });
+  assert.deepEqual(connectionReportAfterProbe(false), { status: 'offline', reason: 'disconnected' });
 });

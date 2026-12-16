@@ -21,6 +21,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
   const workstations: ClientWorkstations = {
     list: () => ipc.invoke(channel.list),
     refresh: () => ipc.invoke(channel.refresh),
+    reportConnection: down => { ipc.send(channel.reportConnection, down); },
     onChange: listener => {
       const forward = (_event: unknown, rows: ClientWorkstation[]) => listener(rows);
       ipc.on(channel.changed, forward);
@@ -99,6 +100,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     nativeRemote: {
       available: () => ipc.invoke(NATIVE_REMOTE_IPC.available),
       action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
+      check: (hostId, input) => ipc.invoke(NATIVE_REMOTE_IPC.check, hostId, input),
       update: action => ipc.invoke(NATIVE_REMOTE_IPC.update, action),
     },
     onSettingsRequest,

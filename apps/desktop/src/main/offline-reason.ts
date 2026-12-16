@@ -2,7 +2,7 @@
 // make (remote-auth.ts ask/signIn, /api/version): pure mappings only, so the judgments can be tested without a
 // network. No request shapes are added anywhere: every code here is one a flow already answers with.
 import { compareHostVersions, isRecord, parseHostVersion } from '@polyforge/contract';
-import type { WorkstationOfflineReason } from '@polyforge/ui/kit/browser';
+import type { WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
 import type { WorkstationFailureCode } from '../shared/client-app-bridge.ts';
 
 /**
@@ -15,6 +15,13 @@ export function offlineReasonOf(code: WorkstationFailureCode, pinned: boolean): 
   if (code === 'tls') return pinned ? 'cert-mismatch' : 'cert-untrusted';
   if ((code as string) === 'https-required') return 'https-required';
   return undefined;
+}
+
+/** After a connection-bar report went down: a failed probe marks the row disconnected, a reachable one leaves it alone. */
+export function connectionReportAfterProbe(reachable: boolean, current?: { status: WorkstationStatus; reason?: WorkstationOfflineReason }):
+  { status: WorkstationStatus; reason: WorkstationOfflineReason } | undefined {
+  if (reachable) return undefined;
+  return { status: current && current.status !== 'online' ? current.status : 'offline', reason: 'disconnected' };
 }
 
 /** What the HTTP status of a /api/version answer is: the body carries the declaration to judge; the endpoint is

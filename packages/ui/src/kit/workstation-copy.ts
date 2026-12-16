@@ -303,7 +303,7 @@ export const WORKSTATION_COPY = {
     address: '服务器地址',
     port: 'SSH 端口',
     user: '登录账户',
-    userHint: '建议 root；普通账户需要 sudo，后面会再问一次密码。',
+    userHint: '建议 root；普通账户也可安装，不需要 sudo。',
     authLabel: '认证方式',
     authPassword: '密码',
     /** The folded app key block: what a server still without it needs done. */
@@ -357,7 +357,6 @@ export const WORKSTATION_COPY = {
     noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
     installedIncompatibleLine: (version: string) => `主机版本 ${version} 与当前 Polyforge 不兼容，请先升级主机。`,
-    sudoLabel: 'sudo 密码（安装时用一次；免密 sudo 可留空）',
     /** ③ 安装。 */
     backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
     background: '在后台继续',
@@ -401,8 +400,7 @@ export const WORKSTATION_COPY = {
       'aihub-pause': '等待 AIHub 空闲', 'aihub-stop': '停止 AIHub', 'aihub-apply': '应用 AIHub 变更',
       'aihub-start': '启动 AIHub', 'aihub-ready': '等待 AIHub 就绪', 'aihub-commit': '恢复运行',
       'readdress-apply': '改写对外地址', 'readdress-restart': '重启主机', 'readdress-ready': '等待主机就绪',
-      'uninstall-pause': '等待主机空闲', 'uninstall-stop': '停止主机', 'uninstall-system': '删除系统服务',
-      'uninstall-files': '删除安装文件', 'uninstall-cancel': '正在取消卸载' },
+      'uninstall-pause': '等待主机空闲', 'uninstall-stop': '停止主机', 'uninstall-files': '删除安装文件', 'uninstall-cancel': '正在取消卸载' },
     /** The failure codes the clients know; an unknown code shows as-is. */
     fail: {
       'hostop-aihub-port-invalid': 'AIHub 端口与页面/预览端口冲突或已变更；请重新检查。',
@@ -410,6 +408,9 @@ export const WORKSTATION_COPY = {
       'hostop-openssl-missing': '服务器上没有 openssl，无法生成主机的自签证书；请先安装 openssl。',
       'hostop-cert-failed': '无法生成或读取主机的自签证书；请查看服务器的 openssl 配置后重试。',
       'hostop-readiness-timeout': '主机界面在等待期内没有就绪；步骤列表里 pf daemon: 开头的一行是引擎给出的原因。',
+      'hostop-legacy-units-present': '发现旧的 systemd 单元，请先移除后重试。',
+      'hostop-start-timeout': '主机在等待期内没有启动；请查看主机日志。',
+      'hostop-supervisor-stop-timeout': '看管进程在等待期内没有停止；请查看主机日志。',
     } as Record<string, string>,
     /** 步骤列表的标题。 */
     stepsTitle: '安装步骤',
@@ -518,13 +519,15 @@ export const WORKSTATION_COPY = {
     'auth-expired': `主机密钥已更换或不正确；重新连接或更新主机密钥。`,
     'host-mismatch': `地址与${TERM.host}安装时的地址不一致（主机名或端口不同）；请编辑地址或重新钉证书。`,
     'https-required': '这个地址是 HTTPS，请改用 https://。',
+    disconnected: '与主机的实时连接已中断；请检查网络和主机状态。',
+    check: '检查',
     reconnect: '重新连接',
     manage: '管理（SSH）',
     repin: '重新钉证书',
     edit: '编辑地址',
     updateKey: '更新主机密钥',
     badge: { unreachable: '离线', 'cert-untrusted': '证书不受信', 'cert-mismatch': '证书不符', incompatible: '版本不兼容',
-      'auth-expired': '主机密钥被拒', 'host-mismatch': '地址不符' },
+      'auth-expired': '主机密钥被拒', 'host-mismatch': '地址不符', disconnected: '连接中断' },
     /** The open attempt's words when the version declaration is not a shape this client can work with. */
     version: {
       invalid: `无法确认${TERM.host}的版本声明。`,
@@ -589,8 +592,6 @@ export const WORKSTATION_COPY = {
     dataNote: '删除数据会清掉主机状态与 AIHub；工作空间保留。',
     /** The danger gate of 删除/清空/删除数据：重输主机名。 */
     typeHost: (hostname: string) => `输入主机名 ${hostname} 以启用删除操作`,
-    sudoContinue: '用 sudo 密码继续卸载',
-    sudoLabel: 'sudo 密码（升级和卸载时用一次；免密 sudo 可留空）',
     /** 进度区的手动按钮；状态句共用 install 段的列表。 */
     pollNow: '查询操作进度',
     refresh: '刷新',

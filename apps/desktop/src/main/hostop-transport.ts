@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import { parseProcStat } from '@polyforge/kernel';
 import {
@@ -13,7 +12,6 @@ export interface HostOpTransport {
   exec(argv: readonly string[], stdin: string | null, deadline?: number): Promise<ExecResult>;
 }
 
-export const rootInstall = '/opt/polyforge';
 // The AIHub operations and a readdress run the current release's script: `from` names it, as for an uninstall.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
@@ -81,16 +79,7 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
   const id = argv[4];
   checkHostOpId(id);
   if (mode === 'local') return { method: 'spawn', argv: [...argv], options: { detached: true, stdio: 'ignore' } };
-  if (mode === 'linux-root') {
-    // The root layout uses literal paths; do not let systemd interpret substitutions in argv.
-    if (!argv[0]?.startsWith(`${rootInstall}/releases/`) || argv.some(arg => /[$%]/.test(arg))) {
-      throw new Error('invalid systemd host-op argument');
-    }
-    // One unit per launch: the host's claim alone decides which launch runs the operation. A unit named after the
-    // operation would refuse a second launch while the first is still starting, and the client would see that as an error.
-    return { method: 'exec', argv: ['/usr/bin/systemd-run', `--unit=polyforge-op-${id}-${randomBytes(4).toString('hex')}`, '--collect', '--', ...argv] };
-  }
-  if (mode !== 'linux-user') throw new Error('invalid host-op launch mode');
+  if (mode !== 'linux-root' && mode !== 'linux-user') throw new Error('invalid host-op launch mode');
   return { method: 'exec', argv: ['/bin/sh', '-c', 'exec /usr/bin/setsid -f /usr/bin/nohup /usr/bin/env -u NODE_OPTIONS -u NODE_PATH "$@" </dev/null >/dev/null 2>&1',
     'hostop', ...argv] };
 }
@@ -123,7 +112,7 @@ export type HostOpResume = { status: 'resume'; argv: string[]; recovery: HostOpR
 export type HostOpInspection =
   | { status: 'terminal'; event: HostOpTerminalEvent; events: HostOpEvent[] }
   | { status: 'waiting'; events: HostOpEvent[] }
-  | { status: 'stuck' | 'running' | 'pid-unknown' | 'needs-sudo' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
+  | { status: 'stuck' | 'running' | 'pid-unknown' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
   | { status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] }
   | HostOpResume;
 /** The foreign candidate inspectSnapshot hands over: another client's operation, its owner not probed yet. */
@@ -232,8 +221,6 @@ export async function inspectHostOp(transport: HostOpTransport, hostDir: string,
   const owner = await probeHostOpOwner(transport, state);
   if (owner === 'alive') return { status: 'running', state, events };
   if (owner === 'unknown') return { status: 'pid-unknown', state, events };
-  const last = events.at(-1);
-  if (last?.ev === 'wait' && last.code === 'needs-sudo' && last.attempt === state.attempt) return { status: 'needs-sudo', state, events };
   const count = recovery?.id === op.id && recovery.step === state.step && recovery.attempt === state.attempt ? recovery.attempts : 0;
   if (count >= 3) return { status: 'retry-limit', state, events };
   return { status: 'resume', state, events, argv: [...state.cmd, '--resume'],

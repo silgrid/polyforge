@@ -1,15 +1,26 @@
 import type { RemoteInstall, SshAuth, SshResult, SshTarget, WorkstationId } from './client-app-bridge.ts';
-import type { HostOpKind } from '@polyforge/host';
+import type { HostOpKind, HostStartResult, HostStatus } from '@polyforge/host';
 import type { NativeAihubKind, NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRequestAction, NativeRequestTarget, NativeStart } from './native-remote.ts';
 
-export const NATIVE_REMOTE_IPC = { available: 'client-native-remote:available', action: 'client-native-remote:action', update: 'client-native-remote:update' } as const;
-// password: an ordinary account's sudo password for this one action; main passes it only to sudo's stdin.
+export const NATIVE_REMOTE_IPC = {
+  available: 'client-native-remote:available',
+  action: 'client-native-remote:action',
+  update: 'client-native-remote:update',
+  check: 'client-native-remote:check',
+} as const;
+/** Launcher-side IPC names the launcher bridge exposes under its own constants. */
+export const LAUNCHER_NATIVE_CHECK = 'launcher:native-check';
+export const LAUNCHER_WORKSTATIONS_REFRESH = 'launcher:workstations-refresh';
+
+/** What a saved host's 「检查」 asks: read the host status, or start its supervisor. */
+export type HostCheckAction = { action: 'status' } | { action: 'start-host' };
 // port: the page port the user named for an install's preflight (absent: the host picks a free pair itself).
 export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolean } | { action: 'poll' | 'check-uninstall' | 'station-log' | 'resume-interrupted' | 'abandon' } |
-  { action: 'start'; start: NativeStart; password?: string } |
-  { action: 'open'; name: string; savedId?: WorkstationId } | { action: 'uninstall'; version: string; deleteData?: true } | { action: 'continue'; password?: string } |
+  { action: 'start'; start: NativeStart } |
+  { action: 'open'; name: string; savedId?: WorkstationId } | { action: 'uninstall'; version: string; deleteData?: true } |
   { action: 'aihub'; kind: NativeAihubKind; snapshot?: string } |
   { action: 'readdress'; address: string; rotateCert?: true } |
+  { action: 'status'; hostId?: WorkstationId } | { action: 'start-host'; hostId?: WorkstationId } |
   { action: 'request'; request: NativeRequestAction; target: NativeRequestTarget;
     /** The busy card's 「结束这个操作」: the operation being ended is not this client's own. */
     other?: { kind: HostOpKind; client: string } };
@@ -23,7 +34,10 @@ export type NativeRemoteBridge = {
     /** The host an open named and saved: its origin and version, and the certificate this client has pinned. */
     opened?: { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }; requested?: boolean;
     manage?: NativeManage; stationLog?: string;
+    status?: HostStatus; start?: HostStartResult;
   }>>;
+  /** Runs on the saved SSH target with the app key; without one it answers code:'not-found'. */
+  check(hostId: WorkstationId, input: HostCheckAction): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>>;
   /** The update card of this page's own host: prepare and read what waits, start it, follow it. */
   update(action: 'check' | 'start' | 'poll'): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>>;
 };
