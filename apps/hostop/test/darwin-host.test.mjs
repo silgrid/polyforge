@@ -89,7 +89,7 @@ test('the Mac service watch probes the AIHub listener on the port the host confi
   rmSync(home, { recursive: true, force: true });
 });
 
-test('a Mac install writes the host files without systemd units and with the Mac locale', async t => {
+test('a Mac install writes the host files with the Mac locale', async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const state = join(home, '.local/state/polyforge/station');

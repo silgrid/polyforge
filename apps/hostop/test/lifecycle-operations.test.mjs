@@ -52,7 +52,6 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     restartIdentity: async () => disk.active ? 'services:0' : null,
     recordPrevious: async () => {},
     dropPrepared: version => { dropped.push(version); },
-    disableUnits: async () => { calls.push('disable'); },
   };
   const exec = (snapshot) => runLifecycle(run, platform, { rollbackSnapshot: snapshot, verifyMs: 6_000 });
   return { state, disk, journal, calls, snapshots, dropped, platform, exec, interrupt: () => { dead = true; throw lost; }, reacquire: () => { dead = false; } };
@@ -86,21 +85,20 @@ test('a first install that fails verification tears down what it started; a reru
   const f = fixture('install', '', B);
   f.platform.authReady = async () => false;
   assert.equal(await f.exec(), 'failed');
-  // The services the failed install started are stopped and disabled, not left running for the operator.
+  // The services the failed install started are stopped, not left running for the operator.
   assert.equal(f.disk.active, false);
   assert.equal(f.disk.hold, true);
   assert.deepEqual(f.calls.filter(x => x === 'stop'), ['stop', 'stop']);
-  assert.deepEqual(f.calls.filter(x => x === 'disable'), ['disable']);
+  assert.equal(f.calls.includes('disable'), false);
   assert.equal(f.state.phase, 'stuck');
-  // A rerun starts from the install files, which enable the services again, and commits.
+  // A rerun starts from the install files, starts the services again, and commits.
   assert.equal(f.state.step, 'host-files');
   f.platform.authReady = async () => true;
   assert.equal(await f.exec(), 'committed');
   assert.equal(f.calls.filter(x => x === 'init').length, 1);
-  assert.equal(f.calls.filter(x => x === 'disable').length, 1);
 });
 
-test('a readiness timeout carries the station engine refusal the journal reported', async () => {
+test('a readiness timeout carries the station engine refusal the station log reported', async () => {
   const f = fixture('install', '', B);
   f.platform.socketReady = async () => false;
   f.platform.stationIssue = async () => 'pf daemon: refusing to start: another station is listening on the default socket';

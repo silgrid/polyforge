@@ -75,7 +75,9 @@ test('the preflight of an install that will sign refuses a host without openssl'
   const p = linuxPlatform({ name: 'root', home: '/root', uid: 0 }, { id: 'op_openssl', kind: 'install', address: '192.0.2.10:8443' },
     async (file, args) => { calls.push([file, ...args]); return { code: 1, stdout: '', stderr: 'not installed' }; });
   await assert.rejects(p.preflight('', B), /hostop-openssl-missing/);
-  assert.deepEqual(calls, [['openssl', 'version']]);
+  assert.deepEqual(calls.map(([file]) => file), ['/bin/sh', 'openssl']);
+  assert.deepEqual(calls[0].slice(-2), ['/etc/systemd/system/polyforge-station.service', '/etc/systemd/system/polyforge-aihub.service']);
+  assert.equal(calls[0][1], '-c');
 });
 
 // The Mac host's release check: the tree of the release an upgrade goes to, without the one it comes from.

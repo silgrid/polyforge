@@ -30,10 +30,6 @@ test('the versioned request CLI submits only to the same-account operation state
         };
         export const accountPaths = () => (${JSON.stringify({ install, state })});
         export const linuxPlatform = () => { throw Error('request must not use the lifecycle platform'); };
-        export const rootSetup = () => { throw Error('request must not run root setup'); };
-        export const requireRootControlled = path => {
-          if (!path.startsWith(${JSON.stringify(`${scratch}/`)})) throw Error('outside fixture');
-        };
       ` }));
     } }]);
   const cli = (args, env = {}, runtime = node) => {
@@ -87,7 +83,7 @@ test('the versioned request CLI submits only to the same-account operation state
       { exit: 2, stdout: '', stderr: 'hostop-use-versioned-bundle\n' });
   });
 
-  await t.test('refuses a caller that switched install UID through sudo', () => {
+  await t.test('refuses a caller that switched install UID', () => {
     assert.deepEqual(cli(request('force'), { SUDO_UID: String(process.getuid() + 1) }),
       { exit: 2, stdout: '', stderr: 'hostop-lifecycle-use-install-account\n' });
   });

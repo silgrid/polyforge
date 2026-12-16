@@ -1,7 +1,8 @@
 import { OpError } from './operations.ts';
 import { addressShape, snapshotName, versionName } from './linux.ts';
 
-export type CliArgs = { kind: 'root-setup'; account: string } |
+export type CliArgs = { kind: 'supervise'; state: string } |
+  { kind: 'status' } | { kind: 'start-host' } |
   { kind: 'request'; id: string; attempt: number; action: 'force' | 'cancel' } |
   { kind: 'uninstall'; id: string; from: string; client: string; resume: boolean; deleteData: boolean } |
   { kind: AihubKind; id: string; client: string; resume: boolean; snapshot?: string } |
@@ -17,7 +18,8 @@ export const isAihubOp = (args: CliArgs): args is Extract<CliArgs, { kind: Aihub
 export function parseCli(argv: string[]): CliArgs {
   const invalid = (): never => { throw new OpError('hostop-invalid-arguments'); };
   const [kind, ...rest] = argv;
-  const allow = kind === 'root-setup' ? ['--account'] : kind === 'install' ? ['--op', '--to', '--client', '--resume', '--port', '--aihub-port', '--address'] :
+  const allow = kind === 'supervise' ? ['--state'] : kind === 'status' || kind === 'start-host' ? [] :
+    kind === 'install' ? ['--op', '--to', '--client', '--resume', '--port', '--aihub-port', '--address'] :
     kind === 'upgrade' ? ['--op', '--to', '--client', '--resume'] : kind === 'rollback' ? ['--op', '--to', '--client', '--resume', '--snapshot'] :
     kind === 'request' ? ['--op', '--attempt', '--action'] :
     kind === 'uninstall' ? ['--op', '--from', '--client', '--resume', '--delete-data'] :
@@ -32,10 +34,11 @@ export function parseCli(argv: string[]): CliArgs {
     if (!v || v.startsWith('--')) return invalid();
     flags.set(k, v);
   }
-  if (kind === 'root-setup') {
-    const account = flags.get('--account');
-    if (!account || account === 'root' || !/^[a-z_][a-z0-9_-]{0,31}$/.test(account)) return invalid();
-    return { kind, account };
+  if (kind === 'status' || kind === 'start-host') return { kind };
+  if (kind === 'supervise') {
+    const state = flags.get('--state');
+    if (!state || !state.startsWith('/')) return invalid();
+    return { kind, state };
   }
   const id = flags.get('--op');
   if (!id || !/^[A-Za-z0-9_-]{1,96}$/.test(id)) return invalid();

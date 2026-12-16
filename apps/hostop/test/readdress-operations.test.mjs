@@ -93,6 +93,7 @@ function host(t, app, cmd, options = {}) {
   const calls = [];
   const run = cmd ?? (async (file, args, cwd, timeout) => {
     calls.push([file, ...args]);
+    if (file === '/bin/sh') return { code: 1, stdout: '', stderr: '' };
     if (file === 'openssl') return command(file, args, cwd, timeout);
     throw new Error(`unexpected command ${file}`);
   });
@@ -147,19 +148,29 @@ test('a remote host fills the configured port into a bare address and refuses a 
 test('an address that is not an address is refused, and a failing openssl names the certificate code', async t => {
   const f = host(t);
   await assert.rejects(f.p.readdressApply('bad host', false), /hostop-address-invalid/);
-  const failing = host(t, undefined, async file => { assert.equal(file, 'openssl'); return { code: 1, stdout: '', stderr: '' }; });
+  const failing = host(t, undefined, async file => {
+    if (file === '/bin/sh') return { code: 1, stdout: '', stderr: '' };
+    assert.equal(file, 'openssl');
+    return { code: 1, stdout: '', stderr: '' };
+  });
   await assert.rejects(failing.p.readdressApply('box.example.com', true), /hostop-cert-failed/);
 });
 
-test('the restart step restarts the station unit on Linux and the app\'s supervised services on the Mac', async t => {
+test('the restart step holds, stops and starts the supervised services', async t => {
   const calls = [];
-  const linux = host(t, undefined, async (file, args) => { calls.push([file, ...args]); return { code: 0, stdout: '', stderr: '' }; });
+  let linux;
+  const services = {
+    lang: 'C.UTF-8', isActive: async () => false, restartIdentity: async () => null,
+    async stop(port) { calls.push(['stop', port, existsSync(join(linux.host, 'hold'))]); },
+    async start(port) { calls.push(['start', port, existsSync(join(linux.host, 'hold'))]); },
+  };
+  linux = host(t, services);
   await linux.p.readdressRestart();
-  assert.deepEqual(calls, [['/usr/bin/sudo', '-n', '--', '/usr/bin/systemctl', 'restart', 'polyforge-station.service']]);
+  assert.deepEqual(calls, [['stop', 30141, true], ['start', 30141, false]]);
+  assert.equal(existsSync(join(linux.host, 'hold')), false);
   const seen = [];
-  const mac = host(t, { lang: 'C.UTF-8', start: async () => {}, isActive: async () => false, restartIdentity: async () => null,
-    stop: async port => { seen.push([existsSync(join(mac.host, 'hold')), port]); } });
+  const mac = host(t, { ...services, stop: async port => { seen.push(['stop', port, existsSync(join(mac.host, 'hold'))]); },
+    start: async port => { seen.push(['start', port, existsSync(join(mac.host, 'hold'))]); } });
   await mac.p.readdressRestart();
-  assert.deepEqual(seen, [[true, 30141]]);
-  assert.equal(existsSync(join(mac.host, 'hold')), false);
+  assert.deepEqual(seen, [['stop', 30141, true], ['start', 30141, false]]);
 });

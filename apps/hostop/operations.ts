@@ -30,10 +30,8 @@ export interface HostPlatform {
   pageReady(): Promise<boolean>;
   authReady(): Promise<boolean>;
   socketReady(version: string): Promise<boolean>;
-  /** The station's own line saying why its engine is not coming up (its journal's last `pf daemon:` refusal), when it has one. */
+  /** The station's own line saying why its engine is not coming up (its log's last `pf daemon:` refusal), when it has one. */
   stationIssue?(): Promise<string | undefined>;
-  /** A failed install's teardown, after stop: disable the host's own service units; a rerun's install-files step enables them again. */
-  disableUnits?(): Promise<void>;
   hubReady(): Promise<boolean>;
   restartIdentity(): Promise<string | null>;
   recordPrevious(from: string, to: string, snapshot: string): Promise<void>;
@@ -235,11 +233,10 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     }
     if (s.step === 'preflight' && (kind !== 'install' || !initial.snapshot)) return finish('failed', code);
     if (kind === 'install' || s.step === 'commit') {
-      // A failed install leaves nothing it started on: the services are stopped and disabled, and a rerun starts
-      // from the install files — which enable them again — not from a verify that cannot pass while they are down.
+      // A failed install leaves nothing it started on: the services are stopped, and a rerun starts from the
+      // install files instead of a verify that cannot pass while they are down.
       if (kind === 'install' && s.step !== 'commit') {
         await stop().catch(() => {});
-        await p.disableUnits?.().catch(() => {});
         run.update({ step: 'host-files' });
       }
       run.update({ phase: 'stuck' });
