@@ -44,7 +44,9 @@ if [[ $mode == client ]]; then
     Linux|linux) os=linux ;;
     *) usage ;;
   esac
-  pkg_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE "PF_APP_RELEASE=$app_release")
+  # The local dev client has its own appId, productName and Electron userData directory, so it runs beside the
+  # channel client.
+  pkg_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE "PF_APP_RELEASE=$app_release" "PF_CLIENT_DEV=1")
   rcodesign=${rcodesign:-${RCODESIGN:-}}
   dmg_tools=${dmg_tools:-${PF_DMG_TOOLS:-}}
   if [[ $os == darwin && $(uname -s) == Linux ]]; then

@@ -3,6 +3,7 @@ import { constants, accessSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync,
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { identityArgs, identityFor, isDevClient } from './client-identity.mjs';
 
 if (process.platform !== 'linux' || process.arch !== 'x64') {
   throw new Error('Linux client packaging requires Linux amd64.');
@@ -10,6 +11,9 @@ if (process.platform !== 'linux' || process.arch !== 'x64') {
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const require = createRequire(import.meta.url);
 const { name, version, desktopName, build, devDependencies } = JSON.parse(readFileSync('package.json', 'utf8'));
+const dev = isDevClient(process.env);
+const { productName } = identityFor(dev, build);
+const identity = identityArgs(dev);
 const dist = join(dirname(require.resolve('electron/package.json')), 'dist');
 if (readFileSync(join(dist, 'version'), 'utf8').trim() !== devDependencies.electron) {
   throw new Error(`Install the pinned Electron ${devDependencies.electron} distribution before packaging.`);
@@ -24,7 +28,7 @@ const stage = mkdtempSync(join(out, '.linux-package-'));
 try {
   run('npm', ['run', 'build']);
   run('electron-builder', ['--linux', 'dir', '--x64', '--publish', 'never',
-    `--config.directories.output=${stage}`, `--config.electronDist=${dist}`, '--config.npmRebuild=false']);
+    `--config.directories.output=${stage}`, `--config.electronDist=${dist}`, '--config.npmRebuild=false', ...identity]);
   const app = join(stage, version);
   renameSync(join(stage, 'linux-unpacked'), app);
   rmSync(join(app, 'resources/default_app.asar'), { force: true });
@@ -37,7 +41,7 @@ try {
   // The desktop file and Exec parser both unescape backslashes before passing the command to sh.
   writeFileSync(join(app, desktopName), `[Desktop Entry]
 Type=Application
-Name=${build.productName}
+Name=${productName}
 ${String.raw`Exec=sh -c "exec \\"\\$HOME/.local/lib/${name}/${version}/launch.sh\\""`}
 Icon=${name}
 StartupWMClass=${desktopName.replace(/\.desktop$/, '')}

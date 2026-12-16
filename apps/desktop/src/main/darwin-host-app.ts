@@ -24,6 +24,8 @@ import type { LocalOpView } from '../launcher/bridge.ts';
 
 export type DarwinAppDeps = {
   paths: DarwinHostPaths;
+  /** The app's display name in the menu bar item ("Polyforge" or the dev client's "Polyforge Dev"). */
+  appName?: string;
   tray: { setMenu(items: MenuItemConstructorOptions[]): void; setToolTip(text: string): void };
   notify(message: string): void;
   confirm(message: string, confirm: string): Promise<boolean>;
@@ -162,8 +164,9 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     if (operating || existsSync(paths.hostOp)) state.phase = 'operating';
     else if (!supervisor) state.phase = 'absent';
     else if (state.phase !== 'crashing') state.phase = 'running';
-    deps.tray.setMenu(darwinMenuItems(state, actions));
-    deps.tray.setToolTip(`Polyforge · ${state.phase}`);
+    const appName = deps.appName ?? 'Polyforge';
+    deps.tray.setMenu(darwinMenuItems(state, actions, appName));
+    deps.tray.setToolTip(`${appName} · ${state.phase}`);
     deps.changed?.();
   }
 

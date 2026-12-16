@@ -195,12 +195,12 @@ export type DarwinMenuActions = {
 
 const phaseText = { absent: '本机主机未安装', running: '本机主机运行中', crashing: '本机主机反复崩溃，正在重启', operating: '主机操作进行中' };
 
-export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions): MenuItemConstructorOptions[] {
+export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appName: string = 'Polyforge'): MenuItemConstructorOptions[] {
   const head = s.phase === 'operating' && s.step ? `${phaseText.operating}：${s.step}` : s.phase === 'running' && s.paused ? '本机主机已暂停接活' : phaseText[s.phase];
   const idle = s.phase === 'running' || s.phase === 'crashing';
   return [
     { label: head, enabled: false },
-    { label: '打开 Polyforge', click: () => a.open() },
+    { label: `打开 ${appName}`, click: () => a.open() },
     { type: 'separator' },
     ...(idle ? [{ label: s.paused ? '恢复接活' : '暂停接活', click: () => a.pause(!s.paused) }] : []),
     ...(s.phase === 'absent' ? [{ label: '安装本机主机', click: () => a.install() }] :

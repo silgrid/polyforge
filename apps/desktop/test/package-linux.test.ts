@@ -22,7 +22,7 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   const electron = pkg.devDependencies.electron;
   const dist = 'node_modules/electron/dist';
   for (const dir of ['assets/linux', 'scripts', 'default-app', join(dist, 'resources')]) mkdirSync(join(cwd, dir), { recursive: true });
-  copyFileSync(new URL('scripts/package-linux.mjs', client), join(cwd, 'scripts/package-linux.mjs'));
+  for (const file of ['package-linux.mjs', 'client-identity.mjs']) copyFileSync(new URL(`scripts/${file}`, client), join(cwd, 'scripts', file));
   const icon = readFileSync(new URL('assets/linux/256x256.png', client));
   writeFileSync(join(cwd, 'assets/linux/256x256.png'), icon);
   for (const file of ['polyforge-client.apparmor', 'launch.sh']) copyFileSync(new URL(`assets/linux/${file}`, client), join(cwd, 'assets/linux', file));
@@ -83,6 +83,20 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   assert.ok(entry.includes(String.raw`Exec=sh -c "exec \\"\\$HOME/.local/lib/polyforge-client/${version}/launch.sh\\""` + '\n'));
   assert.match(entry, /^Icon=polyforge-client$/m);
   assert.match(entry, /^StartupWMClass=polyforge-client$/m);
+
+  // The local dev client: its own productName in the packaged package.json (Electron's app name and userData) and
+  // desktop entry, with the same Linux layout.
+  rmSync(join(cwd, 'release'), { recursive: true, force: true });
+  const devResult = spawnSync('npm', ['run', 'package:linux'], { cwd, encoding: 'utf8', env: {
+    ...process.env, PATH: bins + delimiter + process.env.PATH, PF_CLIENT_DEV: '1',
+  } });
+  assert.equal(devResult.status, 0, devResult.error?.message ?? `${devResult.stdout}\n${devResult.stderr}`);
+  const devLocal = join(cwd, 'dev app');
+  mkdirSync(devLocal);
+  execFileSync('tar', ['-xzpf', join(cwd, 'release', artifact), '-C', devLocal]);
+  const devApp = join(devLocal, version);
+  assert.equal(JSON.parse(extractFile(join(devApp, 'resources/app.asar'), 'package.json').toString()).productName, 'Polyforge Dev');
+  assert.match(readFileSync(join(devApp, 'polyforge-client.desktop'), 'utf8'), /^Name=Polyforge Dev$/m);
 });
 
 test('the launcher stops with the AppArmor install command where user namespaces are restricted and the profile is missing', {

@@ -1,19 +1,32 @@
-// The client's application menu. Every label is Chinese and names the app Polyforge; roles keep their standard
-// accelerators (⌘H, ⌥⌘H, ⌘Q and the edit keys).
+// The client's application menu. Every label is Chinese and names the app; roles keep their standard accelerators
+// (⌘H, ⌥⌘H, ⌘Q and the edit keys).
 import type { MenuItemConstructorOptions } from 'electron';
 
-/** The name macOS shows in the app menu and the About panel. userData keeps the directory of package.json's name. */
+/** The name the channel packages show in the app menu and the About panel. */
 export const APP_NAME = 'Polyforge';
 
-type Naming = { getPath(name: 'userData'): string; setName(name: string): void; setPath(name: 'userData', path: string): void };
+/**
+ * The app's display name: a package whose Electron name is the package name ("polyforge-client") is Polyforge; a
+ * package carrying its own top-level productName (the local dev client, "Polyforge Dev") keeps it.
+ */
+export function appDisplayName(current: string): string {
+  return current === 'polyforge-client' ? APP_NAME : current;
+}
+
+type Naming = {
+  getName?(): string;
+  getPath(name: 'userData'): string;
+  setName(name: string): void;
+  setPath(name: 'userData', path: string): void;
+};
 
 /**
- * Names the app APP_NAME and keeps userData where Electron put it from package.json's name ("polyforge-client"): it
- * holds the theme cache, the remote hosts and their keys. Returns that directory.
+ * Names the app its display name and keeps userData where Electron put it (the directory of package.json's productName,
+ * else its name): it holds the theme cache, the remote hosts and their keys. Returns that directory.
  */
 export function nameApp(app: Naming): string {
   const userData = app.getPath('userData');
-  app.setName(APP_NAME);
+  app.setName(appDisplayName(app.getName?.() ?? 'polyforge-client'));
   app.setPath('userData', userData);
   return userData;
 }
@@ -37,23 +50,23 @@ export type MenuActions = {
   reloadWorkstation(): void;
 };
 
-export function applicationMenu(platform: string, actions: MenuActions): MenuItemConstructorOptions[] {
+export function applicationMenu(platform: string, actions: MenuActions, name: string = APP_NAME): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
   // macOS keeps an app's settings in its app menu; elsewhere there is no app menu, so it leads 主机.
   const settings: MenuItemConstructorOptions = { id: 'open-settings', label: '设置…', accelerator: 'CmdOrCtrl+,', click: actions.openSettings };
   return [
-    ...(mac ? [{ label: APP_NAME, submenu: [
-      { role: 'about', label: `关于 ${APP_NAME}` },
+    ...(mac ? [{ label: name, submenu: [
+      { role: 'about', label: `关于 ${name}` },
       // refreshUpdateMenu in index.ts relabels it while a check runs.
       ...(actions.checkClientUpdate ? [{ id: 'update-mac-client', label: '检查更新…', click: actions.checkClientUpdate }] : []),
       { type: 'separator' },
       settings,
       { type: 'separator' },
-      { role: 'hide', label: `隐藏 ${APP_NAME}` },
+      { role: 'hide', label: `隐藏 ${name}` },
       { role: 'hideOthers', label: '隐藏其他' },
       { role: 'unhide', label: '全部显示' },
       { type: 'separator' },
-      { role: 'quit', label: `退出 ${APP_NAME}` },
+      { role: 'quit', label: `退出 ${name}` },
     ] } satisfies MenuItemConstructorOptions] : []),
     { label: '编辑', submenu: [
       { role: 'undo', label: '撤销' },
@@ -71,7 +84,7 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
       { type: 'separator' },
       // ⌘W closes the window as the red button does: the app quits (app-quit.ts).
       { role: 'close', label: '关闭窗口' },
-      { role: 'quit', label: `退出 ${APP_NAME}` },
+      { role: 'quit', label: `退出 ${name}` },
     ] },
   ];
 }
