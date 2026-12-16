@@ -147,13 +147,13 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
       <input type="password" value={password} disabled={pending} autoComplete="off"
         onChange={event => setPassword(event.target.value)} />
     </Field>}
-    <details className="native-wizard-key" open={identity !== undefined ? undefined : false} onToggle={event => {
+    <details className="native-wizard-key" onToggle={event => {
       if (event.currentTarget.open) void loadIdentity();
     }}>
       <summary>{wizardCopy.publicKeySummary}</summary>
       {identity ? <>
         <CommandBlock label={sshCopy.publicKey} text={identity.publicKey} copyLabel={sshCopy.copyKey} copied={sshCopy.keyCopied} />
-        <CommandBlock label={sshCopy.appendHint} text={identity.appendCommand} copyLabel={sshCopy.copyAppend} copied={sshCopy.appendCopied} />
+        <CommandBlock label={wizardCopy.appendTitle} text={identity.appendCommand} copyLabel={sshCopy.copyAppend} copied={sshCopy.appendCopied} />
       </> : <p className="desktop-field-hint" role="status">{dialogCopy.pending}</p>}
     </details>
     {target.ok && fingerprint?.hostKey && <>

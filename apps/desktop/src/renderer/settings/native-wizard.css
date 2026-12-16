@@ -3,9 +3,11 @@
 .native-wizard-body { display: grid; gap: 10px; min-width: 0; }
 .native-wizard-body h3, .native-wizard-body h4 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
 .native-wizard-body h4 { color: var(--dim); margin-top: 4px; }
-.native-wizard-row2 { display: flex; gap: 12px; min-width: 0; }
+.native-wizard-row2 { display: flex; gap: 10px; align-items: start; min-width: 0; }
+.native-wizard-row2 .desktop-field { display: grid; gap: 4px; align-content: start; }
+.native-wizard-row2 .native-wizard-port { flex: 0 0 90px; width: 90px; }
+.native-wizard-row2 input { min-height: 30px; }
 .native-wizard-grow { flex: 1; min-width: 0; }
-.native-wizard-port { width: calc(96px * var(--pf-ui-scale, 1)); flex: none; }
 .native-wizard-field { display: grid; gap: 4px; min-width: 0; }
 .native-wizard-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; width: max-content; }
 .native-wizard-seg button { height: calc(28px * var(--pf-ui-scale, 1)); padding: 0 14px; border: 0; background: var(--surface);

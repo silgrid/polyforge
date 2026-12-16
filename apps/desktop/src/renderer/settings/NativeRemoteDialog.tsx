@@ -471,7 +471,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
             <input value={address} disabled={pending} spellCheck={false} autoComplete="off"
               onChange={event => setAddress(event.target.value)} />
           </Field>
-          <Field label={wizardCopy.externalPort} error={namedPort !== undefined && !portOk ? wizardCopy.portRange : undefined}>
+          <Field label={wizardCopy.externalPort} className="native-wizard-port"
+            error={namedPort !== undefined && !portOk ? wizardCopy.portRange : undefined}>
             <input inputMode="numeric" value={pagePort} disabled={pending} onChange={event => setPagePort(event.target.value)} />
           </Field>
         </div>

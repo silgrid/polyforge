@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ABORT_WORKSTATION, ADD_WORKSTATION, EDIT_WORKSTATION, FORCE_QUIT, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION,
+  ABORT_WORKSTATION, ADD_WORKSTATION, EDIT_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION,
   QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, LocalOpView, QuitView } from '../launcher/bridge.ts';
@@ -36,7 +36,7 @@ import { cleanupInterruptedOp, darwinHostPaths, resumeInterruptedOp } from './da
 import { parseHostOpState } from './hostop-transport.ts';
 import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
-import { localSessionToken } from './local-auth.ts';
+import { signInLocalHost } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
 import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
@@ -45,6 +45,7 @@ import { probeServerCertificate } from './certificate-probe.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
+import { DEV_CLIENT_NAME, importFromPolyforge, importOffer, skipImport } from './import-polyforge.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
 import { hostVersionIssue, offlineReasonOf, versionAnswerOf } from './offline-reason.ts';
@@ -810,14 +811,11 @@ async function openNativeLocal(): Promise<WorkstationResult> {
     return { ok: true };
   }
   const host = createHostView(LOCAL_ID, LOCAL_ORIGIN);
-  const profile = host.contents.session;
-  try {
-    await profile.setProxy({ mode: 'direct' });
-    const value = await localSessionToken(await darwinLocal.hostKey());
-    await profile.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
-  } catch {
+  const signedIn = await signInLocalHost({ running: () => !!darwinLocal?.running, hostKey: () => darwinLocal!.hostKey(),
+    session: () => host.contents.session });
+  if (!signedIn.ok) {
     dropHost(host);
-    return switchFailure('本机主机还没有就绪，请稍后再试。');
+    return signedIn;
   }
   const loaded = await loadHost(host);
   if (loaded.ok) present(host);
@@ -1073,6 +1071,22 @@ ipcMain.handle(MANAGE_WORKSTATION.invoke, async (event, id: unknown): Promise<Ss
   if (typeof id !== 'string' || !remotes.get(id)) return null;
   return (await remoteInstall.targets())[id] ?? null;
 });
+// Polyforge Dev's one-time import offer from the channel client's userData; only the launcher page reaches it.
+const importOptions = () => ({ appData: app.getPath('appData'), userData, appName });
+ipcMain.handle(IMPORT_OFFER.status, async event => {
+  if (!fromLauncher(event) || appName !== DEV_CLIENT_NAME) return { available: false };
+  return importOffer(importOptions());
+});
+ipcMain.handle(IMPORT_OFFER.run, async event => {
+  if (quitting || !fromLauncher(event) || appName !== DEV_CLIENT_NAME) throw new Error(REFUSED);
+  const result = await importFromPolyforge({ appData: app.getPath('appData'), userData });
+  if (result.ok) { await remotes.load(); announce(); }
+  return result;
+});
+ipcMain.handle(IMPORT_OFFER.skip, async event => {
+  if (quitting || !fromLauncher(event) || appName !== DEV_CLIENT_NAME) throw new Error(REFUSED);
+  await skipImport(userData);
+});
 
 // ---- IPC: host pages ----
 
@@ -1241,6 +1255,15 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
 
 async function signInAgain(host: HostView, options: unknown): Promise<WorkstationResult> {
   const { contents } = host;
+  if (host.id === LOCAL_ID) {
+    if (!darwinLocal?.running) return { ok: false, code: 'not-found', message: WORKSTATION_COPY.localHost.notRunning };
+    const result = await signInLocalHost({ running: () => !!darwinLocal?.running, hostKey: () => darwinLocal!.hostKey(),
+      session: () => contents.session });
+    if (!result.ok) return result;
+    if ((options as { reload?: unknown } | undefined)?.reload === false) return { ok: true };
+    setTimeout(() => { if (allHosts().includes(host) && !contents.isDestroyed()) contents.reloadIgnoringCache(); }, 100);
+    return { ok: true };
+  }
   const row = remotes.get(host.id);
   if (!row || row.origin !== host.origin) return notFound();
   const key = await remotes.readKey(row.id).catch(() => undefined);

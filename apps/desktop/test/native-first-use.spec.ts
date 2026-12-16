@@ -35,7 +35,8 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
         nativeSetup: {
-          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          identity: async () => ({ publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq8w0Yb3dGQh5cN0bYcVbqKXv3rU5o2mGvO8Q2c3pXy polyforge-mac-20261201',
+            appendCommand: "mkdir -p /root/.ssh && printf '%s\\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5' >> /root/.ssh/authorized_keys" }),
           connect: async (input: { trust?: string }) => {
             calls.push(input);
             return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
@@ -66,6 +67,10 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await expect(dialog).toBeVisible();
+    await dialog.locator('summary').click();
+    await expect(dialog.locator('pre[aria-label="追加到 authorized_keys"]')).toContainText('/root/.ssh/authorized_keys');
+    await expect(dialog.locator('pre[aria-label="追加到 authorized_keys"]')).toContainText('AAAAC3NzaC1lZDI1NTE5');
+    await expect(dialog.getByRole('button', { name: '复制追加命令' })).toBeVisible();
     // ① 连接: the primary stays gray until the address parses, with the reason beside it.
     const connect = dialog.getByRole('button', { name: '登录服务器', exact: true });
     await expect(connect).toBeDisabled();

@@ -211,6 +211,15 @@ export const WORKSTATION_COPY = {
       unknownFail: '未知原因',
     },
   },
+  /** Polyforge Dev's one-time first-start import card in the launcher (main/import-polyforge.ts). */
+  importHosts: {
+    prompt: '检测到 Polyforge 的已保存数据；可以一次性从 Polyforge 导入已保存的主机与 SSH 信任（只读复制，不改原数据）。',
+    import: '从 Polyforge 导入已保存的主机与 SSH 信任',
+    skip: '暂不导入',
+    done: (count: number) => `已导入 ${count} 台已保存主机与 SSH 信任。`,
+    failed: (reason: string) => `导入失败：${reason}`,
+    pending: '正在导入中…',
+  },
   /**
    * Quitting the Mac app (main/app-quit.ts, the launcher's quit view): this Mac's host stops, kept and not removed; a
    * remote host's page only disconnects, and nothing here may read as if that host stopped too.
@@ -297,7 +306,8 @@ export const WORKSTATION_COPY = {
     authLabel: '认证方式',
     authPassword: '密码',
     /** The folded app key block: what a server still without it needs done. */
-    publicKeySummary: '还没授权？把应用公钥加到服务器的 ~/.ssh/authorized_keys',
+    publicKeySummary: '还没授权？把 SSH 公钥（本应用）加到服务器的 ~/.ssh/authorized_keys',
+    appendTitle: '追加到 authorized_keys',
     clientUpdate: (need: string, dev: boolean) => dev ? `请用开发版重新构建客户端（需要 ${need} 或更新版本）。` : `请先更新客户端（需要 ${need} 或更新版本）。`,
     connect: '登录服务器',
     connectBlocked: '请先填写有效的服务器地址和端口。',
@@ -454,6 +464,7 @@ export const WORKSTATION_COPY = {
   },
   check: {
     copyFix: '复制',
+    linuxPass: (arch: string) => `Linux ${arch} 已支持。`,
     /** The warn row of a preflight that found the account already running its own pf beside the host's directories. */
     otherPf: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。',
     /** The amber banner under the external address: both ports and what the second one is for. */

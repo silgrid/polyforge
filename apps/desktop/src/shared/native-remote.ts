@@ -372,7 +372,7 @@ export class NativeRemote {
     const own = ordinary ? unit.code === 0 && !unit.stderr && loaded === 'loaded' && /^User=(.*)$/m.exec(unit.stdout)?.[1] === ordinary.user : station.own;
     const root = isRoot(account);
     const diskRows = disk?.split('\n').slice(1);
-    check('linux', platform, platform ?? '', '仅支持 Linux amd64 或 arm64。');
+    check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
     if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
       `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
     else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
@@ -458,7 +458,7 @@ export class NativeRemote {
     const checks: NativeCheck[] = [];
     const check = (id: string, ok: unknown, yes: string, no: string) =>
       checks.push({ id, status: ok ? 'pass' : 'fail', message: ok ? yes : no });
-    check('linux', platform, platform ?? '', '仅支持 Linux amd64 或 arm64。');
+    check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
     if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
       `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
     else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');

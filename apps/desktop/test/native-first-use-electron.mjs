@@ -63,7 +63,7 @@ try {
   await launcher.getByRole('button', { name: '添加远程主机（SSH）' }).click();
   const dialog = launcher.getByRole('dialog', { name: '添加远程 Linux 主机' });
   await expect(dialog.getByLabel('服务器地址')).toBeFocused();
-  await dialog.getByText('还没授权？把应用公钥加到服务器的 ~/.ssh/authorized_keys').click();
+  await dialog.getByText('还没授权？把 SSH 公钥（本应用）加到服务器的 ~/.ssh/authorized_keys').click();
   const publicKey = dialog.getByText(/^ssh-ed25519 /);
   await expect(publicKey).toBeVisible();
   authorized = await publicKey.textContent();

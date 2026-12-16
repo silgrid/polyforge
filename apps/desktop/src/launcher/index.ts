@@ -19,6 +19,11 @@ const hostsEmpty = $<HTMLElement>('#hosts-empty');
 const add = $<HTMLDetailsElement>('#add');
 const nativeSetup = $<HTMLButtonElement>('#native-setup');
 const status = $('#status');
+const importOffer = $<HTMLElement>('#import-offer');
+const importText = $<HTMLElement>('#import-offer-text');
+const importStatus = $<HTMLElement>('#import-offer-status');
+const importRun = $<HTMLButtonElement>('#import-run');
+const importSkip = $<HTMLButtonElement>('#import-skip');
 const feedback = $<HTMLElement>('#action-feedback');
 // The quit's box (main/app-quit.ts): this page shows only it, until the app quits.
 const quitView = window.location.search === QUIT_LAUNCHER_SEARCH;
@@ -35,6 +40,10 @@ $('#hosts-title').textContent = copy.launcher.saved;
 hostsEmpty.textContent = copy.launcher.empty;
 nativeSetup.textContent = copy.manual.sshEntryMain;
 $('#add-title').textContent = copy.manual.advancedEntry;
+importText.textContent = copy.importHosts.prompt;
+importRun.textContent = copy.importHosts.import;
+importSkip.textContent = copy.importHosts.skip;
+importRun.dataset.actionKey = 'import';
 // The window shows only after this page has loaded, so the first frame already has the theme.
 const showTheme = (dark: boolean) => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; };
 showTheme(window.polyforgeLauncher.dark);
@@ -56,6 +65,8 @@ function updateButtons() {
     else { delete button.dataset.busy; button.removeAttribute('aria-busy'); }
   }
   nativeSetup.disabled = busy;
+  importRun.disabled = busy || snapshot.busy;
+  importSkip.disabled = busy || snapshot.busy;
   feedback.textContent = snapshot.slow;
   feedback.hidden = !snapshot.slow;
   for (const node of document.querySelectorAll<HTMLElement>('[data-action-feedback]')) {
@@ -318,6 +329,13 @@ function renderHosts() {
   updateButtons();
 }
 
+async function refreshImportOffer() {
+  try {
+    const offer = await window.polyforgeLauncher.importOffer();
+    importOffer.hidden = !offer.available;
+    if (offer.available) { importStatus.textContent = ''; importRun.textContent = copy.importHosts.import; }
+  } catch { importOffer.hidden = true; }
+}
 document.addEventListener('click', event => {
   if (openMenu === undefined) return;
   const target = event.target as Element | null;
@@ -337,6 +355,27 @@ async function refreshHosts() {
     renderHosts();
   } catch { showStatus('无法读取已保存的主机。'); }
 }
+
+importRun.addEventListener('click', async () => {
+  if (busy) return;
+  importStatus.textContent = '';
+  await actions.run(async () => {
+    try {
+      const result = await window.polyforgeLauncher.importRun();
+      if (!result.ok) { importStatus.textContent = copy.importHosts.failed(result.message); return; }
+      importOffer.hidden = true;
+      await refreshHosts();
+      showStatus(copy.importHosts.done(result.hosts));
+    } catch (error) {
+      importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : '');
+    }
+  }, { key: 'import', slow: copy.importHosts.pending });
+});
+importSkip.addEventListener('click', async () => {
+  if (busy) return;
+  try { await window.polyforgeLauncher.importSkip(); importOffer.hidden = true; }
+  catch (error) { importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : ''); }
+});
 
 // The main process sends the list whenever it changes and each time it shows this page again.
 window.polyforgeLauncher.onWorkstations(next => {
@@ -477,6 +516,7 @@ function showConnection() {
   connection.hidden = false;
   showStatus('');
   void refreshHosts();
+  void refreshImportOffer();
 }
 
 /**
