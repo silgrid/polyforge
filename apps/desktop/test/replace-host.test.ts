@@ -7,6 +7,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { bindOpenedHost } from '../src/main/remote-install.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
 import { installer, sshServer } from './remote-install-fixture.ts';
 
@@ -82,7 +83,7 @@ test('an unparsable certificate is refused before signing in', async () => {
   assert.deepEqual(f.updates, []);
 });
 
-test('the first SSH login of a saved host binds its SSH target', async () => {
+test('an SSH login alone does not bind a saved host\'s SSH target', async () => {
   const server = await sshServer();
   const id = 'r-00000000000000aa';
   const { core } = installer({ saved: () => [{ id, name: '办公室', origin: 'https://203.0.113.7:8443' }] });
@@ -92,6 +93,45 @@ test('the first SSH login of a saved host binds its SSH target', async () => {
     writeFileSync(server.authorized, `${identity.publicKey}\n`);
     const connected = await core.connect(1, { ...server.target, auth: { method: 'key' }, trust: fingerprint(server.blob), savedHostId: id });
     assert.equal(connected.ok, true, JSON.stringify(connected));
-    assert.deepEqual((await core.targets())[id], server.target);
+    assert.equal((await core.targets())[id], undefined);
   } finally { await server.close(); }
+});
+
+function openBinding(overrides: Partial<Parameters<typeof bindOpenedHost>[0]> = {}) {
+  const saved = [{ id: row.id, name: row.name, origin: row.origin }];
+  const events: unknown[] = [];
+  const target = { host: '203.0.113.7', port: 22, user: 'root' };
+  const binding = (extra: Partial<Parameters<typeof bindOpenedHost>[0]> = {}) => bindOpenedHost({
+    saved: () => saved, live: () => true, target,
+    addHost: async input => { events.push(['add', input]); return { ok: true, id: 'r-new' }; },
+    replaceHost: async input => { events.push(['replace', input]); return { ok: true, id: input.id }; },
+    saveTarget: async (id, got) => { events.push(['saveTarget', id, got]); },
+    origin: row.origin, name: row.name, key: 'new-key', cert: 'new-cert',
+    ...overrides, ...extra,
+  });
+  return { binding, events, target };
+}
+
+test('opening a saved host binds its SSH target only after replaceHost succeeds; a new host binds after addHost', async () => {
+  const saved = openBinding();
+  await saved.binding({ savedId: row.id });
+  assert.deepEqual(saved.events, [
+    ['replace', { id: row.id, origin: row.origin, key: 'new-key', cert: 'new-cert' }],
+    ['saveTarget', row.id, saved.target],
+  ]);
+  const fresh = openBinding({ saved: () => [], origin: 'https://203.0.113.9:8443', name: '新主机' });
+  await fresh.binding();
+  assert.deepEqual(fresh.events, [
+    ['add', { name: '新主机', origin: 'https://203.0.113.9:8443', key: 'new-key', cert: 'new-cert' }],
+    ['saveTarget', 'r-new', fresh.target],
+  ]);
+});
+
+test('a refused repin leaves the saved row and its SSH target unchanged', async () => {
+  const refused = openBinding({ replaceHost: async input => {
+    await Promise.resolve(input);
+    return { ok: false, code: 'key-rejected', message: '主机密钥不对。' };
+  } });
+  await assert.rejects(refused.binding({ savedId: row.id }), /主机密钥不对。/);
+  assert.deepEqual(refused.events, []);
 });

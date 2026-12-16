@@ -69,6 +69,38 @@ export type RemoteInstallDeps = {
   native?: NativeDesktop;
 };
 
+/** After the session's open succeeds: update or add the saved row, then bind the row's SSH target. A refusal
+ * leaves the saved row and its target untouched. */
+export async function bindOpenedHost(input: {
+  saved(): readonly { id: WorkstationId; name: string; origin: string }[];
+  addHost: RemoteInstallDeps['addHost'];
+  replaceHost: RemoteInstallDeps['replaceHost'];
+  saveTarget(id: WorkstationId, target: SshTarget): Promise<void>;
+  live(): boolean;
+  target: SshTarget;
+  origin: string;
+  name: string;
+  key: string;
+  cert?: string;
+  savedId?: string;
+}): Promise<void> {
+  if (!input.live()) throw new NativeClientError('SSH 会话已关闭。');
+  const rows = input.saved();
+  const target = input.savedId !== undefined ? rows.find(row => row.id === input.savedId)
+    : rows.find(row => row.origin === input.origin);
+  if (target) {
+    const updated = await input.replaceHost({ id: target.id, origin: input.origin, key: input.key,
+      ...(input.cert !== undefined && { cert: input.cert }) });
+    if (!updated.ok) throw new NativeClientError(updated.message || WORKSTATION_COPY.manage.failed);
+    await input.saveTarget(target.id, input.target);
+  } else {
+    const added = await input.addHost({ name: input.name, origin: input.origin, key: input.key,
+      ...(input.cert !== undefined && { cert: input.cert }) });
+    if (!added.ok) throw new NativeClientError(added.message || WORKSTATION_COPY.manage.failed);
+    await input.saveTarget(added.id, input.target);
+  }
+}
+
 type Session = {
   id: string;
   owner: number;
@@ -243,8 +275,6 @@ export class RemoteInstaller {
     const trust = typeof value.trust === 'string' ? value.trust : undefined;
     const replace = value.replace === true;
     const where: SshTarget = { host: target.host, port: target.port, user: target.user };
-    const savedHostId = typeof value.savedHostId === 'string' && this.deps.saved().some(row => row.id === value.savedHostId)
-      ? value.savedHostId as WorkstationId : undefined;
     const key = await (await this.sshStore()).appKey();
     const first = await this.login(where, auth.method === 'key' ? { privateKey: key.privateKey } : { password: auth.password }, trust, replace, signal);
     if (!first.ok) return this.loginFailure(first, auth.method);
@@ -263,7 +293,6 @@ export class RemoteInstaller {
     for (const other of idle.slice(0, Math.max(0, idle.length - maxSessions + 1))) this.sessions.delete(other.id);
     const session: Session = { id: newId(), owner, target: where, hostKey: first.hostKey, busy: false };
     this.sessions.set(session.id, session);
-    if (savedHostId !== undefined) await (await this.sshStore()).saveTarget(savedHostId, where);
     return { ok: true, session: session.id, hostKey: first.hostKey, keyAdded };
   }
 
@@ -292,18 +321,12 @@ export class RemoteInstaller {
       try {
         const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey, password,
           open: async (origin, name, key, cert, savedId) => {
-            if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
-            const rows = this.deps.saved();
-            const target = savedId !== undefined ? rows.find(row => row.id === savedId) : rows.find(row => row.origin === origin);
-            if (target) {
-              const updated = await this.deps.replaceHost({ id: target.id, origin, key, ...(cert !== undefined && { cert }) });
-              if (!updated.ok) throw new NativeClientError(updated.message || WORKSTATION_COPY.manage.failed);
-              await (await this.sshStore()).saveTarget(target.id, session.target);
-            } else {
-              const added = await this.deps.addHost({ name, origin, key, ...(cert !== undefined && { cert }) });
-              if (!added.ok) throw new NativeClientError(added.message || WORKSTATION_COPY.manage.failed);
-              await (await this.sshStore()).saveTarget(added.id, session.target);
-            }
+            const store = await this.sshStore();
+            await bindOpenedHost({
+              saved: () => this.deps.saved(), addHost: input => this.deps.addHost(input), replaceHost: input => this.deps.replaceHost(input),
+              saveTarget: (id, target) => store.saveTarget(id, target), live: () => this.live(session), target: session.target,
+              origin, name, key, ...(cert !== undefined && { cert }), ...(savedId !== undefined && { savedId }),
+            });
           },
         });
         if (input.action === 'check') {

@@ -131,6 +131,14 @@ input::placeholder { color: var(--muted); opacity: 1; }
 input:focus-visible { outline-offset: -1px; }
 
 /* Buttons: the client's 30px desktop button, radius 5 (renderer desktop-surfaces.css .desktop-button). */
+.button,
+.host,
+.host-remove,
+.local-op-retry,
+.host-more,
+.host-menu-item {
+  transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease, opacity 100ms ease, transform 100ms ease;
+}
 .button {
   display: inline-flex;
   flex: none;
@@ -152,6 +160,57 @@ input:focus-visible { outline-offset: -1px; }
 .button.primary:hover:not(:disabled) { border-color: var(--blue-hover); background: var(--blue-hover); }
 .button.plain { border-color: transparent; background: transparent; color: var(--dim); }
 .button:disabled { opacity: .55; }
+/* Pressed feedback: the same deepen + 1px sink as the kit's desktop buttons, never on disabled buttons. */
+.button:not(:disabled):active {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
+  color: var(--text);
+}
+.button.primary:not(:disabled):active {
+  border-color: color-mix(in srgb, var(--blue-hover) 82%, black 18%);
+  background: color-mix(in srgb, var(--blue-hover) 82%, black 18%);
+  color: var(--surface);
+}
+.button.plain:not(:disabled):active {
+  background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
+  color: var(--text);
+}
+.host:not(:disabled):active,
+.host-remove:not(:disabled):active,
+.local-op-retry:not(:disabled):active,
+.host-more:not(:disabled):active,
+.host-menu-item:not(:disabled):active {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
+  color: var(--text);
+}
+/* Busy: the label keeps the button's width invisibly under a centred CSS spinner (desktop-button-spinner). */
+:is(.button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item):is([data-busy='true'], [aria-busy='true']) {
+  position: relative;
+  color: transparent;
+}
+:is(.button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item):is([data-busy='true'], [aria-busy='true'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 13px;
+  height: 13px;
+  margin: auto;
+  border: 1.5px solid var(--text);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: launcher-button-spin .8s linear infinite;
+  pointer-events: none;
+}
+.button.primary:is([data-busy='true'], [aria-busy='true'])::before {
+  border-color: var(--surface);
+  border-top-color: transparent;
+}
+@keyframes launcher-button-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item { transition: none; }
+  :is(.button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item):is([data-busy='true'], [aria-busy='true'])::before { animation-duration: 2.4s; }
+}
 
 /* The saved hosts: one row per host, its name as the button, the address (or 「这台设备」) and a status badge. */
 .label { margin: 16px 0 6px; color: var(--muted); font-size: 12px; font-weight: 650; }

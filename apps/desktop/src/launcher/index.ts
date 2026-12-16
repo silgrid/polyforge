@@ -39,6 +39,7 @@ $('#connection-title').textContent = copy.launcher.heading;
 $('#hosts-title').textContent = copy.launcher.saved;
 hostsEmpty.textContent = copy.launcher.empty;
 nativeSetup.textContent = copy.manual.sshEntryMain;
+nativeSetup.dataset.actionKey = 'native-setup';
 $('#add-title').textContent = copy.manual.advancedEntry;
 importText.textContent = copy.importHosts.prompt;
 importRun.textContent = copy.importHosts.import;
@@ -64,7 +65,6 @@ function updateButtons() {
     if (mine) { button.dataset.busy = 'true'; button.setAttribute('aria-busy', 'true'); }
     else { delete button.dataset.busy; button.removeAttribute('aria-busy'); }
   }
-  nativeSetup.disabled = busy;
   importRun.disabled = busy || snapshot.busy;
   importSkip.disabled = busy || snapshot.busy;
   feedback.textContent = snapshot.slow;
@@ -560,12 +560,14 @@ if (quitView) {
   showConnection();
 }
 async function openLauncherWizard() {
-  try {
-    const { openNativeSetup } = await import('./native-setup.tsx');
-    if (!busy) await openNativeSetup(nativeSetup);
-  } catch {
-    showStatus('无法打开原生主机安装，请重试。');
-  }
+  await runAction('native-setup', copy.dialog.pending, async () => {
+    try {
+      const { openNativeSetup } = await import('./native-setup.tsx');
+      await openNativeSetup(nativeSetup);
+    } catch {
+      showStatus('无法打开原生主机安装，请重试。');
+    }
+  });
 }
 nativeSetup.addEventListener('click', () => { void openLauncherWizard(); });
 

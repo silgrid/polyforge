@@ -1123,7 +1123,8 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown; cert?: u
     await remotesLoaded;
     // The page may be another version: check everything again with the page's own rules.
     const draft: WorkstationDraft = { name: text(input.name) ?? '', origin: text(input.origin) ?? '', key: text(input.key) ?? '' };
-    // The pinned certificate comes from the SSH install that read it on the host (remote-install.ts), never a page.
+    // The pinned certificate comes from the SSH install (read on the host) or from the manual form after the user
+    // verified its fingerprint; it is parsed and checked here before it is used or saved.
     const cert = text(input.cert);
     if (cert !== undefined && !parseHostCert(cert)) return networkFailure();
     const saved = remotes.list();

@@ -38,7 +38,7 @@ export type WorkstationDialogProps = {
   onClose(): void;
   /** 手动添加（高级）标题；默认 copy.addTitle。启动页与主机页统一传 manual.formTitle。 */
   title?: string;
-  /** D3：提供时在表单上显示「通过 SSH 连接（自动读取证书和主机密钥）」。 */
+  /** 提供时在表单上显示「通过 SSH 连接（自动读取证书和主机密钥）」。 */
   onSsh?(): void;
   /** 已保存主机时本地重复检查用；默认 []。 */
   taken?: { names: readonly string[]; origins: readonly string[] };
