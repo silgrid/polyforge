@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { WorkRow, Workspace } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -38,6 +40,7 @@ import { ThemeMenu } from '@polyforge/ui/kit/components';
 import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
+import { remoteInstallBridge } from './client-workstations.ts';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 // (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
@@ -85,6 +88,9 @@ const NativeHostUpdate = lazyView(() => import('./NativeHostUpdateCard.tsx').the
   () => null);
 const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.tsx').then(module => module.NativeRemoteDialog),
   ({ onClose }, failed) => <LoadDialog view="远程 Linux 原生主机" failed={failed} onClose={onClose} />);
+const NativeManageWindow = lazyView(() => import('./settings/NativeManageWindow.tsx').then(module => module.NativeManageWindow),
+  // The loading stand-in's static title, like the install dialog's own above; the name arrives with the window.
+  ({ onClose }, failed) => <LoadDialog view="管理主机" failed={failed} onClose={onClose} />);
 
 /** The page's own wiring the 调试 panel reads (connection-bar-state.ts, kit/browser page-stream.ts), one object for the page's life. */
 const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartbeatMs, idleTimeoutMs, protocolOf };
@@ -114,6 +120,16 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness } = state;
+  // 「管理主机」窗口：主机列表行的 ⋯。有保存 SSH target 的原生远程行打开它；本机行、Docker 行和没有
+  // target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
+  const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } }>();
+  const openNativeManage = async (row: ClientWorkstation) => {
+    if (row.local || row.legacy || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
+    const targets = await remoteInstallBridge()?.targets().catch(() => undefined);
+    const target = targets?.[row.id];
+    if (target) setNativeManage({ row, target });
+    else openSettings('workstation', { host: row.id });
+  };
   // 反馈: every entry below (session, work item, 设置, an error's or a failed step's card) opens one dialog, through the host.
   return <FeedbackProvider enabled={Boolean(connection)}
     // The Mac app's own version, else the host's page, which is the Bundle's.
@@ -131,7 +147,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onNative={nativeAvailable ? () => { setSettings(undefined); setMobileNav(false); setDialog('native-remote'); } : undefined}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
-        onManage={row => openSettings('workstation', { host: row.id })} />}
+        onManage={row => void openNativeManage(row)} />}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
@@ -309,6 +325,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
       onClose={() => setDialog(undefined)} />}
     {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} ssh={nativeSsh} onClose={() => setDialog(undefined)} />}
+    {nativeManage && nativeRemote && <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh}
+      entry={{ name: nativeManage.row.name, online: nativeManage.row.status !== 'offline' }} initial={nativeManage.target}
+      onClose={() => setNativeManage(undefined)} />}
     {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate bridge={nativeRemote} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>

@@ -346,4 +346,70 @@ export const WORKSTATION_COPY = {
       client: (need: string) => `版本不兼容：请先更新 Polyforge（需要 ${need} 或更新版本）。`,
     },
   },
+  /**
+   * The manage window of an installed native host (renderer/settings/NativeManageWindow.tsx): the left nav's five
+   * sections, every section's labels and gates, and the operation progress strip's sentences.
+   */
+  manage: {
+    title: (name: string) => `管理 ${name}`,
+    nav: { overview: '概览', version: '版本', access: '对外访问', aihub: 'AIHub 数据', uninstall: '卸载' } as const,
+    /** 连接失败/动作失败时的回退句。 */
+    failed: '操作失败，请重试。',
+    /** 概览's rows. */
+    statusLabel: '状态',
+    versionLabel: '版本',
+    sshLabel: 'SSH',
+    sshLine: (user: string, host: string, port: string) => `${user}@${host}:${port}`,
+    running: '运行中',
+    offline: '离线',
+    /** `manage.version` is null: no current native install on this machine. */
+    notInstalled: '未发现当前原生安装。',
+    /** The launcher's stand-in for the missing main action: the install wizard. */
+    installEntry: '打开安装向导',
+    /** 连接半屏：地址/端口/账户 + 指纹核对，公钥认证。 */
+    connectHost: 'SSH 地址',
+    connectPort: 'SSH 端口',
+    connectUser: 'SSH 账户',
+    connect: '通过 SSH 连接',
+    trust: '信任指纹并连接',
+    verifiedCheck: '我已在服务器上核对指纹',
+    publicKey: '显示应用公钥',
+    invalidTarget: '请输入有效的 SSH 地址和端口。',
+    /** 版本区：高于已装版本的候选与回退。 */
+    newer: (version: string) => `有新版本 ${version}`,
+    upgrade: '升级',
+    rollback: (version: string) => `回到上一版 ${version}`,
+    noNewer: '没有高于当前版本的新版本。',
+    /** 对外访问区。 */
+    addressLabel: '对外地址（可含端口）',
+    rotateLabel: '同时更换证书（桌面和安卓会自动重新钉住，iPhone 需要重新安装证书）',
+    saveAddress: '保存地址',
+    iphoneHint: '不轮换证书时证书仍只含旧地址：iPhone 需要勾选轮换并重新安装证书。',
+    /** AIHub 数据区。 */
+    snapshotLabel: 'AIHub 快照',
+    restore: '从快照恢复',
+    deleteAihub: '删除 AIHub 数据',
+    clearQuarantine: '清空隔离区',
+    noSnapshots: '没有 AIHub 快照。',
+    /** 卸载区。 */
+    uninstallKeep: '卸载，保留数据',
+    uninstallRemove: '卸载并删除数据…',
+    /** The「删除数据」variant's note: what goes, what stays. */
+    dataNote: '删除数据会清掉主机状态与 AIHub；工作空间保留。',
+    /** The danger gate of 删除/清空/删除数据：重输主机名。 */
+    typeHost: (hostname: string) => `输入主机名 ${hostname} 以启用删除操作`,
+    sudoContinue: '用 sudo 密码继续卸载',
+    sudoLabel: 'sudo 密码（升级和卸载时用一次；免密 sudo 可留空）',
+    /** 迸度条：状态句与请求回执。 */
+    progressTitle: '操作进度',
+    statusText: {
+      waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
+      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
+    } as const,
+    pollNow: '查询操作进度',
+    requested: '主机已记录请求；处理结果以操作进度为准。',
+    notAccepted: '主机未接受请求；请查看最新进度。',
+    force: '强制继续',
+    cancelOp: '取消主机操作',
+  },
 } as const;

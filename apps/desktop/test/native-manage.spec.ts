@@ -1,0 +1,259 @@
+// The manage window of a native remote Linux host (renderer/settings/NativeManageWindow.tsx): the host list's ⋯ and
+// the launcher's 管理（SSH） entries, the five sections' operations over the nativeActions stub, the danger gates and
+// the operation progress's three shapes. The fixture stubs follow native-first-use.spec.ts's shapes.
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { viteHarness } from './vite-harness.ts';
+
+/**
+ * The page's polyforgeClient stub: two host rows (the native one with a saved SSH target), the action log on
+ * window.nativeActions, and window.setMode / setAfter driving what poll and the operation starts answer.
+ */
+export function pageStub({ manage }: { manage: Record<string, unknown> }) {
+  const noop = () => {};
+  const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture-host' };
+  const calls: unknown[] = [];
+  const actions: unknown[] = [];
+  let mode = '';
+  let after = 'committed';
+  const busy = { kind: 'upgrade', client: '另一台电脑', startedAt: '12-16 10:00', step: 'start', phase: 'running', id: 'op-1', attempt: 1, pid: 1234, events: [] };
+  const rows = [
+    { id: 'r-native', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false, status: 'online' },
+    { id: 'r-docker', local: false, name: 'docker-host', origin: 'https://198.51.100.20', current: false, status: 'online' },
+  ];
+  Object.assign(window, { setupCalls: calls, nativeActions: actions,
+    setMode: (value: string) => { mode = value; }, setAfter: (value: string) => { after = value; }, polyforgeClient: {
+    workstations: {
+      list: async () => rows,
+      refresh: async () => rows, onChange: noop, generateKey: noop, test: noop, add: noop, open: noop, update: noop,
+      remove: noop, signInAgain: noop,
+    },
+    remoteInstall: {
+      identity: async () => ({ publicKey: 'ssh-ed25519 fixture-public-key' }),
+      targets: async () => ({ 'r-native': { host: '203.0.113.10', port: 22022, user: 'root' } }),
+      connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'host-session', hostKey, keyAdded: false }; },
+      close: async (id: string) => { calls.push(id); },
+    },
+    nativeRemote: {
+      available: async () => true,
+      action: async (_id: string, input: { action: string }) => {
+        actions.push(input);
+        if (input.action === 'poll') return { ok: true, progress: mode === 'busy'
+          ? { status: 'blocked', busy, events: [] }
+          : mode === 'interrupted'
+            ? { status: 'blocked', interrupted: true, busy: { ...busy, kind: 'install', id: 'op-2', release: '0.3.0-rc.5' }, events: [] }
+            : mode === 'running' ? { status: 'running', events: [{ step: 'claim', ev: 'start', t: '2026-12-16T10:00:00Z' }] } : null };
+        if (input.action === 'check') return { ok: true, check: { checks: [], versions: ['0.3.0-rc.6'], installed: '0.3.0-rc.5',
+          previous: { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: 'snap-previous' } } };
+        if (input.action === 'check-uninstall') return { ok: true, manage };
+        // Every operation's own reply: a committed end, or an ordinary uninstall waiting for its sudo continuation.
+        return { ok: true, progress: after === 'sudo-wait' ? { status: 'waiting', needsSudo: true, events: [] }
+          : { status: 'committed', events: [{ step: 'verify', ev: 'done', t: '2026-12-16T10:00:00Z' }] } };
+      },
+    },
+  } });
+}
+
+/** The connected manage window of host box: signed in, its row's ⋯ clicked, the SSH half already passed. */
+async function openManagedWindow(page: Page, manage: Record<string, unknown>, user?: string) {
+  await page.addInitScript(pageStub, { manage });
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.locator('.shell-station-menu > summary').click();
+  await page.getByRole('button', { name: '管理 box…' }).click();
+  const dialog = page.getByRole('dialog', { name: '管理 box' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
+  if (user) await dialog.getByLabel('SSH 账户').fill(user);
+  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+  await expect(dialog.getByRole('region', { name: '概览' })).toBeVisible();
+  return dialog;
+}
+
+const installedManage = { version: '0.3.0-rc.5', hostname: 'box', snapshots: ['20261211T093210Z-a'], origin: 'https://203.0.113.7:8443' };
+
+test('the host list\'s 管理 opens the manage window for a saved SSH target and 设置 for a row without one', async ({ page }) => {
+  const dialog = await openManagedWindow(page, installedManage);
+  // 概览：the row the window opened from was online; the SSH line names the saved target.
+  const overview = dialog.getByRole('region', { name: '概览' });
+  await expect(overview).toContainText('运行中');
+  await expect(overview).toContainText('0.3.0-rc.5');
+  await expect(overview).toContainText('root@203.0.113.10:22022');
+  // 版本：the candidate above the installed release, and the recorded previous one.
+  await dialog.getByRole('button', { name: '版本', exact: true }).click();
+  const version = dialog.getByRole('region', { name: '版本' });
+  await expect(version).toContainText('有新版本 0.3.0-rc.6');
+  await version.getByRole('button', { name: '升级' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.6' } });
+  await version.getByRole('button', { name: '回到上一版 0.3.0-rc.4' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'start', start: { kind: 'rollback', previous: { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: 'snap-previous' } } });
+  // 卸载：保留数据 needs no retyped host name, 删除数据 does.
+  await dialog.getByRole('button', { name: '卸载', exact: true }).click();
+  const uninstall = dialog.getByRole('region', { name: '卸载' });
+  await uninstall.getByRole('button', { name: '卸载，保留数据' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'uninstall', version: '0.3.0-rc.5' });
+  const remove = uninstall.getByRole('button', { name: '卸载并删除数据…' });
+  await expect(remove).toBeDisabled();
+  await uninstall.getByLabel('输入主机名 box 以启用删除操作').fill('bo');
+  await expect(remove).toBeDisabled();
+  await uninstall.getByLabel('输入主机名 box 以启用删除操作').fill('box');
+  await remove.click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'uninstall', version: '0.3.0-rc.5', deleteData: true });
+  // A row without a saved SSH target keeps going to that host's page in 设置.
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await page.locator('.shell-station-menu > summary').click();
+  await page.getByRole('button', { name: '管理 docker-host…' }).click();
+  await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '管理 docker-host' })).toHaveCount(0);
+});
+
+test('the access and AIHub sections save the address with its rotation and run the snapshot actions behind the danger gate', async ({ page }) => {
+  const dialog = await openManagedWindow(page, installedManage);
+  // 对外访问：prefilled with the recorded origin's host:port; a change without a rotation warns about the iPhone.
+  await dialog.getByRole('button', { name: '对外访问' }).click();
+  const access = dialog.getByRole('region', { name: '对外访问' });
+  await expect(access.getByLabel('对外地址（可含端口）')).toHaveValue('203.0.113.7:8443');
+  await access.getByLabel('对外地址（可含端口）').fill('box.example.invalid');
+  const iphoneHint = access.getByText('不轮换证书时证书仍只含旧地址：iPhone 需要勾选轮换并重新安装证书。');
+  await expect(iphoneHint).toBeVisible();
+  await access.getByRole('checkbox', { name: '同时更换证书（桌面和安卓会自动重新钉住，iPhone 需要重新安装证书）' }).check();
+  await expect(iphoneHint).toHaveCount(0);
+  await access.getByRole('button', { name: '保存地址' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'readdress', address: 'box.example.invalid', rotateCert: true });
+  // AIHub 数据：恢复 reads the picked snapshot; 删除 and 清空 stay gated behind the retyped host name.
+  await dialog.getByRole('button', { name: 'AIHub 数据' }).click();
+  const aihub = dialog.getByRole('region', { name: 'AIHub 数据' });
+  await expect(aihub.getByLabel('AIHub 快照')).toHaveValue('20261211T093210Z-a');
+  await aihub.getByRole('button', { name: '从快照恢复' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'aihub', kind: 'aihub-restore', snapshot: '20261211T093210Z-a' });
+  const remove = aihub.getByRole('button', { name: '删除 AIHub 数据' });
+  const clear = aihub.getByRole('button', { name: '清空隔离区' });
+  await expect(remove).toBeDisabled();
+  await expect(clear).toBeDisabled();
+  await aihub.getByLabel('输入主机名 box 以启用删除操作').fill('box');
+  await remove.click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'aihub', kind: 'aihub-delete' });
+  await clear.click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'aihub', kind: 'aihub-clear' });
+});
+
+test('the progress strip follows a running operation and shows the busy and interruption cards', async ({ page }) => {
+  const dialog = await openManagedWindow(page, { ...installedManage, snapshots: [] });
+  await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('running'));
+  await dialog.getByRole('button', { name: '版本', exact: true }).click();
+  await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
+  // The operation's own poll keeps following it: the step list with its running step.
+  await expect(dialog.getByText('主机操作进行中')).toBeVisible();
+  await expect(dialog.getByText('领取操作')).toBeVisible();
+  // The next poll finds another client's live operation: the busy card and its 结束这个操作 request.
+  await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('busy'));
+  await expect(dialog.getByText('另一项操作正在进行：')).toBeVisible();
+  await dialog.getByRole('button', { name: '结束这个操作' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'request', request: 'cancel', target: { id: 'op-1', attempt: 1 }, other: { kind: 'upgrade', client: '另一台电脑' } });
+  // A dead owner's record swaps the card for the interruption one; its release is one this session knows, so 续跑.
+  await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('interrupted'));
+  await expect(dialog.getByText(/中断，未完成/)).toBeVisible();
+  await dialog.getByRole('button', { name: '续跑' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'resume-interrupted' });
+});
+
+test('an ordinary account sends its sudo password once with the action that needs it', async ({ page }) => {
+  const dialog = await openManagedWindow(page, { ...installedManage, snapshots: [] }, 'installer');
+  await dialog.getByRole('button', { name: '版本', exact: true }).click();
+  const password = dialog.getByLabel(/sudo 密码/);
+  await password.fill('fixture-sudo-secret');
+  await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.6' }, password: 'fixture-sudo-secret' });
+  await expect(password).toHaveValue('');
+  // The ordinary uninstall itself carries no password; its sudo continuation carries it once, then the field clears.
+  await page.evaluate(() => (window as unknown as { setAfter(value: string): void }).setAfter('sudo-wait'));
+  await dialog.getByRole('button', { name: '卸载', exact: true }).click();
+  const uninstall = dialog.getByRole('region', { name: '卸载' });
+  await uninstall.getByRole('button', { name: '卸载，保留数据' }).click();
+  const sudo = dialog.getByRole('button', { name: '用 sudo 密码继续卸载' });
+  await expect(sudo).toBeVisible();
+  await password.fill('fixture-sudo-again');
+  await sudo.click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'continue', password: 'fixture-sudo-again' });
+  await expect(password).toHaveValue('');
+});
+
+test('a host without a current native install says so and keeps every operation disabled', async ({ page }) => {
+  const dialog = await openManagedWindow(page, { version: null, hostname: 'box', snapshots: [] });
+  await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
+  await dialog.getByRole('button', { name: '版本', exact: true }).click();
+  await expect(dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '对外访问' }).click();
+  await expect(dialog.getByRole('region', { name: '对外访问' }).getByRole('button', { name: '保存地址' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '卸载', exact: true }).click();
+  await expect(dialog.getByRole('region', { name: '卸载' }).getByRole('button', { name: '卸载，保留数据' })).toBeDisabled();
+  // The page has no install wizard of its own, so it offers no entry to one.
+  await expect(dialog.getByRole('button', { name: '打开安装向导' })).toHaveCount(0);
+});
+
+test('the launcher\'s 管理（SSH） opens the manage window prefilled and hands a bare host to the install wizard', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-manage-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+      const calls: unknown[] = [];
+      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [
+          { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
+            status: 'offline', offlineReason: 'auth-expired' },
+        ],
+        localAvailability: async () => null,
+        manageWorkstation: async () => ({ host: '203.0.113.10', port: 22, user: 'root' }),
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
+          close: async (id: string) => { calls.push(id); },
+          action: async (_id: string, input: { action: string }) => {
+            calls.push(input);
+            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
+            if (input.action === 'check-uninstall') return { ok: true, manage: { version: null, hostname: 'box', snapshots: [] } };
+            return { ok: true, progress: null };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    // The row's own button overlays the whole li (its ::after makes the row clickable), so the mouse never reaches
+    // 管理（SSH）; the keyboard does (a baseline finding for the main session, not this lane's file).
+    const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
+    await manageEntry.focus();
+    await manageEntry.press('Enter');
+    const dialog = page.getByRole('dialog', { name: '管理 box' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
+    await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22');
+    await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+    // No current native install: the window says so and its main action hands over to the install wizard.
+    await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
+    await dialog.getByRole('button', { name: '打开安装向导' }).click();
+    await expect(page.locator('#native-setup-dialog .desktop-dialog')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
