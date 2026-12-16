@@ -19,7 +19,7 @@ export async function openNativeSetup(trigger: HTMLButtonElement, initial?: Nati
   const setup = window.polyforgeLauncher.nativeSetup;
   const prefill = initial && initial.host !== undefined && initial.port !== undefined && initial.user !== undefined
     ? { host: initial.host, port: initial.port, user: initial.user } : undefined;
-  root.render(<NativeRemoteDialog bridge={setup} ssh={setup} initial={prefill} initialSavedId={initial?.savedId} onClose={close}
+  root.render(<NativeRemoteDialog bridge={setup} ssh={setup} initial={prefill} initialSavedId={initial?.savedId} autoCloseOnOpen onClose={close}
     onManage={(name, session) => {
       void import('./native-manage.tsx').then(({ openNativeManageSession }) => openNativeManageSession(trigger, name, session));
     }} />);

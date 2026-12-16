@@ -38,7 +38,8 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
           action: async (_id: string, input: { action: string; name?: string; savedId?: string }) => {
             calls.push(['action', input]);
             if (input.action === 'poll') return { ok: true, progress: null };
-            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [], port: 8443, installed: '0.3.0-rc.5' } };
+            if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [], port: 8443, installed: '0.3.0-rc.5',
+              connect: { version: '0.3.0-rc.5', origin: 'https://203.0.113.10:8443', hostname: '203.0.113.10', owner: 'root' } } };
             if (input.action === 'open') {
               if (input.savedId !== 'r-box') return { ok: false, code: 'remote-failed', message: '缺少保存的主机。' };
               rows[0]!.status = 'online';
@@ -60,24 +61,23 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.10');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
     const trust = dialog.getByRole('button', { name: '信任并连接' });
     await expect(trust).toBeDisabled();
     await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
     await trust.click();
-    await expect(dialog.getByText('服务器上已安装 0.3.0-rc.5，可直接连接。')).toBeVisible();
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
-    await expect(dialog.getByText('已钉住 · SHA256 AA:BB:CC · 2028-02 到期')).toBeVisible();
+    await expect(dialog.getByText('已安装版本')).toBeVisible();
+    await dialog.getByRole('button', { name: '连接这台主机' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
       ['action', { action: 'open', name: '203.0.113.10', savedId: 'r-box' }]);
     const connects = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
       .filter(call => call[0] === 'connect').map(call => call[1] as { trust?: string; savedHostId?: string }));
     expect(connects.every(input => input.savedHostId === 'r-box')).toBe(true);
     expect(connects.map(input => input.trust)).toEqual([undefined, 'SHA256:row-fingerprint']);
-    // The open action's pushed row update removes the offline badge.
+    // The open action's pushed row update removes the offline badge; the launcher dialog closes after opening.
+    await expect(dialog).toHaveCount(0);
     await expect(page.locator('#hosts li').filter({ hasText: 'box' }).locator('.badge')).toHaveCount(0);
-    await dialog.getByRole('button', { name: '关闭' }).last().click();
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -127,7 +127,7 @@ test('a changed host key and a rejected password keep the login open with their 
     await row.getByRole('button', { name: '更新主机密钥' }).click();
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await dialog.getByLabel('服务器地址').fill('changed.example');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await expect(dialog.getByText('changed.example:22 的指纹和上次不同')).toBeVisible();
     await expect(dialog.getByText('SHA256:known')).toBeVisible();
     await expect(dialog.getByText('SHA256:new')).toBeVisible();
@@ -145,7 +145,7 @@ test('a changed host key and a rejected password keep the login open with their 
     await again.getByLabel('服务器地址').fill('reject.example');
     await again.getByRole('radio', { name: /密码/ }).click();
     await again.getByLabel(/密码/).fill('bad-secret');
-    await again.getByRole('button', { name: '连接', exact: true }).click();
+    await again.getByRole('button', { name: '登录服务器', exact: true }).click();
     await expect(again.getByRole('alert')).toContainText('服务器拒绝了登录。');
     await again.getByRole('button', { name: '取消' }).click();
   } finally {

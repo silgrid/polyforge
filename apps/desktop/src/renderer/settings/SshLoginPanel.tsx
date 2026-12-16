@@ -32,12 +32,16 @@ export type SshLoginPanelProps = {
   pendingLabel: string;
   onConnected(result: SshConnected): Promise<void> | void;
   onError?(message: string): void;
+  /** Called synchronously on click before the login runs (the wizard moves its step bar at once). */
+  onPending?(label: string): void;
+  onSettled?(): void;
   allowPassword?: boolean;
   className?: string;
 };
 
 export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submitLabel, trustLabel, cancelLabel, onCancel, backLabel,
-  onBack, hint, disabled = false, pendingLabel, onConnected, onError, allowPassword = chooseAccount, className }: SshLoginPanelProps) {
+  onBack, hint, disabled = false, pendingLabel, onConnected, onError, onPending, onSettled, allowPassword = chooseAccount,
+  className }: SshLoginPanelProps) {
   const [host, setHost] = useState(initial?.host ?? '');
   const [port, setPort] = useState(initial ? String(initial.port) : '22');
   const [user, setUser] = useState(initial?.user ?? 'root');
@@ -68,6 +72,7 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
   async function login(trust?: string) {
     if (!target.ok || !ssh) { setProblem(manageStyle ? manageCopy.invalidTarget : wizardCopy.connectBlocked); return; }
     setProblem('');
+    onPending?.(pendingLabel);
     await action.run(async () => {
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       attempt.current = id;
@@ -94,6 +99,7 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
         throw failed;
       }
     }, { key: 'connect', slow: pendingLabel });
+    onSettled?.();
   }
 
   async function loadIdentity() {

@@ -32,7 +32,7 @@ const { ssh: sshCopy } = WORKSTATION_COPY;
 /** Every action the native bridge accepts (nativeAction's own check): the wizard and the manage window send the
  * same set whichever side of the bridge they sit on, so the launcher's whitelist is the list itself. */
 const NATIVE_ACTIONS = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue',
-  'readdress', 'station-log', 'resume-interrupted'] as const;
+  'readdress', 'station-log', 'resume-interrupted', 'abandon'] as const;
 
 const maxSessions = 4;
 
@@ -309,7 +309,7 @@ export class RemoteInstaller {
         if (input.action === 'check') {
           const port = input.port;
           if (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port))) return failure('remote-failed');
-          return { ok: true as const, check: await remote.preflight(port) };
+          return { ok: true as const, check: await remote.preflight(port, { full: input.full === true }) };
         }
         if (input.action === 'poll') {
           const progress = await remote.poll();
@@ -326,7 +326,8 @@ export class RemoteInstaller {
           return { ok: true as const };
         }
         if (input.action === 'open' && typeof input.name === 'string') {
-          return { ok: true as const, opened: await remote.connect(input.name, typeof input.savedId === 'string' ? input.savedId : undefined) };
+          const savedId = typeof input.savedId === 'string' ? input.savedId : undefined;
+          return { ok: true as const, opened: await remote.connect(input.name, savedId) };
         }
         if (input.action === 'check-uninstall') return { ok: true as const, manage: await remote.manage() };
         if (input.action === 'uninstall') {
@@ -347,6 +348,7 @@ export class RemoteInstaller {
         if (input.action === 'continue') return await remote.continueUninstall() ? { ok: true as const } : failure('not-found');
         if (input.action === 'station-log') return { ok: true as const, stationLog: await remote.stationLog() };
         if (input.action === 'resume-interrupted') return await remote.resumeInterrupted() ? { ok: true as const } : failure('not-found');
+        if (input.action === 'abandon') { await remote.abandon(); return { ok: true as const }; }
         if (input.action === 'request') {
           const { id, attempt } = record(input.target);
           const { request } = input;
