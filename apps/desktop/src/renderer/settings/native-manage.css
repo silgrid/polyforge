@@ -31,3 +31,5 @@
 
 .native-manage-hint { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .native-manage-hint[role='alert'] { color: var(--amber); }
+/* The certificate's expiry line: amber once the health check's sixty-day threshold is crossed. */
+.native-manage-hint[data-warn] { color: var(--amber); font-weight: var(--pf-ui-medium, 600); }

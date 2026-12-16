@@ -363,7 +363,6 @@ export const WORKSTATION_COPY = {
     interruptedTitle: '上次操作中断，没有完成',
     clientLabel: '发起方',
     startedLabel: '开始时间',
-    stepLabel: '当前步骤',
     /** busy 卡「种类」行的标签。 */
     kindLabel: '操作',
     /** 「结束这个操作」与它的二次确认。 */
@@ -478,16 +477,12 @@ export const WORKSTATION_COPY = {
     typeHost: (hostname: string) => `输入主机名 ${hostname} 以启用删除操作`,
     sudoContinue: '用 sudo 密码继续卸载',
     sudoLabel: 'sudo 密码（升级和卸载时用一次；免密 sudo 可留空）',
-    /** 进度条：状态句与请求回执。 */
-    progressTitle: '操作进度',
-    statusText: {
-      waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
-      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
-    } as const,
+    /** 进度区的手动按钮；状态句共用 install 段的列表。 */
     pollNow: '查询操作进度',
-    requested: '主机已记录请求；处理结果以操作进度为准。',
-    notAccepted: '主机未接受请求；请查看最新进度。',
+    refresh: '刷新',
     force: '强制继续',
     cancelOp: '取消主机操作',
+    /** 对外访问区：主机证书的到期年月。 */
+    certExpiry: (month: string) => `证书 ${month} 到期`,
   },
 } as const;
