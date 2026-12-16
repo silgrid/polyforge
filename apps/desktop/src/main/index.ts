@@ -45,7 +45,7 @@ import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
-import { hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
+import { hostVersionIssue, offlineReasonOf, versionAnswerOf } from './offline-reason.ts';
 import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
@@ -357,9 +357,12 @@ function setStatus(id: WorkstationId, status: WorkstationStatus, reason?: Workst
   if (before?.status !== status || before?.reason !== entry.reason) announce();
 }
 
-function noteResult(id: WorkstationId | undefined, result: WorkstationResult) {
+/** Notes an open's or sign-in's result in the row's status. An offline answer says why again — otherwise the
+ * reason line, with the row's reconnect entries, is gone until the next background probe; `pinned` makes a TLS
+ * failure the host's own certificate having changed. */
+function noteResult(id: WorkstationId | undefined, result: WorkstationResult, pinned: boolean) {
   const status = result.ok ? 'online' : failureStatus(result.code);
-  if (id && status) setStatus(id, status);
+  if (id && status) setStatus(id, status, !result.ok && status === 'offline' ? offlineReasonOf(result.code, pinned) : undefined);
 }
 
 /** A host page's partition: the local host's owned one; else a memory-only one per origin, and per pinned certificate —
@@ -685,7 +688,7 @@ async function withSwitch<T extends object>(task: () => Promise<WorkstationResul
 /**
  * The host's /api/version declaration in its own partition (its pinned certificate, its proxy): the same probe the
  * native connect runs (below, native.version). `null`: no answer, not a verdict — the open goes on; a bad answer
- * (`info: undefined`, a status that is not 200 or a body that is not the declaration) is one.
+ * (`info: undefined`, a missing endpoint or a body that is not the declaration) is one.
  */
 async function hostVersionAnswer(row: RemoteRecord): Promise<{ info: unknown } | null> {
   try {
@@ -694,7 +697,11 @@ async function hostVersionAnswer(row: RemoteRecord): Promise<{ info: unknown } |
     const answer = await netCall(net, profile, row.origin, '/api/version', {
       method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
     });
-    if (answer.status !== 200) return { info: undefined };
+    // Only the declaration itself, or a host without the endpoint, is a verdict: a restarting host's passing
+    // 502 is no answer, and the open goes on to fail in its own words.
+    const means = versionAnswerOf(answer.status);
+    if (means === 'none') return null;
+    if (means === 'invalid') return { info: undefined };
     try { return { info: JSON.parse(answer.body.toString('utf8')) as unknown }; } catch { return { info: undefined }; }
   } catch { return null; }
 }
@@ -710,7 +717,7 @@ async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   const key = await remotes.readKey(row.id).catch(() => undefined);
   if (key === undefined) return authFailure('key-rejected', row.name);
   const signedIn = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
-  noteResult(row.id, signedIn);
+  noteResult(row.id, signedIn, row.cert !== undefined);
   if (!signedIn.ok) {
     // The saved key was refused: the row says why the host cannot be opened without a new one.
     if (signedIn.code === 'key-rejected') setStatus(row.id, 'offline', 'auth-expired');
@@ -1111,7 +1118,7 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
   const key = await remotes.readKey(row.id).catch(() => undefined);
   if (key === undefined) return authFailure('key-rejected', row.name);
   const result = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
-  noteResult(row.id, result);
+  noteResult(row.id, result, row.cert !== undefined);
   if (!result.ok) return result;
   // `reload: false`: the page sends its request again with the new login itself.
   if ((options as { reload?: unknown } | undefined)?.reload === false) return { ok: true };
@@ -1249,7 +1256,8 @@ async function testHost(input: unknown, signal?: AbortSignal): Promise<Workstati
   }
   const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal, saved?.cert);
   if (signal?.aborted) return cancelled();
-  noteResult(remotes.list().find(row => row.origin === origin)?.id, result);
+  const noted = remotes.list().find(row => row.origin === origin);
+  noteResult(noted?.id, result, noted?.cert !== undefined);
   return result;
 }
 handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
