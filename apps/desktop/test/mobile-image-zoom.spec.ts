@@ -58,7 +58,7 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
     await routeReply(page, `结果如下：\n\n![图表](data:image/png;base64,${photo.toString('base64')})`);
     await page.goto('/');
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByLabel('主机密钥').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
     await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
@@ -144,7 +144,7 @@ test('in a phone app that saves files the image offers 「保存」, a finger\'s
     await routeReply(page, `结果如下：\n\n![图表](data:image/png;base64,${photo.toString('base64')})`);
     await page.goto('/');
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByLabel('主机密钥').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
     await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();

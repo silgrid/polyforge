@@ -48,7 +48,7 @@ const control = async (path, data = {}) => (await page.request.post(`${base}/__c
 const { id } = await control('session', { name: `场景 ${scenario}` });
 await page.goto(`${base}/app/`);
 await page.getByRole('button', { name: '设置主机', exact: true }).click();
-await page.getByLabel('主机密码').fill('conn-fixture-secret');
+await page.getByLabel('主机密钥').fill('conn-fixture-secret');
 await page.getByRole('button', { name: '连接', exact: true }).click();
 // The phone layout keeps the session list in a drawer.
 const row = page.getByRole('button', { name: new RegExp(`^场景 ${scenario}`) }).first();

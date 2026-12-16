@@ -82,7 +82,7 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await control(page, 'session', { name: '活动乙' });
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await row(page, '活动甲').click();
   await expect(tab(page, '活动甲')).toHaveAttribute('aria-selected', 'true');
@@ -130,7 +130,7 @@ test('a run this page starts or ends shows in the sidebar at once, not at the ne
   const { id } = await control(page, 'session', { name: '活动丙' }) as { id: string };
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await row(page, '活动丙').click();
   await expect(tab(page, '活动丙')).toHaveAttribute('aria-selected', 'true');

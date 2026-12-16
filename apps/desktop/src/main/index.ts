@@ -10,8 +10,8 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
-  THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
+  ABORT_WORKSTATION, ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS,
+  REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
 import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
@@ -40,6 +40,7 @@ import { createStage } from './host-stage.ts';
 import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
 import { certSha256 } from './host-trust.ts';
+import { probeServerCertificate } from './certificate-probe.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
@@ -406,7 +407,7 @@ function probeHost(row: RemoteRecord): Promise<void> {
   const running = probes.get(row.id);
   if (running) return running;
   const task = remoteSession(row.origin, row.cert).then(profile => probe(netRequest(net, profile, row.origin))).then(answer => {
-    if (remotes.get(row.id)?.origin === row.origin) {
+    if (remotes.get(row.id)?.origin === row.origin && answer.status !== 'https-required') {
       setStatus(row.id, answer.status, answer.status === 'offline' ? offlineReasonOf(answer.code, row.cert !== undefined) : undefined);
     }
   }).finally(() => probes.delete(row.id));
@@ -425,10 +426,15 @@ function probeStale() {
 /** Signs `origin`'s partition in with `key` (its pinned `cert` beyond the system's); `name` names the host in the failure sentences. */
 async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal, cert?: string) {
   const profile = await remoteSession(origin, cert);
-  return signIn({
+  const result = await signIn({
     request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
+  if (!result.ok && result.code === 'tls') {
+    const certificate = await probeServerCertificate(origin);
+    if (certificate) return { ...result, certificate };
+  }
+  return result;
 }
 
 // ---- Host pages ----
@@ -937,10 +943,33 @@ ipcMain.handle(OPEN_WORKSTATION, async (event, id: unknown) => {
   await remotesLoaded;
   return typeof id === 'string' ? openHost(id) : notFound();
 });
+/** 启动页的手填添加/测试/放弃：独立于主机页 attempts 的归属表，只允许启动页自己的 attempt。 */
+const launcherAttempts = new Map<string, AbortController>();
+async function withLauncherAttempt<T>(id: unknown, task: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+  const attempt = typeof id === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(id) && !launcherAttempts.has(id) ? id : undefined;
+  if (!attempt) return task();
+  const abort = new AbortController();
+  launcherAttempts.set(attempt, abort);
+  try { return await task(abort.signal); }
+  finally { if (launcherAttempts.get(attempt) === abort) launcherAttempts.delete(attempt); }
+}
 ipcMain.handle(ADD_WORKSTATION, (event, input: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
-  const { name, origin, key } = (input ?? {}) as Record<string, unknown>;
-  return addHost({ name, origin, key });
+  const { name, origin, key, cert, attempt } = (input ?? {}) as Record<string, unknown>;
+  return withLauncherAttempt(attempt, signal => addHost({ name, origin, key, cert }, signal));
+});
+ipcMain.handle(TEST_WORKSTATION.invoke, (event, input: unknown) => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  const { origin, key, cert, attempt } = (input ?? {}) as Record<string, unknown>;
+  return withLauncherAttempt(attempt, signal => testHost({ origin, key, cert }, signal));
+});
+ipcMain.handle(ABORT_WORKSTATION.invoke, (event, attempt: unknown) => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  if (typeof attempt !== 'string') return;
+  const abort = launcherAttempts.get(attempt);
+  if (!abort) return;
+  launcherAttempts.delete(attempt);
+  abort.abort();
 });
 // The local row's 安装/启动: the same install the menu bar item runs, or the supervisor's start of the installed host.
 ipcMain.handle(LOCAL_HOST.action, async (event, action: unknown): Promise<WorkstationResult> => {
@@ -1241,10 +1270,12 @@ handlePage(CLIENT_WORKSTATIONS.abort, false, (host, id) => {
 handlePage(CLIENT_WORKSTATIONS.test, false, (host, input) => withAttempt(host, (input as { attempt?: unknown } | null)?.attempt,
   signal => testHost(input, signal)));
 async function testHost(input: unknown, signal?: AbortSignal): Promise<WorkstationResult> {
-  const { origin: address, key: given, id } = (input ?? {}) as Record<string, unknown>;
+  const { origin: address, key: given, id, cert: givenCert } = (input ?? {}) as Record<string, unknown>;
   let origin: string;
   try { origin = workstationOrigin(address); }
   catch (error) { return { ok: false, code: 'invalid', field: 'origin', message: (error as Error).message }; }
+  const cert = text(givenCert);
+  if (cert !== undefined && !parseHostCert(cert)) return networkFailure();
   const saved = id === undefined ? undefined : typeof id === 'string' ? remotes.get(id) : undefined;
   if (id !== undefined && !saved) return notFound();
   let key = text(given) ?? '';
@@ -1256,15 +1287,15 @@ async function testHost(input: unknown, signal?: AbortSignal): Promise<Workstati
     if (!stored) return issueFailure(keyIssue('')!);
     key = stored;
   }
-  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal, saved?.cert);
+  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal, cert ?? saved?.cert);
   if (signal?.aborted) return cancelled();
   const noted = remotes.list().find(row => row.origin === origin);
   noteResult(noted?.id, result, noted?.cert !== undefined);
   return result;
 }
 handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
-  const { name, origin, key, attempt } = (draft ?? {}) as Record<string, unknown>;
-  return withAttempt(host, attempt, signal => addHost({ name, origin, key }, signal));
+  const { name, origin, key, cert, attempt } = (draft ?? {}) as Record<string, unknown>;
+  return withAttempt(host, attempt, signal => addHost({ name, origin, key, cert }, signal));
 });
 handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id) : notFound());
 handlePage(CLIENT_WORKSTATIONS.update, true, (_host, id, change, options) => updateHost(id, change, options));

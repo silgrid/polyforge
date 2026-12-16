@@ -20,7 +20,7 @@ async function commandTrace(request: APIRequestContext): Promise<TraceEntry[]> {
 async function connect(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
@@ -322,7 +322,7 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   expect((await page.context().cookies()).filter(cookie => cookie.name === 'pi_web_session')).toEqual([]);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await expect(page.getByLabel('主机地址')).toHaveValue(new URL(page.url()).origin);
-  await expect(page.getByLabel('主机密码')).toHaveValue('');
+  await expect(page.getByLabel('主机密钥')).toHaveValue('');
 });
 
 test('foreground retry stops after three failed attempts and allows manual recovery', async ({ page, request }) => {

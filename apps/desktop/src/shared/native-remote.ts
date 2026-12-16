@@ -689,7 +689,10 @@ export class NativeRemote {
       throw new NativeClientError('无法确认原生主机的版本声明。');
     }
     if (!parseHostVersion(this.deps.clientVersion)) throw new NativeClientError('无法识别客户端的构建版本。');
-    if (compareHostVersions(this.deps.clientVersion, info.minClient) < 0) throw new NativeClientError(`请先更新客户端（需要 ${info.minClient} 或更新版本）。`);
+    if (compareHostVersions(this.deps.clientVersion, info.minClient) < 0) {
+      const dev = Boolean(parseHostVersion(this.deps.clientVersion)?.local);
+      throw new NativeClientError(WORKSTATION_COPY.wizard.clientUpdate(info.minClient, dev));
+    }
     if (compareHostVersions(info.version, this.deps.minHost) < 0) throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
     return info.version;
   }

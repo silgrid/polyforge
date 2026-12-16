@@ -15,7 +15,7 @@ const installation = (page: Page, harness: 'pi' | 'claude') => harnessPanel(page
 /** The browser login, as on a host's page: only the host password. */
 async function signIn(page: Page) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }

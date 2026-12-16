@@ -26,7 +26,7 @@ test('an unknown server asks for its fingerprint first; the confirmed key is rem
     assert.equal(code(await core.connect(1, { ...login, trust: 'SHA256:wrong' })), 'host-unknown');
     // Trusted, but the key is not on the server yet: the host is remembered all the same.
     const rejected = await core.connect(1, { ...login, trust: fingerprint(server.blob) });
-    assert.deepEqual(rejected, { ok: false, code: 'auth-rejected', message: '服务器还没有这把公钥：在服务器上运行追加命令后点「重试」，或改用密码。' });
+    assert.deepEqual(rejected, { ok: false, code: 'auth-rejected', message: '服务器还没有这把 SSH 公钥（本应用）：在服务器上运行追加命令后点「重试」，或改用密码。' });
     assert.equal(readFileSync(join(userData, SSH_DIR, KNOWN_HOSTS_FILE), 'utf8'),
       `[127.0.0.1]:${server.port} ssh-ed25519 ${server.blob.toString('base64')}\n`);
     const identity = await core.identity();
@@ -91,7 +91,7 @@ test('a password login adds the app key once (0700 / 0600), checks it, and is ne
     const login = { ...server.target, trust: fingerprint(server.blob) };
     const wrong = await core.connect(1, { ...login, auth: { method: 'password', password: 'nope' } });
     assert.deepEqual(wrong, { ok: false, code: 'auth-rejected', field: 'password',
-      message: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用公钥。' });
+      message: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用 SSH 公钥（本应用）。' });
     for (let attempt = 0; attempt < 2; attempt++) {
       const added = await core.connect(1, { ...login, auth: { method: 'password', password: 'pa ss' } });
       assert.deepEqual(added.ok && added.keyAdded, true);
@@ -116,7 +116,7 @@ test('password logins: keyboard-interactive, a server without passwords, a key t
   try {
     assert.deepEqual((await login(keyboard)).ok, true);
     assert.deepEqual(await login(keysOnly), { ok: false, code: 'password-not-allowed',
-      message: '服务器禁止密码登录：先以 root 运行追加命令，再用公钥。' });
+      message: '服务器禁止密码登录：先以 root 运行追加命令，再用 SSH 公钥（本应用）。' });
     assert.equal(code(await login(strict)), 'key-not-accepted');
     assert.deepEqual(await login(user), { ok: false, code: 'not-root', message: '第一期需要用 root 登录部署。' });
     assert.equal(existsSync(user.authorized), false);

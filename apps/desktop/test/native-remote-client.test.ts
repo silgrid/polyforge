@@ -687,3 +687,12 @@ test('a pf of the account\'s own is one warn row, and none when its socket is de
   assert.equal(row?.message, WORKSTATION_COPY.check.otherPf);
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
 });
+
+test('an outdated client is told to rebuild when it is a dev build, else to update', async () => {
+  const f = fixture();
+  f.deps.version = async () => ({ version, minClient: '0.3.0-rc.6' });
+  f.deps.clientVersion = '0.3.0-rc.5-local.20261211T1200';
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建客户端（需要 0\.3\.0-rc\.6 或更新版本）。/);
+  f.deps.clientVersion = '0.3.0-rc.5';
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请先更新客户端（需要 0\.3\.0-rc\.6 或更新版本）。/);
+});

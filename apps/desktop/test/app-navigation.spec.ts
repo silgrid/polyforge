@@ -19,7 +19,7 @@ const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact:
  */
 async function signIn(page: Page, restored = false) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   if (restored) await expect(page.getByRole('heading', { name: '连接主机' })).toHaveCount(0);
   else await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();

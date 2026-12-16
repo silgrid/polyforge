@@ -23,7 +23,7 @@ async function signIn(page: Page, data: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
@@ -83,7 +83,7 @@ test('the dialog is 10% larger with its type kept; its title bar and every dialo
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   const signInDialog = page.getByRole('dialog', { name: '主机设置' });
   expect(Math.round((await box(signInDialog.locator('.desktop-dialog-head'))).height)).toBe(37);
-  await signInDialog.getByLabel('主机密码').fill('fixture-secret');
+  await signInDialog.getByLabel('主机密钥').fill('fixture-secret');
   await signInDialog.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await open(page);

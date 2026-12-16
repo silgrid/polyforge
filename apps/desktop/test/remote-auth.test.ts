@@ -1,7 +1,14 @@
 // carries: apps/desktop/src/main/remote-auth.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer as createTlsServer } from 'node:tls';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { AuthNetworkError, authFailure, failureStatus, networkErrorKind, probe, signIn } from '../src/main/remote-auth.ts';
+import { AuthNetworkError, authFailure, failureStatus, networkErrorKind, probe, signIn, tlsReachable } from '../src/main/remote-auth.ts';
 import type { AuthRequest } from '../src/main/remote-auth.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
@@ -63,9 +70,8 @@ test('each answer of the host maps to the code the page acts on', async () => {
     ['refused', [new AuthNetworkError('unreachable')], authFailure('unreachable', '办公室')],
     ['redirected', [new AuthNetworkError('redirect')], authFailure('not-workstation', '办公室')],
     ['POST timeout', [signedOut, new AuthNetworkError('timeout')], authFailure('timeout', '办公室')],
-    // A saved HTTP address whose port the installer gave to the HTTPS front (dev.31): connect over SSH once.
     ['HTTPS front on the HTTP address', [{ status: 400, body: 'Client sent an HTTP request to an HTTPS server.\n' }],
-      { ok: false, code: 'not-workstation', message: fail.movedToHttps('办公室') }],
+      { ok: false, code: 'https-required', message: fail.httpsOnly, field: 'origin' }],
     ['another 400', [{ status: 400, body: 'Bad Request' }], authFailure('not-workstation', '办公室')],
   ];
   for (const [label, answers, expected] of cases) {
@@ -79,9 +85,12 @@ test('a 200 that left no login cookie is no login', async () => {
   assert.deepEqual(await sign(request, true, cookie(false)), authFailure('not-workstation', '办公室'));
 });
 
-test('a host moved to HTTPS says how to follow it: the add dialog\'s SSH login, 直接连接, no reinstall', () => {
-  assert.equal(fail.movedToHttps('办公室'),
-    '办公室 已改用 HTTPS（远程主机升级镜像后只走 HTTPS）：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，会经 SSH 取回证书并改好保存的地址（不重装）。');
+test('an HTTPS front on http says https only; the fail copy has no HTTPS-migration sentence', () => {
+  assert.deepEqual(Object.keys(fail).sort(), [
+    'busy', 'cancelled', 'hostMismatch', 'httpsOnly', 'keyRejected', 'loadFailed', 'loadTimeout', 'notFound',
+    'notWorkstation', 'offline', 'rateLimited', 'removeCurrent', 'switchFailed', 'switching', 'timeout', 'tls',
+  ].sort());
+  assert.equal(fail.httpsOnly, '这个地址是 HTTPS，请改用 https://');
 });
 
 test('failures carry the page\'s sentence, the field to fix and the list status', () => {
@@ -89,8 +98,8 @@ test('failures carry the page\'s sentence, the field to fix and the list status'
   assert.deepEqual(authFailure('unreachable', '办公室'), { ok: false, code: 'unreachable', message: fail.offline('办公室') });
   assert.deepEqual(authFailure('tls', '办公室'), { ok: false, code: 'tls', message: fail.tls('办公室') });
   assert.deepEqual(authFailure('host-mismatch', '办公室'), { ok: false, code: 'host-mismatch', message: fail.hostMismatch, field: 'origin' });
-  assert.deepEqual(['unreachable', 'timeout', 'tls', 'host-mismatch', 'key-rejected', 'not-workstation'].map(code => failureStatus(code as never)),
-    ['offline', 'offline', 'offline', 'host-mismatch', undefined, undefined]);
+  assert.deepEqual(['unreachable', 'timeout', 'tls', 'host-mismatch', 'key-rejected', 'not-workstation', 'https-required'].map(code => failureStatus(code as never)),
+    ['offline', 'offline', 'offline', 'host-mismatch', undefined, undefined, undefined]);
 });
 
 test('a TLS failure says only that the certificate is not verified: no internal CA to fetch', () => {
@@ -103,7 +112,7 @@ test('a probe omits credentials and says online, host-mismatch or offline, keepi
   assert.deepEqual(online.calls, [{ method: 'GET', credentials: 'omit', timeout: 5000 }]);
   assert.deepEqual(await probe(host({ status: 403, body: {} }).request), { status: 'host-mismatch' });
   assert.deepEqual(await probe(host({ status: 400, body: 'Client sent an HTTP request to an HTTPS server.\n' }).request),
-    { status: 'offline', code: 'not-workstation' });
+    { status: 'https-required' });
   for (const [answer, code] of [
     [new AuthNetworkError('unreachable'), 'unreachable'],
     [new AuthNetworkError('timeout'), 'timeout'],
@@ -126,4 +135,44 @@ test('Chromium\'s network errors map to the failure kinds', () => {
     ['net::ERR_ADDRESS_UNREACHABLE', 'unreachable'],
     ["Attempted to redirect, but redirect policy was 'error'", 'redirect'],
   ] as const) assert.equal(networkErrorKind(message), kind, message);
+});
+
+function selfSigned() {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-remote-auth-tls-'));
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
+      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=127.0.0.1']);
+    return { cert: readFileSync(join(dir, 'server.crt'), 'utf8'), key: readFileSync(join(dir, 'server.key'), 'utf8') };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+const listen = <T extends { listen(port: number, host: string, cb: () => void): T; close(cb: () => void): T; address(): unknown }>(server: T) =>
+  new Promise<number>(resolve => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
+const close = (server: { close(cb: () => void): unknown; closeAllConnections?(): void }) =>
+  new Promise<void>(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); });
+
+test('an http address that reaches a self-signed TLS server is https-required, not offline', async () => {
+  const { cert, key } = selfSigned();
+  const tls = createTlsServer({ cert, key }, socket => socket.end());
+  const tlsPort = await listen(tls);
+  const tlsOrigin = `http://127.0.0.1:${tlsPort}`;
+  try {
+    assert.equal(await tlsReachable(tlsOrigin), true);
+    const request: AuthRequest = Object.assign(async () => { throw new AuthNetworkError('unreachable', 'net::ERR_EMPTY_RESPONSE'); },
+      { origin: tlsOrigin, probeTls: () => tlsReachable(tlsOrigin) });
+    assert.deepEqual(await signIn({ request, name: '办公室', key: 'k', hasCookie: async () => true, reuse: false }),
+      { ok: false, code: 'https-required', message: '这个地址是 HTTPS，请改用 https://', field: 'origin' });
+    assert.deepEqual(await probe(request), { status: 'https-required' });
+    assert.equal(failureStatus('https-required'), undefined);
+  } finally { await close(tls); }
+
+  const plain = createHttpServer((_req, res) => res.end('ok'));
+  const plainPort = await listen(plain);
+  const plainOrigin = `http://127.0.0.1:${plainPort}`;
+  try {
+    assert.equal(await tlsReachable(plainOrigin), false);
+    const request: AuthRequest = Object.assign(async () => { throw new AuthNetworkError('unreachable', 'net::ERR_EMPTY_RESPONSE'); },
+      { origin: plainOrigin, probeTls: () => tlsReachable(plainOrigin) });
+    assert.deepEqual(await probe(request), { status: 'offline', code: 'unreachable' });
+  } finally { await close(plain); }
 });

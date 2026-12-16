@@ -40,7 +40,7 @@ async function watching(page: Page, base: string, first = false, signIn = first)
   await page.goto(`${base}/app/`);
   if (signIn) {
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密码').fill('conn-fixture-secret');
+    await page.getByLabel('主机密钥').fill('conn-fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
   }
   await page.getByRole('button', { name: new RegExp(`^${sessionName}`) }).first().click();

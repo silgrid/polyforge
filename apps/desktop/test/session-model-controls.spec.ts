@@ -36,7 +36,7 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
 
     await page.goto('/');
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByLabel('主机密钥').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     const history = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });
@@ -94,7 +94,7 @@ test('an empty model catalog says so under the composer before the menu opens, a
   });
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   const modelButton = page.getByRole('button', { name: '选择模型', exact: true });

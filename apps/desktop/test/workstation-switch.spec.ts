@@ -17,7 +17,7 @@ const generatedKey = 'Qm9ndXMta2V5LWZvci10aGUtc3BlYy0wMTIzNDU2Nzg5';
 const menu = (page: Page) => page.locator('.shell-station-menu');
 const summary = (page: Page) => menu(page).locator('summary');
 const options = (page: Page) => page.getByRole('group', { name: '主机', exact: true });
-const addDialog = (page: Page) => page.getByRole('dialog', { name: '添加远程主机' });
+const addDialog = (page: Page) => page.getByRole('dialog', { name: '手动添加（高级）' });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const toastBox = (page: Page) => page.locator('.desktop-toast');
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __fakeCalls: Call[] }).__fakeCalls);
@@ -100,7 +100,7 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await summary(page).click();
   // Each row ends in 「管理…」 (⋯): that host's page in 设置.
   await expect(options(page).getByRole('button')).toHaveText([/^本机这台设备/, '', /^办公室 Linuxhttps:\/\/office\.example\.com:8443$/, '',
-    /^实验室http:\/\/lab\.example\.com:30141离线$/, '', '添加远程主机']);
+    /^实验室http:\/\/lab\.example\.com:30141离线$/, '', '添加远程主机（SSH）', '手动添加（高级）']);
   await expect(options(page).getByRole('button', { name: /^管理 / })).toHaveText(['', '', '']);
   await expect(options(page).getByRole('button', { name: '管理 实验室…', exact: true })).toHaveAttribute('title', '管理…');
   await expect(options(page).getByRole('button', { name: /^本机/ })).toHaveAttribute('aria-current', 'true');
@@ -140,7 +140,7 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expectSettingsPage(page, '此主机');
   const detail = settings(page).getByRole('region', { name: '办公室 Linux' });
   await expect(detail.getByRole('button', { name: '返回此主机', exact: true })).toBeVisible();
-  const key = detail.getByLabel('密钥', { exact: true });
+  const key = detail.getByLabel('主机密钥', { exact: true });
   await expect(key).toBeFocused();
   await expect(key).toHaveValue('');
   await expect(key).toHaveAttribute('placeholder', '已配置');
@@ -170,10 +170,10 @@ test("an offline row with a reason says why instead of its address, the row's po
 test('「添加远程主机」 takes the name, address and typed key, and shows a refusal under its field', async ({ page }, info) => {
   await openSignedIn(page, { rows: [localRow(), office] });
   await summary(page).click();
-  await options(page).getByRole('button', { name: '添加远程主机' }).click();
+  await options(page).getByRole('button', { name: '手动添加（高级）' }).click();
   const add = addDialog(page);
   await expect(add.getByLabel('对外端口')).toHaveCount(0);
-  const key = add.getByLabel('密钥', { exact: true });
+  const key = add.getByLabel('主机密钥', { exact: true });
   await expect(key).toHaveValue('');
   await expect(key).not.toHaveAttribute('readonly', '');
   await expect(add.getByText('忘记后需要在主机上更新。')).toBeVisible();
@@ -220,7 +220,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(current).toContainText('本设备');
   await expect(current.getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(current.getByLabel('地址', { exact: true })).toHaveValue(office.origin);
-  await expect(current.getByLabel('密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
+  await expect(current.getByLabel('主机密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
   // Its tabs: 连接 first, then 资源与安装 with the version and the capacity.
   await expect(dialog.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab')).toHaveText(['连接', '资源与安装']);
   await hostTab(page, '资源与安装').click();
@@ -263,11 +263,11 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(name).toHaveValue('实验室 B');
 
   // The address and key are one group: plain HTTP is warned about, a taken address is refused, × or focus leaving drops the change.
-  const link = detail.getByRole('group', { name: '地址与密钥' });
+  const link = detail.getByRole('group', { name: '地址与主机密钥' });
   const address = link.getByLabel('地址', { exact: true });
-  const key = link.getByLabel('密钥', { exact: true });
+  const key = link.getByLabel('主机密钥', { exact: true });
   await expect(address).toHaveValue('http://lab.example.com:30141');
-  await expect(link.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
+  await expect(link.getByText('HTTP 会明文传输主机密钥，只适合内网或 VPN。')).toBeVisible();
   await address.fill('https://office.example.com:8443');
   await address.press('Enter');
   await expect(link.getByRole('alert')).toHaveText('已添加这个连接地址。');
@@ -283,7 +283,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await key.focus();
   await key.fill('lab-key');
   await expect(address).toHaveValue('https://Lab.example.com');
-  await expect(link.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toHaveCount(0);
+  await expect(link.getByText('HTTP 会明文传输主机密钥，只适合内网或 VPN。')).toHaveCount(0);
   await key.press('Enter');
   await expect.poll(async () => (await named(page, 'update')).at(-1)).toEqual([lab.id, { origin: 'https://lab.example.com', key: 'lab-key' }]);
   await expect(key).toHaveValue('');
@@ -295,7 +295,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await key.fill('wrong-key');
   await key.press('Enter');
   // `has` is matched inside each row, so it starts from the page.
-  await expect(link.locator('.pf-inline-row').filter({ has: page.getByLabel('密钥', { exact: true }) }).getByRole('alert'))
+  await expect(link.locator('.pf-inline-row').filter({ has: page.getByLabel('主机密钥', { exact: true }) }).getByRole('alert'))
     .toHaveText('实验室 拒绝了密钥，请更新密钥。');
   await expect(link.getByRole('alert')).toHaveCount(1);
   await expect(key).toHaveAttribute('aria-invalid', 'true');
@@ -324,7 +324,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(danger.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toHaveAttribute('data-kind', 'secondary');
   await danger.getByRole('button', { name: '从这台 Mac 移除', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '从这台 Mac 移除「实验室」？' });
-  await expect(confirm).toContainText('只删这台 Mac 上的地址和密钥。');
+  await expect(confirm).toContainText('只删这台 Mac 上的地址和主机密钥。');
   await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect(toastBox(page)).toHaveText('已移除 实验室。');
@@ -333,11 +333,11 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(dialog.getByRole('region', { name: '实验室' })).toHaveCount(0);
   await expectSettingsPage(page, '此主机');
   // A new key for the shown host at the same address signs it in again; a refusal shows at the group.
-  const currentKey = current.getByLabel('密钥', { exact: true });
+  const currentKey = current.getByLabel('主机密钥', { exact: true });
   await currentKey.fill('rotated');
   await setResults(page, { signInAgain: { ok: false, code: 'unreachable', message: '办公室 Linux 当前离线。' } });
   await currentKey.press('Enter');
-  await expect(current.getByRole('group', { name: '地址与密钥' }).getByRole('alert')).toHaveText('办公室 Linux 当前离线。');
+  await expect(current.getByRole('group', { name: '地址与主机密钥' }).getByRole('alert')).toHaveText('办公室 Linux 当前离线。');
   expect((await named(page, 'update')).at(-1)).toEqual([office.id, { key: 'rotated' }]);
   expect(await named(page, 'signInAgain')).toEqual([[]]);
 });
@@ -350,7 +350,7 @@ test('a lost login signs in again through the Mac app, and a refused key asks fo
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const trace = await (await page.request.get('/__fixture/trace')).json() as { method: string; pathname: string }[];
   expect(trace.filter(call => call.pathname === '/api/web-auth' && call.method === 'POST')).toHaveLength(1);
-  await expect(page.getByLabel('主机密码')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '主机设置' })).toHaveCount(0);
 
   // A remote host whose saved key is refused: a toast, and Settings → 主机 with the caret in the key field.
   const remote = await page.context().newPage();
@@ -363,7 +363,7 @@ test('a lost login signs in again through the Mac app, and a refused key asks fo
   });
   await remote.goto('/');
   await expect(toastBox(remote)).toHaveText('办公室 Linux 拒绝了密钥，请更新密钥。');
-  const currentKey = settings(remote).getByRole('region', { name: '连接', exact: true }).getByLabel('密钥', { exact: true });
+  const currentKey = settings(remote).getByRole('region', { name: '连接', exact: true }).getByLabel('主机密钥', { exact: true });
   await expect(currentKey).toBeFocused();
   await settings(remote).getByRole('button', { name: '关闭设置', exact: true }).click();
   // The center button signs in through the app too; nothing asks for a password.
@@ -371,15 +371,15 @@ test('a lost login signs in again through the Mac app, and a refused key asks fo
   await again.click();
   await expect(currentKey).toBeFocused();
   expect(await named(remote, 'signInAgain')).toHaveLength(2);
-  await expect(remote.getByLabel('主机密码')).toHaveCount(0);
+  await expect(remote.getByRole('dialog', { name: '主机设置' })).toHaveCount(0);
 });
 
 test('without the bridge a browser keeps its own host and password sign-in @host30', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '主机设置' }).getByLabel('主机密码')).toBeFocused();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await expect(page.getByRole('dialog', { name: '主机设置' }).getByLabel('主机密钥')).toBeFocused();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const host = new URL(page.url()).host;
@@ -391,7 +391,7 @@ test('without the bridge a browser keeps its own host and password sign-in @host
   // 主机's list has no saved hosts without the app's host bridge.
   await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
   await expect(settingsList(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
-  await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
+  await expect(settings(page).getByRole('button', { name: '添加远程主机（SSH）' })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '退出此浏览器' })).toBeVisible();
   await expect(settings(page).getByText('更新 Polyforge Mac 应用后可添加和切换远程主机。')).toHaveCount(0);
   // A browser saves no host record (the host's own page and its login cookie): nothing to remove, 「退出此浏览器」 instead.
@@ -447,7 +447,7 @@ test('a narrow window keeps the menu on screen and the protocol beside the addre
   const box = (await options(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
-  await options(page).getByRole('button', { name: '添加远程主机' }).click();
+  await options(page).getByRole('button', { name: '手动添加（高级）' }).click();
   const add = addDialog(page);
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -473,7 +473,7 @@ test('a new key for the shown host signs it in again as the page\'s one sign-in:
     };
   });
   await openHostSettings(page);
-  const key = settings(page).getByRole('region', { name: '连接', exact: true }).getByLabel('密钥', { exact: true });
+  const key = settings(page).getByRole('region', { name: '连接', exact: true }).getByLabel('主机密钥', { exact: true });
   await key.fill('rotated');
   await key.press('Enter');
   await expect.poll(() => named(page, 'signInAgain')).toEqual([[]]);
@@ -483,6 +483,6 @@ test('a new key for the shown host signs it in again as the page\'s one sign-in:
   const other = options(page).getByRole('button', { name: /^实验室/ });
   await expect(other).toHaveAttribute('aria-disabled', 'true');
   await other.click({ force: true });
-  await expect(options(page).getByRole('button', { name: '添加远程主机' })).toBeDisabled();
+  await expect(options(page).getByRole('button', { name: '添加远程主机（SSH）' })).toBeDisabled();
   expect(await named(page, 'open')).toEqual([]);
 });

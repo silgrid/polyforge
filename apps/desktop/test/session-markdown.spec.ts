@@ -11,7 +11,7 @@ test('a reply\'s fenced code is coloured by its language and keeps its text', as
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   const blocks = page.getByRole('region', { name: '会话历史' }).locator('.session-markdown pre');
@@ -44,7 +44,7 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   const markdown = page.locator('.session-markdown');

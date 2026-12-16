@@ -18,7 +18,7 @@ async function openPane(page: Page, butler: Record<string, unknown> | true = tru
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   // Two questions for the owner and one butler without a model.
@@ -260,7 +260,7 @@ test('a host whose butlers cannot be read says so in the panel and counts nothin
   expect((await page.request.post('/__fixture/reset', { data: { butler: { refuse: '管家服务未启动。' } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page).getByRole('alert').filter({ hasText: '无法读取管家：管家服务未启动。' })).toBeVisible();

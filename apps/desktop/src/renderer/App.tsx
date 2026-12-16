@@ -319,11 +319,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {dialog === 'connect' && <Dialog title="主机设置" onClose={closeConnect}
       onSubmit={() => void configure()} footer={<Button kind="primary" type="submit" disabled={busy}>{busy ? '连接中…' : '连接'}</Button>}>
       <Field label="主机地址"><input name="address" readOnly value={origin} /></Field>
-      <Field label="主机密码"><input name="password" type="password" autoComplete="current-password" required data-autofocus=""
+      <Field label="主机密钥"><input name="password" type="password" autoComplete="current-password" required data-autofocus=""
         value={password} onChange={event => setPassword(event.target.value)} /></Field>
       {modalError && <p className="desktop-form-error" role="alert">{modalError}</p>}
     </Dialog>}
     {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
+      title={WORKSTATION_COPY.manual.formTitle}
+      {...(nativeRemote && nativeSsh ? { onSsh: () => setDialog('native-remote') } : {})}
       onClose={() => setDialog(undefined)} />}
     {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} ssh={nativeSsh}
       onManage={(name, session) => setNativeManage({ name, session })}
