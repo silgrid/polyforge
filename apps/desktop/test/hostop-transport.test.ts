@@ -290,6 +290,8 @@ test('ambiguous probes and a stuck lock never authorize recovery', async t => {
     assert.equal((await inspectHostOp(host.connect({ probeReply: result }).transport, host.host, op, host.files())).status, 'pid-unknown');
   }
   host.save({ ...state, phase: 'stuck' });
+  assert.equal((await inspectHostOp(transport, host.host, op, host.files())).status, 'interrupted');
+  host.processes.set(state.pid, pidStart);
   assert.equal((await inspectHostOp(transport, host.host, op, host.files())).status, 'stuck');
 });
 
@@ -351,10 +353,11 @@ test('stuck failure is visible but cannot trigger automatic replay', async t => 
   const { transport } = host.connect();
   host.save({ ...state, phase: 'stuck' });
   host.append(op.id, event('failed'));
+  host.processes.set(state.pid, pidStart);
   const result = await pollHostOp(transport, host.host, op);
   assert.equal(result.status, 'stuck');
   assert.deepEqual(result.events, [event('failed')]);
-  assert.equal(host.calls.some(argv => argv[3] === 'hostop-pid'), false);
+  assert.equal(host.calls.some(argv => argv[3] === 'hostop-pid'), true);
 });
 
 test('rollback verifies the selected release and the distinct target before executing', async () => {
