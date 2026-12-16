@@ -32,7 +32,7 @@ const { ssh: sshCopy } = WORKSTATION_COPY;
 /** Every action the native bridge accepts (nativeAction's own check): the wizard and the manage window send the
  * same set whichever side of the bridge they sit on, so the launcher's whitelist is the list itself. */
 const NATIVE_ACTIONS = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue',
-  'readdress', 'station-log', 'resume-interrupted'] as const;
+  'readdress', 'station-log', 'resume-interrupted', 'abandon'] as const;
 
 const maxSessions = 4;
 
@@ -290,14 +290,14 @@ export class RemoteInstaller {
             if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
             if (this.deps.saved().some(row => row.origin === origin)) throw new NativeClientError('该地址已保存，请从主机列表打开。');
             const added = await this.deps.addHost({ name, origin, key, ...(cert !== undefined && { cert }) });
-            if (!added.ok) throw new NativeClientError('HTTPS 登录或保存失败，请核对主机名称与服务状态。');
+            if (!added.ok) throw new NativeClientError(added.message || WORKSTATION_COPY.manage.failed);
             await (await this.sshStore()).saveTarget(added.id, session.target);
           },
         });
         if (input.action === 'check') {
           const port = input.port;
           if (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port))) return failure('remote-failed');
-          return { ok: true as const, check: await remote.preflight(port) };
+          return { ok: true as const, check: await remote.preflight(port, { full: input.full === true }) };
         }
         if (input.action === 'poll') {
           const progress = await remote.poll();
@@ -313,7 +313,10 @@ export class RemoteInstaller {
           await remote.readdress(input.address, input.rotateCert === true);
           return { ok: true as const };
         }
-        if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await remote.connect(input.name) };
+        if (input.action === 'open' && typeof input.name === 'string') {
+          const savedId = typeof input.savedId === 'string' ? input.savedId : undefined;
+          return { ok: true as const, opened: await remote.connect(input.name, savedId) };
+        }
         if (input.action === 'check-uninstall') return { ok: true as const, manage: await remote.manage() };
         if (input.action === 'uninstall') {
           if (typeof input.version !== 'string' || (input.deleteData !== undefined && input.deleteData !== true)) return failure('remote-failed');
@@ -333,6 +336,7 @@ export class RemoteInstaller {
         if (input.action === 'continue') return await remote.continueUninstall() ? { ok: true as const } : failure('not-found');
         if (input.action === 'station-log') return { ok: true as const, stationLog: await remote.stationLog() };
         if (input.action === 'resume-interrupted') return await remote.resumeInterrupted() ? { ok: true as const } : failure('not-found');
+        if (input.action === 'abandon') { await remote.abandon(); return { ok: true as const }; }
         if (input.action === 'request') {
           const { id, attempt } = record(input.target);
           const { request } = input;

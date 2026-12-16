@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildHostOpArgv, inspectHostOp, startHostOp, type HostOpRequest, type HostOpTransport } from '../src/main/hostop-transport.ts';
+import { buildHostOpArgv, inspectHostOp, readHostRecords, startHostOp, type HostOpRequest, type HostOpTransport } from '../src/main/hostop-transport.ts';
 import { lifecycleRequestOffer, sendLifecycleRequest } from '../src/main/remote-install-lifecycle.ts';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
 import { deletedReason, NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
@@ -217,4 +217,18 @@ test('a data-deleting uninstall finishes by removing <state>, and a host without
   assert.equal((await f.flow.poll())?.status, 'waiting');
   const terminal = nativeProgress({ status: 'terminal', event: { ...wait, ev: 'committed' }, events: [] }, async () => {}, { ...op, deleteData: true });
   assert.equal(terminal.reason, deletedReason);
+});
+
+test('a stuck record whose owner is gone is an interruption, and host artifacts report each record', async () => {
+  const { f, transport } = fixture();
+  f.files = files({ phase: 'stuck' }, []);
+  f.dead = true;
+  assert.equal((await inspectHostOp(transport, hostDir, op, f.files)).status, 'interrupted');
+  f.dead = false;
+  assert.equal((await inspectHostOp(transport, hostDir, op, f.files)).status, 'stuck');
+  const reading: HostOpTransport = { async exec(args) {
+    assert.equal(args[3], 'hostop-artifacts');
+    return result('{"state":1,"events":0,"archive":1}\n');
+  } };
+  assert.deepEqual(await readHostRecords(reading, hostDir, op.id), { state: true, events: false, archive: true });
 });

@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { engineRefusalLine, installBarOf, installStageOf, installStepRows, wizardScreenOf } from '../src/renderer/settings/install-progress.ts';
+import { engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -117,4 +117,39 @@ test('the wizard screen follows only its own install: finished records from an e
   // No session is ①; a blocked answer without a busy card stays in ②.
   assert.equal(wizardScreenOf({ connected: false, opened: false, progress: null }), 'connect');
   assert.equal(screen({ status: 'blocked', events: [] }), 'checks');
+});
+test('connect flow screens: installed host opens the connect-existing screen and expired records fall back', () => {
+  const base = { connected: true, opened: false, checkMode: 'connect' as const };
+  assert.equal(wizardScreenOf({ ...base, progress: null }), 'connect-existing');
+  assert.equal(wizardScreenOf({ ...base, progress: { status: 'expired', events: [] } }), 'connect-existing');
+  assert.equal(wizardScreenOf({ ...base, checkMode: 'install', progress: { status: 'expired', events: [] } }), 'checks');
+  assert.equal(wizardScreenOf({ ...base, progress: { status: 'committed', events: [], op: { id: 'op_up', kind: 'upgrade' } }, adopted: 'op_up', upgrading: true }), 'done');
+  assert.equal(wizardScreenOf({ ...base, upgrading: true, progress: null }), 'checks');
+});
+test('wizardStepBar shows 3 stages in connect flow and moves on pending before any reply', () => {
+  assert.deepEqual(wizardStepBar({ screen: 'connect', flow: 'install', pending: 'checking' }), { at: 1, variant: 'install' });
+  assert.deepEqual(wizardStepBar({ screen: 'checks', flow: 'install', pending: 'installing', error: true }), { at: 2, variant: 'install' });
+  assert.deepEqual(wizardStepBar({ screen: 'connect-existing', flow: 'connect', pending: 'opening' }), { at: 2, variant: 'connect' });
+  assert.deepEqual(wizardStepBar({ screen: 'connect-existing', flow: 'connect', pending: 'upgrading' }), { at: 2, variant: 'install' });
+  assert.deepEqual(wizardStepBar({ screen: 'done', flow: 'connect' }), { at: 3, variant: 'connect' });
+  assert.deepEqual(wizardStepBar({ screen: 'checks', flow: 'install', error: true }), { at: 1, variant: 'install', error: true });
+});
+test('legacyInterrupted turns an unknown-version install record into the non-resumable card', () => {
+  const progress = { status: 'stuck', op: { id: 'op_old', kind: 'install', to: '0.3.0-rc.5-local.20261215T0934' },
+    events: [{ step: 'claim', ev: 'start', t: '2026-12-15T10:33:00Z', attempt: 2 }, { step: 'select', ev: 'start', attempt: 2 }] };
+  const check = { installed: '0.3.0-rc.5', versions: [{ version: '0.3.0-rc.6' }] };
+  assert.deepEqual(legacyInterrupted(progress, check), { kind: 'install', client: 'desktop', startedAt: '2026-12-15T10:33:00Z',
+    step: 'select', phase: 'stuck', to: '0.3.0-rc.5-local.20261215T0934', id: 'op_old', attempt: 2, pid: 0,
+    release: '0.3.0-rc.5-local.20261215T0934', events: progress.events });
+  assert.equal(legacyInterrupted(progress, { versions: [{ version: '0.3.0-rc.5-local.20261215T0934' }] }), undefined);
+  assert.equal(legacyInterrupted({ ...progress, busy: { id: 'op_b' } }, check), undefined);
+});
+test('installElapsedSeconds only counts this visit and floors at ownSince', () => {
+  const progress = { status: 'running', op: { id: 'op_now', kind: 'install' },
+    events: [{ step: 'claim', ev: 'start', t: '2026-12-15T10:00:00Z', attempt: 1 },
+      { step: 'select', ev: 'start', t: '2026-12-16T12:00:10Z', attempt: 2 }] };
+  const ownSince = Date.parse('2026-12-16T12:00:05Z');
+  assert.equal(installElapsedSeconds({ progress, ownOpId: 'op_now', ownSince, now: Date.parse('2026-12-16T12:00:45Z') }), 35);
+  assert.equal(installElapsedSeconds({ progress, ownOpId: 'op_other', ownSince, now: Date.parse('2026-12-16T12:01:00Z') }), undefined);
+  assert.equal(installElapsedSeconds({ progress: { ...progress, status: 'committed' }, ownOpId: 'op_now', ownSince, now: Date.parse('2026-12-16T12:01:00Z') }), undefined);
 });

@@ -10,7 +10,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, rootSetupArgv, runSudo, uninstallProgram } from './native-ordinary-install.ts';
 import type { NativeHostCandidate, NativeHostSelection } from './native-host-catalogue.ts';
-import { pollHostOp, probeHostOpOwner, readActiveHostOp, resumeHostOp, startHostOp } from './hostop-transport.ts';
+import { pollHostOp, probeHostOpOwner, readActiveHostOp, readHostRecords, resumeHostOp, startHostOp } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { lifecycleRequestOffer, sendLifecycleRequest } from './remote-install-lifecycle.ts';
 import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
@@ -95,6 +95,7 @@ export async function nativeUIFlow(input: DesktopLogin) {
   const long = { exec: (argv: readonly string[], stdin: string | null) => transport.exec(argv, stdin, 660_000) };
   const account = target.user === 'root' ? undefined : await ordinaryAccount(connection, target.user);
   const mode = account ? 'linux-user' : 'linux-root';
+  const hostDir = account ? `${account.home}/.local/state/polyforge/station/host` : '/var/lib/polyforge/station/host';
   const newId = () => `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(8).toString('hex')}`;
   const dir = join(userData, 'native-operations');
   const path = join(dir, `${nativeIntentKey(target, hostKey)}.json`);
@@ -111,7 +112,11 @@ export async function nativeUIFlow(input: DesktopLogin) {
   }
   async function writeIntent(intent: NativeIntent) {
     await privateDirectory(fs, dir, true);
-    await writePrivateAtomic(fs, path, Buffer.from(JSON.stringify(intent)));
+    const saved = { ...intent, savedAt: intent.savedAt ?? new Date().toISOString() };
+    await writePrivateAtomic(fs, path, Buffer.from(JSON.stringify(saved)));
+  }
+  async function clearIntent() {
+    await fs.unlink(path).catch(() => {});
   }
   const deps: NativeDeps = {
     ...transport,
@@ -165,6 +170,8 @@ export async function nativeUIFlow(input: DesktopLogin) {
     }),
     readIntent,
     writeIntent,
+    clearIntent,
+    hostArtifacts: opId => readHostRecords(transport, hostDir, opId),
     newId,
     version: desktop.version,
     clientVersion: desktop.clientVersion,

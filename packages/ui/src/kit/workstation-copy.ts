@@ -292,13 +292,33 @@ export const WORKSTATION_COPY = {
     /** The folded app key block: what a server still without it needs done. */
     publicKeySummary: '还没授权？把应用公钥加到服务器的 ~/.ssh/authorized_keys',
     clientUpdate: (need: string, dev: boolean) => dev ? `请用开发版重新构建客户端（需要 ${need} 或更新版本）。` : `请先更新客户端（需要 ${need} 或更新版本）。`,
-    connect: '连接',
+    connect: '登录服务器',
     connectBlocked: '请先填写有效的服务器地址和端口。',
     connecting: '正在通过 SSH 连接…',
     checking: '正在检查服务器…',
     connectingHost: '正在连接主机…',
     startingInstall: '正在启动安装…',
     requesting: '正在发送请求…',
+    pendingUpgrade: '正在升级主机…',
+    pendingAbandon: '正在放弃…',
+    connectedTitle: '已连接到主机',
+    existingVersion: '已安装版本',
+    existingAddress: '主机地址',
+    existingCert: '证书',
+    existingHostname: '主机名称',
+    certUnpinned: '未发现主机证书',
+    rootInstallBlocked: '这台主机由 root 安装，请用 root 登录',
+    connectExistingBlocked: '检查未通过，无法连接。',
+    upgradeHost: '升级主机',
+    abandonRecord: '放弃这条记录',
+    staleRemoved: '已清除旧的操作记录。',
+    versionTimeout: (origin: string, port: number) =>
+      `主机版本接口超时：${origin} 无响应。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+    versionRefused: (origin: string, port: number) =>
+      `连接被拒绝：${origin} 没有接受连接。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+    versionUnreachable: (origin: string, port: number) =>
+      `连不上主机版本接口 ${origin}。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+    versionTls: 'HTTPS 证书校验失败或收到重定向；未发送主机密钥。',
     verified: '我已核对，指纹一致',
     trust: '信任并连接',
     back: '返回',
@@ -311,14 +331,14 @@ export const WORKSTATION_COPY = {
     versionTitle: '版本',
     recheck: '重新检查',
     install: '安装',
-    connectExisting: '连接',
+    connectExisting: '连接这台主机',
     installBlocked: '检查未通过，无法安装。',
     /** The grayed install's reason when the external address is not a DNS name or an IPv4 literal. */
     addressBlocked: '对外地址需为合法的域名或 IP。',
     portRange: '端口需为 1024–65534 之间的整数。',
     noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
-    installedIncompatibleLine: '已装版本与当前 Polyforge 不兼容；可先安装上面的兼容版本。',
+    installedIncompatibleLine: (version: string) => `主机版本 ${version} 与客户端不兼容，请先升级主机。`,
     sudoLabel: 'sudo 密码（安装时用一次；免密 sudo 可留空）',
     /** ③ 安装。 */
     backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
@@ -351,6 +371,9 @@ export const WORKSTATION_COPY = {
   install: {
     /** StepBar ①–④。 */
     stage: { connect: '连接', precheck: '检查', install: '安装', done: '完成' } as const,
+    /** 连接已有主机的步骤条（不显示安装段）。 */
+    stageConnect: { connect: '连接', precheck: '检查', done: '完成' } as const,
+    expired: '上次操作记录已失效，已清除。',
     /** hostop 每个 step 名的中文；键与 packages/host 的 HOST_OP_STEPS 一一对应（对齐由测试断言）。 */
     step: { claim: '领取操作', preflight: '预检', 'host-files': '传输主机文件', pause: '等待主机空闲',
       stop: '停止主机', snapshot: '保存数据快照', select: '切换版本', migrate: '迁移数据', start: '启动主机',
@@ -374,7 +397,8 @@ export const WORKSTATION_COPY = {
     stepsTitle: '安装步骤',
     /** What a polled operation's own line says of its status, when it has no more specific reason. */
     status: { waiting: '正在等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
-      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作' } as Record<string, string>,
+      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
+      expired: '操作记录已失效' } as Record<string, string>,
     /** The step list's markers and the elapsed time beside the running one. */
     running: '进行中',
     doneMark: '✓',
@@ -394,6 +418,7 @@ export const WORKSTATION_COPY = {
     heading: '主机上有一项操作正在进行',
     /** 属主已死：上次操作中断，未完成；详情在下面的行里。 */
     interruptedTitle: '上次操作中断，没有完成',
+    oldInterruptedTitle: '上次操作中断（旧版本，不能续跑）',
     clientLabel: '发起方',
     startedLabel: '开始时间',
     /** busy 卡「种类」行的标签。 */
