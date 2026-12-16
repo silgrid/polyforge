@@ -159,13 +159,13 @@ test('the progress strip follows a running operation and shows the busy and inte
   await expect(dialog.getByText('领取操作')).toBeVisible();
   // The next poll finds another client's live operation: the busy card and its 结束这个操作 request.
   await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('busy'));
-  await expect(dialog.getByText('另一项操作正在进行：')).toBeVisible();
+  await expect(dialog.getByText('主机上有一项操作正在进行')).toBeVisible();
   await dialog.getByRole('button', { name: '结束这个操作' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'request', request: 'cancel', target: { id: 'op-1', attempt: 1 }, other: { kind: 'upgrade', client: '另一台电脑' } });
   // A dead owner's record swaps the card for the interruption one; its release is one this session knows, so 续跑.
   await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('interrupted'));
-  await expect(dialog.getByText(/中断，未完成/)).toBeVisible();
+  await expect(dialog.getByText(/中断，没有完成/)).toBeVisible();
   await dialog.getByRole('button', { name: '续跑' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'resume-interrupted' });
