@@ -194,7 +194,7 @@ test('polling a committed readdress carries the marker, whichever session polls 
   // Another session — one that never started the operation — still learns what committed, so the saved record can
   // move even after the dialog that began the readdress closed.
   const other = new NativeRemote(f.deps);
-  assert.deepEqual(await other.poll(), { status: 'committed', readdress: true, events: [] });
+  assert.deepEqual(await other.poll(), { status: 'committed', readdress: true, op: { id: op.id, kind: 'readdress' }, events: [] });
   // An operation of another kind never claims the marker.
   await f.flow.uninstall(from, async () => true);
   assert.equal((await f.flow.poll())?.readdress, undefined);
@@ -210,7 +210,8 @@ test('a data-deleting uninstall finishes by removing <state>, and a host without
   assert(f.calls.includes('rm -rf -- /var/lib/polyforge/station'));
   f.calls.length = 0;
   f.host.progress = { status: 'waiting', events: [] };
-  assert.deepEqual(await f.flow.poll(), { status: 'committed', reason: deletedReason, events: [] });
+  assert.deepEqual(await f.flow.poll(), { status: 'committed', reason: deletedReason,
+    op: { id: op.id, kind: 'uninstall' }, events: [] });
   assert(!f.calls.some(line => line.startsWith('rm ')));
   f.host.state = true;
   assert.equal((await f.flow.poll())?.status, 'waiting');

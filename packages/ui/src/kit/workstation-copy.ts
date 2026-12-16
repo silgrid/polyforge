@@ -266,6 +266,8 @@ export const WORKSTATION_COPY = {
     publicKeySummary: '还没授权？把应用公钥加到服务器的 ~/.ssh/authorized_keys',
     connect: '连接',
     connectBlocked: '请先填写有效的服务器地址和端口。',
+    /** An action the bridge refused without a shaped failure of its own. */
+    failed: '操作失败，请重试。',
     verified: '我已核对，指纹一致',
     trust: '信任并连接',
     back: '返回',
@@ -280,6 +282,8 @@ export const WORKSTATION_COPY = {
     install: '安装',
     connectExisting: '连接',
     installBlocked: '检查未通过，无法安装。',
+    /** The grayed install's reason when the external address is not a DNS name or an IPv4 literal. */
+    addressBlocked: '对外地址需为合法的域名或 IP。',
     portRange: '端口需为 1024–65534 之间的整数。',
     noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
@@ -474,7 +478,7 @@ export const WORKSTATION_COPY = {
     typeHost: (hostname: string) => `输入主机名 ${hostname} 以启用删除操作`,
     sudoContinue: '用 sudo 密码继续卸载',
     sudoLabel: 'sudo 密码（升级和卸载时用一次；免密 sudo 可留空）',
-    /** 迸度条：状态句与请求回执。 */
+    /** 进度条：状态句与请求回执。 */
     progressTitle: '操作进度',
     statusText: {
       waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',

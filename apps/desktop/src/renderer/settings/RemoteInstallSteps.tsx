@@ -1,6 +1,6 @@
 // The SSH login of the native host setup and a shared AIHub's 「设置 SSH 登录…」: the login fields, the host key card and why a
 // login was refused. The dialogs own the state and the bridge calls; these components only show it. Every sentence
-// comes from shared/workstation-copy.ts.
+// comes from packages/ui/src/kit/workstation-copy.ts.
 import { useEffect, useId, useState } from 'react';
 import type { Ref } from 'react';
 import { useNow } from '@polyforge/ui/kit/browser';
@@ -110,14 +110,15 @@ export type { InstallStepRow } from './install-progress.ts';
 const stageMarks = ['①', '②', '③', '④'] as const;
 
 /** ① 连接 ② 检查 ③ 安装 ④ 完成 (the StepBar of an install/upgrade/rollback; other operations draw the list only).
- * `error` marks the current stage red: the check that failed, or the install that did. */
+ * A stage that finished shows its ✓, the stage an error marks shows !, the rest their number — ④ shows ✓ once reached. */
 export function InstallStepBar({ at, error }: { at: 0 | 1 | 2 | 3; error?: boolean }) {
   const stages = Object.values(installCopy.stage);
   return <ol className="workstation-dialog-steps" aria-label={installCopy.stepsTitle}>
     {stages.map((name, index) => <li key={name}
       data-state={index < at ? 'done' : index === at ? 'current' : undefined}
       data-error={error && index === at ? true : undefined}
-      aria-current={index === at ? 'step' : undefined}><span aria-hidden="true">{stageMarks[index]}</span>{name}</li>)}
+      aria-current={index === at ? 'step' : undefined}>
+      <span aria-hidden="true">{error && index === at ? '!' : index < at || at === 3 ? installCopy.doneMark : stageMarks[index]}</span>{name}</li>)}
   </ol>;
 }
 

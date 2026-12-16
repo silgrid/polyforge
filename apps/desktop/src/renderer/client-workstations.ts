@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type {
   ClientAppBridge, ClientWorkstation, ClientWorkstations, RemoteInstall, SshFailure, WorkstationFailure, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
+import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 
 const members = ['list', 'refresh', 'onChange', 'generateKey', 'test', 'add', 'open', 'update', 'remove', 'signInAgain'] as const satisfies readonly (keyof ClientWorkstations)[];
 const remoteMembers = ['identity', 'targets', 'connect', 'close'] as const satisfies readonly (keyof RemoteInstall)[];
@@ -26,6 +27,16 @@ export function workstationsBridge(): ClientWorkstations | undefined {
 export function remoteInstallBridge(): RemoteInstall | undefined {
   const bridge = clientApp()?.remoteInstall;
   return bridge && remoteMembers.every(name => typeof bridge[name] === 'function') ? bridge : undefined;
+}
+
+/** The native wizard's SSH login as the page wires it (useDesktop): the account and the auth the dialog chose
+ * reach the bridge as given — root and the app key only where the wizard did not choose otherwise. */
+export function nativeSetupSsh(remote: RemoteInstall): NativeSetupSsh {
+  return {
+    identity: () => remote.identity(),
+    close: id => remote.close(id),
+    connect: input => remote.connect({ ...input, user: input.user ?? 'root', auth: input.auth ?? { method: 'key' } }),
+  };
 }
 
 /** Electron wraps a refused call ("Error invoking remote method '…': Error: …"); the page shows the sentence only. */

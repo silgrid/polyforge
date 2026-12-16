@@ -71,6 +71,9 @@ type NativePlatform = 'linux/amd64' | 'linux/arm64';
 export type NativeProgress = {
   status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked';
   reason?: string;
+  /** The operation this client's own saved record names, so a wizard can tell its install from an earlier visit's
+   * finished record: which operation it is, and an install's target version (an adopted progress's retry needs it). */
+  op?: { id: string; kind: HostOpState['kind']; to?: string };
   /** The polled operation is a readdress: a committed result moves the saved record, whichever session polls it. */
   readdress?: true;
   events: { step: string; ev: string; detail?: string; code?: string; t?: string; attempt?: number }[];
@@ -660,6 +663,8 @@ export class NativeRemote {
     const afterEnd = ['committed', 'rolled-back', 'failed'].includes(status) ? await this.foreign(intent.op.id) : undefined;
     return afterEnd ?? { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }), ...(needsSudo && { needsSudo }),
       ...(busy && { busy }), ...(interrupted && { interrupted }), ...(intent.op.kind === 'readdress' && { readdress: true as const }),
+      ...(!afterEnd && { op: { id: intent.op.id, kind: intent.op.kind,
+        ...(intent.op.kind === 'install' && { to: intent.op.to }) } }),
       events: trimHostOpEvents(events) };
   }
 

@@ -1,5 +1,5 @@
 // 「添加远程 Linux 主机」：四步向导 ① 连接 ② 检查 ③ 安装 ④ 完成。安装向导只管装与连接已有主机；
-// 升级、回滚、改地址、AIHub、卸载在单独的「管理主机」窗口。每个句子的键见 shared/workstation-copy.ts。
+// 升级、回滚、改地址、AIHub、卸载在单独的「管理主机」窗口。每个句子的键见 packages/ui/src/kit/workstation-copy.ts。
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SshFailure, SshIdentity } from '../../shared/client-app-bridge.ts';
 import type { NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
@@ -10,7 +10,7 @@ import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
 import { copyText, useNow } from '@polyforge/ui/kit/browser';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { BusyCard, CommandBlock, HostKeyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
-import { engineRefusalLine, installBarOf, installStepRows } from './install-progress.ts';
+import { engineRefusalLine, installBarOf, installStepRows, wizardScreenOf } from './install-progress.ts';
 import './settings-remote.css';
 import './native-wizard.css';
 
@@ -66,6 +66,9 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
   const attempt = useRef<string>(undefined);
   const active = useRef<string>(undefined);
   const locked = useRef(false);
+  // The install this visit owns, by op id: one it started, or an in-flight record it adopted on connecting. A
+  // finished record from an earlier visit never passes for it (the screen derivation keys on it).
+  const ownOp = useRef<{ started: boolean; id?: string }>({ started: false });
   const chooseAccount = !!ssh;
   const ordinary = chooseAccount && user.trim() !== 'root';
   const target = parseSshTarget({ host, port: parsePort(port), user: user || 'root' });
@@ -82,7 +85,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
     setPending(true);
     setError('');
     try { await task(); }
-    catch (failed) { setError(failed instanceof Error ? failed.message : '操作失败，请重试。'); }
+    catch (failed) { setError(failed instanceof Error ? failed.message : wizardCopy.failed); }
     finally { locked.current = false; setPending(false); }
   }
 
@@ -104,6 +107,9 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       const live = result.progress !== null && !['committed', 'failed', 'rolled-back', 'stuck'].includes(result.progress.status) &&
         (result.progress.status !== 'blocked' || result.progress.busy !== undefined);
       setAuto(live);
+      const op = result.progress?.op;
+      const inFlight = result.progress !== null && ['waiting', 'running', 'stuck'].includes(result.progress.status);
+      if (op?.kind === 'install' && (inFlight || ownOp.current.started)) ownOp.current = { started: false, id: op.id };
     }
     if (result.opened) { setOpened(result.opened); setAuto(false); }
     return result;
@@ -130,6 +136,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       setFingerprint(undefined);
       // The host's external address defaults to the server this SSH login reached; the port to what the preflight picks.
       setAddress(current => current.trim() ? current : target.host);
+      // The done page's name starts from the same server, so 「打开主机」 works without typing one.
+      setName(current => current.trim() ? current : target.host);
       const reply = await request(result.session, { action: 'poll' });
       const polled = reply.progress ?? null;
       const live = polled !== null && (polled.busy !== undefined || ['waiting', 'running', 'stuck'].includes(polled.status));
@@ -152,10 +160,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
     setFingerprint(undefined);
     setVerified(false);
   }
-
-  const action = (input: NativeRemoteAction) => {
-    if (session) void run(async () => { await request(session, input); });
-  };
 
   // The auto-poll while an operation runs: each turn schedules only the next one.
   useEffect(() => {
@@ -200,7 +204,11 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
     setSudoPassword('');
     void run(async () => {
       setNotice('');
-      try { await request(session, { ...input, ...sudo }); }
+      try {
+        await request(session, { ...input, ...sudo });
+        // The operation this start recorded is this visit's own: its outcome moves the screen.
+        ownOp.current.started = true;
+      }
       finally { setAuto(true); }
     });
   }
@@ -236,7 +244,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
   function resumeInterrupted() {
     if (!session) return;
     void run(async () => {
-      try { await request(session, { action: 'resume-interrupted' }); }
+      try {
+        await request(session, { action: 'resume-interrupted' });
+        ownOp.current.started = true;
+      }
       finally { setAuto(true); }
     });
   }
@@ -250,22 +261,31 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
     void run(async () => { await request(session, { action: 'check', ...(namedPort !== undefined && { port: namedPort }) }); });
   }, [session, pending, namedPort, checkedPort, portOk]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The screens: ① while no session holds; ③ while an operation (own or foreign) is under way or has just failed;
-  // ④ once our own install has committed or the wizard has opened the host; otherwise ②.
+  // The screens: the derivation is a pure function (install-progress.ts), keyed on the install this visit owns.
   const failedChecks = check ? check.checks.some(row => row.status === 'fail') : false;
-  const installUnderWay = progress !== null && (progress.busy !== undefined ||
-    ['waiting', 'running', 'stuck', 'failed', 'rolled-back'].includes(progress.status));
   const connectable = check?.installed !== undefined && check.installedIncompatible !== true;
-  const screen: 'connect' | 'checks' | 'install' | 'done' = !session ? 'connect'
-    : opened !== undefined || progress?.status === 'committed' && progress.busy === undefined ? 'done'
-    : installUnderWay ? 'install' : 'checks';
+  const screen = wizardScreenOf({ connected: session !== undefined, opened: opened !== undefined, progress,
+    ...(ownOp.current.id !== undefined && { adopted: ownOp.current.id }) });
   const stage = screen === 'connect' ? 0 : screen === 'checks' ? 1 : screen === 'install' ? 2 : 3;
   const barError = screen === 'checks' ? failedChecks : screen === 'install' &&
     progress !== null && ['failed', 'rolled-back'].includes(progress.status);
   const installable = !failedChecks && candidate !== '' && address.trim() !== '' && hostOnly.test(address.trim()) && portOk;
   const openable = name.trim() !== '';
+  // An adopted progress has no preflight behind it: the version it is installing is the record's own, and the
+  // failure card's retry reuses it instead of sending an empty one.
+  const ownInstall = progress?.op !== undefined && progress.op.id === ownOp.current.id && progress.op.kind === 'install'
+    ? progress.op : undefined;
+  const installing = candidate !== '' ? candidate : ownInstall?.to ?? '';
   const externalPort = namedPort !== undefined && portOk ? namedPort : check?.port;
   const ids = useId();
+
+  /** 「重新检查」/「返回检查」: both drop the polled record first, so a finished operation from an earlier
+   * visit cannot hold the screen, and the preflight that follows is this screen's own fresh answer. */
+  function recheck() {
+    if (!session) return;
+    setProgress(null);
+    void run(async () => { await request(session, { action: 'check', ...(namedPort !== undefined && portOk && { port: namedPort }) }); });
+  }
 
   return <Dialog title={wizardCopy.title} onClose={onClose} size="large">
     <InstallStepBar at={stage} error={barError} />
@@ -311,8 +331,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       </>}
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot">
-        <span className="native-wizard-hint">{target.ok ? wizardCopy.connectHint : wizardCopy.connectBlocked}</span>
-        <Button onClick={onClose}>{wizardCopy.cancel}</Button>
+        {fingerprint === undefined && <span className="native-wizard-hint">{target.ok ? wizardCopy.connectHint : wizardCopy.connectBlocked}</span>}
+        {fingerprint === undefined
+          ? <Button onClick={onClose}>{wizardCopy.cancel}</Button>
+          : <Button onClick={() => { setFingerprint(undefined); setVerified(false); }}>{wizardCopy.back}</Button>}
         <Button kind="primary" disabled={pending || !target.ok || (fingerprint !== undefined && !verified)}
           onClick={() => void login(verified && fingerprint?.hostKey ? fingerprint.hostKey.fingerprint : undefined)}>
           {fingerprint ? wizardCopy.trust : wizardCopy.connect}</Button>
@@ -365,9 +387,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       </>}
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot">
+        {!connectable && !installable && check !== undefined && (failedChecks || candidate === '' && check.versions.length > 0 ||
+          address.trim() === '' || !hostOnly.test(address.trim())) && <span className="native-wizard-hint">
+          {failedChecks ? wizardCopy.installBlocked : candidate === '' ? wizardCopy.noVersions
+            : wizardCopy.addressBlocked}</span>}
+        {connectable && !openable && <span className="native-wizard-hint">{WORKSTATION_COPY.err.name}</span>}
         <Button onClick={backToConnect} disabled={pending || auto}>{wizardCopy.back}</Button>
-        <Button disabled={pending || auto} onClick={() => action({ action: 'check', ...(namedPort !== undefined && portOk && { port: namedPort }) })}>
-          {wizardCopy.recheck}</Button>
+        <Button disabled={pending || auto} onClick={recheck}>{wizardCopy.recheck}</Button>
         {connectable
           ? <Button kind="primary" disabled={pending || auto || !openable}
             onClick={() => void run(async () => { await request(session!, { action: 'open', name: name.trim() }); })}>
@@ -376,19 +402,17 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
             onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate, address: address.trim(),
               ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}>
             {wizardCopy.install}</Button>}
-        {!connectable && !installable && (failedChecks ? <span className="native-wizard-hint">{wizardCopy.installBlocked}</span>
-          : candidate === '' && check && <span className="native-wizard-hint">{wizardCopy.noVersions}</span>)}
-        {connectable && !openable && <span className="native-wizard-hint">{WORKSTATION_COPY.err.name}</span>}
       </footer>
     </section>}
     {screen === 'install' && progress !== null && <InstallScreen
-      progress={progress} version={candidate} stationLog={stationLog} logOpen={logOpen} onLogOpen={setLogOpen}
+      progress={progress} version={installing} stationLog={stationLog} logOpen={logOpen} onLogOpen={setLogOpen}
       notice={notice} error={error} pending={pending} auto={auto} ordinary={ordinary} hostJson={hostJson}
+      sudoPassword={sudoPassword} onSudoPassword={setSudoPassword}
       resumable={progress.busy !== undefined && progress.interrupted === true && progress.busy.release !== undefined &&
         ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
       onEndBusy={endBusyOperation} onResume={resumeInterrupted}
-      onRecheck={() => action({ action: 'check', ...(namedPort !== undefined && portOk && { port: namedPort }) })}
-      onRetry={() => start({ action: 'start', start: { kind: 'install', version: candidate, address: address.trim(),
+      onRecheck={recheck}
+      onRetry={() => start({ action: 'start', start: { kind: 'install', version: installing, address: address.trim(),
         ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}
       onCancel={cancelInstall} onBackground={onClose} />}
     {screen === 'done' && <section aria-labelledby={`${ids}-done`} className="native-wizard-body native-wizard-center">
@@ -409,6 +433,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       <p className="desktop-field-hint">{wizardCopy.nextStep}</p>
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot native-wizard-center-foot">
+        {opened === undefined && !openable && <span className="native-wizard-hint">{WORKSTATION_COPY.err.name}</span>}
         <Button onClick={onClose}>{wizardCopy.close}</Button>
         {opened !== undefined
           ? <span className="native-wizard-hint">{wizardCopy.openedNote}</span>
@@ -421,11 +446,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
 }
 
 /** ③ 安装：its own operation's bar and steps, or another client's busy card or a dead owner's interruption;
- * a failed one gets the reason, the engine's refusal line and the host log, and offers a retry. */
+ * a failed one gets the reason, the engine's refusal line and the host log, and offers a retry — an ordinary
+ * account's sudo password goes with it, asked beside the button again (the first start spent it). */
 function InstallScreen({ progress, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto, ordinary,
-  hostJson, resumable, onEndBusy, onResume, onRecheck, onRetry, onCancel, onBackground }: {
+  hostJson, sudoPassword, onSudoPassword, resumable, onEndBusy, onResume, onRecheck, onRetry, onCancel, onBackground }: {
   progress: NativeProgress; version: string; stationLog?: string; logOpen: boolean; onLogOpen(open: boolean): void;
   notice: string; error: string; pending: boolean; auto: boolean; ordinary: boolean; hostJson: string;
+  sudoPassword: string; onSudoPassword(value: string): void;
   resumable: boolean; onEndBusy(): void; onResume(): void; onRecheck(): void; onRetry(): void; onCancel(): void;
   onBackground(): void;
 }) {
@@ -473,6 +500,10 @@ function InstallScreen({ progress, version, stationLog, logOpen, onLogOpen, noti
     </details>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
+    {failed && ordinary && <Field label={wizardCopy.sudoLabel}>
+      <input type="password" value={sudoPassword} disabled={pending} autoComplete="off"
+        onChange={event => onSudoPassword(event.target.value)} />
+    </Field>}
     <footer className="native-wizard-foot">
       {busy !== undefined || failed
         ? <>

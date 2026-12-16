@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { engineRefusalLine, installBarOf, installStageOf, installStepRows } from '../src/renderer/settings/install-progress.ts';
+import { engineRefusalLine, installBarOf, installStageOf, installStepRows, wizardScreenOf } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -91,4 +91,30 @@ test('a terminal failed marks its row red even without a fail line before it, an
     { step: 'undo-stop', state: 'done' },
     { step: 'undo-commit', state: 'done' },
   ]);
+});
+
+test('the wizard screen follows only its own install: finished records from an earlier visit stay in ②', () => {
+  const screen = (progress: Parameters<typeof wizardScreenOf>[0]['progress'], adopted?: string) =>
+    wizardScreenOf({ connected: true, opened: false, progress, ...(adopted !== undefined && { adopted }) });
+  assert.equal(screen(null), 'checks');
+  // Another client's live operation and a dead owner's record show their own card in ③.
+  assert.equal(screen({ status: 'blocked', events: [], busy: { id: 'op_other' } }), 'install');
+  // A committed uninstall left by an earlier visit does not pass for a finished install: ②, not ④.
+  assert.equal(screen({ status: 'committed', events: [], op: { id: 'op_old', kind: 'uninstall' } }), 'checks');
+  // A failed upgrade from the manage window does not hold the failure card either.
+  assert.equal(screen({ status: 'failed', events: [], op: { id: 'op_up', kind: 'upgrade' } }), 'checks');
+  // An install still under way is adopted on connecting: ③, and its own failure keeps the retry card.
+  const op = { id: 'op_install', kind: 'install', to: '0.3.0-rc.5' };
+  assert.equal(screen({ status: 'running', events: [], op }), 'install');
+  assert.equal(screen({ status: 'failed', events: [], op }, 'op_install'), 'install');
+  assert.equal(screen({ status: 'stuck', events: [], op }), 'install');
+  // The same finished record, unadopted, is an earlier visit's outcome: ②.
+  assert.equal(screen({ status: 'failed', events: [], op }), 'checks');
+  assert.equal(screen({ status: 'committed', events: [], op }), 'checks');
+  // This visit's own install commits into ④; an opened host is ④ whatever the record says.
+  assert.equal(screen({ status: 'committed', events: [], op }, 'op_install'), 'done');
+  assert.equal(wizardScreenOf({ connected: true, opened: true, progress: null }), 'done');
+  // No session is ①; a blocked answer without a busy card stays in ②.
+  assert.equal(wizardScreenOf({ connected: false, opened: false, progress: null }), 'connect');
+  assert.equal(screen({ status: 'blocked', events: [] }), 'checks');
 });
