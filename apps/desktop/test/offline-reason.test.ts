@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/main/offline-reason.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hostVersionIssue, offlineReasonOf } from '../src/main/offline-reason.ts';
+import { hostVersionIssue, offlineReasonOf, versionAnswerOf } from '../src/main/offline-reason.ts';
 
 test('a probe\'s failure code says why the row is offline: unreachable for a network failure or an unrecognizable answer, a changed pinned certificate otherwise', () => {
   for (const code of ['unreachable', 'timeout', 'not-workstation'] as const) {
@@ -16,6 +16,14 @@ test('failure codes the reason lines say nothing about keep the plain offline ba
   for (const code of ['rate-limited', 'key-rejected', 'load-failed', 'busy', 'host-mismatch'] as const) {
     assert.equal(offlineReasonOf(code, true), undefined, code);
   }
+});
+
+test('a /api/version answer\'s status carries a verdict only when the declaration arrived', () => {
+  assert.equal(versionAnswerOf(200), 'body');
+  // A host without the endpoint declares nothing this client could ever work with.
+  assert.equal(versionAnswerOf(404), 'invalid');
+  // A restarting host\'s passing 502, or any other status, is no answer: the open goes on and fails in its own words.
+  for (const status of [301, 400, 401, 500, 502, 503]) assert.equal(versionAnswerOf(status), 'none', String(status));
 });
 
 test('the version declaration is judged by the native connect\'s rules', () => {

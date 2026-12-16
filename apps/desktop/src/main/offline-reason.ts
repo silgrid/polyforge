@@ -16,6 +16,15 @@ export function offlineReasonOf(code: WorkstationFailureCode, pinned: boolean): 
   return undefined;
 }
 
+/** What the HTTP status of a /api/version answer is: the body carries the declaration to judge; the endpoint is
+ * missing, so the host declares nothing this client could work with; or no answer — a restarting host's passing
+ * 502 — which is not a verdict on the host's version. */
+export function versionAnswerOf(status: number): 'body' | 'invalid' | 'none' {
+  if (status === 200) return 'body';
+  if (status === 404) return 'invalid';
+  return 'none';
+}
+
 /** What of a host's /api/version declaration this client cannot work with; undefined when the host opens. */
 export type HostVersionIssue =
   | { issue: 'invalid' }
