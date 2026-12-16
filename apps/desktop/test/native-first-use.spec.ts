@@ -25,7 +25,7 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
@@ -139,7 +139,7 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
@@ -161,8 +161,9 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
             if (input.action === 'poll') return { ok: true, progress: null };
             if (input.action === 'check') return { ok: true, check: checks++ === 0
               ? { checks: [
-                { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
-                { id: 'tools', status: 'fail', message: '请安装 curl、tar、sha256sum、systemd-run 和 openssl。' },
+                { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
+                { id: 'tools', status: 'fail', message: '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。' },
+                { id: 'legacy-units', status: 'fail', message: '发现旧的 systemd 单元，请先移除后重试。' },
                 { id: 'ports', status: 'fail', message: '端口 8443 被 caddy 占用。' }], versions: [], port: 8443 }
               : { checks: passChecks, port: 8443, versions: [
                 { version: '0.3.0-rc.4-local.20261211T0930', source: { type: 'dev' },
@@ -182,7 +183,11 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
     await trustConnection(dialog);
     await expect(dialog.getByText('端口 8443 被 caddy 占用。')).toBeVisible();
     // A failed check names its fix, the bar marks ② red, and 安装 stays gray with the reason beside it.
-    await expect(dialog.getByText('apt-get install -y curl tar sha256sum systemd-run openssl')).toBeVisible();
+    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup openssl')).toBeVisible();
+    const legacyFix = dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]');
+    await expect(legacyFix).toContainText('systemctl disable --now polyforge-station.service polyforge-aihub.service');
+    await expect(legacyFix).toContainText('rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service');
+    await expect(legacyFix).not.toContainText('sudo ');
     await expect(dialog.locator('.workstation-dialog-steps li[data-error="true"]')).toHaveText(/检查/);
     // The stage that finished shows its ✓ mark, the failed one its !.
     await expect(dialog.locator('.workstation-dialog-steps li[data-state="done"]')).toHaveText('✓连接');
@@ -221,10 +226,10 @@ test('a failed install shows the engine line above the auto-opened log, and offe
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
-      const stationLog = '12:42:47 pf daemon: refusing to start: default Cell (/var/lib/polyforge/station/config/config.toml)\n' +
-        '12:42:52 station: engine down, retry in 30s';
+      const stationLog = 'pf daemon: refusing to start: default Cell (/var/lib/polyforge/station/config/config.toml)\n' +
+        'station: engine down, retry in 30s';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
@@ -415,7 +420,7 @@ test('an interrupted operation checks the version neutrally before offering the 
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
@@ -487,7 +492,7 @@ test('an interrupted card can abandon its saved record and return to the checks 
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
-      const passChecks = [{ id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' }];
+      const passChecks = [{ id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }];
       let abandoned = false, failCheck = true;
       Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
@@ -529,7 +534,7 @@ test('an interrupted card can abandon its saved record and return to the checks 
     await dialog.getByRole('button', { name: '放弃这条记录' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
       ['fixture-session', { action: 'abandon' }]);
-    await expect(dialog.getByText('Linux x86_64 · systemd 已运行。')).toBeVisible();
+    await expect(dialog.getByText('Linux amd64 已支持。')).toBeVisible();
     await expect(dialog.getByText('上次操作中断，正在确认版本…')).toHaveCount(0);
   } finally {
     await launcher.close();
@@ -537,7 +542,7 @@ test('an interrupted card can abandon its saved record and return to the checks 
   }
 });
 
-test('an ordinary account sends its sudo password once with the install and the dialog forgets it', async ({ page }) => {
+test('an ordinary account sees no sudo password field and runs legacy unit cleanup with sudo', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'native-first-use-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
   try {
@@ -547,10 +552,11 @@ test('an ordinary account sends its sudo password once with the install and the 
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
-        { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
+        { id: 'legacy-units', status: 'pass', message: '没有旧的 systemd 单元。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
+      let checks = 0;
       Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
@@ -564,8 +570,10 @@ test('an ordinary account sends its sudo password once with the install and the 
           close: async (id: string) => { calls.push(id); },
           action: async (id: string, input: { action: string }) => {
             calls.push([id, input]);
-            if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+            if (input.action === 'check') return { ok: true, check: checks++ === 0
+              ? { checks: [{ id: 'legacy-units', status: 'fail', message: '发现旧的 systemd 单元，请先移除后重试。' }],
+                versions: [], port: 8443 }
+              : { checks: passChecks, versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
             if (input.action === 'poll') return { ok: true, progress: null };
             return { ok: true };
           },
@@ -579,14 +587,18 @@ test('an ordinary account sends its sudo password once with the install and the 
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
-    const password = dialog.getByLabel(/sudo 密码/);
-    await password.fill('fixture-sudo-secret');
+    await expect(dialog.getByText('发现旧的 systemd 单元，请先移除后重试。')).toBeVisible();
+    await expect(dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]')).toContainText(
+      'sudo rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service');
+    await expect(dialog.getByLabel(/sudo 密码/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: '重新检查' }).click();
+    await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
     await dialog.getByRole('button', { name: '安装', exact: true }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
       'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
-        address: 'fixture.example.invalid', port: 8443 }, password: 'fixture-sudo-secret' },
+        address: 'fixture.example.invalid', port: 8443 } },
     ]);
-    await expect(password).toHaveValue('');
+    await expect(dialog.getByLabel(/sudo 密码/)).toHaveCount(0);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -603,7 +615,7 @@ test('an earlier visit\'s finished uninstall does not pass for a finished instal
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
@@ -661,7 +673,7 @@ test('an install adopted on reconnecting retries with the record\'s version, not
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
@@ -725,7 +737,7 @@ test('a stuck install offers 强制继续 and a manual 查询操作进度 once t
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
@@ -779,75 +791,6 @@ test('a stuck install offers 强制继续 and a manual 查询操作进度 once t
     const before = await polls();
     await dialog.getByRole('button', { name: '查询操作进度' }).click();
     await expect.poll(polls).toBeGreaterThan(before);
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
-});
-
-test('an ordinary account\'s failed install asks for the sudo password again beside 重试', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const calls: unknown[] = [];
-      const noop = () => {};
-      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
-      const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
-        { id: 'tools', status: 'pass', message: '安装工具齐全。' },
-        { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
-        { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
-      let started = false, polls = 0;
-      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
-        workstations: async () => [], localAvailability: async () => null,
-        nativeSetup: {
-          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
-          connect: async (input: { trust?: string }) => {
-            calls.push(input);
-            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
-              : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
-          },
-          close: async (id: string) => { calls.push(id); },
-          action: async (id: string, input: { action: string }) => {
-            calls.push([id, input]);
-            if (input.action === 'poll') return started ? (polls++ < 1
-              ? { ok: true, progress: { status: 'running', op: { id: 'op_install', kind: 'install', to: version }, events: [
-                { step: 'host-files', ev: 'start', t: '2026-12-16T12:00:05Z' }] } }
-              : { ok: true, progress: { status: 'failed', op: { id: 'op_install', kind: 'install', to: version },
-                reason: 'sudo 密码不对', events: [
-                  { step: 'claim', ev: 'fail', code: 'sudo', t: '2026-12-16T12:00:10Z' }] } })
-              : { ok: true, progress: null };
-            if (input.action === 'station-log') return { ok: true, stationLog: '' };
-            if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
-            if (input.action === 'start') { started = true; return { ok: true }; }
-            return { ok: true };
-          },
-        },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
-    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
-    await dialog.getByLabel('登录账户').fill('installer');
-    await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
-    await page.getByRole('button', { name: '登录服务器', exact: true }).click();
-    await trustConnection(dialog);
-    // The first start spends the sudo password; the failure card asks for it again beside 重试.
-    await dialog.getByLabel(/sudo 密码/).fill('fixture-sudo-secret');
-    await dialog.getByRole('button', { name: '安装', exact: true }).click();
-    await expect(dialog.getByText('sudo 密码不对')).toBeVisible({ timeout: 10000 });
-    const again = dialog.getByLabel(/sudo 密码/);
-    await expect(again).toHaveValue('');
-    await again.fill('fixture-sudo-again');
-    await dialog.getByRole('button', { name: '重试' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
-        address: 'fixture.example.invalid', port: 8443 }, password: 'fixture-sudo-again' },
-    ]);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -1011,7 +954,7 @@ test('an installed host opens the connect screen with only its four details and 
         ...(clientOld && { installedIncompatible: true }),
         checks: [{ id: 'linux', status: 'pass', message: '仅支持 Linux amd64 或 arm64。' },
           { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
-          { id: 'systemd', status: 'pass', message: 'systemd 已运行。' },
+          { id: 'owner', status: 'pass', message: '主机文件归属正确。' },
           failing ? { id: 'host-files', status: 'fail', message: '无法读取主机的配置、证书或主机密钥。' }
             : { id: 'host-files', status: 'pass', message: '主机配置、证书和主机密钥可读取。' }],
         connect: { version, origin: 'https://existing.example.invalid:8443', hostname: 'server-name', owner: 'root',
@@ -1107,7 +1050,7 @@ test('a repin that starts a fresh install does not send the saved row id on open
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:repin-install' };
       const version = '0.3.0-rc.5-local.20261211T1200';
       const passChecks = [
-        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
       let started = false, installed = false, polls = 0;
@@ -1189,7 +1132,7 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
       let pendingCheck: (() => void) | undefined, pendingStart: (() => void) | undefined;
       let delayCheck = true, expired = false, waiting = false;
       const check = { mode: 'install', port: 8443, versions: [{ version, source: { type: 'dev' } }],
-        checks: [{ id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' }] };
+        checks: [{ id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }] };
       Object.assign(window, { setupCalls: calls, releaseCheck: () => pendingCheck?.(), releaseStart: () => pendingStart?.(),
         setExpired: () => { expired = true; }, setWaiting: () => { expired = false; waiting = true; },
         polyforgeLauncher: { dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,

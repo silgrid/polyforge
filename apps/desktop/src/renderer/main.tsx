@@ -7,7 +7,6 @@ import { signedIn } from './browser-pairing.ts';
 import { InstallGuide } from './InstallGuide.tsx';
 import { PairLanding, pairingPath, takePairingFragment } from './PairLanding.tsx';
 import { browserTransport } from './browser-transport.ts';
-import { ConnectionBar } from './ConnectionBar.tsx';
 import { LoginRenewal } from './LoginRenewal.tsx';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { captureInstallPrompt, followThemeColor, inAppShell, registerAppWorker, standalone, takeInstallGuide } from './pwa.ts';
@@ -37,8 +36,7 @@ function startApp() {
     const [open, setOpen] = useState(guide);
     return open ? <InstallGuide onClose={() => setOpen(false)} /> : null;
   }
-  // <ConnectionBar>: the page's one notice of a lost connection to the host, and of too many pages on HTTP/1.1 (ConnectionBar.tsx).
-  root.render(<BootStatus><TopicContext.Provider value={transport.subscribeTopic}><App transport={transport} /></TopicContext.Provider><LoginRenewal renewal={transport.renewal} /><ConnectionBar />
+  root.render(<BootStatus><TopicContext.Provider value={transport.subscribeTopic}><App transport={transport} /></TopicContext.Provider><LoginRenewal renewal={transport.renewal} />
     <ToastHost /><Guide /></BootStatus>);
 }
 

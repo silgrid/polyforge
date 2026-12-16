@@ -4,11 +4,15 @@ import type { NativeRemoteBridge, NativeSetupSsh } from '../shared/native-remote
 export const NATIVE_SETUP = {
   identity: 'launcher:native-identity', connect: 'launcher:native-connect',
   action: 'launcher:native-action', close: 'launcher:native-close',
+  // Same channel as shared/native-remote-bridge.ts's LAUNCHER_NATIVE_CHECK (not imported: a shared runtime module would
+  // join the two preload bundles into a chunk the sandboxed preload cannot load).
+  check: 'launcher:native-check',
 } as const;
 
 export const STATUS = 'launcher:status';
 /** The saved hosts (invoke) and, main → launcher, each change of the list or a status. */
 export const WORKSTATIONS = 'launcher:workstations';
+export const WORKSTATIONS_REFRESH = 'launcher:workstations-refresh';
 export const WORKSTATIONS_CHANGED = 'launcher:workstations-changed';
 export const OPEN_WORKSTATION = 'launcher:open-workstation';
 export const ADD_WORKSTATION = 'launcher:add-workstation';
@@ -57,7 +61,7 @@ export const MANAGE_WORKSTATION = { invoke: 'launcher:manage-workstation' } as c
 /** Polyforge Dev's first-start import card: status, run and skip on the launcher's own page. */
 export const IMPORT_OFFER = { status: 'launcher:import-offer', run: 'launcher:import-run', skip: 'launcher:import-skip' } as const;
 export type ImportStatus = { available: boolean; source?: string; hosts?: number };
-export type ImportResult = { ok: true; hosts: number; copied: string[] } | { ok: false; message: string };
+export type ImportResult = { ok: true; hosts: number; copied: string[]; notice?: string } | { ok: false; message: string };
 /**
  * Whether the app shows dark colours (nativeTheme.shouldUseDarkColors, the source of the window background): read
  * synchronously at page load, then sent on each change. prefers-color-scheme does not follow nativeTheme on Linux.
@@ -79,9 +83,11 @@ export type QuitView = { phase: 'stopping' | 'slow'; seconds: number; remote: bo
 /** A row of the launcher's host list: this Mac's host (when it runs) first, then the saved remote hosts. */
 export type LauncherWorkstation = Omit<ClientWorkstation, 'current' | 'install'>;
 export type Launcher = {
-  nativeSetup: NativeSetupSsh & Pick<NativeRemoteBridge, 'action'>;
+  nativeSetup: NativeSetupSsh & Pick<NativeRemoteBridge, 'action' | 'check'>;
   /** The saved hosts; their statuses update in the background and arrive through onWorkstations. */
   workstations: () => Promise<LauncherWorkstation[]>;
+  /** Probes every saved host now and returns the refreshed rows. */
+  refreshWorkstations: () => Promise<LauncherWorkstation[]>;
   onWorkstations: (listener: (rows: LauncherWorkstation[]) => void) => void;
   /** Shows a host: a kept page at once, a remote one after signing in with its saved key. */
   openWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;

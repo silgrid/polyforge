@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { loginStreams, onLoginStreams } from '@polyforge/ui/kit/browser';
@@ -6,6 +6,7 @@ import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-
 import type { BarState } from './connection-bar-state.ts';
 import { CloseIcon } from '@polyforge/ui/kit/components';
 import { Button } from '@polyforge/ui/kit/components';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import './connection-bar.css';
 import { revealSendQueue } from '@polyforge/ui/session/model';
 
@@ -24,7 +25,7 @@ const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
  * on a page loaded over HTTP/1.1. No request and no timer: the count comes with the stream's first frame. Closed once
  * (✕), it stays closed for the page's life.
  */
-export function ConnectionBar() {
+export function ConnectionBar({ onCheck }: { onCheck?(): void } = {}) {
   const connection = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const streams = useSyncExternalStore(onLoginStreams, loginStreams);
   const [protocol] = useState(pageProtocol);
@@ -40,6 +41,15 @@ export function ConnectionBar() {
     return () => clearTimeout(timer);
   }, [connection, bar, woken]);
   useEffect(watchSystem, []);
+  // The Mac app's hosts learn of a shown drop and its recovery; main probes once before marking the row disconnected.
+  const reported = useRef(false);
+  useEffect(() => {
+    const down = bar.phase === 'down';
+    if (down === reported.current) return;
+    reported.current = down;
+    const app = (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
+    app?.workstations?.reportConnection?.(down);
+  }, [bar.phase]);
 
   if (bar.phase === 'hidden') {
     const hint = hintClosed ? null : poolHint(protocol, streams);
@@ -56,6 +66,7 @@ export function ConnectionBar() {
     {/* The count opens the send queue of the session whose message waits longest (SendQueueList.tsx). */}
     {copy.pending && <button type="button" className="connection-bar-pending" onClick={revealSendQueue}>{copy.pending}</button>}
     {copy.retry && <Button size="small" onClick={retryConnections}>{copy.retry}</Button>}
+    {bar.phase === 'down' && onCheck && <Button size="small" onClick={onCheck}>{WORKSTATION_COPY.offline.check}</Button>}
   </div>;
 }
 

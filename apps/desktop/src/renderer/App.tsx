@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { WorkRow, Workspace } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
+import { ConnectionBar } from './ConnectionBar.tsx';
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
 import { PrepDecision, ReleaseDecision, RunPane } from '@polyforge/ui/execution';
@@ -12,7 +13,7 @@ import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
-import { hostHeartbeatMs, idleTimeoutMs, onHostNotice } from '@polyforge/ui/kit/browser';
+import { connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
 import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
@@ -91,6 +92,8 @@ const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.
 const NativeManageWindow = lazyView(() => import('./settings/NativeManageWindow.tsx').then(module => module.NativeManageWindow),
   // The loading stand-in's static title, like the install dialog's own above; the name arrives with the window.
   ({ onClose }, failed) => <LoadDialog view="管理主机" failed={failed} onClose={onClose} />);
+const HostCheckWindow = lazyView(() => import('./settings/HostCheckWindow.tsx').then(module => module.HostCheckWindow),
+  ({ onClose }, failed) => <LoadDialog view="检查主机" failed={failed} onClose={onClose} />);
 
 /** The page's own wiring the 调试 panel reads (connection-bar-state.ts, kit/browser page-stream.ts), one object for the page's life. */
 const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartbeatMs, idleTimeoutMs, protocolOf };
@@ -124,6 +127,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
   const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
     { name: string; session: string }>();
+  // 「检查」窗口：主机菜单的行条目，或断连条的按钮。当前宿主行按 origin 匹配。
+  const [hostCheck, setHostCheck] = useState<ClientWorkstation>();
+  const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
+  const checkableRow = (() => {
+    const row = hosts?.current ?? hosts?.rows?.find(item => item.origin === origin);
+    return row && !row.local && !row.legacy && !phone && nativeAvailable && nativeRemote ? row : undefined;
+  })();
+  const liveCheckRow = hostCheck === undefined ? undefined : hosts?.rows?.find(item => item.id === hostCheck.id) ?? hostCheck;
   const openNativeManage = async (row: ClientWorkstation) => {
     if (row.local || row.legacy || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
     const targets = await remoteInstallBridge()?.targets().catch(() => undefined);
@@ -138,6 +149,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
+    <ConnectionBar onCheck={checkableRow ? () => setHostCheck(checkableRow) : undefined} />
     <SessionNavigation state={state} />
     {!railFolded && <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />}
     <header className="shell-topbar">
@@ -148,7 +160,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onNative={nativeAvailable ? () => { setSettings(undefined); setMobileNav(false); setDialog('native-remote'); } : undefined}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
-        onManage={row => void openNativeManage(row)} />}
+        onManage={row => void openNativeManage(row)}
+        onCheck={nativeAvailable && nativeRemote ? row => setHostCheck(row) : undefined} />}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
@@ -336,6 +349,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
         savedHostId={nativeManage.row.id} onClose={() => setNativeManage(undefined)} />
       : <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh} entry={{ name: nativeManage.name, online: true }}
         attached={{ session: nativeManage.session }} onClose={() => setNativeManage(undefined)} />)}
+    {hostCheck && liveCheckRow && nativeRemote && <HostCheckWindow bridge={nativeRemote} ssh={nativeSsh}
+      savedHostId={hostCheck.id} name={liveCheckRow.name} entryDown={liveCheckRow.status !== 'online' || link.down}
+      onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
+      onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
     {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate bridge={nativeRemote} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>

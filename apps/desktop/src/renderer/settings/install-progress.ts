@@ -152,8 +152,7 @@ export function installBarOf(rows: readonly InstallStepRow[], done?: 'committed'
 }
 
 /** The install failure card's engine line: the host log's last `pf daemon:` line — the engine's own refusal to
- * start, quoted above the log tail it came from. journalctl prefixes its lines with a time and host, so the quote
- * starts at the verdict itself, not at the timestamp in front of it. */
+ * start, quoted above the log tail it came from. The quote starts at the verdict itself if the line carries a prefix. */
 export function engineRefusalLine(log: string | undefined): string | undefined {
   if (!log) return undefined;
   for (const line of log.split('\n').reverse()) {

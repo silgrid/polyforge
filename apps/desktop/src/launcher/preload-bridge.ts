@@ -4,7 +4,7 @@
 import type { IpcRenderer } from 'electron';
 import {
   ABORT_WORKSTATION, ADD_WORKSTATION, EDIT_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, NATIVE_SETUP, OPEN_WORKSTATION,
-  QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
+  QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED, WORKSTATIONS_REFRESH,
 } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
 
@@ -15,8 +15,10 @@ export function launcherBridge(ipc: IpcRenderer): Launcher {
       connect: input => ipc.invoke(NATIVE_SETUP.connect, input),
       action: (session, action) => ipc.invoke(NATIVE_SETUP.action, session, action),
       close: id => ipc.invoke(NATIVE_SETUP.close, id),
+      check: (hostId, input) => ipc.invoke(NATIVE_SETUP.check, hostId, input),
     },
     workstations: () => ipc.invoke(WORKSTATIONS),
+    refreshWorkstations: () => ipc.invoke(WORKSTATIONS_REFRESH),
     onWorkstations: listener => {
       ipc.on(WORKSTATIONS_CHANGED, (_event, rows: LauncherWorkstation[]) => listener(rows));
     },

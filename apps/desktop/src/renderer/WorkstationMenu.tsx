@@ -42,10 +42,12 @@ export type WorkstationMenuProps = {
    * host's own page there), where a host that does not open is mended or removed.
    */
   onManage?(row: ClientWorkstation): void;
+  /** 「检查」 on a saved remote host: this page's host check window. */
+  onCheck?(row: ClientWorkstation): void;
 };
 
 /** A row as the menu draws it: the Mac app's host or the phone app's, its second line and the mark after it. */
-type Row = { id: string; name: string; hint: string; current: boolean; badge?: string };
+type Row = { id: string; name: string; hint: string; current: boolean; badge?: string; checkable: boolean };
 /** An address without its tailnet suffix: the scheme, the host's first label and a port that is not the default. */
 function shortOrigin(origin: string) {
   try {
@@ -76,20 +78,20 @@ function macHint(row: ClientWorkstation) {
 }
 const macRow = (row: ClientWorkstation): Row => ({
   id: row.id, name: shortHostName(row.name), hint: macHint(row), current: row.current,
-  badge: macBadge(row),
+  badge: macBadge(row), checkable: !row.local && !row.legacy,
 });
 const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };
 /** The app's reason (offline, refused) under the name, else its address; a host that removed this phone: pair again. */
 const phoneRow = (row: AppHost): Row => ({
   id: row.id, name: shortHostName(row.name), hint: row.status === 'revoked' ? menu.revokedHint : row.detail ?? shortOrigin(row.origin), current: row.current,
-  badge: phoneBadges[row.status],
+  badge: phoneBadges[row.status], checkable: false,
 });
 
 /**
  * The top bar's host menu (design workstation.js:47-57): the hosts, the shown one checked, and 「添加远程主机」; in the Mac
  * app each row ends in 「管理…」 (⋯).
  */
-export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onNative, onKeyRejected, onManage }: WorkstationMenuProps) {
+export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onNative, onKeyRejected, onManage, onCheck }: WorkstationMenuProps) {
   const ownRef = useRef<HTMLDetailsElement>(null);
   const details = ref ?? ownRef;
   const [phoneList, setPhoneList] = useState<AppHost[]>();
@@ -147,6 +149,13 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     if (row) onManage?.(row);
   }
 
+  /** 「检查」: the menu closes and the host check window opens for that saved row. */
+  function check(id: string) {
+    const row = hosts?.rows?.find(item => item.id === id);
+    close();
+    if (row) onCheck?.(row);
+  }
+
   return <details ref={details} className="shell-station-menu" onToggle={event => {
     if (!event.currentTarget.open) return;
     hosts?.refresh();
@@ -165,10 +174,14 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
           <Icon name="station" /><span><strong>{row.name}</strong><small>{row.hint}</small></span>
           {row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
         </button>;
-        return !phone && onManage ? <div key={row.id} className="shell-station-row">{option}
-          <button type="button" className="shell-button shell-station-manage" aria-label={menu.manageRow(row.name)} title={menu.manage}
-            disabled={disabled} onClick={() => manage(row.id)}><Icon name="more" /></button>
-        </div> : <Fragment key={row.id}>{option}</Fragment>;
+        const checkButton = !phone && onCheck && row.checkable
+          ? <button type="button" className="shell-button shell-station-manage shell-station-check" disabled={disabled}
+            onClick={() => check(row.id)}>{offlineCopy.check}</button> : undefined;
+        const manageButton = !phone && onManage
+          ? <button type="button" className="shell-button shell-station-manage" aria-label={menu.manageRow(row.name)} title={menu.manage}
+            disabled={disabled} onClick={() => manage(row.id)}><Icon name="more" /></button> : undefined;
+        return checkButton || manageButton ? <div key={row.id} className="shell-station-row">{option}{checkButton}{manageButton}</div>
+          : <Fragment key={row.id}>{option}</Fragment>;
       }) : <button type="button" className="shell-button shell-station-option" aria-current="true" disabled={disabled} onClick={close}>
         <Icon name="station" /><span><strong>{name}</strong><small>{own.local ? menu.localHint : own.origin}</small></span><Icon name="check" />
       </button>}

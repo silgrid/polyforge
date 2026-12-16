@@ -81,6 +81,7 @@ test('in the Android app the shell reports its reconnecting to the page: a short
   expect(box.y, 'at the top of the page').toBeLessThan(80);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width, 'inside the screen').toBeLessThanOrEqual(width);
+  await expect(bar(page).getByRole('button', { name: '检查', exact: true })).toHaveCount(0);
   const retry = bar(page).getByRole('button', { name: '立即重试', exact: true });
   expect((await retry.boundingBox())!.height, 'a touch target').toBeGreaterThanOrEqual(32);
   if (shots && width === 390) await page.screenshot({ path: `${shots}/after-phone-390-android-down.png` });

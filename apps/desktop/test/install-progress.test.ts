@@ -66,8 +66,7 @@ test('the engine refusal line is the last pf daemon: line of the host log', () =
   assert.equal(engineRefusalLine('station: engine down\npf daemon: refusing to start: default Cell\nstation: engine down, retry in 30s'),
     'pf daemon: refusing to start: default Cell');
   assert.equal(engineRefusalLine('pf daemon: older verdict\npf daemon: newer verdict'), 'pf daemon: newer verdict');
-  // journalctl's own prefix (a time, the host) gives way to the verdict the card quotes.
-  assert.equal(engineRefusalLine('Dec 16 12:42:47 box pf daemon: refusing to start: default Cell'),
+  assert.equal(engineRefusalLine('station: prefix pf daemon: refusing to start: default Cell'),
     'pf daemon: refusing to start: default Cell');
 });
 

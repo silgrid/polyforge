@@ -114,23 +114,24 @@ function offlineText(row: LauncherWorkstation) {
 
 type Repair = { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> };
 
-/** The repair buttons an offline row offers for its reason (or a plain offline row's reconnect/manage). */
+/** The repair buttons an offline row offers for its reason (or a plain offline row's reconnect/manage); 检查 leads. */
 function repairsFor(row: LauncherWorkstation): Repair[] {
   const reason = row.offlineReason;
+  const check: Repair = { id: 'check', label: copy.offline.check, run: async trigger => { await checkHost(row, trigger); } };
   const reconnect: Repair = { id: 'reconnect', label: copy.offline.reconnect, run: async () => { await open(row); } };
   const manage: Repair = { id: 'manage', label: copy.offline.manage, run: async trigger => { await manageHost(row, trigger); } };
   const repin: Repair = { id: 'repin', label: copy.offline.repin, run: async trigger => { await repinRow(row, trigger); } };
   const edit: Repair = { id: 'edit', label: copy.offline.edit, run: async () => { openEditDialog(row); } };
   if (!reason) {
-    if (row.status === 'host-mismatch') return [edit, repin];
-    return [reconnect, manage];
+    if (row.status === 'host-mismatch') return [check, edit, repin];
+    return [check, reconnect, manage];
   }
-  if (reason === 'unreachable') return [reconnect, manage];
-  if (reason === 'cert-untrusted' || reason === 'cert-mismatch') return [repin, reconnect];
-  if (reason === 'auth-expired') return [{ id: 'repin', label: copy.offline.updateKey, run: repin.run }, manage];
-  if (reason === 'incompatible') return [manage];
-  if (reason === 'https-required') return [edit];
-  return [reconnect, manage];
+  if (reason === 'unreachable') return [check, reconnect, manage];
+  if (reason === 'cert-untrusted' || reason === 'cert-mismatch') return [check, repin, reconnect];
+  if (reason === 'auth-expired') return [check, { id: 'repin', label: copy.offline.updateKey, run: repin.run }, manage];
+  if (reason === 'incompatible') return [check, manage];
+  if (reason === 'https-required') return [check, edit];
+  return [check, reconnect, manage];
 }
 
 /** This Mac's own row's button, by the row's phase: install while the host is absent, start while it is stopped. */
@@ -297,6 +298,7 @@ function renderHosts() {
           menu.setAttribute('role', 'menu');
           menu.setAttribute('aria-label', copy.rowMenu.more(row.name));
           const entries: { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> | void }[] = [
+            { id: 'check', label: copy.offline.check, run: trigger => checkHost(row, trigger) },
             { id: 'edit', label: copy.rowMenu.edit, run: () => { openEditDialog(row); } },
             { id: 'repin', label: copy.rowMenu.repin, run: trigger => repinRow(row, trigger) },
             { id: 'manage', label: copy.rowMenu.manage, run: trigger => manageHost(row, trigger) },
@@ -366,7 +368,7 @@ importRun.addEventListener('click', async () => {
       if (!result.ok) { importStatus.textContent = copy.importHosts.failed(result.message); return; }
       importOffer.hidden = true;
       await refreshHosts();
-      showStatus((result as { notice?: string }).notice ?? copy.importHosts.done(result.hosts));
+      showStatus(result.notice ?? copy.importHosts.done(result.hosts));
     } catch (error) {
       importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : '');
     }
@@ -430,6 +432,18 @@ async function localAction(row: LauncherWorkstation, action: 'install' | 'start'
       showStatus(result.ok ? (action === 'clean' ? copy.localHost.cleanDone : '') : result.message);
     } catch {
       showStatus('无法操作本机主机，请重试。');
+    }
+  });
+}
+
+/** A saved row's 「检查」: the status/start window over its saved SSH target; 启动 就绪后重新探测所有行. */
+async function checkHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
+  await runAction(`check:${row.id}`, copy.hostCheck.checking, async () => {
+    try {
+      const { openNativeCheck } = await import('./native-check.tsx');
+      await openNativeCheck(trigger, row);
+    } catch {
+      showStatus(copy.hostCheck.openFailed);
     }
   });
 }
