@@ -266,8 +266,6 @@ export const WORKSTATION_COPY = {
     publicKeySummary: '还没授权？把应用公钥加到服务器的 ~/.ssh/authorized_keys',
     connect: '连接',
     connectBlocked: '请先填写有效的服务器地址和端口。',
-    /** An action the bridge refused without a shaped failure of its own. */
-    failed: '操作失败，请重试。',
     verified: '我已核对，指纹一致',
     trust: '信任并连接',
     back: '返回',
@@ -300,6 +298,8 @@ export const WORKSTATION_COPY = {
     copyDiagnostic: '复制诊断信息',
     backToCheck: '返回检查',
     retry: '重试',
+    /** ④/失败卡: hand this dialog's SSH session to the manage window. */
+    manage: '管理主机',
     /** ④ 完成。 */
     doneTitle: '主机已装好',
     rowName: '名称',

@@ -109,6 +109,16 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
       'fixture-session', { action: 'open', name: 'Fixture Linux' },
     ]);
+    // 管理主机 hands the wizard's own session over: the manage window opens attached, reads the host through it,
+    // and closing it leaves the wizard's dialog open.
+    await dialog.getByRole('button', { name: '管理主机' }).click();
+    const manage = page.getByRole('dialog', { name: '管理 Fixture Linux' });
+    await expect(manage).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'check-uninstall' }]);
+    await manage.getByLabel('关闭').click();
+    await expect(manage).toHaveCount(0);
+    await expect(dialog).toBeVisible();
     await dialog.getByLabel('关闭').click();
     await expect(dialog).toHaveCount(0);
   } finally {
@@ -270,6 +280,12 @@ test('a failed install shows the engine line above the auto-opened log, and offe
       'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
+    // The failure card hands the session to the manage window too.
+    await dialog.getByRole('button', { name: '管理主机' }).click();
+    const manage = page.getByRole('dialog', { name: '管理 fixture.example.invalid' });
+    await expect(manage).toBeVisible();
+    await manage.getByLabel('关闭').click();
+    await expect(manage).toHaveCount(0);
     await dialog.getByRole('button', { name: '返回检查' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
       ['fixture-session', { action: 'check', port: 8443 }]);
@@ -566,6 +582,76 @@ test('an install adopted on reconnecting retries with the record\'s version, not
       'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
         address: 'fixture.example.invalid' } },
     ]);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('a stuck install offers 强制继续 and a manual 查询操作进度 once the auto-poll stops', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      const noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+      const version = '0.3.0-rc.5-local.20261211T1200';
+      const passChecks = [
+        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'tools', status: 'pass', message: '安装工具齐全。' },
+        { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
+        { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
+      // The install stops on the host's busy wait: stuck, but still accepting its own requests.
+      let started = false;
+      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => {
+            calls.push(input);
+            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+              : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
+          },
+          close: async (id: string) => { calls.push(id); },
+          action: async (id: string, input: { action: string }) => {
+            calls.push([id, input]);
+            if (input.action === 'poll') return started ? { ok: true, progress: { status: 'stuck',
+              reason: '等待主机空闲超时', op: { id: 'op_install', kind: 'install', to: version },
+              requestTarget: { id: 'op_install', attempt: 1 },
+              events: [{ step: 'claim', ev: 'done', t: '2026-12-16T12:00:00Z' },
+                { step: 'pause', ev: 'wait', t: '2026-12-16T12:01:00Z' }] } } : { ok: true, progress: null };
+            if (input.action === 'check') return { ok: true, check: { checks: passChecks,
+              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+            if (input.action === 'request') return { ok: true, requested: true };
+            if (input.action === 'start') { started = true; return { ok: true }; }
+            return { ok: true };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '安装远程 Linux 原生主机' }).click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await trustConnection(dialog);
+    await dialog.getByRole('button', { name: '安装', exact: true }).click();
+    // The stuck operation keeps ③ with its reason; the auto-poll stopped, so the manual one offers itself.
+    await expect(dialog.getByText('等待主机空闲超时')).toBeVisible({ timeout: 10000 });
+    const polls = () => page.evaluate(() =>
+      (Reflect.get(window, 'setupCalls') as [string, { action?: string }][])
+        .filter(entry => Array.isArray(entry) && entry[1]?.action === 'poll').length);
+    // 强制继续 goes to the operation's own target; the outcome arrives with the poll that follows.
+    await dialog.getByRole('button', { name: '强制继续' }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'request', request: 'force', target: { id: 'op_install', attempt: 1 } }]);
+    await expect(dialog.getByText('主机已记录请求；处理结果以操作进度为准。')).toBeVisible();
+    // 查询操作进度 polls once more by hand.
+    const before = await polls();
+    await dialog.getByRole('button', { name: '查询操作进度' }).click();
+    await expect.poll(polls).toBeGreaterThan(before);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });

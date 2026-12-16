@@ -45,6 +45,9 @@
 /* The busy card's information tone: a blue frame and heading, beside the danger one. */
 .workstation-dialog-card[data-tone='info'] { border-color: var(--blue); background: var(--blue-bg); }
 .workstation-dialog-card[data-tone='info'] h3 { color: var(--blue); }
+/* The interruption card's warning tone: an amber frame and heading, beside the busy card's blue one. */
+.workstation-dialog-card[data-tone='warn'] { border-color: var(--amber); background: var(--amber-bg); }
+.workstation-dialog-card[data-tone='warn'] h3 { color: var(--amber); }
 .workstation-dialog-check { display: inline-flex; align-items: center; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .workstation-dialog-outcome, .workstation-dialog-fix { display: grid; gap: 6px; min-width: 0; }
 .workstation-dialog-run { display: grid; gap: 8px; min-width: 0; }

@@ -184,7 +184,7 @@ export function InterruptedCard({ busy, hostJson, resumable, onResume, onRecheck
   const ids = useId();
   const kind = busyCopy.kind[busy.kind];
   const version = busy.to ?? busy.from ?? '';
-  return <section className="workstation-dialog-card" data-tone="danger" aria-labelledby={`${ids}-title`}>
+  return <section className="workstation-dialog-card" data-tone="warn" aria-labelledby={`${ids}-title`}>
     <h3 id={`${ids}-title`}>{busyCopy.interruptedTitle}</h3>
     <dl className="workstation-dialog-info">
       <dt>{busyCopy.kindLabel}</dt><dd>{kind}{version ? ` ${version}` : ''}</dd>

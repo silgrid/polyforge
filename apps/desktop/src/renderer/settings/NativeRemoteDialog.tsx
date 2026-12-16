@@ -15,7 +15,7 @@ import './settings-remote.css';
 import './native-wizard.css';
 
 const wizardCopy = WORKSTATION_COPY.wizard;
-const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, busy: busyCopy } = WORKSTATION_COPY;
+const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, busy: busyCopy, manage: manageCopy } = WORKSTATION_COPY;
 
 /** The copyable fix of a failed check, where one exists: the packages the message names, on the Debian family. */
 const checkFixes: Partial<Record<string, (ordinary: boolean) => string>> = {
@@ -34,10 +34,13 @@ const hostJsonOf = (ordinary: boolean) => ordinary ? '"$HOME/.local/state/polyfo
 
 type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
 
-export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
+export function NativeRemoteDialog({ bridge, ssh, initial, onManage, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; onClose(): void;
   /** The saved SSH target to start from (an offline row's 「管理（SSH）」): absent, the fields start empty. */
   initial?: { host: string; port: number; user: string };
+  /** ④/失败卡「管理主机」: hand this dialog's SSH session to the manage window (the page renders it beside this
+   * dialog; the launcher opens it over the same page). Absent, the buttons do not show. */
+  onManage?(name: string, session: string): void;
 }) {
   const [host, setHost] = useState(initial?.host ?? '');
   const [port, setPort] = useState(initial ? String(initial.port) : '22');
@@ -85,7 +88,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
     setPending(true);
     setError('');
     try { await task(); }
-    catch (failed) { setError(failed instanceof Error ? failed.message : wizardCopy.failed); }
+    catch (failed) { setError(failed instanceof Error ? failed.message : manageCopy.failed); }
     finally { locked.current = false; setPending(false); }
   }
 
@@ -225,6 +228,26 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       try { await request(session, { action: 'poll' }); }
       catch { setAuto(false); }
     });
+  }
+
+  /** 「强制继续」: the request a stuck operation's own target accepts; the outcome arrives with the next poll. */
+  function forceContinue() {
+    const targetted = progress?.requestTarget;
+    if (!session || !targetted) return;
+    void run(async () => {
+      setNotice('');
+      const reply = await request(session, { action: 'request', request: 'force', target: targetted });
+      setNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
+      try { await request(session, { action: 'poll' }); }
+      catch { setAuto(false); }
+    });
+  }
+
+  /** 「查询操作进度」: one manual poll once the auto one stopped (an error or a stuck operation); the reply
+   * re-arms it when the operation is live again. */
+  function refreshProgress() {
+    if (!session) return;
+    void run(async () => { await request(session, { action: 'poll' }); });
   }
 
   // The busy card's 「结束这个操作」: the operation being ended is another client's.
@@ -411,7 +434,9 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       resumable={progress.busy !== undefined && progress.interrupted === true && progress.busy.release !== undefined &&
         ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
       onEndBusy={endBusyOperation} onResume={resumeInterrupted}
-      onRecheck={recheck}
+      onRecheck={recheck} onRefresh={refreshProgress} onForce={forceContinue}
+      onManage={onManage !== undefined && session !== undefined
+        ? () => onManage(name.trim() !== '' ? name.trim() : host.trim(), session) : undefined}
       onRetry={() => start({ action: 'start', start: { kind: 'install', version: installing, address: address.trim(),
         ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}
       onCancel={cancelInstall} onBackground={onClose} />}
@@ -434,6 +459,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot native-wizard-center-foot">
         {opened === undefined && !openable && <span className="native-wizard-hint">{WORKSTATION_COPY.err.name}</span>}
+        {onManage !== undefined && session !== undefined &&
+          <Button onClick={() => onManage(name.trim() !== '' ? name.trim() : host.trim(), session)}>{wizardCopy.manage}</Button>}
         <Button onClick={onClose}>{wizardCopy.close}</Button>
         {opened !== undefined
           ? <span className="native-wizard-hint">{wizardCopy.openedNote}</span>
@@ -449,11 +476,14 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
  * a failed one gets the reason, the engine's refusal line and the host log, and offers a retry — an ordinary
  * account's sudo password goes with it, asked beside the button again (the first start spent it). */
 function InstallScreen({ progress, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto, ordinary,
-  hostJson, sudoPassword, onSudoPassword, resumable, onEndBusy, onResume, onRecheck, onRetry, onCancel, onBackground }: {
+  hostJson, sudoPassword, onSudoPassword, resumable, onEndBusy, onResume, onRecheck, onRefresh, onForce, onManage,
+  onRetry, onCancel, onBackground }: {
   progress: NativeProgress; version: string; stationLog?: string; logOpen: boolean; onLogOpen(open: boolean): void;
   notice: string; error: string; pending: boolean; auto: boolean; ordinary: boolean; hostJson: string;
   sudoPassword: string; onSudoPassword(value: string): void;
-  resumable: boolean; onEndBusy(): void; onResume(): void; onRecheck(): void; onRetry(): void; onCancel(): void;
+  resumable: boolean; onEndBusy(): void; onResume(): void; onRecheck(): void; onRefresh(): void; onForce(): void;
+  onManage?(): void;
+  onRetry(): void; onCancel(): void;
   onBackground(): void;
 }) {
   const busy = progress.busy;
@@ -508,7 +538,9 @@ function InstallScreen({ progress, version, stationLog, logOpen, onLogOpen, noti
       {busy !== undefined || failed
         ? <>
           {busy !== undefined && <Button onClick={onBackground}>{wizardCopy.close}</Button>}
+          {busy !== undefined && !auto && <Button onClick={onRefresh}>{manageCopy.pollNow}</Button>}
           {failed && <>
+            {onManage !== undefined && <Button onClick={onManage}>{wizardCopy.manage}</Button>}
             <Button onClick={() => { void copyText([progress.reason ?? installCopy.status[progress.status],
               engineLine, stationLog].filter(Boolean).join('\n')); }}>
               {wizardCopy.copyDiagnostic}</Button>
@@ -518,7 +550,9 @@ function InstallScreen({ progress, version, stationLog, logOpen, onLogOpen, noti
         </>
         : <>
           <span className="native-wizard-hint">{wizardCopy.backgroundHint}</span>
+          {!auto && <Button onClick={onRefresh}>{manageCopy.pollNow}</Button>}
           <Button onClick={onBackground}>{wizardCopy.background}</Button>
+          {progress.requestTarget !== undefined && <Button onClick={onForce}>{manageCopy.force}</Button>}
           <Button kind="danger" disabled={pending || progress.requestTarget === undefined} onClick={onCancel}>
             {wizardCopy.cancelInstall}</Button>
         </>}
