@@ -91,12 +91,15 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
     ...process.env, PATH: bins + delimiter + process.env.PATH, PF_CLIENT_DEV: '1',
   } });
   assert.equal(devResult.status, 0, devResult.error?.message ?? `${devResult.stdout}\n${devResult.stderr}`);
-  const devLocal = join(cwd, 'dev app');
-  mkdirSync(devLocal);
-  execFileSync('tar', ['-xzpf', join(cwd, 'release', artifact), '-C', devLocal]);
-  const devApp = join(devLocal, version);
+  execFileSync('tar', ['-xzpf', join(cwd, 'release', artifact), '-C', local]);
+  assert.deepEqual(readdirSync(local).sort(), [`${version}-dev`, version].sort());
+  const devApp = join(local, `${version}-dev`);
   assert.equal(JSON.parse(extractFile(join(devApp, 'resources/app.asar'), 'package.json').toString()).productName, 'Polyforge Dev');
-  assert.match(readFileSync(join(devApp, 'polyforge-client.desktop'), 'utf8'), /^Name=Polyforge Dev$/m);
+  assert.equal(existsSync(join(devApp, 'polyforge-client.desktop')), false);
+  const devEntry = readFileSync(join(devApp, 'polyforge-client-dev.desktop'), 'utf8');
+  assert.match(devEntry, /^Name=Polyforge Dev$/m);
+  assert.match(devEntry, /^StartupWMClass=Polyforge Dev$/m);
+  assert.ok(devEntry.includes(String.raw`Exec=sh -c "exec \\"\\$HOME/.local/lib/polyforge-client/${version}-dev/launch.sh\\""` + '\n'));
 });
 
 test('the launcher stops with the AppArmor install command where user namespaces are restricted and the profile is missing', {
