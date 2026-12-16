@@ -1,10 +1,10 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, renameSync, statSync, truncateSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const POLL_MS = 200;
 const CRASH_WINDOW_MS = 5 * 60_000;
-// One kept generation past the live file, like the v0.2 daemon.log's 10 MiB cap.
+// One kept generation past the live file; the live file stays within 10 MiB.
 const LOG_LIMIT = 10 * 1024 * 1024;
 // The third service is the host's own Tailscale node: it runs beside the readiness chain, so its exit never says the
 // host is crash-looping (its own backoff is all it gets).
@@ -43,10 +43,19 @@ export function openHostLog(file: string): number {
   return openSync(file, 'a', 0o600);
 }
 
-/** A running child's fd keeps appending to whatever the file is named now, so a mid-append rotation only moves
- * the current file aside once — the next start opens a fresh one. */
+/** A fresh open moves an oversize file aside by rename: the new fd starts a fresh file, the old one is the
+ * generation kept. */
 export function rotateHostLogIfOversize(file: string): void {
   try { if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`); } catch { /* nothing there yet */ }
+}
+
+/** A running child's fd is O_APPEND on the file by name, so a mid-run rotation copies the oversize file aside and
+ * truncates the live one in place: the child keeps writing from the top, and nothing grows past the limit until
+ * the next restart. */
+export function rotateHostLogWhileRunning(file: string): void {
+  try {
+    if (statSync(file).size > LOG_LIMIT) { copyFileSync(file, `${file}.1`); truncateSync(file, 0); }
+  } catch { /* nothing there yet */ }
 }
 
 /** The readiness probe of the app-spawned AIHub: 401 AUTH-401 from its loopback listener. */
@@ -164,7 +173,7 @@ export function superviseDarwinHost(options: Options, deps: Dependencies = super
 
   const poll = setInterval(() => {
     // A healthy service can cross the limit between restarts; the same check runs here so it never runs away.
-    if (options.logDir) for (const service of ['aihub', 'station', 'tailscaled'] as const) rotateHostLogIfOversize(join(options.logDir, `${service}.log`));
+    if (options.logDir) for (const service of ['aihub', 'station', 'tailscaled'] as const) rotateHostLogWhileRunning(join(options.logDir, `${service}.log`));
     reconcile();
   }, POLL_MS);
   reconcile();

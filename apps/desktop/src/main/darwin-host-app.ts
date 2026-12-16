@@ -66,6 +66,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   let preparing = false;
   // The operation under way (or just finished): the launcher's local row reads it through op() on each announce.
   let opView: LocalOpView | undefined;
+  // Why the last refresh found no offer, when only a developer package would match this client.
+  let needDevBuild = false;
 
   // The host's own Tailscale node: the phones' way in. Login and Serve run here in the app; the address rewrite is a
   // hostop readdress, which restarts the station through the hold file while the supervisor keeps the services.
@@ -181,9 +183,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     const dev = await newestDevBuild(paths);
     const offer = localHostOffer(current, deps.clientVersion ?? '', dev, channel, await preparedRelease(paths));
     state.offer = offer?.version;
-    // A developer client without a developer build says so — the channel package it found cannot run its pages.
-    if (!offer && channel && dev === undefined && isDevHostBuild(deps.clientVersion ?? '') && !isDevHostBuild(channel.version))
-      deps.notify(WORKSTATION_COPY.launcher.localOp.needDevBuild);
+    // A developer client without a developer build cannot run the channel's package: the row says so when the
+    // user asks for an install — not as a notification on every offer refresh.
+    needDevBuild = !offer && channel !== undefined && dev === undefined
+      && isDevHostBuild(deps.clientVersion ?? '') && !isDevHostBuild(channel.version);
     const previous = await readFile(join(paths.hostDir, 'previous.json'), 'utf8').then(JSON.parse, () => undefined);
     state.previous = previous?.current === current ? previous.version : undefined;
     return offer;
@@ -223,23 +226,26 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       const op = await darwinOp(paths, kind, version);
       const child = startDarwinOp(paths, op, deps.launch);
       let exited = false;
+      // A failed spawn emits 'error' and never 'exit': both count, or the view would wait forever.
       child?.once('exit', () => { exited = true; });
-      // hostop records its claim before any work: an exit with no record this early means it never came up at all.
-      const earlyUntil = Date.now() + 15_000;
+      child?.once('error', () => { exited = true; });
+      // hostop records its claim before any work: an exit with neither a record nor an event of this operation
+      // means it never came up at all — whenever that happens, not only in some first window.
       let resumes = 0;
       for (;;) {
         await wait(2_000);
         await supervise();
         const view = await readDarwinOp(paths, op.id);
-        if (exited && !view.done && view.step === undefined && Date.now() < earlyUntil) {
+        if (exited && !view.done && view.step === undefined && !existsSync(paths.hostOp)) {
           const tail = hostLogTail(join(darwinHostLogDir(paths), 'hostop.log'), 5);
           opView = { ...opView, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) };
           deps.notify(`${outcome.failed}（hostop-exited-early）`);
           break;
         }
         if (view.done) {
-          // A readiness failure's reason lives in the station log: the engine's own verdict line and its tail.
-          const log = view.done === 'failed' && view.code === 'hostop-readiness-timeout' ? stationLogExcerpt(paths) : '';
+          // A readiness failure's reason lives in the station log — whether it ended failed or rolled back: the
+          // engine's own verdict line and its tail.
+          const log = view.code === 'hostop-readiness-timeout' ? stationLogExcerpt(paths) : '';
           opView = { ...opView, done: view.done, ...(view.code && { code: view.code }), ...(log && { log }) };
         }
         else opView = { ...opView, ...(view.step && { step: view.step }) };
@@ -296,7 +302,14 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       void (async () => {
         try {
           const offer = await refreshOffer();
-          if (!offer) throw new Error('没有可安装的本机主机版本。');
+          if (!offer) {
+            // The row's own progress area carries the reason (the retry button runs the same install again once a
+            // matching package is in place); a system notification would repeat on every refresh.
+            const reason = needDevBuild ? WORKSTATION_COPY.launcher.localOp.needDevBuild : '没有可安装的本机主机版本。';
+            opView = { ...opView!, done: 'failed', code: reason };
+            render();
+            return;
+          }
           opView = { ...opView!, version: offer.version };
           render();
           await prepareDarwinRelease(paths, offer, downloadFetch);
