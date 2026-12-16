@@ -33,9 +33,11 @@ on one AIHub (shown as "AIHub · project"). The full glossary is
 
 - **macOS on Apple silicon (arm64) is the verified platform for the Mac
   app.** The app runs the local host natively; an Intel Mac gets no Mac app.
-- **A remote host is Linux amd64 with Docker and Compose v2** — the
-  add-remote-host wizard checks the server and can install Docker for you.
-  Linux arm64 servers are not verified as remote hosts.
+- **A remote host is a Linux amd64 server installed over SSH as a native
+  host** — the add-remote-host flow installs the host Bundle and starts its
+  supervisor process; it needs no systemd, no Docker and no sudo. Legacy
+  container hosts are still Linux amd64 with Docker and Compose v2. Linux
+  arm64 servers are not verified as remote hosts.
 - **Windows is not verified**, and this page makes no Windows support
   promise.
 - **There is no host-installed `pf` any more** (dev.29): no install
@@ -100,28 +102,31 @@ install it yourself (nvm or another manager) and link it as
 ## 3. Optional: add a Linux remote host
 
 Skip this step to keep everything on the Mac. To run work on a Linux server
-instead, open the top bar's host menu and choose **Add remote host**. The
-**New Docker host** mode is a five-step wizard:
+instead, open the top bar's host menu and choose **Add remote host**:
 
-1. **Details** — the host's name, address and public port, the data and
-   workspace directories on the server, optional CPU and memory limits, and
-   whether to start the host's own built-in AIHub (off by default on a
-   remote host). The host key is generated here and shown only now.
-2. **Login** — the app signs in over SSH as root (password once, or the
-   app's public key appended on the server) and shows the server's
-   fingerprint to compare on a first login.
-3. **Precheck** — Linux amd64, Docker, Compose v2 and the tools the
-   installer needs, each with its fix; a missing Docker can be installed by
-   the app. A host already installed there offers connect or upgrade.
-4. **Install log** — the installer downloads from the download site,
-   verifies the sha256 and starts the host.
-5. **Done** — the app saves the host and opens it.
+1. **Login** — enter the server's SSH address, port and account (root or an
+   ordinary account), and authorize the client's public key on that account
+   or sign in with a password once. Compare the server's fingerprint on a
+   first login.
+2. **Precheck and version** — the flow checks the Linux architecture, the
+   account, the tools (`curl`, `tar`, `sha256sum`, `setsid`, `nohup`,
+   `openssl`), the ports and any old systemd units, then lists channel and
+   development host bundles. Fill in the host's **external address** (an
+   IPv4 address or a DNS name) and optionally the page port. No systemd, no
+   Docker and no sudo is needed.
+3. **Install** — the install signs the host's own certificate, installs the
+   bundle and starts its supervisor process over SSH. Watch the operation
+   until `committed`, then save and open `https://<external address>:<port>`;
+   the desktop pins the certificate so the page opens with no other setup.
+4. **Later** — upgrades, rollback, address changes and uninstall are in the
+   host's management dialog over SSH. After a server reboot the host does
+   not start by itself: open **Check** on its row and choose **Start**.
 
 The **Connect existing host** mode adds a host that already runs, by its
-address and key. Every host works the same from here on: steps 4 and 5 apply
-to whichever host the host menu shows, and a host's own settings — its
-key, a remote host's resource limits, its updates — live on Settings ›
-Host › This host.
+address and key. Every host works the same from here on: the workspace and
+work-item steps below apply to whichever host the host menu shows, and a
+host's own settings — its key, a remote host's resource limits, its
+updates — live on Settings › Host › This host.
 
 ## 4. Bind a workspace to an AIHub project
 

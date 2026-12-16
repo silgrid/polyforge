@@ -1,6 +1,6 @@
 # 真机测试
 
-本文适用于 owner 在自己的 Mac、Linux 桌面、WSL2、Android 手机、iPhone 和远程 Linux 主机上验收一个版本，说明怎么拿到构建、怎么安装、每次发版查哪些项、出问题时收集什么、发回什么。主机是原生的（systemd 服务或 Mac 应用拉起的进程，不再有容器和镜像）。Linux 上的主机生命周期由发版的 host-smoke 在一次性 systemd 容器里自动验过（root 与 sudo 账户）；Mac 本机主机、Linux 客户端的桌面和 WSL2 不在门禁里，每次发版按本文走一遍，没有设备的项写明「待 owner 实测」，不拿交叉构建或 Linux 夹具代替。自动化测试和失败证据见 [desktop/README.md](desktop/README.md) 的「失败证据」「页面启动标记」两节。
+本文适用于 owner 在自己的 Mac、Linux 桌面、WSL2、Android 手机、iPhone 和远程 Linux 主机上验收一个版本，说明怎么拿到构建、怎么安装、每次发版查哪些项、出问题时收集什么、发回什么。主机是原生的（Linux 远程主机由主机包自带的看管进程拉起，Mac 本机由应用拉起，不再有容器和镜像）。Linux 上的主机生命周期由发版的 host-smoke 在一次性 Ubuntu 容器（无 systemd、无 sudo）里自动验过（root 与普通账户各一台）；Mac 本机主机、Linux 客户端的桌面和 WSL2 不在门禁里，每次发版按本文走一遍，没有设备的项写明「待 owner 实测」，不拿交叉构建或 Linux 夹具代替。自动化测试和失败证据见 [desktop/README.md](desktop/README.md) 的「失败证据」「页面启动标记」两节。
 
 ## 1. 规则
 
@@ -27,10 +27,10 @@
 |---|---|---|
 | Mac（Apple 芯片） | 终端执行 `curl -fsSL https://polyforge.silgrid.ai/install-mac.sh \| sh`，或主页下载 DMG 拖进「应用程序」。应用不在 `/Applications` 时加 `PF_APP_DIR=~/Applications`，不要用 sudo | 先打印版本、频道、字节数和签名行，然后下载、退出旧应用、装入并打开。本机主机由应用拉起（原生进程，不用容器） |
 | Linux 桌面（amd64） | 主页下载 Linux 版 tar.gz，解压到 `~/.local/lib/polyforge-client/`，把其中的 `polyforge-client.desktop` 放进 `~/.local/share/applications/` | 从应用菜单打开。Ubuntu 23.10 起限制非特权用户命名空间时，第一次打开会提示一条 `sudo install … /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r …` 命令，执行后再打开 |
-| WSL2 | `/etc/wsl.conf` 的 `[boot]` 段写 `systemd=true`，`wsl --shutdown` 后重开；然后从 Mac 或 Linux 客户端「添加远程主机」经 SSH 安装原生主机 | 预检的 systemd 一项通过；装好后两个服务（AIHub、station）在 `systemctl` 里是 active |
+| WSL2 | 在 WSL 里启动 sshd（不需要 systemd，也不必写 `systemd=true`），然后从 Mac 或 Linux 客户端「添加远程主机」经 SSH 安装原生主机 | 预检全部通过（不再检查 systemd）；装好后看管进程拉起 AIHub 和 station，页面能打开 |
 | Android | 主页下载 APK（或用固定地址），直接打开安装，覆盖之前的版本；电脑上可用 `adb install -r <apk>` | 签名证书与之前的版本相同时可以直接覆盖，并保留已配对的主机、设备凭据和内置 Tailscale 节点 |
 | iPhone（PWA） | 远程主机：主机页「设置 › 主机 › 对外访问 › 手机」先「在 iPhone 上安装证书」（扫下载码 → 设置里安装描述文件 → 关于本机里打开完全信任），再扫「添加手机」的配对码；Mac 本机主机：装官方 Tailscale App 并登录同一 tailnet，扫主机页的网址或配对二维码；登录后在 Safari 的分享菜单里选「添加到主屏幕」 | 从主屏幕打开时是独立窗口（没有 Safari 地址栏），登录状态保持 |
-| 远程 Linux 主机 | 首装在「添加远程主机」：服务器不需要任何手工准备（不装 Tailscale），预检须有 `openssl`；对话框填对外地址（IP 或域名）与端口（默认从 8443 起自动挑，可手填），防火墙放行页面口 P 与预览口 P+1；升级、回滚、卸载在客户端「设置 › 主机」里（经 SSH 运行主机包里的操作脚本） | 操作中断（断网、关客户端）后重新打开客户端会接着做完或回到原版本 |
+| 远程 Linux 主机 | 首装在「添加远程主机」：普通账户与 root 都不需要 sudo，服务器不需要 systemd（也不装 Tailscale），预检须有 `openssl`、`setsid`、`nohup`；对话框填对外地址（IP 或域名）与端口（默认从 8443 起自动挑，可手填），防火墙放行页面口 P 与预览口 P+1；升级、回滚、卸载在客户端「设置 › 主机」里（经 SSH 运行主机包里的操作脚本）；服务器重启后需在客户端点「检查 › 启动」 | 操作中断（断网、关客户端）后重新打开客户端会接着做完或回到原版本；重启服务器后主机不会自己起来，点「启动」恢复 |
 
 ## 4. 每次发版的检查单（模板）
 
@@ -48,15 +48,17 @@
 | M8 | Mac | 开着本机页面（再开一台远程主机页面更好），分别用红色按钮、⌘W、⌘Q 退出应用 | 三种都一样：本机停好后应用完全退出；远程主机一直在线；重新打开后本机直接起来，会话与数据都在 | 三种方式的退出用时 |
 | M9 | Mac | 本机主机里起一个开发服务器（如 `vite --base /preview/5173/`）：底栏「端口」点一行；会话回复里的 `/preview/5173/` 单击、⌘ 点击 | 在当前窗格开「网页」标签，页面正常加载、热更新可用；⌘ 点击开「端口」预览窗口 | 截图 |
 | X1 | Linux 桌面 | 按第 3 节安装；在限制命名空间的 Ubuntu 上第一次打开 | 提示 AppArmor 命令且不启动；执行命令后正常打开，没有 sandbox 报错；设置 › 主机 › 健康检查「此电脑的应用沙盒」为正常 | 提示与健康检查截图；`journalctl --user -n 50` 里与 polyforge-client 相关的行 |
-| X2 | Linux 桌面 | 用 Linux 客户端「添加远程主机」经 SSH 首装一台原生主机（root 或带 sudo 的普通账户各一次），再升级、回滚、保留数据卸载 | 与 Mac 客户端一致；预检里填对外地址与端口，装好后 `https://<对外地址>:<端口>` 直接打开并登录，证书被钉住；普通账户只在首装和卸载时问一次 sudo 密码；卸载后数据目录还在，重装后数据回来 | 每步截图 |
-| W1 | WSL2 | 按第 3 节开启 systemd 后，从客户端经 SSH 首装原生主机 | 预检全部通过；两个服务 active；页面能打开 | 预检截图；`systemctl status polyforge-aihub polyforge-station` 输出 |
-| W2 | WSL2 | `wsl --shutdown` 后重开 WSL，再打开主机页 | 两个服务随 systemd 自动起来，会话与数据都在 | 大约恢复用时 |
+| X2 | Linux 桌面 | 用 Linux 客户端「添加远程主机」经 SSH 首装一台原生主机（root 或普通账户各一次，普通账户不需要 sudo），再升级、回滚、保留数据卸载 | 与 Mac 客户端一致；预检里填对外地址与端口，装好后 `https://<对外地址>:<端口>` 直接打开并登录，证书被钉住；普通账户全程不问 sudo 密码；卸载后数据目录还在，重装后数据回来 | 每步截图 |
+| W1 | WSL2 | 在 WSL 里启动 sshd 后，从客户端经 SSH 首装原生主机 | 预检全部通过（不再检查 systemd）；看管进程拉起 AIHub 与 station；页面能打开 | 预检截图；「检查」窗口截图 |
+| W2 | WSL2 | `wsl --shutdown` 后重开 WSL，再打开客户端与主机页 | 主机不会自动起来（无开机自启）；客户端显示异常，点「检查 › 启动」后恢复，会话与数据都在 | 大约恢复用时与「检查」窗口截图 |
 | L1 | Linux 主机 | 客户端里把主机升级到 `X`；之后手动回滚一次 | 升级显示进度，两个服务重启后自动重连并刷新到 `X`；回滚回到 `X-1` 且数据回到升级前 | 版本弹窗截图；失败时附页面提示原文 |
 | L2 | Linux 主机 | 升级途中断开客户端（关应用或断网）再重新打开 | 客户端接着显示进度，最后是成功或已回到原版本，不会两边都不在 | 截图 |
 | L3 | Linux 主机 | 在一台干净服务器上经 root SSH 首装：全程不在服务器上执行手工命令（防火墙放行页面口 P 与预览口 P+1 除外），预检里填对外地址与端口，等安装进入 `committed`，再用 `https://<对外地址>:<P>` 打开并登录 | 安装进入 `committed`；页面能登录；证书是主机自签的（桌面已钉住，不再提示） | 每步截图；安装进度 |
 | L4 | Linux 主机 | 首装前用其它进程占住 8443 和 8444（以及 8420）再安装；另试自填一个被占的端口 | 预检的端口项显示将使用的空闲端口对（AIHub 同理）而不是失败；安装成功，页面和 HTTPS 地址都用新端口；自填被占端口时预检报哪个口被谁占用、不自动换口 | 预检截图；安装后保存的地址 |
 | L5 | Linux 主机 | 服务器已装系统 Tailscale 时按 L3 首装 | 原有系统 Tailscale 的登录和配置原样不变；主机不经它，页面按 L3 直接打开 | 首装前后的 `tailscale status --json` 各一份 |
 | L6 | Linux 主机 | 管理对话框里「修改对外地址 / 轮换证书」：换一个地址（例如从 IP 换域名）后再勾选同时轮换证书；另外在主机上把 `server.crt` 换成另一张自签证书后打开页面 | 改地址后客户端更新记录、页面照常打开；轮换后客户端自动重钉新证书、各台手机提示重新配对或重装证书；换掉证书后页面被拒（证书错误），重新轮换取回后恢复 | 前后证书指纹（`openssl x509 -in <状态>/host/tls/server.crt -noout -fingerprint -sha256`）；被拒时的页面截图 |
+| L7 | Linux 主机 | 先按 `docs/upgrade.d/589.md` 清理旧 systemd 单元与 `/etc/sudoers.d/polyforge`，再重装原生主机；另在装有 v0.2 裸机 `pf`（及同名配置）的普通账户上安装一次 | 旧单元存在时预检失败并给出清理命令；清理后重装成功，旧单元与 sudoers 文件已不存在；v0.2 `pf` 不受影响（版本、配置与数据仍在） | 清理与安装输出；`ls /etc/systemd/system/polyforge* /etc/sudoers.d/polyforge` 的输出；v0.2 `pf` 的版本与配置 |
+| L8 | Linux 主机 | 重启服务器后打开客户端与主机页 | 主机不自动启动（无 crontab、无开机自启）；列表显示异常，「检查」显示看管进程未运行；点「启动」后服务恢复、页面能打开；日志在 `<状态>/host/logs/` | 重启后的主机列表与「检查」窗口截图 |
 | M10 | Mac | 设置 › 主机 › 对外访问 › 手机：开关默认开着（tailscaled 随主机运行、不弹窗），点「登录 Tailscale」在系统浏览器批准；登录后再关一次开关 | 登录后状态行变绿、出现 ts.net 地址的二维码；关开关后 tailscaled 不再运行、健康检查不再显示它的行 | 每步截图；`ps -A -o pid=,args= \| grep tailscaled` 输出 |
 | M11 | Mac | 启动窗口的本机主机行：未安装、已装未运行、正在运行各看一次；另把一台旧 tailnet 地址的主机留在列表里 | 本机行始终在，分别给「安装」「启动」「打开」；旧 tailnet 主机条目标「旧版主机，需要迁移」，只能删除此条目，不能打开 | 截图 |
 | A1 | Android | 覆盖安装 `X` | 能直接覆盖；主机列表和登录状态都在 | 设置 → 关于里的版本号 |
@@ -85,7 +87,7 @@ lane 的专项检查单只需要在表后追加行，编号沿用设备前缀。
 | 主机页「页面无法启动」 | 页面上的信息和「错误代码」（`asset-load`、`boot-error`、`render`）。代码含义见 desktop/README「页面启动标记」 |
 | Mac 应用 | 在终端里启动应用，让它的输出写进文件：`/Applications/Polyforge.app/Contents/MacOS/Polyforge > ~/polyforge-app.log 2>&1`（复现问题后退出应用）。崩溃报告在 `~/Library/Logs/DiagnosticReports/` 里以 `Polyforge` 开头的文件。安装问题发 `install-mac.sh` 的终端完整输出 |
 | Mac 本机主机 | 设置 › 主机 › 健康检查「复制」；主机操作的记录在本机状态目录的 `host/ops/<操作>.jsonl` 与 `host/host-op.last.json`（只有步骤与结果，不含凭据） |
-| 远程 Linux 主机、WSL2 | `journalctl -u polyforge-station -u polyforge-aihub -n 500 > polyforge-host.log`（普通账户安装用 `sudo`）；主机操作的记录在状态目录（root 安装 `/var/lib/polyforge/station`，普通账户 `~/.local/state/polyforge/station`）的 `host/ops/` 与 `host/host-op.last.json`；证书在 `<状态>/host/tls/server.crt`，指纹用 `openssl x509 -in <状态>/host/tls/server.crt -noout -fingerprint -sha256` |
+| 远程 Linux 主机、WSL2 | 状态目录（root 安装 `/var/lib/polyforge/station`，普通账户 `~/.local/state/polyforge/station`）的 `host/logs/supervisor.log`、`host/logs/station.log`、`host/logs/aihub.log` 各取最后 500 行汇总为 `polyforge-host.log`；主机操作的记录在 `<状态>/host/ops/` 与 `<状态>/host/host-op.last.json`；证书在 `<状态>/host/tls/server.crt`，指纹用 `openssl x509 -in <状态>/host/tls/server.crt -noout -fingerprint -sha256` |
 | Linux 客户端 | 在终端里启动：`~/.local/lib/polyforge-client/<版本>/launch.sh > ~/polyforge-client.log 2>&1`，复现后退出 |
 | 浏览器（电脑） | 开发者工具 → Console 截图，或在 Console 里右键「Save as…」导出 |
 

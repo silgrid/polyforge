@@ -97,11 +97,11 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 
 `lib/smoke/host-smoke.sh`（步骤 `lib/steps/host-smoke.sh` 用本次 linux-amd64 的 pf 制品、runtime、W/web 和 hostop 调它）。只用于测试：
 
-- 每个账户一台一次性 Ubuntu 24.04 容器（`lib/smoke/host-smoke/Dockerfile`：systemd 为 PID 1、sshd、sudo、python3、curl、iproute2、sqlite3；`--privileged`，sshd 只映射到 127.0.0.1 的随机端口），先 root，再一个设了密码的 sudo 账户；测试 tar 原样带上 `--tailscale` 给的三个文件（预检逐字节核对，不运行节点，也不登录）。
-- 驱动 `lib/smoke/host-smoke.ts` 用客户端自己的无界面代码：`ssh-session.ts` 的登录（钉住容器的 ed25519 主机公钥、一次性密钥）+ `remote-install-native.ts` 的 `nativeUIFlow`（root 走 `NativeRemote`，sudo 账户走普通账户首装、管理与卸载，sudo 密码只在内存里交给批准通道）。
+- 每个账户一台一次性普通 Ubuntu 24.04 容器（`lib/smoke/host-smoke/Dockerfile`：只有 sshd、python3、curl、ca-certificates、iproute2、procps、git、sqlite3 等运行所需包，无 systemd、无 sudo 包，也不进特权容器；sshd 只映射到 127.0.0.1 的随机端口，`CMD ["/usr/sbin/sshd","-D"]`），先 root，再一个普通账户（没有 sudo）；测试 tar 原样带上 `--tailscale` 给的三个文件（预检逐字节核对，不运行节点，也不登录）。
+- 驱动 `lib/smoke/host-smoke.ts` 用客户端自己的无界面代码：`ssh-session.ts` 的登录（钉住容器的 ed25519 主机公钥、一次性密钥）+ `remote-install-native.ts` 的 `nativeUIFlow`（root 与普通账户都走首装、管理与卸载，不需要 sudo 密码）。
 - 包：客户端目前只装开发包，所以不装本次的发布 tar：用同一提交的输入打三个相差一分钟的 local 版本 a < b < c（`localHostVersion(--version, …)`，pf 按各自版本重新打戳），c 把 station 换成立刻退出的脚本，作坏候选。a、b 代表 N-1、N。
-- 每个账户依次：首装 a → 写一行 AIHub 标记（sqlite）→ 升级 b → 升级 c 自动回滚到 b → 手动回滚，在它走到的每一步上 `kill -9` 操作进程并断开 SSH，重连后由客户端续跑 → 两个客户端同时续跑同一个被打断的操作，只有一个所有者在做（没有哪一步完成两次）→ 保留数据卸载 → 重装 a → 每一步之后核对 AIHub 标记还在。
-- 容器、镜像、一次性密钥与密码在结束时删掉；Docker 名字以本次的前缀开头（`<PFX>hs-`）。失败的账户留下 `W/host-smoke/<root|sudo>-journal.log`。
+- 每个账户依次：首装 a → 写一行 AIHub 标记（sqlite）→ 升级 b → 升级 c 自动回滚到 b → 手动回滚，在它走到的每一步上 `kill -9` 操作进程并断开 SSH，重连后由客户端续跑 → 两个客户端同时续跑同一个被打断的操作，只有一个所有者在做（没有哪一步完成两次）→ 杀掉 station 由看管进程自动拉起 → `kill -9` 看管进程后 station 继续应答、`status` 显示看管进程不在、`start-host` 接管（结束旧服务并重新拉起，无重复监听；两个并发 `start-host` 只产生一个看管进程）→ 容器重启后 `status` 显示未运行、`start-host` 恢复 → 保留数据卸载 → 重装 a → 每一步之后核对 AIHub 标记还在。
+- 容器、镜像与一次性密钥在结束时删掉；Docker 名字以本次的前缀开头（`<PFX>hs-`）。失败的账户把容器里的 `<状态>/host/logs/{supervisor,station,aihub}.log` 留在 `W/host-smoke/`。
 
 ## 硬约束写在哪里
 
@@ -110,7 +110,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 - **不同号覆盖**：preflight 要求新版本严格新于频道（镜像目录）的全部上线系列；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
 - **在用容器**：只清理本次运行前缀 `pf286-<version_tag>-` 的资源（`cleanup_prefix` 拒绝其他前缀）；buildx 只用本次自己建、自己删的 builder。docker-restore 用 StartedAt 证明基线里在跑的容器没有被重启。
 - **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在 publish-vm 之前，失败即停；handoff 会写明频道没动。
-- **测试不用正式密钥**：host-smoke 的 SSH 密钥与 sudo 密码是本次生成、结束即删的；演练用一次性签名密钥；dev 私钥不签任何测试包或坏包。
+- **测试不用正式密钥**：host-smoke 的 SSH 密钥是本次生成、结束即删的；演练用一次性签名密钥；dev 私钥不签任何测试包或坏包。
 - **测试不接管道**：每项输出都写进独立日志，只看退出码。重任务都在 `flock /tmp/pf286-release-heavy.lock` 下跑，整次发布还持有 `/tmp/pf286-dev-release.lock`。
 
 ## 分发频道（dl.polyforge.silgrid.ai，S1）

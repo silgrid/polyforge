@@ -26,7 +26,11 @@ node apps/station/bundle/native-package.mjs --unsigned --arch amd64 \
 | `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_butler/handbook.md` 是通用手册 |
 | `bin/pf-pty`（仅 Darwin） | 原生站点网页终端的 Go PTY 助手，随站点源码一同构建（须支持 `--cwd-fd=3`） |
 
-包里没有 systemd unit 与 sudoers：它们只由 hostop 的 root-setup 生成。
+包里没有 systemd unit、sudoers 或 root-setup：`hostop/hostop.mjs` 的子命令是
+`install`、`upgrade`、`rollback`、`uninstall`、`aihub-restore`/`aihub-delete`/`aihub-clear`、
+`readdress`、`request`、`supervise`、`status`、`start-host`；主机看管进程由客户端经 SSH 从
+`current` 用 `setsid`/`nohup` 拉起 `supervise`，启动的始终是 `current` 指向的版本，看管进程的文件与日志
+在 `<状态>/host/`（见 [配置参考](../../../docs/reference/config.md#native-linux-station)）。
 
 开发版运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。Linux 目标按 `tailscale.json` 的钉值下载并核对 pkgs.tailscale.com 的归档与 LICENSE（与发布工具同一条钉值）；darwin 目标用同版本的 `tailscale.com` 模块源码交叉构建 `tailscale` 与 `tailscaled`（`-tags ts_omit_logtail -trimpath`，与发布工具同一构建），LICENSE 取自该模块源码。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。tar 先写成 `.partial`，再写 `.sha256`，最后改名；发现端只认同时有 tar 与 sidecar 的产物。每个目标系统只留最新三对开发版。客户端开发版由 `tools/dev-build.sh client` 出（见 `tools/release/README.md`）。
 
