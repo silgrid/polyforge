@@ -217,7 +217,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
     ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
   // The version section's offer: the highest candidate above the installed release, and the recorded previous one.
   const upgradeTo = check && installed !== undefined
-    ? check.versions.find(version => compareHostVersions(version, installed) > 0) : undefined;
+    ? check.versions.find(candidate => compareHostVersions(candidate.version, installed) > 0) : undefined;
   const originAddress = addressOfOrigin(manage?.origin ?? '');
   const hostKey = fingerprint?.hostKey;
   const sections = Object.keys(manageCopy.nav) as (keyof typeof manageCopy.nav)[];
@@ -253,7 +253,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
           {busy && (progress.interrupted
             ? <InterruptedCard busy={busy} hostJson={hostJson}
               resumable={busy.release !== undefined &&
-                ((check?.versions ?? []).includes(busy.release) || check?.installed === busy.release)}
+                ((check?.versions ?? []).some(candidate => candidate.version === busy.release) || check?.installed === busy.release)}
               onResume={resumeInterrupted} />
             : <BusyCard busy={busy} hostJson={hostJson} onCancel={endBusyOperation} />)}
           {!busy && progress.interrupted && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
@@ -280,8 +280,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, onC
         </section>}
         {section === 'version' && <section className="native-manage-section" aria-label={manageCopy.nav.version}>
           <p className="native-manage-line">{upgradeTo !== undefined
-            ? <><span>{manageCopy.newer(upgradeTo)}</span>
-              <Button kind="primary" size="small" disabled={!idle} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: upgradeTo } })}>{manageCopy.upgrade}</Button></>
+            ? <><span>{manageCopy.newer(upgradeTo.version)}</span>
+              <Button kind="primary" size="small" disabled={!idle} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: upgradeTo.version } })}>{manageCopy.upgrade}</Button></>
             : <span>{manageCopy.noNewer}</span>}</p>
           {check?.previous && <p className="native-manage-line">
             <Button size="small" disabled={!idle} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>{manageCopy.rollback(check.previous.version)}</Button>
