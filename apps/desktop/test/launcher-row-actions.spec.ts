@@ -209,6 +209,90 @@ test('offline rows name their reason, offer the matching repair and the edit dia
   }
 });
 
+test('an https-required row edit verifies a self-signed certificate before retrying with cert', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    const pem = '-----BEGIN CERTIFICATE-----\nADD-C-FIXTURE\n-----END CERTIFICATE-----';
+    await page.addInitScript(({ pem }) => {
+      const noop = () => {};
+      const calls: unknown[] = [];
+      let saved = false;
+      const certificate = { pem, fingerprint256: 'AA:BB:CC:DD:EE:FF', validTo: '2028-02' };
+      Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+        workstations: async () => [saved
+          ? { id: 'r-https', local: false, name: 'plain-http', origin: 'https://203.0.113.12:8443', current: false, status: 'online' }
+          : { id: 'r-https', local: false, name: 'plain-http', origin: 'http://203.0.113.12:8443', current: false,
+            status: 'unchecked', offlineReason: 'https-required' }],
+        openWorkstation: async () => ({ ok: true }),
+        manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+        editWorkstation: async (id: string, change: { name?: string; origin?: string; cert?: string }) => {
+          calls.push(['edit', id, change]);
+          if (change.origin === 'https://tls-plain.example:8443') {
+            return { ok: false, code: 'tls', message: '无法验证 tls-plain.example:8443 的 HTTPS 证书。' };
+          }
+          if (!change.cert) {
+            return { ok: false, code: 'tls', message: '无法验证 203.0.113.12:8443 的 HTTPS 证书。', certificate };
+          }
+          if (change.cert !== pem) return { ok: false, code: 'tls', message: '证书不匹配。' };
+          saved = true;
+          return { ok: true };
+        },
+        nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
+          action: async () => ({ ok: true }) },
+      } });
+    }, { pem });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    const row = page.locator('#hosts li').filter({ hasText: 'plain-http' });
+    await row.getByRole('button', { name: '编辑地址' }).click();
+    const edit = page.getByRole('dialog', { name: '编辑名称/地址' });
+    const address = edit.getByLabel('主机地址');
+    // A TLS refusal without a captured certificate stays an ordinary alert.
+    await address.fill('https://tls-plain.example:8443');
+    await edit.getByRole('button', { name: '保存' }).click();
+    await expect(edit.getByRole('alert')).toHaveText('无法验证 tls-plain.example:8443 的 HTTPS 证书。');
+    await expect(edit.locator('.row-edit-cert')).toBeHidden();
+    // A self-signed refusal shows its fingerprint, expiry and both verify commands; saving waits for the check.
+    await address.fill('https://203.0.113.12:8443');
+    await edit.getByRole('button', { name: '保存' }).click();
+    await expect(edit.getByText('无法验证 203.0.113.12:8443 的 HTTPS 证书')).toBeVisible();
+    const note = edit.locator('.row-edit-note').first();
+    await expect(note).toContainText('证书 SHA-256 指纹');
+    await expect(note.locator('code')).toHaveText('AA:BB:CC:DD:EE:FF');
+    await expect(note).toContainText('2028-02 到期');
+    await expect(edit.locator('pre[aria-label="服务器核对命令（root 安装）"]')).toHaveText(
+      'openssl x509 -in /var/lib/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256');
+    await expect(edit.locator('pre[aria-label="服务器核对命令（普通账户）"]')).toHaveText(
+      'openssl x509 -in ~/.local/state/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256');
+    await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
+    await expect(edit.getByText('请先勾选已核对指纹一致。')).toBeVisible();
+    // Changing the address drops the captured certificate and its check.
+    await address.fill('https://other.example:8443');
+    await expect(edit.locator('.row-edit-cert')).toBeHidden();
+    await expect(edit.getByRole('button', { name: '保存' })).toBeEnabled();
+    await address.fill('https://203.0.113.12:8443');
+    await edit.getByRole('button', { name: '保存' }).click();
+    await expect(edit.locator('.row-edit-cert')).toBeVisible();
+    await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
+    await edit.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
+    const retry = edit.getByRole('button', { name: '信任证书并连接' });
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
+      .filter(call => call[0] === 'edit').map(call => call[2] as { cert?: string }).filter(change => change.cert !== undefined)))
+      .toEqual([{ name: 'plain-http', origin: 'https://203.0.113.12:8443', cert: pem }]);
+    await expect(edit).toHaveCount(0);
+    // The saved row refreshes: the https-required reason and its edit repair are gone.
+    await expect(row.getByText('这个地址是 HTTPS，请改用 https://。')).toHaveCount(0);
+    await expect(row.getByRole('button', { name: '编辑地址' })).toHaveCount(0);
+    await expect(row.getByText('https://203.0.113.12:8443')).toBeVisible();
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
 test('the local interrupted record resumes or cleans with immediate busy feedback, and a stopped host says so', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
@@ -293,16 +377,25 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
     }));
     await page.addInitScript(() => {
       const noop = () => {};
-      Object.assign(window, { polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => [], importOffer: async () => ({ available: false }),
-        openWorkstation: async () => ({ ok: true }), addWorkstation: async () => ({ ok: true }),
-        editWorkstation: async () => ({ ok: true }), testWorkstation: async () => ({ ok: true }), abortWorkstation: async () => ({ ok: true }),
-        removeWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
-        localAction: async () => ({ ok: true }), importRun: async () => ({ ok: true, hosts: 0 }), importSkip: async () => {},
-        forceQuit: async () => {}, nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false }), close: async () => {},
-          action: async () => ({ ok: true }) },
-      } });
+      const calls: unknown[] = [];
+      let pushStatus: (message: string, busy: boolean) => void = noop;
+      Object.assign(window, {
+        rowCalls: calls,
+        emitStatus: (message: string, busy: boolean) => pushStatus(message, busy),
+        polyforgeLauncher: {
+          dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop,
+          onStatus: (listener: (message: string, busy: boolean) => void) => { pushStatus = listener; },
+          workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', current: false,
+            status: 'online' }], importOffer: async () => ({ available: false }),
+          openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+          addWorkstation: async () => ({ ok: true }),
+          editWorkstation: async () => ({ ok: true }), testWorkstation: async () => ({ ok: true }), abortWorkstation: async () => ({ ok: true }),
+          removeWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+          localAction: async () => ({ ok: true }), importRun: async () => ({ ok: true, hosts: 0 }), importSkip: async () => {},
+          forceQuit: async () => {}, nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false }), close: async () => {},
+            action: async () => ({ ok: true }) },
+        },
+      });
     });
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
     // The launcher's own stylesheet carries the press, busy spinner and reduced-motion rules.
@@ -336,6 +429,18 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
     await expect(page.locator('#action-feedback')).toBeHidden();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
     expect(await page.evaluate(() => Reflect.get(window, '__wizardTriggerBusy'))).toBe('true');
+    // While one action runs every button carrying an action key is disabled, not only the clicked one.
+    const rowButton = page.locator('#hosts button.host');
+    const actionButtons = page.locator('button[data-action-key]');
+    expect(await actionButtons.count()).toBeGreaterThanOrEqual(2);
+    for (const item of await actionButtons.all()) await expect(item).toBeDisabled();
+    // A status/error that arrived during the action survives a blocked click, and the clicked action does not run.
+    await page.evaluate(() => (Reflect.get(window, 'emitStatus') as (message: string, busy: boolean) => void)('服务器拒绝了登录。', false));
+    await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
+    await rowButton.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toEqual([]);
+    await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
+    await expect(rowButton).toBeDisabled();
     // A click delivered while busy does not start the action again.
     await button.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     await expect(page.locator('#action-feedback')).toHaveText('处理中…', { timeout: 1000 });
@@ -343,6 +448,7 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
     await page.evaluate(() => (Reflect.get(window, '__releaseWizard') as () => void)());
     await expect(button).not.toHaveAttribute('data-busy', 'true', { timeout: 1500 });
     await expect(button).toBeEnabled();
+    await expect(rowButton).toBeEnabled();
     await expect(page.locator('#action-feedback')).toBeHidden();
     // A failed open resets busy and shows the reason.
     await page.evaluate(() => { Object.assign(window, { __wizardFail: true }); });

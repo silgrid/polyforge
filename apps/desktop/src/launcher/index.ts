@@ -1,9 +1,10 @@
 import { version } from '../../package.json';
 import type { Root } from 'react-dom/client';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { createAction } from '@polyforge/ui/kit/browser';
+import { copyText, createAction } from '@polyforge/ui/kit/browser';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
+import type { WorkstationFailure } from '../shared/client-app-bridge.ts';
 import { launcherHosts } from './manual-host.ts';
 
 declare global {
@@ -61,7 +62,7 @@ function updateButtons() {
   for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-action-key]')) {
     const mine = snapshot.busy && snapshot.active === button.dataset.actionKey;
     button.disabled = busy || button.dataset.baseDisabled === 'true' || button.dataset.inert === 'true' ||
-      (button.dataset.local === 'true' && localOpBusy()) || mine;
+      (button.dataset.local === 'true' && localOpBusy()) || snapshot.busy;
     if (mine) { button.dataset.busy = 'true'; button.setAttribute('aria-busy', 'true'); }
     else { delete button.dataset.busy; button.removeAttribute('aria-busy'); }
   }
@@ -357,7 +358,7 @@ async function refreshHosts() {
 }
 
 importRun.addEventListener('click', async () => {
-  if (busy) return;
+  if (busy || actions.getSnapshot().busy) return;
   importStatus.textContent = '';
   await actions.run(async () => {
     try {
@@ -397,6 +398,8 @@ window.polyforgeLauncher.onLocalOp(view => {
 
 /** Runs one row action through the shared action store: immediate busy, slow text after 300ms, one at a time. */
 async function runAction(key: string, slow: string | undefined, work: () => Promise<void> | void) {
+  // Another action owns the page: leave its status/error alone and do not start a second one.
+  if (actions.getSnapshot().busy) return;
   showStatus('');
   await actions.run(async () => {
     try { await work(); }
@@ -469,7 +472,28 @@ async function repinRow(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   });
 }
 
-/** The row's name/address editor: both fields validate in the main process and a refusal stays beside them. */
+/** A read-only command block with its own copy control (the launcher DOM twin of CommandBlock). */
+function commandBlock(label: string, text: string): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'row-edit-fix';
+  const pre = Object.assign(document.createElement('pre'), { className: 'row-edit-command' });
+  pre.setAttribute('aria-label', label);
+  pre.tabIndex = 0;
+  pre.append(Object.assign(document.createElement('code'), { textContent: text }));
+  const tools = document.createElement('div');
+  tools.className = 'row-edit-copy';
+  const status = Object.assign(document.createElement('span'), { className: 'row-edit-hint', role: 'status' });
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'button', textContent: copy.check.copyFix });
+  button.addEventListener('click', () => {
+    void copyText(text).then(() => { status.textContent = copy.wizard.copied; }, () => { status.textContent = copy.dialog.copyFailed; });
+  });
+  tools.append(button, status);
+  wrap.append(pre, tools);
+  return wrap;
+}
+
+/** The row's name/address editor: both fields validate in the main process and a refusal stays beside them.
+ * A self-signed certificate the address fails on is shown with its fingerprint and verify commands before retrying. */
 function openEditDialog(row: LauncherWorkstation) {
   const backdrop = Object.assign(document.createElement('div'), { className: 'row-edit-backdrop' });
   const dialog = Object.assign(document.createElement('form'), { className: 'row-edit-dialog' });
@@ -481,23 +505,75 @@ function openEditDialog(row: LauncherWorkstation) {
   const originLabel = Object.assign(document.createElement('label'), { textContent: copy.dialog.address, htmlFor: 'row-edit-origin' });
   const originField = Object.assign(document.createElement('input'), { id: 'row-edit-origin', value: row.origin });
   const error = Object.assign(document.createElement('p'), { className: 'row-edit-error', role: 'alert' });
+  // The same certificate check as WorkstationDialog, with the manual copy and the two openssl verify commands.
+  const certBox = Object.assign(document.createElement('section'), { className: 'row-edit-cert' });
+  certBox.hidden = true;
+  const certTitle = document.createElement('h3');
+  const certPrint = Object.assign(document.createElement('p'), { className: 'row-edit-note' });
+  const certVerify = Object.assign(document.createElement('p'), { className: 'row-edit-note', textContent: copy.manual.certVerifyHint });
+  const certChecked = Object.assign(document.createElement('input'), { type: 'checkbox' });
+  const certCheck = Object.assign(document.createElement('label'), { className: 'row-edit-check' });
+  certCheck.append(certChecked, document.createTextNode(copy.manual.certVerified));
+  const certRetryHint = Object.assign(document.createElement('p'), { className: 'row-edit-hint', id: 'row-edit-cert-hint', textContent: copy.manual.certRetryHint });
+  certBox.append(certTitle, certPrint, certVerify,
+    commandBlock(copy.manual.certCommandLabelRoot, copy.manual.certCommandRoot),
+    commandBlock(copy.manual.certCommandLabelOrdinary, copy.manual.certCommandOrdinary),
+    certCheck, certRetryHint);
   const actionsRow = document.createElement('div');
   actionsRow.className = 'row-edit-actions';
   const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'button', textContent: copy.dialog.cancel });
-  const save = Object.assign(document.createElement('button'), { type: 'submit', className: 'button primary', textContent: copy.rowMenu.save });
+  const save: HTMLButtonElement = Object.assign(document.createElement('button'),
+    { type: 'submit', className: 'button primary', textContent: copy.rowMenu.save });
   const key = `edit:${row.id}`;
   save.dataset.actionKey = key;
+  let certificate: WorkstationFailure['certificate'];
+  let verified = false;
+  const sync = () => {
+    const needsVerify = Boolean(certificate) && !verified;
+    save.textContent = certificate && verified ? copy.manual.certRetry : copy.rowMenu.save;
+    if (needsVerify) save.dataset.baseDisabled = 'true'; else delete save.dataset.baseDisabled;
+    if (needsVerify) save.setAttribute('aria-describedby', certRetryHint.id); else save.removeAttribute('aria-describedby');
+    certRetryHint.hidden = !needsVerify;
+    updateButtons();
+  };
+  const showCertificate = (next: WorkstationFailure['certificate'], origin: string) => {
+    certificate = next;
+    verified = false;
+    certChecked.checked = false;
+    if (next) {
+      const host = origin.replace(/^https?:\/\//, '');
+      const title = copy.manual.certTitle(host);
+      certTitle.textContent = title;
+      certBox.setAttribute('aria-label', title);
+      certPrint.replaceChildren(`${copy.manual.certFingerprint} `,
+        Object.assign(document.createElement('code'), { textContent: next.fingerprint256 }));
+      if (next.validTo) certPrint.append(` · ${copy.manual.certExpiry(next.validTo)}`);
+      certBox.hidden = false;
+    } else {
+      certBox.hidden = true;
+    }
+    sync();
+  };
+  certChecked.addEventListener('change', () => { verified = certChecked.checked; sync(); });
+  originField.addEventListener('input', () => { if (certificate) showCertificate(undefined, originField.value); });
   const close = () => { document.removeEventListener('keydown', onKey); backdrop.remove(); };
   const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
   cancel.addEventListener('click', close);
   dialog.addEventListener('submit', event => {
     event.preventDefault();
+    if (actions.getSnapshot().busy || (certificate && !verified)) return;
     error.textContent = '';
+    const origin = originField.value;
     void runAction(key, copy.dialog.saving, async () => {
       try {
-        const result = await window.polyforgeLauncher.editWorkstation(row.id, { name: nameField.value, origin: originField.value });
-        if (!result.ok) { error.textContent = result.message; return; }
+        const change = { name: nameField.value, origin, ...(certificate && verified ? { cert: certificate.pem } : {}) };
+        const result = await window.polyforgeLauncher.editWorkstation(row.id, change);
+        if (!result.ok) {
+          if (result.code === 'tls' && result.certificate) showCertificate(result.certificate, origin);
+          else { showCertificate(undefined, origin); error.textContent = result.message; }
+          return;
+        }
         close();
         await refreshHosts();
       } catch {
@@ -506,9 +582,10 @@ function openEditDialog(row: LauncherWorkstation) {
     });
   });
   actionsRow.append(cancel, save);
-  dialog.append(nameLabel, nameField, originLabel, originField, error, actionsRow);
+  dialog.append(nameLabel, nameField, originLabel, originField, certBox, error, actionsRow);
   backdrop.append(dialog);
   document.body.append(backdrop);
+  sync();
   nameField.focus();
 }
 
