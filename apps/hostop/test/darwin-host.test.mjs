@@ -103,8 +103,13 @@ test('a Mac install writes the host files without systemd units and with the Mac
   assert.match(env, /^PF_STATION_AIHUB_PORT=8420$/m);
   assert.match(env, /^PF_STATION_ORIGIN=http:\/\/127\.0\.0\.1:30143$/m);
   assert.match(env, /^LANG=en_US\.UTF-8$/m);
+  // The Mac host reaches the same engine data and config directories as a Linux one.
+  assert.match(env, /^POLYFORGE_DATA_DIR=.*\.local\/state\/polyforge\/station\/engine$/m);
+  assert.match(env, /^POLYFORGE_CONFIG_DIR=.*\.local\/state\/polyforge\/station\/config$/m);
   assert.equal(readFileSync(join(state, 'host/aihub.env'), 'utf8'), 'PF_AIHUB_LISTEN=127.0.0.1:8420\n');
-  assert.equal(readFileSync(join(home, '.local/bin/pf'), 'utf8'), `#!/bin/sh\nexec ${home}/.local/lib/polyforge/current/bin/pf "$@"\n`);
+  assert.equal(readFileSync(join(home, '.local/bin/pf'), 'utf8'),
+    `#!/bin/sh\nPOLYFORGE_DATA_DIR='${state}/engine'\nPOLYFORGE_CONFIG_DIR='${state}/config'\n` +
+    `export POLYFORGE_DATA_DIR POLYFORGE_CONFIG_DIR\nexec ${home}/.local/lib/polyforge/current/bin/pf "$@"\n`);
 });
 
 test('a Mac uninstall stops the app\'s services through the hold file and removes the install and pf entry, never the state', async t => {
@@ -118,7 +123,7 @@ test('a Mac uninstall stops the app\'s services through the hold file and remove
   writeFileSync(layout.entry, '#!/bin/sh\n');
   const calls = [];
   const cmd = async (file, args) => {
-    calls.push([file.split('/').pop(), ...args.slice(0, 2)]);
+    calls.push([file.split('/').pop(), ...args]);
     if (file === '/usr/sbin/lsof') return existsSync(join(layout.state, 'host/hold')) ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: '9\n', stderr: '' };
     return { code: 0, stdout: '{"paused":true,"idle":true}', stderr: '' };
   };
@@ -127,7 +132,7 @@ test('a Mac uninstall stops the app\'s services through the hold file and remove
     finish: event => { state.terminal = event.ev; } };
   assert.equal(await runUninstall(run, darwinUninstallPlatform(account, layout, A, cmd, darwinServices(layout.state, cmd, async () => {}))), 'committed');
   assert.equal(state.terminal, 'committed');
-  assert(calls.some(([file, a, b]) => file === 'pf' && a === '--json' && b === 'pause'));
+  assert(calls.some(([file, ...args]) => file === 'pf' && args.includes('--json') && args.includes('pause')));
   assert.equal(existsSync(layout.install), false);
   assert.equal(existsSync(layout.entry), false);
   assert.equal(existsSync(join(layout.state, 'host/hold')), true);
@@ -140,9 +145,16 @@ test('a Mac uninstall that deletes the data signs the built-in node out first an
   const layout = accountPaths(account);
   mkdirSync(join(layout.install, 'releases', A), { recursive: true });
   mkdirSync(join(layout.state, 'host'), { recursive: true });
+  // The account's own pf keeps its data and config under the home directory through a data-deleting uninstall.
+  const share = join(home, '.local/share/polyforge/cells/default/identity.json');
+  mkdirSync(join(share, '..'), { recursive: true });
+  writeFileSync(share, 'foreign identity');
+  const accountConfig = join(home, '.config/polyforge/config.toml');
+  mkdirSync(join(accountConfig, '..'), { recursive: true });
+  writeFileSync(accountConfig, 'foreign config');
   const calls = [];
   const cmd = async (file, args) => {
-    calls.push([file.split('/').pop(), ...args.slice(0, 2)]);
+    calls.push([file.split('/').pop(), ...args]);
     if (file === '/usr/sbin/lsof') return existsSync(join(layout.state, 'host/hold')) ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: '9\n', stderr: '' };
     if (file.endsWith('/tailscale/tailscale')) throw new Error('node down');
     return { code: 0, stdout: '{"paused":true,"idle":true}', stderr: '' };
@@ -153,4 +165,7 @@ test('a Mac uninstall that deletes the data signs the built-in node out first an
   assert.equal(await runUninstall(run, darwinUninstallPlatform(account, layout, A, cmd, darwinServices(layout.state, cmd, async () => {})), { deleteData: true }), 'committed');
   assert.equal(state.terminal, 'committed');
   assert(calls.some(([file, flag]) => file === 'tailscale' && flag === '--socket'));
+  assert.equal(existsSync(layout.state), false);
+  assert.equal(readFileSync(share, 'utf8'), 'foreign identity');
+  assert.equal(readFileSync(accountConfig, 'utf8'), 'foreign config');
 });

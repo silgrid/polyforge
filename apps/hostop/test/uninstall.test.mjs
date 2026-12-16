@@ -28,6 +28,14 @@ const source = name => fileURLToPath(new URL(`../${name}`, import.meta.url));
 async function fixture(t, account) {
   const tmp = mkdtempSync(join(tmpdir(), 'hostop-uninstall-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  // The account's home lives inside the fixture: the account's own pf directories must survive every uninstall.
+  account = { ...account, home: join(tmp, 'account') };
+  const accountShare = join(account.home, '.local/share/polyforge');
+  const accountConfig = join(account.home, '.config/polyforge');
+  for (const [dir, file] of [[accountShare, 'cells/default/identity.json'], [accountConfig, 'config.toml']]) {
+    mkdirSync(join(dir, file, '..'), { recursive: true });
+    writeFileSync(join(dir, file), 'foreign pf');
+  }
   const layout = { install: join(tmp, 'installation'), state: join(tmp, 'station'), entry: join(tmp, 'bin/pf') };
   const { install, state, entry } = layout;
   const host = join(state, 'host'), unitsDir = join(tmp, 'units'), control = join(tmp, 'system.json'), workspace = join(tmp, 'workspace/work');
@@ -88,9 +96,9 @@ async function fixture(t, account) {
             if (kill === 'helper') process.kill(process.pid, 'SIGKILL');
             return result();
           }
-          if (path.endsWith('/bin/pf') && args[2] === '--host') {
-            if (args[1] === 'pause' && c.request) requestHostOp(host, ${JSON.stringify(id)}, readHostOp(host).attempt, c.request);
-            return args[1] === 'pause' ? result(JSON.stringify({ paused: true, idle: !c.request })) : result('{"paused":false}');
+          if (path.endsWith('/bin/pf') && args.at(-1) === '--host') {
+            if (args.includes('pause') && c.request) requestHostOp(host, ${JSON.stringify(id)}, readHostOp(host).attempt, c.request);
+            return args.includes('pause') ? result(JSON.stringify({ paused: true, idle: !c.request })) : result('{"paused":false}');
           }
           throw Error('unexpected fake command ' + path + ' ' + args.join(' '));
         }
@@ -120,7 +128,7 @@ async function fixture(t, account) {
     kept();
   };
   const helperRuns = () => config().calls.filter(([path]) => path === 'fixture-helper').length;
-  return { cli, config, saveConfig, events, host, install, state, workspace, unitsDir, kept, removed, helperRuns };
+  return { cli, config, saveConfig, events, host, install, state, workspace, unitsDir, kept, removed, helperRuns, accountShare, accountConfig };
 }
 
 const asRoot = { skip: process.platform !== 'linux' || process.getuid() !== 0 };
@@ -179,6 +187,9 @@ test('delete data removes the state directory last', asRoot, async t => {
     assert.equal(existsSync(f.install), false);
     assert.equal(existsSync(f.state), false);
     assert.equal(readFileSync(f.workspace, 'utf8'), 'workspace retained');
+    // Only the host's own state directory goes; the account's pf directories stay byte for byte.
+    assert.equal(readFileSync(join(f.accountShare, 'cells/default/identity.json'), 'utf8'), 'foreign pf');
+    assert.equal(readFileSync(join(f.accountConfig, 'config.toml'), 'utf8'), 'foreign pf');
   }
 });
 

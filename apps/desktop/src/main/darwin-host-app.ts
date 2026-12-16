@@ -9,15 +9,17 @@ import {
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
 import {
-  darwinMenuItems, darwinTailscaleCli, hostBusy, hostPort, hostTailscaleEnabled, macHostName, powerGuard,
-  resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, startDarwinHost, type DarwinHostPaths, type DarwinMenuState,
+  darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostPort, hostTailscaleEnabled,
+  macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, stationLogExcerpt,
+  startDarwinHost, type DarwinHostPaths, type DarwinMenuState,
 } from './darwin-host.ts';
 import {
-  currentRelease, darwinOp, darwinReaddress, newestDevBuild, prepareDarwinRelease, preparedRelease, readDarwinOp,
-  startDarwinOp, type DarwinArtifact,
+  currentRelease, darwinOp, darwinReaddress, isDevHostBuild, localHostOffer, newestDevBuild, prepareDarwinRelease,
+  preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact, type OpLaunch,
 } from './darwin-host-release.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
-import { pickOffer } from '../shared/native-remote.ts';
+import { detectOtherPf } from './other-pf.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { LocalOpView } from '../launcher/bridge.ts';
 
 export type DarwinAppDeps = {
@@ -43,8 +45,10 @@ export type DarwinAppDeps = {
   /** Registers the built-in node's IPC handlers; the main process passes Electron's ipcMain (a test has none). */
   ipc?: { handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void };
   platform?: string;
+  /** The app's own version: a `-local.` one is a developer build, which only developer host packages match. */
+  clientVersion?: string;
   start?: typeof startDarwinHost;
-  launch?: (argv: readonly string[]) => void;
+  launch?: OpLaunch;
   wait?: (ms: number) => Promise<void>;
 };
 
@@ -102,7 +106,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       return { ok: false, code: error.code, message: messages[error.code] ?? '配置对外访问失败，请重试。' };
     }
     const op = await darwinReaddress(paths, dns);
-    startDarwinOp(op, deps.launch);
+    startDarwinOp(paths, op, deps.launch);
     for (let polls = 0; polls < 90; polls++) {
       await wait(2_000);
       const view = await readDarwinOp(paths, op.id);
@@ -173,8 +177,13 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
 
   async function refreshOffer() {
     const current = await currentRelease(paths);
-    const offer = pickOffer(current, await deps.channel().catch(() => undefined), await newestDevBuild(paths), await preparedRelease(paths));
+    const channel = await deps.channel().catch(() => undefined);
+    const dev = await newestDevBuild(paths);
+    const offer = localHostOffer(current, deps.clientVersion ?? '', dev, channel, await preparedRelease(paths));
     state.offer = offer?.version;
+    // A developer client without a developer build says so — the channel package it found cannot run its pages.
+    if (!offer && channel && dev === undefined && isDevHostBuild(deps.clientVersion ?? '') && !isDevHostBuild(channel.version))
+      deps.notify(WORKSTATION_COPY.launcher.localOp.needDevBuild);
     const previous = await readFile(join(paths.hostDir, 'previous.json'), 'utf8').then(JSON.parse, () => undefined);
     state.previous = previous?.current === current ? previous.version : undefined;
     return offer;
@@ -208,17 +217,31 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     operating = true;
     // A fresh view from the first moment: a throw before the operation even starts must still end in a failed view,
     // not in whatever the previous operation left there.
-    opView = { kind, startedAt: new Date().toISOString() };
+    opView = { kind, version, startedAt: new Date().toISOString() };
     render();
     try {
       const op = await darwinOp(paths, kind, version);
-      startDarwinOp(op, deps.launch);
+      const child = startDarwinOp(paths, op, deps.launch);
+      let exited = false;
+      child?.once('exit', () => { exited = true; });
+      // hostop records its claim before any work: an exit with no record this early means it never came up at all.
+      const earlyUntil = Date.now() + 15_000;
       let resumes = 0;
       for (;;) {
         await wait(2_000);
         await supervise();
         const view = await readDarwinOp(paths, op.id);
-        if (view.done) opView = { ...opView, done: view.done, ...(view.code && { code: view.code }) };
+        if (exited && !view.done && view.step === undefined && Date.now() < earlyUntil) {
+          const tail = hostLogTail(join(darwinHostLogDir(paths), 'hostop.log'), 5);
+          opView = { ...opView, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) };
+          deps.notify(`${outcome.failed}（hostop-exited-early）`);
+          break;
+        }
+        if (view.done) {
+          // A readiness failure's reason lives in the station log: the engine's own verdict line and its tail.
+          const log = view.done === 'failed' && view.code === 'hostop-readiness-timeout' ? stationLogExcerpt(paths) : '';
+          opView = { ...opView, done: view.done, ...(view.code && { code: view.code }), ...(log && { log }) };
+        }
         else opView = { ...opView, ...(view.step && { step: view.step }) };
         if (view.done === 'committed' && kind === 'uninstall') {
           await supervisor?.quit();
@@ -263,6 +286,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     openAtLogin(on: boolean) { writeLoginItem(deps.login, on, deps.platform); render(); },
     install() {
       if (operating || preparing) return;
+      // An account pf running beside the host's own directories changes nothing here: one sentence, then on.
+      void detectOtherPf(paths.home).then(running => { if (running) deps.notify(WORKSTATION_COPY.check.otherPf); });
       // The offer and the package arrive before the operation's own steps: the row shows that phase too (its button
       // cannot start a second one meanwhile), and every failure here ends in the row's view, not only a notification.
       preparing = true;
@@ -272,6 +297,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
         try {
           const offer = await refreshOffer();
           if (!offer) throw new Error('没有可安装的本机主机版本。');
+          opView = { ...opView!, version: offer.version };
+          render();
           await prepareDarwinRelease(paths, offer, downloadFetch);
           await operate(await currentRelease(paths) ? 'upgrade' : 'install', offer.version);
         } catch (error) {

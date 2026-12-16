@@ -121,7 +121,7 @@ def run(home, path, rcfile):
                 'PATH': path, 'LANG': 'C.UTF-8', 'TERM': 'xterm-256color', 'COLORTERM': 'truecolor',
                 'HOME': home, 'SHELL': '/bin/bash',
             }
-            for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'NODE_COMPILE_CACHE',
+            for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'NODE_COMPILE_CACHE',
                         'PF_STATION_SESSION'):
                 if key in os.environ:
                     env[key] = os.environ[key]

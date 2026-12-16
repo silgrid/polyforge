@@ -36,6 +36,7 @@ test('TestDaemonEnvAllowList', { timeout: 10_000 }, () => {
   const got = filtered(input);
   assert.deepEqual(names(got).sort(), [...want].sort());
   assert.ok(daemonEnvAllowed('POLYFORGE_DATA_DIR'), 'the list itself is Go\'s, POLYFORGE_DATA_DIR included');
+  assert.ok(daemonEnvAllowed('POLYFORGE_CONFIG_DIR'), 'the list itself is Go\'s, POLYFORGE_CONFIG_DIR included');
   assert.ok(got.includes('PATH=/bin') && got.includes('TZ='), 'the first PATH entry must win and an empty value is kept');
   for (const bad of ['LC_$(touch X)', 'LC_A B', 'LC_X-Y', '', '1A']) {
     assert.equal(daemonEnvAllowed(bad), false, `a non-shell name ${JSON.stringify(bad)} is allowed`);

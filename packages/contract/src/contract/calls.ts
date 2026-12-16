@@ -14,7 +14,7 @@ export interface CallContexts extends Record<string, unknown> {}
 /** A refusal's detail when pf did not answer within its time limit (`timedOut`). */
 export const pfTimedOut = 'pf 未在时限内返回。';
 /** Where pf finds config.toml, its data dir and its daemon socket; the browser terminal gets them too. */
-export const pfConfigEnvironment = ['XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'] as const;
+export const pfConfigEnvironment = ['XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR', 'PF_DAEMON_SOCKET'] as const;
 
 /**
  * `timeoutMs` (default 10 s): past it the call rejects `timedOut` and its requests are aborted. `signal`: while the

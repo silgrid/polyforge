@@ -27,8 +27,8 @@ export const daemonEnvNames: readonly string[] = Object.freeze([
   'npm_config_registry',
   // XDG base dirs
   'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
-  // polyforge: the data dir default and the supervision marker (supervisor.go:42 MarkerEnv)
-  'POLYFORGE_DATA_DIR', 'POLYFORGE_SUPERVISOR',
+  // polyforge: the data and config dir defaults and the supervision marker (supervisor.go:42 MarkerEnv)
+  'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR', 'POLYFORGE_SUPERVISOR',
   // Go toolchain
   'GOPATH', 'GOROOT', 'GOPROXY', 'GOPRIVATE', 'GONOSUMDB', 'GONOPROXY',
   'GOFLAGS', 'GOTOOLCHAIN', 'GO111MODULE', 'GOCACHE', 'GOMODCACHE',

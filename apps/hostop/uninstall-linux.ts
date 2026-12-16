@@ -21,8 +21,10 @@ export function uninstallPlatform(account: Account, layout: Layout, version: str
   const exec = (file: string, args: string[], timeout?: number) => system.cmd(file, args, account.home, timeout);
   const present = (unit: string) => !!node(join(system.unitsDir, unit));
   const stationActive = async () => (await exec(systemctl, ['is-active', stationUnit])).stdout.trim() === 'active';
+  // The host's own engine answers on the state directory's socket with the state directory's config (linux.ts).
+  const pfFlags = ['--config', join(state, 'config', 'config.toml'), '--socket', join(state, 'engine', 'daemon.sock')];
   const pf = async (action: 'pause' | 'resume') => {
-    const r = await exec(join(install, 'releases', version, 'bin/pf'), ['--json', action, '--host']);
+    const r = await exec(join(install, 'releases', version, 'bin/pf'), [...pfFlags, '--json', action, '--host']);
     const reply = object(parse(r.stdout));
     if (r.code || reply.paused !== (action === 'pause')) fail(`hostop-${action}-failed`);
     return reply;
