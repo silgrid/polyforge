@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { openHostLog, probeHubAt, rotateHostLogIfOversize, superviseDarwinHost, supervisorDefaults } from '../src/main/darwin-supervisor.ts';
+import { openHostLog, probeHubAt, rotateHostLogIfOversize, superviseDarwinHost } from '../src/main/darwin-supervisor.ts';
 
 type Service = 'aihub' | 'station' | 'tailscaled';
 
@@ -300,12 +300,11 @@ test('the poll caps an oversize log by copying it aside and truncating the live 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const logDir = join(dir, 'logs');
   const file = join(logDir, 'aihub.log');
-  mkdirSync(logDir, { recursive: true });
+  const host = superviseDarwinHost({ holdPath: join(dir, 'hold'), logDir, command: () => ({ file: 'aihub', args: [] }) },
+    { spawn: () => Object.assign(new EventEmitter(), { pid: 1, kill: () => true }), probeHub: () => Promise.resolve(false) });
   writeFileSync(file, 'y'.repeat(LOG_LIMIT + 1));
   // The running child's own descriptor: an append fd on the file by name, held open across the rotation.
   const live = openSync(file, 'a');
-  const host = superviseDarwinHost({ holdPath: join(dir, 'hold'), logDir, command: () => ({ file: 'aihub', args: [] }) },
-    { spawn: () => Object.assign(new EventEmitter(), { pid: 1, kill: () => true }), probeHub: () => Promise.resolve(false) });
   t.mock.timers.tick(200);
   // The oversize content became the kept generation; the live file starts over and keeps taking the child's lines.
   assert.equal(statSync(`${file}.1`).size, LOG_LIMIT + 1);
@@ -317,16 +316,28 @@ test('the poll caps an oversize log by copying it aside and truncating the live 
   void host.quit();
 });
 
-test('the default spawn writes each service to its own log file', async () => {
+test('the default supervisor writes each service to its own log file', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'darwin-supervisor-'));
-  rmSync(dir, { recursive: true, force: true });
-  const deps = supervisorDefaults({ holdPath: join(dir, 'hold'), logDir: join(dir, 'logs'), command: () => undefined });
-  const child = deps.spawn({ file: process.execPath, args: ['-e', 'console.log("service line"); console.error("service error")'] }, 'station');
-  await new Promise<void>(resolve => child.once('exit', () => resolve()));
-  await new Promise(setImmediate);
-  const log = readFileSync(join(dir, 'logs', 'station.log'), 'utf8');
-  assert.ok(log.includes('service line'));
-  assert.ok(log.includes('service error'));
-  assert.equal(existsSync(join(dir, 'logs', 'aihub.log')), false);
-  rmSync(dir, { recursive: true, force: true });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const logDir = join(dir, 'logs');
+  const script = 'console.log("service line"); console.error("service error"); setInterval(() => {}, 1000)';
+  const host = superviseDarwinHost({
+    holdPath: join(dir, 'hold'),
+    logDir,
+    command: service => service === 'tailscaled' ? undefined : ({ file: process.execPath, args: ['-e', script] }),
+  }, { probeHub: async () => true });
+  for (let i = 0; i < 50; i++) {
+    try {
+      if (readFileSync(join(logDir, 'aihub.log'), 'utf8').includes('service error') &&
+        readFileSync(join(logDir, 'station.log'), 'utf8').includes('service error')) break;
+    } catch { /* logs are still being created */ }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  await host.quit();
+  for (const service of ['aihub', 'station']) {
+    const log = readFileSync(join(logDir, `${service}.log`), 'utf8');
+    assert.ok(log.includes('service line'));
+    assert.ok(log.includes('service error'));
+  }
+  assert.equal(existsSync(join(logDir, 'tailscaled.log')), false);
 });

@@ -51,11 +51,18 @@ function darwinPidStart(pid: number): string | undefined {
   return state.startsWith('Z') ? undefined : String(seconds);
 }
 
-export function currentOwner(): HostOpOwner {
-  const pid = process.pid;
-  const pidStart = livePidStart(pid);
-  if (pidStart === undefined) throw new Error('Cannot identify current host operation process');
+/** The owner identity of any live pid; undefined when its start time cannot be read. */
+export function processOwner(pid: number): HostOpOwner | undefined {
+  let pidStart: string | undefined;
+  try { pidStart = livePidStart(pid); } catch { return undefined; }
+  if (pidStart === undefined) return undefined;
   return { pid, pidStart, bootId: bootId() };
+}
+
+export function currentOwner(): HostOpOwner {
+  const owner = processOwner(process.pid);
+  if (owner === undefined) throw new Error('Cannot identify current host operation process');
+  return owner;
 }
 
 export function isHostOpOwnerAlive(owner: HostOpOwner): boolean {
