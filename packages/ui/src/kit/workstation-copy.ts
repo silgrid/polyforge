@@ -217,6 +217,7 @@ export const WORKSTATION_COPY = {
     import: '从 Polyforge 导入已保存的主机与 SSH 信任',
     skip: '暂不导入',
     done: (count: number) => `已导入 ${count} 台已保存主机与 SSH 信任。`,
+    sshSkipped: 'Polyforge Dev 已有自己的 SSH 密钥，已跳过 SSH 相关文件；已保存主机下次管理时需重新建立 SSH 登录。',
     failed: (reason: string) => `导入失败：${reason}`,
     pending: '正在导入中…',
   },

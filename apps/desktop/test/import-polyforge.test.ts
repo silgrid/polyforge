@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DEV_PRODUCT_NAME } from '../scripts/client-identity.mjs';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { DEV_CLIENT_NAME, IMPORT_MARKER, importFromPolyforge, importOffer, skipImport } from '../src/main/import-polyforge.ts';
 
 type Ctx = { after(fn: () => void): void };
@@ -142,15 +143,15 @@ test('an interrupted import stays offered, resumes missing files, copies the lis
   marker(p.userData, 'importing');
   mkdirSync(join(p.userData, 'ssh'), { mode: 0o700 });
   // A partial copy from the interrupted attempt: this file must stay as it was, not be overwritten.
-  writeFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'PARTIAL\n', { mode: 0o600 });
+  writeFileSync(join(p.userData, 'ssh', 'known_hosts'), 'PARTIAL\n', { mode: 0o600 });
   assert.deepEqual(await importOffer({ ...p, appName: DEV_PRODUCT_NAME }), { available: true, source: p.source, hosts: 2 });
   const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });
   assert.ok(result.ok, JSON.stringify(result));
   assert.equal(result.hosts, 2);
   assert.deepEqual(result.copied, [
     'remote-workstation-keys/r-0123456789abcdef', 'remote-workstation-keys/r-fedcba9876543210',
-    'ssh/known_hosts', 'remote-workstations.json']);
-  assert.equal(readFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'utf8'), 'PARTIAL\n');
+    'ssh/id_ed25519', 'remote-workstations.json']);
+  assert.equal(readFileSync(join(p.userData, 'ssh', 'known_hosts'), 'utf8'), 'PARTIAL\n');
   assert.equal(JSON.parse(readFileSync(join(p.userData, IMPORT_MARKER), 'utf8')).choice, 'imported');
   assert.deepEqual(await importOffer({ ...p, appName: DEV_PRODUCT_NAME }), { available: false });
 });
@@ -192,5 +193,22 @@ test('a failed resumed import keeps the importing marker and partial files, and 
   const retried = await importFromPolyforge({ appData: p.appData, userData: p.userData });
   assert.ok(retried.ok);
   assert.equal(retried.hosts, 1);
+  assert.equal(JSON.parse(readFileSync(join(p.userData, IMPORT_MARKER), 'utf8')).choice, 'imported');
+});
+test('resuming with an existing target identity skips the whole SSH group and reports a notice', async t => {
+  const p = pair(t); seedTwoHosts(p.source);
+  marker(p.userData, 'importing');
+  mkdirSync(join(p.userData, 'ssh'), { mode: 0o700 });
+  writeFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'DEV OWN\n', { mode: 0o600 });
+  const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal(result.hosts, 2);
+  assert.equal(result.notice, WORKSTATION_COPY.importHosts.sshSkipped);
+  assert.equal(result.notice, 'Polyforge Dev 已有自己的 SSH 密钥，已跳过 SSH 相关文件；已保存主机下次管理时需重新建立 SSH 登录。');
+  assert.deepEqual(result.copied, [
+    'remote-workstation-keys/r-0123456789abcdef', 'remote-workstation-keys/r-fedcba9876543210',
+    'remote-workstations.json']);
+  assert.equal(readFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'utf8'), 'DEV OWN\n');
+  assert.deepEqual(readdirSync(join(p.userData, 'ssh')), ['id_ed25519']);
   assert.equal(JSON.parse(readFileSync(join(p.userData, IMPORT_MARKER), 'utf8')).choice, 'imported');
 });

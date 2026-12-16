@@ -366,7 +366,7 @@ importRun.addEventListener('click', async () => {
       if (!result.ok) { importStatus.textContent = copy.importHosts.failed(result.message); return; }
       importOffer.hidden = true;
       await refreshHosts();
-      showStatus(copy.importHosts.done(result.hosts));
+      showStatus((result as { notice?: string }).notice ?? copy.importHosts.done(result.hosts));
     } catch (error) {
       importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : '');
     }

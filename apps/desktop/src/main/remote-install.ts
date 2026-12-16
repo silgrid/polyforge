@@ -69,8 +69,9 @@ export type RemoteInstallDeps = {
   native?: NativeDesktop;
 };
 
-/** After the session's open succeeds: update or add the saved row, then bind the row's SSH target. A refusal
- * leaves the saved row and its target untouched. */
+/** After the session's open succeeds: update or add the saved row, then bind the row's SSH target. A saved id only
+ * updates its row when the origin matches; otherwise a row already at the origin is updated or a new row is added,
+ * leaving the saved id's row alone. A refusal leaves the saved row and its target untouched. */
 export async function bindOpenedHost(input: {
   saved(): readonly { id: WorkstationId; name: string; origin: string }[];
   addHost: RemoteInstallDeps['addHost'];
@@ -86,8 +87,8 @@ export async function bindOpenedHost(input: {
 }): Promise<void> {
   if (!input.live()) throw new NativeClientError('SSH 会话已关闭。');
   const rows = input.saved();
-  const target = input.savedId !== undefined ? rows.find(row => row.id === input.savedId)
-    : rows.find(row => row.origin === input.origin);
+  const named = input.savedId !== undefined ? rows.find(row => row.id === input.savedId) : undefined;
+  const target = named && named.origin === input.origin ? named : rows.find(row => row.origin === input.origin);
   if (target) {
     const updated = await input.replaceHost({ id: target.id, origin: input.origin, key: input.key,
       ...(input.cert !== undefined && { cert: input.cert }) });
