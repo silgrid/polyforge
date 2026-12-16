@@ -1,9 +1,9 @@
 // The manage window of a native remote Linux host (design 「管理主机」): the left nav's five sections — 概览, 版本,
-// 对外访问, AIHub 数据, 卸载 — each holding one kind of operation the install wizard no longer has: upgrade,
-// rollback, readdress with its certificate rotation, the AIHub snapshot actions and uninstall. Every sentence comes
-// from packages/ui/src/kit/workstation-copy.ts's manage section; the step list, the busy and the interruption cards
-// come from RemoteInstallSteps.tsx (whose own styles this window imports too: the launcher shows it without the
-// wizard dialog that would otherwise bring them).
+// 对外访问, AIHub 数据, 卸载 — each holding one kind of operation that lives here rather than in the add-host
+// wizard: upgrade, rollback, readdress with its certificate rotation, the AIHub snapshot actions and uninstall. Every
+// sentence comes from packages/ui/src/kit/workstation-copy.ts's manage section; the step list, the busy and the
+// interruption cards come from RemoteInstallSteps.tsx (whose own styles this window imports too: the launcher shows
+// it without the wizard dialog that would otherwise bring them).
 import { useEffect, useRef, useState } from 'react';
 import type { SshFailure } from '../../shared/client-app-bridge.ts';
 import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
