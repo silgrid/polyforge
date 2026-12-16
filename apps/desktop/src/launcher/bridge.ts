@@ -35,6 +35,10 @@ export type LocalOpView = {
   code?: string;
   /** 主机包下载阶段（操作自己的步骤之前）：已下字节数，与服务器给出的总量。 */
   download?: { received: number; total?: number };
+  /** 本次操作的目标主机版本（数据源 offer）：进度区显示「正在安装 <版本>」。 */
+  version?: string;
+  /** 失败时的日志摘录：就绪失败是 station 日志（一条 `pf daemon:` 行 + 尾 20 行），hostop 过早退出是其日志尾行。 */
+  log?: string;
 };
 /** An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;

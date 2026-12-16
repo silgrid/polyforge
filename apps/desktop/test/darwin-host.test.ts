@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import {
-  clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostPort, hostTailscaleEnabled,
-  powerGuard, resumeInterruptedOp, setHostTailscaleEnabled, startDarwinHost,
+  clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostLogTail, hostPort, hostTailscaleEnabled,
+  powerGuard, resumeInterruptedOp, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt,
 } from '../src/main/darwin-host.ts';
-import { darwinLocalHost } from '../src/main/darwin-host-app.ts';
-import { darwinReaddress, newestDevBuild, startDarwinOp } from '../src/main/darwin-host-release.ts';
+import { darwinLocalHost, type DarwinAppDeps } from '../src/main/darwin-host-app.ts';
+import { darwinReaddress, localHostOffer, newestDevBuild, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
 import type { TailscaleCli } from '@polyforge/host';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
@@ -151,8 +151,11 @@ test('the readdress op runs hostop from the current release with the bare ts.net
   const argv = [join(dir, 'runtime/bin/node'), join(dir, 'hostop/hostop.mjs'),
     'readdress', '--op', op.id, '--client', 'mac-app', '--address', 'mac.tail.ts.net'];
   const launched: (readonly string[])[] = [];
-  startDarwinOp(op, args => launched.push(args));
+  const logged: string[] = [];
+  const child = startDarwinOp(paths, op, (argv, logFile) => { launched.push(argv); logged.push(logFile); });
   assert.deepEqual(launched, [argv]);
+  assert.deepEqual(logged, [join(paths.hostDir, 'logs', 'hostop.log')]);
+  assert.equal(child, undefined);
 });
 
 test('an operation whose process is gone runs again with --resume; a live or stuck one does not', t => {
@@ -279,20 +282,25 @@ test('op() shows the launcher\'s local operation from its start to its failed en
   host.actions.install();
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
   const untilGate = async () => { while (!gates.length) await tick(); };
-  // The operation starts with its kind and its start time; the step arrives with the first poll.
+  // The operation starts with its kind, its version and its start time; the step arrives with the first poll.
   await untilGate();
   const running = host.op()!;
   assert.equal(running.kind, 'upgrade');
+  assert.equal(running.version, B);
   assert.ok(Date.parse(running.startedAt) > 0);
   assert.equal(running.done, undefined);
   gates.shift()!();
   await untilGate();
   assert.deepEqual(host.op(), { ...running, step: 'host-files' });
-  // The recorded failure keeps the last step, and the launcher shows its code.
+  // The recorded failure keeps the last step, and the launcher shows its code with the station log's own verdict.
+  mkdirSync(join(paths.hostDir, 'logs'), { recursive: true });
+  writeFileSync(join(paths.hostDir, 'logs', 'station.log'),
+    'pf daemon: refusing to start: no engine\nstation line\nstation tail\n');
   writeFileSync(opFile!, `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'failed', code: 'hostop-readiness-timeout' })}\n`);
   gates.shift()!();
   assert.equal(await message, '本机主机操作失败，主机已停住，需要处理。（hostop-readiness-timeout）');
-  assert.deepEqual(host.op(), { ...running, step: 'host-files', done: 'failed', code: 'hostop-readiness-timeout' });
+  assert.deepEqual(host.op(), { ...running, step: 'host-files', done: 'failed', code: 'hostop-readiness-timeout',
+    log: 'pf daemon: refusing to start: no engine\nstation line\nstation tail' });
 });
 
 test('an operation that cannot even start leaves the row\'s view failed', async t => {
@@ -570,4 +578,130 @@ test('a local install beside the account\'s own running pf says so once and stil
   } finally {
     server.close();
   }
+});
+
+/** A darwinLocalHost with this file's standing deps; `over` patches what each one needs (its hostop reports an
+ * exit when the launch handle is patched in — the early-exit window needs the real handle). */
+function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
+  const paths = home(t);
+  release(paths, A, 'a');
+  release(paths, B, 'b');
+  symlinkSync(`releases/${A}`, paths.current);
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  let notified: (message: string) => void = () => {};
+  const message = new Promise<string>(resolve => { notified = resolve; });
+  const menus: MenuItemConstructorOptions[][] = [];
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    start: async () => ({ quit: async () => true }), wait: async () => {},
+    launch() { throw new Error('no operation expected'); },
+    ...over,
+  });
+  t.after(() => host.quit());
+  return { paths, host, menus, message };
+}
+
+/** A hostop that exits at once: `logText` lands in its log, and an `opEvent` (a terminal one) its record. */
+function exitingLaunch(logText?: string, opEvent?: string): NonNullable<DarwinAppDeps['launch']> {
+  return (argv, logFile) => {
+    mkdirSync(dirname(logFile), { recursive: true });
+    if (logText !== undefined) writeFileSync(logFile, logText);
+    if (opEvent !== undefined) {
+      const ops = join(dirname(dirname(logFile)), 'ops');
+      mkdirSync(ops, { recursive: true });
+      writeFileSync(join(ops, `${argv[4]}.jsonl`),
+        `${JSON.stringify({ t: 'now', attempt: 1, step: opEvent, ev: opEvent })}\n`);
+    }
+    const exits: (() => void)[] = [];
+    setImmediate(() => { for (const fire of exits) fire(); });
+    const handle: OpChild = { once(_event, listener) { exits.push(listener); return handle; } };
+    return handle;
+  };
+}
+
+test('a hostop that exits before recording anything ends the row failed with its log tail', async t => {
+  const f = loneHost(t, { launch: exitingLaunch('hostop: missing release\nhostop: giving up\n') });
+  await f.host.boot();
+  f.host.actions.install();
+  assert.equal(await f.message, '本机主机操作失败，主机已停住，需要处理。（hostop-exited-early）');
+  const view = f.host.op()!;
+  assert.deepEqual(view, { kind: 'upgrade', version: B, startedAt: view.startedAt,
+    done: 'failed', code: 'hostop-exited-early', log: 'hostop: missing release\nhostop: giving up' });
+});
+
+test('a hostop that exits after its record is no early exit', async t => {
+  const f = loneHost(t, { launch: exitingLaunch(undefined, 'committed') });
+  await f.host.boot();
+  f.host.actions.install();
+  assert.equal(await f.message, '本机主机已更新。');
+  assert.equal(f.host.op()!.done, 'committed');
+});
+
+test('spawnDetached appends the child\'s output to the log, creating the state\'s directory', async t => {
+  const paths = home(t);
+  const logFile = join(paths.hostDir, 'logs', 'hostop.log');
+  const child = spawnDetached([process.execPath, '-e', 'console.log("hostop speaks")'], logFile);
+  await new Promise<void>(resolve => child.once('exit', () => resolve()));
+  await new Promise(setImmediate);
+  assert.match(readFileSync(logFile, 'utf8'), /hostop speaks/);
+});
+
+test('the local offer rules: dev builds win, a -local. client takes dev builds only, prepared stays when chosen', () => {
+  const dev = { version: `${B}-local.20261215T0300`, sha256: sha('d'), source: { type: 'dev' as const, path: '/dev' } };
+  const channel = { version: B, sha256: sha('b'), source: { type: 'channel' as const, url: 'https://dl.example/x.tar' } };
+  // A developer build beats the channel for every client; only a newer-than-current candidate is an offer.
+  assert.equal(localHostOffer(A, '0.3.0', dev, channel)?.version, dev.version);
+  assert.equal(localHostOffer(A, '0.3.0', undefined, channel)?.version, B);
+  assert.equal(localHostOffer(B, '0.3.0', undefined, channel), undefined);
+  // A developer client never takes a channel package…
+  assert.equal(localHostOffer(A, `${B}-local.1`, undefined, channel), undefined);
+  assert.equal(localHostOffer(A, `${B}-local.1`, dev, channel)?.version, dev.version);
+  // …and a staged release stays only when it is the very version chosen here.
+  const prepared = { ...channel, source: { type: 'dev' as const, path: '/staged' } };
+  assert.equal(localHostOffer(A, '0.3.0', undefined, channel, prepared), prepared);
+  const stale = { ...prepared, version: '0.3.0-rc.4' };
+  assert.equal(localHostOffer(A, '0.3.0', undefined, channel, stale)?.version, B);
+  assert.equal(localHostOffer(A, '0.3.0'), undefined);
+});
+
+test('a developer client without a developer build offers nothing and says where to put one', async t => {
+  const { host, menus, message } = loneHost(t, { clientVersion: `${B}-local.20261215T0400` });
+  await host.boot();
+  assert.equal(await message, '本应用是开发版，装不了频道里的主机包；把开发版主机包放进 ~/.polyforge/dev-builds/host/ 再试。');
+  assert.equal(labels(menus.at(-1)!).includes(`更新本机主机到 ${B}`), false);
+});
+
+test('a developer build is offered over the channel for a release client too', async t => {
+  const local = `${B}-local.20261215T0300`;
+  const { paths, host, menus } = loneHost(t);
+  mkdirSync(paths.devBuilds, { recursive: true });
+  writeFileSync(join(paths.devBuilds, `polyforge-host-${local}-darwin-arm64.tar`), '');
+  writeFileSync(join(paths.devBuilds, `polyforge-host-${local}-darwin-arm64.tar.sha256`), `${sha('d')}  x\n`);
+  await host.boot();
+  assert.equal(labels(menus.at(-1)!).includes(`更新本机主机到 ${local}`), true);
+});
+
+test('the station log excerpt carries the last pf daemon line and the tail; the tail helper caps its lines', t => {
+  const paths = home(t);
+  const logDir = join(paths.hostDir, 'logs');
+  mkdirSync(logDir, { recursive: true });
+  const file = join(logDir, 'station.log');
+  // The verdict line sits before the tail window: the excerpt names it first, then the last 20 lines.
+  writeFileSync(file, ['pf daemon: refusing to start: no engine', ...Array.from({ length: 25 }, (_, i) => `line ${i}`)].join('\n'));
+  const excerpt = stationLogExcerpt(paths).split('\n');
+  assert.equal(excerpt[0], 'pf daemon: refusing to start: no engine');
+  assert.equal(excerpt.length, 21);
+  assert.equal(excerpt.at(-1), 'line 24');
+  // The verdict inside the tail is not named twice.
+  writeFileSync(file, 'first\npf daemon: down\nlast');
+  assert.equal(stationLogExcerpt(paths), 'first\npf daemon: down\nlast');
+  assert.equal(stationLogExcerpt(paths), readFileSync(file, 'utf8'));
+  writeFileSync(join(logDir, 'hostop.log'), ['one', 'two', 'three', 'four', 'five', 'six'].join('\n'));
+  assert.equal(hostLogTail(join(logDir, 'hostop.log'), 5), 'two\nthree\nfour\nfive\nsix');
+  rmSync(join(paths.hostDir, 'host-op.json'), { force: true });
+  assert.equal(hostLogTail(join(paths.hostDir, 'no-such.log'), 5), '');
 });

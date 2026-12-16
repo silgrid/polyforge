@@ -103,7 +103,8 @@ function localOpText(): string {
     }
     const steps = WORKSTATION_COPY.install.step;
     const step = view.step ? steps[view.step as keyof typeof steps] ?? view.step : text.starting;
-    return text.running(step, elapsedSince(view.startedAt));
+    const running = text.running(step, elapsedSince(view.startedAt));
+    return view.version && view.kind !== 'uninstall' ? `${text.installing(view.version)}，${running}` : running;
   }
   if (view.done === 'committed') return text.committed;
   if (view.done === 'rolled-back') return text.rolledBack;
@@ -123,7 +124,17 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
     op.append(retry);
   }
   described.push(line.id);
-  return op;
+  const area = document.createDocumentFragment();
+  area.append(op);
+  // A failed operation shows its log excerpt too: the engine's own verdict and the tail, like the remote dialog.
+  if (localOp!.done === 'failed' && localOp!.log) {
+    const block = document.createElement('div');
+    block.className = 'local-op-log';
+    block.append(Object.assign(document.createElement('span'), { textContent: copy.launcher.localOp.logTitle }));
+    block.append(Object.assign(document.createElement('pre'), { textContent: localOp!.log }));
+    area.append(block);
+  }
+  return area;
 }
 
 function renderHosts() {

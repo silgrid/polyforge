@@ -1358,6 +1358,7 @@ void app.whenReady().then(() => {
     try { tray = new Tray(menuBarImage()); } catch (error) { console.error('Cannot show the menu bar item:', error); }
     darwinLocal = darwinLocalHost({
       paths: darwinPaths,
+      clientVersion: app.getVersion(),
       changed: announce,
       tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
       notify: body => new Notification({ title: APP_NAME, body }).show(),

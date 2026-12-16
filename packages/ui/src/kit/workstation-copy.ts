@@ -151,6 +151,12 @@ export const WORKSTATION_COPY = {
     localOp: {
       starting: '正在准备…',
       running: (step: string, elapsed: string) => `${step}，已用 ${elapsed}`,
+      /** The version the row is installing, from its offer. */
+      installing: (version: string) => `正在安装 ${version}`,
+      /** The log excerpt under a failed operation's reason (the engine's verdict line and the tail). */
+      logTitle: '主机日志（末尾）：',
+      /** A developer client without a developer host package: where the matching one has to go. */
+      needDevBuild: '本应用是开发版，装不了频道里的主机包；把开发版主机包放进 ~/.polyforge/dev-builds/host/ 再试。',
       /** The host package's own download, before the operation's steps: the bytes so far, out of the total when known. */
       download: (received: string, total?: string) => `正在下载主机包（${total !== undefined ? `${received} / ${total}` : received}）`,
       committed: '已完成。',
@@ -165,6 +171,7 @@ export const WORKSTATION_COPY = {
         'hostop-app-stop-timeout': '主机迟迟没有停止',
         'hostop-pause-failed': '等待主机空闲失败',
         'hostop-io': '读写主机文件出错',
+        'hostop-exited-early': '主机操作进程启动后立刻退出了',
         busy: '上一次操作尚未结束',
         'resumes-exhausted': '操作连续中断，已停止自动重跑',
       },

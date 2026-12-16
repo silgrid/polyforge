@@ -10,6 +10,7 @@ import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
 import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState } from './hostop-transport.ts';
 import { readNativeRelease, type HostOpSource } from '@polyforge/host';
+import { pickOffer } from '../shared/native-remote.ts';
 
 const platform = 'darwin/arm64';
 const tarName = (version: string) => `polyforge-host-${version}-darwin-arm64.tar`;
@@ -125,9 +126,28 @@ export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrad
     releaseSource: await sourceOf(previous.current), targetSource: await sourceOf(previous.version), client };
 }
 
-/** Starts the operation's hostop from its own release, outside the app's process group. */
-export function startDarwinOp(op: DarwinOp, launch = spawnDetached): void {
-  launch(buildHostOpLaunch('local', buildHostOpArgv(op)).argv);
+/** A `-local.` version is a developer build: the app's own dev runs are one (client and host packages alike). */
+export const isDevHostBuild = (version: string) => version.includes('-local.');
+
+/** The local host's offer: a developer build wins over the channel (a release client testing one wants it); a
+ * `-local.` client takes developer builds only — a channel package cannot run its unpacked pages. The staged
+ * `prepared` release stays only when it is the very version chosen here, so an old package cannot win instead. */
+export function localHostOffer(current: string, clientVersion: string, dev?: DarwinArtifact, channel?: DarwinArtifact,
+  prepared?: DarwinArtifact): DarwinArtifact | undefined {
+  const candidate = dev ?? (channel && !(isDevHostBuild(clientVersion) && !isDevHostBuild(channel.version)) ? channel : undefined);
+  const offer = pickOffer(current, candidate);
+  return offer && prepared?.version === offer.version ? prepared : offer;
+}
+
+/** hostop's own process handle: the exit event of the launch, all operate() needs to see it never came up. */
+export type OpChild = { once(event: 'exit', listener: () => void): unknown };
+export type OpLaunch = (argv: readonly string[], logFile: string) => OpChild | void;
+
+/** Starts the operation's hostop from its own release, outside the app's process group, its output in hostop.log;
+ * the child (its exit event) goes back to the caller. */
+export function startDarwinOp(paths: DarwinHostPaths, op: DarwinOp, launch: OpLaunch =
+  (argv, logFile) => spawnDetached(argv, logFile)): OpChild | void {
+  return launch(buildHostOpLaunch('local', buildHostOpArgv(op)).argv, join(paths.hostDir, 'logs', 'hostop.log'));
 }
 
 /** The readdress operation: the bare ts.net name becomes the station's origins, and hostop restarts the station
