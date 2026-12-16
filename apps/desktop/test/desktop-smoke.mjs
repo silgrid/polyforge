@@ -154,7 +154,7 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
   return host;
 }
 
-const launcherApi = ['abortWorkstation', 'addWorkstation', 'dark', 'editWorkstation', 'forceQuit', 'localAction', 'manageWorkstation',
+const launcherApi = ['abortWorkstation', 'addWorkstation', 'dark', 'editWorkstation', 'forceQuit', 'importOffer', 'importRun', 'importSkip', 'localAction', 'manageWorkstation',
   'nativeSetup', 'onLocalOp', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations', 'openWorkstation', 'removeWorkstation', 'testWorkstation',
   'workstations'];
 const addressKey = 'polyforge.workstation.address';

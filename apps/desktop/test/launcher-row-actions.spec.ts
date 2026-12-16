@@ -277,3 +277,82 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
     await rm(cache, { recursive: true, force: true });
   }
 });
+
+test('the main SSH entry presses down, goes busy at once, shows slow text, blocks a second click and recovers on failure', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.route('**/src/launcher/native-setup.tsx*', route => route.fulfill({
+      status: 200, contentType: 'text/javascript',
+      body: `export async function openNativeSetup(trigger) {
+        window.__wizardOpens = (window.__wizardOpens || 0) + 1;
+        window.__wizardTriggerBusy = trigger.dataset.busy;
+        if (window.__wizardFail) throw new Error('fixture failure');
+        await new Promise(resolve => { window.__releaseWizard = resolve; });
+      }`,
+    }));
+    await page.addInitScript(() => {
+      const noop = () => {};
+      Object.assign(window, { polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+        workstations: async () => [], importOffer: async () => ({ available: false }),
+        openWorkstation: async () => ({ ok: true }), addWorkstation: async () => ({ ok: true }),
+        editWorkstation: async () => ({ ok: true }), testWorkstation: async () => ({ ok: true }), abortWorkstation: async () => ({ ok: true }),
+        removeWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+        localAction: async () => ({ ok: true }), importRun: async () => ({ ok: true, hosts: 0 }), importSkip: async () => {},
+        forceQuit: async () => {}, nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false }), close: async () => {},
+          action: async () => ({ ok: true }) },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    // The launcher's own stylesheet carries the press, busy spinner and reduced-motion rules.
+    const rules = await page.evaluate(() => {
+      const text: string[] = [];
+      const walk = (list: CSSRuleList) => {
+        for (const rule of Array.from(list)) {
+          text.push(rule.cssText);
+          const nested = (rule as CSSGroupingRule).cssRules;
+          if (nested) walk(nested);
+        }
+      };
+      for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules);
+      return text.join('\n');
+    });
+    expect(rules).toContain(':active');
+    expect(rules).toContain('translateY(1px)');
+    expect(rules).toContain('data-busy');
+    expect(rules).toContain('launcher-button-spin');
+    expect(rules).toContain('prefers-reduced-motion: reduce');
+    const button = page.locator('#native-setup');
+    const box = (await button.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(120);
+    expect(await button.evaluate(el => getComputedStyle(el).transform)).toBe('matrix(1, 0, 0, 1, 0, 1)');
+    await page.mouse.up();
+    await expect(button).toHaveAttribute('data-busy', 'true');
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await expect(button).toBeDisabled();
+    await expect(page.locator('#action-feedback')).toBeHidden();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
+    expect(await page.evaluate(() => Reflect.get(window, '__wizardTriggerBusy'))).toBe('true');
+    // A click delivered while busy does not start the action again.
+    await button.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await expect(page.locator('#action-feedback')).toHaveText('处理中…', { timeout: 1000 });
+    expect(await page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
+    await page.evaluate(() => (Reflect.get(window, '__releaseWizard') as () => void)());
+    await expect(button).not.toHaveAttribute('data-busy', 'true', { timeout: 1500 });
+    await expect(button).toBeEnabled();
+    await expect(page.locator('#action-feedback')).toBeHidden();
+    // A failed open resets busy and shows the reason.
+    await page.evaluate(() => { Object.assign(window, { __wizardFail: true }); });
+    await button.click();
+    await expect(page.locator('#status')).toHaveText('无法打开原生主机安装，请重试。');
+    await expect(page.locator('#status')).toHaveClass(/error/);
+    await expect(button).not.toHaveAttribute('aria-busy', 'true', { timeout: 1500 });
+    await expect(button).toBeEnabled();
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
