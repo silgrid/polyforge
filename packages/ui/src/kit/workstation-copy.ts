@@ -147,6 +147,26 @@ export const WORKSTATION_COPY = {
     form: `连接已有${TERM.host}`,
     submit: '保存并连接',
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
+    /** The local row's own operation (the menu bar item's install among them): the step line while it runs, its ends. */
+    localOp: {
+      starting: '正在准备…',
+      running: (step: string, elapsed: string) => `${step}，已用 ${elapsed}`,
+      committed: '已完成。',
+      rolledBack: '没有完成，已回到原版本。',
+      /** A failed operation names the reason; 重试 runs the same install again. */
+      failed: (reason: string) => `没有完成：${reason}`,
+      retry: '重试',
+      /** Why a hostop failure code ends a local operation; a code without a line shows itself. */
+      fail: {
+        'hostop-readiness-timeout': '主机启动后迟迟没有就绪',
+        'hostop-app-start-timeout': '主机迟迟没有启动',
+        'hostop-app-stop-timeout': '主机迟迟没有停止',
+        'hostop-pause-failed': '等待主机空闲失败',
+        'hostop-io': '读写主机文件出错',
+        busy: '上一次操作尚未结束',
+      },
+      unknownFail: '未知原因',
+    },
   },
   /**
    * Quitting the Mac app (main/app-quit.ts, the launcher's quit view): this Mac's host stops, kept and not removed; a

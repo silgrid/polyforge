@@ -18,6 +18,7 @@ import {
 } from './darwin-host-release.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { pickOffer } from '../shared/native-remote.ts';
+import type { LocalOpView } from '../launcher/bridge.ts';
 
 export type DarwinAppDeps = {
   paths: DarwinHostPaths;
@@ -57,6 +58,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   let stopPower = () => {};
   const state: DarwinMenuState = { phase: 'absent', paused: false, openAtLogin: false };
   let operating = false;
+  // The operation under way (or just finished): the launcher's local row reads it through op() on each announce.
+  let opView: LocalOpView | undefined;
 
   // The host's own Tailscale node: the phones' way in. Login and Serve run here in the app; the address rewrite is a
   // hostop readdress, which restarts the station through the hold file while the supervisor keeps the services.
@@ -181,11 +184,14 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     try {
       const op = await darwinOp(paths, kind, version);
       startDarwinOp(op, deps.launch);
+      opView = { kind, startedAt: new Date().toISOString() };
       let resumes = 0;
       for (;;) {
         await wait(2_000);
         await supervise();
         const view = await readDarwinOp(paths, op.id);
+        if (view.done) opView = { ...opView, done: view.done, ...(view.code && { code: view.code }) };
+        else opView = { ...opView, ...(view.step && { step: view.step }) };
         if (view.done === 'committed' && kind === 'uninstall') {
           await supervisor?.quit();
           supervisor = undefined;
@@ -289,6 +295,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       }
     },
     hostKey: () => readFile(join(paths.hostDir, 'host-key'), 'utf8').then(text => text.trim()),
+    /** The operation under way (or just finished) as the launcher's local row shows it; undefined when none. */
+    op: () => opView,
     /** Starts the installed host's supervisor (the boot path): a no-op while it runs or nothing is installed. */
     supervise,
     mobile,
