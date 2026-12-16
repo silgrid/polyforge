@@ -293,6 +293,126 @@ test('op() shows the launcher\'s local operation from its start to its failed en
   assert.deepEqual(host.op(), { ...running, step: 'host-files', done: 'failed', code: 'hostop-readiness-timeout' });
 });
 
+test('an operation that cannot even start leaves the row\'s view failed', async t => {
+  const paths = home(t);
+  release(paths, A, 'a');
+  release(paths, B, 'b');
+  symlinkSync(`releases/${A}`, paths.current);
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  let notified: (message: string) => void = () => {};
+  const message = new Promise<string>(resolve => { notified = resolve; });
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); },
+    openExternal: () => {},
+    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    start: async () => ({ quit: async () => true }),
+    launch() { throw new Error('无法启动本机主机操作。'); },
+  });
+  t.after(() => host.quit());
+  await host.boot();
+  host.actions.install();
+  assert.equal(await message, '无法启动本机主机操作。');
+  const view = host.op()!;
+  assert.equal(view.kind, 'upgrade');
+  assert.equal(view.done, 'failed');
+  assert.equal(view.code, '无法启动本机主机操作。');
+});
+
+test('an operation that keeps getting interrupted stops resuming and ends the row\'s view failed', async t => {
+  const paths = home(t);
+  release(paths, A, 'a');
+  release(paths, B, 'b');
+  symlinkSync(`releases/${A}`, paths.current);
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const gates: (() => void)[] = [];
+  let notified: (message: string) => void = () => {};
+  const message = new Promise<string>(resolve => { notified = resolve; });
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); },
+    openExternal: () => {},
+    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    start: async () => ({ quit: async () => true }),
+    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
+    launch(argv) {
+      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`),
+        `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
+    },
+  });
+  t.after(() => host.quit());
+  await host.boot();
+  host.actions.install();
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const untilGate = async () => { while (!gates.length) await tick(); };
+  await untilGate();
+  // The recorded owner's boot id is not this machine's, so every poll resumes the interrupted operation again.
+  writeFileSync(paths.hostOp, opState({}));
+  for (let polls = 0; polls < 3; polls++) {
+    gates.shift()!();
+    await untilGate();
+  }
+  gates.shift()!();
+  assert.equal(await message, '本机主机操作连续中断，已停止自动重跑。');
+  const view = host.op()!;
+  assert.equal(view.done, 'failed');
+  assert.equal(view.code, 'resumes-exhausted');
+});
+
+test('the install\'s download shows in the row\'s view, and a package that fails its check ends the view', async t => {
+  const paths = home(t);
+  release(paths, A, 'a');
+  symlinkSync(`releases/${A}`, paths.current);
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  let notified: (message: string) => void = () => {};
+  const message = new Promise<string>(resolve => { notified = resolve; });
+  let push: ((chunk: Uint8Array) => void) | undefined;
+  let closeStream: (() => void) | undefined;
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => new Response(new ReadableStream({
+      start(controller) {
+        push = chunk => controller.enqueue(chunk);
+        closeStream = () => controller.close();
+      },
+    }), { status: 200, headers: { 'content-length': '200' } }),
+    openExternal: () => {},
+    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    start: async () => ({ quit: async () => true }),
+    launch() { throw new Error('no operation expected'); },
+  });
+  t.after(() => host.quit());
+  await host.boot();
+  host.actions.install();
+  // The view exists from the first moment, before anything has arrived: the row's button cannot start a second one.
+  const started = host.op()!;
+  assert.equal(started.kind, 'install');
+  assert.equal(started.done, undefined);
+  assert.equal(started.download, undefined);
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  while (!push) await tick();
+  push!(new Uint8Array(100));
+  let view = host.op()!;
+  while (view.download === undefined) { await tick(); view = host.op()!; }
+  assert.deepEqual(view.download, { received: 100, total: 200 });
+  push!(new Uint8Array(100));
+  closeStream!();
+  assert.equal(await message, '本机主机包校验失败。');
+  const failed = host.op()!;
+  assert.equal(failed.done, 'failed');
+  assert.equal(failed.code, '本机主机包校验失败。');
+  // The launcher consumes the end state after showing it once: a reopened page shows no operation at all.
+  host.clearOp();
+  assert.equal(host.op(), undefined);
+});
+
 test('the login item switch writes the Mac login item', async t => {
   const f = app(t, 'committed');
   await f.host.boot();

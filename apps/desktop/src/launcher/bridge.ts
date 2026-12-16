@@ -33,6 +33,8 @@ export type LocalOpView = {
   done?: 'committed' | 'rolled-back' | 'failed';
   /** failed 时的 hostop 错误码（如 hostop-readiness-timeout）。 */
   code?: string;
+  /** 主机包下载阶段（操作自己的步骤之前）：已下字节数，与服务器给出的总量。 */
+  download?: { received: number; total?: number };
 };
 /** An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;

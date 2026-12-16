@@ -27,7 +27,6 @@ let busy = false;
 // The local row's operation (LOCAL_OP): the step line while it runs, its end states under the row's button.
 let localOp: LocalOpView | null = null;
 let opTicker: number | undefined;
-let openedOpAt: string | undefined;
 
 $('#version').textContent = `Polyforge v${version}`;
 $('#connection-title').textContent = copy.launcher.heading;
@@ -90,11 +89,18 @@ function elapsedSince(iso: string): string {
   return minutes > 0 ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
 }
 
-/** The local row's progress line: the step in Chinese while the operation runs, one sentence for each end state. */
+/** The download's byte counts as the row shows them. */
+const size = (n: number) => n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : n >= 1_024 ? `${(n / 1_024).toFixed(1)} KB` : `${n} B`;
+
+/** The local row's progress line: the download or step in Chinese while the operation runs, one sentence for each end state. */
 function localOpText(): string {
   const view = localOp!;
   const text = copy.launcher.localOp;
   if (!view.done) {
+    if (view.download) {
+      const { received, total } = view.download;
+      return text.download(size(received), total !== undefined ? size(total) : undefined);
+    }
     const steps = WORKSTATION_COPY.install.step;
     const step = view.step ? steps[view.step as keyof typeof steps] ?? view.step : text.starting;
     return text.running(step, elapsedSince(view.startedAt));
@@ -183,19 +189,9 @@ async function refreshHosts() {
 }
 
 // The main process sends the list whenever it changes and each time it shows this page again.
-/** 安装提交后自动打开本机主机，一次操作只开一次（菜单栏发起的安装也走同一条通道）。 */
-function maybeOpenInstalled() {
-  if (quitView || !localOp || localOp.done !== 'committed' || localOp.kind !== 'install' || openedOpAt === localOp.startedAt) return;
-  const id = rows.find(row => row.local)?.id;
-  if (id === undefined) return;
-  openedOpAt = localOp.startedAt;
-  void window.polyforgeLauncher.openWorkstation(id);
-}
-
 window.polyforgeLauncher.onWorkstations(next => {
   rows = next;
   renderHosts();
-  maybeOpenInstalled();
 });
 window.polyforgeLauncher.onStatus((message, waiting) => showStatus(message, waiting));
 window.polyforgeLauncher.onLocalOp(view => {
@@ -207,7 +203,6 @@ window.polyforgeLauncher.onLocalOp(view => {
       if (line) line.textContent = localOpText();
     }, 1000);
   } else if (opTicker !== undefined) { window.clearInterval(opTicker); opTicker = undefined; }
-  maybeOpenInstalled();
   renderHosts();
 });
 

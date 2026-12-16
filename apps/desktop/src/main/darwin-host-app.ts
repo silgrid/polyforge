@@ -58,6 +58,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   let stopPower = () => {};
   const state: DarwinMenuState = { phase: 'absent', paused: false, openAtLogin: false };
   let operating = false;
+  // The offer and the package download run before the operation's own steps; the row must not start a second one meanwhile.
+  let preparing = false;
   // The operation under way (or just finished): the launcher's local row reads it through op() on each announce.
   let opView: LocalOpView | undefined;
 
@@ -178,13 +180,39 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     return offer;
   }
 
+  /** The package download's own progress: each chunk's arrival moves the row's view, at most once a second (the
+   * operation's own poll rhythm). The dev-build copy reports nothing — the row keeps its 正在准备 line. */
+  function downloadFetch(url: string): Promise<Response> {
+    return deps.fetch(url).then(response => {
+      const body = response?.body;
+      if (!body) return response;
+      const length = response.headers?.get('content-length');
+      const total = length && /^\d+$/.test(length) ? Number(length) : undefined;
+      let received = 0;
+      let lastShown = 0;
+      const counted = body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          received += chunk.byteLength;
+          controller.enqueue(chunk);
+          if (Date.now() - lastShown < 1_000 || !opView || opView.done) return;
+          lastShown = Date.now();
+          opView = { ...opView, download: { received, ...(total !== undefined && { total }) } };
+          render();
+        },
+      }));
+      return new Response(counted, { status: response.status, statusText: response.statusText, headers: response.headers });
+    });
+  }
+
   async function operate(kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string, deleteData = false) {
     operating = true;
+    // A fresh view from the first moment: a throw before the operation even starts must still end in a failed view,
+    // not in whatever the previous operation left there.
+    opView = { kind, startedAt: new Date().toISOString() };
     render();
     try {
       const op = await darwinOp(paths, kind, version);
       startDarwinOp(op, deps.launch);
-      opView = { kind, startedAt: new Date().toISOString() };
       let resumes = 0;
       for (;;) {
         await wait(2_000);
@@ -208,13 +236,17 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
         }
         state.step = view.step;
         if (resumeInterruptedOp(paths) && ++resumes > 3) {
+          opView = { ...opView, done: 'failed', code: 'resumes-exhausted' };
           deps.notify('本机主机操作连续中断，已停止自动重跑。');
           break;
         }
         render();
       }
     } catch (error) {
-      deps.notify(error instanceof Error ? error.message : '本机主机操作失败。');
+      const message = error instanceof Error ? error.message : '本机主机操作失败。';
+      // The row's own end state: its button comes back and offers 重试 instead of staying disabled forever.
+      opView = { ...opView!, done: 'failed', code: message };
+      deps.notify(message);
     } finally {
       operating = false;
       state.step = undefined;
@@ -230,17 +262,31 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     },
     openAtLogin(on: boolean) { writeLoginItem(deps.login, on, deps.platform); render(); },
     install() {
-      if (operating) return;
+      if (operating || preparing) return;
+      // The offer and the package arrive before the operation's own steps: the row shows that phase too (its button
+      // cannot start a second one meanwhile), and every failure here ends in the row's view, not only a notification.
+      preparing = true;
+      opView = { kind: 'install', startedAt: new Date().toISOString() };
+      render();
       void (async () => {
-        const offer = await refreshOffer();
-        if (!offer) return deps.notify('没有可安装的本机主机版本。');
-        await prepareDarwinRelease(paths, offer, deps.fetch);
-        await operate(await currentRelease(paths) ? 'upgrade' : 'install', offer.version);
-      })().catch((error: Error) => { deps.notify(error.message); render(); });
+        try {
+          const offer = await refreshOffer();
+          if (!offer) throw new Error('没有可安装的本机主机版本。');
+          await prepareDarwinRelease(paths, offer, downloadFetch);
+          await operate(await currentRelease(paths) ? 'upgrade' : 'install', offer.version);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '本机主机操作失败。';
+          opView = { ...opView!, done: 'failed', code: message };
+          deps.notify(message);
+          render();
+        } finally {
+          preparing = false;
+        }
+      })();
     },
-    rollback() { if (!operating && state.previous) void operate('rollback', state.previous); },
+    rollback() { if (!operating && !preparing && state.previous) void operate('rollback', state.previous); },
     uninstall() {
-      if (operating) return;
+      if (operating || preparing) return;
       void (async () => {
         const answer = await deps.confirmUninstall();
         const version = await currentRelease(paths);
@@ -297,6 +343,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     hostKey: () => readFile(join(paths.hostDir, 'host-key'), 'utf8').then(text => text.trim()),
     /** The operation under way (or just finished) as the launcher's local row shows it; undefined when none. */
     op: () => opView,
+    /** The launcher has shown the view's end (main sends it once): consumed here, a reopened page does not repeat it. */
+    clearOp() { opView = undefined; },
     /** Starts the installed host's supervisor (the boot path): a no-op while it runs or nothing is installed. */
     supervise,
     mobile,

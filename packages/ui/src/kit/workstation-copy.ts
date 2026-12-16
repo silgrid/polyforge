@@ -151,6 +151,8 @@ export const WORKSTATION_COPY = {
     localOp: {
       starting: '正在准备…',
       running: (step: string, elapsed: string) => `${step}，已用 ${elapsed}`,
+      /** The host package's own download, before the operation's steps: the bytes so far, out of the total when known. */
+      download: (received: string, total?: string) => `正在下载主机包（${total !== undefined ? `${received} / ${total}` : received}）`,
       committed: '已完成。',
       rolledBack: '没有完成，已回到原版本。',
       /** A failed operation names the reason; 重试 runs the same install again. */
@@ -164,6 +166,7 @@ export const WORKSTATION_COPY = {
         'hostop-pause-failed': '等待主机空闲失败',
         'hostop-io': '读写主机文件出错',
         busy: '上一次操作尚未结束',
+        'resumes-exhausted': '操作连续中断，已停止自动重跑',
       },
       unknownFail: '未知原因',
     },

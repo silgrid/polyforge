@@ -244,7 +244,7 @@ test('the launcher\'s local row offers 安装, 启动 and 打开 by its phase', 
   }
 });
 
-test('the local row shows the install progress, opens the host when it commits, and offers 重试 after a failure', async ({ page }) => {
+test('the local row shows the download and the install progress, offers 重试 after a failure, and never opens the host by itself', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'launcher-local-op-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
   try {
@@ -272,21 +272,29 @@ test('the local row shows the install progress, opens the host when it commits, 
       ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'offline', localPhase: phase });
     const calls = () => page.evaluate(() => Reflect.get(window, 'launcherCalls'));
     const progress = page.locator('#local-op-line');
-    // An install under way: the line under the row names the step in Chinese with the time, and 安装 cannot re-click.
+    // The package download, before the operation's own steps: the bytes so far out of the total, and 安装 cannot re-click.
     await push(localRow('absent'));
+    await pushOp({ kind: 'install', startedAt: new Date().toISOString(), download: { received: 2_097_152, total: 10_485_760 } });
+    await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
+    await expect(progress).toHaveText('正在下载主机包（2.0 MB / 10.0 MB）');
+    // Without a total the line names the bytes arrived so far.
+    await pushOp({ kind: 'install', startedAt: new Date().toISOString(), download: { received: 512 } });
+    await expect(progress).toHaveText('正在下载主机包（512 B）');
+    // An install under way: the line under the row names the step in Chinese with the time, and 安装 cannot re-click.
     await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'host-files' });
     await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
     await expect(progress).toHaveText(/传输主机文件，已用 \d+ ?[分秒]/);
-    // Committed: the launcher opens this Mac's host by itself, once, without another click.
+    // Committed: the row says so, but opening the host is the main process's own step — the page never opens it.
     await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'commit', done: 'committed' });
-    await expect.poll(calls).toContainEqual(['open', 'local']);
+    await expect(progress).toHaveText('已完成。');
+    await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'commit', done: 'committed' });
     await expect(progress).toHaveText('已完成。');
     // A failure names the reason and offers 重试, which runs the same install again.
     await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'verify', done: 'failed', code: 'hostop-readiness-timeout' });
     await expect(progress).toHaveText('没有完成：主机启动后迟迟没有就绪');
     await page.getByRole('button', { name: '重试' }).click();
     await expect.poll(calls).toContainEqual(['local', 'install']);
-    expect(await calls()).toEqual([['open', 'local'], ['local', 'install']]);
+    expect(await calls()).toEqual([['local', 'install']]);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
