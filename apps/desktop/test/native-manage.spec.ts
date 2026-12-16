@@ -46,7 +46,7 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
           : mode === 'interrupted'
             ? { status: 'blocked', interrupted: true, busy: { ...busy, kind: 'install', id: 'op-2', release: '0.3.0-rc.5' }, events: [] }
             : mode === 'running' ? { status: 'running', events: [{ step: 'claim', ev: 'start', t: '2026-12-16T10:00:00Z' }] } : null };
-        if (input.action === 'check') return { ok: true, check: { checks: [], versions: ['0.3.0-rc.6'], installed: '0.3.0-rc.5',
+        if (input.action === 'check') return { ok: true, check: { checks: [], versions: [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }], installed: '0.3.0-rc.5',
           previous: { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: 'snap-previous' } } };
         if (input.action === 'check-uninstall') return { ok: true, manage };
         // Every operation's own reply: a committed end, or an ordinary uninstall waiting for its sudo continuation.
