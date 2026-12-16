@@ -1,4 +1,5 @@
 import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
+import { X509Certificate } from 'node:crypto';
 import { parseHostCert } from '@polyforge/host';
 import type { HostOpEvent, HostOpState } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -11,12 +12,35 @@ const installDir = '/opt/polyforge';
 const stateDir = '/var/lib/polyforge/station';
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
 const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
+
+/** The install candidates a preflight lists, newest first: every dev build of the host's directory and the
+ * channel's signed one, each marked with the sentence the grayed card shows when it is below the client's
+ * minimum host version (the channel catalogue has already dropped what this client's build cannot manage). */
+export function nativeVersionCandidates(minHost: string, dev: readonly string[],
+  channel: NativeChannelCandidate | null | undefined): NativeVersionCandidate[] {
+  const candidates: NativeVersionCandidate[] = [...new Set(dev)].map(version => ({ version, source: { type: 'dev' as const } }));
+  if (channel && !candidates.some(item => item.version === channel.version))
+    candidates.push({ version: channel.version, source: { type: 'channel', channel: channel.channel } });
+  return candidates.sort((a, b) => compareHostVersions(b.version, a.version))
+    .map(item => compareHostVersions(item.version, minHost) < 0
+      ? { ...item, incompatible: WORKSTATION_COPY.check.needNewerHost(minHost) } : item);
+}
 export class NativeClientError extends Error {}
 
 export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; message: string };
-export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previous?: NativePrevious; port?: number;
+/** An install candidate a preflight lists: its source for the version card and, when this client cannot manage
+ * it, the sentence the grayed card shows. */
+export type NativeVersionCandidate = {
+  version: string;
+  source: { type: 'dev' } | { type: 'channel'; channel: 'release' | 'rc' };
+  /** The reason this one is below the minimum host version this client can manage; absent = installable. */
+  incompatible?: string;
+};
+export type NativePreflight = { checks: NativeCheck[]; versions: NativeVersionCandidate[]; previous?: NativePrevious; port?: number;
   /** The release the host currently runs: the candidates never list it, but a same-version interruption may resume on it. */
-  installed?: string };
+  installed?: string;
+  /** The installed release is below this client's minimum host version: shown grayed, no 「连接」. */
+  installedIncompatible?: true; };
 export type OrdinaryNativeAccount = { user: string; uid: string; home: string };
 export type NativePrevious = { version: string; current: string; snapshot: string };
 export type NativeStart =
@@ -256,7 +280,12 @@ export class NativeRemote {
 
   /** The certificate its station serves (host/tls/server.crt), in the pinned normalized form; missing or unreadable is none. */
   private async cert(): Promise<string | undefined> {
-    return parseHostCert(await this.output('cat', '--', `${this.hostDir}/tls/server.crt`) ?? '')?.pem;
+    return (await this.certParsed())?.pem;
+  }
+
+  /** The same certificate as the completion page pins it: parsed once, its parts read separately. */
+  private async certParsed() {
+    return parseHostCert(await this.output('cat', '--', `${this.hostDir}/tls/server.crt`) ?? '');
   }
 
   /** After a readdress committed: the host's origin and certificate as the operation left them, to update the saved record. */
@@ -360,10 +389,11 @@ export class NativeRemote {
    * on it even though the candidates never list the current version. */
   async preflight(userPort?: number): Promise<NativePreflight> {
     const { checks, artifacts, channel, previous, ports } = await this.gather(userPort);
-    const versions = artifacts.map(item => item.version);
-    if (channel && !versions.includes(channel.version)) versions.push(channel.version);
+    const versions = nativeVersionCandidates(this.deps.minHost, artifacts.map(item => item.version), channel);
     const installed = await this.installed();
-    return { checks, versions: versions.sort((a, b) => compareHostVersions(b, a)), ...(installed && { installed: installed.version }),
+    return { checks, versions,
+      ...(installed && { installed: installed.version, ...(compareHostVersions(installed.version, this.deps.minHost) < 0 &&
+        { installedIncompatible: true as const }) }),
       ...(previous && { previous }), ...(ports && { port: ports.port }) };
   }
 
@@ -654,12 +684,13 @@ export class NativeRemote {
     return info.version;
   }
 
-  async connect(name: string): Promise<{ origin: string; version: string }> {
+  async connect(name: string): Promise<{ origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }> {
     const issue = nameIssue(name, []);
     if (issue) throw new NativeClientError(issue.message);
     const origin = await this.origin();
     if (!origin) throw new NativeClientError('无法读取主机的对外地址。');
-    const cert = await this.cert();
+    const parsedCert = await this.certParsed();
+    const cert = parsedCert?.pem;
     let info;
     try { info = await this.deps.version(origin, cert); }
     catch (error) {
@@ -672,7 +703,8 @@ export class NativeRemote {
     const key = result.stdout.replace(/\r?\n$/, '');
     if (result.code !== 0 || keyIssue(key)) throw new NativeClientError('无法读取原生主机密钥。');
     await this.deps.open(origin, name, key, cert);
-    return { origin, version };
+    const certInfo = parsedCert && { fingerprint256: parsedCert.fingerprint256, ...certExpiry(parsedCert.pem) };
+    return { origin, version, ...(certInfo !== undefined && { cert: certInfo }) };
   }
 }
 
@@ -683,6 +715,14 @@ export function trimHostOpEvents(events: readonly { step: string; ev: string; de
   return events.slice(-40).map(({ step, ev, detail, code, t, attempt }) => ({ step, ev, t,
     ...(attempt !== undefined && { attempt }), ...(detail && { detail: detail.slice(0, 400) }),
     ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) }));
+}
+
+/** What the completion page shows of a certificate's expiry: the year-month its X.509 notAfter names. */
+function certExpiry(pem: string): { validTo: string } | undefined {
+  try {
+    const date = new Date(new X509Certificate(pem).validTo);
+    return Number.isNaN(date.getTime()) ? undefined : { validTo: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` };
+  } catch { return undefined; }
 }
 
 /** The busy card's detail of an active operation; shared by the poll paths and the main classification. */

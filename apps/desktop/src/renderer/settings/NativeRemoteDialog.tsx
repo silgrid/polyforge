@@ -1,75 +1,76 @@
-import { useEffect, useRef, useState } from 'react';
-import type { SshFailure } from '../../shared/client-app-bridge.ts';
-import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction, NativeStart } from '../../shared/native-remote.ts';
+// 「添加远程 Linux 主机」：四步向导 ① 连接 ② 检查 ③ 安装 ④ 完成。安装向导只管装与连接已有主机；
+// 升级、回滚、改地址、AIHub、卸载在单独的「管理主机」窗口。每个句子的键见 shared/workstation-copy.ts。
+import { useEffect, useId, useRef, useState } from 'react';
+import type { SshFailure, SshIdentity } from '../../shared/client-app-bridge.ts';
+import type { NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
-import { BusyCard, HostKeyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
-import { installStageOf } from './install-progress.ts';
-import './settings-remote.css';
+import { copyText, useNow } from '@polyforge/ui/kit/browser';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { BusyCard, CommandBlock, HostKeyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
+import { engineRefusalLine, installBarOf, installStepRows } from './install-progress.ts';
+import './settings-remote.css';
+import './native-wizard.css';
 
-const busyCopy = WORKSTATION_COPY.busy;
-const installCopy = WORKSTATION_COPY.install;
-const terminal = (progress: NativeProgress | null) => progress && (progress.needsSudo ||
-  ['committed', 'failed', 'rolled-back', 'stuck'].includes(progress.status) || progress.status === 'blocked' && !progress.busy);
-const statusText: Record<NativeProgress['status'], string> = {
-  waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
-  'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
+const wizardCopy = WORKSTATION_COPY.wizard;
+const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, busy: busyCopy } = WORKSTATION_COPY;
+
+/** The copyable fix of a failed check, where one exists: the packages the message names, on the Debian family. */
+const checkFixes: Partial<Record<string, (ordinary: boolean) => string>> = {
+  tools: ordinary => ordinary ? 'apt-get install -y tar sha256sum sudo setsid nohup openssl'
+    : 'apt-get install -y curl tar sha256sum systemd-run openssl',
+  git: () => 'apt-get install -y git',
 };
-// The address shape the hostop CLI accepts: a DNS name or an IPv4 literal; an install's port rides separately.
+
+// The address shape an install accepts: a DNS name or an IPv4 literal; the install's port rides separately.
 const hostOnly = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
-const hostWithPort = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
-/** The host:port of a recorded origin: what the management area prefills as the host's current address. */
-const addressOfOrigin = (origin: string): string => {
-  try {
-    const url = new URL(origin);
-    return url.port ? `${url.hostname}:${url.port}` : url.hostname;
-  } catch { return ''; }
-};
 
-export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, onClose }: {
-  bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; installOnly?: boolean; onClose(): void;
+// The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
+// account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
+const hostJsonOf = (ordinary: boolean) => ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"'
+  : '/var/lib/polyforge/station/host/host-op.json';
+
+type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
+
+export function NativeRemoteDialog({ bridge, ssh, initial, onClose }: {
+  bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; onClose(): void;
   /** The saved SSH target to start from (an offline row's 「管理（SSH）」): absent, the fields start empty. */
   initial?: { host: string; port: number; user: string };
 }) {
   const [host, setHost] = useState(initial?.host ?? '');
   const [port, setPort] = useState(initial ? String(initial.port) : '22');
   const [user, setUser] = useState(initial?.user ?? 'root');
-  const chooseAccount = !!ssh;
-  const ordinary = chooseAccount && user.trim() !== 'root';
-  const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
-  const [manageAddress, setManageAddress] = useState('');
-  const [pagePort, setPagePort] = useState('');
-  const [checkedPort, setCheckedPort] = useState<number | undefined>();
-  const [rotate, setRotate] = useState(false);
+  const [authMethod, setAuthMethod] = useState<'key' | 'password'>('key');
+  const [sshPassword, setSshPassword] = useState('');
+  const [identity, setIdentity] = useState<SshIdentity>();
   const [session, setSession] = useState<string>();
   const [fingerprint, setFingerprint] = useState<SshFailure>();
   const [verified, setVerified] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [requestNotice, setRequestNotice] = useState('');
   const [check, setCheck] = useState<NativePreflight>();
-  const [manage, setManage] = useState<NativeManage>();
-  const [deleteData, setDeleteData] = useState(false);
-  const [typedHost, setTypedHost] = useState('');
-  const [snapshot, setSnapshot] = useState('');
+  const [address, setAddress] = useState('');
+  const [pagePort, setPagePort] = useState('');
+  const [checkedPort, setCheckedPort] = useState<number | undefined>();
   const [candidate, setCandidate] = useState('');
+  const [sudoPassword, setSudoPassword] = useState('');
+  const [name, setName] = useState('');
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [stationLog, setStationLog] = useState<string>();
-  const [showLog, setShowLog] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const [auto, setAuto] = useState(false);
-  const [publicKey, setPublicKey] = useState('');
-  const [password, setPassword] = useState('');
+  const [opened, setOpened] = useState<OpenedHost>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const attempt = useRef<string>(undefined);
   const active = useRef<string>(undefined);
   const locked = useRef(false);
-  const target = parseSshTarget({ host, port: parsePort(port), user });
-  // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
-  // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
-  const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
+  const chooseAccount = !!ssh;
+  const ordinary = chooseAccount && user.trim() !== 'root';
+  const target = parseSshTarget({ host, port: parsePort(port), user: user || 'root' });
+  const hostJson = hostJsonOf(ordinary);
+
   useEffect(() => () => {
     const id = active.current ?? attempt.current;
     if (id) void ssh?.close(id).catch(() => {});
@@ -81,18 +82,46 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, 
     setPending(true);
     setError('');
     try { await task(); }
-    catch (error) { setError(error instanceof Error ? error.message : '操作失败，请重试。'); }
+    catch (failed) { setError(failed instanceof Error ? failed.message : '操作失败，请重试。'); }
     finally { locked.current = false; setPending(false); }
   }
 
+  async function request(id: string, input: NativeRemoteAction) {
+    const result = await settleRemote(() => bridge.action(id, input));
+    if (!result.ok) throw new Error(result.message);
+    if (result.check) {
+      setCheck(result.check);
+      // The chosen candidate survives a recheck only while it stays listed and installable.
+      setCandidate(current => result.check!.versions.some(item => item.version === current && !item.incompatible) ? current
+        : result.check!.versions.find(item => !item.incompatible)?.version ?? '');
+      if (result.check.port !== undefined) {
+        setPagePort(String(result.check.port));
+        setCheckedPort(result.check.port);
+      }
+    }
+    if (result.progress !== undefined) {
+      setProgress(result.progress);
+      const live = result.progress !== null && !['committed', 'failed', 'rolled-back', 'stuck'].includes(result.progress.status) &&
+        (result.progress.status !== 'blocked' || result.progress.busy !== undefined);
+      setAuto(live);
+    }
+    if (result.opened) { setOpened(result.opened); setAuto(false); }
+    return result;
+  }
+
   async function login(trust?: string) {
-    if (!target.ok || !ssh) { setError('请输入有效的 SSH 地址和端口。'); return; }
+    if (!target.ok || !ssh) { setError(wizardCopy.connectBlocked); return; }
     await run(async () => {
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       attempt.current = id;
-      const result = await settleRemote(() => ssh.connect({ host: target.host, port: target.port, ...(chooseAccount && { user: target.user }), attempt: id, trust }));
+      const auth = authMethod === 'password' ? { method: 'password' as const, password: sshPassword } : { method: 'key' as const };
+      const result = await settleRemote(() => ssh.connect({
+        host: target.host, port: target.port, ...(chooseAccount && { user: target.user }), attempt: id, trust,
+        ...(chooseAccount && { auth }),
+      }));
+      setSshPassword('');
       if (!result.ok) {
-        setFingerprint(result.code === 'host-unknown' ? result : undefined);
+        setFingerprint(result.code === 'host-unknown' || result.code === 'host-changed' ? result : undefined);
         setVerified(false);
         throw new Error(result.message);
       }
@@ -101,115 +130,109 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, 
       setFingerprint(undefined);
       // The host's external address defaults to the server this SSH login reached; the port to what the preflight picks.
       setAddress(current => current.trim() ? current : target.host);
-      await request(result.session, { action: 'poll' });
+      const reply = await request(result.session, { action: 'poll' });
+      const polled = reply.progress ?? null;
+      const live = polled !== null && (polled.busy !== undefined || ['waiting', 'running', 'stuck'].includes(polled.status));
+      if (!live) await request(result.session, { action: 'check' });
     });
   }
 
-  async function request(id: string, input: NativeRemoteAction) {
-    const result = await settleRemote(() => bridge.action(id, input));
-    if (!result.ok) throw new Error(result.message);
-    if (result.check) {
-      setCheck(result.check);
-      setCandidate(result.check.versions[0] ?? '');
-      if (result.check.port !== undefined) {
-        setPagePort(String(result.check.port));
-        setCheckedPort(result.check.port);
-      }
-    }
-    if (result.progress !== undefined) {
-      setProgress(result.progress);
-      setAuto(result.progress !== null && !terminal(result.progress));
-    }
-    if (result.manage) {
-      setManage(result.manage);
-      setSnapshot(result.manage.snapshots[0] ?? '');
-      setDeleteData(false);
-      setTypedHost('');
-      // The readdress area starts at the host's current origin (host:port), not the bare SSH name: a port-less default
-      // would move the origin to port 443 while the station still serves its own port.
-      const current = result.manage.origin !== undefined ? addressOfOrigin(result.manage.origin) : '';
-      setManageAddress(typed => typed.trim() ? typed : current);
-    }
-    if (result.opened) onClose();
-    return result;
+  function backToConnect() {
+    const id = active.current;
+    if (id) void ssh?.close(id).catch(() => {});
+    active.current = undefined;
+    setSession(undefined);
+    setCheck(undefined);
+    setProgress(null);
+    setAuto(false);
+    setStationLog(undefined);
+    setCandidate('');
+    setCheckedPort(undefined);
+    setPagePort('');
+    setFingerprint(undefined);
+    setVerified(false);
   }
-
-  useEffect(() => {
-    if (!auto || !session || pending) return;
-    const timer = setTimeout(() => void run(async () => {
-      try { await request(session, { action: 'poll' }); }
-      catch (error) { setAuto(false); throw error; }
-    }), 2000);
-    return () => clearTimeout(timer);
-  }, [auto, session, pending]); // eslint-disable-line react-hooks/exhaustive-deps -- Each turn schedules only the next poll.
 
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); });
   };
+
+  // The auto-poll while an operation runs: each turn schedules only the next one.
+  useEffect(() => {
+    if (!auto || !session || pending) return;
+    const timer = setTimeout(() => void run(async () => {
+      try { await request(session, { action: 'poll' }); }
+      catch (failed) { setAuto(false); throw failed; }
+    }), 2000);
+    return () => clearTimeout(timer);
+    // `progress` re-arms the loop even when a fast reply batches the pending flip into one commit.
+  }, [auto, session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // A failure or a rollback pulls the station service's own log once per outcome (read-only); the next outcome
   // refetches. A failed pull is not retried — the host's answer would not change on its own.
   const logPulled = useRef(false);
   useEffect(() => {
     if (!session || pending) return;
     if (!progress || !['failed', 'rolled-back'].includes(progress.status)) {
-      if (logPulled.current) { logPulled.current = false; setStationLog(undefined); }
+      if (logPulled.current) { logPulled.current = false; setStationLog(undefined); setLogOpen(false); }
       return;
     }
     if (logPulled.current) return;
     logPulled.current = true;
+    setLogOpen(true);
     void run(async () => { setStationLog((await request(session, { action: 'station-log' })).stationLog ?? ''); });
-  }, [session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps -- One read per outcome.
-  // The interruption card's 「续跑」 keys on the release this session knows: a preflight lists the versions and the
-  // one installed. One preflight per card — a failed fetch is not retried until another record appears.
+  }, [session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The interruption card's 「续跑」 keys on the release this session knows: a preflight lists the candidates and
+  // the one installed. One preflight per card — a failed fetch is not retried until another record appears.
   const checkedFor = useRef<string>(undefined);
   useEffect(() => {
     const busy = progress?.busy;
     if (!session || pending || check || !progress?.interrupted || !busy || checkedFor.current === busy.id) return;
     checkedFor.current = busy.id;
     void run(async () => { await request(session, { action: 'check' }); });
-  }, [session, pending, check, progress?.interrupted, progress?.busy]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per interruption card.
-  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' | 'continue' }>) {
+  }, [session, pending, check, progress?.interrupted, progress?.busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function start(input: Extract<NativeRemoteAction, { action: 'start' }>) {
     if (!session) return;
-    // The password is sent once with the action that needs sudo and is not kept in the dialog afterwards.
-    const sudo = ordinary && (input.action === 'start' || input.action === 'continue') && password ? { password } : {};
-    setPassword('');
+    // The sudo password is sent once with the action that needs it and is not kept in the dialog afterwards.
+    const sudo = ordinary && input.action === 'start' && sudoPassword ? { password: sudoPassword } : {};
+    setSudoPassword('');
     void run(async () => {
-      setRequestNotice('');
-      setManage(undefined);
+      setNotice('');
       try { await request(session, { ...input, ...sudo }); }
       finally { setAuto(true); }
     });
   }
-  function changeOperation(action: NativeRequestAction, target = progress?.requestTarget) {
-    if (!session || !target) return;
+
+  /** 「取消安装」: the request the operation's own target accepts; the outcome arrives with the next poll. */
+  function cancelInstall() {
+    const targetted = progress?.requestTarget;
+    if (!session || !targetted) return;
     void run(async () => {
-      setRequestNotice('');
+      setNotice('');
       setProgress(status => status && { ...status, requestTarget: undefined });
-      try {
-        const reply = await request(session, { action: 'request', request: action, target });
-        setRequestNotice(reply.requested === true ? '主机已记录请求；处理结果以操作进度为准。' : '主机未接受请求；请查看最新进度。');
-      } finally {
-        try { await request(session, { action: 'poll' }); }
-        catch { setAuto(false); }
-      }
+      const reply = await request(session, { action: 'request', request: 'cancel', target: targetted });
+      setNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
+      try { await request(session, { action: 'poll' }); }
+      catch { setAuto(false); }
     });
   }
+
   // The busy card's 「结束这个操作」: the operation being ended is another client's.
   function endBusyOperation() {
     const busy = progress?.busy;
     if (!session || !busy) return;
     void run(async () => {
-      setRequestNotice('');
-      try {
-        const reply = await request(session, { action: 'request', request: 'cancel', target: { id: busy.id, attempt: busy.attempt },
-          other: { kind: busy.kind, client: busy.client } });
-        setRequestNotice(reply.requested === true ? '主机已记录请求；处理结果以操作进度为准。' : '主机未接受请求；请查看最新进度。');
-      } finally {
-        try { await request(session, { action: 'poll' }); }
-        catch { setAuto(false); }
-      }
+      setNotice('');
+      const reply = await request(session, { action: 'request', request: 'cancel', target: { id: busy.id, attempt: busy.attempt },
+        other: { kind: busy.kind, client: busy.client } });
+      setNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
+      try { await request(session, { action: 'poll' }); }
+      catch { setAuto(false); }
     });
   }
+
   function resumeInterrupted() {
     if (!session) return;
     void run(async () => {
@@ -217,143 +240,257 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, 
       finally { setAuto(true); }
     });
   }
-  const allowed = check && !check.checks.some(row => row.status === 'fail') && !auto && !pending;
-  const hostKey = fingerprint?.hostKey;
-  // The port the user named: absent means the host picks a free pair itself; out of range only says so here.
-  const namedPort = pagePort.trim() === '' ? undefined : Number(pagePort);
-  // The readdress area's hint needs the host's current address to tell a change from a retype of the same one.
-  const originAddress = addressOfOrigin(manage?.origin ?? '');
-  const portOk = namedPort === undefined || (Number.isInteger(namedPort) && namedPort >= 1024 && namedPort <= 65534);
-  const addressOk = hostOnly.test(address.trim());
-  const installInput: NativeStart = { kind: 'install', version: candidate, address: address.trim(),
-    ...(namedPort !== undefined && portOk && { port: namedPort }) };
+
   // A port typed or changed re-runs the preflight with it: a taken pair fails the check instead of being swapped.
+  const namedPort = pagePort.trim() === '' ? undefined : Number(pagePort);
+  const portOk = namedPort === undefined || (Number.isInteger(namedPort) && namedPort >= 1024 && namedPort <= 65534);
   useEffect(() => {
     if (!session || pending || namedPort === checkedPort || !portOk) return;
     setCheckedPort(namedPort);
     void run(async () => { await request(session, { action: 'check', ...(namedPort !== undefined && { port: namedPort }) }); });
-  }, [session, pending, namedPort, checkedPort, portOk]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per port change.
-  // Aihub/readdress/uninstall operations draw the step list only; an install/upgrade/rollback gets the StepBar,
-  // from the dialog's own opening so ① 连接 ② 预检 are visible before any progress exists.
-  const barHidden = progress !== null && (progress.busy !== undefined || progress.events.some(event => event.step.startsWith('aihub-') ||
-    event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')));
-  const barDone = progress && ['committed', 'rolled-back', 'failed'].includes(progress.status)
-    ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
-  return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
-    {!barHidden && <InstallStepBar at={installStageOf({ connected: session !== undefined, checked: check !== undefined,
-      events: progress?.events ?? [], ...(barDone && { done: barDone }) })} />}
-    {!session ? <>
-      <p>使用应用公钥通过 SSH 登录。请先将下方显示的公钥授权给服务器上的{chooseAccount ? '安装' : ' root '}账户。关闭窗口不会停止已启动的主机操作；重新连接可查询进度。</p>
-      {chooseAccount && <Field label="SSH 账户"><input value={user} disabled={pending}
-        onChange={event => { setUser(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>}
-      <Field label="SSH 地址"><input value={host} disabled={pending} onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
-      <Field label="SSH 端口"><input inputMode="numeric" value={port} disabled={pending} onChange={event => { setPort(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
-      {target.ok && fingerprint && hostKey && <>
-        <HostKeyCard failure={{ ...fingerprint, hostKey }} target={target} verified={verified} onVerified={setVerified} />
-        <label className="workstation-dialog-check">
-          <input type="checkbox" checked={verified} disabled={pending} onChange={event => setVerified(event.target.checked)} />我已在服务器上核对指纹
-        </label>
-      </>}
-      <Button disabled={pending || Boolean(fingerprint && !verified)} onClick={() => void login(verified ? hostKey?.fingerprint : undefined)}>{fingerprint ? '信任指纹并连接' : '通过 SSH 连接'}</Button>{' '}
-      <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>显示应用公钥</Button>
-      {publicKey && <p><code>{publicKey}</code></p>}
-    </> : <>
-      <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>预检并列出版本</Button>{' '}
-      <Button disabled={pending} onClick={() => action({ action: 'poll' })}>查询操作进度</Button>
-      {ordinary && <Field label="sudo 密码（安装和卸载时用一次；免密 sudo 可留空）">
-        <input type="password" autoComplete="off" value={password} disabled={pending} onChange={event => setPassword(event.target.value)} />
-      </Field>}
-      {check && <>
-        <ul>{check.checks.map(row => <li key={row.id}>{row.status === 'pass' ? '通过' : row.status === 'warn' ? '警告' : '失败'}：{row.message}</li>)}</ul>
-        <Field label="对外地址（IP 或域名）"><input value={address} disabled={pending} onChange={event => setAddress(event.target.value)} /></Field>
-        <Field label="对外端口"><input inputMode="numeric" value={pagePort} disabled={pending}
-          onChange={event => setPagePort(event.target.value)} /></Field>
-        {namedPort !== undefined && (portOk
-          ? <p>请在防火墙放行 {namedPort} 和 {namedPort + 1}（{namedPort + 1} 是预览端口）。</p>
-          : <p role="alert">端口需为 1024–65534 之间的整数。</p>)}
-        {check.versions.length ? <>
-          <Field label="版本"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
-            {check.versions.map(version => <option key={version}>{version}</option>)}
-          </select></Field>
-        </> : <p>未发现适用于此机器的原生版本（频道或开发版）。</p>}
-        <Button disabled={!allowed || !candidate || !addressOk || !portOk}
-          onClick={() => start({ action: 'start', start: installInput })}>安装或修复</Button>{' '}
-        {!installOnly && <>
-          <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
-          {check.previous && <Button disabled={pending || auto || (ordinary && !allowed)} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
-        </>}
-      </>}
-      {!installOnly && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查卸载与 AIHub 数据</Button></p>}
-      {!installOnly && manage && (manage.version === null ? <p>未发现可卸载的当前原生安装。</p> : <>
-        <Field label={`输入主机名 ${manage.hostname} 以启用删除操作`}>
-          <input value={typedHost} autoComplete="off" disabled={pending} onChange={event => setTypedHost(event.target.value)} />
+  }, [session, pending, namedPort, checkedPort, portOk]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The screens: ① while no session holds; ③ while an operation (own or foreign) is under way or has just failed;
+  // ④ once our own install has committed or the wizard has opened the host; otherwise ②.
+  const failedChecks = check ? check.checks.some(row => row.status === 'fail') : false;
+  const installUnderWay = progress !== null && (progress.busy !== undefined ||
+    ['waiting', 'running', 'stuck', 'failed', 'rolled-back'].includes(progress.status));
+  const connectable = check?.installed !== undefined && check.installedIncompatible !== true;
+  const screen: 'connect' | 'checks' | 'install' | 'done' = !session ? 'connect'
+    : opened !== undefined || progress?.status === 'committed' && progress.busy === undefined ? 'done'
+    : installUnderWay ? 'install' : 'checks';
+  const stage = screen === 'connect' ? 0 : screen === 'checks' ? 1 : screen === 'install' ? 2 : 3;
+  const barError = screen === 'checks' ? failedChecks : screen === 'install' &&
+    progress !== null && ['failed', 'rolled-back'].includes(progress.status);
+  const installable = !failedChecks && candidate !== '' && address.trim() !== '' && hostOnly.test(address.trim()) && portOk;
+  const openable = name.trim() !== '';
+  const externalPort = namedPort !== undefined && portOk ? namedPort : check?.port;
+  const ids = useId();
+
+  return <Dialog title={wizardCopy.title} onClose={onClose} size="large">
+    <InstallStepBar at={stage} error={barError} />
+    {screen === 'connect' && <section className="native-wizard-body">
+      <div className="native-wizard-row2">
+        <Field label={wizardCopy.address} className="native-wizard-grow">
+          <input value={host} disabled={pending} spellCheck={false} autoComplete="off" autoFocus
+            onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} />
         </Field>
-        <p>
-          <label className="workstation-dialog-check">
-            <input type="checkbox" checked={deleteData} disabled={pending} onChange={event => setDeleteData(event.target.checked)} />同时删除数据（主机状态与 AIHub；工作空间保留）
-          </label>{' '}
-          <Button kind="danger" disabled={pending || auto || (deleteData && typedHost !== manage.hostname)}
-            onClick={() => start({ action: 'uninstall', version: manage.version!, ...(deleteData && { deleteData }) })}>
-            {deleteData ? '卸载并删除数据' : '卸载并保留数据'}（{manage.version}）</Button>
-        </p>
-        <p>
-          {manage.snapshots.length ? <><Field label="AIHub 快照"><select value={snapshot} onChange={event => setSnapshot(event.target.value)}>
-            {manage.snapshots.map(name => <option key={name}>{name}</option>)}
-          </select></Field>
-          <Button disabled={pending || auto || !snapshot} onClick={() => start({ action: 'aihub', kind: 'aihub-restore', snapshot })}>从快照恢复</Button>{' '}</>
-            : <span>没有 AIHub 快照。</span>}
-          <Button kind="danger" disabled={pending || auto || typedHost !== manage.hostname}
-            onClick={() => start({ action: 'aihub', kind: 'aihub-delete' })}>删除 AIHub 数据</Button>{' '}
-          <Button kind="danger" disabled={pending || auto || typedHost !== manage.hostname}
-            onClick={() => start({ action: 'aihub', kind: 'aihub-clear' })}>清空隔离区</Button>
-        </p>
-        <p>
-          <Field label="对外地址（可含端口）"><input value={manageAddress} disabled={pending || auto}
-            onChange={event => setManageAddress(event.target.value)} /></Field>
-          <label className="workstation-dialog-check">
-            <input type="checkbox" checked={rotate} disabled={pending || auto} onChange={event => setRotate(event.target.checked)} />同时轮换证书（旧证书作废，保存的记录会更新）
-          </label>{' '}
-          <Button disabled={pending || auto || !hostWithPort.test(manageAddress.trim())}
-            onClick={() => void run(async () => {
-              setRequestNotice('');
-              setManage(undefined);
-              try { await request(session, { action: 'readdress', address: manageAddress.trim(), ...(rotate && { rotateCert: true as const }) }); }
-              finally { setAuto(true); }
-            })}>修改对外地址 / 轮换证书</Button>
-          {originAddress !== '' && manageAddress.trim() !== originAddress && !rotate &&
-            <p role="alert">不轮换证书时证书仍只含旧地址：iPhone 需要勾选轮换并重新安装证书。</p>}
-        </p>
-      </>)}
-      {progress && <>
-        <p role="status">{progress.reason ?? statusText[progress.status]}</p>
-        {!progress.busy && <InstallStepList events={progress.events}
-          done={['committed', 'rolled-back', 'failed'].includes(progress.status) ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined} />}
-        {progress.busy && (progress.interrupted
-          ? <InterruptedCard busy={progress.busy} hostJson={hostJson}
-            resumable={progress.busy.release !== undefined &&
-              ((check?.versions ?? []).includes(progress.busy.release) || check?.installed === progress.busy.release)}
-            onResume={resumeInterrupted} />
-          : <BusyCard busy={progress.busy} hostJson={hostJson} onCancel={endBusyOperation} />)}
-        {!progress.busy && progress.interrupted && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
-        <p><Button size="small" disabled={pending} onClick={() => setShowLog(shown => !shown)}>{installCopy.logToggle}</Button></p>
-        {showLog && <ol>{progress.events.map((event, i) =>
-        <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol>}
-        {showLog && stationLog !== undefined && <>
-          <h4>{installCopy.stationLogTitle}</h4>
-          <pre className="workstation-dialog-command" tabIndex={0}><code>{stationLog || installCopy.stationLogEmpty}</code></pre>
-        </>}
+        <Field label={wizardCopy.port} className="native-wizard-port">
+          <input inputMode="numeric" value={port} disabled={pending}
+            onChange={event => { setPort(event.target.value); setFingerprint(undefined); setVerified(false); }} />
+        </Field>
+      </div>
+      {chooseAccount && <Field label={wizardCopy.user} hint={wizardCopy.userHint}>
+        <input value={user} disabled={pending} spellCheck={false} autoComplete="off"
+          onChange={event => { setUser(event.target.value); setFingerprint(undefined); setVerified(false); }} />
+      </Field>}
+      <div className="native-wizard-field">
+        <span className="desktop-field-label">{wizardCopy.authLabel}</span>
+        <div className="native-wizard-seg" role="radiogroup" aria-label={wizardCopy.authLabel}>
+          {(['key', 'password'] as const).map(method => <button key={method} type="button" role="radio"
+            aria-checked={authMethod === method} className={authMethod === method ? 'on' : undefined} disabled={pending}
+            onClick={() => setAuthMethod(method)}>{method === 'key' ? sshCopy.authKey : wizardCopy.authPassword}</button>)}
+        </div>
+      </div>
+      {authMethod === 'password' && <Field label={wizardCopy.authPassword}>
+        <input type="password" value={sshPassword} disabled={pending} autoComplete="off"
+          onChange={event => setSshPassword(event.target.value)} />
+      </Field>}
+      <details className="native-wizard-key" onToggle={event => {
+        if (event.currentTarget.open && !identity && ssh) void run(async () => setIdentity(await ssh.identity()));
+      }}>
+        <summary>{wizardCopy.publicKeySummary}</summary>
+        {identity ? <CommandBlock label={sshCopy.publicKey} text={identity.publicKey} copyLabel={sshCopy.copyKey} copied={sshCopy.keyCopied} />
+          : <p className="desktop-field-hint" role="status">{dialogCopy.pending}</p>}
+      </details>
+      {target.ok && fingerprint?.hostKey && <>
+        <HostKeyCard failure={{ ...fingerprint, hostKey: fingerprint.hostKey }} target={target} verified={verified} onVerified={setVerified} />
+        {fingerprint.code !== 'host-changed' && <label className="workstation-dialog-check">
+          <input type="checkbox" checked={verified} disabled={pending} onChange={event => setVerified(event.target.checked)} />{wizardCopy.verified}
+        </label>}
       </>}
-      {progress?.needsSudo && <Button disabled={pending} onClick={() => start({ action: 'continue' })}>用 sudo 密码继续卸载</Button>}
-      {!installOnly && progress?.requestTarget && <p>
-        <Button disabled={pending} onClick={() => changeOperation('force')}>强制继续</Button>{' '}
-        <Button disabled={pending} onClick={() => changeOperation('cancel')}>取消主机操作</Button>
-      </p>}
-      {requestNotice && <p role="status">{requestNotice}</p>}
-      {(!ordinary || installOnly) && <>
-        <Field label="保存为主机名称"><input value={name} onChange={event => setName(event.target.value)} /></Field>
-        <Button disabled={pending || auto || !name.trim() || (ordinary && progress?.status !== 'committed')} onClick={() => action({ action: 'open', name })}>通过 HTTPS 保存并打开</Button>
+      {error && <p role="alert">{error}</p>}
+      <footer className="native-wizard-foot">
+        <span className="native-wizard-hint">{target.ok ? wizardCopy.connectHint : wizardCopy.connectBlocked}</span>
+        <Button onClick={onClose}>{wizardCopy.cancel}</Button>
+        <Button kind="primary" disabled={pending || !target.ok || (fingerprint !== undefined && !verified)}
+          onClick={() => void login(verified && fingerprint?.hostKey ? fingerprint.hostKey.fingerprint : undefined)}>
+          {fingerprint ? wizardCopy.trust : wizardCopy.connect}</Button>
+      </footer>
+    </section>}
+    {screen === 'checks' && <section className="native-wizard-body">
+      {pending && <p className="desktop-field-hint" role="status">{dialogCopy.pending}</p>}
+      {check && <ul className="native-wizard-checks">
+        {check.checks.map(row => <li key={row.id} data-status={row.status}>
+          <span className="native-wizard-mark" aria-hidden="true">
+            {row.status === 'pass' ? installCopy.doneMark : row.status === 'warn' ? '!' : installCopy.failMark}</span>
+          <span>{row.message}</span>
+          {row.status === 'fail' && checkFixes[row.id] &&
+            <CommandBlock label={row.message} text={checkFixes[row.id]!(ordinary)} />}
+        </li>)}
+      </ul>}
+      {check && !failedChecks && <>
+        {check.installed !== undefined && <p className={connectable ? 'native-wizard-installed' : 'native-wizard-installed off'}>
+          {connectable ? wizardCopy.installedLine(check.installed) : wizardCopy.installedIncompatibleLine}</p>}
+        <h4>{wizardCopy.externalTitle}</h4>
+        <div className="native-wizard-row2">
+          <Field label={wizardCopy.externalAddress} hint={wizardCopy.externalAddressHint} className="native-wizard-grow">
+            <input value={address} disabled={pending} spellCheck={false} autoComplete="off"
+              onChange={event => setAddress(event.target.value)} />
+          </Field>
+          <Field label={wizardCopy.externalPort} error={namedPort !== undefined && !portOk ? wizardCopy.portRange : undefined}>
+            <input inputMode="numeric" value={pagePort} disabled={pending} onChange={event => setPagePort(event.target.value)} />
+          </Field>
+        </div>
+        {externalPort !== undefined && <p className="native-wizard-banner">{checkCopy.firewall(externalPort)}</p>}
+        <h4>{wizardCopy.versionTitle}</h4>
+        {check.versions.length ? <div className="native-wizard-versions" role="radiogroup" aria-label={wizardCopy.versionTitle}>
+          {check.versions.map(item => <label key={item.version}
+            className={item.version === candidate && !item.incompatible ? 'on' : undefined}>
+            <input type="radio" name={`${ids}-version`} checked={item.version === candidate} disabled={pending || item.incompatible !== undefined}
+              onChange={() => setCandidate(item.version)} />
+            <b>{item.version}</b>
+            <span className="native-wizard-tag">{item.source.type === 'dev' ? checkCopy.devTag : checkCopy.channelTag(item.source.channel)}</span>
+            {item.source.type === 'dev' && <span className="native-wizard-sub">{checkCopy.devSource}</span>}
+            {item.incompatible !== undefined && <span className="native-wizard-sub">{item.incompatible}</span>}
+          </label>)}
+        </div> : <p className="desktop-field-hint">{wizardCopy.noVersions}</p>}
+        {connectable && <Field label={dialogCopy.name}>
+          <input value={name} disabled={pending} onChange={event => setName(event.target.value)} />
+        </Field>}
+        {ordinary && candidate !== '' && <Field label={wizardCopy.sudoLabel}>
+          <input type="password" value={sudoPassword} disabled={pending} autoComplete="off"
+            onChange={event => setSudoPassword(event.target.value)} />
+        </Field>}
       </>}
-    </>}
-    {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error}</p>}
+      <footer className="native-wizard-foot">
+        <Button onClick={backToConnect} disabled={pending || auto}>{wizardCopy.back}</Button>
+        <Button disabled={pending || auto} onClick={() => action({ action: 'check', ...(namedPort !== undefined && portOk && { port: namedPort }) })}>
+          {wizardCopy.recheck}</Button>
+        {connectable
+          ? <Button kind="primary" disabled={pending || auto || !openable}
+            onClick={() => void run(async () => { await request(session!, { action: 'open', name: name.trim() }); })}>
+            {wizardCopy.connectExisting}</Button>
+          : <Button kind="primary" disabled={pending || auto || !installable}
+            onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate, address: address.trim(),
+              ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}>
+            {wizardCopy.install}</Button>}
+        {!connectable && !installable && (failedChecks ? <span className="native-wizard-hint">{wizardCopy.installBlocked}</span>
+          : candidate === '' && check && <span className="native-wizard-hint">{wizardCopy.noVersions}</span>)}
+        {connectable && !openable && <span className="native-wizard-hint">{WORKSTATION_COPY.err.name}</span>}
+      </footer>
+    </section>}
+    {screen === 'install' && progress !== null && <InstallScreen
+      progress={progress} version={candidate} stationLog={stationLog} logOpen={logOpen} onLogOpen={setLogOpen}
+      notice={notice} error={error} pending={pending} auto={auto} ordinary={ordinary} hostJson={hostJson}
+      resumable={progress.busy !== undefined && progress.interrupted === true && progress.busy.release !== undefined &&
+        ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
+      onEndBusy={endBusyOperation} onResume={resumeInterrupted}
+      onRecheck={() => action({ action: 'check', ...(namedPort !== undefined && portOk && { port: namedPort }) })}
+      onRetry={() => start({ action: 'start', start: { kind: 'install', version: candidate, address: address.trim(),
+        ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}
+      onCancel={cancelInstall} onBackground={onClose} />}
+    {screen === 'done' && <section aria-labelledby={`${ids}-done`} className="native-wizard-body native-wizard-center">
+      <div className="native-wizard-big-ok" aria-hidden="true">✓</div>
+      <h3>{wizardCopy.doneTitle}</h3>
+      <dl className="native-wizard-info">
+        <div><dt>{wizardCopy.rowName}</dt><dd>
+          <input className="native-wizard-inline" value={name} disabled={opened !== undefined}
+            onChange={event => setName(event.target.value)} aria-label={wizardCopy.rowName} />
+        </dd></div>
+        <div><dt>{wizardCopy.rowAddress}</dt><dd><b>{opened?.origin ??
+          `https://${address.trim()}${externalPort !== undefined ? `:${externalPort}` : ''}`}</b></dd></div>
+        <div><dt>{wizardCopy.rowCert}</dt><dd><b>{opened?.cert
+          ? `${wizardCopy.certPinned} ${opened.cert.fingerprint256}${opened.cert.validTo !== undefined ? ` · ${wizardCopy.certExpiry(opened.cert.validTo)}` : ''}`
+          : wizardCopy.certTBD}</b></dd></div>
+        <div><dt>{wizardCopy.rowVersion}</dt><dd><b>{opened?.version ?? check?.installed ?? candidate}</b></dd></div>
+      </dl>
+      <p className="desktop-field-hint">{wizardCopy.nextStep}</p>
+      {error && <p role="alert">{error}</p>}
+      <footer className="native-wizard-foot native-wizard-center-foot">
+        <Button onClick={onClose}>{wizardCopy.close}</Button>
+        {opened !== undefined
+          ? <span className="native-wizard-hint">{wizardCopy.openedNote}</span>
+          : <Button kind="primary" disabled={pending || !openable}
+            onClick={() => void run(async () => { await request(session!, { action: 'open', name: name.trim() }); })}>
+            {wizardCopy.open}</Button>}
+      </footer>
+    </section>}
   </Dialog>;
+}
+
+/** ③ 安装：its own operation's bar and steps, or another client's busy card or a dead owner's interruption;
+ * a failed one gets the reason, the engine's refusal line and the host log, and offers a retry. */
+function InstallScreen({ progress, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto, ordinary,
+  hostJson, resumable, onEndBusy, onResume, onRecheck, onRetry, onCancel, onBackground }: {
+  progress: NativeProgress; version: string; stationLog?: string; logOpen: boolean; onLogOpen(open: boolean): void;
+  notice: string; error: string; pending: boolean; auto: boolean; ordinary: boolean; hostJson: string;
+  resumable: boolean; onEndBusy(): void; onResume(): void; onRecheck(): void; onRetry(): void; onCancel(): void;
+  onBackground(): void;
+}) {
+  const busy = progress.busy;
+  const failed = ['failed', 'rolled-back'].includes(progress.status);
+  const done = ['committed', 'rolled-back', 'failed'].includes(progress.status)
+    ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
+  const rows = installStepRows(progress.events);
+  const now = useNow(1_000, !failed && !busy);
+  const attempt = progress.events.at(-1)?.attempt;
+  const startedAt = progress.events.find(event => event.attempt === attempt && event.t !== undefined)?.t;
+  const elapsed = startedAt !== undefined && !failed && !busy ? Math.max(0, Math.round((now - Date.parse(startedAt)) / 1000)) : undefined;
+  const engineLine = failed ? engineRefusalLine(stationLog) : undefined;
+  return <>
+    {busy !== undefined
+      ? progress.interrupted
+        ? <InterruptedCard busy={busy} hostJson={hostJson} resumable={resumable} onResume={onResume} onRecheck={onRecheck} />
+        : <BusyCard busy={busy} hostJson={hostJson} onCancel={onEndBusy} />
+      : failed
+        ? <section className="workstation-dialog-card" data-tone="danger">
+          <h3>{progress.reason ?? installCopy.status[progress.status]}</h3>
+          {engineLine !== undefined && <>
+            <p>{wizardCopy.engineIntro}</p>
+            <pre className="native-wizard-quote"><code>{engineLine}</code></pre>
+          </>}
+          {progress.status === 'rolled-back' && <p className="desktop-field-hint">{wizardCopy.rolledBackNote}</p>}
+        </section>
+        : <>
+          <p className="desktop-field-hint" role="status">{progress.reason ?? installCopy.status[progress.status]}</p>
+          <div className="native-wizard-progress"><div style={{ width: `${Math.round(installBarOf(rows, done) * 100)}%` }} /></div>
+          <div className="native-wizard-prog-meta">
+            <span>{version !== '' ? wizardCopy.installing(version) : installCopy.status[progress.status]}</span>
+            <span>{elapsed !== undefined ? wizardCopy.elapsed(elapsed) : ''}</span>
+          </div>
+        </>}
+    {!busy && <InstallStepList events={progress.events} done={done} />}
+    {!busy && <details className="native-wizard-log" open={logOpen || failed}
+      onToggle={event => onLogOpen(event.currentTarget.open)}>
+      <summary>{failed ? installCopy.stationLogTitle : installCopy.logToggle}</summary>
+      {failed
+        ? <pre className="native-wizard-logtext"><code>{stationLog !== undefined ? stationLog || installCopy.stationLogEmpty
+          : dialogCopy.pending}</code></pre>
+        : <ol>{progress.events.map((event, i) =>
+          <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol>}
+    </details>}
+    {notice && <p role="status">{notice}</p>}
+    {error && <p role="alert">{error}</p>}
+    <footer className="native-wizard-foot">
+      {busy !== undefined || failed
+        ? <>
+          {busy !== undefined && <Button onClick={onBackground}>{wizardCopy.close}</Button>}
+          {failed && <>
+            <Button onClick={() => { void copyText([progress.reason ?? installCopy.status[progress.status],
+              engineLine, stationLog].filter(Boolean).join('\n')); }}>
+              {wizardCopy.copyDiagnostic}</Button>
+            <Button onClick={onRecheck}>{wizardCopy.backToCheck}</Button>
+            <Button kind="primary" disabled={pending || auto} onClick={onRetry}>{wizardCopy.retry}</Button>
+          </>}
+        </>
+        : <>
+          <span className="native-wizard-hint">{wizardCopy.backgroundHint}</span>
+          <Button onClick={onBackground}>{wizardCopy.background}</Button>
+          <Button kind="danger" disabled={pending || progress.requestTarget === undefined} onClick={onCancel}>
+            {wizardCopy.cancelInstall}</Button>
+        </>}
+    </footer>
+  </>;
 }

@@ -104,16 +104,19 @@ export function LoginPending({ target }: { target: SshTarget }) {
   return <p className="workstation-dialog-note" role="status">{sshCopy.connecting} {wizard.target(target.user, target.host, target.port)}</p>;
 }
 
-export { installStageOf, installStepRows } from './install-progress.ts';
+export { installStageOf, installStepRows, installBarOf, engineRefusalLine } from './install-progress.ts';
 export type { InstallStepRow } from './install-progress.ts';
 
 const stageMarks = ['①', '②', '③', '④'] as const;
 
-/** ① 连接 ② 预检 ③ 安装 ④ 完成 (the StepBar of an install/upgrade/rollback; other operations draw the list only). */
-export function InstallStepBar({ at }: { at: 0 | 1 | 2 | 3 }) {
+/** ① 连接 ② 检查 ③ 安装 ④ 完成 (the StepBar of an install/upgrade/rollback; other operations draw the list only).
+ * `error` marks the current stage red: the check that failed, or the install that did. */
+export function InstallStepBar({ at, error }: { at: 0 | 1 | 2 | 3; error?: boolean }) {
   const stages = Object.values(installCopy.stage);
   return <ol className="workstation-dialog-steps" aria-label={installCopy.stepsTitle}>
-    {stages.map((name, index) => <li key={name} data-state={index < at ? 'done' : index === at ? 'current' : undefined}
+    {stages.map((name, index) => <li key={name}
+      data-state={index < at ? 'done' : index === at ? 'current' : undefined}
+      data-error={error && index === at ? true : undefined}
       aria-current={index === at ? 'step' : undefined}><span aria-hidden="true">{stageMarks[index]}</span>{name}</li>)}
   </ol>;
 }
@@ -144,44 +147,55 @@ export function InstallStepList({ events, done, stalled }: {
   </ol>;
 }
 
-/** The busy card: another client's live operation, its detail and event log, the 「结束这个操作」 request and the
- * commands to run on the server when that fails. */
+/** The busy card: another client's live operation — what it is, who started it and where it stands, the
+ * 「结束这个操作」 request, and the commands to run on the server when that fails. */
 export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hostJson: string; onCancel(): void }) {
   const ids = useId();
+  const [shown, setShown] = useState(false);
   const kind = busyCopy.kind[busy.kind];
-  return <section className="workstation-dialog-card" aria-labelledby={`${ids}-title`}>
+  const version = busy.to ?? busy.from ?? '';
+  return <section className="workstation-dialog-card" data-tone="info" aria-labelledby={`${ids}-title`}>
     <h3 id={`${ids}-title`}>{busyCopy.heading}</h3>
     <dl className="workstation-dialog-info">
-      <dt>{busyCopy.kindLabel}</dt><dd>{kind}</dd>
+      <dt>{busyCopy.kindLabel}</dt><dd>{kind}{version ? ` ${version}` : ''}</dd>
       <dt>{busyCopy.clientLabel}</dt><dd>{busy.client}</dd>
-      <dt>{busyCopy.startedLabel}</dt><dd>{busy.startedAt}</dd>
-      <dt>{busyCopy.stepLabel}</dt><dd>{stepLabel(busy.step)}</dd>
+      <dt>{busyCopy.startedLabel}</dt><dd>{busy.startedAt} · {stepLabel(busy.step)}</dd>
     </dl>
-    <InstallStepList events={busy.events} />
-    {busy.phase === 'running' && !busy.requestsClosed && <div className="workstation-dialog-actions">
-      <Button size="small" kind="danger" onClick={onCancel}>{busyCopy.stopRequest}</Button>
-    </div>}
-    <small className="desktop-field-hint">{busyCopy.commandsTitle}</small>
-    <CommandBlock label={busyCopy.commandsTitle} text={`cat -- ${hostJson}\nkill -- ${busy.pid}`} />
+    <div className="workstation-dialog-actions">
+      <Button size="small" aria-expanded={shown} onClick={() => setShown(value => !value)}>{busyCopy.viewProgress}</Button>
+      {busy.phase === 'running' && !busy.requestsClosed &&
+        <Button size="small" kind="danger" onClick={onCancel}>{busyCopy.stopRequest}</Button>}
+    </div>
+    {shown && <InstallStepList events={busy.events} />}
+    {shown && <>
+      <small className="desktop-field-hint">{busyCopy.commandsTitle}</small>
+      <CommandBlock label={busyCopy.commandsTitle} text={`cat -- ${hostJson}\nkill -- ${busy.pid}`} />
+    </>}
   </section>;
 }
 
 /** The interruption card: a dead owner's unfinished operation — resume it when its release is one this session
- * knows, otherwise the commands that move the stale record aside so a fresh install can start. */
-export function InterruptedCard({ busy, hostJson, resumable, onResume }: {
-  busy: NativeBusyOp; hostJson: string; resumable: boolean; onResume(): void;
+ * knows, otherwise the commands that move the stale record aside so a fresh install can start, and the recheck
+ * once the user has run them. */
+export function InterruptedCard({ busy, hostJson, resumable, onResume, onRecheck }: {
+  busy: NativeBusyOp; hostJson: string; resumable: boolean; onResume(): void; onRecheck?(): void;
 }) {
   const ids = useId();
   const kind = busyCopy.kind[busy.kind];
   const version = busy.to ?? busy.from ?? '';
   return <section className="workstation-dialog-card" data-tone="danger" aria-labelledby={`${ids}-title`}>
-    <h3 id={`${ids}-title`}>{busyCopy.interrupted(kind, version, busy.startedAt)}</h3>
+    <h3 id={`${ids}-title`}>{busyCopy.interruptedTitle}</h3>
+    <dl className="workstation-dialog-info">
+      <dt>{busyCopy.kindLabel}</dt><dd>{kind}{version ? ` ${version}` : ''}</dd>
+      <dt>{busyCopy.startedLabel}</dt><dd>{busy.startedAt}，{busyCopy.deadOwner}</dd>
+    </dl>
     <InstallStepList events={busy.events} stalled />
     {resumable
       ? <div className="workstation-dialog-actions"><Button size="small" onClick={onResume}>{busyCopy.resume}</Button></div>
       : <>
         <p className="workstation-dialog-warning" role="status">{busyCopy.stale}</p>
         <CommandBlock label={busyCopy.stale} text={`cat -- ${hostJson}\nmv -- ${hostJson} ${hostJson.replace(/host-op\.json$/, `host-op.stale-${busy.id}.json`)}`} />
+        {onRecheck && <div className="workstation-dialog-actions"><Button size="small" onClick={onRecheck}>{busyCopy.cleaned}</Button></div>}
       </>}
   </section>;
 }
