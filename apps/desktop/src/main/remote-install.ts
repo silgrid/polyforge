@@ -270,10 +270,11 @@ export class RemoteInstaller {
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
     check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; manage?: NativeManage;
+    stationLog?: string;
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
-    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue', 'readdress'].includes(input.action)) return failure('not-found');
+    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue', 'readdress', 'station-log', 'resume-interrupted'].includes(input.action)) return failure('not-found');
     const password = typeof input.password === 'string' && input.password !== '' ? input.password : undefined;
     if (password !== undefined && (password.length > 1024 || /[\0\r\n]/.test(password))) return failure('remote-failed', { message: 'sudo 密码不能包含换行。' });
     return this.request(owner, id, session => this.withLogin(session, async connection => {
@@ -324,6 +325,8 @@ export class RemoteInstaller {
           return started ? { ok: true as const } : failure('cancelled');
         }
         if (input.action === 'continue') return await remote.continueUninstall() ? { ok: true as const } : failure('not-found');
+        if (input.action === 'station-log') return { ok: true as const, stationLog: await remote.stationLog() };
+        if (input.action === 'resume-interrupted') return await remote.resumeInterrupted() ? { ok: true as const } : failure('not-found');
         if (input.action === 'request') {
           const { id, attempt } = record(input.target);
           const { request } = input;
@@ -332,7 +335,10 @@ export class RemoteInstaller {
             return failure('remote-failed');
           }
           const operation = { id, attempt };
-          if (!await desktop.confirmRequest(session.target, request, operation) || !this.live(session)) return failure('cancelled');
+          // The busy card ends an operation another client started: its confirmation says so.
+          const other = isRecord(input.other) && typeof input.other.kind === 'string' && typeof input.other.client === 'string' && input.other.client.length <= 100 ?
+            { kind: input.other.kind, client: input.other.client } : undefined;
+          if (!await desktop.confirmRequest(session.target, request, operation, other) || !this.live(session)) return failure('cancelled');
           return { ok: true as const, requested: await remote.sendRequest(operation, request) };
         }
         const start = nativeStart(input.start);

@@ -565,3 +565,64 @@ test('an upgrade to a release already unpacked on the host starts without fetchi
   assert.deepEqual(f.order, ['persist', 'start']);
   assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
 });
+
+const busyState: HostOpState = { v: 1, id: 'op_foreign', kind: 'upgrade', cmd: ['/opt/polyforge/releases/0.3.0-rc.6/runtime/bin/node',
+  '/opt/polyforge/releases/0.3.0-rc.6/hostop/hostop.mjs', 'upgrade', '--op', 'op_foreign', '--to', '0.3.0-rc.6', '--client', 'phone'],
+  client: 'phone', pid: 999, pidStart: '10', bootId: '10000000-2000-3000-4000-500000000000', attempt: 1, phase: 'running',
+  step: 'migrate', to: '0.3.0-rc.6', touched: true, created: [], startedAt: '2026-12-16T02:00:00Z' };
+
+/** deps with a foreign operation the host names: busy while its owner lives, interrupted once it does not. */
+function busyFixture(status: 'busy' | 'interrupted') {
+  const f = fixture();
+  const calls: string[] = [];
+  const events = [{ step: 'migrate', ev: 'start', t: '2026-12-16T02:00:01Z' }];
+  f.deps.activeOp = async () => ({ status, state: busyState, events: events as never });
+  f.deps.requestActive = async (_hostDir, target, action) => { calls.push(`${target.id}:${target.attempt}:${action}`); return true; };
+  f.deps.resumeActive = async () => { calls.push('resume'); return { id: busyState.id, kind: 'upgrade', client: 'desktop',
+    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', to: '0.3.0-rc.6', releaseSource: { type: 'dev', sha256 } } as never; };
+  return { f, calls };
+}
+
+test('a poll with no own operation shows the host\'s busy operation: its detail, events and a cancellable target', async () => {
+  const { f, calls } = busyFixture('busy');
+  const progress = await new NativeRemote(f.deps).poll();
+  assert.equal(progress?.status, 'blocked');
+  assert.equal(progress?.busy?.own, false);
+  assert.equal(progress?.busy?.kind, 'upgrade');
+  assert.equal(progress?.busy?.client, 'phone');
+  assert.equal(progress?.busy?.release, '0.3.0-rc.6');
+  assert.equal(progress?.interrupted, undefined);
+  assert.deepEqual(progress?.busy?.events, [{ step: 'migrate', ev: 'start', t: '2026-12-16T02:00:01Z' }]);
+  // 「结束这个操作」 reaches the active operation, not this client's own intent.
+  assert.equal(await new NativeRemote(f.deps).sendRequest({ id: 'op_foreign', attempt: 1 }, 'cancel'), true);
+  assert.deepEqual(calls, ['op_foreign:1:cancel']);
+});
+
+test('a dead owner reads as an interruption, and its 「续跑」 adopts the operation as this client\'s intent', async () => {
+  const { f, calls } = busyFixture('interrupted');
+  const flow = new NativeRemote(f.deps);
+  const progress = await flow.poll();
+  assert.equal(progress?.status, 'blocked');
+  assert.equal(progress?.interrupted, true);
+  assert.equal(progress?.busy?.own, false);
+  assert.equal(await flow.resumeInterrupted(), true);
+  assert.deepEqual(calls, ['resume']);
+  assert.equal(f.intent?.op.id, 'op_foreign');
+});
+
+test('a finished record still named by host-op.json shows nothing, whichever way it was read', async () => {
+  const { f } = busyFixture('busy');
+  f.deps.activeOp = async () => ({ status: 'busy', state: busyState,
+    events: [{ step: 'commit', ev: 'committed', t: '2026-12-16T02:01:00Z' }] as never });
+  assert.equal(await new NativeRemote(f.deps).poll(), null);
+});
+
+test('a foreign operation also shows after this client\'s own operation reached its end', async () => {
+  const { f } = busyFixture('busy');
+  await f.deps.writeIntent({ op: { id: 'op_own', kind: 'upgrade', to: version, client: 'desktop',
+    releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 } } });
+  f.deps.poll = async () => ({ status: 'committed', events: [{ step: 'commit', ev: 'committed' }] });
+  const progress = await new NativeRemote(f.deps).poll();
+  assert.equal(progress?.status, 'blocked');
+  assert.equal(progress?.busy?.id, 'op_foreign');
+});

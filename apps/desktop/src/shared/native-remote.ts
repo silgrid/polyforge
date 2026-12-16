@@ -1,8 +1,10 @@
 import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
 import { parseHostCert } from '@polyforge/host';
+import type { HostOpEvent, HostOpState } from '@polyforge/host';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
 
+/** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
 const installDir = '/opt/polyforge';
 const stateDir = '/var/lib/polyforge/station';
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
@@ -39,10 +41,33 @@ export type NativeProgress = {
   reason?: string;
   /** The polled operation is a readdress: a committed result moves the saved record, whichever session polls it. */
   readdress?: true;
-  events: { step: string; ev: string; detail?: string; code?: string }[];
+  events: { step: string; ev: string; detail?: string; code?: string; t?: string }[];
   requestTarget?: NativeRequestTarget;
+  /** The operation now holding the host, with its own event log — the busy or interruption card a blocked client shows. */
+  busy?: NativeBusyOp;
+  /** 中断语义：own 操作已自动续跑（现有 resume 语义），或外来操作的属主已死（busy 卡换中断标题）。 */
+  interrupted?: true;
   /** An ordinary uninstall waits for the root uninstall program, run with the account's sudo password. */
   needsSudo?: true;
+};
+/** The operation host-op.json names, as the busy card shows it (the recorded command line stays in main). */
+export type NativeBusyOp = {
+  kind: HostOpState['kind'];
+  client: string;
+  startedAt: string;
+  step: string;
+  phase: HostOpState['phase'];
+  to?: string; from?: string;
+  id: string; attempt: number;
+  /** 「结束这个操作」只在 running 且未关闭请求时提供。 */
+  requestsClosed?: true;
+  /** The kill line of the busy card's commands names this process; the client never kills it itself. */
+  pid: number;
+  /** The version whose bundle recorded the command; the resume offer keys on it, and a foreign one cannot resume. */
+  release?: string;
+  /** 本客户端保存的 intent 就是这个操作：进度按原流程自动接上。 */
+  own: boolean;
+  events: { step: string; ev: string; detail?: string; code?: string; t?: string }[];
 };
 export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
 export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery };
@@ -57,6 +82,14 @@ export type NativeDeps = {
   }>;
   readIntent(): Promise<NativeIntent | null>;
   writeIntent(intent: NativeIntent): Promise<void>;
+  /** The operation host-op.json names, probed: busy while its owner lives, an interruption once it does not. */
+  activeOp?(hostDir: string): Promise<{ status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] } | null>;
+  /** Cancels an operation this client never started (the busy card's 「结束这个操作」); false when it is not there. */
+  requestActive?(hostDir: string, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
+  /** Resumes a dead owner's foreign operation with its recorded command, and answers the intent to keep polling. */
+  resumeActive?(hostDir: string): Promise<NativeOp | null>;
+  /** The station service's last log lines, read-only over SSH; '' when this account cannot read them. */
+  stationLog?(): Promise<string>;
   /** Ordinary accounts only: the one sudo call of a first install (system files) and of an uninstall. */
   setup?(archive: string, sha256: string): Promise<void>;
   removeSystem?(): Promise<void>;
@@ -394,8 +427,22 @@ export class NativeRemote {
 
   async sendRequest(target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
     const intent = await this.deps.readIntent();
-    if (!intent || intent.op.id !== target.id || !this.deps.request) return false;
-    return this.deps.request(intent.op, target, action);
+    // The busy card ends an operation this client never started, so its target names another id (or none saved yet).
+    if (intent?.op.id === target.id) return this.deps.request ? this.deps.request(intent.op, target, action) : false;
+    return this.deps.requestActive ? this.deps.requestActive(this.hostDir, target, action) : false;
+  }
+
+  /** The station service's last log lines (read-only), for an install's failure card. */
+  async stationLog(): Promise<string> {
+    return await this.deps.stationLog?.() ?? '';
+  }
+
+  /** The interruption card's 「续跑」: replays the recorded command with --resume and adopts the operation. */
+  async resumeInterrupted(): Promise<boolean> {
+    const op = await this.deps.resumeActive?.(this.hostDir);
+    if (!op) return false;
+    await this.deps.writeIntent({ op });
+    return true;
   }
 
   private async currentVersion() {
@@ -559,18 +606,31 @@ export class NativeRemote {
 
   async poll(): Promise<NativeProgress | null> {
     const intent = await this.deps.readIntent();
-    if (!intent) return null;
-    const { resume, status, events, reason, requestTarget, needsSudo } = await this.observe(intent);
+    if (!intent) return await this.foreign();
+    const { resume, status, events, reason, requestTarget, needsSudo, busy, interrupted } = await this.observe(intent);
     if (resume) {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
     }
-    return { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }), ...(needsSudo && { needsSudo }),
-      ...(intent.op.kind === 'readdress' && { readdress: true as const }),
-      events: events.slice(-40).map(({ step, ev, detail, code }) => ({ step, ev, ...(detail && { detail: detail.slice(0, 400) }),
+    // A saved intent already at its end cannot hide a fresh foreign operation: the busy card still shows it.
+    const afterEnd = ['committed', 'rolled-back', 'failed'].includes(status) ? await this.foreign(intent.op.id) : undefined;
+    return afterEnd ?? { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }), ...(needsSudo && { needsSudo }),
+      ...(busy && { busy }), ...(interrupted && { interrupted }), ...(intent.op.kind === 'readdress' && { readdress: true as const }),
+      events: events.slice(-40).map(({ step, ev, detail, code, t }) => ({ step, ev, t, ...(detail && { detail: detail.slice(0, 400) }),
         ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) })) };
   }
 
+  /** The active operation host-op.json names when this client has none to follow (or its own has ended): the card to show. */
+  private async foreign(ownId?: string): Promise<NativeProgress | null> {
+    const active = await this.deps.activeOp?.(this.hostDir);
+    if (!active || active.state.id === ownId) return null;
+    const events = active.events.map(({ step, ev, detail, code, t }) => ({ step, ev, t, ...(detail && { detail: detail.slice(0, 400) }),
+      ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) }));
+    const terminal = active.events.at(-1) && ['committed', 'rolled-back', 'failed'].includes(active.events.at(-1)!.ev);
+    if (terminal) return null; // finished but not yet archived; nothing to show
+    return { status: 'blocked', events, busy: nativeBusyOf(active.state, events, false),
+      ...(active.status === 'interrupted' && { interrupted: true as const }) };
+  }
   private checkCompatibility(info: unknown, expected?: string): string {
     if (!isRecord(info) || typeof info.version !== 'string' || !parseHostVersion(info.version) ||
         typeof info.minClient !== 'string' || !parseHostVersion(info.minClient) || expected && info.version !== expected) {
@@ -602,4 +662,15 @@ export class NativeRemote {
     await this.deps.open(origin, name, key, cert);
     return { origin, version };
   }
+}
+
+/** The busy card's detail of an active operation; shared by the poll paths and the main classification. */
+export function nativeBusyOf(state: HostOpState, events: NativeProgress['events'], own: boolean): NativeBusyOp {
+  // cmd[1] is <releases>/<version>/hostop/hostop.mjs: the third path element from the end names the release.
+  const release = state.cmd[1]?.split('/').at(-3);
+  return { kind: state.kind, client: state.client, startedAt: state.startedAt, step: state.step, phase: state.phase,
+    pid: state.pid, id: state.id, attempt: state.attempt, own, events,
+    ...(state.requestsClosed && { requestsClosed: true as const }),
+    ...(release !== undefined && { release }),
+    ...(state.to !== undefined && { to: state.to }), ...(state.from !== undefined && { from: state.from }) };
 }

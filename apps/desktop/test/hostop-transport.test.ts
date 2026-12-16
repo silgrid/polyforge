@@ -199,16 +199,16 @@ test('last event wins over stale or unreadable lock; older terminal events do no
   const { transport } = host.connect();
   for (const ev of ['failed', 'rolled-back', 'committed']) {
     const last = event(ev), wait = event('wait');
-    assert.deepEqual(await inspectHostOp(transport, op, {
+    assert.deepEqual(await inspectHostOp(transport, host.host, op, {
       stateJson: ev === 'failed' ? JSON.stringify(state) : '{broken', eventJsonl: jsonl(wait, last) + '{"t":',
     }), { status: 'terminal', event: last, events: [wait, last] });
   }
-  await assert.rejects(inspectHostOp(transport, op, { stateJson: '{broken', eventJsonl: jsonl(event('failed')) }), /invalid host-op state/);
+  await assert.rejects(inspectHostOp(transport, host.host, op, { stateJson: '{broken', eventJsonl: jsonl(event('failed')) }), /invalid host-op state/);
   assert.equal(host.calls.length, 0);
   host.save(state);
   host.processes.set(state.pid, pidStart);
   host.append(op.id, event('failed'), event('start', { t: '2026-12-11T09:29:59Z' }));
-  assert.equal((await inspectHostOp(transport, op, host.files())).status, 'running');
+  assert.equal((await inspectHostOp(transport, host.host, op, host.files())).status, 'running');
 });
 
 test('disconnect after accepting launch: reconnect to same PID and result without relaunch', async t => {
@@ -252,7 +252,7 @@ test('PID reuse replays the recorded argv, and only three attempts in the same s
   const { transport } = host.connect();
   await transport.exec(launch(op), null);
   host.processes.set(state.pid, '42730018');
-  const first = await inspectHostOp(transport, op, host.files());
+  const first = await inspectHostOp(transport, host.host, op, host.files());
   assert.equal(first.status, 'resume');
   if (first.status !== 'resume') return;
   assert.deepEqual(first.argv, [...cmd, '--resume']);
@@ -261,7 +261,7 @@ test('PID reuse replays the recorded argv, and only three attempts in the same s
   for (let n = 1; n <= 3; n++) {
     let decision = first;
     if (n > 1) {
-      const next = await inspectHostOp(transport, op, host.files(), recovery);
+      const next = await inspectHostOp(transport, host.host, op, host.files(), recovery);
       assert.equal(next.status, 'resume');
       if (next.status !== 'resume') return;
       assert.deepEqual(next.argv, first.argv);
@@ -272,28 +272,42 @@ test('PID reuse replays the recorded argv, and only three attempts in the same s
     await resumeHostOp(transport, 'linux-user', decision, host.host);
     host.stop();
   }
-  assert.equal((await inspectHostOp(transport, op, host.files(), recovery)).status, 'retry-limit');
+  assert.equal((await inspectHostOp(transport, host.host, op, host.files(), recovery)).status, 'retry-limit');
   host.save({ ...state, phase: 'rolling-back', step: 'restore' });
-  const advanced = await inspectHostOp(transport, op, host.files(), recovery);
+  const advanced = await inspectHostOp(transport, host.host, op, host.files(), recovery);
   assert.equal(advanced.status, 'resume');
   if (advanced.status !== 'resume') return;
   assert.deepEqual(advanced.recovery, { id: op.id, attempt: 1, step: 'restore', attempts: 1 });
 });
 
-test('ambiguous probe, stuck lock and other IDs never authorize recovery', async t => {
+test('ambiguous probes and a stuck lock never authorize recovery', async t => {
   const host = fakeHost(t);
   const { transport } = host.connect();
-  assert.equal((await inspectHostOp(transport, op, host.files())).status, 'waiting');
+  assert.equal((await inspectHostOp(transport, host.host, op, host.files())).status, 'waiting');
   host.save(state);
   for (const result of [success(), success('not a ps timestamp'), { code: 1, stdout: '', stderr: 'permission denied' },
     { code: 127, stdout: '', stderr: '' }]) {
-    assert.equal((await inspectHostOp(host.connect({ probeReply: result }).transport, op, host.files())).status, 'pid-unknown');
+    assert.equal((await inspectHostOp(host.connect({ probeReply: result }).transport, host.host, op, host.files())).status, 'pid-unknown');
   }
-  const before = host.calls.length;
-  assert.equal((await inspectHostOp(transport, other, host.files(other.id))).status, 'busy');
   host.save({ ...state, phase: 'stuck' });
-  assert.equal((await inspectHostOp(transport, op, host.files())).status, 'stuck');
-  assert.equal(host.calls.length, before);
+  assert.equal((await inspectHostOp(transport, host.host, op, host.files())).status, 'stuck');
+});
+
+test('a foreign operation reads as busy while its owner lives, and an interruption once it does not', async t => {
+  const host = fakeHost(t);
+  const { transport } = host.connect();
+  host.save(state);
+  host.append(state.id, event('start', { step: 'stop' }));
+  // The dead owner (no live process) is an interruption to show, not a busy operation — even with a different id.
+  const dead = await inspectHostOp(transport, host.host, other, host.files(other.id));
+  assert.deepEqual(dead, { status: 'interrupted', state, events: [event('start', { step: 'stop' })] });
+  // A live owner keeps the operation busy, and the card follows that operation's own event log.
+  host.processes.set(state.pid, pidStart);
+  const alive = await inspectHostOp(transport, host.host, other, host.files(other.id));
+  assert.deepEqual(alive, { status: 'busy', state, events: [event('start', { step: 'stop' })] });
+  // An ambiguous probe stays busy: it may still be running.
+  assert.equal((await inspectHostOp(host.connect({ probeReply: { code: 127, stdout: '', stderr: '' } }).transport,
+    host.host, other, host.files(other.id))).status, 'busy');
 });
 
 test('concurrent clients: only the fake host owns the lock and admits one resume', async t => {
@@ -302,12 +316,12 @@ test('concurrent clients: only the fake host owns the lock and admits one resume
   const b = host.connect().transport;
   await Promise.all([a.exec(launch(op), null), b.exec(launch(other), null)]);
   assert.equal(host.starts, 1);
-  const refused = await inspectHostOp(b, other, host.files(other.id));
+  const refused = await inspectHostOp(b, host.host, other, host.files(other.id));
   const busy = event('failed', { attempt: 0, step: 'lock', code: 'busy', detail: state.client });
   assert.deepEqual(refused, { status: 'terminal', event: busy, events: [busy] });
   host.stop();
   const snapshot = host.files();
-  const decisions = await Promise.all([inspectHostOp(a, op, snapshot), inspectHostOp(b, op, snapshot)]);
+  const decisions = await Promise.all([inspectHostOp(a, host.host, op, snapshot), inspectHostOp(b, host.host, op, snapshot)]);
   for (const decision of decisions) assert.equal(decision.status, 'resume');
   await Promise.all(decisions.map((decision, i) => {
     if (decision.status !== 'resume') throw new Error('expected resume');
@@ -315,7 +329,7 @@ test('concurrent clients: only the fake host owns the lock and admits one resume
   }));
   assert.equal(host.starts, 2);
   host.finish('rolled-back');
-  const final = await inspectHostOp(b, op, host.files());
+  const final = await inspectHostOp(b, host.host, op, host.files());
   assert.deepEqual(final, { status: 'terminal', event: event('rolled-back'), events: [event('start'), event('start'), event('rolled-back')] });
   assert.equal(host.files().stateJson, null);
 });

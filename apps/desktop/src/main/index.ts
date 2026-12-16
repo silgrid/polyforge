@@ -1119,7 +1119,17 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
       detail, buttons: ['取消', action], defaultId: 0, cancelId: 0 });
     return response === 1;
   },
-  async confirmRequest(target, request, operation) {
+  async confirmRequest(target, request, operation, other) {
+    // Ending another client's operation (the busy card) says whose operation it is.
+    if (request === 'cancel' && other) {
+      const copy = WORKSTATION_COPY.busy;
+      const kind = copy.kind[other.kind as keyof typeof copy.kind] ?? other.kind;
+      const { response } = await appUpdateDialog({ type: 'warning',
+        message: `向 ${target.user}@${target.host}:${target.port} ${copy.stopConfirmTitle}`,
+        detail: `${copy.stopConfirmBody(kind, other.client)}\n操作 ${operation.id}（第 ${operation.attempt} 次尝试）。`,
+        buttons: ['返回', copy.stopRequest], defaultId: 0, cancelId: 0 });
+      return response === 1;
+    }
     const action = request === 'force' ? '强制继续' : '取消主机操作';
     const impact = request === 'force' ? '不再等待主机空闲；正在运行的工作可能中断。' : '仅在主机仍处于本次等待窗口时接受取消。';
     const { response } = await appUpdateDialog({ type: 'warning', message: `向 ${target.user}@${target.host}:${target.port} 请求${action}？`,
