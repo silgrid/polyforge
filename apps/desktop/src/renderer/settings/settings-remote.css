@@ -14,6 +14,7 @@
 .workstation-dialog-steps li { display: flex; gap: 4px; color: var(--muted); }
 .workstation-dialog-steps li[data-state='done'] { color: var(--text); }
 .workstation-dialog-steps li[data-state='current'] { color: var(--text); font-weight: var(--pf-ui-medium, 600); }
+.workstation-dialog-steps li[data-error='true'] { color: var(--red); font-weight: var(--pf-ui-medium, 600); }
 .workstation-dialog-install-steps { display: grid; gap: 3px; margin: 0 0 8px; padding: 0; list-style: none;
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-install-steps li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; color: var(--text); }

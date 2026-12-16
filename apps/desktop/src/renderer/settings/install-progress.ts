@@ -1,5 +1,5 @@
 // The native host install's stage and step-list rows: pure functions, so the settings' unit tests drive them.
-/** install/upgrade/rollback 的当前阶段：0 连接 1 预检 2 安装 3 完成。 */
+/** install/upgrade/rollback 的当前阶段：0 连接 1 检查 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
   /** 预检列表已得：接口定稿的参数；归段规则本身不按它分支（已登录未开始即停在 ②）。 */
@@ -40,4 +40,24 @@ export function installStepRows(events: readonly { step: string; ev: string; cod
     else if (done === 'failed') row.state = 'fail';
   }
   return list;
+}
+
+/** The install screen's bar: the share of the steps that have appeared and already finished; a committed
+ * operation fills it whatever rows remain. */
+export function installBarOf(rows: readonly InstallStepRow[], done?: 'committed' | 'rolled-back' | 'failed'): number {
+  if (!rows.length) return 0;
+  if (done === 'committed') return 1;
+  return Math.max(0, Math.min(1, rows.filter(row => row.state === 'done').length / rows.length));
+}
+
+/** The install failure card's engine line: the host log's last `pf daemon:` line — the engine's own refusal to
+ * start, quoted above the log tail it came from. journalctl prefixes its lines with a time and host, so the quote
+ * starts at the verdict itself, not at the timestamp in front of it. */
+export function engineRefusalLine(log: string | undefined): string | undefined {
+  if (!log) return undefined;
+  for (const line of log.split('\n').reverse()) {
+    const at = line.indexOf('pf daemon:');
+    if (at >= 0) return line.slice(at).trim();
+  }
+  return undefined;
 }

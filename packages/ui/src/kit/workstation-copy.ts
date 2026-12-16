@@ -253,11 +253,67 @@ export const WORKSTATION_COPY = {
     target: (user: string, host: string, port: number) => `${user}@${host}:${port}`,
     hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
     copied: '已复制。',
+    /** The four-step add-host wizard's own sentences; the login fields' labels and every screen's buttons. */
+    title: '添加远程 Linux 主机',
+    connectHint: '关闭窗口不会中断服务器上已开始的操作。',
+    address: '服务器地址',
+    port: 'SSH 端口',
+    user: '登录账户',
+    userHint: '建议 root；普通账户需要 sudo，后面会再问一次密码。',
+    authLabel: '认证方式',
+    authPassword: '密码',
+    /** The folded app key block: what a server still without it needs done. */
+    publicKeySummary: '还没授权？把应用公钥加到服务器的 ~/.ssh/authorized_keys',
+    connect: '连接',
+    connectBlocked: '请先填写有效的服务器地址和端口。',
+    verified: '我已核对，指纹一致',
+    trust: '信任并连接',
+    back: '返回',
+    cancel: '取消',
+    /** ② 检查。 */
+    externalTitle: '对外访问',
+    externalAddress: '对外地址',
+    externalAddressHint: '手机和电脑用它连接主机，可以填 IP 或域名。',
+    externalPort: '端口',
+    versionTitle: '版本',
+    recheck: '重新检查',
+    install: '安装',
+    connectExisting: '连接',
+    installBlocked: '检查未通过，无法安装。',
+    portRange: '端口需为 1024–65534 之间的整数。',
+    noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
+    installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
+    installedIncompatibleLine: '已装版本与当前 Polyforge 不兼容；可先安装上面的兼容版本。',
+    sudoLabel: 'sudo 密码（安装时用一次；免密 sudo 可留空）',
+    /** ③ 安装。 */
+    backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
+    background: '在后台继续',
+    cancelInstall: '取消安装',
+    installing: (version: string) => `正在安装 ${version}`,
+    elapsed: (seconds: number) => `已用 ${seconds >= 60 ? `${Math.floor(seconds / 60)} 分${seconds % 60 ? ` ${seconds % 60} 秒` : ''}` : `${seconds} 秒`}`,
+    engineIntro: '引擎拒绝启动，原因：',
+    rolledBackNote: '服务已停止并取消开机启动，服务器上的其它东西没有改动。',
+    copyDiagnostic: '复制诊断信息',
+    backToCheck: '返回检查',
+    retry: '重试',
+    /** ④ 完成。 */
+    doneTitle: '主机已装好',
+    rowName: '名称',
+    rowAddress: '地址',
+    rowCert: '证书',
+    rowVersion: '版本',
+    certPinned: '已钉住 · SHA256',
+    certExpiry: (month: string) => `${month} 到期`,
+    certTBD: '打开主机时自动钉住。',
+    nextStep: '下一步可以在主机页面「设置 › 主机 › 对外访问 › 手机」添加手机。',
+    open: '打开主机',
+    openedNote: '主机页面已打开。',
+    close: '关闭',
   },
   /** The native host install's progress: the StepBar's stages and every hostop step's Chinese name. */
   install: {
     /** StepBar ①–④。 */
-    stage: { connect: '连接', precheck: '预检', install: '安装', done: '完成' } as const,
+    stage: { connect: '连接', precheck: '检查', install: '安装', done: '完成' } as const,
     /** hostop 每个 step 名的中文；键与 packages/host 的 HOST_OP_STEPS 一一对应（对齐由测试断言）。 */
     step: { claim: '领取操作', preflight: '预检', 'host-files': '传输主机文件', pause: '等待主机空闲',
       stop: '停止主机', snapshot: '保存数据快照', select: '切换版本', migrate: '迁移数据', start: '启动主机',
@@ -279,15 +335,18 @@ export const WORKSTATION_COPY = {
     } as Record<string, string>,
     /** 步骤列表的标题。 */
     stepsTitle: '安装步骤',
+    /** What a polled operation's own line says of its status, when it has no more specific reason. */
+    status: { waiting: '正在等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
+      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作' } as Record<string, string>,
     /** The step list's markers and the elapsed time beside the running one. */
     running: '进行中',
     doneMark: '✓',
     failMark: '✗',
     elapsed: (seconds: number) => `已用 ${seconds} 秒`,
-    /** 「查看日志」: the raw events, folded; the station log's tail when an install failed. */
-    logToggle: '查看日志',
-    stationLogTitle: 'station 日志末尾：',
-    stationLogEmpty: 'station 日志读不到（普通账户可能无权读）；可用下方命令查看。',
+    /** 「查看日志」: the raw events, folded; the host log's tail when an install failed. */
+    logToggle: '查看详细日志',
+    stationLogTitle: '主机日志（最后 20 行）：',
+    stationLogEmpty: '主机日志读不到（普通账户可能无权读）；可用下方命令查看。',
   },
   /** A host busy with another client's operation (busy) or left by a dead owner (interrupted). */
   busy: {
@@ -295,10 +354,9 @@ export const WORKSTATION_COPY = {
     kind: { install: '安装', upgrade: '升级', rollback: '回退', uninstall: '卸载', 'aihub-restore': 'AIHub 恢复',
       'aihub-delete': 'AIHub 删除', 'aihub-clear': '清空隔离区', readdress: '改地址' },
     /** 属主活着：另一项操作正在进行。 */
-    heading: '另一项操作正在进行：',
-    /** 属主已死：上次操作中断，未完成。参数：种类、版本（或空）、开始时间。 */
-    interrupted: (kind: string, version: string, startedAt: string) =>
-      `上次操作（${kind}${version ? `、版本 ${version}` : ''}，${startedAt} 开始）中断，未完成。`,
+    heading: '主机上有一项操作正在进行',
+    /** 属主已死：上次操作中断，未完成；详情在下面的行里。 */
+    interruptedTitle: '上次操作中断，没有完成',
     clientLabel: '发起方',
     startedLabel: '开始时间',
     stepLabel: '当前步骤',
@@ -317,11 +375,27 @@ export const WORKSTATION_COPY = {
     /** own 操作自动续跑时。 */
     resumed: '上次操作中断，可以续跑。',
     blocked: '本次操作未开始；请先处理上面的操作。',
+    /** busy 卡内展开的事件清单；中断卡清理后的重新检查。 */
+    viewProgress: '查看它的进度',
+    cleaned: '我已清理，重新检查',
+    /** 「结束这个操作」的回执（请求与拒绝）。 */
+    requested: '主机已记录请求；处理结果以操作进度为准。',
+    requestRefused: '主机未接受请求；请查看最新进度。',
+    /** 开始于行的尾部：属主进程已不在，只留下记录。 */
+    deadOwner: '进程已不在',
   },
   check: {
     copyFix: '复制',
     /** The warn row of a preflight that found the account already running its own pf beside the host's directories. */
     otherPf: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。',
+    /** The amber banner under the external address: both ports and what the second one is for. */
+    firewall: (port: number) => `请先在云防火墙 / 安全组放行 TCP ${port} 和 ${port + 1}（${port + 1} 是网页预览）。`,
+    /** A version card's source tag: a dev build of the server's own directory, or a channel's signed bundle. */
+    devTag: '开发版',
+    channelTag: (channel: string) => `${channel} 频道`,
+    devSource: '来自服务器 ~/.polyforge/dev-builds/host',
+    /** Why a candidate below this client's minimum host version is grayed out. */
+    needNewerHost: (need: string) => `低于本应用需要的最低主机版本 ${need}，暂不能安装`,
   },
   resources: {
     /** HostMemoryNotice's toast after an OOM kill in the host's cgroup. */

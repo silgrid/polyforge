@@ -17,5 +17,5 @@ export async function openNativeSetup(trigger: HTMLButtonElement, initial?: Nati
     trigger.focus();
   };
   const setup = window.polyforgeLauncher.nativeSetup;
-  root.render(<NativeRemoteDialog bridge={setup} ssh={setup} installOnly initial={initial} onClose={close} />);
+  root.render(<NativeRemoteDialog bridge={setup} ssh={setup} initial={initial} onClose={close} />);
 }

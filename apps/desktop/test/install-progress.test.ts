@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { installStageOf, installStepRows } from '../src/renderer/settings/install-progress.ts';
+import { engineRefusalLine, installBarOf, installStageOf, installStepRows } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -50,6 +50,25 @@ test('the rows follow the last attempt only: an earlier failure does not outlive
     { step: 'host-files', state: 'done' },
     { step: 'select', state: 'current', at: '2026-12-16T01:03:00Z' },
   ]);
+});
+
+test('the bar fills by the steps that finished, and a committed operation fills it', () => {
+  assert.equal(installBarOf([]), 0);
+  const rows = installStepRows([ev('claim', 'start'), ev('claim', 'done'), ev('host-files', 'start')]);
+  assert.equal(installBarOf(rows), 0.5);
+  assert.equal(installBarOf(rows, 'failed'), 0.5);
+  assert.equal(installBarOf(installStepRows([ev('claim', 'start')], 'committed')), 1);
+});
+
+test('the engine refusal line is the last pf daemon: line of the host log', () => {
+  assert.equal(engineRefusalLine(undefined), undefined);
+  assert.equal(engineRefusalLine('nothing but station lines'), undefined);
+  assert.equal(engineRefusalLine('station: engine down\npf daemon: refusing to start: default Cell\nstation: engine down, retry in 30s'),
+    'pf daemon: refusing to start: default Cell');
+  assert.equal(engineRefusalLine('pf daemon: older verdict\npf daemon: newer verdict'), 'pf daemon: newer verdict');
+  // journalctl's own prefix (a time, the host) gives way to the verdict the card quotes.
+  assert.equal(engineRefusalLine('Dec 16 12:42:47 box pf daemon: refusing to start: default Cell'),
+    'pf daemon: refusing to start: default Cell');
 });
 
 test('a terminal failed marks its row red even without a fail line before it, and a rollback ticks the last row', () => {

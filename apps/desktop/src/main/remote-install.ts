@@ -269,8 +269,9 @@ export class RemoteInstaller {
 
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
-    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; manage?: NativeManage;
-    stationLog?: string;
+    check?: NativePreflight; progress?: NativeProgress | null;
+    opened?: { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }; requested?: boolean;
+    manage?: NativeManage; stationLog?: string;
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
@@ -537,13 +538,18 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   const setup = bind(host.launcherSender, false);
   setup(NATIVE_SETUP.identity, true, () => core.identity());
   setup(NATIVE_SETUP.connect, true, (owner, input) => {
-    const { host, port, attempt, trust, user } = record(input);
+    const { host, port, attempt, trust, user, auth } = record(input);
     if (typeof attempt !== 'string' || !attemptId.test(attempt)) return failure('remote-failed');
-    return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: { method: 'key' } });
+    // The wizard sends the app key or a one-off password (sshAuthIssue checks it); an absent auth is the app key.
+    const authIssue = auth === undefined ? undefined : sshAuthIssue(auth);
+    if (authIssue) return remoteIssueFailure(authIssue);
+    return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: (auth as SshAuth | undefined) ?? { method: 'key' } });
   });
   setup(NATIVE_SETUP.action, true, (owner, id, input) => {
     const { action, start } = record(input);
-    if (action !== 'check' && action !== 'poll' && action !== 'open' && !(action === 'start' && record(start).kind === 'install')) return failure('not-found');
+    // station-log is the install failure card's tail: the launcher wizard needs it as much as the host page.
+    if (action !== 'check' && action !== 'poll' && action !== 'open' && action !== 'station-log' &&
+        !(action === 'start' && record(start).kind === 'install')) return failure('not-found');
     return core.nativeAction(owner, id, input);
   });
   setup(NATIVE_SETUP.close, false, (owner, id) => core.close(owner, id));
