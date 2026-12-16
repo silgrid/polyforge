@@ -10,7 +10,17 @@ for the difference between a host, an AIHub and a workspace.
 
 The single host configuration is `~/.config/polyforge/config.toml` under the
 service account's home (`$XDG_CONFIG_HOME/polyforge/config.toml` when that
-base is absolute). Start with an empty configuration. Register an existing
+base is absolute). `POLYFORGE_CONFIG_DIR` overrides both: with it set, the
+configuration is `$POLYFORGE_CONFIG_DIR/config.toml`. The resolution order
+is `POLYFORGE_CONFIG_DIR`, then an absolute `XDG_CONFIG_HOME`, then the home
+default. Its data-side counterpart `POLYFORGE_DATA_DIR` names the engine
+data directory (default `~/.local/share/polyforge`), where the daemon
+socket, cells and harness directories live. A native host sets both in its
+`station.env` to the state directory's `engine` and `config` subdirectories
+(`<state>` is `/var/lib/polyforge/station` for root, otherwise
+`~/.local/state/polyforge/station`), so its `config.toml` is
+`<state>/config/config.toml`; the installed `pf` wrapper exports the same
+two variables. Start with an empty configuration. Register an existing
 workspace directory rather than importing the old station's state. No
 conversion runs at install or startup.
 
@@ -225,9 +235,13 @@ The deploy configuration file is named `deploy.env` for the default Cell and
 
 Run the release's `runtime/bin/node` with `station/station.mjs` and no engine
 arguments. The station opens `web/`, `workflows/` and `bin/pf` in that release,
-independent of the service's working directory. Use the service account's
-ordinary `HOME` for `~/.config/polyforge/config.toml` and
-`~/.local/share/polyforge/` (including `daemon.sock` by default).
+independent of the service's working directory. The engine's data directory
+and the configuration live under the state directory: `station.env` carries
+`POLYFORGE_DATA_DIR=<state>/engine` and `POLYFORGE_CONFIG_DIR=<state>/config`
+(hostop writes them at install), so `config.toml` is
+`<state>/config/config.toml` and the daemon socket defaults to
+`<state>/engine/daemon.sock`; the service account's ordinary `HOME` still
+serves the operator's own files.
 
 | Setting | Native station |
 | --- | --- |

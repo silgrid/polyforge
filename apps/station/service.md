@@ -40,7 +40,14 @@ a filesystem root or registry client. Production does not pass a scenario face.
 
 The service account runs `current/runtime/bin/node current/station/station.mjs`
 with no engine arguments. The station uses the same release's `bin/pf`,
-`workflows/` and `web/`, and the account's normal HOME for pf and harnesses.
+`workflows/` and `web/`. The host's engine data and configuration live under
+its state directory: `hostop` writes `POLYFORGE_DATA_DIR=<state>/engine` and
+`POLYFORGE_CONFIG_DIR=<state>/config` into `<state>/host/station.env`, so the
+station, the page terminals and the step processes find the host's own engine
+and `config.toml` there, never the account's `~/.local/share/polyforge` or
+`~/.config/polyforge`. The installed `pf` entry point is a wrapper that
+exports the same two variables before running `<install>/current/bin/pf`, so
+a `pf` started from the host account connects to the host's engine as well.
 See [native station configuration](../../../docs/reference/config.md#native-linux-station)
 for the systemd environment. On a native host the destructive workspace delete
 route is not served. Workspace selection and removal are separate from boot.
