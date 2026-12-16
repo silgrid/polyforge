@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import type { HostOpState } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
+import { NativeRemote, nativeStart, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
@@ -90,12 +90,21 @@ function fixture() {
     get tls() { return tlsCrt; }, set tls(value: string | undefined) { tlsCrt = value; } };
 }
 
+/** The intent of an operation this client launched itself (not one adopted from a dead owner's record). */
+function launched(intent: NativeIntent | null): NativeOp {
+  const op = intent?.op;
+  if (!op || 'cmd' in op) throw new Error('expected a launched operation');
+  return op;
+}
+
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
   const f = fixture();
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight();
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
   assert.deepEqual(check.versions, [version]);
+  // The release the host runs rides along: a same-version interruption can resume on it though no candidate lists it.
+  assert.equal(check.installed, previous.current);
   assert.equal(check.port, 8443, 'the preflight names the page port it picked, the dialog\'s default');
   await flow.start({ kind: 'install', version, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
@@ -115,8 +124,8 @@ test('busy default ports move to the next free pair and travel with the install 
   assert.equal(row?.status, 'pass');
   assert.equal(row?.message, '将使用 8445、8446（AIHub 8421）。');
   await flow.start({ kind: 'install', version, address: installAddress });
-  const op = f.intent?.op;
-  assert.ok(op?.kind === 'install');
+  const op = launched(f.intent);
+  assert.ok(op.kind === 'install');
   assert.deepEqual({ address: op.address, port: op.port, aihubPort: op.aihubPort },
     { address: '192.0.2.10:8445', port: 8445, aihubPort: 8421 });
 });
@@ -139,8 +148,8 @@ test('a port the user names is checked as given: a taken one fails the check nam
   assert.equal(free?.status, 'pass');
   assert.equal(free?.message, '将使用 9443、9444（AIHub 8421）。');
   await flow.start({ kind: 'install', version, address: installAddress, port: 9443 });
-  const op = f.intent?.op;
-  assert.ok(op?.kind === 'install');
+  const op = launched(f.intent);
+  assert.ok(op.kind === 'install');
   assert.deepEqual({ address: op.address, port: op.port, aihubPort: op.aihubPort },
     { address: '192.0.2.10:9443', port: 9443, aihubPort: 8421 });
 });
@@ -155,8 +164,8 @@ test('an installed host keeps the ports its configuration already names, even wh
   const row = (await flow.preflight()).checks.find(row => row.id === 'ports');
   assert.equal(row?.message, '将使用 30145、30146（AIHub 8420）。');
   await flow.start({ kind: 'install', version, address: installAddress });
-  const op = f.intent?.op;
-  assert.ok(op?.kind === 'install');
+  const op = launched(f.intent);
+  assert.ok(op.kind === 'install');
   assert.deepEqual({ port: op.port, aihubPort: op.aihubPort }, { port: 30145, aihubPort: 8420 });
 });
 
@@ -579,7 +588,8 @@ function busyFixture(status: 'busy' | 'interrupted') {
   f.deps.activeOp = async () => ({ status, state: busyState, events: events as never });
   f.deps.requestActive = async (_hostDir, target, action) => { calls.push(`${target.id}:${target.attempt}:${action}`); return true; };
   f.deps.resumeActive = async () => { calls.push('resume'); return { id: busyState.id, kind: 'upgrade', client: 'desktop',
-    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', to: '0.3.0-rc.6', releaseSource: { type: 'dev', sha256 } } as never; };
+    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', cmd: busyState.cmd, releaseSource: { type: 'dev', sha256 },
+    to: '0.3.0-rc.6' }; };
   return { f, calls };
 }
 
@@ -587,7 +597,6 @@ test('a poll with no own operation shows the host\'s busy operation: its detail,
   const { f, calls } = busyFixture('busy');
   const progress = await new NativeRemote(f.deps).poll();
   assert.equal(progress?.status, 'blocked');
-  assert.equal(progress?.busy?.own, false);
   assert.equal(progress?.busy?.kind, 'upgrade');
   assert.equal(progress?.busy?.client, 'phone');
   assert.equal(progress?.busy?.release, '0.3.0-rc.6');
@@ -604,10 +613,22 @@ test('a dead owner reads as an interruption, and its 「续跑」 adopts the ope
   const progress = await flow.poll();
   assert.equal(progress?.status, 'blocked');
   assert.equal(progress?.interrupted, true);
-  assert.equal(progress?.busy?.own, false);
   assert.equal(await flow.resumeInterrupted(), true);
   assert.deepEqual(calls, ['resume']);
-  assert.equal(f.intent?.op.id, 'op_foreign');
+  // The adopted intent carries the recorded command line: its requests run that entry, not a rebuilt launch argv.
+  assert.deepEqual(f.intent?.op, { id: busyState.id, kind: 'upgrade', client: 'desktop',
+    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', cmd: busyState.cmd, releaseSource: { type: 'dev', sha256 },
+    to: '0.3.0-rc.6' });
+});
+
+test('a start while the host is held says so, not that this client\'s own last operation is unfinished', async () => {
+  const f = fixture();
+  await f.deps.writeIntent({ op: { id: 'op_own', kind: 'upgrade', to: version, client: 'desktop',
+    releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 } } });
+  // The own operation was refused and ended; the host-op record now names the other client's live one.
+  f.deps.poll = async () => ({ status: 'blocked', events: [], busy: { kind: 'upgrade', client: 'phone', startedAt: '2026-12-16T02:00:00Z',
+    step: 'migrate', phase: 'running', to: version, id: 'op_foreign', attempt: 1, pid: 999, events: [] } });
+  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'upgrade', version }), /请先处理上面的操作/);
 });
 
 test('a finished record still named by host-op.json shows nothing, whichever way it was read', async () => {

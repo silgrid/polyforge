@@ -90,6 +90,17 @@ test('request controls appear only while the pause step waits, and send one requ
   assert.equal(lifecycleRequestOffer(op, await inspectHostOp(transport, hostDir, op, f.files)), undefined);
 });
 
+test('a request for an adopted operation runs the recorded command\'s own entry', async () => {
+  const { f, transport } = fixture();
+  // A rollback adopted from a dead owner's record has no snapshot to rebuild a launch argv from; its recorded
+  // command line is the entry its requests must run.
+  const adopted = { id: op.id, kind: 'rollback' as const, client: op.client, releaseDir,
+    cmd: [...argv.slice(0, 2), 'rollback', '--op', op.id, '--to', from, '--client', op.client],
+    releaseSource: source, to: from };
+  assert.equal(await sendLifecycleRequest(transport, adopted, { id: op.id, attempt: 2 }, 'force'), true);
+  assert.deepEqual(f.calls.at(-1), [...adopted.cmd.slice(0, 2), 'request', '--op', op.id, '--attempt', '2', '--action', 'force']);
+});
+
 test('a terminal uninstall says the host was removed; an install failure names its code', async () => {
   const { transport } = fixture();
   const committed = { ...wait, ev: 'committed' };

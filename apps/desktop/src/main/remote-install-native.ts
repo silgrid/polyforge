@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
-import { deletedReason, NATIVE_MIN_HOST, NativeClientError, nativeBusyOf, NativeRemote } from '../shared/native-remote.ts';
-import type { NativeAihubKind, NativeDeps, NativeIntent, NativeOp, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
+import { deletedReason, NATIVE_MIN_HOST, NativeClientError, nativeBusyOf, trimHostOpEvents, NativeRemote } from '../shared/native-remote.ts';
+import type { NativeAdoptedOp, NativeAihubKind, NativeDeps, NativeIntent, NativeOp, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
 import { isRecord } from '@polyforge/contract';
 import type { HostOpState } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -22,7 +22,7 @@ const blocked = {
 } as const;
 
 export function nativeProgress(inspection: HostOpInspection, resume: (decision: Pick<HostOpResume, 'state'>) => Promise<void>,
-  op?: HostOpRequest): Awaited<ReturnType<NativeDeps['poll']>> {
+  op?: HostOpRequest | NativeAdoptedOp): Awaited<ReturnType<NativeDeps['poll']>> {
   const { status, events } = inspection;
   switch (status) {
     case 'terminal': {
@@ -44,10 +44,12 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
     case 'resume': return { status: 'running', events, interrupted: true, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
     case 'needs-sudo': return { status: 'waiting', events, needsSudo: true, reason: '服务已停止；请输入 sudo 密码以删除系统服务，然后继续卸载。',
       afterSudo: () => resume(inspection) };
-    case 'busy': case 'interrupted':
+    case 'busy': case 'interrupted': {
       // Another client's operation: the card shows it (busy while its owner lives, an interruption once it does not).
-      return { status: 'blocked', events, busy: nativeBusyOf(inspection.state, events, op?.id === inspection.state.id),
+      const shown = trimHostOpEvents(events);
+      return { status: 'blocked', events: shown, busy: nativeBusyOf(inspection.state, shown),
         ...(status === 'interrupted' && { interrupted: true as const }) };
+    }
     case 'pid-unknown': case 'retry-limit':
       return { status: 'blocked', reason: blocked[status], events };
     default: throw new NativeClientError('客户端无法识别主机操作状态；未尝试重跑。');
@@ -77,13 +79,13 @@ async function ordinaryAccount(connection: SshConnection, user: string): Promise
   return { user, uid: fields[2]!, home: fields[5]! };
 }
 
-/** The intent a resumed operation keeps polling with: the launch already happened (its recorded command), so only
- * the fields poll reads back matter — the id, the kind and the versions. */
-function resumedOp(state: HostOpState): NativeOp {
+/** The intent an adopted operation keeps polling with: the launch already happened (its recorded command), so the
+ * recorded command line is also the entry its requests must run, and only the fields poll reads back matter. */
+function resumedOp(state: HostOpState): NativeAdoptedOp {
   const releaseDir = posix.dirname(posix.dirname(state.cmd[1] ?? ''));
-  return { id: state.id, kind: state.kind, client: state.client, releaseDir, releaseSource: state.source,
+  return { id: state.id, kind: state.kind, client: state.client, releaseDir, cmd: state.cmd, releaseSource: state.source,
     ...(state.to !== undefined && { to: state.to }), ...(state.from !== undefined && { from: state.from }),
-    ...(state.cmd.includes('--delete-data') && { deleteData: true }) } as NativeOp;
+    ...(state.cmd.includes('--delete-data') && { deleteData: true }) };
 }
 
 /** One desktop action on its SSH session; an ordinary account's password, if given, serves only this action's sudo. */
@@ -129,8 +131,9 @@ export async function nativeUIFlow(input: DesktopLogin) {
         const active = await readActiveHostOp(transport, hostDir);
         if (active && active.state.id !== op.id) {
           const owner = await probeHostOpOwner(transport, active.state);
-          return { ...progress, status: 'blocked' as const, reason: undefined, events: active.events,
-            busy: nativeBusyOf(active.state, active.events, false),
+          const events = trimHostOpEvents(active.events);
+          return { ...progress, status: 'blocked' as const, reason: undefined, events,
+            busy: nativeBusyOf(active.state, events),
             ...(owner === 'dead' && { interrupted: true as const }) };
         }
       }

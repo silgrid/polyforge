@@ -2,6 +2,8 @@
 /** install/upgrade/rollback 的当前阶段：0 连接 1 预检 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
+  /** 预检列表已得：接口定稿的参数；归段规则本身不按它分支（已登录未开始即停在 ②）。 */
+  checked?: boolean;
   events: readonly { step: string; ev: string }[];
   done?: 'committed' | 'rolled-back' | 'failed';
 }): 0 | 1 | 2 | 3 {
@@ -14,23 +16,28 @@ export function installStageOf(input: {
 
 export type InstallStepRow = { step: string; state: 'done' | 'current' | 'fail'; code?: string; at?: string };
 
-/** The step list's rows: each step once in the order it first appeared — the ones before the last are done, the last
- * one runs unless it failed, a failed one keeps its code for the reason line. */
-export function installStepRows(events: readonly { step: string; ev: string; code?: string; t?: string }[],
+/** The step list's rows, finalized by the last attempt only: an earlier attempt's failure must not outlive a resume.
+ * Each step appears once in the order it first reached; the last event's step is the running one unless it already
+ * failed, a failed one keeps its code for the reason line, and a terminal outcome leaves no row running. */
+export function installStepRows(events: readonly { step: string; ev: string; code?: string; t?: string; attempt?: number }[],
   done?: 'committed' | 'rolled-back' | 'failed'): InstallStepRow[] {
+  const attempt = events.at(-1)?.attempt;
+  const latest = attempt === undefined ? events : events.filter(event => event.attempt === attempt);
   const rows = new Map<string, InstallStepRow>();
-  for (const event of events) {
+  for (const event of latest) {
     if (event.ev === 'committed' || event.ev === 'rolled-back') continue;
     const row = rows.get(event.step) ?? { step: event.step, state: 'current' as const, ...(event.t !== undefined && { at: event.t }) };
-    if (event.ev === 'fail') { row.state = 'fail'; row.code = event.code; }
+    // A terminal 'failed' ends without a 'fail' line before it (an uninstall's finish does); it marks its own row.
+    if (event.ev === 'fail' || event.ev === 'failed') { row.state = 'fail'; row.code = event.code; }
     else if (row.state !== 'fail' && event.ev === 'skip') row.state = 'done';
     rows.set(event.step, row);
   }
   const list = [...rows.values()];
-  if (done === 'committed') {
-    for (const row of list) if (row.state !== 'fail') row.state = 'done';
-  } else {
-    for (const [index, row] of list.entries()) if (index < list.length - 1 && row.state !== 'fail') row.state = 'done';
+  const last = latest.filter(event => event.ev !== 'committed' && event.ev !== 'rolled-back').at(-1);
+  for (const row of list) {
+    if (row.state === 'fail') continue;
+    if (done && done !== 'failed' || row.step !== last?.step) row.state = 'done';
+    else if (done === 'failed') row.state = 'fail';
   }
   return list;
 }

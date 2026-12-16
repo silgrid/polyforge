@@ -67,8 +67,9 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, 
   const active = useRef<string>(undefined);
   const locked = useRef(false);
   const target = parseSshTarget({ host, port: parsePort(port), user });
-  // The busy and interruption cards' commands name this file: the root layout or the ordinary account's own.
-  const hostJson = ordinary ? '~/.local/state/polyforge/station/host/host-op.json' : '/var/lib/polyforge/station/host/host-op.json';
+  // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
+  // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
+  const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
   useEffect(() => () => {
     const id = active.current ?? attempt.current;
     if (id) void ssh?.close(id).catch(() => {});
@@ -145,14 +146,26 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, 
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); });
   };
-  // A failure pulls the station service's own log once (read-only); it shows under the raw events.
+  // A failure or a rollback pulls the station service's own log once per outcome (read-only); the next outcome
+  // refetches. A failed pull is not retried — the host's answer would not change on its own.
+  const logPulled = useRef(false);
   useEffect(() => {
-    if (!session || pending || progress?.status !== 'failed' || stationLog !== undefined) return;
+    if (!session || pending) return;
+    if (!progress || !['failed', 'rolled-back'].includes(progress.status)) {
+      if (logPulled.current) { logPulled.current = false; setStationLog(undefined); }
+      return;
+    }
+    if (logPulled.current) return;
+    logPulled.current = true;
     void run(async () => { setStationLog((await request(session, { action: 'station-log' })).stationLog ?? ''); });
-  }, [session, pending, progress?.status, stationLog]); // eslint-disable-line react-hooks/exhaustive-deps -- One read per failure.
-  // The interruption card's 「续跑」 keys on the release this session knows: a preflight lists the versions.
+  }, [session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps -- One read per outcome.
+  // The interruption card's 「续跑」 keys on the release this session knows: a preflight lists the versions and the
+  // one installed. One preflight per card — a failed fetch is not retried until another record appears.
+  const checkedFor = useRef<string>(undefined);
   useEffect(() => {
-    if (!session || pending || check || !progress?.interrupted || !progress.busy) return;
+    const busy = progress?.busy;
+    if (!session || pending || check || !progress?.interrupted || !busy || checkedFor.current === busy.id) return;
+    checkedFor.current = busy.id;
     void run(async () => { await request(session, { action: 'check' }); });
   }, [session, pending, check, progress?.interrupted, progress?.busy]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per interruption card.
   function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' | 'continue' }>) {
@@ -220,7 +233,15 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, 
     setCheckedPort(namedPort);
     void run(async () => { await request(session, { action: 'check', ...(namedPort !== undefined && { port: namedPort }) }); });
   }, [session, pending, namedPort, checkedPort, portOk]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per port change.
+  // Aihub/readdress/uninstall operations draw the step list only; an install/upgrade/rollback gets the StepBar,
+  // from the dialog's own opening so ① 连接 ② 预检 are visible before any progress exists.
+  const barHidden = progress !== null && (progress.busy !== undefined || progress.events.some(event => event.step.startsWith('aihub-') ||
+    event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')));
+  const barDone = progress && ['committed', 'rolled-back', 'failed'].includes(progress.status)
+    ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
   return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
+    {!barHidden && <InstallStepBar at={installStageOf({ connected: session !== undefined, checked: check !== undefined,
+      events: progress?.events ?? [], ...(barDone && { done: barDone }) })} />}
     {!session ? <>
       <p>使用应用公钥通过 SSH 登录。请先将下方显示的公钥授权给服务器上的{chooseAccount ? '安装' : ' root '}账户。关闭窗口不会停止已启动的主机操作；重新连接可查询进度。</p>
       {chooseAccount && <Field label="SSH 账户"><input value={user} disabled={pending}
@@ -304,17 +325,13 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, initial, 
         </p>
       </>)}
       {progress && <>
-        {/* aihub/readdress/uninstall operations draw the step list only; an install/upgrade/rollback gets the StepBar */}
-        {!progress.busy && !progress.events.some(event => event.step.startsWith('aihub-') ||
-          event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')) &&
-          <InstallStepBar at={installStageOf({ connected: true, events: progress.events,
-            done: ['committed', 'rolled-back', 'failed'].includes(progress.status) ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined })} />}
         <p role="status">{progress.reason ?? statusText[progress.status]}</p>
         {!progress.busy && <InstallStepList events={progress.events}
           done={['committed', 'rolled-back', 'failed'].includes(progress.status) ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined} />}
         {progress.busy && (progress.interrupted
           ? <InterruptedCard busy={progress.busy} hostJson={hostJson}
-            resumable={progress.busy.release !== undefined && (check?.versions ?? []).includes(progress.busy.release)}
+            resumable={progress.busy.release !== undefined &&
+              ((check?.versions ?? []).includes(progress.busy.release) || check?.installed === progress.busy.release)}
             onResume={resumeInterrupted} />
           : <BusyCard busy={progress.busy} hostJson={hostJson} onCancel={endBusyOperation} />)}
         {!progress.busy && progress.interrupted && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
