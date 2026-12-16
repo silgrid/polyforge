@@ -1,0 +1,33 @@
+/* The manage window's split (design 「管理主机」): the section nav on the left, each section's operations on the
+   right; the uninstall section stays at the nav's bottom in red. Only the page's existing variables and scale. */
+
+.native-manage-split { display: grid; grid-template-columns: 132px minmax(0, 1fr); min-height: 300px; }
+
+.native-manage-side { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 4px 0; margin: 0; }
+
+.native-manage-nav { border: 0; background: none; padding: 5px 10px; border-radius: 6px; text-align: start;
+  cursor: pointer; font: inherit; font-size: calc(13px * var(--pf-ui-scale, 1)); color: var(--dim); }
+.native-manage-nav:hover { background: var(--sub); }
+.native-manage-nav[aria-current] { background: var(--blue-bg); color: var(--text); font-weight: var(--pf-ui-medium, 600); }
+.native-manage-nav[data-danger] { margin-top: auto; color: var(--red); }
+.native-manage-nav[data-danger]:hover { background: var(--red-bg); }
+
+.native-manage-pane { display: grid; gap: 8px; align-content: start; min-width: 0;
+  padding: 2px 0 0 14px; border-left: 1px solid var(--line); }
+
+.native-manage-section { display: grid; gap: 8px; align-content: start; min-width: 0; }
+
+.native-manage-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0;
+  font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.native-manage-kv dt { color: var(--muted); }
+.native-manage-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+.native-manage-dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%;
+  background: var(--muted); }
+.native-manage-dot[data-on] { background: var(--green); }
+
+.native-manage-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.native-manage-line .desktop-field { flex: 1 1 220px; min-width: 0; }
+
+.native-manage-hint { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.native-manage-hint[role='alert'] { color: var(--amber); }

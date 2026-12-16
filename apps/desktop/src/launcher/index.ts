@@ -161,7 +161,7 @@ function renderHosts() {
         const reconnect = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: copy.offline.reconnect });
         reconnect.addEventListener('click', () => { void open(row); });
         const manageButton = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: copy.offline.manage });
-        manageButton.addEventListener('click', () => { void manageHost(row); });
+        manageButton.addEventListener('click', () => { void manageHost(row, manageButton); });
         tools.append(state, reconnect, manageButton);
         item.append(tools);
       } else item.append(state);
@@ -252,13 +252,13 @@ async function removeRow(row: LauncherWorkstation) {
   }
 }
 
-/** An offline remote row's 「管理（SSH）」: the native setup dialog over the host's saved SSH target, unfilled without one. */
-async function manageHost(row: LauncherWorkstation) {
+/** An offline remote row's 「管理（SSH）」: the manage window over the host's saved SSH target, unfilled without one. */
+async function manageHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   if (busy) return;
   try {
     const initial = await window.polyforgeLauncher.manageWorkstation(row.id);
-    const { openNativeSetup } = await import('./native-setup.tsx');
-    await openNativeSetup(nativeSetup, initial ?? undefined);
+    const { openNativeManage } = await import('./native-manage.tsx');
+    await openNativeManage(trigger, row.name, initial ?? undefined);
   } catch {
     showStatus('无法打开原生主机管理，请重试。');
   }
