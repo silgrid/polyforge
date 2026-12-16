@@ -6,3 +6,18 @@
 .pf-settings-remote-advanced .pf-settings-devices-cert .pf-settings-row-control { text-align: start; }
 .pf-settings-remote a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
 .pf-settings-remote a.desktop-button[data-kind='primary'] { color: var(--surface); }
+
+/* The native host install's progress (NativeRemoteDialog): the StepBar ①–④, the Chinese step list and the busy
+   and interruption cards. The dialog imports this file itself; selectors stay unscoped like workstations.css's. */
+.workstation-dialog-steps { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; padding: 0; list-style: none;
+  font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.workstation-dialog-steps li { display: flex; gap: 4px; color: var(--muted); }
+.workstation-dialog-steps li[data-state='done'] { color: var(--text); }
+.workstation-dialog-steps li[data-state='current'] { color: var(--text); font-weight: var(--pf-ui-medium, 600); }
+.workstation-dialog-install-steps { display: grid; gap: 3px; margin: 0 0 8px; padding: 0; list-style: none;
+  font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.workstation-dialog-install-steps li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; color: var(--text); }
+.workstation-dialog-install-steps .workstation-dialog-mark { min-width: 1.2em; color: var(--muted); }
+.workstation-dialog-install-steps li[data-state='done'] { color: var(--muted); }
+.workstation-dialog-install-steps li[data-state='done'] .workstation-dialog-mark { color: var(--text); }
+.workstation-dialog-install-steps li[data-state='fail'] { color: var(--red); font-weight: var(--pf-ui-medium, 600); }

@@ -1,5 +1,7 @@
 // Every sentence about switching between and adding hosts, for the page, the launcher and the main process. The
-// host preload never imports it. Each name for a host comes from TERM, so a rename changes TERM only.
+// host preload never imports it. Each name for a host comes from TERM, so a rename changes TERM only. The install and
+// busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind: packages/ui may not import
+// the host package, so the alignment is asserted in test/workstation-steps.test.ts instead of a satisfies here.
 import type { SshFailureCode, WorkstationStatus } from './page-bridge.ts';
 
 
@@ -242,9 +244,11 @@ export const WORKSTATION_COPY = {
     hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
     copied: '已复制。',
   },
+  /** The native host install's progress: the StepBar's stages and every hostop step's Chinese name. */
   install: {
-    /** hostop 每个 step 名的中文；键与 packages/host 的 HOST_OP_STEPS 一一对应。The step table is the part
-     * every consumer reads first; the rest of this segment belongs to the remote install progress UI. */
+    /** StepBar ①–④。 */
+    stage: { connect: '连接', precheck: '预检', install: '安装', done: '完成' } as const,
+    /** hostop 每个 step 名的中文；键与 packages/host 的 HOST_OP_STEPS 一一对应（对齐由测试断言）。 */
     step: { claim: '领取操作', preflight: '预检', 'host-files': '传输主机文件', pause: '等待主机空闲',
       stop: '停止主机', snapshot: '保存数据快照', select: '切换版本', migrate: '迁移数据', start: '启动主机',
       verify: '就绪检查', commit: '提交', cancel: '正在取消', 'undo-stop': '回退：停止主机',
@@ -255,6 +259,55 @@ export const WORKSTATION_COPY = {
       'readdress-apply': '改写对外地址', 'readdress-restart': '重启主机', 'readdress-ready': '等待主机就绪',
       'uninstall-pause': '等待主机空闲', 'uninstall-stop': '停止主机', 'uninstall-system': '删除系统服务',
       'uninstall-files': '删除安装文件', 'uninstall-cancel': '正在取消卸载' },
+    /** The failure codes the clients know; an unknown code shows as-is. */
+    fail: {
+      'hostop-aihub-port-invalid': 'AIHub 端口与页面/预览端口冲突或已变更；请重新检查。',
+      'hostop-address-invalid': '对外地址不是合法的域名或 IP，或端口与主机当前端口不一致；请核对后重试。',
+      'hostop-openssl-missing': '服务器上没有 openssl，无法生成主机的自签证书；请先安装 openssl。',
+      'hostop-cert-failed': '无法生成或读取主机的自签证书；请查看服务器的 openssl 配置后重试。',
+      'hostop-readiness-timeout': '主机界面在等待期内没有就绪；步骤列表里 pf daemon: 开头的一行是引擎给出的原因。',
+    } as Record<string, string>,
+    /** 步骤列表的标题。 */
+    stepsTitle: '安装步骤',
+    /** The step list's markers and the elapsed time beside the running one. */
+    running: '进行中',
+    doneMark: '✓',
+    failMark: '✗',
+    elapsed: (seconds: number) => `已用 ${seconds} 秒`,
+    /** 「查看日志」: the raw events, folded; the station log's tail when an install failed. */
+    logToggle: '查看日志',
+    stationLogTitle: 'station 日志末尾：',
+    stationLogEmpty: 'station 日志读不到（普通账户可能无权读）；可用下方命令查看。',
+  },
+  /** A host busy with another client's operation (busy) or left by a dead owner (interrupted). */
+  busy: {
+    /** kind 的中文名；键 = HostOpKind（对齐由测试断言）。 */
+    kind: { install: '安装', upgrade: '升级', rollback: '回退', uninstall: '卸载', 'aihub-restore': 'AIHub 恢复',
+      'aihub-delete': 'AIHub 删除', 'aihub-clear': '清空隔离区', readdress: '改地址' },
+    /** 属主活着：另一项操作正在进行。 */
+    heading: '另一项操作正在进行：',
+    /** 属主已死：上次操作中断，未完成。参数：种类、版本（或空）、开始时间。 */
+    interrupted: (kind: string, version: string, startedAt: string) =>
+      `上次操作（${kind}${version ? `、版本 ${version}` : ''}，${startedAt} 开始）中断，未完成。`,
+    clientLabel: '发起方',
+    client: (client: string) => `发起方：${client}`,
+    startedLabel: '开始时间',
+    startedAt: (at: string) => `开始时间：${at}`,
+    stepLabel: '当前步骤',
+    stepNow: (step: string) => `当前步骤：${step}`,
+    /** 「结束这个操作」与它的二次确认。 */
+    stopRequest: '结束这个操作',
+    stopConfirmTitle: '结束别的发起方的操作？',
+    stopConfirmBody: (kind: string, client: string) =>
+      `将向${TERM.host}请求取消那项${kind}操作（由 ${client} 发起）；正在运行的工作可能中断。`,
+    /** busy 卡常备命令：先 cat 核对，再（需要时）kill 属主。不自动杀进程。 */
+    commandsTitle: '无法结束时，可以在服务器上以安装账户运行（先 cat 核对，再决定）：',
+    /** 中断卡清理命令的提示与原因。 */
+    stale: '这是旧版本安装留下的未完成记录，不能续跑；把记录挪开后可重新安装。',
+    resume: '续跑',
+    /** own 操作自动续跑时。 */
+    resumed: '上次操作中断，可以续跑。',
+    blocked: '本次操作未开始；请先处理上面的操作。',
   },
   check: {
     copyFix: '复制',

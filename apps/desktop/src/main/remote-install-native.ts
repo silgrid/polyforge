@@ -1,32 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
-import { deletedReason, NATIVE_MIN_HOST, NativeClientError, NativeRemote } from '../shared/native-remote.ts';
-import type { NativeAihubKind, NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
+import { deletedReason, NATIVE_MIN_HOST, NativeClientError, nativeBusyOf, NativeRemote } from '../shared/native-remote.ts';
+import type { NativeAihubKind, NativeDeps, NativeIntent, NativeOp, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
 import { isRecord } from '@polyforge/contract';
+import type { HostOpState } from '@polyforge/host';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, rootSetupArgv, runSudo, uninstallProgram } from './native-ordinary-install.ts';
 import type { NativeHostCandidate, NativeHostSelection } from './native-host-catalogue.ts';
-import { pollHostOp, resumeHostOp, startHostOp } from './hostop-transport.ts';
+import { pollHostOp, probeHostOpOwner, readActiveHostOp, resumeHostOp, startHostOp } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { lifecycleRequestOffer, sendLifecycleRequest } from './remote-install-lifecycle.ts';
 import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
 import type { SshConnection } from './ssh-session.ts';
 
 const blocked = {
-  busy: '主机有另一项操作正在进行。', 'pid-unknown': '无法确认主机操作进程；没有重跑。',
+  'pid-unknown': '无法确认主机操作进程；没有重跑。',
   'retry-limit': '同一步骤连续中断，已停止自动重跑。',
 } as const;
-
-/** What an install's failure codes tell the user; the rest shows the step list alone. */
-const failureText: Record<string, string> = {
-  'hostop-aihub-port-invalid': 'AIHub 端口与页面/预览端口冲突或已变更；请重新检查。',
-  'hostop-address-invalid': '对外地址不是合法的域名或 IP，或端口与主机当前端口不一致；请核对后重试。',
-  'hostop-openssl-missing': '服务器上没有 openssl，无法生成主机的自签证书；请先安装 openssl。',
-  'hostop-cert-failed': '无法生成或读取主机的自签证书；请查看服务器的 openssl 配置后重试。',
-  'hostop-readiness-timeout': '主机界面在等待期内没有就绪；步骤列表里 pf daemon: 开头的一行是引擎给出的原因。',
-};
 
 export function nativeProgress(inspection: HostOpInspection, resume: (decision: Pick<HostOpResume, 'state'>) => Promise<void>,
   op?: HostOpRequest): Awaited<ReturnType<NativeDeps['poll']>> {
@@ -36,11 +29,11 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
       const { ev, code } = inspection.event;
       if (op?.kind === 'readdress') {
         const reason = ev === 'committed' ? '对外地址已修改，主机已按新地址重启；保存的记录随之更新。'
-          : ev === 'failed' ? failureText[code ?? ''] ?? '修改对外地址失败；请查看步骤与诊断。' : undefined;
+          : ev === 'failed' ? WORKSTATION_COPY.install.fail[code ?? ''] ?? '修改对外地址失败；请查看步骤与诊断。' : undefined;
         return { status: ev, ...(reason !== undefined && { reason }), events };
       }
       if (op?.kind !== 'uninstall') {
-        const reason = ev === 'failed' ? failureText[code ?? ''] : undefined;
+        const reason = ev === 'failed' ? WORKSTATION_COPY.install.fail[code ?? ''] : undefined;
         return { status: ev, ...(reason !== undefined && { reason }), events };
       }
       const reason = ev === 'committed' ? op.deleteData ? deletedReason : '已卸载；数据、工作空间和主机列表条目保留。' :
@@ -48,10 +41,14 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
       return { status: ev, reason, events };
     }
     case 'running': case 'waiting': case 'stuck': return { status, events };
-    case 'resume': return { status: 'running', events, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
+    case 'resume': return { status: 'running', events, interrupted: true, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
     case 'needs-sudo': return { status: 'waiting', events, needsSudo: true, reason: '服务已停止；请输入 sudo 密码以删除系统服务，然后继续卸载。',
       afterSudo: () => resume(inspection) };
-    case 'busy': case 'pid-unknown': case 'retry-limit':
+    case 'busy': case 'interrupted':
+      // Another client's operation: the card shows it (busy while its owner lives, an interruption once it does not).
+      return { status: 'blocked', events, busy: nativeBusyOf(inspection.state, events, op?.id === inspection.state.id),
+        ...(status === 'interrupted' && { interrupted: true as const }) };
+    case 'pid-unknown': case 'retry-limit':
       return { status: 'blocked', reason: blocked[status], events };
     default: throw new NativeClientError('客户端无法识别主机操作状态；未尝试重跑。');
   }
@@ -62,7 +59,8 @@ export type NativeDesktop = {
   version(origin: string, cert?: string): Promise<unknown>;
   confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string; deleteData?: true } |
     { kind: NativeAihubKind; version: string; snapshot?: string }): Promise<boolean>;
-  confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;
+  confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget,
+    other?: { kind: string; client: string }): Promise<boolean>;
   /** The signed channel catalogue of the client's update channel (native-host-catalogue.ts). */
   catalogue(platform: NativeHostSelection['platform']): Promise<NativeHostCandidate | null>;
 };
@@ -77,6 +75,15 @@ async function ordinaryAccount(connection: SshConnection, user: string): Promise
     throw new NativeClientError('无法读取 SSH 账户的主目录。');
   }
   return { user, uid: fields[2]!, home: fields[5]! };
+}
+
+/** The intent a resumed operation keeps polling with: the launch already happened (its recorded command), so only
+ * the fields poll reads back matter — the id, the kind and the versions. */
+function resumedOp(state: HostOpState): NativeOp {
+  const releaseDir = posix.dirname(posix.dirname(state.cmd[1] ?? ''));
+  return { id: state.id, kind: state.kind, client: state.client, releaseDir, releaseSource: state.source,
+    ...(state.to !== undefined && { to: state.to }), ...(state.from !== undefined && { from: state.from }),
+    ...(state.cmd.includes('--delete-data') && { deleteData: true }) } as NativeOp;
 }
 
 /** One desktop action on its SSH session; an ordinary account's password, if given, serves only this action's sudo. */
@@ -115,8 +122,39 @@ export async function nativeUIFlow(input: DesktopLogin) {
     start: op => startHostOp(transport, mode, op),
     poll: async (hostDir, op, recovery) => {
       const inspection = await pollHostOp(transport, hostDir, op, recovery);
-      return { ...nativeProgress(inspection, decision => resumeHostOp(transport, mode, decision, hostDir), op),
+      const progress = { ...nativeProgress(inspection, decision => resumeHostOp(transport, mode, decision, hostDir), op),
         requestTarget: lifecycleRequestOffer(op, inspection) };
+      // A refused claim ends as failed+busy in this client's own log; the card shows the operation that holds the host.
+      if (progress.status === 'failed' && progress.events.at(-1)?.code === 'busy') {
+        const active = await readActiveHostOp(transport, hostDir);
+        if (active && active.state.id !== op.id) {
+          const owner = await probeHostOpOwner(transport, active.state);
+          return { ...progress, status: 'blocked' as const, reason: undefined, events: active.events,
+            busy: nativeBusyOf(active.state, active.events, false),
+            ...(owner === 'dead' && { interrupted: true as const }) };
+        }
+      }
+      return progress;
+    },
+    activeOp: async hostDir => {
+      const active = await readActiveHostOp(transport, hostDir);
+      if (!active) return null;
+      const owner = await probeHostOpOwner(transport, active.state);
+      return { status: owner === 'dead' ? 'interrupted' : 'busy', state: active.state, events: active.events };
+    },
+    requestActive: async (hostDir, target, action) => {
+      const active = await readActiveHostOp(transport, hostDir);
+      return active && active.state.id === target.id ? sendLifecycleRequest(transport, active.state, target, action) : false;
+    },
+    resumeActive: async hostDir => {
+      const active = await readActiveHostOp(transport, hostDir);
+      if (!active || await probeHostOpOwner(transport, active.state) !== 'dead') return null;
+      await resumeHostOp(transport, mode, { state: active.state }, hostDir);
+      return resumedOp(active.state);
+    },
+    stationLog: async () => {
+      const r = await transport.exec(['journalctl', '-u', 'polyforge-station', '-n', '20', '--no-pager'], null);
+      return r.code === 0 ? r.stdout.slice(0, 8000) : '';
     },
     ...(account && {
       setup: (archive: string, sha256: string) => runSudo(transport, rootSetupArgv(archive, sha256, account.user), password),

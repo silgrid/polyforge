@@ -5,9 +5,15 @@ import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
-import { HostKeyCard } from './RemoteInstallSteps.tsx';
+import { BusyCard, HostKeyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
+import { installStageOf } from './install-progress.ts';
+import './settings-remote.css';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
-const terminal = (progress: NativeProgress | null) => progress && (progress.needsSudo || ['committed', 'failed', 'rolled-back', 'stuck', 'blocked'].includes(progress.status));
+const busyCopy = WORKSTATION_COPY.busy;
+const installCopy = WORKSTATION_COPY.install;
+const terminal = (progress: NativeProgress | null) => progress && (progress.needsSudo ||
+  ['committed', 'failed', 'rolled-back', 'stuck'].includes(progress.status) || progress.status === 'blocked' && !progress.busy);
 const statusText: Record<NativeProgress['status'], string> = {
   waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
   'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
@@ -50,6 +56,8 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const [snapshot, setSnapshot] = useState('');
   const [candidate, setCandidate] = useState('');
   const [progress, setProgress] = useState<NativeProgress | null>(null);
+  const [stationLog, setStationLog] = useState<string>();
+  const [showLog, setShowLog] = useState(false);
   const [auto, setAuto] = useState(false);
   const [publicKey, setPublicKey] = useState('');
   const [password, setPassword] = useState('');
@@ -57,6 +65,8 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const active = useRef<string>(undefined);
   const locked = useRef(false);
   const target = parseSshTarget({ host, port: parsePort(port), user });
+  // The busy and interruption cards' commands name this file: the root layout or the ordinary account's own.
+  const hostJson = ordinary ? '~/.local/state/polyforge/station/host/host-op.json' : '/var/lib/polyforge/station/host/host-op.json';
   useEffect(() => () => {
     const id = active.current ?? attempt.current;
     if (id) void ssh?.close(id).catch(() => {});
@@ -133,6 +143,16 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); });
   };
+  // A failure pulls the station service's own log once (read-only); it shows under the raw events.
+  useEffect(() => {
+    if (!session || pending || progress?.status !== 'failed' || stationLog !== undefined) return;
+    void run(async () => { setStationLog((await request(session, { action: 'station-log' })).stationLog ?? ''); });
+  }, [session, pending, progress?.status, stationLog]); // eslint-disable-line react-hooks/exhaustive-deps -- One read per failure.
+  // The interruption card's 「续跑」 keys on the release this session knows: a preflight lists the versions.
+  useEffect(() => {
+    if (!session || pending || check || !progress?.interrupted || !progress.busy) return;
+    void run(async () => { await request(session, { action: 'check' }); });
+  }, [session, pending, check, progress?.interrupted, progress?.busy]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per interruption card.
   function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' | 'continue' }>) {
     if (!session) return;
     // The password is sent once with the action that needs sudo and is not kept in the dialog afterwards.
@@ -145,8 +165,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       finally { setAuto(true); }
     });
   }
-  function changeOperation(action: NativeRequestAction) {
-    const target = progress?.requestTarget;
+  function changeOperation(action: NativeRequestAction, target = progress?.requestTarget) {
     if (!session || !target) return;
     void run(async () => {
       setRequestNotice('');
@@ -158,6 +177,29 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
         try { await request(session, { action: 'poll' }); }
         catch { setAuto(false); }
       }
+    });
+  }
+  // The busy card's 「结束这个操作」: the operation being ended is another client's.
+  function endBusyOperation() {
+    const busy = progress?.busy;
+    if (!session || !busy) return;
+    void run(async () => {
+      setRequestNotice('');
+      try {
+        const reply = await request(session, { action: 'request', request: 'cancel', target: { id: busy.id, attempt: busy.attempt },
+          other: { kind: busy.kind, client: busy.client } });
+        setRequestNotice(reply.requested === true ? '主机已记录请求；处理结果以操作进度为准。' : '主机未接受请求；请查看最新进度。');
+      } finally {
+        try { await request(session, { action: 'poll' }); }
+        catch { setAuto(false); }
+      }
+    });
+  }
+  function resumeInterrupted() {
+    if (!session) return;
+    void run(async () => {
+      try { await request(session, { action: 'resume-interrupted' }); }
+      finally { setAuto(true); }
     });
   }
   const allowed = check && !check.checks.some(row => row.status === 'fail') && !auto && !pending;
@@ -259,9 +301,29 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
             <p role="alert">不轮换证书时证书仍只含旧地址：iPhone 需要勾选轮换并重新安装证书。</p>}
         </p>
       </>)}
-      {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p>
-        <ol>{progress.events.map((event, i) =>
-        <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}
+      {progress && <>
+        {/* aihub/readdress/uninstall operations draw the step list only; an install/upgrade/rollback gets the StepBar */}
+        {!progress.busy && !progress.events.some(event => event.step.startsWith('aihub-') ||
+          event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')) &&
+          <InstallStepBar at={installStageOf({ connected: true, events: progress.events,
+            done: ['committed', 'rolled-back', 'failed'].includes(progress.status) ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined })} />}
+        <p role="status">{progress.reason ?? statusText[progress.status]}</p>
+        {!progress.busy && <InstallStepList events={progress.events}
+          done={['committed', 'rolled-back', 'failed'].includes(progress.status) ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined} />}
+        {progress.busy && (progress.interrupted
+          ? <InterruptedCard busy={progress.busy} hostJson={hostJson}
+            resumable={progress.busy.release !== undefined && (check?.versions ?? []).includes(progress.busy.release)}
+            onResume={resumeInterrupted} />
+          : <BusyCard busy={progress.busy} hostJson={hostJson} onCancel={endBusyOperation} />)}
+        {!progress.busy && progress.interrupted && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
+        <p><Button size="small" disabled={pending} onClick={() => setShowLog(shown => !shown)}>{installCopy.logToggle}</Button></p>
+        {showLog && <ol>{progress.events.map((event, i) =>
+        <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol>}
+        {showLog && stationLog !== undefined && <>
+          <h4>{installCopy.stationLogTitle}</h4>
+          <pre className="workstation-dialog-command" tabIndex={0}><code>{stationLog || installCopy.stationLogEmpty}</code></pre>
+        </>}
+      </>}
       {progress?.needsSudo && <Button disabled={pending} onClick={() => start({ action: 'continue' })}>用 sudo 密码继续卸载</Button>}
       {!installOnly && progress?.requestTarget && <p>
         <Button disabled={pending} onClick={() => changeOperation('force')}>强制继续</Button>{' '}

@@ -35,6 +35,16 @@ export interface HostOpOwner {
   bootId: string;
 }
 
+/** Every step name the runtime writes (operations.ts/aihub.ts/readdress.ts/uninstall.ts); the clients' copy maps each. */
+export const HOST_OP_STEPS = [
+  'claim', 'preflight', 'host-files', 'pause', 'stop', 'snapshot', 'select', 'migrate', 'start', 'verify', 'commit',
+  'cancel', 'undo-stop', 'undo-select', 'undo-data', 'undo-start', 'undo-verify', 'undo-commit',
+  'aihub-check', 'aihub-pause', 'aihub-stop', 'aihub-apply', 'aihub-start', 'aihub-ready', 'aihub-commit',
+  'readdress-apply', 'readdress-restart', 'readdress-ready',
+  'uninstall-pause', 'uninstall-stop', 'uninstall-system', 'uninstall-files', 'uninstall-cancel',
+] as const;
+export type HostOpStep = (typeof HOST_OP_STEPS)[number];
+
 /** The state record exactly as the runtime writes it (state.ts saves it whole). */
 export interface HostOpState extends HostOpOwner {
   v: 1;

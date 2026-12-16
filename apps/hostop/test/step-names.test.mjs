@@ -1,0 +1,34 @@
+// The step names the hostop runtime writes: every literal in the sources is one HOST_OP_STEPS knows, so the clients'
+// copy can map each. Scans the sources only; no production code runs here.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+
+const HOST_OP_STEPS = new Set((await import('../../../packages/host/src/hostop/wire.ts')).HOST_OP_STEPS);
+
+const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+/** A sequence entry: `['<name>', …]` — the ordered steps an operation runs (or its recovery). */
+const sequenceLiteral = /\[(?:'([^']*)'|`([^`]*)`)[^`'\[\]]*?,/g;
+/** A state update naming its step: `step: '<name>'`. */
+const stepUpdate = /\bstep:\s*['"]([^'"]+)['"]/g;
+
+test('every step literal in the hostop sources is a step HOST_OP_STEPS names', () => {
+  const found = [];
+  for (const file of ['operations.ts', 'aihub.ts', 'readdress.ts', 'uninstall.ts']) {
+    for (const match of read(file).matchAll(sequenceLiteral)) {
+      const name = match[1] ?? match[2];
+      if (!HOST_OP_STEPS.has(name)) found.push(`${file}: ${name}`);
+    }
+  }
+  for (const file of ['operations.ts', 'aihub.ts', 'readdress.ts', 'uninstall.ts', 'state.ts', 'main.ts', 'cli.ts', 'linux.ts', 'darwin.ts']) {
+    for (const match of read(file).matchAll(stepUpdate)) {
+      if (!HOST_OP_STEPS.has(match[1])) found.push(`${file}: ${match[1]}`);
+    }
+  }
+  assert.deepEqual(found, []);
+});
+
+test('HOST_OP_STEPS names 33 steps and the initial one is among them', () => {
+  assert.equal(HOST_OP_STEPS.size, 33);
+  assert.ok(HOST_OP_STEPS.has('claim'));
+});
