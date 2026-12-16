@@ -77,7 +77,7 @@ try {
     await page.goto(`${origin}/app/`);
     await expectBooted(page);
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密码').fill(password);
+    await page.getByLabel('主机密钥').fill(password);
     const signed = response('/api/web-auth', 'POST');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     assert.equal((await signed).status(), 200);
