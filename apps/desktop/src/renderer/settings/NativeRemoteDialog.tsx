@@ -343,8 +343,11 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onManage, onClose }: 
         if (event.currentTarget.open && !identity && ssh) void run(async () => setIdentity(await ssh.identity()));
       }}>
         <summary>{wizardCopy.publicKeySummary}</summary>
-        {identity ? <CommandBlock label={sshCopy.publicKey} text={identity.publicKey} copyLabel={sshCopy.copyKey} copied={sshCopy.keyCopied} />
-          : <p className="desktop-field-hint" role="status">{dialogCopy.pending}</p>}
+        {identity ? <>
+          <CommandBlock label={sshCopy.publicKey} text={identity.publicKey} copyLabel={sshCopy.copyKey} copied={sshCopy.keyCopied} />
+          <CommandBlock label={wizardCopy.appendTitle} text={identity.appendCommand}
+            copyLabel={sshCopy.copyAppend} copied={sshCopy.appendCopied} />
+        </> : <p className="desktop-field-hint" role="status">{dialogCopy.pending}</p>}
       </details>
       {target.ok && fingerprint?.hostKey && <>
         <HostKeyCard failure={{ ...fingerprint, hostKey: fingerprint.hostKey }} target={target} verified={verified} onVerified={setVerified} />
@@ -383,7 +386,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, onManage, onClose }: 
             <input value={address} disabled={pending} spellCheck={false} autoComplete="off"
               onChange={event => setAddress(event.target.value)} />
           </Field>
-          <Field label={wizardCopy.externalPort} error={namedPort !== undefined && !portOk ? wizardCopy.portRange : undefined}>
+          <Field label={wizardCopy.externalPort} className="native-wizard-port"
+            error={namedPort !== undefined && !portOk ? wizardCopy.portRange : undefined}>
             <input inputMode="numeric" value={pagePort} disabled={pending} onChange={event => setPagePort(event.target.value)} />
           </Field>
         </div>

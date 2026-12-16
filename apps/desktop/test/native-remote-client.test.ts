@@ -108,6 +108,7 @@ test('a trusted root install prepares before launch and retains its intent acros
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight();
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
+  assert.equal(check.checks.find(row => row.id === 'linux')?.message, 'Linux amd64 已支持。');
   assert.deepEqual(check.versions, [dev(version)]);
   // The release the host runs rides along: a same-version interruption can resume on it though no candidate lists it.
   assert.equal(check.installed, previous.current);

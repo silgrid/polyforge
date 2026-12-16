@@ -47,6 +47,10 @@ export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as c
  * null without one — the manage window opens unfilled.
  */
 export const MANAGE_WORKSTATION = { invoke: 'launcher:manage-workstation' } as const;
+/** Polyforge Dev's first-start import card: status, run and skip on the launcher's own page. */
+export const IMPORT_OFFER = { status: 'launcher:import-offer', run: 'launcher:import-run', skip: 'launcher:import-skip' } as const;
+export type ImportStatus = { available: boolean; source?: string; hosts?: number };
+export type ImportResult = { ok: true; hosts: number; copied: string[] } | { ok: false; message: string };
 /**
  * Whether the app shows dark colours (nativeTheme.shouldUseDarkColors, the source of the window background): read
  * synchronously at page load, then sent on each change. prefers-color-scheme does not follow nativeTheme on Linux.
@@ -84,6 +88,9 @@ export type Launcher = {
   removeWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   /** An offline remote row's 「管理（SSH）」: the host's saved SSH target to prefill the native setup dialog, null without one. */
   manageWorkstation: (id: WorkstationId) => Promise<SshTarget | null>;
+  importOffer: () => Promise<ImportStatus>;
+  importRun: () => Promise<ImportResult>;
+  importSkip: () => Promise<void>;
   onStatus: (listener: (message: string, busy: boolean) => void) => void;
   /** The quit view's state (QUIT_STATUS) and its 「强制退出」 (FORCE_QUIT). */
   onQuit: (listener: (view: QuitView) => void) => void;

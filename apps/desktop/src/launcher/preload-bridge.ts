@@ -3,7 +3,7 @@
 // anything the host page's preload also loads (a module both use becomes a shared chunk).
 import type { IpcRenderer } from 'electron';
 import {
-  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, NATIVE_SETUP, OPEN_WORKSTATION, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
+  ADD_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, NATIVE_SETUP, OPEN_WORKSTATION, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
   THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
@@ -26,6 +26,9 @@ export function launcherBridge(ipc: IpcRenderer): Launcher {
     onLocalOp: listener => { ipc.on(LOCAL_OP, (_event, view: LocalOpView | null) => listener(view)); },
     removeWorkstation: id => ipc.invoke(REMOVE_WORKSTATION.invoke, id),
     manageWorkstation: id => ipc.invoke(MANAGE_WORKSTATION.invoke, id),
+    importOffer: () => ipc.invoke(IMPORT_OFFER.status),
+    importRun: () => ipc.invoke(IMPORT_OFFER.run),
+    importSkip: () => ipc.invoke(IMPORT_OFFER.skip),
     onStatus: listener => {
       ipc.on(STATUS, (_event, message: string, busy: boolean) => listener(message, busy));
     },

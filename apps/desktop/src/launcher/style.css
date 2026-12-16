@@ -202,6 +202,11 @@ input:focus-visible { outline-offset: -1px; }
   max-height: 180px; overflow: auto;
 }
 
+/* Polyforge Dev's one-time import offer from the channel client's saved hosts and SSH trust. */
+.import-offer { display: grid; gap: 8px; margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.import-offer p { margin: 0; color: var(--dim); font-size: 12px; }
+.import-offer-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
 details { margin-top: 14px; }
 summary { color: var(--dim); font-size: 12px; font-weight: 650; cursor: default; }
 details label { margin-top: 10px; }

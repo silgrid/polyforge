@@ -1,5 +1,34 @@
 import { request } from 'node:http';
+import type { Session } from 'electron';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import type { WorkstationResult } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
+
+export type LocalCookieSession = Pick<Session, 'cookies'> & { setProxy(config: { mode: 'direct' }): Promise<void> };
+
+export function setLocalCookie(session: LocalCookieSession, value: string) {
+  return session.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
+}
+
+/** Signs in to the local host with its current host key and rewrites the page's session cookie. */
+export async function signInLocalHost(hooks: {
+  running(): boolean;
+  hostKey(): Promise<string>;
+  session(): LocalCookieSession;
+  onError?(error: unknown): void;
+}): Promise<WorkstationResult> {
+  if (!hooks.running()) return { ok: false, code: 'not-found', message: WORKSTATION_COPY.localHost.notRunning };
+  try {
+    const value = await localSessionToken(await hooks.hostKey());
+    const session = hooks.session();
+    await session.setProxy({ mode: 'direct' });
+    await setLocalCookie(session, value);
+    return { ok: true };
+  } catch (error) {
+    hooks.onError?.(error);
+    return { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.notReady };
+  }
+}
 
 // Direct loopback request from the main process. Redirects are never followed.
 export function localSessionToken(password: string): Promise<string> {

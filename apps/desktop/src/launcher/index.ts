@@ -20,6 +20,11 @@ const addressInput = $<HTMLInputElement>('#host-address');
 const keyInput = $<HTMLInputElement>('#host-key');
 const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
 const status = $('#status');
+const importOffer = $<HTMLElement>('#import-offer');
+const importText = $<HTMLElement>('#import-offer-text');
+const importStatus = $<HTMLElement>('#import-offer-status');
+const importRun = $<HTMLButtonElement>('#import-run');
+const importSkip = $<HTMLButtonElement>('#import-skip');
 // The quit's box (main/app-quit.ts): this page shows only it, until the app quits.
 const quitView = window.location.search === QUIT_LAUNCHER_SEARCH;
 let rows: LauncherWorkstation[] = [];
@@ -33,6 +38,9 @@ $('#connection-title').textContent = copy.launcher.heading;
 $('#hosts-title').textContent = copy.launcher.saved;
 hostsEmpty.textContent = copy.launcher.empty;
 $('#add-title').textContent = copy.launcher.form;
+importText.textContent = copy.importHosts.prompt;
+importRun.textContent = copy.importHosts.import;
+importSkip.textContent = copy.importHosts.skip;
 form.querySelector('label[for=host-name]')!.textContent = copy.dialog.name;
 nameInput.placeholder = copy.dialog.namePlaceholder;
 form.querySelector('label[for=host-address]')!.textContent = copy.dialog.address;
@@ -50,7 +58,7 @@ function setBusy(value: boolean) {
       // An operation under way owns the local row: its button cannot start another one.
       (button.dataset.local === 'true' && localOp !== null && localOp.done === undefined);
   }
-  for (const control of [nameInput, addressInput, keyInput, submit, nativeSetup]) control.disabled = busy;
+  for (const control of [nameInput, addressInput, keyInput, submit, nativeSetup, importRun, importSkip]) control.disabled = busy;
 }
 
 function showStatus(message: string, connecting = false) {
@@ -191,6 +199,14 @@ function renderHosts() {
   setBusy(busy);
 }
 
+async function refreshImportOffer() {
+  try {
+    const offer = await window.polyforgeLauncher.importOffer();
+    importOffer.hidden = !offer.available;
+    if (offer.available) { importStatus.textContent = ''; importRun.textContent = copy.importHosts.import; }
+  } catch { importOffer.hidden = true; }
+}
+
 async function refreshHosts() {
   try {
     rows = await window.polyforgeLauncher.workstations();
@@ -199,6 +215,31 @@ async function refreshHosts() {
     renderHosts();
   } catch { showStatus('无法读取已保存的主机。'); }
 }
+
+importRun.addEventListener('click', async () => {
+  if (busy) return;
+  showStatus('', true);
+  importRun.textContent = copy.importHosts.pending;
+  importStatus.textContent = '';
+  try {
+    const result = await window.polyforgeLauncher.importRun();
+    if (!result.ok) { importStatus.textContent = copy.importHosts.failed(result.message); return; }
+    importOffer.hidden = true;
+    await refreshHosts();
+    showStatus(copy.importHosts.done(result.hosts));
+  } catch (error) {
+    importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : '');
+  } finally {
+    importRun.textContent = copy.importHosts.import;
+    if (busy) showStatus('');
+  }
+});
+importSkip.addEventListener('click', async () => {
+  if (busy) return;
+  importSkip.disabled = true;
+  try { await window.polyforgeLauncher.importSkip(); importOffer.hidden = true; }
+  catch (error) { importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : ''); importSkip.disabled = false; }
+});
 
 // The main process sends the list whenever it changes and each time it shows this page again.
 window.polyforgeLauncher.onWorkstations(next => {
@@ -269,6 +310,7 @@ function showConnection() {
   connection.hidden = false;
   showStatus('');
   void refreshHosts();
+  void refreshImportOffer();
 }
 
 /**
