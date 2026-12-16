@@ -19,11 +19,17 @@ import './native-wizard.css';
 const wizardCopy = WORKSTATION_COPY.wizard;
 const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, busy: busyCopy, manage: manageCopy } = WORKSTATION_COPY;
 
+const legacyUnitCommands = [
+  'systemctl disable --now polyforge-station.service polyforge-aihub.service',
+  'rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service',
+  'systemctl daemon-reload',
+];
+
 /** The copyable fix of a failed check, where one exists: the packages the message names, on the Debian family. */
 const checkFixes: Partial<Record<string, (ordinary: boolean) => string>> = {
-  tools: ordinary => ordinary ? 'apt-get install -y tar sha256sum sudo setsid nohup openssl'
-    : 'apt-get install -y curl tar sha256sum systemd-run openssl',
+  tools: () => 'apt-get install -y curl tar sha256sum setsid nohup openssl',
   git: () => 'apt-get install -y git',
+  'legacy-units': ordinary => legacyUnitCommands.map(line => `${ordinary ? 'sudo ' : ''}${line}`).join('\n'),
 };
 
 // The address shape an install accepts: a DNS name or an IPv4 literal; the install's port rides separately.
@@ -58,7 +64,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const [pagePort, setPagePort] = useState('');
   const [checkedPort, setCheckedPort] = useState<number | undefined>();
   const [candidate, setCandidate] = useState('');
-  const [sudoPassword, setSudoPassword] = useState('');
   const [name, setName] = useState('');
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [stationLog, setStationLog] = useState<string>();
@@ -238,7 +243,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   }, [session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Waiting over a minute offers 「放弃这条记录」: time starts when this waiting state is first seen.
-  const waiting = progress?.status === 'waiting' && progress.busy === undefined && progress.needsSudo !== true;
+  const waiting = progress?.status === 'waiting' && progress.busy === undefined;
   useEffect(() => {
     if (!waiting) { waitingSince.current = undefined; return; }
     if (waitingSince.current === undefined) waitingSince.current = Date.now();
@@ -248,13 +253,11 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   function start(input: Extract<NativeRemoteAction, { action: 'start' }>) {
     if (!session) return;
-    const sudo = ordinary && input.action === 'start' && sudoPassword ? { password: sudoPassword } : {};
-    setSudoPassword('');
     act('install', wizardCopy.startingInstall, 'installing', async () => {
       setNotice('');
       ownSince.current = Date.now();
       try {
-        await request(session, { ...input, ...sudo });
+        await request(session, input);
         ownOp.current.started = true;
       } finally { setAuto(true); }
     });
@@ -514,10 +517,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
             {item.incompatible !== undefined && <span className="native-wizard-sub">{item.incompatible}</span>}
           </label>)}
         </div> : <p className="desktop-field-hint">{wizardCopy.noVersions}</p>}
-        {ordinary && candidate !== '' && <Field label={wizardCopy.sudoLabel}>
-          <input type="password" value={sudoPassword} disabled={pending} autoComplete="off"
-            onChange={event => setSudoPassword(event.target.value)} />
-        </Field>}
       </>}
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot">
@@ -538,9 +537,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     </section>}
     {displayScreen === 'install' && shownProgress !== null && <InstallScreen
       action={action} progress={shownProgress} version={installing} stationLog={stationLog} logOpen={logOpen} onLogOpen={setLogOpen}
-      notice={notice} error={error} pending={pending} auto={auto} ordinary={ordinary} hostJson={hostJson}
+      notice={notice} error={error} pending={pending} auto={auto} hostJson={hostJson}
       ownOpId={ownOp.current.id} ownSince={ownSince.current} canAbandon={canAbandon} onAbandon={abandon}
-      sudoPassword={sudoPassword} onSudoPassword={setSudoPassword}
       resumable={legacy === undefined && progress !== null && progress.busy !== undefined && progress.busy.phase !== 'stuck' &&
         progress.interrupted === true && progress.busy.release !== undefined &&
         ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
@@ -585,16 +583,14 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 }
 
 /** ③ 安装：its own operation's bar and steps, or another client's busy card or a dead owner's interruption;
- * a failed one gets the reason, the engine's refusal line and the host log, and offers a retry — an ordinary
- * account's sudo password goes with it, asked beside the button again (the first start spent it). */
-function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto, ordinary,
-  hostJson, ownOpId, ownSince, canAbandon, onAbandon, sudoPassword, onSudoPassword, resumable, onEndBusy, onResume,
+ * a failed one gets the reason, the engine's refusal line and the host log, and offers a retry. */
+function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto,
+  hostJson, ownOpId, ownSince, canAbandon, onAbandon, resumable, onEndBusy, onResume,
   checking, onCleanRecheck, onRecheck, onRefresh, onForce, onManage, onRetry, onCancel, onBackground }: {
   action: ReturnType<typeof useAction>;
   progress: NativeProgress; version: string; stationLog?: string; logOpen: boolean; onLogOpen(open: boolean): void;
-  notice: string; error: string; pending: boolean; auto: boolean; ordinary: boolean; hostJson: string;
+  notice: string; error: string; pending: boolean; auto: boolean; hostJson: string;
   ownOpId?: string; ownSince: number; canAbandon: boolean; onAbandon(): void;
-  sudoPassword: string; onSudoPassword(value: string): void;
   resumable: boolean; checking: boolean; onEndBusy(): void; onResume(): void; onCleanRecheck(): void;
   onRecheck(): void; onRefresh(): void; onForce(): void;
   onManage?(): void;
@@ -644,10 +640,6 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
     </details>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
-    {failed && ordinary && <Field label={wizardCopy.sudoLabel}>
-      <input type="password" value={sudoPassword} disabled={pending} autoComplete="off"
-        onChange={event => onSudoPassword(event.target.value)} />
-    </Field>}
     <footer className="native-wizard-foot">
       <ActionFeedback action={action} at="install" />
       <ActionFeedback action={action} at="abandon" />

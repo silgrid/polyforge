@@ -56,7 +56,7 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
     await page.goto(`${launcher.origin}/src/launcher/index.html`);
     await page.getByRole('button', { name: 'box 的更多操作' }).click();
     const menu = page.getByRole('menu', { name: 'box 的更多操作' });
-    await expect(menu.getByRole('menuitem')).toHaveText(['编辑名称/地址', '重新钉证书并更新主机密钥（SSH）', '管理（SSH）', '移除']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['检查', '编辑名称/地址', '重新钉证书并更新主机密钥（SSH）', '管理（SSH）', '移除']);
     await menu.getByRole('menuitem', { name: '重新钉证书并更新主机密钥（SSH）' }).click();
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await expect(dialog).toBeVisible();
@@ -457,6 +457,85 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
     await expect(page.locator('#status')).toHaveClass(/error/);
     await expect(button).not.toHaveAttribute('aria-busy', 'true', { timeout: 1500 });
     await expect(button).toBeEnabled();
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('a saved row\'s 检查 opens the status window, starts the host once and refreshes the list', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const calls: unknown[] = [];
+      let started = false;
+      let paused = false;
+      const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.30:8443', current: false,
+        status: 'offline', offlineReason: 'disconnected' }];
+      const down = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
+        supervisor: { running: false },
+        services: { aihub: { running: false }, station: { running: false } },
+        ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+        logs: { supervisor: 'supervisor tail line', station: 'station tail line', aihub: 'aihub tail line' },
+        stationIssue: 'pf daemon: engine down' };
+      const ready = { ...down, supervisor: { running: true, pid: 100, startedAt: '2026-12-16T10:00:00.000Z', version: '0.3.0-rc.5' },
+        services: { aihub: { running: true, pid: 102, startedAt: '2026-12-16T10:00:02.000Z' },
+          station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' } },
+        ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
+        stationIssue: undefined };
+      const pausedStatus = { ...ready, hold: true,
+        hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false } };
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
+        Object.assign(window, { __copied: text });
+      } } });
+      Object.assign(window, { rowCalls: calls, setPaused: () => { paused = true; },
+        polyforgeLauncher: {
+          dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+          workstations: async () => rows,
+          refreshWorkstations: async () => { calls.push(['refresh-workstations']); return rows; },
+          openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+          removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }),
+          localAction: async () => ({ ok: true }),
+          nativeSetup: {
+            identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
+            action: async () => ({ ok: true }),
+            check: async (hostId: string, input: { action: string }) => {
+              calls.push([hostId, input]);
+              if (input.action === 'start-host') { started = true; return { ok: true, start: { started: true } }; }
+              return { ok: true, status: paused ? pausedStatus : started ? ready : down };
+            },
+          },
+        } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: 'box 的更多操作' }).click();
+    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '检查 box' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('看管进程');
+    await expect(dialog).toContainText('未运行');
+    await expect(dialog).toContainText('pf daemon: engine down');
+    await expect(dialog).toContainText('station tail line');
+    await dialog.getByRole('button', { name: '复制诊断信息' }).click();
+    await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? ''))
+      .toContain('pf daemon: engine down');
+    expect(await page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toContain('aihub tail line');
+    await dialog.getByRole('button', { name: '启动', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['refresh-workstations']);
+    await expect(dialog.getByText('看管进程')).toBeVisible();
+    await expect(dialog.getByText('运行中').first()).toBeVisible({ timeout: 5_000 });
+    await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+    await dialog.getByLabel('关闭').click();
+    // A paused host with an interrupted operation offers 管理主机 and never 启动.
+    await page.evaluate(() => (Reflect.get(window, 'setPaused') as () => void)());
+    await page.getByRole('button', { name: '检查', exact: true }).click();
+    const paused = page.getByRole('dialog', { name: '检查 box' });
+    await expect(paused).toContainText('主机操作已中断');
+    await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+    await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });

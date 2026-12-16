@@ -19,7 +19,6 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
   const calls: unknown[] = [];
   const actions: unknown[] = [];
   let mode = '';
-  let after = 'committed';
   let manageData = manage;
   let connectMode = 'ok';
   const busy = { kind: 'upgrade', client: '另一台电脑', startedAt: '12-16 10:00', step: 'start', phase: 'running', id: 'op-1', attempt: 1, pid: 1234, events: [] };
@@ -28,8 +27,20 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
     { id: 'r-docker', local: false, name: 'docker-host', origin: 'https://198.51.100.20', current: false, status: 'online',
       certificate: { fingerprint256: 'AA:BB:CC', validTo: '2028-02' } },
   ];
+  const hostStatus = {
+    v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
+    supervisor: { running: true, pid: 100, startedAt: '2026-12-16T10:00:00.000Z', version: '0.3.0-rc.5' },
+    services: { aihub: { running: true, pid: 102, startedAt: '2026-12-16T10:00:02.000Z' },
+      station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' } },
+    ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
+    logs: { supervisor: 'supervisor tail line', station: 'station tail line', aihub: 'aihub tail line' },
+    stationIssue: 'pf daemon: engine down',
+  };
+  let liveStatus: Record<string, unknown> = hostStatus;
   Object.assign(window, { setupCalls: calls, nativeActions: actions,
-    setMode: (value: string) => { mode = value; }, setAfter: (value: string) => { after = value; },
+    setMode: (value: string) => { mode = value; },
+    setBoxStatus: (value: string) => { rows[0].status = value; },
+    setHostStatus: (value: Record<string, unknown>) => { liveStatus = { ...liveStatus, ...value }; },
     setManage: (value: Record<string, unknown>) => { manageData = value; },
     setConnectMode: (value: string) => { connectMode = value; }, polyforgeClient: {
     workstations: {
@@ -51,6 +62,11 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
     },
     nativeRemote: {
       available: async () => true,
+      check: async (_hostId: string, input: { action: string }) => {
+        actions.push(input);
+        if (input.action === 'status') return { ok: true, status: liveStatus };
+        return { ok: true, start: { started: true } };
+      },
       action: async (_id: string, input: { action: string }) => {
         actions.push(input);
         if (input.action === 'poll') return { ok: true, progress: mode === 'busy'
@@ -63,9 +79,7 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
         if (input.action === 'check') return { ok: true, check: { checks: [], versions: [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }], installed: '0.3.0-rc.5',
           previous: { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: 'snap-previous' } } };
         if (input.action === 'check-uninstall') return { ok: true, manage: manageData };
-        // Every operation's own reply: a committed end, or an ordinary uninstall waiting for its sudo continuation.
-        return { ok: true, progress: after === 'sudo-wait' ? { status: 'waiting', needsSudo: true, events: [] }
-          : { status: 'committed', events: [{ step: 'verify', ev: 'done', t: '2026-12-16T10:00:00Z' }] } };
+        return { ok: true, progress: { status: 'committed', events: [{ step: 'verify', ev: 'done', t: '2026-12-16T10:00:00Z' }] } };
       },
     },
   } });
@@ -221,27 +235,35 @@ test('the progress strip follows a running operation and shows the busy and inte
     { action: 'resume-interrupted' });
 });
 
-test('an ordinary account sends its sudo password once with the action that needs it', async ({ page }) => {
-  const dialog = await openManagedWindow(page, { ...installedManage, snapshots: [] }, 'installer');
-  await dialog.getByRole('button', { name: '版本', exact: true }).click();
-  const password = dialog.getByLabel(/sudo 密码/);
-  await password.fill('fixture-sudo-secret');
-  await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
-    { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.6' }, password: 'fixture-sudo-secret' });
-  await expect(password).toHaveValue('');
-  // The ordinary uninstall itself carries no password; its sudo continuation carries it once, then the field clears.
-  await page.evaluate(() => (window as unknown as { setAfter(value: string): void }).setAfter('sudo-wait'));
-  await dialog.getByRole('button', { name: '卸载', exact: true }).click();
-  const uninstall = dialog.getByRole('region', { name: '卸载' });
-  await uninstall.getByRole('button', { name: '卸载，保留数据' }).click();
-  const sudo = dialog.getByRole('button', { name: '用 sudo 密码继续卸载' });
-  await expect(sudo).toBeVisible();
-  await password.fill('fixture-sudo-again');
-  await sudo.click();
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
-    { action: 'continue', password: 'fixture-sudo-again' });
-  await expect(password).toHaveValue('');
+test('the host menu\'s 检查 opens the check window with status, logs, the firewall hint and the manage entry', async ({ page }) => {
+  await page.addInitScript(pageStub, { manage: installedManage });
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.evaluate(() => (window as unknown as { setBoxStatus(value: string): void }).setBoxStatus('offline'));
+  await page.locator('.shell-station-menu > summary').click();
+  await page.locator('.shell-station-row').filter({ hasText: 'box' }).getByRole('button', { name: '检查', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '检查 box' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('看管进程');
+  await expect(dialog).toContainText('运行中');
+  await expect(dialog).toContainText('8443 · 正在监听');
+  await expect(dialog).toContainText('pf daemon: engine down');
+  await expect(dialog).toContainText('station tail line');
+  await expect(dialog).toContainText('请检查网络，并在防火墙放行 8443 与 8444（预览端口）。');
+  await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual({ action: 'status' });
+  // A paused operation with a dead owner says it was interrupted and offers 管理主机, never 启动.
+  await dialog.getByLabel('关闭').click();
+  await page.evaluate(() => (window as unknown as { setHostStatus(value: Record<string, unknown>): void }).setHostStatus({
+    hold: true, hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false },
+  }));
+  await page.locator('.shell-station-menu > summary').click();
+  await page.locator('.shell-station-row').filter({ hasText: 'box' }).getByRole('button', { name: '检查', exact: true }).click();
+  const paused = page.getByRole('dialog', { name: '检查 box' });
+  await expect(paused).toContainText('主机操作已中断');
+  await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+  await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
 });
 
 test('a host without a current native install says so and keeps every operation disabled', async ({ page }) => {
@@ -280,7 +302,7 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
           action: async (_id: string, input: { action: string }) => {
             // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
             const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
-              'continue', 'readdress', 'station-log', 'resume-interrupted'];
+              'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
             if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
             calls.push(input);
             if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
@@ -370,7 +392,7 @@ test('the manage window the launcher opens can upgrade and uninstall through the
       const calls: unknown[] = [];
       // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
       const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
-        'continue', 'readdress', 'station-log', 'resume-interrupted'];
+        'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
       let started = false;
       Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,

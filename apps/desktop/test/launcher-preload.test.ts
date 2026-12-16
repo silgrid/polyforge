@@ -19,6 +19,7 @@ test('the launcher bridge reaches the main process through its own channels', as
   const { ipc, sent } = fakeIpc();
   const bridge = launcherBridge(ipc);
   await bridge.workstations();
+  await bridge.refreshWorkstations();
   await bridge.openWorkstation('local');
   await bridge.addWorkstation({ name: '办公室', origin: 'https://host.example.com', key: 'k' });
   await bridge.editWorkstation('r-0123456789abcdef', { name: '新名称', origin: 'https://host.example.com' });
@@ -32,6 +33,7 @@ test('the launcher bridge reaches the main process through its own channels', as
   assert.deepEqual(sent, [
     ['sendSync', 'launcher:theme'],
     ['invoke', 'launcher:workstations'],
+    ['invoke', 'launcher:workstations-refresh'],
     ['invoke', 'launcher:open-workstation', 'local'],
     ['invoke', 'launcher:add-workstation', { name: '办公室', origin: 'https://host.example.com', key: 'k' }],
     ['invoke', 'launcher:edit-workstation', 'r-0123456789abcdef', { name: '新名称', origin: 'https://host.example.com' }],
@@ -48,11 +50,13 @@ test('the launcher bridge reaches the main process through its own channels', as
   await bridge.nativeSetup.connect({ host: 'h', port: 22, user: 'root', attempt: 'fixture-attempt' });
   await bridge.nativeSetup.action('session', { action: 'check' });
   await bridge.nativeSetup.close('session');
-  assert.deepEqual(sent.slice(-4), [
+  await bridge.nativeSetup.check('r-box', { action: 'status' });
+  assert.deepEqual(sent.slice(-5), [
     ['invoke', 'launcher:native-identity'],
     ['invoke', 'launcher:native-connect', { host: 'h', port: 22, user: 'root', attempt: 'fixture-attempt' }],
     ['invoke', 'launcher:native-action', 'session', { action: 'check' }],
     ['invoke', 'launcher:native-close', 'session'],
+    ['invoke', 'launcher:native-check', 'r-box', { action: 'status' }],
   ]);
 });
 

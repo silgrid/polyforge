@@ -55,6 +55,13 @@ test('a dropped stream that is back within 2 s shows no bar and no notice in the
 });
 
 test('a long drop shows the one bar at the top after 2 s; 「立即重试」 brings the session back and 「已重新连接」 goes by itself', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    const seen: boolean[] = [];
+    Object.assign(window, { __reported: seen });
+    Object.defineProperty(window, 'polyforgeClient', { value: {
+      workstations: { reportConnection: (down: boolean) => { seen.push(down); } },
+    } });
+  });
   await runningSession(page);
   const dropped = await now(page);
   // Three refused watches: the session's own tries run out and it waits (SessionView retryDelays).
@@ -62,6 +69,7 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   expect((await firstSeen(page))! - dropped, 'not before 2 s').toBeGreaterThanOrEqual(1_900);
   await expect(bar(page)).toHaveAttribute('data-sources', /\bsession\b/);
+  await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(true);
   // One place: the bar; the session area says nothing of the network.
   await expect(page.getByText(barText)).toHaveCount(1);
   await expect(page.getByText(oldNotices)).toHaveCount(0);
@@ -74,6 +82,7 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
 
   await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();
   await expect(bar(page)).toHaveText('已重新连接');
+  await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(false);
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-restored.png` });
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
@@ -98,4 +107,51 @@ test('the system going offline shows the bar; coming back online reconnects with
   await expect(bar(page)).toHaveText('已重新连接');
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
+});
+
+test('a remote Mac host\'s down bar offers 检查, opening the check window with the firewall hint', async ({ page, request }) => {
+  type Fixture = Window & { __reported?: boolean[]; __checkCalls?: unknown[] };
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const w = window as Fixture;
+    w.__reported = [];
+    w.__checkCalls = [];
+    const row = { id: 'r-box', local: false, name: 'box', origin: location.origin, current: true, status: 'online' };
+    const status = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
+      supervisor: { running: true, pid: 100, startedAt: '2026-12-16T10:00:00.000Z', version: '0.3.0-rc.5' },
+      services: { station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' },
+        aihub: { running: true, pid: 102, startedAt: '2026-12-16T10:00:02.000Z' } },
+      ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
+      logs: { supervisor: 'supervisor tail', station: 'station tail', aihub: 'aihub tail' } };
+    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+      version: '0.3.0-test',
+      workstations: { list: async () => [row], refresh: async () => [row], onChange: noop, generateKey: noop, test: noop, add: noop,
+        open: noop, update: noop, remove: noop, signInAgain: noop, abort: noop,
+        reportConnection: (down: boolean) => w.__reported!.push(down) },
+      nativeRemote: { available: async () => true, action: async () => ({ ok: true }), update: async () => ({ ok: true }),
+        check: async (_id: string, input: unknown) => { w.__checkCalls!.push(input); return { ok: true, status }; } },
+    }) });
+  });
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: 'Pi 历史' }).click();
+  await page.getByLabel('消息', { exact: true }).fill('断线前的消息');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toContainText('流式');
+  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
+  await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
+  await expect.poll(() => page.evaluate(() => (window as Fixture).__reported)).toContain(true);
+  await bar(page).getByRole('button', { name: '检查', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '检查 box' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('看管进程');
+  await expect(dialog).toContainText('station tail');
+  await expect(dialog).toContainText('请检查网络，并在防火墙放行 8443 与 8444（预览端口）。');
+  await expect.poll(() => page.evaluate(() => (window as Fixture).__checkCalls)).toContainEqual({ action: 'status' });
+  await dialog.getByLabel('关闭').click();
+  await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();
+  await expect(bar(page)).toHaveText('已重新连接');
+  await expect.poll(() => page.evaluate(() => (window as Fixture).__reported)).toContain(false);
 });

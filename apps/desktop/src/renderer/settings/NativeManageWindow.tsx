@@ -20,8 +20,8 @@ import './native-manage.css';
 const manageCopy = WORKSTATION_COPY.manage;
 const busyCopy = WORKSTATION_COPY.busy;
 const statusText = WORKSTATION_COPY.install.status;
-const terminal = (progress: NativeProgress | null) => progress && (progress.needsSudo ||
-  ['committed', 'failed', 'rolled-back', 'stuck'].includes(progress.status) || progress.status === 'blocked' && !progress.busy);
+const terminal = (progress: NativeProgress | null) => progress &&
+  (['committed', 'failed', 'rolled-back', 'stuck'].includes(progress.status) || progress.status === 'blocked' && !progress.busy);
 /** The address shape a readdress accepts: a DNS name or an IPv4 literal, with an optional port. */
 const hostWithPort = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 /** The host:port of a recorded origin: what the access section prefills as the host's current address. */
@@ -78,7 +78,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
   const [publicKey, setPublicKey] = useState('');
-  const [password, setPassword] = useState('');
   const active = useRef<string>(undefined);
   // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
   // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
@@ -170,14 +169,11 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); }, manageCopy.checking, 'poll');
   };
-  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' | 'continue' }>) {
+  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' }>) {
     if (!session) return;
-    // The password is sent once with the action that needs sudo and is not kept in the window afterwards.
-    const sudo = ordinary && (input.action === 'start' || input.action === 'continue') && password ? { password } : {};
-    setPassword('');
     void run(async () => {
       setRequestNotice('');
-      try { await request(session, { ...input, ...sudo }); }
+      try { await request(session, input); }
       finally { setAuto(true); }
     }, manageCopy.starting, 'start');
   }
@@ -220,8 +216,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
     }, manageCopy.requesting, 'resume');
   }
   const installed = manage?.version ?? undefined;
-  // Every operation needs an installed host and an idle one; the sudo continuation is the one exception (it runs while
-  // the uninstall it continues is the operation in progress).
+  // Every operation needs an installed host and an idle one.
   const idle = !pending && !auto && installed !== undefined;
   const busy = progress?.busy;
   const barHidden = progress !== null && (busy !== undefined || progress.events.some(event => event.step.startsWith('aihub-') ||
@@ -263,9 +258,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
             catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
           }
         }, manageCopy.checking, 'refresh')}>{manageCopy.refresh}</Button></p>
-        {ordinary && <Field label={manageCopy.sudoLabel}>
-          <input type="password" autoComplete="off" value={password} disabled={pending} onChange={event => setPassword(event.target.value)} />
-        </Field>}
         {progress && <>
           {!barHidden && <InstallStepBar at={installStageOf({ connected: true, checked: true, events: progress.events, ...(barDone && { done: barDone }) })} />}
           <p role="status">{progress.reason ?? statusText[progress.status]}</p>
@@ -277,7 +269,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
               onResume={resumeInterrupted} />
             : <BusyCard busy={busy} hostJson={hostJson} onCancel={endBusyOperation} />)}
           {!busy && progress.interrupted && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
-          {progress.needsSudo && <Button busy={feedback.isBusy('start')} disabled={pending} onClick={() => start({ action: 'continue' })}>{manageCopy.sudoContinue}</Button>}
           {progress.requestTarget && <p>
             <Button busy={feedback.isBusy('request')} disabled={pending} onClick={() => changeOperation('force')}>{manageCopy.force}</Button>{' '}
             <Button busy={feedback.isBusy('request')} disabled={pending} onClick={() => changeOperation('cancel')}>{manageCopy.cancelOp}</Button>
