@@ -176,7 +176,7 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   assert.equal(readFileSync(join(data, 'aihub.db'), 'utf8'), 'restored');
 });
 
-test('on the Mac the hub stops and starts only through the hold the app follows, never systemctl', async t => {
+test('on the Mac the hub stops and starts through the app supervised services', async t => {
   const home = mkdtempSync(join(tmpdir(), 'hostop-aihub-mac-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const seen = [];

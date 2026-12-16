@@ -9,17 +9,12 @@ export interface UninstallPlatform {
   /** Signs the built-in node out before its state directory goes (the Mac app's own node); its failure never blocks
    * the removal, and a host without a node simply has none. */
   logout?(): Promise<void>;
-  /** False while an ordinary account's system files remain: only the root uninstall program can remove them. */
-  removeSystem(): Promise<boolean>;
   removeFiles(): Promise<void>;
   /** Deletes the state directory, records included; workspaces live outside it and stay. */
   removeState(): Promise<void>;
 }
 
-export const needsSudo = 'needs-sudo';
-
-/** 'needs-sudo' leaves the operation open without a terminal; the client runs the root program and resumes it. */
-export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: { deleteData?: boolean } = {}): Promise<Outcome | typeof needsSudo> {
+export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: { deleteData?: boolean } = {}): Promise<Outcome> {
   const initial = run.read();
   if (initial.kind !== 'uninstall' || !initial.from) throw new OpError('hostop-invalid-operation');
   const steps = [
@@ -42,9 +37,6 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
       if (opts.deleteData) await p.logout?.().catch(() => {});
       await p.stop();
     }],
-    ['uninstall-system', async () => {
-      if (!await p.removeSystem()) throw new OpError(needsSudo);
-    }],
     ['uninstall-files', () => p.removeFiles()],
   ] as const;
   const cursor = initial.step === 'claim' ? 0 : steps.findIndex(([name]) => name === initial.step);
@@ -65,10 +57,6 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
     if (cancelled) { run.read(); await p.resume(); }
   } catch (error) {
     const code = error instanceof OpError ? error.message : 'hostop-uninstall-io';
-    if (code === needsSudo) {
-      run.append({ ev: 'wait', code });
-      return needsSudo;
-    }
     // Nothing has changed before the services stop, so a failed pause stays retryable as a new operation.
     if (run.read().step !== 'uninstall-pause') run.update({ phase: 'stuck' });
     run.finish({ ev: 'failed', code });

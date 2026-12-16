@@ -41,7 +41,7 @@ export const HOST_OP_STEPS = [
   'cancel', 'undo-stop', 'undo-select', 'undo-data', 'undo-start', 'undo-verify', 'undo-commit',
   'aihub-check', 'aihub-pause', 'aihub-stop', 'aihub-apply', 'aihub-start', 'aihub-ready', 'aihub-commit',
   'readdress-apply', 'readdress-restart', 'readdress-ready',
-  'uninstall-pause', 'uninstall-stop', 'uninstall-system', 'uninstall-files', 'uninstall-cancel',
+  'uninstall-pause', 'uninstall-stop', 'uninstall-files', 'uninstall-cancel',
 ] as const;
 export type HostOpStep = (typeof HOST_OP_STEPS)[number];
 

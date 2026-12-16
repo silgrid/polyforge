@@ -132,27 +132,22 @@ test('socket readiness requires a matching live host watch with jobs and cells',
   assert.equal(await p.socketReady(version), false);
 });
 
-test('a readiness timeout reads the station refusal from journald, and teardown disables the units', async t => {
-  const home = mkdtempSync(join(tmpdir(), 'hostop-journal-'));
+test('stationIssue reads the refusal after the last start marker in the station log', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'hostop-station-log-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const calls = [];
+  const host = join(home, '.local/state/polyforge/station/host');
+  mkdirSync(join(host, 'logs'), { recursive: true, mode: 0o700 });
   const refusal = 'pf daemon: refusing to start: another station is listening on /root/.local/share/polyforge/daemon.sock';
-  const journal = `Dec 15 12:50:52 host node[245]: pf daemon: WARNING: retired environment variable\nDec 15 12:51:22 host node[245]: ${refusal}\n`;
-  const platform = stdout => linuxPlatform({ name: 'root', home: '/root', uid: 0 }, { id: 'op_journal', kind: 'install' },
-    async (file, args, cwd, timeout) => {
-      assert.equal(cwd, '/root');
-      assert.equal(typeof timeout, 'number', 'the account home goes where the timeout belongs');
-      calls.push([file, ...args]);
-      return { code: 0, stdout, stderr: '' };
-    });
-  const p = platform(journal);
+  const log = join(host, 'logs/station.log');
+  writeFileSync(log, '--- polyforge start 2026-01-02T03:04:05.000Z ---\npf daemon: old refusal\n' +
+    `--- polyforge start 2026-01-02T03:05:05.000Z ---\npf daemon: boot ok\n${refusal}\n`);
+  const p = linuxPlatform({ name: 'fixture', home, uid: 1000 }, { id: 'op_log', kind: 'install' },
+    async () => { throw new Error('no command expected'); });
   assert.equal(await p.stationIssue(), refusal);
-  await p.disableUnits();
-  assert.deepEqual(calls, [
-    ['journalctl', '--no-pager', '-n', '200', '-u', 'polyforge-station.service'],
-    ['/usr/bin/systemctl', 'disable', 'polyforge-aihub.service', 'polyforge-station.service'],
-  ]);
-  assert.equal(await platform('').stationIssue(), undefined);
+  writeFileSync(log, '--- polyforge start 2026-01-02T03:04:05.000Z ---\npf daemon: old refusal\n--- polyforge start 2026-01-02T03:05:05.000Z ---\n');
+  assert.equal(await p.stationIssue(), undefined);
+  rmSync(log);
+  assert.equal(await p.stationIssue(), undefined);
 });
 
 test('an install refuses a pf entry whose wrapper is not this host\'s own, without touching it', async t => {

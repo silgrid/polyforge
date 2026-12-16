@@ -4,7 +4,8 @@ import { userInfo } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { tailscaleCliPath, tailscaleSocket } from '@polyforge/host';
 import { OpError } from './operations.ts';
-import { accountPaths, command, node, sync, type Account, type AppServices, type Command } from './linux.ts';
+import { accountPaths, command, node, sync, type Account, type Command } from './linux.ts';
+import type { SupervisedServices } from './supervisor.ts';
 import type { UninstallPlatform } from './uninstall.ts';
 
 export function darwinAccount(uid: number): Account {
@@ -17,7 +18,7 @@ export function darwinAccount(uid: number): Account {
 }
 
 /** The Mac app stops both services while the hold file exists and starts them once it is gone; this only watches. */
-export function darwinServices(state: string, cmd: Command = command, wait = sleep): AppServices {
+export function darwinServices(state: string, cmd: Command = command, wait = sleep): SupervisedServices {
   const listener = async (port: number) => {
     const r = await cmd('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], state);
     // lsof exits 1 when nothing listens.
@@ -80,7 +81,6 @@ export function darwinUninstallPlatform(account: Account, layout: ReturnType<typ
       sync(host);
       await services.stop(port());
     },
-    removeSystem: async () => true,
     async logout() {
       // The built-in node's own CLI over its socket; a stopped node or a missing binary only makes this a harmless failure.
       await cmd(tailscaleCliPath(layout.install), ['--socket', tailscaleSocket(layout.state), 'logout'], account.home);

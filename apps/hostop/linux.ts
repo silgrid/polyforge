@@ -7,20 +7,14 @@ import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ensureHostCert, hostTlsPaths, type HostCertRun } from '@polyforge/host';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
-import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 import type { AihubPlatform } from './aihub.ts';
 import type { ReaddressPlatform } from './readdress.ts';
 import { configFile } from '@polyforge/settings';
-import { releaseVersion } from '@polyforge/contract';
+import { createSupervisedServices, stationIssueFromLog, systemPath, versionName, type SupervisedServices } from './supervisor.ts';
 
-const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
-export const systemctl = '/usr/bin/systemctl';
-export const sudo = '/usr/bin/sudo';
-// The start order is the hub, then the station; stop runs it backwards.
-export const aihubUnit = 'polyforge-aihub.service';
-export const stationUnit = 'polyforge-station.service';
-export const units = [aihubUnit, stationUnit] as const;
-export const versionName = (s: string) => s.length <= 64 && releaseVersion.test(s);
+export { versionName };
+export const legacyUnitDir = '/etc/systemd/system';
+export const legacyUnits = ['polyforge-station.service', 'polyforge-aihub.service'] as const;
 // An external address: a lowercase DNS name or an IPv4 literal, an optional port, never IPv6.
 export const addressShape = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 
@@ -95,7 +89,7 @@ export const command: Command = (file, args, home, timeout = 20_000) => new Prom
 export interface Account { name: string; home: string; uid: number }
 export function accountPaths(account: Account) {
   const { name, home, uid } = account;
-  // These values appear literally in systemd, sudoers and the pf wrapper.
+  // These values appear literally in the pf wrapper and service environment files.
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(name) || !/^\/[A-Za-z0-9_./-]+$/.test(home) || posix.normalize(home) !== home ||
       home.endsWith('/') || home.split('/').some(part => part === '.' || part === '..') || (uid === 0) !== (name === 'root')) denied('hostop-account-invalid');
   return {
@@ -134,60 +128,10 @@ async function publishFile(path: string, write: (tmp: string) => void, exclusive
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-export function renderRootSetup(account: Account) {
-  const { install, state } = accountPaths(account);
-  const common = `ConditionPathExists=!${state}/host/hold\nStartLimitIntervalSec=0\n[Service]\nUser=${account.name}\nWorkingDirectory=/\n`;
-  const end = '\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n';
-  const hub = `[Unit]\nDescription=Polyforge built-in AIHub\nAfter=network-online.target\nWants=network-online.target\n${common}` +
-    `Environment=PF_AIHUB_BUILTIN=1\nEnvironmentFile=${state}/host/aihub.env\n` +
-    `ExecStart=${install}/current/bin/pf aihub --data-dir ${state}/aihub/data --listen \${PF_AIHUB_LISTEN}\nTimeoutStopSec=20\nUMask=0077${end}`;
-  const station = `[Unit]\nDescription=Polyforge station\nAfter=network-online.target ${aihubUnit}\nWants=network-online.target ${aihubUnit}\n${common}` +
-    `EnvironmentFile=${state}/host/station.env\nExecStart=${install}/current/runtime/bin/node ${install}/current/station/station.mjs\n` +
-    `KillMode=mixed\nTimeoutStopSec=95\nUMask=0022\nLimitNOFILE=65536${end}`;
-  const grants = ['start', 'stop', 'restart', 'is-active'].flatMap(action => units.map(unit => `${systemctl} ${action} ${unit}`));
-  return { hub, station, sudoers: `${account.name} ALL=(root) NOPASSWD: ${grants.join(', ')}\n` };
-}
-
-export function requireRootControlled(path: string) {
-  if (!path.startsWith('/') || realpathSync(path) !== path) denied('hostop-root-staging-required');
-  for (let part = path;; part = dirname(part)) {
-    const st = node(part);
-    if (!st || st.uid !== 0 || (st.mode & 0o022)) denied('hostop-root-staging-required');
-    if (part === '/') break;
-  }
-}
-
-const visudo = '/usr/sbin/visudo';
-const unitPath = (unit: string) => join('/etc/systemd/system', unit);
-export const sudoersPath = '/etc/sudoers.d/polyforge';
 // The wrapper pins the host's own engine data and config directories (the state dir's engine and config), so `pf` in a
 // terminal on the host reaches the host's engine, never the account's own pf under ~/.local/share/polyforge.
 export const pfWrapper = (install: string, state: string) =>
   `#!/bin/sh\nPOLYFORGE_DATA_DIR='${state}/engine'\nPOLYFORGE_CONFIG_DIR='${state}/config'\nexport POLYFORGE_DATA_DIR POLYFORGE_CONFIG_DIR\nexec ${install}/current/bin/pf "$@"\n`;
-export function installed(path: string, content: string, mode: number): boolean {
-  const st = node(path);
-  return !!st?.isFile() && (st.mode & 0o7777) === mode && readFileSync(path, 'utf8') === content;
-}
-async function put(path: string, content: string, mode: number, validate?: (file: string) => Promise<void>) {
-  if (!installed(path, content, mode)) await atomic(path, content, mode, false, validate);
-}
-
-/** Root only. Rerunning it rewrites only what differs. */
-export async function rootSetup(account: Account) {
-  if (process.getuid?.() !== 0) denied('hostop-root-required');
-  const spec = renderRootSetup(account);
-  if (account.uid !== 0) {
-    await put(sudoersPath, spec.sudoers, 0o440, async file => {
-      if ((await command(visudo, ['-cf', file], '/')).code) denied('hostop-visudo-failed');
-    });
-  }
-  await put(unitPath(stationUnit), spec.station, 0o644);
-  await put(unitPath(aihubUnit), spec.hub, 0o644);
-  mkdirSync(adminDir, { recursive: true, mode: 0o700 });
-  await put(adminHelper, adminUninstallScript, 0o700);
-  if ((await command(systemctl, ['daemon-reload'], '/')).code || (await command(systemctl, ['enable', ...units], '/')).code) denied('hostop-systemctl-setup-failed');
-}
-
 interface Probe { status: number; length: number; body: unknown }
 function localProbe(port: number, path: string, method = 'GET', secure = false): Promise<Probe | null> {
   return new Promise(resolve => {
@@ -206,12 +150,10 @@ function localProbe(port: number, path: string, method = 'GET', secure = false):
   });
 }
 
-/** Service control where no systemd units exist: the Mac app runs both services and follows the hold file. */
-export type AppServices = { lang: string } &
-  { [K in 'start' | 'stop' | 'isActive' | 'restartIdentity']: (port: number) => ReturnType<HostPlatform[K]> };
+export type { SupervisedServices };
 
 export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; address?: string }, cmd: Command = command,
-  app?: AppServices): HostPlatform & AihubPlatform & ReaddressPlatform {
+  app?: SupervisedServices): HostPlatform & AihubPlatform & ReaddressPlatform {
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
@@ -221,11 +163,10 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const tls = hostTlsPaths(state);
   // The station serves https once its certificate pair exists; the probes follow it, not the mode the files suggest.
   const stationSecure = () => regular(tls.cert) && regular(tls.key);
-  const requireInstalledUnits = () => {
-    const spec = renderRootSetup(account);
-    if (!installed(unitPath(aihubUnit), spec.hub, 0o644) || !installed(unitPath(stationUnit), spec.station, 0o644)) denied('hostop-root-setup-required');
-  };
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
+  const services: SupervisedServices = app ?? createSupervisedServices(account, { install, state, entry });
+  const legacyUnitsPresent = async () => (await call('/bin/sh', ['-c', 'test -e "$1" || test -e "$2"', 'hostop-legacy-units',
+    join(legacyUnitDir, legacyUnits[0]), join(legacyUnitDir, legacyUnits[1])])).code === 0;
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
   // The host's own pf calls reach the host's own engine: the flags name the state directory's config and socket,
   // where the station serves — the account's home has nothing of the host's, and the calls run without its env.
@@ -255,21 +196,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     return { ...old, port, aihubPort };
   };
   const builtinServer = () => `http://127.0.0.1:${hostConfig().aihubPort}`;
-  const scope = async () => {
-    const result = await call(systemctl, ['show', '--property=Id,LoadState,ActiveState,NRestarts,InvocationID', ...units]);
-    if (result.code) denied('hostop-systemctl-show-failed');
-    return result.stdout.trim().split(/\n\n+/).map(block => Object.fromEntries(block.split('\n').map(line => {
-      const split = line.indexOf('='); return [line.slice(0, split), line.slice(split + 1)];
-    })));
-  };
-  const control = async (action: 'start' | 'stop' | 'restart', list: readonly string[]) => {
-    for (const unit of list) {
-      const args = [action, unit];
-      const r = account.uid === 0 ? await call(systemctl, args, 120_000) : await call(sudo, ['-n', '--', systemctl, ...args], 120_000);
-      if (r.code) denied(`hostop-systemctl-${action}-failed`);
-    }
-  };
-  const both = (action: 'start' | 'stop') => control(action, action === 'start' ? units : [...units].reverse());
   const current = () => {
     try {
       const target = readlinkSync(selected), v = target.slice('releases/'.length);
@@ -321,7 +247,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     now: () => performance.now(), sleep, current,
     async preflight(from, to, rollbackSnapshot) {
       if (current() !== from || (options.kind !== 'install' && (!from || from === to))) denied('hostop-current-mismatch');
-      if (!app && (options.kind !== 'install' || account.uid !== 0)) requireInstalledUnits();
+      if (!app && await legacyUnitsPresent()) denied('hostop-legacy-units-present');
       // The certificate the host-files step may sign needs the system's openssl; a missing one fails before anything changes.
       if (options.kind === 'install' && options.address !== undefined && !app &&
         (await call('openssl', ['version'])).code) denied('hostop-openssl-missing');
@@ -341,8 +267,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       }
     },
     async installFiles() {
-      if (!app && account.uid === 0) await rootSetup(account);
-      else if (!app) requireInstalledUnits();
       const config = hostConfig();
       const old = obj(config);
       // A remote install names the address its station answers on; the Mac host keeps the loopback address until its
@@ -371,19 +295,10 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (enabled && !regular(path)) await atomic(path, '', 0o600, true);
       if (!enabled && node(path)) { rmSync(path); sync(host); }
     },
-    stop: app ? () => app.stop(hostConfig().port) : () => both('stop'),
-    // A failed install's teardown, after stop: the host must not come back at boot either; a rerun's install-files
-    // step enables the units again.
-    async disableUnits() {
-      if (app) return;
-      const args = ['disable', ...units];
-      const r = account.uid === 0 ? await call(systemctl, args, 120_000)
-        : await call(sudo, ['-n', '--', systemctl, ...args], 120_000);
-      if (r.code) denied('hostop-systemctl-disable-failed');
-    },
-    start: app ? () => app.start(hostConfig().port) : () => both('start'),
+    stop: () => services.stop(hostConfig().port),
+    start: () => services.start(hostConfig().port),
     async select(v) { release(v); await publishFile(selected, path => symlinkSync(`releases/${v}`, path)); },
-    isActive: app ? () => app.isActive(hostConfig().port) : (async () => (await scope()).some(x => x.Id === stationUnit && x.ActiveState === 'active')),
+    isActive: () => services.isActive(hostConfig().port),
     async pause() {
       const r = await pf(current(), ['--json', 'pause', '--host']);
       const reply = obj(parse(r.stdout));
@@ -447,6 +362,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     // Readdress: rewrite the external address (optionally a fresh certificate pair) and restart the station on it.
     async readdressApply(given: string, rotateCert: boolean) {
       if (!addressShape.test(given)) denied('hostop-address-invalid');
+      if (!app && await legacyUnitsPresent()) denied('hostop-legacy-units-present');
       const config = hostConfig();
       // The Mac host answers on its tailnet name through Serve, without a port; a remote host's station serves
       // exactly the configured port, so a bare address takes it and a different one is not this host's.
@@ -467,37 +383,25 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       }
     },
     async readdressRestart() {
-      if (app) {
-        // The Mac app's supervisor restarts the station once the hold file is gone; app.stop waits for the listeners.
-        await self.hold(true);
-        await app.stop(hostConfig().port);
-        await self.hold(false);
-      } else await control('restart', [stationUnit]);
+      await self.hold(true);
+      await services.stop(hostConfig().port);
+      await self.hold(false);
+      await services.start(hostConfig().port);
     },
-    restartIdentity: app ? () => app.restartIdentity(hostConfig().port) : (async () => {
-      const rows = await scope();
-      const ids = [aihubUnit, stationUnit].map(unit => rows.find(x => x.Id === unit));
-      if (!ids.every(x => x?.ActiveState === 'active' && /^\d+$/.test(x.NRestarts ?? '') && /^[a-f0-9]{32}$/.test(x.InvocationID ?? '') && !/^0+$/.test(x.InvocationID))) return null;
-      return ids.map(x => `${x?.InvocationID}:${x?.NRestarts}`).join('/');
-    }),
-    // A readiness timeout's cause: the station's journal line that refused to start the engine (the socket, the data-dir
-    // lock or the data-dir layout are all held under the account's own home, and journald names the holder).
+    restartIdentity: () => services.restartIdentity(hostConfig().port),
     async stationIssue() {
       if (app) return undefined;
-      const r = await call('journalctl', ['--no-pager', '-n', '200', '-u', stationUnit], 10_000);
-      const last = r.stdout.split('\n').filter(l => l.includes('pf daemon: ')).at(-1);
-      if (last === undefined) return undefined;
-      const text = last.slice(last.indexOf('pf daemon: ')).trim();
-      return text.length <= 400 ? text : `${text.slice(0, 397)}...`;
+      return stationIssueFromLog(host);
     },
-    // The Mac app stops both services while the hold file exists; it starts them again once it is gone.
-    stopHub: app ? () => app.stop(hostConfig().port) : () => control('stop', [aihubUnit]),
-    startHub: app ? async () => {
-      for (let i = 0; !await app.isActive(hostConfig().port); i++) {
-        if (i >= 120) denied('hostop-app-start-timeout');
-        await sleep(1_000);
-      }
-    } : () => control('start', [aihubUnit]),
+    stopHub: () => services.stop(hostConfig().port),
+    async startHub() {
+      if (app) {
+        for (let i = 0; !await app.isActive(hostConfig().port); i++) {
+          if (i >= 120) denied('hostop-app-start-timeout');
+          await sleep(1_000);
+        }
+      } else await services.start(hostConfig().port);
+    },
     async restoreSnapshot(v, name) {
       if (node(asidePath('manual')) && regular(join(data, 'aihub.db'))) return;
       await restore(v, name, 'manual');
