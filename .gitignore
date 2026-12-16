@@ -26,3 +26,7 @@ __pycache__/
 # The release kit's state lives outside the repository (release.env PF_RELEASE_STATE_DIR); a stray
 # tools/release/state/ (the kit's old default) is never tracked.
 tools/release/state/
+
+# Playwright's run output (the retry context and the last run's status) is
+# a local artifact of a failed run, never tracked.
+/test-results/

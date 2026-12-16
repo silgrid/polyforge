@@ -64,7 +64,9 @@ export type NativeAdoptedOp = { id: string; kind: HostOpState['kind']; client: s
   cmd: readonly string[]; releaseSource?: ReleaseSource; to?: string; from?: string; deleteData?: true };
 export type NativeAihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
 /** What the uninstall and AIHub controls show; the dangerous ones are enabled only once the user retypes `hostname`. */
-export type NativeManage = { version: string | null; hostname: string; snapshots: string[]; origin?: string };
+export type NativeManage = { version: string | null; hostname: string; snapshots: string[]; origin?: string;
+  /** The certificate the station serves, as the access section's expiry line shows it. */
+  cert?: { validTo: string } };
 export type NativeRequestTarget = { id: string; attempt: number };
 export type NativeRequestAction = 'force' | 'cancel';
 type NativePlatform = 'linux/amd64' | 'linux/arm64';
@@ -404,13 +406,16 @@ export class NativeRemote {
   }
 
   async manage(): Promise<NativeManage> {
-    const [release, hostname, list, origin] = await Promise.all([this.installed(), this.output('uname', '-n'), this.output('find', `${this.stateDir}/aihub/snapshots`,
-      '-mindepth', '2', '-maxdepth', '2', '-type', 'f', '-name', 'manifest.json', '-printf', '%P\\n'), this.origin()]);
+    const [release, hostname, list, origin, cert] = await Promise.all([this.installed(), this.output('uname', '-n'), this.output('find', `${this.stateDir}/aihub/snapshots`,
+      '-mindepth', '2', '-maxdepth', '2', '-type', 'f', '-name', 'manifest.json', '-printf', '%P\\n'), this.origin(), this.certParsed()]);
     if (!hostname) throw new NativeClientError('无法读取主机名。');
     const snapshots = (list ?? '').split('\n').map(line => line.slice(0, -'/manifest.json'.length))
       .filter(name => snapshotName.test(name) && !name.endsWith('.partial')).sort().reverse();
-    // The recorded origin lets the management area prefill the host's current host:port (readdress's default).
-    return { version: release?.version ?? null, hostname, snapshots, ...(origin !== undefined && { origin }) };
+    // The recorded origin lets the management area prefill the host's current host:port (readdress's default); the
+    // certificate's expiry rides along for the same section's 「证书 … 到期」 line.
+    const expiry = cert !== undefined ? certExpiry(cert.pem) : undefined;
+    return { version: release?.version ?? null, hostname, snapshots,
+      ...(origin !== undefined && { origin }), ...(expiry !== undefined && { cert: expiry }) };
   }
 
   /** An uninstall that deletes data removes <state> last; once its bundle is gone the client finishes that, and no <state> means done. */
