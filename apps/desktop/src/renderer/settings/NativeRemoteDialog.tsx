@@ -20,8 +20,8 @@ const wizardCopy = WORKSTATION_COPY.wizard;
 const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, busy: busyCopy, manage: manageCopy } = WORKSTATION_COPY;
 
 const legacyUnitCommands = [
-  'systemctl disable --now polyforge-station.service polyforge-aihub.service',
-  'rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service',
+  'systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service',
+  'rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service /etc/systemd/system/polyforge-tailscale.service /etc/sudoers.d/polyforge',
   'systemctl daemon-reload',
 ];
 

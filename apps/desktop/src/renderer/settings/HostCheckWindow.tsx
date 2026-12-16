@@ -1,5 +1,5 @@
 // The host check window: connects over SSH (saved app-key target or the shared SSH login panel), reads hostop status,
-// shows the supervisor, services, ports, hold/host-op state and log tails, and offers 启动 when nothing runs.
+// shows the supervisor, services, ports, hold/host-op state and log tails, and offers 启动 when the supervisor is not running.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostStatus } from '@polyforge/host';
 import type { NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
@@ -59,9 +59,6 @@ function diagnosticText(name: string, status: HostStatus): string {
 }
 const ready = (status: HostStatus) =>
   status.services.station.running && status.services.aihub.running && status.ports.page.listening;
-const missing = (status: HostStatus) => !status.supervisor.running || !status.services.station.running ||
-  !status.services.aihub.running || !status.ports.page.listening || !status.ports.preview.listening ||
-  !status.ports.aihub.listening;
 export type HostCheckWindowProps = {
   bridge: Pick<NativeRemoteBridge, 'action' | 'check'>;
   ssh?: NativeSetupSsh;
@@ -83,23 +80,28 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
   const [starting, setStarting] = useState(false);
   const [startProblem, setStartProblem] = useState<StartProblem>();
   const [copied, setCopied] = useState('');
+  const [uninstalled, setUninstalled] = useState(false);
   const active = useRef(true);
   const sessionRef = useRef<string | undefined>(undefined);
   const deadline = useRef(0);
   const notified = useRef(false);
-  const callStatus = useCallback(async (source: StatusSource): Promise<HostStatus | undefined> => {
+  const callStatus = useCallback(async (source: StatusSource): Promise<HostStatus | 'uninstalled' | undefined> => {
     const result = source.kind === 'saved'
       ? await settleRemote(() => bridge.check(source.id, { action: 'status' }))
       : await settleRemote(() => bridge.action(source.id, { action: 'status', ...(source.hostId !== undefined && { hostId: source.hostId }) }));
     if (!result.ok) {
       if (source.kind === 'saved' && result.code === 'not-found') {
-        if (active.current) { setNeedLogin(true); setStatus(undefined); setError(''); }
+        if (active.current) { setNeedLogin(true); setStatus(undefined); setUninstalled(false); setError(''); }
         return undefined;
+      }
+      if (result.message === copy.notInstalled) {
+        if (active.current) { setUninstalled(true); setStatus(undefined); setError(''); setNeedLogin(false); }
+        return 'uninstalled';
       }
       throw new Error(result.message);
     }
     if (result.status === undefined) throw new Error(copy.failed);
-    if (active.current) { setStatus(result.status); setError(''); setNeedLogin(false); }
+    if (active.current) { setStatus(result.status); setUninstalled(false); setError(''); setNeedLogin(false); }
     return result.status;
   }, [bridge]);
   useEffect(() => {
@@ -137,7 +139,7 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
     if (active.current) setSession(result.session);
   }
   async function startHost() {
-    if (status === undefined || status.hold || status.hostOp !== null || starting) return;
+    if (status === undefined || !status.installed || status.hold || status.hostOp !== null || starting) return;
     setLoading(true);
     setStartProblem(undefined);
     setError('');
@@ -150,7 +152,12 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
           ? await settleRemote(() => bridge.check(savedHostId, { action: 'start-host' }))
           : undefined;
       if (result === undefined) { setNeedLogin(true); return; }
-      if (!result.ok) { setError(result.message); return; }
+      if (!result.ok) {
+        if (result.message === copy.notInstalled) {
+          if (active.current) { setUninstalled(true); setStatus(undefined); setError(''); setNeedLogin(false); }
+        } else setError(result.message);
+        return;
+      }
       const start = result.start;
       if (start === undefined) return;
       if (start.started) {
@@ -170,15 +177,22 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
   }
   useEffect(() => {
     if (!starting) return;
-    const timer = setInterval(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      if (cancelled) return;
       if (Date.now() >= deadline.current) {
         setStarting(false);
         setStartProblem('timeout');
         return;
       }
-      void refreshStatus();
-    }, 1_000);
-    return () => clearInterval(timer);
+      await refreshStatus();
+      if (cancelled) return;
+      const wait = Math.min(2_500, Math.max(0, deadline.current - Date.now()));
+      timer = setTimeout(() => { void tick(); }, wait);
+    };
+    timer = setTimeout(() => { void tick(); }, 2_500);
+    return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer); };
   }, [starting, session, savedHostId, bridge]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!starting || status === undefined || !ready(status)) return;
@@ -199,15 +213,20 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
   const blocked = status !== undefined && (status.hold || status.hostOp !== null);
   const firewall = status !== undefined && entryDown && status.supervisor.running && status.services.station.running &&
     status.services.aihub.running && status.ports.page.listening;
-  const showStart = status !== undefined && !blocked && missing(status) && !starting;
+  const showStart = status !== undefined && status.installed && !status.supervisor.running && !blocked && !starting;
   return <Dialog title={copy.title(name)} onClose={onClose} size="large">
     {status === undefined && loading && <p className="desktop-field-hint" role="status">{copy.checking}</p>}
-    {status === undefined && !loading && <>
+    {status === undefined && !loading && (uninstalled ? <>
+      <p role="alert">{copy.notInstalled}</p>
+      <footer className="native-wizard-foot">
+        <Button busy={loading} onClick={() => void refreshStatus(true)}>{copy.refresh}</Button>
+      </footer>
+    </> : <>
       {error && <p role="alert">{error}</p>}
       <SshLoginPanel ssh={ssh} savedHostId={savedHostId} chooseAccount={ssh !== undefined} allowPassword={ssh !== undefined}
         submitLabel={copy.connect} trustLabel={copy.trust} cancelLabel={copy.cancel} onCancel={onClose}
         pendingLabel={copy.connecting} onConnected={connected} />
-    </>}
+    </>)}
     {status !== undefined && <>
       {!status.installed && <p className="native-wizard-banner">{copy.notInstalled}</p>}
       {blocked && <section className="workstation-dialog-card" data-tone="warn">

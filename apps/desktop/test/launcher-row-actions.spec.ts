@@ -463,7 +463,7 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
   }
 });
 
-test('a saved row\'s 检查 opens the status window, starts the host once and refreshes the list', async ({ page }) => {
+test('a saved row\'s 检查 opens the status window, polls serially after 启动 and refreshes the list', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
   try {
@@ -472,6 +472,9 @@ test('a saved row\'s 检查 opens the status window, starts the host once and re
       const calls: unknown[] = [];
       let started = false;
       let paused = false;
+      let degraded = false;
+      let statusPolls = 0;
+      const metrics = { times: [] as number[], current: 0, maxConcurrent: 0 };
       const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.30:8443', current: false,
         status: 'offline', offlineReason: 'disconnected' }];
       const down = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
@@ -485,12 +488,16 @@ test('a saved row\'s 检查 opens the status window, starts the host once and re
           station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' } },
         ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
         stationIssue: undefined };
+      const degradedStatus = { ...ready, services: { ...ready.services, station: { running: false } },
+        ports: { ...ready.ports, page: { port: 8443, listening: false } },
+        logs: { ...ready.logs, station: 'station crash tail' }, stationIssue: 'pf daemon: crash loop' };
       const pausedStatus = { ...ready, hold: true,
         hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false } };
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
         Object.assign(window, { __copied: text });
       } } });
-      Object.assign(window, { rowCalls: calls, setPaused: () => { paused = true; },
+      Object.assign(window, { rowCalls: calls, checkMetrics: metrics, setPaused: () => { paused = true; },
+        setDegraded: () => { degraded = true; },
         polyforgeLauncher: {
           dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
           workstations: async () => rows,
@@ -504,7 +511,18 @@ test('a saved row\'s 检查 opens the status window, starts the host once and re
             check: async (hostId: string, input: { action: string }) => {
               calls.push([hostId, input]);
               if (input.action === 'start-host') { started = true; return { ok: true, start: { started: true } }; }
-              return { ok: true, status: paused ? pausedStatus : started ? ready : down };
+              metrics.times.push(Date.now());
+              metrics.current++;
+              metrics.maxConcurrent = Math.max(metrics.maxConcurrent, metrics.current);
+              try {
+                if (!started) return { ok: true, status: paused ? pausedStatus : down };
+                if (paused) return { ok: true, status: pausedStatus };
+                statusPolls++;
+                if (statusPolls === 1) await new Promise(resolve => setTimeout(resolve, 1_050));
+                return { ok: true, status: degraded ? degradedStatus : statusPolls >= 2 ? ready : down };
+              } finally {
+                metrics.current--;
+              }
             },
           },
         } });
@@ -524,9 +542,19 @@ test('a saved row\'s 检查 opens the status window, starts the host once and re
     expect(await page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toContain('aihub tail line');
     await dialog.getByRole('button', { name: '启动', exact: true }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['refresh-workstations']);
-    await expect(dialog.getByText('看管进程')).toBeVisible();
-    await expect(dialog.getByText('运行中').first()).toBeVisible({ timeout: 5_000 });
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls')), { timeout: 12_000 })
+      .toContainEqual(['refresh-workstations']);
+    await expect(dialog.getByText('运行中').first()).toBeVisible({ timeout: 12_000 });
+    const metrics = await page.evaluate(() => Reflect.get(window, 'checkMetrics') as { times: number[]; maxConcurrent: number });
+    expect(metrics.maxConcurrent).toBe(1);
+    expect(metrics.times.length).toBeGreaterThanOrEqual(3);
+    expect(metrics.times.at(-1)! - metrics.times.at(-2)!).toBeGreaterThanOrEqual(2_400);
+    await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+    // The supervisor is running while station crashed: the window shows the reason and logs, never 启动.
+    await page.evaluate(() => (Reflect.get(window, 'setDegraded') as () => void)());
+    await dialog.getByRole('button', { name: '刷新', exact: true }).click();
+    await expect(dialog).toContainText('pf daemon: crash loop');
+    await expect(dialog).toContainText('station crash tail');
     await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
     await dialog.getByLabel('关闭').click();
     // A paused host with an interrupted operation offers 管理主机 and never 启动.
@@ -536,6 +564,48 @@ test('a saved row\'s 检查 opens the status window, starts the host once and re
     await expect(paused).toContainText('主机操作已中断');
     await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
     await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when the host reports no install', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const calls: unknown[] = [];
+      Object.assign(window, { checkCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.31:8443',
+          current: false, status: 'offline', offlineReason: 'disconnected' }],
+        refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+        nativeSetup: {
+          identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
+          action: async () => ({ ok: true }),
+          check: async (hostId: string, input: { action: string }) => {
+            calls.push([hostId, input]);
+            return { ok: false, code: 'remote-failed', message: '主机尚未安装。' };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: 'box 的更多操作' }).click();
+    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '检查 box' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装。');
+    await expect(dialog.getByLabel('服务器地址')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: '刷新', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'checkCalls') as unknown[]).length)).toBe(2);
+    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装。');
+    await dialog.getByLabel('关闭').click();
+    await expect(dialog).toHaveCount(0);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
