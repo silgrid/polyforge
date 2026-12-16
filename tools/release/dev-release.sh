@@ -14,7 +14,8 @@
 #   V       a release version of this line (packages/contract/src/release-order.mjs): 0.3.0, 0.3.0-rc.N; newer than
 #           everything live on the channel
 #   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64, signed) and the shared AIHub,
-#           smoked on a throwaway systemd host (host-smoke), the channel. Never ships a client.
+#           smoked in a throwaway unprivileged container without systemd or sudo (host-smoke), the channel.
+#           Never ships a client.
 #   client  rare: the Mac app, the Linux client and the pinned APK, their gates (mac checks, android-smoke,
 #           knob-audit), the channel.
 #   full    host + client in one run, one version for both.

@@ -22,8 +22,9 @@ the supported lane format range and, for development builds, the source commit.
 **`pf` and the station (dev.29, polyforge#286).** `pf` is the command line
 only: a single-file program the host's Node runs. Everything that executes —
 claims, step dispatches, task agents, the Cells — runs in the host's
-station, the one resident process the host's service manager keeps alive
-(the systemd units on Linux, the Mac app on macOS);
+station, the one resident process the host's supervisor keeps alive (the
+host Bundle's own supervisor process on a remote Linux host, started by the
+client over SSH, and the Mac app on macOS);
 `pf` talks to it over the local socket (`daemon.sock`, `PF_DAEMON_SOCKET`).
 The socket and `DAEMON-*` codes retain their protocol names. Here “daemon”
 means the station. There is no CLI or session supervisor to start alongside it.
@@ -155,9 +156,9 @@ operator select a primary machine. Open a project to manage members and
 roles. These are authenticated host views, not step-agent operations.
 
 The native Linux host's signed-in health page runs `pf --json doctor` without
-prune flags. Its systemd, host operation, certificate-expiry and host
-filesystem checks are separate page results, not `pf doctor` checks or
-exit-code inputs; a Mac local host's page also reports its built-in
+prune flags. Its native-service status, host operation, certificate-expiry
+and host filesystem checks are separate page results, not `pf doctor`
+checks or exit-code inputs; a Mac local host's page also reports its built-in
 Tailscale node, which no Linux host has.
 The page uses the same check names as the CLI. The per-Cell reload check
 warns about pending or overridden settings; it never changes the exit code.

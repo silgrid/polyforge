@@ -1,14 +1,14 @@
 # Polyforge 主机 v0.3.0
 
-Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回环端口和就绪探针见 [station 服务说明](service.md#native-linux-bundle)。主机升级期间使用 `pf pause --host` 和 `pf resume --host` 管理接活，不改变工单暂停状态。
+Linux 原生包由主机包自带的看管进程启动并看管 AIHub 和 station：客户端经 SSH 从 `current` 拉起 `hostop supervise`，`hostop status`/`start-host` 供「检查 › 启动」读取状态和拉起看管进程，不依赖 systemd、不写 sudoers，普通账户不需要 sudo；运行目录、看管进程文件、回环端口和就绪探针见 [station 服务说明](service.md#native-linux-bundle) 与 [配置参考](../../docs/reference/config.md#native-linux-station)。服务器重启后主机不会自己起来，需在客户端「检查 › 启动」。主机升级期间使用 `pf pause --host` 和 `pf resume --host` 管理接活，不改变工单暂停状态。
 
-Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../desktop/README.md)）；同一个 hostop 在 Mac 上做本账户的安装、升级、回滚和卸载：停/起服务 = 建/删 `<状态>/host/hold` 并等应用停掉或起来，`station.env` 写 `LANG=en_US.UTF-8`，不写 systemd unit、不做 `root-setup`；卸载只删 `pf` 入口和安装目录，`<状态>` 由应用在用户勾选时最后删除，工作空间永不删。
+Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../desktop/README.md)）；同一个 hostop 在 Mac 上做本账户的安装、升级、回滚和卸载：停/起服务 = 建/删 `<状态>/host/hold` 并等应用停掉或起来，`station.env` 写 `LANG=en_US.UTF-8`；卸载只删 `pf` 入口和安装目录，`<状态>` 由应用在用户勾选时最后删除，工作空间永不删。
 
 原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库，只看退出码：0 已是当前 schema，3 需要迁移，1 且标准错误含 `aihub-schema-newer` 表示库比候选包更新；库锁占用时等待；其他结果一律失败、不触发迁移。
 
-保留数据卸载由配套桌面启动 `hostop uninstall`（root 经 `systemd-run`，普通账户脱离会话以本账户运行）：暂停、停服务后删系统文件——root 直接运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`；普通账户的 hostop 记一条 `needs-sudo` 等待事件并以退出码 3 结束，桌面用一次 sudo 运行同一程序后对原操作 `--resume`——再只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态和 AIHub 数据默认不动；带 `--delete-data` 时，写完 `committed` 之后最后一步删掉整个状态目录（操作记录随之消失，状态目录和记录都不在即卸载完成）。工作空间永远不删。
+保留数据卸载由配套桌面启动 `hostop uninstall`（以安装账户脱离会话运行，root 与普通账户都不需要 sudo）：暂停、停看管进程和它拉起的服务（`hold` + 等看管进程停完服务并退出）后，只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态和 AIHub 数据默认不动；带 `--delete-data` 时，写完 `committed` 之后最后一步删掉整个状态目录（操作记录随之消失，状态目录和记录都不在即卸载完成）。工作空间永远不删。
 
-内置 AIHub 的恢复、删除、清空是同一个 hostop 的三种操作（`aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，都用当前版本的包），同一把锁、同一份事件日志：暂停（station 没在跑就跳过）→ 建 `hold`、只停 AIHub（Mac 上应用见 `hold` 停两个服务，删 `hold` 后再拉起）→ 恢复快照（当前库进隔离区）/ 把库和快照整体挪进隔离区的一个条目再 `pf aihub init --user-id <默认 Cell 现在的 user_id>` 一个同一管理员的空库（只重发密钥，经设置服务写回 `config.toml` 的 `hub.default` 节，`server`、`user_id` 不变） / 永久删除隔离区 → 删 `hold`、启动 AIHub、等就绪 → `pf resume --host`。停服务之前失败什么都没改；之后失败操作停在 `stuck`、主机保持 `hold`，对同一操作 `--resume` 从失败的那步重试。
+内置 AIHub 的恢复、删除、清空是同一个 hostop 的三种操作（`aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，都用当前版本的包），同一把锁、同一份事件日志：暂停（station 没在跑就跳过）→ 建 `hold`、停看管进程的全部服务（AIHub 恢复/删除/清理期间 station 也停；Mac 上应用见 `hold` 停两个服务，删 `hold` 后再拉起）→ 恢复快照（当前库进隔离区）/ 把库和快照整体挪进隔离区的一个条目再 `pf aihub init --user-id <默认 Cell 现在的 user_id>` 一个同一管理员的空库（只重发密钥，经设置服务写回 `config.toml` 的 `hub.default` 节，`server`、`user_id` 不变） / 永久删除隔离区 → 删 `hold`、由看管进程启动 AIHub、等就绪 → `pf resume --host`。停服务之前失败什么都没改；之后失败操作停在 `stuck`、主机保持 `hold`，对同一操作 `--resume` 从失败的那步重试。
 
 回滚失败停在 `stuck` 时，可以对同一操作重试，也可以启动一个新的 `hostop install`：它接过锁并沿用原操作的快照，目标版本不认现有库（`aihub-schema-newer`）时用那份快照恢复，被换下的库进隔离区。
 

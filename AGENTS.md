@@ -25,11 +25,12 @@ below as a blocking finding.
   through the station. A new station or aihub entry point states whether a step agent
   can reach it; an unstated one is a finding. Test the station reachability
   table by identity against the mounted entry points.
-- **Supervision.** The host's service manager keeps the station alive — the
-  systemd units on Linux, the Mac app on macOS: it starts the station,
-  restarts it when it exits and stops it — no `pf` verb and no session
-  supervises it. A step or task process the station spawns inherits
-  only allowlisted environment variables.
+- **Supervision.** The host's supervisor keeps the station alive — on a
+  remote Linux host the host bundle's own supervisor process, which the
+  client starts over SSH, and the Mac app on macOS: it starts the station
+  and the built-in AIHub, restarts them when they exit and stops them — no
+  `pf` verb and no session supervises it. A step or task process the station
+  spawns inherits only allowlisted environment variables.
 - **No backward-compatibility code.** No compat shims, dual paths or
   legacy fallbacks: when behavior changes, the old shape is deleted. The one
   exception is transition code a safe rollback needs, and it must state the
@@ -225,7 +226,7 @@ keeps one row per rule and every path and test a row names real.
 | Resumable capsules | test | `packages/execution/test/guard/matrix.ts`, `packages/execution/test/guard/restart.ts` and the kill -9 suite `test/suites/kill9.d/` in G3; `TestSuiteListsNameExistingTests` keeps its names real |
 | Runtime locking | review | no check yet |
 | No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/session/test/env-policy.test.ts`; station reach by assembly and principal: `packages/contract/test/reach.test.ts`; aihub entry points: review |
-| Supervision | test | the Linux units' restart policy, `apps/hostop/test/approved-setup-binding.test.mjs`; the spawned environment's allowlist, `packages/session/test/env-policy.test.ts` |
+| Supervision | test | the supervisor's restart policy, `apps/hostop/test/supervisor.test.mjs`; the spawned environment's allowlist, `packages/session/test/env-policy.test.ts` |
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | `packages/host/test/health-registry.test.ts` pins check order and the `skills/polyforge/verbs/doctor.md` enumeration; `packages/host/test/verbs-doctor/host.test.ts` checks the probes |
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestTicketRefCIJob` pins its name); a maintainer's direct push: review |

@@ -111,7 +111,7 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # is the kit's own step name.
 # Release types: the host and the clients go out on their own rhythm, a full release ships both with one version.
 #   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64) and the shared AIHub
-#           (server before client), smoked on a systemd host (host-smoke).
+#           (server before client), smoked in an unprivileged container without systemd or sudo (host-smoke).
 #   client  rare: the Mac app, the Linux client and the Android APK, each behind its gate.
 #   full    host + client in one run.
 plan_for() {   # plan_for MODE: the steps in order
@@ -193,7 +193,7 @@ step_title() {   # step_title STEP [MODE]
     aihub) echo '共享 AIHub 的频道文件（两个架构）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo 'native-package.mjs：三个平台的原生主机 tar（含 runtime.json 钉住的 Node、两平台都带的 Tailscale 节点——Linux 用 tailscale.json 钉值、darwin 用 tailscale_source_dir 源码构建——与 hostop）+ native-envelope.mjs 签信封（私钥只走 stdin）' ;;
     bundle-check) echo 'Bundle 核对：信封验签、tar 的 .release.json、pf、aihub、runtime、tailscale、workflows、web 与输入逐字节，禁用文案' ;;
-    host-smoke) echo 'host-smoke：一次性 systemd Ubuntu 容器里，root 与 sudo 账户各跑一遍首装 N-1 → 升级 N → 坏候选自动回滚 → 断开/kill -9 后重跑 → 并发只一个 → 手动回滚 → 保留数据卸载重装 → 内置 AIHub 数据' ;;
+    host-smoke) echo 'host-smoke：一次性无 systemd、无 sudo 的 Ubuntu 容器里，root 与普通账户各跑一遍首装 N-1 → 升级 N → 坏候选自动回滚 → 断开/kill -9 后重跑 → 并发只一个 → 手动回滚 → 杀 station 自动拉起 → kill -9 看管进程后「启动」接管 → 容器重启后恢复 → 保留数据卸载重装 → 内置 AIHub 数据' ;;
     mac) echo 'Mac 包：package:mac、verify-mac、test:desktop、交付目录' ;;
     linux-client) echo 'Linux 客户端：package:linux（用户目录 tar.gz 与 .desktop），核对归档内容，交付目录' ;;
     stage) echo '分发频道：items.json → 签信封（私钥只走 stdin）→ 用签好的客户端信封 build 主页 → 一次上传（PROMOTE.json + 文件）' ;;

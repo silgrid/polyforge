@@ -22,13 +22,14 @@ workspace) are defined on the [concepts page](concepts.md).
   host as a linux/arm64 container; an Intel Mac gets no Mac app.
 - **A legacy remote host is a Linux amd64 server with Docker and Compose v2.**
   Linux arm64 is not verified for this container path.
-- **The Linux native preview** uses systemd instead of Docker and
-  Compose, and serves its page over HTTPS directly on the host's external
+- **The Linux native preview** uses no systemd and no Docker: the host
+  Bundle ships its own supervisor process, started by the desktop client
+  over SSH, and serves its page over HTTPS directly on the host's external
   address, with the self-signed certificate the install signs; the server
   needs no Tailscale, and an existing system Tailscale is left untouched.
-  The preview expects a Linux amd64 or arm64 bundle
-  matching the target architecture; that is not a claim of real-host
-  acceptance on both architectures.
+  Root and ordinary accounts both install without sudo. The preview expects
+  a Linux amd64 or arm64 bundle matching the target architecture; that is
+  not a claim of real-host acceptance on both architectures.
 - **The Linux desktop app** is an amd64 archive unpacked to
   `~/.local/lib/polyforge-client/<version>/`
   ([client README](../apps/desktop/README.md), 「Linux amd64 桌面客户端」). On a
@@ -70,13 +71,14 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
 
 ### Prepare and install
 
-1. Use a Linux machine with systemd running as PID 1 and glibc 2.28 or
-   newer. The desktop preflight checks architecture, account, services,
-   ports, tools and free space. Provide `curl`, `tar`,
-   `sha256sum`, `ss` (`iproute2`) and `openssl` (it signs the host's
-   certificate), and install Git, system Python 3 and
-   your harness prerequisites yourself. Bundled Node runs Polyforge; it
-   is not an installer for your project or harness toolchain.
+1. Use a Linux machine with glibc 2.28 or newer and an SSH account (root or
+   an ordinary account). No systemd and no sudo are needed. The desktop
+   preflight checks architecture, account, legacy systemd units, ports,
+   tools and free space. Provide `curl`, `tar`, `sha256sum`, `setsid`,
+   `nohup` and `openssl` (it signs the host's certificate), and install Git,
+   system Python 3 and your harness prerequisites yourself. Bundled Node
+   runs Polyforge; it is not an installer for your project or harness
+   toolchain.
 2. Decide the host's external address — an IPv4 address or a DNS name
    the phones and the desktop can reach (the dialog suggests the SSH
    host) — and open the page port `P` and the preview port `P+1` in the
@@ -140,18 +142,17 @@ or `~/.config/polyforge`. When the preflight finds another pf running in the
 account, its warning says so and the install proceeds anyway — the new host
 uses its own directories and the two never meet.
 
-**Account boundary.** Install as root or as an ordinary account with sudo
-rights. For an ordinary account the dialog shows a **sudo 密码** (sudo
-password) field; leave it empty when sudo needs no password. Install and
-uninstall each use it once, passing it to `sudo` on standard input; it is
-not stored. With that one sudo, root copies the chosen bundle (a channel archive the
-account downloaded into `releases/.dl/`, or the development bundle) into a
-root-only directory, checks its SHA-256 and runs its `hostop root-setup`:
-it writes the two units, a sudoers rule that lets the account only start,
-stop, restart and check those two units, and the fixed root uninstall
-program `/var/lib/polyforge/host-admin/uninstall`. Work is not isolated by a container. Never use
-`sudo` to run Node or `hostop` from a release tree writable by an
-ordinary account.
+**Account boundary.** Install as root or as an ordinary account; neither
+needs sudo, and no systemd unit, sudoers rule or root-setup program is
+written. The install account owns the installation and state directories:
+root uses `/opt/polyforge` and `/var/lib/polyforge/station`; an ordinary
+account uses `~/.local/lib/polyforge` and
+`~/.local/state/polyforge/station`. The install downloads or copies the
+chosen bundle (a channel archive into `releases/.dl/`, or the development
+bundle), checks its SHA-256, unpacks it into `releases/<version>/` and runs
+the release's `hostop install`; it starts the supervisor process from
+`<install>/current` with the bundle's own Node. Work is not isolated by a
+container.
 
 ### The host's own certificate
 
@@ -210,20 +211,23 @@ the registration does not stop pf from taking work for an existing mapping.
   services, snapshots the built-in AIHub, switches `current`, and migrates
   the store if the candidate's AIHub check reports pending schema versions.
   An unrecognized check result stops the upgrade rather than triggering a
-  migration. Upgrades don't rewrite the systemd units, and the upgrade
-  preflight refuses with `hostop-root-setup-required` when the installed
-  units differ from what the candidate release's root setup writes —
-  there is no compatibility path. A host installed by an older release
-  (rc.5, or a development build of the Tailscale-based install) therefore
-  cannot upgrade in place: run the install flow (**安装或修复**) on it
-  once more, which reruns root setup with the new bundle and signs the
-  host's certificate; the host's configuration,
-  workspaces and built-in AIHub store are kept. See the [upgrade
-  notes](upgrade.md) for what changed.
-- **Verification is part of the operation.** The built-in AIHub and
-  station units must stay up with
-  no restart; the page, web login endpoint, local `pf` status and built-in
-  AIHub must all be ready for five seconds. The host stays paused through
+  migration. Every stop stops the supervisor and its services and every
+  start launches them from the `current` symlink; there is no compatibility
+  path. The preflight refuses with `hostop-legacy-units-present` while
+  `/etc/systemd/system/polyforge-station.service` or
+  `/etc/systemd/system/polyforge-aihub.service` exists — remove the old
+  units first as described in the [upgrade notes](upgrade.d/589.md) (they
+  also cover `/etc/sudoers.d/polyforge` and
+  `polyforge-tailscale.service`). A host installed by an older release that
+  wrote systemd units (rc.5, or a development build of the Tailscale-based
+  install) therefore cannot upgrade in place: clean those files up and run
+  the install flow (**安装或修复**) on it once more; the host's
+  configuration, workspaces and built-in AIHub store are kept. See the
+  [upgrade notes](upgrade.md) for what changed.
+- **Verification is part of the operation.** The supervisor's built-in
+  AIHub and station services must stay up with no restart; the page, web
+  login endpoint, local `pf` status and built-in AIHub must all be ready for
+  five seconds. The host stays paused through
   verification and resumes work at commit. The page can be unavailable
   while the services are stopped; watch the desktop operation rather than
   the host page.
@@ -249,16 +253,14 @@ an installed native bundle that supports uninstall. Reopen
 watch the operation over SSH. A page going offline does not mean the
 operation has finished.
 
-On `committed`, the two product units, the sudoers rule, the `pf` entry
-point and the installation directory (`/opt/polyforge` or
+On `committed`, the supervisor and its services are stopped, the `pf`
+entry point and the installation directory (`/opt/polyforge` or
 `~/.local/lib/polyforge`) are removed. Host state — the host's own
 certificate pair included — the
-built-in AIHub store, workspaces and the desktop list entry are kept. For
-an ordinary-account installation, the operation stops once the services
-are stopped and asks for the sudo password: choose **用 sudo 密码继续卸载**
-(continue the uninstall with the sudo password) to run the root uninstall
-program and resume the same operation. If the connection drops, reconnect;
-the desktop resumes the same operation by itself. Removing a host from
+built-in AIHub store, workspaces and the desktop list entry are kept. Both
+root and ordinary accounts uninstall without sudo; there is no password
+step. If the connection drops, reconnect; the desktop resumes the same
+operation by itself. Removing a host from
 the desktop list is a separate operation and leaves the host unchanged.
 
 To delete the data as well, tick **同时删除数据** (also delete data) and
@@ -281,32 +283,42 @@ all snapshots into quarantine and creates an empty store for the same
 administrator with a new key. **清空隔离区** (clear quarantine) deletes
 the quarantine permanently. Delete and clear are enabled only after typing
 the host name. Each runs the current release's `hostop`: it pauses the
-host, stops only the AIHub, applies the change, starts it and resumes; a
-failure after the stop leaves the operation stuck with the AIHub held,
-and the desktop's retry resumes the same operation.
+host, stops the supervisor and its services (both station and AIHub stop
+during the change), applies the change, starts them and resumes; a failure
+after the stop leaves the operation stuck with the host held, and the
+desktop's retry resumes the same operation.
 
 ### Health and interrupted operations
 
 On the Linux host, use `pf doctor` from the installed host account for
 workspace and tooling diagnostics. Missing tools need administrator or
 user action; do not apply the old container package installer here. To
-check the native services and their logs without changing anything:
+check the native supervisor and its logs without changing anything (for an
+ordinary account the state directory is `~/.local/state/polyforge/station`):
 
 ```sh
-systemctl is-active polyforge-aihub.service polyforge-station.service
-journalctl -u polyforge-aihub.service -u polyforge-station.service -n 50 --no-pager
 readlink /opt/polyforge/current
+tail -n 50 /var/lib/polyforge/station/host/logs/station.log
+tail -n 50 /var/lib/polyforge/station/host/logs/aihub.log
+tail -n 50 /var/lib/polyforge/station/host/logs/supervisor.log
 ```
 
-systemd runs two units: the built-in
-AIHub, then the station — ordered after it, so it starts once the AIHub
-is up. An active unit alone does not
-prove readiness. If the page does not
-load, check the firewall still admits the page and preview ports and
-that the desktop's saved address matches the host's; if the ports answer
-but the page does not, check the native operation and unit
-logs. If a stop or restart is required for maintenance, do it from
-outside the station; stopping it can end its web terminals.
+The host Bundle's own supervisor process runs the built-in AIHub, then the
+station once the AIHub is up. The desktop client starts it over SSH from
+`current`; it is not a boot service, so a server reboot does not bring the
+host back. When the desktop shows the host as unreachable, open **检查**
+(Check) on its row and choose **启动** (Start); that window shows the
+supervisor, station and AIHub processes, the page, preview and AIHub ports,
+and the tail of each log. Logs live in `<state>/host/logs/`
+(`supervisor.log`, `station.log`, `aihub.log`, all `0600`, 10 MiB with one
+`.1` rotation); every (re)launch writes a `--- polyforge start <ISO> ---`
+marker, and a failed start reports the last station issue line after the
+last marker. A running process alone does not prove readiness. If the page
+does not load, check the firewall still admits the page and preview ports
+and that the desktop's saved address matches the host's; if the ports
+answer but the page does not, check the native operation and service logs.
+If a stop or restart is required for maintenance, do it from outside the
+station; stopping it can end its web terminals.
 
 If SSH drops, reconnect and check the **same** operation before starting
 another. `hostop` runs outside the SSH session and the station. Once the
@@ -317,9 +329,8 @@ already gone, the client finishes it by removing what is left. On a root install
 operation state is `/var/lib/polyforge/station/host/host-op.json`; the event
 log is `ops/<id>.jsonl` relative to that same `host/` directory. Check the
 last event for `committed`, `rolled-back` or `failed`. A `hold` in that
-directory can intentionally prevent the AIHub and station units from
-starting during a
-stopped phase. If the desktop offers **强制继续** (force) or **取消主机操作**
+directory intentionally prevents the supervisor from starting the AIHub
+and station during a stopped phase. If the desktop offers **强制继续** (force) or **取消主机操作**
 (cancel) while waiting for idle, an accepted request is not a completed
 operation. Do not remove `hold`, edit the operation record, move `current`
 by hand, or send signals to force or cancel.
@@ -342,13 +353,14 @@ address to the desktop instead of reusing the old entry.
 their real paths on the Linux host. If you
 retain a `/workspace` symlink for old Git worktree paths or scripts, don't
 use the alias as the registered workspace path. Check desktop sign-in,
-the two units, `pf doctor`, and a small work item before relying on the new
-host. To fall back, let any active operation settle. As root on the
-Linux machine, stop `polyforge-station.service` and `polyforge-aihub.service`
-before restarting the old container host. If falling back across a reboot,
-make sure the two native units cannot start alongside the old host. The
-old host will not contain new data written on the native host. Stopping
-the native units is not [uninstalling](#uninstall-and-keep-data) and does
+the supervisor's services (the **检查** window), `pf doctor`, and a small
+work item before relying on the new host. To fall back, let any active
+operation settle. Stop the native host before restarting the old container
+host (use the desktop to stop it, or create `<state>/host/hold` and end the
+supervisor process). If falling back across a reboot, the native host does
+not start by itself, so it cannot come up alongside the old host. The old
+host will not contain new data written on the native host. Stopping the
+native services is not [uninstalling](#uninstall-and-keep-data) and does
 not delete data.
 
 ## Install a container host

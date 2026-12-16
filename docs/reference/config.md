@@ -221,8 +221,9 @@ See [merge policy](workflow-contract.md#merge-policy).
 
 ### Independent settings
 
-The service manager reads `station.env` separately. Host installation
-metadata in `host.json` also stays separate. Session defaults,
+The supervisor reads `station.env` separately (and `aihub.env` for the
+built-in AIHub). Host installation metadata in `host.json` also stays
+separate. Session defaults,
 harness environments and registration, subagent settings, client state,
 GitHub login and model connections keep their own files. Repository
 `.polyforge/*.conf` and environment declarations remain in their repositories.
@@ -254,22 +255,45 @@ still serves the operator's own files.
 | `PF_STATION_PREVIEW_ORIGIN` | Preview origin for that page, with the same scheme and host but a different port. Defaults to the loopback preview origin for a loopback page, or port 8443 of the configured page origin. |
 | `PF_STATION_AIHUB_PORT` | The built-in AIHub's loopback port, default `8420`. The desktop preflight picks the first free port in `8420`–`8459` (never the page or preview port) and host installation writes it into `station.env`; the preview deny list and the built-in connection check (`packages/hub/src/host-aihub.ts`) read it, and `host.json`'s `aihubPort` records it. |
 
-A native Linux host runs two systemd units: the built-in AIHub, then the
-station — ordered after the AIHub, whose readiness it wants. Whether the
-station serves plain HTTP on loopback or HTTPS on every interface is
-decided by its own certificate pair under the state directory,
-`<state>/host/tls/server.crt` with `server.key`: both files present and it
-binds every interface and answers `https://` on the loopback pair too; neither
-present and it stays on plain `http://` on the loopback interface. Exactly one of the two files
-is a broken setup the boot refuses to guess. The install signs the pair
-with the host's `openssl` (the preflight checks for it) for the external
-address, 800 days, no CA and no chain; `hostop readdress` rewrites the
-origins — optionally signing a fresh pair — and restarts the station.
-The station's readiness probes follow the mode the files decide. On a
-Mac local host `host.json`'s `tailscaleEnabled` (default on) says whether
-the app's supervisor runs its built-in `tailscaled` for the phones; a
-Linux host runs no Tailscale unit at all (the bundle still ships the
-programs).
+A native Linux host runs no systemd units: the host Bundle's own
+supervisor process runs the built-in AIHub, then the station — ordered
+after the AIHub, whose readiness it wants (`GET /api/v1/me` answering 401
+with `AUTH-401`). The desktop client starts the supervisor over SSH from
+`<install>/current`; it does not start at boot. The supervisor launches
+`current/bin/pf aihub --data-dir <state>/aihub/data --listen ${PF_AIHUB_LISTEN}`
+(the variable comes from `<state>/host/aihub.env`, default the loopback
+address at `aihubPort`) and `current/runtime/bin/node
+current/station/station.mjs`, with only `HOME` and the service's env file
+in the environment; AIHub adds `PF_AIHUB_BUILTIN=1`, station runs with
+`umask 0022` and nofile 65536 and AIHub with `umask 0077`. Stop sends
+SIGTERM, then SIGKILL after 95 s for station and 20 s for AIHub. A step
+process left behind by a station crash (it runs in its own session) is not
+ended by the supervisor.
+
+The supervisor keeps its files under `<state>/host/` (owned by the install
+account, directory `0700`, files `0600`):
+
+| File | Contract |
+| --- | --- |
+| `supervisor.json` | Written atomically (tmp + rename): `v: 1`, `pid`, `bootId`, `pidStart`, `startedAt`, `version` (the legal release `current` pointed at when the supervisor started) and `services` (`{}` or per-service `{pid, pidStart, startedAt}` for `aihub` and `station`). Liveness reuses the host operation owner check: the supervisor's `pid` + `pidStart` + the current `bootId`, and each service's `pid` + `pidStart` + the record's `bootId`. Left in place if the supervisor is killed. |
+| `supervisor.lock` | Non-blocking exclusive `flock` held on one descriptor for the supervisor's whole life; a second `supervise` that cannot take it exits 0 without writing `supervisor.json`, touching services or writing a start marker. |
+| `hold` | Present: the supervisor stops station and AIHub (dependents first) and starts nothing new; removed: it starts them again from the `current` at that moment. `start-host` never creates or removes `hold`; there is no restart control file. |
+| `logs/supervisor.log`, `logs/station.log`, `logs/aihub.log` | `0600`, rotated at 10 MiB with one `.1` file. `station.log` and `aihub.log` receive `--- polyforge start <ISO> ---` before every (re)launch; a start issue is the last station issue line after the last marker. `supervisor.log` carries the supervisor's own output. |
+
+Whether the station serves plain HTTP on loopback or HTTPS on every
+interface is decided by its own certificate pair under the state
+directory, `<state>/host/tls/server.crt` with `server.key`: both files
+present and it binds every interface and answers `https://` on the loopback
+pair too; neither present and it stays on plain `http://` on the loopback
+interface. Exactly one of the two files is a broken setup the boot refuses
+to guess. The install signs the pair with the host's `openssl` (the
+preflight checks for it) for the external address, 800 days, no CA and no
+chain; `hostop readdress` rewrites the origins — optionally signing a
+fresh pair — and restarts the station. The station's readiness probes
+follow the mode the files decide. On a Mac local host `host.json`'s
+`tailscaleEnabled` (default on) says whether the app's supervisor runs its
+built-in `tailscaled` for the phones; a Linux host runs no Tailscale node
+at all (the bundle still ships the programs).
 
 Native station reads the host login key from the first line of
 `<state>/host/host-key`, not from an environment variable.

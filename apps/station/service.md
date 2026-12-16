@@ -52,7 +52,7 @@ The installed `pf` entry point is a wrapper that
 exports the same two variables before running `<install>/current/bin/pf`, so
 a `pf` started from the host account connects to the host's engine as well.
 See [native station configuration](../../../docs/reference/config.md#native-linux-station)
-for the systemd environment. On a native host the destructive workspace delete
+for the supervisor's service environment. On a native host the destructive workspace delete
 route is not served. Workspace selection and removal are separate from boot.
 
 On first install, `hostop install` signs the default Cell in to the new
@@ -60,15 +60,39 @@ built-in AIHub (`server`, `api_key`, `user_id` in `config.toml` under `hub.defau
 station starts; the station adds no binding step of its own. See the
 [configuration rules](../../../docs/reference/config.md#native-linux-station).
 
-systemd runs two units on a native Linux host: the built-in AIHub, then
-the station — ordered after the AIHub, whose readiness it wants. The
-station itself is the remote way in: when its own certificate pair
+On a native Linux host the host Bundle's own supervisor process runs the
+built-in AIHub, then the station — ordered after the AIHub, whose readiness
+it wants. The desktop client starts the supervisor over SSH from
+`<install>/current`, detached with `setsid`/`nohup`; it is not a boot
+service. The supervisor holds an exclusive `flock` on
+`<state>/host/supervisor.lock` for its whole life (a second `supervise`
+exits 0 without touching anything) and writes itself and its services
+atomically to `<state>/host/supervisor.json` (pid, boot id, pid start time,
+startedAt, the version `current` resolved to, and per-service pid, pidStart
+and startedAt). While `<state>/host/hold` exists it stops station and AIHub
+and starts nothing new; removing `hold` restarts them from the then-current
+release. Each service is launched from `current` with only `HOME` and its
+env file (`station.env` or `aihub.env`; station with `umask 0022` and nofile
+65536, AIHub with `umask 0077`), a crash is restarted with backoff, and stop
+sends SIGTERM then SIGKILL after 95 s for station and 20 s for AIHub.
+Service output goes to `<state>/host/logs/{station,aihub}.log` and the
+supervisor's own output to `<state>/host/logs/supervisor.log` (`0600`, 10
+MiB with one `.1` rotation); before every (re)launch the supervisor writes
+`--- polyforge start <ISO> ---`, and a failed start's issue is the last
+`pf daemon: ` line after the last marker. The read-only `hostop status`
+probes the page, preview and AIHub ports by connecting to `127.0.0.1`
+rather than calling `ss`, and `hostop start-host` starts the supervisor
+unless a live one, `hold`, an unfinished operation or a missing install
+stops it. A step process left behind by a station crash (it runs in its own
+session) is not ended by the supervisor.
+
+The station itself is the remote way in: when its own certificate pair
 (`<state>/host/tls/server.crt` with `server.key`) is there, it binds
 `0.0.0.0` and serves `https://` — on the loopback pair as on the external
 address — with that self-signed certificate; without the pair it stays on
-plain HTTP on loopback. A Mac local host runs no units (the app supervises
-its processes) and adds its built-in `tailscaled` beside them, which is
-not among the readiness probes below.
+plain HTTP on loopback. A Mac local host is supervised by the app and adds
+its built-in `tailscaled` beside the two services, which is not among the
+readiness probes below.
 
 Readiness, without credentials (all four checks must pass; the two page
 probes read the loopback pair over `https`, skipping certificate
@@ -385,7 +409,7 @@ Settings → 主机 → 健康检查 (`packages/host/src/host-health.ts`, polyfo
 
 On native Linux the check does not accept `prune` (400). The health run has `native: true` from its start; when the reads finish it adds:
 
-- `services: {aihub, station, hold, unfinished}`. Each of the two `polyforge-*.service` units is read with `/usr/bin/systemctl show --all --property=ActiveState,UnitFileState`. Each result is `{active: 'active'|'inactive'|'failed'|'transitioning'|'unknown', enabled: boolean|null}` (`true` when `UnitFileState` is `enabled`, `null` when systemd did not answer). `hold` and `unfinished` are `boolean|null` (`null` for unreadable metadata), from presence of `<state>/host/hold` and `<state>/host/host-op.json`. No file is opened, and neither a prepared version nor a completed operation record counts.
+- `services: {aihub, station, hold, unfinished}`. Each of the two `polyforge-*.service` units is still read with `/usr/bin/systemctl show --all --property=ActiveState,UnitFileState` (the supervisor's own state is not reported here). Each result is `{active: 'active'|'inactive'|'failed'|'transitioning'|'unknown', enabled: boolean|null}` (`true` when `UnitFileState` is `enabled`, `null` when systemctl did not answer). `hold` and `unfinished` are `boolean|null` (`null` for unreadable metadata), from presence of `<state>/host/hold` and `<state>/host/host-op.json`. No file is opened, and neither a prepared version nor a completed operation record counts.
 - `tailscale`: `unavailable`, `signed-out`, `not-running`, `no-certificate`, `serve-unavailable`, `serve-not-ready`, or `serving`. The embedded node's own CLI — `<install>/current/tailscale/tailscale --socket=<state>/tailscale/tailscaled.sock status --json --peers=false` — checks the backend and certificate domain; `serve status --json` (the same binary and socket) checks that `<dns>:443` proxies `/` to `http://127.0.0.1:P` and `<dns>:8443` to `P+1`. The probe never uses `sudo`. Serve configuration is not evidence of client connectivity.
 - `disk` (state) and `installDisk` (running installation) report the holding mount's `{path, totalBytes, usedBytes, availableBytes}`, when readable.
 

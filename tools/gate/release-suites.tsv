@@ -36,4 +36,4 @@ tools/release/lib/gates/trust-chain.py	step	gates（门 2、6）	只在发版跑
 tools/release/vm/vm-check.sh	step	gates（门 5）	只在发版跑	只读检查真实分发 VM 的暴露面
 apps/android/e2e/check_apk_hooks.py	step	gates（门 4）	只在发版跑	要本次发版的 APK
 tools/release/lib/smoke/android-smoke.py	step	android-smoke	只在发版跑	要本次 APK、离线安卓工具链和 Redroid
-tools/release/lib/smoke/host-smoke.sh	step	host-smoke	G5.host-native（hostop 的生命周期测试，假 systemd）	要本次的原生主机包和一次性的 systemd 特权容器（root 与 sudo 账户各一台）：只在发版跑
+tools/release/lib/smoke/host-smoke.sh	step	host-smoke	G5.host-native（hostop 的生命周期测试）	要本次的原生主机包和一次性的无特权 Ubuntu 容器（无 systemd、无 sudo，root 与普通账户各一台）：只在发版跑
