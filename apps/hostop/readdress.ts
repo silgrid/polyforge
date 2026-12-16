@@ -5,7 +5,7 @@ import { OpError, type HostPlatform, type Outcome } from './operations.ts';
 export interface ReaddressPlatform extends Pick<HostPlatform, 'now' | 'sleep' | 'pageReady'> {
   /** Rewrites host.json and station.env to the address, optionally signing a fresh certificate pair for it. */
   readdressApply(address: string, rotateCert: boolean): Promise<void>;
-  /** Restarts the station: its systemd unit on Linux, the app's supervised services on the Mac. */
+  /** Restarts the station through hold on the host's supervised services. */
   readdressRestart(): Promise<void>;
 }
 

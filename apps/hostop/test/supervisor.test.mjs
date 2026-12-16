@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
-import { currentOwner } from '@polyforge/host';
+import { currentOwner, isHostOpOwnerAlive } from '@polyforge/host';
 import { buildHostop } from '../build.mjs';
 import { linuxPlatform } from '../linux.ts';
 import {
@@ -40,7 +40,7 @@ async function freePort() {
 }
 const onceExit = child => new Promise(resolve => child.once('exit', (code, signal) => resolve([code, signal])));
 const writeRecord = (hostDir, record) => writeFileSync(join(hostDir, 'supervisor.json'), `${JSON.stringify(record)}\n`, { mode: 0o600 });
-async function makeHost(t, { crash = false } = {}) {
+async function makeHost(t, { crash = false, slowTerm = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'hostop-supervisor-'));
   const account = { name: 'fixture', uid: 1000, home: join(root, 'account') };
   const install = join(account.home, '.local/lib/polyforge'), state = join(account.home, '.local/state/polyforge/station');
@@ -62,13 +62,16 @@ createServer((req, res) => { res.writeHead(401, { 'content-type': 'application/j
   .listen(Number(listen.slice(index + 1)), listen.slice(0, index) || '127.0.0.1');
 `);
   writeFileSync(join(release, 'station/station.mjs'), `import { createServer } from 'node:net';
-if (process.env.STATION_MODE === 'crash') { process.stdout.write('station crash\\n'); process.exit(1); }
+const mode = process.env.STATION_MODE;
+if (mode === 'crash') { process.stdout.write('station crash\\n'); process.exit(1); }
 createServer(socket => socket.end()).listen(Number(process.env.PF_STATION_PORT), '127.0.0.1');
+if (mode === 'slow-stop') process.on('SIGTERM', () => { setTimeout(() => process.exit(0), 1500); });
 `);
   writeFileSync(join(hostDir, 'host.json'),
     JSON.stringify({ port, aihubPort, origin: `http://127.0.0.1:${port}`, preview: `http://127.0.0.1:${port + 1}` }) + '\n');
   writeFileSync(join(hostDir, 'station.env'),
-    `PF_STATION_PORT=${port}\nPF_STATION_AIHUB_PORT=${aihubPort}\nPATH=/usr/bin:/bin\nLANG=C.UTF-8\n${crash ? 'STATION_MODE=crash\n' : ''}`);
+    `PF_STATION_PORT=${port}\nPF_STATION_AIHUB_PORT=${aihubPort}\nPATH=/usr/bin:/bin\nLANG=C.UTF-8\n` +
+    `${crash ? 'STATION_MODE=crash\n' : slowTerm ? 'STATION_MODE=slow-stop\n' : ''}`);
   writeFileSync(join(hostDir, 'aihub.env'), `PF_AIHUB_LISTEN=127.0.0.1:${aihubPort}\n`);
   symlinkSync(`releases/${version}`, join(install, 'current'));
   await buildHostop(join(release, 'hostop/hostop.mjs'), [{ name: 'fixture-paths', setup(builder) {
@@ -201,6 +204,35 @@ test('stop clears services left behind when the supervisor was killed', { ...asL
   assert.equal(await probePort(f.port), false);
   assert.equal(await probePort(f.aihubPort), false);
 });
+test('startHost takes over services left by a killed supervisor before starting fresh ones', { ...asLinux, timeout: 20_000 }, async t => {
+  const f = await makeHost(t, { slowTerm: true });
+  const { child, exit } = f.start();
+  await waitUntil(async () => !!liveSupervisor(f.hostDir) && await probePort(f.port));
+  const old = readSupervisor(f.hostDir);
+  const oldStation = { ...old.services.station, bootId: old.bootId }, oldAihub = { ...old.services.aihub, bootId: old.bootId };
+  child.kill('SIGKILL');
+  assert.deepEqual(await exit, [null, 'SIGKILL']);
+  assert.equal(liveSupervisor(f.hostDir), undefined);
+  assert.equal(await probePort(f.port), true);
+  assert.deepEqual(await startHost(f.account, f.paths), { started: true });
+  const takeover = readSupervisor(f.hostDir);
+  assert.notEqual(takeover.pid, old.pid);
+  assert.equal(liveSupervisor(f.hostDir)?.pid, takeover.pid);
+  assert.equal(takeover.services.station?.pid, oldStation.pid);
+  assert.equal(takeover.services.aihub?.pid, oldAihub.pid);
+  await waitUntil(() => {
+    const next = readSupervisor(f.hostDir);
+    return next?.services.station?.pid !== oldStation.pid && next?.services.aihub?.pid !== oldAihub.pid &&
+      !isHostOpOwnerAlive(oldStation) && !isHostOpOwnerAlive(oldAihub);
+  });
+  await waitUntil(async () => await probePort(f.port) && await probePort(f.aihubPort));
+  const fresh = readSupervisor(f.hostDir);
+  assert.equal(liveSupervisor(f.hostDir)?.pid, takeover.pid);
+  assert.notEqual(fresh.services.station?.pid, oldStation.pid);
+  assert.equal(isHostOpOwnerAlive(oldStation), false);
+  assert.equal(isHostOpOwnerAlive(oldAihub), false);
+  assert.equal(isHostOpOwnerAlive({ ...fresh.services.station, bootId: fresh.bootId }), true);
+});
 test('startHost reports hold, operation, not-installed and launch failures without touching hold', async t => {
   const root = mkdtempSync(join(tmpdir(), 'hostop-starthost-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -252,7 +284,7 @@ test('service commands follow current with the documented environments, umasks a
     '--data-dir', join(paths.state, 'aihub', 'data'), '--listen', '127.0.0.1:8555']);
   assert.deepEqual(hub.options, { cwd: '/', env: { HOME: account.home, PATH: systemPath, LANG: 'C.UTF-8',
     PF_AIHUB_BUILTIN: '1', PF_AIHUB_LISTEN: '127.0.0.1:8555', EXTRA: 'value=with=equals' } });
-  assert.deepEqual(station.args, ['-c', 'umask 0022; ulimit -n 65536; exec "$@"', 'polyforge-supervisor',
+  assert.deepEqual(station.args, ['-c', 'umask 0022; ulimit -n 65536 2>/dev/null || ulimit -n "$(ulimit -Hn)"; exec "$@"', 'polyforge-supervisor',
     join(dir, 'runtime/bin/node'), join(dir, 'station/station.mjs')]);
   assert.deepEqual(station.options, { cwd: '/', env: { HOME: account.home, PATH: '/custom/bin', LANG: 'en_US.UTF-8', PF_STATION_PORT: '30141', POLYFORGE_X: '1' } });
   writeFileSync(join(hostDir, 'aihub.env'), 'EXTRA=only\n');

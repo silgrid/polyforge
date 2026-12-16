@@ -164,7 +164,7 @@ export function serviceSpecs(account: Account, paths: HostPaths): ServiceSpec[] 
         if (!dir) return undefined;
         return {
           file: '/bin/sh',
-          args: ['-c', 'umask 0022; ulimit -n 65536; exec "$@"', 'polyforge-supervisor',
+          args: ['-c', 'umask 0022; ulimit -n 65536 2>/dev/null || ulimit -n "$(ulimit -Hn)"; exec "$@"', 'polyforge-supervisor',
             join(dir, 'runtime/bin/node'), join(dir, 'station/station.mjs')],
           options: { cwd: '/', env: { HOME: account.home, ...readEnvFile(join(hostDir, 'station.env')) } },
         };
@@ -194,8 +194,8 @@ async function waitDead(owner: HostOpOwner, timeoutMs: number,
     await pause(Math.min(200, Math.max(1, deadline - now())));
   }
 }
-async function stopStaleServices(hostDir: string, deps: SupervisorDeps, timeouts: { station: number; aihub: number }): Promise<void> {
-  const record = readSupervisor(hostDir);
+async function stopStaleServices(record: SupervisorRecord | undefined, deps: SupervisorDeps,
+  timeouts: { station: number; aihub: number }): Promise<void> {
   if (!record) return;
   const alive = deps.alive ?? isHostOpOwnerAlive;
   const kill = deps.kill ?? ((pid: number, signal: 'SIGTERM' | 'SIGKILL') => process.kill(pid, signal));
@@ -243,15 +243,17 @@ export async function supervise(account: Account, paths: HostPaths, deps: Superv
   const logDir = join(hostDir, 'logs'), logFile = join(logDir, 'supervisor.log');
   mkdirSync(logDir, { recursive: true, mode: 0o700 });
   const log = (line: string) => appendLog(logFile, line);
-  await stopStaleServices(hostDir, deps, {
-    station: deps.stopTimeouts?.station ?? STATION_STOP_MS, aihub: deps.stopTimeouts?.aihub ?? AIHUB_STOP_MS,
-  });
+  const previous = readSupervisor(hostDir);
   const record: SupervisorRecord = { v: 1, pid: owner.pid, bootId: owner.bootId, pidStart: owner.pidStart,
-    startedAt: new Date().toISOString(), version, services: {} };
+    startedAt: new Date().toISOString(), version, services: previous?.services ?? {} };
   const save = (services: Record<string, ServiceRecord>) => {
     record.services = services;
     writeAtomic(join(hostDir, 'supervisor.json'), Buffer.from(`${JSON.stringify(record)}\n`, 'utf8'), 0o600);
   };
+  save(record.services);
+  await stopStaleServices(previous, deps, {
+    station: deps.stopTimeouts?.station ?? STATION_STOP_MS, aihub: deps.stopTimeouts?.aihub ?? AIHUB_STOP_MS,
+  });
   save({});
   log(`supervisor started pid=${owner.pid} version=${version}`);
   const host = superviseHost(serviceSpecs(account, paths), {
@@ -332,7 +334,7 @@ export function createSupervisedServices(account: Account, paths: HostPaths, dep
         try { kill(record.pid, 'SIGTERM'); } catch { /* already gone */ }
         if (!await waitDead(record, supervisorMs, deps, alive)) throw new OpError('hostop-supervisor-stop-timeout');
       }
-      await stopStaleServices(hostDir, { ...deps, alive, kill }, { station: stationMs, aihub: hubMs });
+      await stopStaleServices(readSupervisor(hostDir), { ...deps, alive, kill }, { station: stationMs, aihub: hubMs });
       const { aihubPort } = readHostSettings(paths.state);
       const closed = await waitFor(async () => !await probe(port) && !await probe(aihubPort), portsMs, deps, 200);
       if (!closed) throw new OpError('hostop-supervisor-stop-timeout');
