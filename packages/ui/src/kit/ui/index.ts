@@ -16,3 +16,6 @@ export type { ToastOptions, ToastTone } from './toast.tsx';
 export { themeChoices, themeScheme, useDocumentTheme, useResolvedTheme } from './theme.ts';
 export type { Scheme, Theme, ThemeChoice } from './theme.ts';
 export { applyWindowChrome, setAppThemeSource } from './window-chrome.ts';
+export { ActionFeedback, useAction } from './useAction.tsx';
+export type { ActionFeedbackProps, ActionState } from './useAction.tsx';
+export { ACTION_SLOW_MS } from '../action.ts';
