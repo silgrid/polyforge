@@ -127,6 +127,19 @@ creates it and signs the default Cell in to it (`server`, `api_key` and
 `user_id` in the `[hub.default]` section of `config.toml`). There is no key to copy by hand. This does not
 import an old AIHub store.
 
+**Host state directory.** A native host keeps its engine and its
+configuration in its own state directory `<state>` — `/var/lib/polyforge/station`
+for a root install, `~/.local/state/polyforge/station` for an ordinary Linux
+account and for the Mac local host. The engine's data directory is
+`<state>/engine` (the daemon socket, cells and harness directories); the
+configuration is `<state>/config/config.toml`. The install writes both into
+the station's `station.env` (`POLYFORGE_DATA_DIR`, `POLYFORGE_CONFIG_DIR`).
+A pf already installed in the account (a v0.2 host, say) is unaffected: the
+host does not read, write or delete the account's `~/.local/share/polyforge`
+or `~/.config/polyforge`. When the preflight finds another pf running in the
+account, its warning says so and the install proceeds anyway — the new host
+uses its own directories and the two never meet.
+
 **Account boundary.** Install as root or as an ordinary account with sudo
 rights. For an ordinary account the dialog shows a **sudo 密码** (sudo
 password) field; leave it empty when sudo needs no password. Install and
