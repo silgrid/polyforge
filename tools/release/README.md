@@ -91,7 +91,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 
 ## 本地开发版客户端（`tools/dev-build.sh client`）
 
-与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不上频道、不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本缺省 `<客户端版本>-local.<UTC 分钟>`，写入 `Resources/release.json`（菜单「检查更新…」比较的版本），经 `PF_APP_RELEASE` 交给 `package:mac` / `package:linux`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。
+与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不上频道、不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本缺省 `<客户端版本>-local.<UTC 分钟>`，写入 `Resources/release.json`（菜单「检查更新…」比较的版本），经 `PF_APP_RELEASE` 交给 `package:mac` / `package:linux`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。开发版客户端有自己的应用身份：appId `dev.polyforge.client.dev`，productName 和应用名 `Polyforge Dev`（DMG 里是 `Polyforge Dev.app`，DMG / tar.gz 文件名不变），Electron 的 userData 目录为 `Polyforge Dev`（与 rc/正式版的 `dev.polyforge.client`、`Polyforge`、`polyforge-client` 分开），所以能和 rc/正式版同时安装、同时打开；开发版写入的 `Resources/release.json` 版本带 `-local.<时间>`，不在频道发布顺序里，「检查更新…」不会把它更新回频道版本。Mac 本机主机不分开：`~/.local/lib/polyforge` 与 `~/.local/state/polyforge/station` 由两个客户端共用，两个客户端同时开着时，只在其中一个里安装或启动本机主机。
 
 ## host-smoke
 

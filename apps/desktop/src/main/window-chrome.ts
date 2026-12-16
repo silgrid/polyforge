@@ -60,8 +60,8 @@ type ChromeOptions = Pick<BaseWindowConstructorOptions, 'title' | 'backgroundCol
  * move the window and keep clear of the traffic lights, centred in the TRAFFIC_LIGHT_ROW_HEIGHT top of the brand block and
  * the launcher strip. Other platforms keep the system title bar.
  */
-export function windowOptions(platform: string, dark: boolean): ChromeOptions {
-  const options: ChromeOptions = { title: WINDOW_TITLE, backgroundColor: windowBackground(dark) };
+export function windowOptions(platform: string, dark: boolean, title: string = WINDOW_TITLE): ChromeOptions {
+  const options: ChromeOptions = { title, backgroundColor: windowBackground(dark) };
   if (!windowChrome(platform)) return options;
   return { ...options, titleBarStyle: 'hiddenInset', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION } };
 }

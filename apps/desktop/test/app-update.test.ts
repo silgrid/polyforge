@@ -159,6 +159,17 @@ test('one check at a time; busy while it runs', async () => {
   assert.equal(update.busy, false);
 });
 
+test('a local dev client release never gets a channel app offered as an update', async () => {
+  const local = '0.3.0-local.20261216T0838';
+  for (const live of ['0.3.0-rc.5', '0.3.0', '0.3.0-dev.27']) {
+    const { update, calls } = fixture({ release: local, live: envelope => envelope(macPayload(live)) });
+    assert.deepEqual(await update.check(), { status: 'latest', current: local }, live);
+    assert.equal(await update.peek(), null, live);
+    assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] !== 'fetch'),
+      [['notice', `已是最新版本（${local}）`]], live);
+  }
+});
+
 test('no release (a package without the local host): no check at all', async () => {
   const { update, calls } = fixture({ release: undefined });
   assert.equal(update.available, false);

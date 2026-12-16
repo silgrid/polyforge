@@ -184,6 +184,8 @@ test('the menu offers open, pause or resume, install or update, login at startup
   assert.deepEqual(calls, ['open', 'pause:false', 'install', 'rollback', 'uninstall', 'login:false', 'quit']);
   const busy = darwinMenuItems({ phase: 'operating', paused: false, openAtLogin: false, step: 'migrate', offer: B }, actions);
   assert.deepEqual(labels(busy), ['主机操作进行中：migrate', '打开 Polyforge', '-', '开机自启', '-', '退出（停止本机主机）']);
+  const dev = darwinMenuItems({ phase: 'absent', paused: false, openAtLogin: false }, actions, 'Polyforge Dev');
+  assert.deepEqual(labels(dev), ['本机主机未安装', '打开 Polyforge Dev', '-', '安装本机主机', '开机自启', '-', '退出（停止本机主机）']);
 });
 
 test('the power blocker holds app suspension only while work runs', async () => {

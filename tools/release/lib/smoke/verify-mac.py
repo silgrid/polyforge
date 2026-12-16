@@ -1,16 +1,19 @@
 """Verify the Mac package of a full release (lib/smoke/verify-mac.py; from dev.22's verify-mac.py, itself from dev.16's):
-one top-level Polyforge.app; Resources/release.json = this release; app.asar carries W/source's build (package.json
-name polyforge-client, no top-level productName: userData stays polyforge-client); Info.plist names Polyforge (Dock);
-blockmap against the ZIP bytes; ad-hoc signature. Feature needles: update them here when a feature changes.
+one top-level Polyforge.app (Polyforge Dev.app and bundle id dev.polyforge.client.dev for a -local. dev client);
+Resources/release.json = this release; app.asar carries W/source's build (package.json name polyforge-client, no
+top-level productName, or productName Polyforge Dev in a dev client: userData stays polyforge-client / Polyforge Dev);
+Info.plist names the app (Dock); blockmap against the ZIP bytes; ad-hoc signature. Feature needles: update them here
+when a feature changes.
 Usage: verify-mac.py W ZIP_NAME VERSION   (W: the run directory; it writes W/mac-verify and W/mac-verify-asar)
-       verify-mac.py --static CLIENT_OUT PACKAGE_JSON   (RELFLOW C, INTEG before the freeze: only the checks of the client
-build, client_build_checks, on V/desktop/out and V/desktop/package.json; every failure listed, exit 1 on any)"""
+       verify-mac.py --static [--dev] CLIENT_OUT PACKAGE_JSON   (RELFLOW C, INTEG before the freeze: only the checks of
+the client build, client_build_checks, on V/desktop/out and V/desktop/package.json; every failure listed, exit 1 on any)
+       verify-mac.py --identity VERSION   (the app name and bundle id verify-mac.py expects for VERSION)"""
 import base64, gzip, hashlib, json, os, plistlib, re, stat, subprocess, zipfile, zlib
 import sys
 
 
 # --- client build checks (the app's out/ and package.json; also run alone by --static before the freeze)
-def client_build_checks(out_dir, package_json):
+def client_build_checks(out_dir, package_json, dev=False):
     """The feature needles of the client build. Returns (passed lines, failures): every check runs, so one run lists
     every stale or missing marker."""
     passed, failures = [], []
@@ -19,8 +22,12 @@ def client_build_checks(out_dir, package_json):
         (passed if cond else failures).append(what)
         return cond
     pkg = json.load(open(package_json))
-    need(pkg.get('name') == 'polyforge-client' and 'productName' not in pkg and pkg.get('version') == '0.3.0',
-         f'package.json name polyforge-client, no productName, version 0.3.0: {pkg.get("name")} {pkg.get("version")}')
+    if dev:
+        need(pkg.get('name') == 'polyforge-client' and pkg.get('productName') == 'Polyforge Dev' and pkg.get('version') == '0.3.0',
+             f'package.json name polyforge-client, productName Polyforge Dev, version 0.3.0: {pkg.get("name")} {pkg.get("productName")} {pkg.get("version")}')
+    else:
+        need(pkg.get('name') == 'polyforge-client' and 'productName' not in pkg and pkg.get('version') == '0.3.0',
+             f'package.json name polyforge-client, no productName, version 0.3.0: {pkg.get("name")} {pkg.get("version")}')
     main = open(f'{out_dir}/main/index.js', encoding='utf8').read()
     # 检查更新… reads the channel's signed mac envelope (dev key built in) and compares Resources/release.json; quitting
     # is one quit whose box offers 「强制退出」 over the launcher's launcher:force-quit; neither the Squirrel feed nor a
@@ -152,10 +159,24 @@ def client_build_checks(out_dir, package_json):
 # --- end client build checks
 
 
+def app_identity(version, dev=False):
+    """The Mac app name and bundle id expected for `version`; a -local. release is the local dev client."""
+    if dev or '-local.' in version:
+        return 'Polyforge Dev', 'dev.polyforge.client.dev'
+    return 'Polyforge', 'dev.polyforge.client'
+
+
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 
-if sys.argv[1:2] == ['--static']:
-    ok_lines, bad = client_build_checks(sys.argv[2], sys.argv[3])
+args = sys.argv[1:]
+dev_flag = '--dev' in args
+if dev_flag:
+    args.remove('--dev')
+if args[:1] == ['--identity']:
+    print(' '.join(app_identity(args[1])))
+    sys.exit(0)
+if args[:1] == ['--static']:
+    ok_lines, bad = client_build_checks(args[1], args[2], dev_flag)
     for line in ok_lines:
         print(f'PASS {line}')
     for line in bad:
@@ -163,7 +184,8 @@ if sys.argv[1:2] == ['--static']:
     print(f'verify-mac static: {len(ok_lines)} PASS, {len(bad)} FAIL')
     sys.exit(1 if bad else 0)
 
-W, ZIP_NAME, VERSION = sys.argv[1:4]
+W, ZIP_NAME, VERSION = args[:3]
+name, bundle_id = app_identity(VERSION, dev_flag)
 APPS = f'{W}/source/apps'  # the frozen commit's product tree (W/source is the whole checkout, its install at the root)
 rel = f'{APPS}/desktop/release'
 zip_path = f'{rel}/{ZIP_NAME}'
@@ -172,14 +194,14 @@ rcodesign = os.environ['RCODESIGN']  # mac.sh passes the kit's deps/ copy
 asar = f'{W}/source/node_modules/.bin/asar'  # the workspaces install hoists @electron/asar to the root
 assert not os.path.exists(out)
 subprocess.run(['unzip', '-q', zip_path, '-d', out], check=True)
-assert os.listdir(out) == ['Polyforge.app'], os.listdir(out)
-app = f'{out}/Polyforge.app'
+assert os.listdir(out) == [f'{name}.app'], os.listdir(out)
+app = f'{out}/{name}.app'
 info = plistlib.load(open(f'{app}/Contents/Info.plist', 'rb'))
-assert info['CFBundleName'] == 'Polyforge' and info['CFBundleExecutable'] == 'Polyforge', info
-assert info.get('CFBundleDisplayName', 'Polyforge') == 'Polyforge', info.get('CFBundleDisplayName')
-assert info['CFBundleIdentifier'] == 'dev.polyforge.client' and info['CFBundleShortVersionString'] == '0.3.0', info
+assert info['CFBundleName'] == name and info['CFBundleExecutable'] == name, info
+assert info.get('CFBundleDisplayName', name) == name, info.get('CFBundleDisplayName')
+assert info['CFBundleIdentifier'] == bundle_id and info['CFBundleShortVersionString'] == '0.3.0', info
 assert info['LSMinimumSystemVersion'] == '13.0', info['LSMinimumSystemVersion']  # electron-builder's default since the Kiri runtime (macOS 14) left the app
-print(f'PASS one top-level Polyforge.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
+print(f'PASS one top-level {name}.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
 release = json.load(open(f'{app}/Contents/Resources/release.json'))
 assert release == {'version': VERSION}, release
@@ -188,7 +210,7 @@ unpacked = f'{out}-asar'
 subprocess.run([asar, 'extract', f'{app}/Contents/Resources/app.asar', unpacked], check=True)
 for part in ('main/index.js', 'preload/index.js', 'preload/local-workstation.js', 'renderer/index.html'):
     assert sha(f'{unpacked}/out/{part}') == sha(f'{APPS}/desktop/out/{part}'), part
-ok_lines, bad = client_build_checks(f'{unpacked}/out', f'{unpacked}/package.json')
+ok_lines, bad = client_build_checks(f'{unpacked}/out', f'{unpacked}/package.json', dev_flag or '-local.' in VERSION)
 for line in bad:
     print(f'FAIL {line}')
 assert not bad, f'{len(bad)} client build check(s) failed (FAIL lines above)'
@@ -221,7 +243,8 @@ with zipfile.ZipFile(zip_path) as archive:
             closed.append(f'{item.filename} {stat.filemode(mode)}')
 assert not closed, f'{len(closed)} ZIP entries not readable by others: {closed[:10]}'
 print(f'PASS every ZIP entry readable by others, directories enterable ({len(zipped)} entries)')
-print('PASS app.asar: package.json name polyforge-client, no top-level productName (userData stays polyforge-client); '
+pkg_note = 'top-level productName Polyforge Dev (userData stays Polyforge Dev)' if (dev_flag or '-local.' in VERSION) else 'no top-level productName (userData stays polyforge-client)'
+print(f'PASS app.asar: package.json name polyforge-client, {pkg_note}; '
       'out/main, out/preload, out/renderer = W/source build; main has the mock keychain, hidden-inset title bar, '
       'Chinese app menu and the update wording (no 工作站/客户端, no 「Bundle」 in its notices)')
 raw = open(f'{zip_path}.blockmap', 'rb').read()
@@ -248,9 +271,9 @@ text = info.stdout
 print(f'INFO signature-info: exit {info.returncode}, cdhash entries {text.count("cdhash")}, ADHOC flags {text.count("ADHOC")}, '
       f'code_directory {text.count("code_directory")}')
 assert info.returncode == 0 and text.count('ADHOC') > 0
-main_info = subprocess.run([rcodesign, 'print-signature-info', f'{app}/Contents/MacOS/Polyforge'], capture_output=True, text=True,
+main_info = subprocess.run([rcodesign, 'print-signature-info', f'{app}/Contents/MacOS/{name}'], capture_output=True, text=True,
                            check=True).stdout
-assert 'flags: CodeSignatureFlags(ADHOC)' in main_info and 'identifier: dev.polyforge.client' in main_info, main_info[-800:]
+assert 'flags: CodeSignatureFlags(ADHOC)' in main_info and f'identifier: {bundle_id}' in main_info, main_info[-800:]
 assert os.path.exists(f'{app}/Contents/_CodeSignature/CodeResources')
-print('PASS ad-hoc signature: Contents/MacOS/Polyforge code directory flags ADHOC, identifier dev.polyforge.client; '
+print(f'PASS ad-hoc signature: Contents/MacOS/{name} code directory flags ADHOC, identifier {bundle_id}; '
       'CodeResources sealed')

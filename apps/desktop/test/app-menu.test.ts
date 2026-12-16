@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
-import { APP_NAME, applicationMenu, nameApp } from '../src/main/app-menu.ts';
+import { APP_NAME, appDisplayName, applicationMenu, nameApp } from '../src/main/app-menu.ts';
 import type { MenuActions } from '../src/main/app-menu.ts';
 
 function actions() {
@@ -73,19 +73,42 @@ test('the app is named Polyforge while userData stays in the polyforge-client di
   let pinned: string | undefined;
   const calls: string[] = [];
   const app = {
+    getName() { calls.push('getName'); return name; },
     getPath(key: 'userData') { calls.push(`getPath:${key}`); return pinned ?? `${appData}/${name}`; },
     setName(value: string) { calls.push(`setName:${value}`); name = value; },
     setPath(key: 'userData', path: string) { calls.push(`setPath:${key}`); pinned = path; },
   };
   assert.equal(nameApp(app), `${appData}/polyforge-client`);
-  assert.deepEqual(calls, ['getPath:userData', 'setName:Polyforge', 'setPath:userData']);
+  assert.deepEqual(calls, ['getPath:userData', 'getName', 'setName:Polyforge', 'setPath:userData']);
   assert.equal(name, APP_NAME);
   assert.equal(app.getPath('userData'), `${appData}/polyforge-client`);
+});
+
+test('the dev client keeps its own display name and userData directory, and its menus name it', () => {
+  // The packaged dev app carries top-level productName Polyforge Dev, so Electron's app name and userData use it.
+  const appData = '/Users/owner/Library/Application Support';
+  let name = 'Polyforge Dev';
+  let pinned: string | undefined;
+  const app = {
+    getName() { return name; },
+    getPath() { return pinned ?? `${appData}/${name}`; },
+    setName(value: string) { name = value; },
+    setPath(_key: 'userData', path: string) { pinned = path; },
+  };
+  assert.equal(appDisplayName('polyforge-client'), 'Polyforge');
+  assert.equal(appDisplayName('Polyforge Dev'), 'Polyforge Dev');
+  assert.equal(nameApp(app), `${appData}/Polyforge Dev`);
+  assert.equal(name, 'Polyforge Dev');
+  const menu = applicationMenu('darwin', actions().all, 'Polyforge Dev');
+  assert.equal(menu[0].label, 'Polyforge Dev');
+  assert.deepEqual(items(menu[0]).slice(0, 1), ['about:关于 Polyforge Dev']);
+  assert.ok(items(menu[0]).includes('quit:退出 Polyforge Dev'));
 });
 
 test('package.json: the bundle and Dock name is Polyforge, the runtime name that derives userData stays polyforge-client', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   // electron-builder uses build.productName for Polyforge.app and its Dock name.
+  assert.equal(pkg.build.appId, 'dev.polyforge.client');
   assert.equal(pkg.build.productName, APP_NAME);
   // Electron derives app.name, and with it userData, from a top-level productName before name: there must be none.
   assert.equal(pkg.name, 'polyforge-client');

@@ -1799,6 +1799,18 @@ open(f"{d}/out/main/ssh-session-X.js", "w").write('require("cpu-features") sshcr
 open(f"{d}/package.json", "w").write('{"name": "polyforge-client", "version": "0.3.0"}')
 PY
 ok 'verify-mac.py --static：客户端构建带齐全部标记 → 0' python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json"
+# The local dev client: Polyforge Dev.app and dev.polyforge.client.dev, and its packaged package.json names it.
+eq 'verify-mac.py --identity：开发版 app 名与 bundle id' 'Polyforge Dev dev.polyforge.client.dev' \
+  python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-local.20261216T0838
+eq 'verify-mac.py --identity：频道包 app 名与 bundle id' 'Polyforge dev.polyforge.client' \
+  python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-rc.26
+VMD=$T/vmd
+cp -a "$VMS" "$VMD"
+printf '{"name": "polyforge-client", "productName": "Polyforge Dev", "version": "0.3.0"}\n' > "$VMD/package.json"
+ok 'verify-mac.py --static --dev：开发版 package.json（productName Polyforge Dev）→ 0' \
+  python3 -I "$LIB/smoke/verify-mac.py" --static --dev "$VMD/out" "$VMD/package.json"
+no 'verify-mac.py --static：频道包不认顶层 productName → 失败' \
+  python3 -I "$LIB/smoke/verify-mac.py" --static "$VMD/out" "$VMD/package.json"
 sed -i 's/检查更新…//; $ a autoUpdater' "$VMS/out/main/index.js"
 VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json" 2>&1)
 VMS_RC=$?

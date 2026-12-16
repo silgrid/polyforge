@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { accessSync, constants, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildDmg, dmgContents, dmgTools, fileSha256, sameTree, treeOf } from './mac-dmg.mjs';
+import { identityArgs, identityFor, isDevClient } from './client-identity.mjs';
 
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
 const [mode, ...extraArgs] = process.argv.slice(2);
@@ -42,8 +43,11 @@ if (appRelease !== undefined && !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-
   throw new Error('PF_APP_RELEASE must be a release version such as 0.3.0-rc.5.');
 }
 
-const { version, build: { productName } } = JSON.parse(readFileSync('package.json', 'utf8'));
-// electron-builder names the bundle after build.productName (also the Dock name and CFBundleName).
+const dev = isDevClient(process.env);
+const { version, build } = JSON.parse(readFileSync('package.json', 'utf8'));
+// electron-builder names the bundle after productName (also the Dock name and CFBundleName); a dev build has its own.
+const { productName } = identityFor(dev, build);
+const identityFlags = identityArgs(dev);
 const appName = `${productName}.app`;
 const stem = `polyforge-client_${version}_mac_arm64-${identity ? 'signed' : 'adhoc'}`;
 const artifact = `${stem}.zip`;
@@ -64,7 +68,7 @@ mkdirSync('.cache', { recursive: true });
 const stage = mkdtempSync(join(realpathSync('.cache'), 'mac-package-'));
 const app = join(stage, 'mac-arm64', appName);
 const resources = join(app, 'Contents', 'Resources');
-const builderArgs = ['--arm64', '--publish', 'never', `--config.directories.output=${stage}`, `--config.mac.artifactName=${artifact}`];
+const builderArgs = ['--arm64', '--publish', 'never', `--config.directories.output=${stage}`, `--config.mac.artifactName=${artifact}`, ...identityFlags];
 
 try {
   run('npm', ['run', 'build']);

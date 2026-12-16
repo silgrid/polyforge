@@ -51,6 +51,7 @@ test('other platforms keep the system title bar for both windows', () => {
 test('every window title is fixed and never carries the workstation address', () => {
   for (const platform of ['darwin', 'linux', 'win32']) {
     for (const dark of [false, true]) assert.equal(windowOptions(platform, dark).title, 'Polyforge');
+    assert.equal(windowOptions(platform, false, 'Polyforge Dev').title, 'Polyforge Dev');
   }
 });
 

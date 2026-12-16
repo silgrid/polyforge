@@ -24,7 +24,7 @@ import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { parseHostCert } from '@polyforge/host';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
-import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
+import { appDisplayName, applicationMenu, nameApp } from './app-menu.ts';
 import { quitFlow } from './app-quit.ts';
 import type { HostMode } from './app-quit.ts';
 import { readLoginItem } from './host-mode.ts';
@@ -71,6 +71,8 @@ if (process.platform === 'darwin') {
   nameApp(app);
 }
 
+/** The app's display name: Polyforge for a channel package, Polyforge Dev for the local dev client. */
+const appName = appDisplayName(app.getName());
 const { fail: failText } = WORKSTATION_COPY;
 const launcherPath = join(__dirname, '../renderer/index.html');
 const launcherUrl = pathToFileURL(launcherPath).href;
@@ -490,7 +492,7 @@ function mainStage(): Stage {
     width: 1280, height: 840, minWidth: 600, minHeight: 460, show: false,
     // macOS: an inset title bar whose traffic lights sit in the host pages' top rows (the preload's windowChrome) and
     // the launcher page's top strip.
-    ...windowOptions(process.platform, nativeTheme.shouldUseDarkColors),
+    ...windowOptions(process.platform, nativeTheme.shouldUseDarkColors, appName),
   });
   // A new window starts with the launcher's page, which has no canvas of its own.
   windowCanvas = undefined;
@@ -1336,7 +1338,7 @@ void app.whenReady().then(() => {
       else event.preventDefault();
     });
   });
-  if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: APP_NAME });
+  if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: appName });
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform, {
     ...(appUpdate.available && { checkClientUpdate: () => { if (!quitting) void checkApp(); } }),
     // ⌘,: the shown page's 设置; the launcher's host list where no page shows or the page cannot (an older one).
@@ -1352,16 +1354,17 @@ void app.whenReady().then(() => {
       const shown = currentHost();
       if (shown && stage?.window.isVisible()) shown.contents.reloadIgnoringCache();
     },
-  })));
+  }, appName)));
   if (supportsLocal) {
     let tray: Tray | undefined;
     try { tray = new Tray(menuBarImage()); } catch (error) { console.error('Cannot show the menu bar item:', error); }
     darwinLocal = darwinLocalHost({
       paths: darwinPaths,
+      appName,
       clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
       changed: announce,
       tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
-      notify: body => new Notification({ title: APP_NAME, body }).show(),
+      notify: body => new Notification({ title: appName, body }).show(),
       confirm: async (message, confirm) => (await dialog.showMessageBox({ type: 'warning', message, buttons: ['取消', confirm], defaultId: 0, cancelId: 0 })).response === 1,
       async confirmUninstall() {
         const { response, checkboxChecked } = await dialog.showMessageBox({
