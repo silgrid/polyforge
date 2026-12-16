@@ -303,9 +303,21 @@ footer { padding: 0 16px 12px; color: var(--muted); font-size: 11px; text-align:
 .local-op-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .action-feedback { color: var(--muted); font-size: 12px; }
 .row-edit-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--desktop-scrim); }
-.row-edit-dialog { display: grid; gap: 8px; width: min(320px, calc(100% - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--desktop-dialog-shadow); }
+.row-edit-dialog { display: grid; gap: 8px; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--desktop-dialog-shadow); }
 .row-edit-dialog label { margin: 4px 0 0; }
 .row-edit-dialog input { width: 100%; }
 .row-edit-error { color: var(--red); font-size: 12px; }
 .row-edit-error:empty { display: none; }
 .row-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+/* The certificate check, matching WorkstationDialog's card and command blocks with the launcher's DOM styles. */
+.row-edit-cert { display: grid; gap: 6px; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
+.row-edit-cert h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.row-edit-note { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.row-edit-note code { font: 12px/1.5 var(--pf-font-mono); user-select: text; }
+.row-edit-fix { display: grid; gap: 6px; min-width: 0; }
+.row-edit-command { min-width: 0; margin: 0; padding: 7px 9px; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: 5px; background: var(--sub); font: 12px/1.5 var(--pf-font-mono); user-select: all; }
+.row-edit-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row-edit-copy .button { min-height: 24px; padding: 2px 8px; font-size: 12px; }
+.row-edit-dialog .row-edit-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 400; cursor: pointer; }
+.row-edit-dialog .row-edit-check input { width: auto; min-height: 0; }
+.row-edit-hint { margin: 0; color: var(--muted); font-size: 12px; }

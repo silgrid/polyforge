@@ -87,8 +87,8 @@ export type Launcher = {
   openWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   /** 「手动添加（高级）」: checks the address and key by signing in, saves the host, then opens it. */
   addWorkstation: (input: WorkstationDraft & { cert?: string; attempt?: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
-  /** A saved row's 编辑名称/地址: validates and saves the change. */
-  editWorkstation: (id: WorkstationId, change: { name?: string; origin?: string }) => Promise<WorkstationResult>;
+  /** A saved row's 编辑名称/地址: validates and saves the change; `cert` pins a verified self-signed certificate. */
+  editWorkstation: (id: WorkstationId, change: { name?: string; origin?: string; cert?: string }) => Promise<WorkstationResult>;
   /** 「测试」: checks the address and key without saving; `cert` pins a verified self-signed certificate. */
   testWorkstation: (input: { origin: string; key?: string; cert?: string; attempt?: string }) => Promise<WorkstationResult>;
   /** Abandons this launcher's test or add `attempt` still running. */
