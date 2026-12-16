@@ -42,6 +42,9 @@ const fakeHost = createServer((req, res) => {
     return res.end('{"ok":true}');
   }
   if (req.url === '/api/web-auth') return res.end(JSON.stringify({ enabled: true, authenticated: !!req.headers.cookie }));
+  // The host's version declaration, as the native host's /api/version answers it: openRemote reads it before a saved
+  // host's page loads.
+  if (req.url === '/api/version') return res.end(JSON.stringify({ version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' }));
   res.statusCode = 404;
   res.end('{}');
 });

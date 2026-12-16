@@ -5,7 +5,7 @@ import { expectSettingsPage, goToSettings, hostTab, settingsList } from './setti
 
 // The Mac app's host bridge (window.polyforgeClient.workstations), faked in the page: each call is recorded, and a test
 // sets the next results through window.__fakeResults.
-type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string };
+type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; offlineReason?: 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired' };
 type Fake = { rows: Row[] };
 type Call = [string, ...unknown[]];
 
@@ -158,6 +158,13 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect.poll(() => named(page, 'open')).toHaveLength(4);
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(summary(page)).toBeFocused();
+});
+
+test("an offline row with a reason says why instead of its address, the row's port and the preview port with it @host30", async ({ page }) => {
+  await openSignedIn(page, { rows: [localRow(), { ...lab, offlineReason: 'unreachable' }] });
+  await summary(page).click();
+  await expect(options(page).getByRole('button', { name: /^实验室/ }))
+    .toHaveText(/^实验室连不上主机；请检查网络，并在防火墙放行 30141 与 30142（预览端口）。离线$/);
 });
 
 test('「添加远程主机」 takes the name, address and typed key, and shows a refusal under its field', async ({ page }, info) => {

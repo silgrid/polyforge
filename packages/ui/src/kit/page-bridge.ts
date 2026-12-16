@@ -11,6 +11,12 @@ export type WindowChrome = {
   onFullScreenChange(listener: (fullScreen: boolean) => void): () => void;
 };
 export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
+/**
+ * Why a saved remote host is offline: the reasons the existing probes and sign-ins already classify — a host that
+ * cannot be reached (firewall the row's port and the one after it, the preview port), a pinned certificate the host
+ * no longer serves, a host version this client cannot work with, or a saved key the host refused.
+ */
+export type WorkstationOfflineReason = 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired';
 export type SshFailureCode =
   | 'invalid' | 'busy' | 'not-found' | 'unreachable' | 'timeout'
   | 'host-unknown' | 'host-changed'

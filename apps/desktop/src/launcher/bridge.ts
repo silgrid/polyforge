@@ -1,4 +1,4 @@
-import type { ClientWorkstation, WorkstationId, WorkstationResult } from '../shared/client-app-bridge.ts';
+import type { ClientWorkstation, SshTarget, WorkstationId, WorkstationResult } from '../shared/client-app-bridge.ts';
 import type { NativeRemoteBridge, NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 
 export const NATIVE_SETUP = {
@@ -37,6 +37,11 @@ export type LocalOpView = {
 /** An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;
 /**
+ * An offline remote row's 「管理（SSH）」: the host's saved SSH target (install-or-repair target, remote-install.ts),
+ * null without one — the native setup dialog opens unfilled.
+ */
+export const MANAGE_WORKSTATION = { invoke: 'launcher:manage-workstation' } as const;
+/**
  * Whether the app shows dark colours (nativeTheme.shouldUseDarkColors, the source of the window background): read
  * synchronously at page load, then sent on each change. prefers-color-scheme does not follow nativeTheme on Linux.
  */
@@ -71,6 +76,8 @@ export type Launcher = {
   onLocalOp: (listener: (view: LocalOpView | null) => void) => void;
   /** An unreachable tailnet row's 「删除此条目」: removes the saved host from this Mac, asking first. */
   removeWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
+  /** An offline remote row's 「管理（SSH）」: the host's saved SSH target to prefill the native setup dialog, null without one. */
+  manageWorkstation: (id: WorkstationId) => Promise<SshTarget | null>;
   onStatus: (listener: (message: string, busy: boolean) => void) => void;
   /** The quit view's state (QUIT_STATUS) and its 「强制退出」 (FORCE_QUIT). */
   onQuit: (listener: (view: QuitView) => void) => void;

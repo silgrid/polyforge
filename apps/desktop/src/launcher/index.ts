@@ -65,6 +65,18 @@ function badge(row: LauncherWorkstation) {
   return row.status === 'unchecked' ? '' : copy.settings.status[row.status];
 }
 
+/** An offline remote row's reason sentence, from why the probes and sign-ins already classified it. */
+function offlineText(row: LauncherWorkstation) {
+  const reason = row.offlineReason;
+  if (!reason || row.local || row.legacy || row.status !== 'offline') return '';
+  if (reason === 'unreachable') {
+    let port = 443;
+    try { port = Number(new URL(row.origin).port) || 443; } catch { /* the saved address is a full origin; keep 443 */ }
+    return copy.offline.unreachable(port);
+  }
+  return copy.offline[reason];
+}
+
 /** This Mac's own row's button, by the row's phase: install while the host is absent, start while it is stopped. */
 const localLabel = { absent: '安装', stopped: '启动', running: '打开' } as const;
 /** A saved tailnet host this app cannot reach: the row names it and offers only its removal. */
@@ -118,7 +130,7 @@ function renderHosts() {
       button.textContent = localLabel[row.localPhase ?? 'running'];
     }
     const hint = Object.assign(document.createElement('span'), {
-      className: 'host-hint', id: `host-hint-${row.id}`, textContent: row.local ? copy.menu.localHint : row.origin,
+      className: 'host-hint', id: `host-hint-${row.id}`, textContent: row.local ? copy.menu.localHint : offlineText(row) || row.origin,
     });
     const described = [hint.id];
     item.append(button, hint);
@@ -126,7 +138,16 @@ function renderHosts() {
     if (text) {
       const state = Object.assign(document.createElement('span'), { className: `badge ${row.status}`, id: `host-status-${row.id}`, textContent: text });
       described.push(state.id);
-      item.append(state);
+      if (offlineText(row)) {
+        // An offline remote row: the badge column holds the mark with the reason's two ways in — open again, or the SSH side.
+        const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools' });
+        const reconnect = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: copy.offline.reconnect });
+        reconnect.addEventListener('click', () => { void open(row); });
+        const manageButton = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: copy.offline.manage });
+        manageButton.addEventListener('click', () => { void manageHost(row); });
+        tools.append(state, reconnect, manageButton);
+        item.append(tools);
+      } else item.append(state);
     }
     if (row.local && localOp) item.append(renderLocalOp(row, described));
     if (row.legacy) {
@@ -222,6 +243,18 @@ async function removeRow(row: LauncherWorkstation) {
     showStatus(result.ok ? '' : result.message);
   } catch {
     showStatus(`无法移除${TERM.host}，请重试。`);
+  }
+}
+
+/** An offline remote row's 「管理（SSH）」: the native setup dialog over the host's saved SSH target, unfilled without one. */
+async function manageHost(row: LauncherWorkstation) {
+  if (busy) return;
+  try {
+    const initial = await window.polyforgeLauncher.manageWorkstation(row.id);
+    const { openNativeSetup } = await import('./native-setup.tsx');
+    await openNativeSetup(nativeSetup, initial ?? undefined);
+  } catch {
+    showStatus('无法打开原生主机管理，请重试。');
   }
 }
 

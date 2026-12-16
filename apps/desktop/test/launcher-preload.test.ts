@@ -24,6 +24,7 @@ test('the launcher bridge reaches the main process through its own channels', as
   await bridge.localAction('install');
   await bridge.localAction('start');
   await bridge.removeWorkstation('r-0123456789abcdef');
+  await bridge.manageWorkstation('r-0123456789abcdef');
   await bridge.forceQuit();
   assert.deepEqual(sent, [
     ['sendSync', 'launcher:theme'],
@@ -33,6 +34,7 @@ test('the launcher bridge reaches the main process through its own channels', as
     ['invoke', 'launcher:local-action', 'install'],
     ['invoke', 'launcher:local-action', 'start'],
     ['invoke', 'launcher:remove-workstation', 'r-0123456789abcdef'],
+    ['invoke', 'launcher:manage-workstation', 'r-0123456789abcdef'],
     ['invoke', 'launcher:force-quit'],
   ]);
   // The native setup's own four channels.
@@ -57,7 +59,8 @@ test('the launcher\'s list, status, local operation, quit and theme arrive from 
   bridge.onLocalOp(view => heard.push(['op', view]));
   bridge.onQuit(view => heard.push(['quit', view]));
   bridge.onTheme(dark => heard.push(['theme', dark]));
-  const rows: LauncherWorkstation[] = [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'offline', localPhase: 'stopped' }];
+  const rows: LauncherWorkstation[] = [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'offline', localPhase: 'stopped' },
+    { id: 'r-0123456789abcdef', local: false, name: '办公室', origin: 'https://office.example.com:8443', status: 'offline', offlineReason: 'unreachable' }];
   const op: LocalOpView = { kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files' };
   ipc.emit('launcher:workstations-changed', {}, rows);
   ipc.emit('launcher:status', {}, '正在启动主机…', true);

@@ -1,4 +1,4 @@
-import type { WorkstationStatus } from '@polyforge/ui/kit/browser';
+import type { WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
 import {
   app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
   WebContentsView,
@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, LOCAL_OP, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
+  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
   THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
@@ -18,7 +18,7 @@ import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_C
   githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isUpdateChannel, UPDATE_CHANNELS } from '@polyforge/contract';
 import type {
-  ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
+  ClientWorkstation, SshTarget, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -45,7 +45,8 @@ import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
-import { NativeClientError } from '../shared/native-remote.ts';
+import { hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
+import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -203,7 +204,8 @@ let currentId: WorkstationId | undefined;
 let stage: Stage | undefined;
 /** The launcher's page in that window: its own preload and the default session. */
 let launcher: WebContentsView | undefined;
-const statuses = new Map<WorkstationId, { status: WorkstationStatus; checkedAt: number }>();
+/** Each remote host's last known status, and why it is offline when it is (the row's reason line). */
+const statuses = new Map<WorkstationId, { status: WorkstationStatus; checkedAt: number; reason?: WorkstationOfflineReason }>();
 const probes = new Map<WorkstationId, Promise<void>>();
 /** One switch at a time: concurrent opens and adds are busy. */
 let switching = false;
@@ -299,9 +301,11 @@ function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
     localPhase: existsSync(darwinPaths.current) ? darwinLocal?.running ? 'running' : 'stopped' : 'absent',
   }] : [];
   for (const row of remotes.list()) {
+    const saved = statuses.get(row.id);
     rows.push({
       id: row.id, local: false, name: row.name, origin: row.origin, current: viewer === row.id,
-      status: statuses.get(row.id)?.status ?? 'unchecked',
+      status: saved?.status ?? 'unchecked',
+      ...(saved?.status === 'offline' && saved.reason && { offlineReason: saved.reason }),
       proxy: row.proxy ?? 'system',
       // A host on a tailnet: this app has no node that reaches it any more, so the row only offers its removal.
       ...(isTailnetOrigin(row.origin) && { legacy: true as const }),
@@ -330,10 +334,13 @@ function announce() {
   }
 }
 
-function setStatus(id: WorkstationId, status: WorkstationStatus) {
-  const before = statuses.get(id)?.status;
-  statuses.set(id, { status, checkedAt: Date.now() });
-  if (before !== status) announce();
+/** Notes the host's status; `reason` why it is offline, cleared by every answer that says otherwise. */
+function setStatus(id: WorkstationId, status: WorkstationStatus, reason?: WorkstationOfflineReason) {
+  const before = statuses.get(id);
+  const entry: { status: WorkstationStatus; checkedAt: number; reason?: WorkstationOfflineReason } =
+    { status, checkedAt: Date.now(), ...(status === 'offline' && reason && { reason }) };
+  statuses.set(id, entry);
+  if (before?.status !== status || before?.reason !== entry.reason) announce();
 }
 
 function noteResult(id: WorkstationId | undefined, result: WorkstationResult) {
@@ -379,8 +386,10 @@ function applyProxy(origin: string, cert?: string): Promise<void> {
 function probeHost(row: RemoteRecord): Promise<void> {
   const running = probes.get(row.id);
   if (running) return running;
-  const task = remoteSession(row.origin, row.cert).then(profile => probe(netRequest(net, profile, row.origin))).then(status => {
-    if (remotes.get(row.id)?.origin === row.origin) setStatus(row.id, status);
+  const task = remoteSession(row.origin, row.cert).then(profile => probe(netRequest(net, profile, row.origin))).then(answer => {
+    if (remotes.get(row.id)?.origin === row.origin) {
+      setStatus(row.id, answer.status, answer.status === 'offline' ? offlineReasonOf(answer.code, row.cert !== undefined) : undefined);
+    }
   }).finally(() => probes.delete(row.id));
   probes.set(row.id, task);
   return task;
@@ -659,6 +668,23 @@ async function withSwitch<T extends object>(task: () => Promise<WorkstationResul
   finally { switching = false; }
 }
 
+/**
+ * The host's /api/version declaration in its own partition (its pinned certificate, its proxy): the same probe the
+ * native connect runs (below, native.version). `null`: no answer, not a verdict — the open goes on; a bad answer
+ * (`info: undefined`, a status that is not 200 or a body that is not the declaration) is one.
+ */
+async function hostVersionAnswer(row: RemoteRecord): Promise<{ info: unknown } | null> {
+  try {
+    const profile = workstationSession(row.origin, false, row.cert);
+    await partitions.prepare(profile, row.origin, row.cert);
+    const answer = await netCall(net, profile, row.origin, '/api/version', {
+      method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
+    });
+    if (answer.status !== 200) return { info: undefined };
+    try { return { info: JSON.parse(answer.body.toString('utf8')) as unknown }; } catch { return { info: undefined }; }
+  } catch { return null; }
+}
+
 /** Signs in with the saved key, loads a new page hidden and shows it; a failure leaves the shown page. */
 async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   const cached = hosts.get(row.id);
@@ -671,7 +697,20 @@ async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   if (key === undefined) return authFailure('key-rejected', row.name);
   const signedIn = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
   noteResult(row.id, signedIn);
-  if (!signedIn.ok) return signedIn;
+  if (!signedIn.ok) {
+    // The saved key was refused: the row says why the host cannot be opened without a new one.
+    if (signedIn.code === 'key-rejected') setStatus(row.id, 'offline', 'auth-expired');
+    return signedIn;
+  }
+  // The host's own declaration before its page loads: a version this build cannot work with stays offline, in its words.
+  const answered = await hostVersionAnswer(row);
+  const issue = answered && hostVersionIssue(answered.info, (release ?? app.getVersion()).replace(/^v/, ''), NATIVE_MIN_HOST);
+  if (issue) {
+    const words = WORKSTATION_COPY.offline.version;
+    setStatus(row.id, 'offline', 'incompatible');
+    return switchFailure(issue.issue === 'invalid' ? words.invalid
+      : issue.issue === 'host-outdated' ? words.host(issue.need) : words.client(issue.need));
+  }
   if (quitting || remotes.get(row.id)?.origin !== row.origin) return notFound();
   const host = createHostView(row.id, row.origin, row.cert);
   const loaded = await loadHost(host);
@@ -907,6 +946,13 @@ ipcMain.handle(REMOVE_WORKSTATION.invoke, async (event, id: unknown): Promise<Wo
     buttons: ['取消', settings.removeConfirm], defaultId: 0, cancelId: 0 };
   const answer = await (stage ? dialog.showMessageBox(stage.window, ask) : dialog.showMessageBox(ask));
   return answer.response === 1 ? removeSaved(id) : { ok: true };
+});
+// An offline remote row's 「管理（SSH）」: the host's saved SSH target, to prefill the native setup dialog with.
+ipcMain.handle(MANAGE_WORKSTATION.invoke, async (event, id: unknown): Promise<SshTarget | null> => {
+  if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
+  await remotesLoaded;
+  if (typeof id !== 'string' || !remotes.get(id)) return null;
+  return (await remoteInstall.targets())[id] ?? null;
 });
 
 // ---- IPC: host pages ----
