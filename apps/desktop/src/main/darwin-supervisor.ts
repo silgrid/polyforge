@@ -1,8 +1,11 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const POLL_MS = 200;
 const CRASH_WINDOW_MS = 5 * 60_000;
+// One kept generation past the live file, like the v0.2 daemon.log's 10 MiB cap.
+const LOG_LIMIT = 10 * 1024 * 1024;
 // The third service is the host's own Tailscale node: it runs beside the readiness chain, so its exit never says the
 // host is crash-looping (its own backoff is all it gets).
 type Service = 'aihub' | 'station' | 'tailscaled';
@@ -20,15 +23,31 @@ type Options = {
   holdPath: string;
   /** The built-in AIHub's loopback port (host.json `aihubPort`): 8420 until an installation chose another. */
   aihubPort?: number;
+  /** `<state>/host/logs`: each service's stdout and stderr land in `<logDir>/<service>.log` (nothing when unset). */
+  logDir?: string;
   /** A service's command; undefined (only the node's, while host.json turns it off) is never started. */
   command(service: Service): Command | undefined;
   hostOpActive?(): boolean;
   onCrashLoop?(service: Service): void;
 };
 type Dependencies = {
-  spawn(command: Command): Task['child'];
+  spawn(command: Command, service: Service): Task['child'];
   probeHub(): Promise<boolean>;
 };
+
+/** The host's own log file: created 0600 for append (the directory too when missing); over the limit the current
+ * file becomes the only kept generation `.1` before the new one opens. */
+export function openHostLog(file: string): number {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  rotateHostLogIfOversize(file);
+  return openSync(file, 'a', 0o600);
+}
+
+/** A running child's fd keeps appending to whatever the file is named now, so a mid-append rotation only moves
+ * the current file aside once — the next start opens a fresh one. */
+export function rotateHostLogIfOversize(file: string): void {
+  try { if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`); } catch { /* nothing there yet */ }
+}
 
 /** The readiness probe of the app-spawned AIHub: 401 AUTH-401 from its loopback listener. */
 export function probeHubAt(aihubPort: number) {
@@ -41,13 +60,19 @@ export function probeHubAt(aihubPort: number) {
   };
 }
 
-const defaults = (opts: Options): Dependencies => ({
-  spawn: ({ file, args, options }) => spawn(file, args, { ...options, stdio: 'ignore' }),
+export const supervisorDefaults = (opts: Options): Dependencies => ({
+  // An append fd per service (the child keeps its own copy; a pipe would EPIPE the services when the app dies).
+  spawn: ({ file, args, options }, service) => {
+    const log = opts.logDir === undefined ? undefined : openHostLog(join(opts.logDir, `${service}.log`));
+    try {
+      return spawn(file, args, { ...options, stdio: log === undefined ? 'ignore' : ['ignore', log, log] });
+    } finally { if (log !== undefined) closeSync(log); }
+  },
   probeHub: probeHubAt(opts.aihubPort ?? 8420),
 });
 
 // Main process only. Host operations change the hold file, not the supervisor.
-export function superviseDarwinHost(options: Options, deps: Dependencies = defaults(options)) {
+export function superviseDarwinHost(options: Options, deps: Dependencies = supervisorDefaults(options)) {
   const slot = (): Slot => ({ failedAt: 0, delay: 0 });
   const services = { aihub: slot(), station: slot(), tailscaled: slot() };
   const { aihub, station, tailscaled } = services;
@@ -74,7 +99,7 @@ export function superviseDarwinHost(options: Options, deps: Dependencies = defau
     try { own = command(); } catch { failed(service, false); return; }
     if (!own) return;
     let child: Task['child'];
-    try { child = deps.spawn(own); }
+    try { child = deps.spawn(own, service); }
     catch { failed(service, false); return; }
     const task: Task = { child, stopping: false, ready: false, probing: false };
     state.task = task;
@@ -137,7 +162,11 @@ export function superviseDarwinHost(options: Options, deps: Dependencies = defau
     }
   }
 
-  const poll = setInterval(reconcile, POLL_MS);
+  const poll = setInterval(() => {
+    // A healthy service can cross the limit between restarts; the same check runs here so it never runs away.
+    if (options.logDir) for (const service of ['aihub', 'station', 'tailscaled'] as const) rotateHostLogIfOversize(join(options.logDir, `${service}.log`));
+    reconcile();
+  }, POLL_MS);
   reconcile();
   return {
     quit(): Promise<boolean> {

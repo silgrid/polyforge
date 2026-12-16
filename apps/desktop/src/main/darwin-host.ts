@@ -1,10 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import { isHostOpOwnerAlive, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type TailscaleCli } from '@polyforge/host';
-import { superviseDarwinHost } from './darwin-supervisor.ts';
+import { openHostLog, superviseDarwinHost } from './darwin-supervisor.ts';
 import { parseHostOpState } from './hostop-transport.ts';
 
 export const MAC_HOST_PORT = 30143;
@@ -23,9 +23,23 @@ export const runFile: Run = (file, args) => new Promise(resolve => {
   execFile(file, args, { encoding: 'utf8', timeout: 10_000, env: { PATH: systemPath, LC_ALL: 'C' } }, (error, stdout) =>
     resolve({ code: error ? typeof error.code === 'number' ? error.code : -1 : 0, stdout }));
 });
-export const spawnDetached = (argv: readonly string[]) =>
+export const darwinHostLogDir = (paths: DarwinHostPaths) => join(paths.hostDir, 'logs');
+
+export const spawnDetached = (argv: readonly string[], logFile?: string) => {
+  // hostop's output is the only place its startup failures show up; an unreadable log never stops the launch itself.
+  let log: number | undefined;
+  try { log = logFile === undefined ? undefined : openHostLog(logFile); }
+  catch { /* the launch is best-effort on its log */ }
+  let child;
+  try {
+    child = spawn(argv[0], argv.slice(1), { detached: true, stdio: log === undefined ? 'ignore' : ['ignore', log, log], env: { HOME: homedir(), PATH: systemPath } });
+  } finally {
+    if (log !== undefined) closeSync(log);
+  }
   // A missing release (an uninstall that already removed it) is reported by the operation log, not by a crash here.
-  spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', env: { HOME: homedir(), PATH: systemPath } }).on('error', () => {}).unref();
+  child.on('error', () => {}).unref();
+  return child;
+};
 
 /** A previous app run's children: listeners on the built-in AIHub's and the host's page ports whose executable lies
  * under the install directory, and a tailscaled still holding the node's state directory (the app was killed -9: two
@@ -47,11 +61,12 @@ export async function clearStaleChildren(paths: DarwinHostPaths, port: number, r
 }
 
 /** An interrupted host operation (its record says running, its process is gone) runs again from its recorded command. */
-export function resumeInterruptedOp(paths: DarwinHostPaths, launch = spawnDetached, alive = isHostOpOwnerAlive): boolean {
+export function resumeInterruptedOp(paths: DarwinHostPaths, launch: (argv: readonly string[], logFile: string) => void =
+  (argv, logFile) => spawnDetached(argv, logFile), alive = isHostOpOwnerAlive): boolean {
   if (!existsSync(paths.hostOp)) return false;
   const state = parseHostOpState(readFileSync(paths.hostOp, 'utf8'));
   if (state.phase === 'stuck' || alive(state)) return false;
-  launch([...state.cmd, '--resume']);
+  launch([...state.cmd, '--resume'], join(darwinHostLogDir(paths), 'hostop.log'));
   return true;
 }
 
@@ -127,6 +142,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
   return deps.supervise({
     holdPath: paths.hold,
     aihubPort,
+    logDir: darwinHostLogDir(paths),
     hostOpActive: () => existsSync(paths.hostOp),
     onCrashLoop,
     command: service => service === 'aihub' ? {
@@ -185,6 +201,22 @@ export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions): MenuI
     { type: 'separator' },
     { label: '退出（停止本机主机）', click: () => a.quit() },
   ];
+}
+
+/** The station log as a failure view shows it: the engine's own verdict (its last `pf daemon:` line) and the tail,
+ * the same take as the remote dialog's journalctl read. */
+export function stationLogExcerpt(paths: DarwinHostPaths, lines = 20): string {
+  let text = '';
+  try { text = readFileSync(join(darwinHostLogDir(paths), 'station.log'), 'utf8'); } catch { return ''; }
+  const all = text.split('\n').filter(line => line.trim() !== '');
+  const tail = all.slice(-lines);
+  const verdict = all.filter(line => line.startsWith('pf daemon:')).at(-1);
+  return `${verdict !== undefined && !tail.includes(verdict) ? `${verdict}\n` : ''}${tail.join('\n')}`.slice(0, 8_000);
+}
+
+/** A log's last lines — hostop's own words for why it never came up. */
+export function hostLogTail(logFile: string, lines: number): string {
+  try { return readFileSync(logFile, 'utf8').split('\n').filter(line => line.trim() !== '').slice(-lines).join('\n'); } catch { return ''; }
 }
 
 /** `pf pause --host` / `pf resume --host` on the running release; resolves whether the host is idle. */
