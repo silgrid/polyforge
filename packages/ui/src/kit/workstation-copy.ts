@@ -320,7 +320,7 @@ export const WORKSTATION_COPY = {
     portRange: '端口需为 1024–65534 之间的整数。',
     noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
-    installedIncompatibleLine: (version: string) => `主机版本 ${version} 与客户端不兼容，请先升级主机。`,
+    installedIncompatibleLine: (version: string) => `主机版本 ${version} 与当前 Polyforge 不兼容，请先升级主机。`,
     sudoLabel: 'sudo 密码（安装时用一次；免密 sudo 可留空）',
     /** ③ 安装。 */
     backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
