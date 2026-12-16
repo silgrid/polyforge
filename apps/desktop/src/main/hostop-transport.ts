@@ -262,7 +262,8 @@ if [ -e "$hd/ops/$id.jsonl" ]; then e=1; fi
 if [ -e "$hd/host-op.last.json" ] && grep -qF -- "$id" "$hd/host-op.last.json"; then a=1; fi
 printf '{"state":%s,"events":%s,"archive":%s}\\n' "$s" "$e" "$a"`;
 
-/** Whether the host still has any record of `id`: the active state, its event log, or the last archive naming it. */
+/** Which records of `id` remain on the host: active state, event log, last archive. The event log alone does not
+ * prove an operation is active (a waiting record with no terminal event expires when state and archive are gone). */
 export async function readHostRecords(transport: HostOpTransport, hostDir: string, id: string):
   Promise<{ state: boolean; events: boolean; archive: boolean }> {
   const dir = hostOpPath(hostDir, 'host state directory');

@@ -95,14 +95,14 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   };
   walk(WORKSTATION_COPY);
   assert.ok(texts.length > 80);
-  // B6 names the client explicitly in the update sentence; every other sentence names hosts only through TERM.
+  // The client update sentence names the client explicitly; every other sentence names hosts only through TERM.
   const clientUpdate = [WORKSTATION_COPY.wizard.clientUpdate('名称', true), WORKSTATION_COPY.wizard.clientUpdate('名称', false),
     WORKSTATION_COPY.wizard.installedIncompatibleLine('名称')];
   for (const text of texts) if (!clientUpdate.includes(text)) assert.doesNotMatch(text, /工作站|客户端|Cell|宿主机/, text);
   assert.equal(WORKSTATION_COPY.dialog.httpHint, 'HTTP 会明文传输主机密钥，只适合内网或 VPN。');
   assert.equal('http' in WORKSTATION_COPY.err, false);
   assert.equal(WORKSTATION_COPY.menu.add, `添加${TERM.remote}`);
-  // B7: one name for the host key and the app's SSH public key; no leftovers of the old words.
+  // One name for the host key and the app's SSH public key; no leftovers of the old words.
   const { dialog, err, fail, manual, ssh, settings, wizard, manage } = WORKSTATION_COPY;
   assert.equal(dialog.key, '主机密钥');
   assert.equal(dialog.testOk, '测试通过：主机可访问，主机密钥有效。');

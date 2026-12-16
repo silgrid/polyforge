@@ -56,7 +56,7 @@ export const WORKSTATION_COPY = {
     pending: '处理中…',
     testOk: '测试通过：主机可访问，主机密钥有效。',
   },
-  /** 手动添加（高级）表单：统一入口名、自签证书核对与进行中文案（MANUAL）。 */
+  /** 手动添加（高级）表单：统一入口名、自签证书核对与进行中文案。 */
   manual: {
     sshEntryMain: '添加远程主机（SSH）',
     advancedEntry: '手动添加（高级）',
@@ -125,7 +125,7 @@ export const WORKSTATION_COPY = {
     removeConfirm: '移除',
     removed: (name: string) => `已移除 ${name}。`,
     /**
-     * A host's page names its rows 名称 and 地址 (UI-COPY A25): the page says whose already. The add dialog and the
+     * A host's page names its rows 名称 and 地址: the page says whose already. The add dialog and the
      * launcher, which name no host yet, say dialog.name and dialog.address.
      */
     name: '名称',
@@ -330,11 +330,11 @@ export const WORKSTATION_COPY = {
     abandonRecord: '放弃这条记录',
     staleRemoved: '已清除旧的操作记录。',
     versionTimeout: (origin: string, port: number) =>
-      `主机版本接口超时：${origin} 无响应。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+      `主机版本接口超时：${origin} 无响应。请确认防火墙已放行 ${port} 和 ${port + 1}，并确认服务已运行。`,
     versionRefused: (origin: string, port: number) =>
-      `连接被拒绝：${origin} 没有接受连接。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+      `连接被拒绝：${origin} 没有接受连接。请确认防火墙已放行 ${port} 和 ${port + 1}，并确认服务已运行。`,
     versionUnreachable: (origin: string, port: number) =>
-      `连不上主机版本接口 ${origin}。请确认防火墙已放行 ${port} 和 ${port + 1}（默认 8443 和 8444，或你填的端口 P、P+1），并确认服务已运行。`,
+      `连不上主机版本接口 ${origin}。请确认防火墙已放行 ${port} 和 ${port + 1}，并确认服务已运行。`,
     versionTls: 'HTTPS 证书校验失败或收到重定向；未发送主机密钥。',
     verified: '我已核对，指纹一致',
     trust: '信任并连接',
@@ -436,6 +436,7 @@ export const WORKSTATION_COPY = {
     /** 属主已死：上次操作中断，未完成；详情在下面的行里。 */
     interruptedTitle: '上次操作中断，没有完成',
     oldInterruptedTitle: '上次操作中断（旧版本，不能续跑）',
+    interruptionCheckingTitle: '上次操作中断，正在确认版本…',
     clientLabel: '发起方',
     startedLabel: '开始时间',
     /** busy 卡「种类」行的标签。 */

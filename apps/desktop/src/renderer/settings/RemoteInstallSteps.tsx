@@ -179,27 +179,31 @@ export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hos
 
 /** The interruption card: a dead owner's unfinished operation — resume it when its release is one this session
  * knows, otherwise the commands that move the stale record aside so a fresh install can start, and the recheck
- * once the user has run them. */
-export function InterruptedCard({ busy, hostJson, resumable, onResume, onRecheck }: {
-  busy: NativeBusyOp; hostJson: string; resumable: boolean; onResume(): void; onRecheck?(): void;
+ * once the user has run them. Until the preflight confirms the version it stays neutral and shows no cleanup command. */
+export function InterruptedCard({ busy, hostJson, resumable, checking = false, onResume, onRecheck, onAbandon, abandonBusy }: {
+  busy: NativeBusyOp; hostJson: string; resumable: boolean; checking?: boolean;
+  onResume(): void; onRecheck?(): void; onAbandon?(): void; abandonBusy?: boolean;
 }) {
   const ids = useId();
   const kind = busyCopy.kind[busy.kind];
   const version = busy.to ?? busy.from ?? '';
   return <section className="workstation-dialog-card" data-tone="warn" aria-labelledby={`${ids}-title`}>
-    <h3 id={`${ids}-title`}>{resumable ? busyCopy.interruptedTitle : busyCopy.oldInterruptedTitle}</h3>
+    <h3 id={`${ids}-title`}>{checking ? busyCopy.interruptionCheckingTitle
+      : resumable ? busyCopy.interruptedTitle : busyCopy.oldInterruptedTitle}</h3>
     <dl className="workstation-dialog-info">
       <dt>{busyCopy.kindLabel}</dt><dd>{kind}{version ? ` ${version}` : ''}</dd>
       <dt>{busyCopy.startedLabel}</dt><dd>{busy.startedAt}，{busyCopy.deadOwner}</dd>
     </dl>
     <InstallStepList events={busy.events} stalled />
-    {resumable
-      ? <div className="workstation-dialog-actions"><Button size="small" onClick={onResume}>{busyCopy.resume}</Button></div>
-      : <>
-        <p className="workstation-dialog-warning" role="status">{busyCopy.stale}</p>
-        <CommandBlock label={busyCopy.stale} text={`cat -- ${hostJson}\nmv -- ${hostJson} ${hostJson.replace(/host-op\.json$/, `host-op.stale-${busy.id}.json`)}`} />
-        {onRecheck && <div className="workstation-dialog-actions"><Button size="small" onClick={onRecheck}>{busyCopy.cleaned}</Button></div>}
-      </>}
+    {!resumable && !checking && <>
+      <p className="workstation-dialog-warning" role="status">{busyCopy.stale}</p>
+      <CommandBlock label={busyCopy.stale} text={`cat -- ${hostJson}\nmv -- ${hostJson} ${hostJson.replace(/host-op\.json$/, `host-op.stale-${busy.id}.json`)}`} />
+    </>}
+    <div className="workstation-dialog-actions">
+      {resumable && <Button size="small" onClick={onResume}>{busyCopy.resume}</Button>}
+      {!resumable && !checking && onRecheck && <Button size="small" onClick={onRecheck}>{busyCopy.cleaned}</Button>}
+      {onAbandon && <Button size="small" busy={abandonBusy} onClick={onAbandon}>{wizard.abandonRecord}</Button>}
+    </div>
   </section>;
 }
 

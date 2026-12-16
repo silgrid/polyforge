@@ -356,7 +356,7 @@ test('a busy host shows the other client\'s operation and ends it only on reques
   }
 });
 
-test('an interrupted operation offers the cleanup command and the recheck after it', async ({ page }) => {
+test('an interrupted operation checks the version neutrally before offering the old cleanup and the recheck', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'native-first-use-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
   try {
@@ -370,7 +370,9 @@ test('an interrupted operation offers the cleanup command and the recheck after 
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
-      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+      let releaseCheck: (() => void) | undefined, delayed = true;
+      Object.assign(window, { setupCalls: calls, releaseCheck: () => releaseCheck?.(),
+        polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
         nativeSetup: {
@@ -387,8 +389,10 @@ test('an interrupted operation offers the cleanup command and the recheck after 
               events: [], busy: { kind: 'install', client: '旧版本的桌面客户端', startedAt: '12-15 10:33',
                 step: 'select', phase: 'stuck', to: '0.3.0-rc.5-local.20261215T0934', id: 'op_stale',
                 attempt: 1, pid: 99, events: [] } } };
-            if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+            if (input.action === 'check') {
+              if (delayed) { delayed = false; await new Promise<void>(resolve => { releaseCheck = resolve; }); }
+              return { ok: true, check: { checks: passChecks, versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+            }
             return { ok: true };
           },
         },
@@ -400,12 +404,84 @@ test('an interrupted operation offers the cleanup command and the recheck after 
     await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
+    // While the preflight is pending the card is neutral: no old-version verdict and no move-away command.
+    await expect(dialog.getByText('上次操作中断，正在确认版本…')).toBeVisible();
+    await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toHaveCount(0);
+    await expect(dialog.getByText(/host-op\.stale-op_stale\.json/)).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '我已清理，重新检查' })).toHaveCount(0);
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as () => void)());
     await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toBeVisible();
     await expect(dialog.getByText('这是旧版本安装留下的未完成记录，不能续跑；把记录挪开后可重新安装。')).toBeVisible();
     await expect(dialog.getByText(/host-op\.stale-op_stale\.json/)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '放弃这条记录' })).toBeVisible();
+    // Cleaning rechecks only after clearing the client's own saved intent, then returns to ②.
     await dialog.getByRole('button', { name: '我已清理，重新检查' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
-      ['fixture-session', { action: 'check', port: 8443 }]);
+      ['fixture-session', { action: 'abandon' }]);
+    await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
+    await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toHaveCount(0);
+    const tail = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string }][])
+      .slice(-2).map(entry => Array.isArray(entry) ? entry[1]?.action : entry));
+    expect(tail).toEqual(['abandon', 'check']);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('an interrupted card can abandon its saved record and return to the checks screen', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      const noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+      const version = '0.3.0-rc.5-local.20261211T1200';
+      const passChecks = [{ id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' }];
+      let abandoned = false, failCheck = true;
+      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => {
+            calls.push(input);
+            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+              : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
+          },
+          close: async (id: string) => { calls.push(id); },
+          action: async (id: string, input: { action: string }) => {
+            calls.push([id, input]);
+            if (input.action === 'poll') return { ok: true, progress: abandoned ? null : { status: 'blocked', interrupted: true,
+              events: [], busy: { kind: 'install', client: '旧版本的桌面客户端', startedAt: '12-15 10:33',
+                step: 'select', phase: 'stuck', to: '0.3.0-rc.5-local.20261215T0934', id: 'op_stale',
+                attempt: 1, pid: 99, events: [] } } };
+            if (input.action === 'check') {
+              if (failCheck) { failCheck = false; return { ok: false, code: 'remote-failed', message: '检查失败' }; }
+              return { ok: true, check: { checks: passChecks, versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+            }
+            if (input.action === 'abandon') { abandoned = true; return { ok: true }; }
+            return { ok: true };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    // A failed preflight leaves the card neutral with no old-version cleanup command; abandon still works.
+    await expect(dialog.getByText('上次操作中断，正在确认版本…')).toBeVisible();
+    await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toHaveCount(0);
+    await expect(dialog.getByText(/host-op\.stale-op_stale\.json/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: '放弃这条记录' }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'abandon' }]);
+    await expect(dialog.getByText('Linux x86_64 · systemd 已运行。')).toBeVisible();
+    await expect(dialog.getByText('上次操作中断，正在确认版本…')).toHaveCount(0);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -881,16 +957,19 @@ test('an installed host opens the connect screen with only its four details and 
     await page.addInitScript(() => {
       const calls: unknown[] = [], noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-existing' };
-      const version = '0.3.0-rc.5'; let failing = true;
+      const version = '0.3.0-rc.5'; let failing = true, clientOld = false;
       const makeCheck = () => ({ mode: 'connect', versions: [], installed: version,
+        ...(clientOld && { installedIncompatible: true }),
         checks: [{ id: 'linux', status: 'pass', message: '仅支持 Linux amd64 或 arm64。' },
           { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
           { id: 'systemd', status: 'pass', message: 'systemd 已运行。' },
           failing ? { id: 'host-files', status: 'fail', message: '无法读取主机的配置、证书或主机密钥。' }
             : { id: 'host-files', status: 'pass', message: '主机配置、证书和主机密钥可读取。' }],
         connect: { version, origin: 'https://existing.example.invalid:8443', hostname: 'server-name', owner: 'root',
-          cert: { fingerprint256: 'AA:BB:CC:DD', validTo: '2029-01' } } });
-      Object.assign(window, { setupCalls: calls, setFailing: (value: boolean) => { failing = value; }, polyforgeLauncher: {
+          cert: { fingerprint256: 'AA:BB:CC:DD', validTo: '2029-01' },
+          ...(clientOld && { incompatible: { installed: version, minHost: '0.3.0-rc.5', clientNeed: '0.3.0-rc.9', clientDev: true } }) } });
+      Object.assign(window, { setupCalls: calls, setFailing: (value: boolean) => { failing = value; },
+        setClientOld: (value: boolean) => { clientOld = value; }, polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
         nativeSetup: {
@@ -934,9 +1013,17 @@ test('an installed host opens the connect screen with only its four details and 
     await expect(dialog.getByText('无法读取主机的配置、证书或主机密钥。')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeDisabled();
     await expect(dialog.getByText('检查未通过，无法连接。')).toBeVisible();
-    // 返回 ① 再连一次，检查通过；B1 原句透传后再以成功 open 关闭启动页向导。
+    // 返回 ① 再连一次：客户端太旧时显示更新客户端的说明，主按钮置灰且不给「升级主机」。
     await dialog.getByRole('button', { name: '返回' }).click();
-    await page.evaluate(() => (Reflect.get(window, 'setFailing') as (value: boolean) => void)(false));
+    await page.evaluate(() => { const setFailing = Reflect.get(window, 'setFailing') as (value: boolean) => void;
+      const setClientOld = Reflect.get(window, 'setClientOld') as (value: boolean) => void; setFailing(false); setClientOld(true); });
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    await expect(dialog.getByText('请用开发版重新构建客户端（需要 0.3.0-rc.9 或更新版本）。')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '升级主机' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeDisabled();
+    await dialog.getByRole('button', { name: '返回' }).click();
+    await page.evaluate(() => (Reflect.get(window, 'setClientOld') as (value: boolean) => void)(false));
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     const connectExisting = dialog.getByRole('button', { name: '连接这台主机' });
@@ -955,6 +1042,87 @@ test('an installed host opens the connect screen with only its four details and 
     await expect(dialog.getByText('主机页面已打开。')).toBeVisible();
     await page.evaluate(() => (Reflect.get(window, 'zeroTimers') as (() => void)[]).splice(0).forEach(fn => fn()));
     await expect(dialog).toHaveCount(0);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('a repin that starts a fresh install does not send the saved row id on open', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-repin-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      const noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:repin-install' };
+      const version = '0.3.0-rc.5-local.20261211T1200';
+      const passChecks = [
+        { id: 'linux', status: 'pass', message: 'Linux x86_64 · systemd 已运行。' },
+        { id: 'tools', status: 'pass', message: '安装工具齐全。' },
+        { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
+      let started = false, installed = false, polls = 0;
+      Object.assign(window, { setupCalls: calls, setInstalled: () => { installed = true; }, polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://box.example.invalid:8443',
+          current: false, status: 'offline', offlineReason: 'cert-mismatch' }],
+        manageWorkstation: async () => ({ host: 'box.example.invalid', port: 22, user: 'root' }),
+        openWorkstation: async () => ({ ok: true }), removeWorkstation: async () => ({ ok: true }),
+        editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => {
+            calls.push(input);
+            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+              : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
+          },
+          close: async (id: string) => { calls.push(id); },
+          action: async (id: string, input: { action: string }) => {
+            calls.push([id, input]);
+            if (input.action === 'poll') {
+              if (!started || installed) return { ok: true, progress: null };
+              return { ok: true, progress: polls++ === 0
+                ? { status: 'running', op: { id: 'op_install', kind: 'install', to: version },
+                  events: [{ step: 'claim', ev: 'start', t: '2026-12-16T12:00:00Z' }] }
+                : { status: 'committed', op: { id: 'op_install', kind: 'install', to: version },
+                  events: [{ step: 'commit', ev: 'committed' }] } };
+            }
+            if (input.action === 'check') return { ok: true, check: installed
+              ? { mode: 'connect', checks: passChecks, versions: [], installed: version, port: 8443,
+                connect: { version, origin: 'https://box.example.invalid:8443', hostname: 'box', owner: 'root' } }
+              : { mode: 'install', checks: passChecks, port: 8443, versions: [{ version, source: { type: 'dev' } }] } };
+            if (input.action === 'start') { started = true; return { ok: true }; }
+            if (input.action === 'open') return { ok: true, opened: { origin: 'https://box.example.invalid:8443', version } };
+            return { ok: true };
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: 'box 的更多操作' }).click();
+    await page.getByRole('menuitem', { name: '重新钉证书并更新主机密钥（SSH）' }).click();
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    await dialog.getByLabel('对外地址').fill('box.example.invalid');
+    await dialog.getByRole('button', { name: '安装', exact: true }).click();
+    await expect(dialog.getByText('主机已装好')).toBeVisible({ timeout: 10000 });
+    await dialog.getByRole('button', { name: '打开主机' }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'open', name: 'box.example.invalid' }]);
+    const opened = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string; savedId?: string }][])
+      .filter(entry => Array.isArray(entry) && entry[1]?.action === 'open').map(entry => entry[1]));
+    expect(opened).toEqual([{ action: 'open', name: 'box.example.invalid' }]);
+    // The same repin against an already-installed host (connect mode) keeps carrying the saved row id.
+    await page.evaluate(() => (Reflect.get(window, 'setInstalled') as () => void)());
+    await page.getByRole('button', { name: 'box 的更多操作' }).click();
+    await page.getByRole('menuitem', { name: '重新钉证书并更新主机密钥（SSH）' }).click();
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    await expect(dialog.getByText('已安装版本')).toBeVisible();
+    await dialog.getByRole('button', { name: '连接这台主机' }).click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'open', name: 'box', savedId: 'r-box' }]);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -1011,7 +1179,7 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
     await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
     const trust = dialog.getByRole('button', { name: '信任并连接' });
     await trust.click();
-    // F4: the click moves the step bar and shows the pending block before the check reply arrives.
+    // The click moves the step bar and shows the pending block before the check reply arrives.
     await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('检查');
     await expect(dialog.getByText('正在通过 SSH 连接…')).toBeVisible();
     await expect(dialog.locator('button[aria-busy="true"]')).toHaveCount(1);

@@ -69,8 +69,17 @@ export function wizardStepBar(input: { screen: WizardScreen; flow: WizardFlow; e
   return { at, variant, ...(error !== undefined && { error }) };
 }
 
-/** An install record on the host whose target version neither the current install nor a candidate names:
- * it belongs to an older visit/version and is shown as the non-resumable interruption card. */
+/** Whether an install record's version is one this session knows: `checking` until the preflight arrives,
+ * `known` when its target is the installed or a candidate version, else `old` (confirmed foreign version). */
+export function interruptedVersion(progress: { op?: { kind: string; to?: string } },
+  check: { installed?: string; versions?: readonly { version: string }[] } | undefined): 'known' | 'old' | 'checking' {
+  if (!check) return 'checking';
+  const to = progress.op?.to;
+  return to !== undefined && (to === check.installed || (check.versions ?? []).some(item => item.version === to)) ? 'known' : 'old';
+}
+
+/** An install record on the host whose target version is unknown or confirmed not this session's:
+ * it is shown as the interruption card (checking while the preflight has not arrived, old once it has). */
 export function legacyInterrupted(progress: {
   status: string;
   busy?: unknown;
@@ -79,9 +88,8 @@ export function legacyInterrupted(progress: {
 } | null | undefined, check: { installed?: string; versions?: readonly { version: string }[] } | undefined): NativeBusyOp | undefined {
   if (!progress || progress.busy !== undefined || !progress.op || progress.op.kind !== 'install' ||
       !['waiting', 'running', 'stuck'].includes(progress.status)) return;
+  if (interruptedVersion(progress, check) === 'known') return;
   const to = progress.op.to;
-  const known = to !== undefined && (to === check?.installed || (check?.versions ?? []).some(item => item.version === to));
-  if (known) return;
   const events = progress.events ?? [];
   const last = events.at(-1);
   return { kind: 'install', client: 'desktop', startedAt: events[0]?.t ?? '', step: last?.step ?? 'claim',

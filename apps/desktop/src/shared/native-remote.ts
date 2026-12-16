@@ -45,7 +45,8 @@ export type NativeConnectInfo = {
   /** Which layout the logged-in account sees. */
   owner: 'root' | 'account' | 'other';
   cert?: { fingerprint256: string; validTo?: string };
-  incompatible?: { installed: string; minHost: string; clientNeed?: string };
+  /** `clientNeed` is the host's minClient when this client is too old for it; `clientDev` says whether this client is a dev build. */
+  incompatible?: { installed: string; minHost: string; clientNeed?: string; clientDev?: boolean };
 };
 export type NativePreflight = { mode: 'install' | 'connect'; checks: NativeCheck[]; versions: NativeVersionCandidate[]; previous?: NativePrevious; port?: number;
   /** The release the host currently runs: the candidates never list it, but a same-version interruption may resume on it. */
@@ -134,7 +135,8 @@ export type NativeDeps = {
   writeIntent(intent: NativeIntent): Promise<void>;
   /** Deletes the saved intent (terminal / expired / abandoned); missing is fine. */
   clearIntent?(): Promise<void>;
-  /** Which records of an operation remain on the host: host-op.json, its event log and the last archive. */
+  /** Which records of an operation remain on the host: host-op.json, its event log and the last archive.
+   * A waiting intent with no state record and no archive is expired even when its event log alone remains. */
   hostArtifacts?(opId: string): Promise<{ state: boolean; events: boolean; archive: boolean }>;
   /** The operation host-op.json names, probed: busy while its owner lives, an interruption once it does not. */
   activeOp?(hostDir: string): Promise<{ status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] } | null>;
@@ -436,10 +438,11 @@ export class NativeRemote {
     try { fallback = new URL(origin ?? 'https://localhost').hostname; } catch { /* empty */ }
     const hostname = hostnameRaw?.replace(/\r?\n$/, '').trim() || fallback;
     const minClient = await this.releaseMinClient(installDir, version);
+    const clientDev = Boolean(parseHostVersion(this.deps.clientVersion)?.local);
     const incompatible = compareHostVersions(version, this.deps.minHost) < 0
       ? { installed: version, minHost: this.deps.minHost }
       : minClient && parseHostVersion(this.deps.clientVersion) && compareHostVersions(this.deps.clientVersion, minClient) < 0
-        ? { installed: version, minHost: this.deps.minHost, clientNeed: minClient } : undefined;
+        ? { installed: version, minHost: this.deps.minHost, clientNeed: minClient, clientDev } : undefined;
     return { version, origin: origin ?? '', hostname, owner, ...(cert !== undefined && { cert }),
       ...(incompatible !== undefined && { incompatible }) } satisfies NativeConnectInfo;
   }
@@ -532,13 +535,14 @@ export class NativeRemote {
     return { ...progress, status: 'committed' as const, reason: progress.reason ?? deletedReason };
   }
 
-  /** A saved intent whose host records are gone (and whose save is older than the grace window) is expired. */
+  /** A waiting intent whose host-op.json and archive are both gone is expired, even if its event log alone
+   * remains: waiting already means the events have no terminal outcome. The grace window protects fresh writes. */
   private async expiredIntent(intent: NativeIntent, progress: NativeProgress): Promise<boolean> {
     if (progress.status !== 'waiting' || !this.deps.hostArtifacts) return false;
     const saved = intent.savedAt;
     if (saved !== undefined && Number.isFinite(Date.parse(saved)) && Date.now() - Date.parse(saved) <= 10_000) return false;
     const records = await this.deps.hostArtifacts(intent.op.id);
-    return !records.state && !records.events && !records.archive;
+    return !records.state && !records.archive;
   }
 
   private async requireIdle() {
