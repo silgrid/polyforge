@@ -154,8 +154,8 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
   return host;
 }
 
-const launcherApi = ['addWorkstation', 'dark', 'forceQuit', 'nativeSetup', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations',
-  'openWorkstation', 'workstations'];
+const launcherApi = ['addWorkstation', 'dark', 'forceQuit', 'localAction', 'manageWorkstation', 'nativeSetup', 'onLocalOp', 'onQuit',
+  'onStatus', 'onTheme', 'onWorkstations', 'openWorkstation', 'removeWorkstation', 'workstations'];
 const addressKey = 'polyforge.workstation.address';
 const partition = origin => `workstation-${createHash('sha256').update(origin).digest('hex')}`;
 const field = (launcher, label) => launcher.getByLabel(label, { exact: true });
