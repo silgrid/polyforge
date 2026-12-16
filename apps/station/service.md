@@ -43,9 +43,12 @@ with no engine arguments. The station uses the same release's `bin/pf`,
 `workflows/` and `web/`. The host's engine data and configuration live under
 its state directory: `hostop` writes `POLYFORGE_DATA_DIR=<state>/engine` and
 `POLYFORGE_CONFIG_DIR=<state>/config` into `<state>/host/station.env`, so the
-station, the page terminals and the step processes find the host's own engine
-and `config.toml` there, never the account's `~/.local/share/polyforge` or
-`~/.config/polyforge`. The installed `pf` entry point is a wrapper that
+station and the page terminals find the host's own engine and `config.toml`
+there, never the account's `~/.local/share/polyforge` or
+`~/.config/polyforge`. A step process is handed the same two facts with its
+dispatch (`PF_DAEMON_SOCKET` under `<state>/engine`, `POLYFORGE_CONFIG_DIR`),
+so the `pf` a step runs reads the host's own engine and configuration too.
+The installed `pf` entry point is a wrapper that
 exports the same two variables before running `<install>/current/bin/pf`, so
 a `pf` started from the host account connects to the host's engine as well.
 See [native station configuration](../../../docs/reference/config.md#native-linux-station)

@@ -439,7 +439,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
-    ...hostPages(pf, workspace, workspaces.scope, github, health, debugSources, resourceSampler, resourceRoots),
+    ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state),
     'GET /api/sessions/{id}/images/{name}': image,

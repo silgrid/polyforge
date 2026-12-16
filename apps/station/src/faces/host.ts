@@ -9,6 +9,7 @@ import { createFeedback, createGitIdentity, debug, resources, type createGitHub,
   type DebugSources, type FeedbackOps, type startResourceSampler } from '@polyforge/host/station';
 import { createAlerts, createTeam, type TeamHub } from '@polyforge/messaging/station';
 import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '@polyforge/workspace';
+import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
 import { HttpError, pfHttpError, readJson, writeError } from '../http.ts';
@@ -155,14 +156,15 @@ export function githubPages(github: ReturnType<typeof createGitHub>): PageBindin
   };
 }
 
-export function host(pf: Pf, cwd: string, scope: WorkspaceScope, github: ReturnType<typeof createGitHub>,
+export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, github: ReturnType<typeof createGitHub>,
   health: ReturnType<typeof createHostHealth>, sources: DebugSources, sampler: ReturnType<typeof startResourceSampler>,
   roots?: { proc: string; cgroup: string }): PageBindings {
   const check = (call: PageCall) => noQuery(call, 'The health check route does not accept query parameters.');
   const limits = { max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes, maxTerminals: maxWorkspaceShells };
   return {
     ...teamPages(pf, scope), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
-    ...identityPages(createGitIdentity()), ...githubPages(github),
+    // the managed include files live in the host's own config directory, never the account's ~/.config/polyforge
+    ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github),
     'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),
     'GET /api/workstation/resources': page(resources, ({ url }) => ({ query: url.searchParams, history: sampler.history, roots })),
     'GET /api/host/health': page(health.read, check),

@@ -48,6 +48,14 @@ test('an addition outside the closed PF_* list is refused, never passed by glob'
   assert.deepEqual(env, { PI_CODING_AGENT_DIR: '/a', CLAUDE_CODE_ENABLE_TASKS: 'false' });
 });
 
+test('the station\'s POLYFORGE_CONFIG_DIR travels as an addition and replaces the inherited copy', { timeout: 10_000 }, () => {
+  const env = stepEnv({
+    base: { PATH: '/usr/bin', POLYFORGE_CONFIG_DIR: '/account/.config/polyforge' },
+    additions: { POLYFORGE_CONFIG_DIR: '/state/config' }, secrets: [],
+  });
+  assert.equal(env.POLYFORGE_CONFIG_DIR, '/state/config');
+});
+
 test('a task agent carries its scratch pair; an inherited copy never passes', { timeout: 10_000 }, () => {
   for (const name of ['PF_SCRATCH_DIR', 'PF_SCRATCH_RAW_DIR']) assert.ok(isStepEnvPfName(name), name);
   const env = stepEnv({

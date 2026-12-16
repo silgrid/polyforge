@@ -271,7 +271,11 @@ export function taskArgs(c: Candidate): string[] {
 export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Readonly<Record<string, string>>,
   secrets?: readonly string[], variables?: Readonly<Record<string, string>>) {
   const harness = harnessOf(c.harness) === harnessClaude ? 'claude' : 'pi';
-  const filtered = launchEnvironment(harness, { kind: 'task', env, secrets }, base, variables);
+  // The station's own POLYFORGE_CONFIG_DIR reaches the task's pf as an addition: a task's pf loads the
+  // configuration and its identity falls back to config.hub, while stepEnv strips every inherited POLYFORGE_*.
+  const configDir = base.POLYFORGE_CONFIG_DIR;
+  const additions = { ...(configDir ? { POLYFORGE_CONFIG_DIR: configDir } : {}), ...env };
+  const filtered = launchEnvironment(harness, { kind: 'task', env: additions, secrets }, base, variables);
   return harness === 'claude' ? withEnv(filtered, claudeIsolationEnv()) : filtered;
 }
 

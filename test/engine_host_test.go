@@ -306,7 +306,9 @@ func init() {
 var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // tsHarnessEnvScript renders the entries of env a wrapper carries: not
-// PF_*/POLYFORGE_* (no engine hands those to a step), not allow-listed
+// PF_*/POLYFORGE_* (the station owns those names: the dispatch hands a step
+// its PF_DAEMON_SOCKET and POLYFORGE_CONFIG_DIR, and a wrapper never
+// overwrites either), not allow-listed
 // (tsStepAllowed: the station's own), not credential-looking (never
 // written to disk), a shell-safe name; the last duplicate wins, as in
 // exec.Cmd.Env. Each export yields to a value the step already has.
@@ -596,7 +598,7 @@ func TestTSHarnessWrapperCarriesTheHarnessEnv(t *testing.T) {
 		t.Fatalf("wrapped flags %v (env file %q): want --pi-bin wrapped, the missing --claude-bin kept", flags, envFile)
 	}
 	launch := []string{"PATH=/launch/path", "FAKEPI_PLANS=/plans", "W53_KNOB=a 'quoted' value", "GIT_AUTHOR_NAME=pf-e2e",
-		"PF_E2E_RUN=x", "POLYFORGE_X=y", "ANTHROPIC_API_KEY=never", "MY_TOKEN=never", "FAKEPI_TEST_PID=1", "FAKEPI_TEST_PID=2"}
+		"PF_E2E_RUN=x", "POLYFORGE_X=y", "POLYFORGE_CONFIG_DIR=/account/config", "ANTHROPIC_API_KEY=never", "MY_TOKEN=never", "FAKEPI_TEST_PID=1", "FAKEPI_TEST_PID=2"}
 	if err := os.WriteFile(envFile, []byte(tsHarnessEnvScript(launch)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -617,7 +619,7 @@ func TestTSHarnessWrapperCarriesTheHarnessEnv(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got[k], want)
 		}
 	}
-	for _, k := range []string{"PF_E2E_RUN", "POLYFORGE_X", "ANTHROPIC_API_KEY", "MY_TOKEN"} {
+	for _, k := range []string{"PF_E2E_RUN", "POLYFORGE_X", "POLYFORGE_CONFIG_DIR", "ANTHROPIC_API_KEY", "MY_TOKEN"} {
 		if _, ok := got[k]; ok {
 			t.Errorf("the wrapper carried %s", k)
 		}

@@ -31,7 +31,8 @@ test('the page reads what the real route answers for the owner sample, field by 
   ]);
   assert.equal(status.git.state, 'ready');
   assert.equal(status.file, '~/.gitconfig');
-  assert.equal(status.managedDir, '~/.config/polyforge/git-identity/');
+  // the managed include files live under the config directory the service was given, named absolutely
+  assert.equal(status.managedDir, join(home, '.config/polyforge/git-identity') + '/');
 });
 
 test('an include\'s condition as the page shows it', () => {

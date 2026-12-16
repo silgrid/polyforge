@@ -240,8 +240,11 @@ and the configuration live under the state directory: `station.env` carries
 `POLYFORGE_DATA_DIR=<state>/engine` and `POLYFORGE_CONFIG_DIR=<state>/config`
 (hostop writes them at install), so `config.toml` is
 `<state>/config/config.toml` and the daemon socket defaults to
-`<state>/engine/daemon.sock`; the service account's ordinary `HOME` still
-serves the operator's own files.
+`<state>/engine/daemon.sock`; a step process is handed the same config
+directory and socket with its dispatch (`POLYFORGE_CONFIG_DIR`,
+`PF_DAEMON_SOCKET`), so the `pf` a step runs reads the host's own
+configuration, never the account's; the service account's ordinary `HOME`
+still serves the operator's own files.
 
 | Setting | Native station |
 | --- | --- |

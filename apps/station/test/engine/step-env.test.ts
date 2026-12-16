@@ -1,0 +1,90 @@
+// A step process on a native host reaches the host's own engine and configuration, never the
+// account's: the station is assembled from the state directories named by the environment
+// (POLYFORGE_DATA_DIR=<state>/engine, POLYFORGE_CONFIG_DIR=<state>/config, no launch flag pointing
+// anywhere), and the dispatch hands the step PF_DAEMON_SOCKET (<state>/engine/daemon.sock) and
+// POLYFORGE_CONFIG_DIR (<state>/config) — stepEnv strips every inherited POLYFORGE_*, so the
+// dispatch must carry them. A stand-in Pi (the session-script fixture) writes what it was handed
+// into the capsule; the assertion reads it back.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { formatLane } from '@polyforge/workflow';
+import { recordingHub } from '../../../../test/ts/hub.mts';
+import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
+import { headless } from '../../src/headless.ts';
+
+const T = { timeout: 60_000 };
+const script = fileURLToPath(new URL('../../../../packages/session/test/fixtures/session-script.mjs', import.meta.url));
+
+test('a step process is handed the host\'s own socket and config directory, not the account\'s', T, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-step-env-'));
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  const home = join(root, 'home');
+  const state = join(home, '.local/state/polyforge/station');
+  const factory = join(root, 'lanes');
+  const remote = join(root, 'remote');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root,
+    env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
+  git('init', '--quiet', '--bare', '--initial-branch', 'main', join(remote, 'wi_local.git'));
+  await mkdir(join(factory, 'sample'), { recursive: true });
+  await writeFile(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
+    steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
+  await writeFile(join(factory, 'sample', 'work.md'), 'step');
+  await mkdir(join(state, 'config'), { recursive: true });
+  const config = join(state, 'config/config.toml');
+  const item = { id: 'wi_local', project: 'demo', slug: 'demo#1', bundle_name: 'sample', seq: 1, status: 'ready', goal: 'test' };
+  const hub = await recordingHub(t, ({ uri, body }) => {
+    const json = (data: unknown, status = 200) => ({ status, body: JSON.stringify(data) });
+    if (uri.includes('/ready-queue')) return json({ items: [{ ...item }] });
+    if (uri.endsWith('/claim')) return json({ claim: { repos: [] }, work_item: { ...item, lane_pin: JSON.parse(body.toString()).lane_pin } });
+    if (uri.endsWith('/session-end')) return json({});
+    if (uri.endsWith('/attrs')) return json(item);
+    if (uri.includes('/work-items/')) return json(item);
+    return json({ items: [], machines: [] });
+  });
+  await writeFile(config, `[hub.default]
+server = "${hub.url}"
+api_key = "fixture"
+[workspace."${root}"]
+name = "ws"
+project.demo.hub = "default"
+`, { mode: 0o600 });
+  const launch = parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'), '--workflows-dir', factory,
+    '--git-remote-base', remote, '--server', hub.url, '--api-key', 'fixture', '--machine-id', 'fixture',
+    '--heartbeat-every', '0', '--pi-bin', script]);
+  const env = { HOME: home, PATH: process.env.PATH,
+    POLYFORGE_DATA_DIR: join(state, 'engine'), POLYFORGE_CONFIG_DIR: join(state, 'config') };
+  const logs: string[] = [];
+  const log = (line: string) => logs.push(line);
+  const services = headless(launch, { env, home, cwd: root, log });
+  const engine = await createEngine(launch, { env, home, cwd: root, log }, services);
+  t.after(() => engine.shutdown('test'));
+  await engine.start();
+  async function call(path: string, body?: unknown) {
+    const res = await engine.router.dispatch({ method: body ? 'POST' : 'GET', path, body: body ? Buffer.from(JSON.stringify(body)) : null },
+      { kind: 'user', profile: 'default' });
+    const doc = JSON.parse(Buffer.from(res.body).toString());
+    assert.equal(res.status, 200, `${path}: ${doc.detail ?? ''}`);
+    return doc;
+  }
+  const queued = await call(`/jobs/${encodeURIComponent(item.slug)}/claim`, {});
+  // a step session's working directory is its capsule, where the stand-in writes its launch record
+  const launches = join(queued.capsule_path, 'launches');
+  await call('/run/start', { wi: item.slug });
+  await call('/run/step', { wi: item.id, step: 'work' });
+  let handed: { socket: string; configDir: string; step?: string } | undefined;
+  const records: { socket: string; configDir: string; step?: string }[] = [];
+  for (let i = 0; i < 200 && !handed; i++) {
+    const text = (await readFile(launches, 'utf8').catch(() => '')).trim();
+    if (text) records.push(...text.split('\n').map(line => JSON.parse(line) as { socket: string; configDir: string; step?: string }));
+    handed = records.findLast(entry => entry.step === 'work');
+    if (!handed) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(handed, `the step process never started\n${logs.join('\n')}\nlaunches:\n${records.map(r => JSON.stringify(r)).join('\n')}`);
+  assert.equal(handed.socket, join(state, 'engine/daemon.sock'), 'the socket is the account\'s, not the state directory\'s');
+  assert.equal(handed.configDir, join(state, 'config'), 'the config directory is the account\'s, not the state directory\'s');
+});

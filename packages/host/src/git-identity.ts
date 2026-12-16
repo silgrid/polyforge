@@ -10,7 +10,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 // 设置 › 主机 › Git 与 GitHub: who the commits made on this host are by. The truth lives only in git's own files under the
 // station HOME — no state of ours: the default identity is ~/.gitconfig's user.name/user.email; each override rule is
 // a few `[includeIf "hasconfig:remote.*.url:<pattern>"]` sections whose path names one file this module manages,
-// ~/.config/polyforge/git-identity/<id>.gitconfig, holding the rule's [user]. A rule takes a host or host/group
+// <config dir>/git-identity/<id>.gitconfig (the native host's <state>/config, else ~/.config/polyforge), holding the
+// rule's [user]. The include path is absolute — the managed files sit in the station's config directory, which `~/`
+// cannot reach. A rule takes a host or host/group
 // (github.com/GMISWE) and covers its https, https-with-userinfo, ssh:// and scp-like remotes. Every other include in
 // ~/.gitconfig is the owner's own (manual): read and shown, never changed — this module edits only its own lines.
 // A write takes git's own lock (~/.gitconfig.lock, created exclusively, as git config does), writes the new file into
@@ -18,10 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 // that comes second fails instead of interleaving. Values are written by `git config --file` (git's quoting).
 // hasconfig:remote.*.url needs git 2.36; an older git ignores the rules (the page and `pf doctor` say so).
 
-/** The managed include files, relative to HOME; the sections name them with `~/` (git expands it). */
-export const managedDir = '.config/polyforge/git-identity';
-const managedPrefix = `~/${managedDir}/`;
-const managedPath = /^~\/\.config\/polyforge\/git-identity\/([0-9a-f]{8})\.gitconfig$/;
+const gitIdentityDir = 'git-identity';
 const hasconfig = 'hasconfig:remote.*.url:';
 const hasconfigMinimum = [2, 36] as const;
 const gitTimeoutMs = 10_000;
@@ -46,6 +45,8 @@ export type GitIdentityOptions = {
   home?: string;
   /** PATH's source (git is looked up on it). */
   env?: NodeJS.ProcessEnv;
+  /** where the managed include files live (the native host's <state>/config); default ~/.config/polyforge. */
+  configDir?: string;
 };
 
 type Ran = { code: number | null; stdout: string; stderr: string; error?: string };
@@ -132,20 +133,23 @@ export function supportsHasconfig(version: string): boolean {
   return major > hasconfigMinimum[0] || (major === hasconfigMinimum[0] && minor >= hasconfigMinimum[1]);
 }
 
+/** The literal source of a regex that matches path text (a config directory is a plain path, but escape it anyway). */
+const reSource = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** The header line of one managed section (the pattern carries no `"`, `\` or newline: normalizeRemote's alphabet). */
-function sectionText(pattern: string, id: string): string {
-  return `[includeIf "${hasconfig}${pattern}"]\n\tpath = ${managedPrefix}${id}.gitconfig\n`;
+function sectionText(pattern: string, id: string, dir: string): string {
+  return `[includeIf "${hasconfig}${pattern}"]\n\tpath = ${join(dir, `${id}.gitconfig`)}\n`;
 }
 
 /**
- * The text without the sections that include the managed file of `id`: a section goes only when its header is an
- * includeIf and every key line in it is `path = ~/.config/polyforge/git-identity/<id>.gitconfig`; just its header and
- * those lines leave, every other byte stays.
+ * The text without the sections that include the managed file of `id` under dir: a section goes only when its header
+ * is an includeIf and every key line in it is `path = <dir>/<id>.gitconfig`; just its header and those lines leave,
+ * every other byte stays.
  */
-export function withoutRule(text: string, id: string): string {
+export function withoutRule(text: string, id: string, dir: string): string {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const header = /^\s*\[/;
-  const own = new RegExp(`^\\s*path\\s*=\\s*~/\\.config/polyforge/git-identity/${id}\\.gitconfig\\s*$`);
+  const own = new RegExp(`^\\s*path\\s*=\\s*${reSource(join(dir, `${id}.gitconfig`))}\\s*$`);
   const keep: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -172,12 +176,13 @@ export function withUserSection(text: string): string {
   return /^\s*\[\s*user\s*\]/im.test(text) ? text : `[user]\n${text}`;
 }
 
-export function createGitIdentity({ home = homedir(), env: baseEnv = process.env }: GitIdentityOptions = {}) {
+export function createGitIdentity({ home = homedir(), env: baseEnv = process.env, configDir }: GitIdentityOptions = {}) {
   const path = baseEnv.PATH?.split(':').filter(isAbsolute).join(':') || '/usr/local/bin:/usr/bin:/bin';
   // A fixed environment: no inherited GIT_*, no system config (it is not ours to show), no prompt.
   const env = { HOME: home, PATH: path, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
   const file = join(home, '.gitconfig');
-  const dir = join(home, managedDir);
+  const dir = join(configDir ?? join(home, '.config', 'polyforge'), gitIdentityDir);
+  const managedPath = new RegExp(`^${reSource(dir)}/([0-9a-f]{8})\\.gitconfig$`);
   let chain: Promise<unknown> = Promise.resolve();
 
   function git(args: string[]): Promise<Ran> {
@@ -250,7 +255,7 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     const name = last('user.name');
     const email = last('user.email');
     return {
-      git: await gitState(), file: '~/.gitconfig', managedDir: `~/${managedDir}/`,
+      git: await gitState(), file: '~/.gitconfig', managedDir: `${dir}/`,
       default: { ...(name && { name }), ...(email && { email }) }, rules: ruleList, manual: manualList,
     };
   }
@@ -350,7 +355,7 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
       const id = await newId();
       await writeInclude(id, name, email);
       try {
-        await editConfig(text => `${text}${text && !text.endsWith('\n') ? '\n' : ''}${rulePatterns(remote).map(pattern => sectionText(pattern, id)).join('')}`, [], verify);
+        await editConfig(text => `${text}${text && !text.endsWith('\n') ? '\n' : ''}${rulePatterns(remote).map(pattern => sectionText(pattern, id, dir)).join('')}`, [], verify);
       } catch (error) {
         await rm(join(dir, `${id}.gitconfig`), { force: true });
         throw error;
@@ -371,15 +376,15 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
       await writeInclude(id, name, email);
       if (!samePatterns) {
         await editConfig(text => {
-          const rest = withoutRule(text, id);
-          return `${rest}${rest && !rest.endsWith('\n') ? '\n' : ''}${rulePatterns(remote).map(pattern => sectionText(pattern, id)).join('')}`;
+          const rest = withoutRule(text, id, dir);
+          return `${rest}${rest && !rest.endsWith('\n') ? '\n' : ''}${rulePatterns(remote).map(pattern => sectionText(pattern, id, dir)).join('')}`;
         }, [], verify);
       }
       return status();
     }
     if (action === 'remove') {
       if (!rule) throw new PfError('HTTP-404', '这条规则已经不在了，请刷新。');
-      await editConfig(text => withoutRule(text, id), [], verify);
+      await editConfig(text => withoutRule(text, id, dir), [], verify);
       await rm(join(dir, `${id}.gitconfig`), { force: true });
       return status();
     }
