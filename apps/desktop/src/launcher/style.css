@@ -179,7 +179,7 @@ input:focus-visible { outline-offset: -1px; }
 /* An unreachable tailnet row: the name cannot open anything, and the badge column holds the mark with its removal. */
 .host[data-inert] { cursor: default; }
 .host[data-inert]::after { content: none; }
-.legacy-tools { grid-area: badge; display: flex; gap: 6px; align-items: center; }
+.legacy-tools { grid-area: badge; display: flex; gap: 6px; align-items: center; position: relative; z-index: 1; }
 .host-remove { padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font-size: 11px; }
 .host-remove:hover:not(:disabled) { background: var(--hover); }
 /* The local row's own operation: the step line while it runs, its reason and 重试 when it failed. */

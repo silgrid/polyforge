@@ -44,7 +44,7 @@ export type LocalOpView = {
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;
 /**
  * An offline remote row's 「管理（SSH）」: the host's saved SSH target (install-or-repair target, remote-install.ts),
- * null without one — the native setup dialog opens unfilled.
+ * null without one — the manage window opens unfilled.
  */
 export const MANAGE_WORKSTATION = { invoke: 'launcher:manage-workstation' } as const;
 /**
