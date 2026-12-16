@@ -1,7 +1,7 @@
 import { version } from '../../package.json';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
-import type { Launcher, LauncherWorkstation, QuitView } from './bridge.ts';
+import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
 
 declare global {
   interface Window { polyforgeLauncher: Launcher }
@@ -24,6 +24,10 @@ const status = $('#status');
 const quitView = window.location.search === QUIT_LAUNCHER_SEARCH;
 let rows: LauncherWorkstation[] = [];
 let busy = false;
+// The local row's operation (LOCAL_OP): the step line while it runs, its end states under the row's button.
+let localOp: LocalOpView | null = null;
+let opTicker: number | undefined;
+let openedOpAt: string | undefined;
 
 $('#version').textContent = `Polyforge v${version}`;
 $('#connection-title').textContent = copy.launcher.heading;
@@ -43,7 +47,9 @@ window.polyforgeLauncher.onTheme(showTheme);
 function setBusy(value: boolean) {
   busy = value;
   for (const button of hostList.querySelectorAll<HTMLButtonElement>('button')) {
-    button.disabled = busy || button.dataset.inert === 'true';
+    button.disabled = busy || button.dataset.inert === 'true' ||
+      // An operation under way owns the local row: its button cannot start another one.
+      (button.dataset.local === 'true' && localOp !== null && localOp.done === undefined);
   }
   for (const control of [nameInput, addressInput, keyInput, submit, nativeSetup]) control.disabled = busy;
 }
@@ -77,12 +83,52 @@ const localLabel = { absent: '安装', stopped: '启动', running: '打开' } as
 const legacyMark = '旧版主机，需要迁移';
 const legacyRemove = '删除此条目';
 
+/** The time the operation has taken so far, from its start; the ticker walks it once a second. */
+function elapsedSince(iso: string): string {
+  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return minutes > 0 ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
+}
+
+/** The local row's progress line: the step in Chinese while the operation runs, one sentence for each end state. */
+function localOpText(): string {
+  const view = localOp!;
+  const text = copy.launcher.localOp;
+  if (!view.done) {
+    const steps = WORKSTATION_COPY.install.step;
+    const step = view.step ? steps[view.step as keyof typeof steps] ?? view.step : text.starting;
+    return text.running(step, elapsedSince(view.startedAt));
+  }
+  if (view.done === 'committed') return text.committed;
+  if (view.done === 'rolled-back') return text.rolledBack;
+  const reason = view.code ? text.fail[view.code as keyof typeof text.fail] ?? view.code : text.unknownFail;
+  return text.failed(reason);
+}
+
+/** The local row's own progress area: the step line while the operation runs, its reason and 重试 when it failed. */
+function renderLocalOp(row: LauncherWorkstation, described: string[]) {
+  const op = document.createElement('div');
+  op.className = 'local-op';
+  const line = Object.assign(document.createElement('span'), { className: 'local-op-line', id: 'local-op-line', textContent: localOpText() });
+  op.append(line);
+  if (localOp!.done === 'failed') {
+    const retry = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.launcher.localOp.retry });
+    retry.addEventListener('click', () => { void localAction(row, 'install'); });
+    op.append(retry);
+  }
+  described.push(line.id);
+  return op;
+}
+
 function renderHosts() {
   hostList.replaceChildren(...rows.map(row => {
     const item = document.createElement('li');
     const button = Object.assign(document.createElement('button'), { type: 'button', className: 'host', textContent: row.name });
     button.dataset.id = row.id;
-    if (row.local) button.textContent = localLabel[row.localPhase ?? 'running'];
+    if (row.local) {
+      button.dataset.local = 'true';
+      button.textContent = localLabel[row.localPhase ?? 'running'];
+    }
     const hint = Object.assign(document.createElement('span'), {
       className: 'host-hint', id: `host-hint-${row.id}`, textContent: row.local ? copy.menu.localHint : offlineText(row) || row.origin,
     });
@@ -103,6 +149,7 @@ function renderHosts() {
         item.append(tools);
       } else item.append(state);
     }
+    if (row.local && localOp) item.append(renderLocalOp(row, described));
     if (row.legacy) {
       // A tailnet host: the row cannot be opened, so the name is inert and the badge column holds the mark with
       // the only thing this Mac can still do with the entry — remove it.
@@ -136,11 +183,33 @@ async function refreshHosts() {
 }
 
 // The main process sends the list whenever it changes and each time it shows this page again.
+/** 安装提交后自动打开本机主机，一次操作只开一次（菜单栏发起的安装也走同一条通道）。 */
+function maybeOpenInstalled() {
+  if (quitView || !localOp || localOp.done !== 'committed' || localOp.kind !== 'install' || openedOpAt === localOp.startedAt) return;
+  const id = rows.find(row => row.local)?.id;
+  if (id === undefined) return;
+  openedOpAt = localOp.startedAt;
+  void window.polyforgeLauncher.openWorkstation(id);
+}
+
 window.polyforgeLauncher.onWorkstations(next => {
   rows = next;
   renderHosts();
+  maybeOpenInstalled();
 });
 window.polyforgeLauncher.onStatus((message, waiting) => showStatus(message, waiting));
+window.polyforgeLauncher.onLocalOp(view => {
+  localOp = view;
+  // The elapsed time walks once a second while the operation runs; nothing of it ticks after it ends.
+  if (view && !view.done) {
+    if (opTicker === undefined) opTicker = window.setInterval(() => {
+      const line = document.getElementById('local-op-line');
+      if (line) line.textContent = localOpText();
+    }, 1000);
+  } else if (opTicker !== undefined) { window.clearInterval(opTicker); opTicker = undefined; }
+  maybeOpenInstalled();
+  renderHosts();
+});
 
 async function open(row: LauncherWorkstation) {
   if (busy) return;
@@ -154,9 +223,8 @@ async function open(row: LauncherWorkstation) {
 }
 
 /** The local row's 安装/启动: the menu bar item's own operations, so both places behave the same. */
-async function localAction(row: LauncherWorkstation) {
+async function localAction(row: LauncherWorkstation, action: 'install' | 'start' = row.localPhase === 'absent' ? 'install' : 'start') {
   if (busy) return;
-  const action = row.localPhase === 'absent' ? 'install' : 'start';
   showStatus(action === 'install' ? `正在安装${TERM.host}…` : `正在启动${TERM.host}…`, true);
   try {
     const result = await window.polyforgeLauncher.localAction(action);

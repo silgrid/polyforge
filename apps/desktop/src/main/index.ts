@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, MANAGE_WORKSTATION, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
+  ADD_WORKSTATION, FORCE_QUIT, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS,
   THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
@@ -327,7 +327,11 @@ function announce() {
   for (const host of allHosts()) {
     if (!host.contents.isDestroyed()) host.contents.send(CLIENT_WORKSTATIONS.changed, workstationRows(host.id));
   }
-  if (onLauncherPage()) launcher!.webContents.send(WORKSTATIONS_CHANGED, launcherRows());
+  if (onLauncherPage()) {
+    launcher!.webContents.send(WORKSTATIONS_CHANGED, launcherRows());
+    // The local row's own progress follows the same rhythm: the operation's 2 s poll drives each announce.
+    launcher!.webContents.send(LOCAL_OP, darwinLocal?.op() ?? null);
+  }
 }
 
 /** Notes the host's status; `reason` why it is offline, cleared by every answer that says otherwise. */

@@ -245,6 +245,54 @@ test('a local upgrade that fails verification reports the rollback to the origin
   assert.equal(await f.message, '本机主机更新失败，已回到原版本。');
 });
 
+test('op() shows the launcher\'s local operation from its start to its failed end', async t => {
+  const paths = home(t);
+  release(paths, A, 'a');
+  release(paths, B, 'b');
+  symlinkSync(`releases/${A}`, paths.current);
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const gates: (() => void)[] = [];
+  let opFile: string | undefined;
+  let notified: (message: string) => void = () => {};
+  const message = new Promise<string>(resolve => { notified = resolve; });
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); },
+    openExternal: () => {},
+    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    start: async () => ({ quit: async () => true }),
+    // Each poll waits on a gate the test opens, so the operation moves only when the test lets it.
+    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
+    launch(argv) {
+      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+      opFile = join(paths.hostDir, 'ops', `${argv[4]}.jsonl`);
+      writeFileSync(opFile, `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
+    },
+  });
+  t.after(() => host.quit());
+  await host.boot();
+  assert.equal(host.op(), undefined);
+  host.actions.install();
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const untilGate = async () => { while (!gates.length) await tick(); };
+  // The operation starts with its kind and its start time; the step arrives with the first poll.
+  await untilGate();
+  const running = host.op()!;
+  assert.equal(running.kind, 'upgrade');
+  assert.ok(Date.parse(running.startedAt) > 0);
+  assert.equal(running.done, undefined);
+  gates.shift()!();
+  await untilGate();
+  assert.deepEqual(host.op(), { ...running, step: 'host-files' });
+  // The recorded failure keeps the last step, and the launcher shows its code.
+  writeFileSync(opFile!, `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'failed', code: 'hostop-readiness-timeout' })}\n`);
+  gates.shift()!();
+  assert.equal(await message, '本机主机操作失败，主机已停住，需要处理。（hostop-readiness-timeout）');
+  assert.deepEqual(host.op(), { ...running, step: 'host-files', done: 'failed', code: 'hostop-readiness-timeout' });
+});
+
 test('the login item switch writes the Mac login item', async t => {
   const f = app(t, 'committed');
   await f.host.boot();
