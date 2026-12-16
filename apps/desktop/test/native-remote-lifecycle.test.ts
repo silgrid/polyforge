@@ -73,7 +73,7 @@ test('uninstall reads the current release, persists its intent after confirmatio
 
 test('request controls appear only while the pause step waits, and send one request to the operation script', async () => {
   const { f, transport } = fixture();
-  const status = await inspectHostOp(transport, op, f.files);
+  const status = await inspectHostOp(transport, hostDir, op, f.files);
   assert.deepEqual(lifecycleRequestOffer(op, status), { id: op.id, attempt: 2 });
   assert.equal(await sendLifecycleRequest(transport, op, { id: op.id, attempt: 2 }, 'force'), true);
   assert.deepEqual(f.calls.at(-1), [...argv.slice(0, 2), 'request', '--op', op.id, '--attempt', '2', '--action', 'force']);
@@ -84,29 +84,29 @@ test('request controls appear only while the pause step waits, and send one requ
   assert.equal(await sendLifecycleRequest(transport, op, { id: 'other', attempt: 2 }, 'cancel'), false);
   for (const override of [{ requestsClosed: true }, { step: 'uninstall-stop' }]) {
     f.files = files(override);
-    assert.equal(lifecycleRequestOffer(op, await inspectHostOp(transport, op, f.files)), undefined);
+    assert.equal(lifecycleRequestOffer(op, await inspectHostOp(transport, hostDir, op, f.files)), undefined);
   }
   f.files = files({}, [{ ...wait, ev: 'start' }]);
-  assert.equal(lifecycleRequestOffer(op, await inspectHostOp(transport, op, f.files)), undefined);
+  assert.equal(lifecycleRequestOffer(op, await inspectHostOp(transport, hostDir, op, f.files)), undefined);
 });
 
 test('a terminal uninstall says the host was removed; an install failure names its code', async () => {
   const { transport } = fixture();
   const committed = { ...wait, ev: 'committed' };
-  const plain = nativeProgress(await inspectHostOp(transport, op, files({}, [committed])), async () => assert.fail('terminal must not replay'), op);
+  const plain = nativeProgress(await inspectHostOp(transport, hostDir, op, files({}, [committed])), async () => assert.fail('terminal must not replay'), op);
   assert.equal(plain.reason, '已卸载；数据、工作空间和主机列表条目保留。');
-  const olderTerminal = await inspectHostOp(transport, op, files({}, [{ ...committed, attempt: 1 }]));
+  const olderTerminal = await inspectHostOp(transport, hostDir, op, files({}, [{ ...committed, attempt: 1 }]));
   assert.notEqual(olderTerminal.status, 'terminal');
   const install = { ...op, kind: 'install', to: from } as const;
   for (const [code, sentence] of [
     ['hostop-aihub-port-invalid', /AIHub 端口/],
   ] as const) {
     const failed = { ...wait, step: 'verify', ev: 'failed', code };
-    const view = nativeProgress(await inspectHostOp(transport, install, files({}, [failed])), async () => assert.fail('terminal must not replay'), install);
+    const view = nativeProgress(await inspectHostOp(transport, hostDir, install, files({}, [failed])), async () => assert.fail('terminal must not replay'), install);
     assert.equal(view.status, 'failed');
     assert.match(view.reason ?? '', sentence);
   }
-  const unknown = nativeProgress(await inspectHostOp(transport, install, files({}, [{ ...wait, step: 'verify', ev: 'failed', code: 'hostop-other' }])),
+  const unknown = nativeProgress(await inspectHostOp(transport, hostDir, install, files({}, [{ ...wait, step: 'verify', ev: 'failed', code: 'hostop-other' }])),
     async () => assert.fail('terminal must not replay'), install);
   assert.equal(unknown.reason, undefined);
 });
@@ -156,7 +156,7 @@ test('AIHub operations and a data-deleting uninstall launch the current release 
   const aihubOp = { ...restore, kind: 'aihub-delete' } as HostOpRequest;
   const pausing = { ...state, kind: 'aihub-delete', step: 'aihub-pause' };
   const { transport } = fixture();
-  assert.deepEqual(lifecycleRequestOffer(aihubOp, await inspectHostOp(transport, aihubOp, files(pausing))), { id: op.id, attempt: 2 });
+  assert.deepEqual(lifecycleRequestOffer(aihubOp, await inspectHostOp(transport, hostDir, aihubOp, files(pausing))), { id: op.id, attempt: 2 });
 });
 
 test('a readdress launches the current release, naming its address and an optional certificate rotation', async () => {

@@ -3,13 +3,15 @@
 // comes from shared/workstation-copy.ts.
 import { useEffect, useId, useState } from 'react';
 import type { Ref } from 'react';
+import { useNow } from '@polyforge/ui/kit/browser';
 import type { RemoteInstallField, SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
+import type { NativeBusyOp } from '../../shared/native-remote.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { hostKeyCheckCommand } from '../../shared/workstation-install.ts';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { Button, Field } from '@polyforge/ui/kit/components';
 
-const { dialog: dialogCopy, ssh: sshCopy, wizard, check: checkCopy } = WORKSTATION_COPY;
+const { dialog: dialogCopy, ssh: sshCopy, wizard, check: checkCopy, install: installCopy, busy: busyCopy } = WORKSTATION_COPY;
 
 /** A command to run on the server (or paste), read-only and copyable, with its own 「已复制」. */
 export function CommandBlock({ label, text, copyLabel = checkCopy.copyFix, copied = wizard.copied }: {
@@ -99,6 +101,88 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
 /** ② 登录 while the login runs. */
 export function LoginPending({ target }: { target: SshTarget }) {
   return <p className="workstation-dialog-note" role="status">{sshCopy.connecting} {wizard.target(target.user, target.host, target.port)}</p>;
+}
+
+import { installStepRows } from './install-progress.ts';
+export { installStageOf, installStepRows } from './install-progress.ts';
+export type { InstallStepRow } from './install-progress.ts';
+
+const stageMarks = ['①', '②', '③', '④'] as const;
+
+/** ① 连接 ② 预检 ③ 安装 ④ 完成 (the StepBar of an install/upgrade/rollback; other operations draw the list only). */
+export function InstallStepBar({ at }: { at: 0 | 1 | 2 | 3 }) {
+  const stages = Object.values(installCopy.stage);
+  return <ol className="workstation-dialog-steps" aria-label={installCopy.stepsTitle}>
+    {stages.map((name, index) => <li key={name} data-state={index < at ? 'done' : index === at ? 'current' : undefined}
+      aria-current={index === at ? 'step' : undefined}><span aria-hidden="true">{stageMarks[index]}</span>{name}</li>)}
+  </ol>;
+}
+
+const stepLabel = (step: string) => installCopy.step[step as keyof typeof installCopy.step] ?? step;
+
+/** The Chinese step list of an operation: done steps ticked, the running one timed, a failed one red with its reason. */
+export function InstallStepList({ events, done }: {
+  events: readonly { step: string; ev: string; code?: string; t?: string; detail?: string }[];
+  done?: 'committed' | 'rolled-back' | 'failed';
+}) {
+  const rows = installStepRows(events, done);
+  const now = useNow(1_000, done === undefined);
+  const running = done === undefined ? rows.at(-1) : undefined;
+  return <ol className="workstation-dialog-install-steps" aria-label={installCopy.stepsTitle}>
+    {rows.map(row => {
+      const elapsed = row === running && row.at ? Math.max(0, Math.round((now - Date.parse(row.at)) / 1000)) : undefined;
+      return <li key={row.step} data-state={row.state}>
+        <span className="workstation-dialog-mark" aria-hidden="true">{row.state === 'done' ? installCopy.doneMark :
+          row.state === 'fail' ? installCopy.failMark : '…'}</span>
+        <span>{stepLabel(row.step)}</span>
+        {row === running && <span className="desktop-field-hint"> {installCopy.running}{elapsed !== undefined ? `，${installCopy.elapsed(elapsed)}` : ''}</span>}
+        {row.state === 'fail' && row.code && <span className="desktop-field-error" role="alert"> {installCopy.fail[row.code] ?? row.code}</span>}
+      </li>;
+    })}
+  </ol>;
+}
+
+/** The busy card: another client's live operation, its detail and event log, the 「结束这个操作」 request and the
+ * commands to run on the server when that fails. */
+export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hostJson: string; onCancel(): void }) {
+  const ids = useId();
+  const kind = busyCopy.kind[busy.kind];
+  return <section className="workstation-dialog-card" aria-labelledby={`${ids}-title`}>
+    <h3 id={`${ids}-title`}>{busyCopy.heading}</h3>
+    <dl className="workstation-dialog-info">
+      <dt>{installCopy.stepsTitle}</dt><dd>{kind}</dd>
+      <dt>{busyCopy.clientLabel}</dt><dd>{busy.client}</dd>
+      <dt>{busyCopy.startedLabel}</dt><dd>{busy.startedAt}</dd>
+      <dt>{busyCopy.stepLabel}</dt><dd>{stepLabel(busy.step)}</dd>
+    </dl>
+    <InstallStepList events={busy.events} />
+    {busy.phase === 'running' && !busy.requestsClosed && <div className="workstation-dialog-actions">
+      <Button size="small" kind="danger" onClick={onCancel}>{busyCopy.stopRequest}</Button>
+    </div>}
+    <small className="desktop-field-hint">{busyCopy.commandsTitle}</small>
+    <CommandBlock label={busyCopy.commandsTitle} text={`cat -- '${hostJson}'\nkill -- ${busy.pid}`} />
+  </section>;
+}
+
+/** The interruption card: a dead owner's unfinished operation — resume it when its release is one this session
+ * knows, otherwise the commands that move the stale record aside so a fresh install can start. */
+export function InterruptedCard({ busy, hostJson, resumable, onResume }: {
+  busy: NativeBusyOp; hostJson: string; resumable: boolean; onResume(): void;
+}) {
+  const ids = useId();
+  const kind = busyCopy.kind[busy.kind];
+  const version = busy.to ?? busy.from ?? '';
+  return <section className="workstation-dialog-card" data-tone="danger" aria-labelledby={`${ids}-title`}>
+    <h3 id={`${ids}-title`}>{busyCopy.interrupted(kind, version, busy.startedAt)}</h3>
+    <InstallStepList events={busy.events} />
+    {busy.own && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
+    {resumable
+      ? <div className="workstation-dialog-actions"><Button size="small" onClick={onResume}>{busyCopy.resume}</Button></div>
+      : <>
+        <p className="workstation-dialog-warning" role="status">{busyCopy.stale}</p>
+        <CommandBlock label={busyCopy.stale} text={`cat -- '${hostJson}'\nmv -- '${hostJson}' '${hostJson.replace(/host-op\.json$/, `host-op.stale-${busy.id}.json`)}'`} />
+      </>}
+  </section>;
 }
 
 function keyText(key: SshHostKey) {

@@ -13,8 +13,8 @@ export {
 export { PTY_ENTRY, requiredFiles, nativeFilename, readNativeRelease } from './native-layout.ts';
 export { health } from './health.ts';
 export {
-  type HostOpEvent, type HostOpKind, type HostOpOwner, type HostOpPhase, type HostOpRequest, type HostOpSource,
-  type HostOpState, type HostOpTerminalEvent, type HostOpTerminalName, isHostOpId, isHostOpKind, isHostOpSource,
-  isHostOpTerminalEvent,
+  HOST_OP_STEPS, type HostOpEvent, type HostOpKind, type HostOpOwner, type HostOpPhase, type HostOpRequest,
+  type HostOpSource, type HostOpState, type HostOpStep, type HostOpTerminalEvent, type HostOpTerminalName,
+  isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent,
 } from './hostop/wire.ts';
 export { currentOwner, isHostOpOwnerAlive, withHostOpLock } from './hostop/platform.ts';

@@ -123,8 +123,11 @@ export type HostOpResume = { status: 'resume'; argv: string[]; recovery: HostOpR
 export type HostOpInspection =
   | { status: 'terminal'; event: HostOpTerminalEvent; events: HostOpEvent[] }
   | { status: 'waiting'; events: HostOpEvent[] }
-  | { status: 'busy' | 'stuck' | 'running' | 'pid-unknown' | 'needs-sudo' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
+  | { status: 'stuck' | 'running' | 'pid-unknown' | 'needs-sudo' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
+  | { status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] }
   | HostOpResume;
+/** The foreign candidate inspectSnapshot hands over: another client's operation, its owner not probed yet. */
+type HostOpForeign = { status: 'foreign'; state: HostOpState; events: HostOpEvent[] };
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const matching = (value: unknown, pattern: RegExp): value is string => typeof value === 'string' && pattern.test(value) && !value.endsWith('\n');
@@ -173,7 +176,7 @@ export async function readHostOpFiles(transport: HostOpTransport, hostDir: strin
 const procIdentity = `cat /proc/sys/kernel/random/boot_id || exit 1
 cat -- "/proc/$1/stat" 2>/dev/null || printf 'absent\\n'`;
 
-async function probe(transport: HostOpTransport, state: HostOpState): Promise<'alive' | 'dead' | 'unknown'> {
+export async function probeHostOpOwner(transport: HostOpTransport, state: HostOpState): Promise<'alive' | 'dead' | 'unknown'> {
   const r = await transport.exec(['sh', '-c', procIdentity, 'hostop-pid', String(state.pid)], null);
   if (r.code !== 0 || r.stderr !== '') return 'unknown';
   const lines = /^([^\n]+)\n([\s\S]+)\n$/.exec(r.stdout);
@@ -185,7 +188,7 @@ async function probe(transport: HostOpTransport, state: HostOpState): Promise<'a
 }
 
 function inspectSnapshot(op: HostOpRequest, files: HostOpFiles):
-  HostOpInspection | { status: 'active'; state: HostOpState; events: HostOpEvent[] } {
+  HostOpInspection | { status: 'active'; state: HostOpState; events: HostOpEvent[] } | HostOpForeign {
   const events = parseHostOpEvents(files.eventJsonl);
   const last = events.at(-1);
   const outcome = last && isHostOpTerminalEvent(last) ? last : undefined;
@@ -200,7 +203,7 @@ function inspectSnapshot(op: HostOpRequest, files: HostOpFiles):
   }
   if (state?.id !== op.id) {
     if (outcome) return { status: 'terminal', event: outcome, events };
-    return state ? { status: 'busy', state, events } : { status: 'waiting', events };
+    return state ? { status: 'foreign', state, events } : { status: 'waiting', events };
   }
   if (last && last.attempt > state.attempt) return { status: 'waiting', events };
   if (outcome?.attempt === state.attempt && (state.phase !== 'stuck' || completed)) return { status: 'terminal', event: outcome, events };
@@ -209,12 +212,19 @@ function inspectSnapshot(op: HostOpRequest, files: HostOpFiles):
 }
 
 /** Advisory only: claimHostOp on the host decides whether a replay runs. */
-export async function inspectHostOp(transport: HostOpTransport, op: HostOpRequest, files: HostOpFiles,
+export async function inspectHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest, files: HostOpFiles,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
   const view = inspectSnapshot(op, files);
-  if (view.status !== 'active') return view;
+  if (view.status !== 'active') {
+    // Another client's operation: probe its owner before calling it busy — a dead one is an interruption to show.
+    if (view.status !== 'foreign') return view;
+    const own = await readHostOpFiles(transport, hostDir, view.state.id);
+    const events = parseHostOpEvents(own.eventJsonl);
+    const owner = await probeHostOpOwner(transport, view.state);
+    return { status: owner === 'dead' ? 'interrupted' : 'busy', state: view.state, events };
+  }
   const { state, events } = view;
-  const owner = await probe(transport, state);
+  const owner = await probeHostOpOwner(transport, state);
   if (owner === 'alive') return { status: 'running', state, events };
   if (owner === 'unknown') return { status: 'pid-unknown', state, events };
   const last = events.at(-1);
@@ -227,7 +237,17 @@ export async function inspectHostOp(transport: HostOpTransport, op: HostOpReques
 
 export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
-  return inspectHostOp(transport, op, await readHostOpFiles(transport, hostDir, op.id), recovery);
+  return inspectHostOp(transport, hostDir, op, await readHostOpFiles(transport, hostDir, op.id), recovery);
+}
+
+/** The operation host-op.json names, with its own event log — the busy detail a blocked client shows. */
+export async function readActiveHostOp(transport: HostOpTransport, hostDir: string):
+  Promise<{ state: HostOpState; events: HostOpEvent[] } | null> {
+  const dir = hostOpPath(hostDir, 'host state directory');
+  const stateJson = await readHostOpFile(transport, posix.join(dir, 'host-op.json'));
+  if (stateJson === null) return null;
+  const state = parseHostOpState(stateJson);
+  return { state, events: parseHostOpEvents(await readHostOpFile(transport, posix.join(dir, 'ops', `${state.id}.jsonl`)) ?? '') };
 }
 
 // An uninstall whose bundle is already gone cannot replay itself; only the directory removal and the terminal remain.
