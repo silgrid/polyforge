@@ -832,3 +832,79 @@ test('the local host wiring reports the release version, not the package version
   visit(source);
   assert.deepEqual(versions, ['(release ?? app.getVersion()).replace(/^v/, \'\')', '(release ?? app.getVersion()).replace(/^v/, \'\')']);
 });
+
+const interruptedOp = (patch: object = {}) => opState({ id: 'op_1', kind: 'upgrade', from: A, to: B,
+  cmd: ['/r/node', '/r/hostop.mjs', 'upgrade', '--op', 'op_1'], step: 'host-files',
+  startedAt: '2026-12-16T00:00:00.000Z', ...patch });
+test('resuming a dead local operation follows the same poll loop to its end and leaves the supervisor running', async t => {
+  const paths = home(t);
+  release(paths, A, 'a');
+  release(paths, B, 'b');
+  symlinkSync(`releases/${A}`, paths.current);
+  writeFileSync(paths.hostOp, interruptedOp());
+  const gates: (() => void)[] = [];
+  const launched: (readonly string[])[] = [];
+  const notes: string[] = [];
+  let starts = 0;
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify: text => notes.push(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+    channel: async () => undefined,
+    start: async () => { starts += 1; return { quit: async () => true }; },
+    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
+    launch(argv) {
+      launched.push(argv);
+      // The resumed hostop takes over the record (no dead host-op.json left) and logs its progress.
+      rmSync(paths.hostOp, { force: true });
+      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`),
+        `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
+    },
+  });
+  t.after(() => host.quit());
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const untilGate = async () => { while (!gates.length) await tick(); };
+  assert.equal(host.actions.resume(), true);
+  assert.deepEqual(launched, [['/r/node', '/r/hostop.mjs', 'upgrade', '--op', 'op_1', '--resume']]);
+  assert.equal(host.op()?.kind, 'upgrade');
+  assert.equal(host.op()?.version, B);
+  assert.equal(host.op()?.startedAt, '2026-12-16T00:00:00.000Z');
+  await untilGate();
+  gates.shift()!();
+  await untilGate();
+  assert.equal(host.op()?.step, 'host-files');
+  assert.equal(host.running, true);
+  assert.equal(starts, 1);
+  writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'),
+    `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'committed' })}\n`);
+  gates.shift()!();
+  for (let i = 0; i < 100 && host.op()?.done === undefined; i++) await tick();
+  assert.equal(host.op()?.done, 'committed');
+  assert.equal(notes.at(-1), '本机主机已更新。');
+  assert.equal(host.running, true);
+});
+test('resume refuses a stuck record and an absent record without starting anything', async t => {
+  const paths = home(t);
+  writeFileSync(paths.hostOp, interruptedOp({ phase: 'stuck' }));
+  let launched = 0;
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify() {}, confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+    channel: async () => undefined, start: async () => ({ quit: async () => true }), wait: async () => {},
+    launch() { launched += 1; return undefined; },
+  });
+  t.after(() => host.quit());
+  assert.equal(host.actions.resume(), false);
+  assert.equal(host.op(), undefined);
+  assert.equal(launched, 0);
+  rmSync(paths.hostOp, { force: true });
+  assert.equal(host.actions.resume(), false);
+  assert.equal(host.op(), undefined);
+  assert.equal(launched, 0);
+});

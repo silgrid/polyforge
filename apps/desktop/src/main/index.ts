@@ -32,7 +32,7 @@ import { menuBarIcon } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelOf, effectiveChannel, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
-import { cleanupInterruptedOp, darwinHostPaths, resumeInterruptedOp } from './darwin-host.ts';
+import { cleanupInterruptedOp, darwinHostPaths } from './darwin-host.ts';
 import { parseHostOpState } from './hostop-transport.ts';
 import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
@@ -435,6 +435,14 @@ function applyProxy(origin: string, cert?: string): Promise<void> {
     .catch(error => console.error('Cannot apply a host\'s proxy mode:', error));
 }
 
+/** An online background probe: it keeps a refused-key verdict (no credentials to prove the key works again) but
+ * stamps the probe so the row is not re-probed on every list refresh; another offline row becomes online. */
+function probedOnline(id: WorkstationId) {
+  const current = statuses.get(id);
+  if (current?.reason === 'auth-expired') statuses.set(id, { ...current, checkedAt: Date.now() });
+  else setStatus(id, 'online');
+}
+
 function probeHost(row: RemoteRecord): Promise<void> {
   const running = probes.get(row.id);
   if (running) return running;
@@ -442,8 +450,7 @@ function probeHost(row: RemoteRecord): Promise<void> {
     if (remotes.get(row.id)?.origin !== row.origin) return;
     if (answer.status === 'https-required') { setStatus(row.id, 'unchecked', 'https-required'); return; }
     if (answer.status === 'online') {
-      // A background probe without credentials cannot prove the saved key works again: keep the refused-key verdict.
-      if (statuses.get(row.id)?.reason !== 'auth-expired') setStatus(row.id, 'online');
+      probedOnline(row.id);
       return;
     }
     setStatus(row.id, answer.status, answer.status === 'offline' ? offlineReasonOf(answer.code, row.cert !== undefined) : undefined);
@@ -1033,7 +1040,7 @@ async function localHostAction(action: unknown, local: NonNullable<typeof darwin
     return { ok: true };
   }
   if (action === 'resume') {
-    if (!resumeInterruptedOp(darwinPaths)) return { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.cannotResume };
+    if (!local.actions.resume()) return { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.cannotResume };
     announce();
     return { ok: true };
   }
@@ -1189,11 +1196,6 @@ function replaceHost(input: { id: unknown; origin: unknown; key: unknown; cert?:
     if (!checked.ok) return checked;
     const updated = await remotes.update(row.id, { origin, key, ...(cert !== undefined && { cert }) });
     if (!updated.ok) return issueFailure(updated);
-    if (row.origin !== origin || row.cert !== updated.record.cert) {
-      const old = hosts.get(row.id);
-      if (old) dropHost(old);
-      statuses.delete(row.id);
-    }
     setStatus(row.id, 'online');
     announce();
     const opened = await openRemote(updated.record);
@@ -1210,8 +1212,10 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
   return withSwitch(async () => {
     const row = typeof id === 'string' ? remotes.get(id) : undefined;
     if (!row) return notFound();
-    const { name, origin: address, key, proxy } = (change ?? {}) as Record<string, unknown>;
+    const { name, origin: address, key, proxy, cert: certificate } = (change ?? {}) as Record<string, unknown>;
     if (proxy !== undefined && proxy !== 'system' && proxy !== 'direct') return networkFailure();
+    const cert = text(certificate);
+    if (cert !== undefined && !parseHostCert(cert)) return networkFailure();
     const wanted: WorkstationChange = {
       ...(name !== undefined && { name: text(name) ?? '' }),
       ...(text(key) && { key: key as string }),
@@ -1228,13 +1232,13 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
       if (issue) return issueFailure(issue);
     }
     if (moved || wanted.key) {
-      // A new address or key counts only once the host accepts it.
+      // A new address or key counts only once the host accepts it; a verified certificate pins it in that attempt.
       const key = wanted.key ?? await remotes.readKey(row.id).catch(() => undefined);
       if (!key) return authFailure('key-rejected', row.name);
-      const checked = await signInRemote(origin, wanted.name?.trim() || row.name, key, false, undefined, row.cert);
+      const checked = await signInRemote(origin, wanted.name?.trim() || row.name, key, false, undefined, cert ?? row.cert);
       if (!checked.ok) return checked;
     }
-    const updated = await remotes.update(row.id, { ...wanted, ...(moved && { origin }) });
+    const updated = await remotes.update(row.id, { ...wanted, ...(moved && { origin }), ...(cert !== undefined && { cert }) });
     if (!updated.ok) return issueFailure(updated);
     // A new proxy mode: the host's page reconnects under it at once.
     if (!moved && wanted.proxy !== undefined && wanted.proxy !== (row.proxy ?? 'system')) await applyProxy(origin, row.cert);

@@ -90,3 +90,27 @@ test('an online answer clears the reason', () => {
   assert.equal(f.entry('r-1')?.status, 'online');
   assert.equal(f.entry('r-1')?.reason, undefined);
 });
+
+test('an online background probe keeps the refused-key reason but stamps checkedAt so it is not re-probed', () => {
+  const statuses = new Map<string, Entry>();
+  const announced: number[] = [];
+  const { setStatus } = factory(statuses, () => announced.push(announced.length), failureStatus, offlineReasonOf);
+  let now = 0;
+  const probedOnline = new Function('statuses', 'setStatus', 'Date',
+    `${stripTypeScriptTypes(named('probedOnline').getText(source))}\nreturn probedOnline;`)(statuses, setStatus, { now: () => now });
+  setStatus('r-1', 'offline', 'auth-expired');
+  const before = statuses.get('r-1')!;
+  now = before.checkedAt + 5000;
+  probedOnline('r-1');
+  const after = statuses.get('r-1')!;
+  assert.equal(after.status, 'offline');
+  assert.equal(after.reason, 'auth-expired');
+  assert.equal(after.checkedAt, now);
+  // No state or reason changed, so no announce is sent for the stamp alone.
+  assert.equal(announced.length, 1);
+  // Any other offline reason becomes a plain online row.
+  setStatus('r-2', 'offline', 'unreachable');
+  probedOnline('r-2');
+  assert.equal(statuses.get('r-2')?.status, 'online');
+  assert.equal(statuses.get('r-2')?.reason, undefined);
+});
