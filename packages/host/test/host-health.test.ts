@@ -15,6 +15,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHostHealth, diskHolding, processUmask } from '../src/host-health.ts';
 import type { HealthRunView, HostHealthOptions } from '../src/host-health.ts';
+import { processOwner } from '../src/hostop/platform.ts';
 
 const unix = { skip: process.platform === 'win32' && 'needs sh', timeout: 30_000 };
 const verify = () => {};
@@ -161,38 +162,54 @@ test('a check keeps the rows\' items', unix, async t => {
     { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }]);
 });
 
-test('native health uses fixed queries and reports unit, marker and disk states', unix, async t => {
+test('native health judges the supervisor and services from supervisor.json liveness and marker states', unix, async t => {
+  const owner = processOwner(process.pid);
+  assert.ok(owner);
   const calls: [string, string[]][] = [];
-  const units = ['polyforge-aihub.service', 'polyforge-station.service'];
-  let brokenSystemd = false;
   const { root, fake, asked, health, checked } = await fixture(t, {
     nativeLinux: { port: 25000, installRoot: '/fixture-install', command: async (file: string, args: string[]) => {
       calls.push([file, args]);
-      if (file !== '/usr/bin/systemctl' || brokenSystemd) return undefined;
-      const ok = args.at(-1) === units[0];
-      return { stdout: `ActiveState=${ok ? 'active' : 'failed'}\nUnitFileState=${ok ? 'enabled' : 'disabled'}\n` };
+      return undefined;
     } },
   });
   const host = join(root, 'host');
   await mkdir(host);
   writeFileSync(join(host, 'prepared.json'), 'private-secret');
   writeFileSync(join(host, 'host-op.last.json'), 'private-secret');
+  const startedAt = new Date().toISOString();
+  const service = (pidStart: string) => ({ pid: owner.pid, pidStart, startedAt });
+  const writeRecord = (supervisorPidStart: string, aihubPidStart: string, stationPidStart: string) =>
+    writeFileSync(join(host, 'supervisor.json'), JSON.stringify({ v: 1, pid: owner.pid, bootId: owner.bootId,
+      pidStart: supervisorPidStart, startedAt, version: '0.3.0-test',
+      services: { aihub: service(aihubPidStart), station: service(stationPidStart) } }));
+  const stale = `${owner.pidStart}-stale`;
+  writeRecord(owner.pidStart, owner.pidStart, stale);
   const first = await checked();
   assert.equal(first.native, true);
-  assert.deepEqual(first.services, { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false },
-    hold: false, unfinished: false });
+  assert.deepEqual(first.services, {
+    supervisor: { active: 'active', enabled: null }, aihub: { active: 'active', enabled: null },
+    station: { active: 'inactive', enabled: null }, hold: false, unfinished: false,
+  });
   assert.equal('tailscale' in first, false);
   assert.ok(first.installDisk?.path && first.disk?.path);
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
-  assert.deepEqual(calls, units.map(name => ['/usr/bin/systemctl', ['show', '--all', '--property=ActiveState,UnitFileState', name]]));
+  assert.deepEqual(calls, []);
   assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).httpStatus, 400);
   assert.match(fake.seen(), /^--json doctor\n/);
+  // A dead supervisor leaves its services judged by their own pid and start time.
+  writeRecord(stale, owner.pidStart, owner.pidStart);
+  assert.deepEqual((await checked()).services, {
+    supervisor: { active: 'inactive', enabled: null }, aihub: { active: 'active', enabled: null },
+    station: { active: 'active', enabled: null }, hold: false, unfinished: false,
+  });
   writeFileSync(join(host, 'hold'), 'private-secret');
   writeFileSync(join(host, 'host-op.json'), 'not even JSON: private-secret');
-  brokenSystemd = true;
+  writeFileSync(join(host, 'supervisor.json'), 'not json');
   const second = await checked();
-  assert.deepEqual(second.services, { aihub: { active: 'unknown', enabled: null }, station: { active: 'unknown', enabled: null },
-    hold: true, unfinished: true });
+  assert.deepEqual(second.services, {
+    supervisor: { active: 'unknown', enabled: null }, aihub: { active: 'unknown', enabled: null },
+    station: { active: 'unknown', enabled: null }, hold: true, unfinished: true,
+  });
   assert.equal(readFileSync(join(host, 'host-op.json'), 'utf8'), 'not even JSON: private-secret');
 });
 

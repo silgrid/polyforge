@@ -42,7 +42,8 @@ const prerequisites = { name: 'host prerequisites', status: 'fail', detail: 'unm
 const byId = (rows: HealthRow[], id: string) => rows.find(row => row.id === id);
 
 test('health takes the route\'s fixed states and shows read-only host rows', () => {
-  const services = { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false }, hold: true, unfinished: true };
+  const services = { supervisor: { active: 'active', enabled: null }, aihub: { active: 'active', enabled: null },
+    station: { active: 'failed', enabled: null }, hold: true, unfinished: true };
   const base = { id: 'native', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1 };
   const sizes = { totalBytes: 100, usedBytes: 30, availableBytes: 70 };
   const run = healthRunOf({ run: { ...base, services, tailscale: 'serve-not-ready', disk: sizes, installDisk: sizes } })!;
@@ -58,6 +59,24 @@ test('health takes the route\'s fixed states and shows read-only host rows', () 
   assert.equal(byId(rows, 'doctor:workspace scratch:')!.action, undefined);
   assert.equal(byId(rows, 'doctor:null device:')!.summary, '/dev/null 不再是空设备，请在系统中检查设备，见原文。');
   assert.doesNotMatch(JSON.stringify(rows), /重建主机容器/);
+});
+
+test('the services row shows the supervisor and services from process states and points at the host check', () => {
+  const service = (active: 'active' | 'inactive' | 'unknown') => ({ active, enabled: null });
+  const row = (services: Parameters<typeof healthRows>[0]['services']) => byId(healthRows({ services }), 'native-services')!;
+  const healthy = row({ supervisor: service('active'), aihub: service('active'), station: service('active'), hold: false, unfinished: false });
+  assert.deepEqual([healthy.status, healthy.action, healthy.summary],
+    ['pass', undefined, '看管进程：运行中；AIHub：运行中；Station：运行中。hold：无；主机操作：无未完成操作。']);
+  const stopped = row({ supervisor: service('inactive'), aihub: service('active'), station: service('active'), hold: false, unfinished: false });
+  assert.equal(stopped.status, 'fail');
+  assert.match(stopped.summary, /看管进程：未运行/);
+  assert.doesNotMatch(stopped.summary, /systemd|systemctl/);
+  const unknown = row({ supervisor: service('unknown'), aihub: service('unknown'), station: service('unknown'), hold: false, unfinished: false });
+  assert.deepEqual([unknown.status, unknown.action], ['warn', undefined]);
+  assert.match(unknown.summary, /看管进程：状态未知.*请在 Polyforge 里点「检查」/);
+  const legacy = row({ aihub: service('active'), station: service('active'), hold: false, unfinished: false });
+  assert.equal(legacy.status, 'warn');
+  assert.match(legacy.summary, /看管进程：状态未知/);
 });
 
 test('the Mac host\'s own Tailscale node: one sentence per state, never a systemd unit name', () => {
@@ -111,7 +130,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
     doctor: { ok: true, checks: doctorNames.map(name => ({ name, status: 'pass', detail: 'ok' })),
       harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } } },
     harnessNode: { node: '/n', version: '24.1.0', npm: '/npm', requirements: [] },
-    services: { aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving', certExpiry: 30,
+    services: { supervisor: unit, aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving', certExpiry: 30,
     disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
     origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     linuxSandbox: { restricted: false, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" },
@@ -269,6 +288,8 @@ test('every title, summary and label says no banned word', () => {
   const rows = healthRows({ doctor: { ok: false, checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
     structuredClone(prerequisites)] as never },
     disk: { totalBytes: 100, usedBytes: 99, availableBytes: 1 }, umask: '0077',
+    services: { supervisor: { active: 'inactive', enabled: null }, aihub: { active: 'inactive', enabled: null },
+      station: { active: 'inactive', enabled: null }, hold: false, unfinished: false },
     linuxSandbox: { restricted: true, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" } });
   for (const row of rows) {
     texts.push(row.title, row.summary, row.detail ?? '', row.connection ?? '', row.action?.label ?? '');
