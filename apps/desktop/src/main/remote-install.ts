@@ -379,7 +379,7 @@ export class RemoteInstaller {
     if (!slot) { slot = { owner, hostId: hostId as WorkstationId }; this.savedChecks.set(key, slot); }
     const target = (await this.targets())[hostId as WorkstationId];
     if (!target || !this.deps.saved().some(row => row.id === hostId)) {
-      if (this.savedChecks.get(key) === slot) this.savedChecks.delete(key);
+      if (this.savedChecks.get(key) === slot) { this.savedChecks.delete(key); slot.connection?.end(); }
       return failure('not-found');
     }
     return this.reuse(slot, target, async (connection, hostKey) => {
