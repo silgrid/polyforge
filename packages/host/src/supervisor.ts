@@ -50,7 +50,7 @@ export function probeHubAt(aihubPort: number): () => Promise<boolean> {
     const response = await fetch(`http://127.0.0.1:${aihubPort}/api/v1/me`, {
       signal: AbortSignal.timeout(2_000), redirect: 'error',
     });
-    const body = await response.json();
+    const body = await response.json() as { code?: unknown } | null;
     return response.status === 401 && body?.code === 'AUTH-401';
   };
 }
