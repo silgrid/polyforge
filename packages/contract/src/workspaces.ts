@@ -31,6 +31,8 @@ export type WorkspaceBrowseEntry = WorkspaceDirectoryVerdict & {
   path: string;
   /** False inside a protected directory: it cannot be entered, only selected to show the reason. */
   enterable: boolean;
+  /** The entry is a symlink to a directory; its path is the target and it cannot be renamed or deleted. */
+  link?: true;
 };
 export type WorkspaceBrowse = WorkspaceDirectoryVerdict & {
   path: string;
@@ -43,6 +45,7 @@ export type WorkspaceBrowse = WorkspaceDirectoryVerdict & {
   entries: WorkspaceBrowseEntry[];
 };
 export type WorkspaceFolder = WorkspaceDirectoryVerdict & { path: string };
+export type WorkspaceFolderDeleted = { deleted: true; path: string };
 export type Binding = { profile: string; projects: string[] };
 /**
  * `disabled` retains the bindings and session history but excludes the directory from active routing.

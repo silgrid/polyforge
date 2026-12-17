@@ -511,6 +511,8 @@ export class Workstation {
       case 'bindWorkspace': return api.bindWorkspace(input as WorkspaceBinding);
       case 'browseWorkspace': return api.browseWorkspace(input.path as string | undefined, input.hidden === true, signal);
       case 'createWorkspaceFolder': return api.createWorkspaceFolder(input.parent as string, input.name as string, input.hidden === true);
+      case 'renameWorkspaceFolder': return api.renameWorkspaceFolder(input.path as string, input.name as string, input.hidden === true);
+      case 'deleteWorkspaceFolder': return api.deleteWorkspaceFolder(input.path as string);
       default: return undefined;
     }
   }

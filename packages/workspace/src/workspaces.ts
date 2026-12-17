@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
-import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises';
+import { access, lstat, mkdir, realpath, rename as renamePath, rmdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { ConfigConflict, dataDir, defaultConfigPath, readSmallFile, writeFileAtomic } from '@polyforge/settings';
@@ -48,8 +48,11 @@ function validBrowsePath(value: unknown): value is string {
 }
 
 function validFolderName(value: unknown): value is string {
-  return validName(value) && !/[/"\\\p{Cc}]/u.test(value) && value !== '.' && value !== '..';
+  return validName(value) && new TextEncoder().encode(value).length <= 255 &&
+    !/[/"\\\p{Cc}]/u.test(value) && value !== '.' && value !== '..';
 }
+
+const folderNameProblem = '名称不能为空、不能含 /、"、\\ 或控制字符，不能是 . 或 ..，最多 64 个字符。';
 
 const writable = (cell?: CellRef) => cell?.state === 'serving' || cell?.state === 'degraded';
 const builtinDown = new Set<BuiltinState>(['starting', 'stopped', 'failed', 'disabled']);
@@ -350,7 +353,8 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       }
       if (path === undefined) continue;
       if (entries.length === 1000) { truncated = true; break; }
-      entries.push({ ...verdictAt(path, context), name: item.name, path, enterable: !blockedInsideProtectedAt(path, context.roots) });
+      entries.push({ ...verdictAt(path, context), name: item.name, path, enterable: !blockedInsideProtectedAt(path, context.roots),
+        ...(item.isSymbolicLink && { link: true }) });
     }
     return { ...verdictAt(dir, context), path: dir, home: homeDir, parent: dir === '/' ? null : dirname(dir), hidden, truncated, entries };
   }
@@ -361,7 +365,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     }
     if (input.hidden !== undefined && typeof input.hidden !== 'boolean') throw problem(400, 'hidden 须为 true 或 false。');
     if (!validBrowsePath(input.parent)) throw problem(400, '需要绝对目录 parent。');
-    if (!validFolderName(input.name)) throw problem(400, '名称不能为空、不能含 /、"、\\ 或控制字符，不能是 . 或 ..，最多 64 个字符。');
+    if (!validFolderName(input.name)) throw problem(400, folderNameProblem);
     if (input.name.startsWith('.') && input.hidden !== true) throw problem(400, '名称不能以 . 开头，除非显示隐藏目录。');
     const all = sections();
     const parent = await realpath(input.parent).catch(error => ioProblem(error));
@@ -393,6 +397,90 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       if (code) throw problem(500, '主机无法新建文件夹。');
       throw error;
     }
+  }
+
+  function folderGuard(source: string, all: Record<string, WorkspaceSection>, action: 'rename' | 'delete') {
+    const decision = verdict(source, all);
+    if (decision.state === 'protected') {
+      if (decision.reason === 'mac-home') throw problem(403, 'Mac 上只能选家目录下的文件夹。');
+      throw problem(403, action === 'rename' ? '不能重命名受保护的目录。' : '不能删除受保护的目录。');
+    }
+    if (decision.state === 'registered') {
+      throw problem(409, action === 'rename' ? '已登记的工作空间不能重命名。' : '已登记的工作空间不能删除。');
+    }
+    if (decision.state === 'inside-registered') {
+      throw problem(409, action === 'rename' ? '不能在已登记的工作空间内重命名文件夹。' : '不能在已登记的工作空间内删除文件夹。');
+    }
+    if (decision.state === 'contains-registered') {
+      throw problem(409, action === 'rename' ? '目录包含已登记的工作空间，不能重命名。' : '目录包含已登记的工作空间，不能删除。');
+    }
+  }
+
+  async function sourceDirectory(path: string, action: 'rename' | 'delete') {
+    const before = await lstat(path).catch(error => ioProblem(error));
+    if (before.isSymbolicLink()) throw problem(409, action === 'rename' ? '不能重命名符号链接。' : '不能删除符号链接。');
+    if (!before.isDirectory()) throw problem(409, '路径不是目录。');
+    return realpath(path).catch(error => ioProblem(error));
+  }
+
+  async function renameFolder(input: { path: unknown; name: unknown; hidden?: unknown }): Promise<WorkspaceFolder> {
+    if (Object.keys(input).some(key => key !== 'path' && key !== 'name' && key !== 'hidden')) {
+      throw problem(400, '需要 path、name 与可选的 hidden。');
+    }
+    if (input.hidden !== undefined && typeof input.hidden !== 'boolean') throw problem(400, 'hidden 须为 true 或 false。');
+    if (!validBrowsePath(input.path)) throw problem(400, '需要绝对目录 path。');
+    if (!validFolderName(input.name)) throw problem(400, folderNameProblem);
+    if (input.name.startsWith('.') && input.hidden !== true) throw problem(400, '名称不能以 . 开头，除非显示隐藏目录。');
+    const all = sections();
+    const source = await sourceDirectory(input.path, 'rename');
+    folderGuard(source, all, 'rename');
+    const target = join(dirname(source), input.name);
+    const targetDecision = verdict(target, all);
+    if (targetDecision.state === 'protected') {
+      if (targetDecision.reason === 'mac-home') throw problem(403, 'Mac 上只能选家目录下的文件夹。');
+      throw problem(403, '不能重命名到这个位置：这是受保护的目录。');
+    }
+    if (targetDecision.state === 'registered') throw problem(409, '目标目录已经登记为工作空间。');
+    if (targetDecision.state === 'inside-registered') throw problem(409, '不能在已登记的工作空间内重命名文件夹。');
+    if (targetDecision.state === 'contains-registered') throw problem(409, '目标目录包含已登记的工作空间，不能重命名。');
+    const exists = await lstat(target).then(() => true, error => {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+      if (code === 'EACCES' || code === 'EPERM') throw problem(403, '主机没有访问目标位置的权限。');
+      if (code) throw problem(500, '主机无法检查目标位置。');
+      throw error;
+    });
+    if (exists) throw problem(409, '已有同名文件夹。');
+    try { await renamePath(source, target); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'EEXIST' || code === 'ENOTEMPTY') throw problem(409, '已有同名文件夹。');
+      if (code === 'ENOENT' || code === 'ENOTDIR') throw problem(404, '目录不存在或无法确认。');
+      if (code === 'EACCES' || code === 'EPERM') throw problem(403, '主机没有重命名该目录的权限。');
+      if (code === 'EBUSY') throw problem(409, '目录正在使用中。');
+      if (code === 'ENAMETOOLONG' || code === 'EINVAL') throw problem(400, folderNameProblem);
+      if (code) throw problem(500, '主机无法重命名该目录。');
+      throw error;
+    }
+    return { path: target, ...verdict(target, sections()) };
+  }
+
+  async function deleteFolder(input: { path: unknown }): Promise<{ deleted: true; path: string }> {
+    if (Object.keys(input).length !== 1 || !validBrowsePath(input.path)) throw problem(400, '需要绝对目录 path。');
+    const all = sections();
+    const source = await sourceDirectory(input.path, 'delete');
+    folderGuard(source, all, 'delete');
+    try { await rmdir(source); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOTEMPTY' || code === 'EEXIST') throw problem(409, '目录不为空。');
+      if (code === 'ENOENT' || code === 'ENOTDIR') throw problem(404, '目录不存在或无法确认。');
+      if (code === 'EACCES' || code === 'EPERM') throw problem(403, '主机没有删除该目录的权限。');
+      if (code === 'EBUSY') throw problem(409, '目录正在使用中。');
+      if (code) throw problem(500, '主机无法删除该目录。');
+      throw error;
+    }
+    return { deleted: true, path: source };
   }
 
   async function reload(section: WorkspaceSection) {
@@ -568,6 +656,10 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     projects: (_p: Principal, input: { profile: string | null }, _signal: AbortSignal) => candidates(input.profile),
     browse,
     createFolder,
+    renameFolder: (_p: Principal, input: { path: unknown; name: unknown; hidden?: unknown }, _signal: AbortSignal) =>
+      exclusive(() => renameFolder(input)),
+    deleteFolder: (_p: Principal, input: { path: unknown }, _signal: AbortSignal) =>
+      exclusive(() => deleteFolder(input)),
     protectedReason,
     blockedInsideProtected,
     verdict: (path: string, all: Record<string, WorkspaceSection> = sections()) => verdict(path, all),

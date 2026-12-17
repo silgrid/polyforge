@@ -30,6 +30,8 @@ export const pageWorkspaces = {
   bind: op('http', 'PUT /api/workspaces/binding', login),
   browse: op('http', 'GET /api/workspaces/browse', login),
   folder: op('http', 'POST /api/workspaces/folder', login),
+  renameFolder: op('http', 'POST /api/workspaces/folder/rename', login),
+  deleteFolder: op('http', 'POST /api/workspaces/folder/delete', login),
 };
 export const pageJobs = {
   cards: op('http', 'GET /api/polyforge/cards', login),
@@ -145,6 +147,8 @@ export const httpOps = [
   pageWorkspaces.bind,
   pageWorkspaces.browse,
   pageWorkspaces.folder,
+  pageWorkspaces.renameFolder,
+  pageWorkspaces.deleteFolder,
   op('http', 'GET /api/alerts', login),
   op('http', 'GET /api/dashboard', login),
   op('http', 'GET /api/dashboard/active', login),

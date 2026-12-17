@@ -679,7 +679,9 @@ async function run() {
     await pathField.fill(project);
     await addDialog.getByRole('button', { name: '转到', exact: true }).click();
     await check(pathField).toHaveValue(projectReal);
-    const added = await postResponse(page, '/api/workspaces/register', null, () => addDialog.getByRole('button', { name: '添加此目录', exact: true }).click());
+    const currentFix = addDialog.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) })
+      .getByRole('button', { name: '固定', exact: true });
+    const added = await postResponse(page, '/api/workspaces/register', null, () => currentFix.click());
     assert.equal(added.status(), 200);
     assert.deepEqual(added.request().postDataJSON(), { path: projectReal });
     await check(addDialog.locator('.workspace-add-location')).toHaveText(`主机位置：${projectReal}`);

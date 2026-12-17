@@ -164,9 +164,11 @@ test('register and deregister persist canonical paths and leave the workspace an
   assert.ok(entries.includes('AGENTS.md'));
   assert.equal((await registerPath(call, path)).status, 409);
   assert.equal((await deregisterPath(call, alias)).status, 404);
-  // Making a folder and deleting one are not the station's: no route adds, lists or deletes folders.
-  assert.equal((await call('POST', '/api/workspaces', { name: 'old-route', create: true, bindings: [] })).status, 405);
-  assert.equal((await call('POST', '/api/workspaces/delete', { path })).status, 404);
+  // Folder rename and delete are the picker's POST routes, not the old PATCH/DELETE shapes.
+  assert.equal((await call('PATCH', '/api/workspaces/folder', { path, name: 'old-route' })).status, 405);
+  assert.equal((await call('DELETE', '/api/workspaces/folder', { path })).status, 405);
+  assert.equal((await call('POST', '/api/workspaces/folder/rename', {})).status, 400);
+  assert.equal((await call('POST', '/api/workspaces/folder/delete', {})).status, 400);
   assert.equal((await call('GET', '/api/workspaces/folders')).status, 404);
   assert.equal(existsSync(join(f.root, 'old-route')), false);
   assert.deepEqual(await deregisterPath(call, path), { status: 200, body: { deregistered: true, sessions: 2 } });
@@ -695,7 +697,7 @@ test('browse classifies protected roots, registrations, links, hidden entries an
     ['protected', 'home', f.home, f.home, f.base]);
   assert.deepEqual(home.body.entries.map((e: any) => e.name), ['alias', 'free', 'group', 'real']);
   assert.deepEqual(home.body.entries.find((e: any) => e.name === 'alias'),
-    { state: 'registered', workspace: { path: reg, name: 'alpha' }, name: 'alias', path: reg, enterable: true });
+    { state: 'registered', workspace: { path: reg, name: 'alpha' }, name: 'alias', path: reg, enterable: true, link: true });
   const shown = await call('GET', `/api/workspaces/browse?path=${q(f.home)}&hidden=1`);
   assert.ok(shown.body.entries.some((e: any) => e.name === '.secret'));
   assert.equal((await call('GET', `/api/workspaces/browse?path=${q(join(f.home, 'alias'))}`)).body.path, reg);

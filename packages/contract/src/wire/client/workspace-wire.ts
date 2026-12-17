@@ -1,7 +1,7 @@
 // Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
 // shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
 // whole: the shell then shows a read error instead of a partial workspace list.
-import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason, WorkspaceRef } from '../../index.ts';
+import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex, WorkspaceProtectedReason, WorkspaceRef } from '../../index.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceDeregistered } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { isCount, record } from './wire.ts';
@@ -120,8 +120,10 @@ function browseEntry(value: unknown): WorkspaceBrowseEntry {
   const row = record(value);
   if (typeof row.name !== 'string' || !row.name || new TextEncoder().encode(row.name).length > 255 ||
       /^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(row.name) ||
-      !validBrowseWorkspacePath(row.path) || typeof row.enterable !== 'boolean') throw invalid();
-  return { ...directoryVerdict(row, validBrowseWorkspacePath), name: row.name, path: row.path, enterable: row.enterable };
+      !validBrowseWorkspacePath(row.path) || typeof row.enterable !== 'boolean' ||
+      (row.link !== undefined && row.link !== true)) throw invalid();
+  return { ...directoryVerdict(row, validBrowseWorkspacePath), name: row.name, path: row.path, enterable: row.enterable,
+    ...(row.link && { link: true }) };
 }
 
 export function workspaceBrowse(value: unknown): WorkspaceBrowse {
@@ -137,6 +139,12 @@ export function workspaceFolder(value: unknown): WorkspaceFolder {
   const row = record(value);
   if (!validNativeWorkspacePath(row.path)) throw invalid();
   return { ...directoryVerdict(row, validNativeWorkspacePath), path: row.path };
+}
+
+export function workspaceFolderDeleted(value: unknown): WorkspaceFolderDeleted {
+  const row = record(value);
+  if (row.deleted !== true || !validBrowseWorkspacePath(row.path)) throw invalid();
+  return { deleted: true, path: row.path };
 }
 
 function conflict(value: unknown): BindingConflict {
