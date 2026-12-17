@@ -145,8 +145,10 @@ out=$HOME/.polyforge/dev-builds/host
 version=$(node --input-type=module -e '
   import { existsSync, readdirSync } from "node:fs";
   import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-  const [fixed, base, minClient, out, date] = process.argv.slice(1);
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(base)) throw new Error(`Invalid --base-version: ${base}`);
+  const [fixed, baseInput, minClient, out, date] = process.argv.slice(1);
+  const baseParsed = parseReleasePayloadVersion(baseInput);
+  if (!baseParsed) throw new Error(`Invalid --base-version: ${baseInput}`);
+  const base = baseParsed.anchor.split("-")[0];
   if (!parseReleasePayloadVersion(minClient)) throw new Error("Invalid --min-client version");
   const devRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
   let version;

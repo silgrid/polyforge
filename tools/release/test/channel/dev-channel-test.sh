@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dev-publish end to end against a fake VM: the five input files and their .sha256 sidecars, version N auto-increment,
 # native-envelope signing (read minClient from the tar), stage.mjs signing the Mac/Linux envelopes, install-mac-dev.sh
-# rendering, the full stage -> rehearse -> publish-vm -> prune-vm pipeline on channel dev, and no release state/handoff.
+# rendering, the full stage -> rehearse -> publish-vm -> prune-vm pipeline on channel dev, and no release state.
 # Throwaway key, temp config, temp mirror/VM: no network, no real key, no real channel.
 # shellcheck disable=SC2016
 set -uo pipefail

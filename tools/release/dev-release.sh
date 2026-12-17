@@ -25,7 +25,7 @@
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
 #   dev-publish only the five dev-build inputs in --from: sign, stage, rehearse, publish-vm, prune-vm on channel dev;
-#           no build, preflight, gates or handoff; version is LINE-dev.YYYYMMDD.N (N one above the channel's history).
+#           no build, preflight or gates; version is LINE-dev.YYYYMMDD.N (N one above the channel's history).
 #   --from DIR  dev-publish: directory with the five files and their .sha256 sidecars
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --min-client V      host, full (required): the oldest client release the host Bundles accept (.release.json
