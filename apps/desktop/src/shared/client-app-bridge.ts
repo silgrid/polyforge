@@ -149,6 +149,8 @@ export type SshFailure = {
   fix?: string;
   /** What the failed command printed (its last lines), for 「详情」 to show and copy. */
   detail?: string;
+  /** A structured refusal the page branches on instead of comparing sentences. */
+  reason?: 'not-installed';
 };
 export type SshResult<T extends object = object> = ({ ok: true } & T) | SshFailure;
 

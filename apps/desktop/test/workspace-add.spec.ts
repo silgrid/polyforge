@@ -58,6 +58,12 @@ async function holdNext(page: Page, method: string, pathname: string, refusal?: 
 }
 test.use({ viewport: { width: 1280, height: 900 } });
 
+test('转到 accepts a browsed path whose name contains a double quote', async ({ page }) => {
+  await openAdd(page, { directories: ['/fixture/quote"dir'] });
+  await pathField(page).fill('/fixture/quote"dir'); await go(page).click();
+  await expect(pathField(page)).toHaveValue('/fixture/quote"dir'); await chosen(page, '/fixture/quote"dir', '✓ 可以登记');
+});
+
 test('browsing selects a directory by its real path, with breadcrumbs, parent, hidden folders and the keyboard', async ({ page }) => {
   await openAdd(page, { aliases: { '/fixture/alias': '/fixture/alpha' } });
   await chosen(page, '/fixture'); await expect(addButton(page)).toBeDisabled();

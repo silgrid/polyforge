@@ -21,7 +21,7 @@ export const LAUNCHER_NATIVE_CHECK = 'launcher:native-check';
 export const LAUNCHER_WORKSTATIONS_REFRESH = 'launcher:workstations-refresh';
 
 /** What a saved host's 「检查」 asks: read the host status, or start its supervisor. */
-export type HostCheckAction = { action: 'status' } | { action: 'start-host' };
+export type HostCheckAction = { action: 'status' } | { action: 'start-host' } | { action: 'close' };
 // port: the page port the user named for an install's preflight (absent: the host picks a free pair itself).
 export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolean; run?: string } | { action: 'poll' | 'check-uninstall' | 'station-log' | 'resume-interrupted' | 'abandon' } |
   { action: 'start'; start: NativeStart } |

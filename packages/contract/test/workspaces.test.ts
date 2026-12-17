@@ -51,6 +51,7 @@ test('browse and folder replies parse strict shapes and reject invalid ones', ()
     { ...browse, entries: [{ ...entries[0], enterable: 'yes' }] },
     { ...browse, entries: [{ ...entries[1], workspace: { path: '/w/b', name: '' } }] },
     { ...browse, entries: [{ ...entries[3], workspaces: [] }] },
+    { ...browse, entries: [{ ...entries[0], path: '/w/../x' }] },
     { ...browse, entries: [{ ...entries[0], path: '/w/\0x' }] },
     { ...browse, entries: [{ ...entries[0], path: 'relative' }] },
     { ...browse, entries: [{ ...entries[0], name: 'a/b' }] },

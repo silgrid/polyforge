@@ -5,14 +5,14 @@ import { validNativeWorkspacePath } from '@polyforge/contract';
 const protectedTags = {
   root: '主机根目录', system: '系统目录', home: '家目录本身', 'host-install': '含主机程序',
   'host-state': '主机状态目录', 'pf-config': 'pf 配置/数据', library: '系统资源库', 'mac-home': '家目录之外', 'name-invalid': '名称不支持',
-} satisfies Record<WorkspaceProtectedReason | 'name-invalid', string>;
+} satisfies Record<WorkspaceProtectedReason, string>;
 const protectedVerdicts = {
   root: '× 不能登记主机根目录。请选它下面的某个项目文件夹，或新建一个。', system: '× 这是系统目录，不能登记。请选其他文件夹。',
   home: '× 不能登记账户的家目录本身。请选它下面的某个项目文件夹，或新建一个。', 'host-install': '× 这里包含主机程序，不能登记。请选其他文件夹。',
   'host-state': '× 这是主机状态目录，不能登记。请选其他文件夹。', 'pf-config': '× 这是 pf 的配置或数据目录，不能登记。请选其他文件夹。',
   library: '× 这是系统资源库目录，不能登记。请选其他文件夹。', 'mac-home': '× Mac 上只能选家目录下的文件夹。',
   'name-invalid': '× 这个目录名不能登记，名称含不支持的字符或超过 64 个字符。请换一个文件夹。',
-} satisfies Record<WorkspaceProtectedReason | 'name-invalid', string>;
+} satisfies Record<WorkspaceProtectedReason, string>;
 
 export const WORKSPACE_ADD_COPY = {
   title: '添加工作空间', cancel: '取消', close: '关闭', done: '完成', footerHint: '登记后会在目录里建 scratch/ 和 www/，不改动已有文件，也不绑定项目',
