@@ -9,6 +9,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fingerprint } from '../src/main/ssh-session.ts';
+import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { KNOWN_HOSTS_FILE, SSH_DIR } from '../src/main/ssh-identity.ts';
 import { code, hostKey, sshServer, installer, session, within, until, type Server } from './remote-install-fixture.ts';
 
@@ -168,4 +169,35 @@ test('closing the dialog abandons its login: close(attempt) drops the connection
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => silent.close(resolve));
   }
+});
+
+test('a connected session stays usable for poll and check after the login panel unmounts', async () => {
+  const desktop: NativeDesktop = {
+    clientVersion: '0.3.0-rc.5', version: async () => ({ version: '0.3.0-rc.5', minClient: '0.3.0-rc.4' }),
+    confirm: async () => true, confirmRequest: async () => true, catalogue: async () => null,
+  };
+  const server = await sshServer({ exec: script => {
+    if (script.includes("'hostop-read'")) return { code: 44 };
+    if (script.includes("'uname' '-sm'")) return { stdout: 'Linux x86_64\n' };
+    if (script.includes("'id' '-u'")) return { stdout: '0\n' };
+    if (script.includes("'getconf' 'GNU_LIBC_VERSION'")) return { stdout: 'glibc 2.28\n' };
+    if (script.includes('for tool in')) return { code: 0 };
+    if (script.includes("'git' '--version'")) return { stdout: 'git version 2.39.0\n' };
+    if (script.includes('daemon.sock')) return { code: 0 };
+    if (script.includes("'cat' '--'") && script.includes('host.json')) return { stdout: JSON.stringify({ origin: 'https://box.example:8443' }) };
+    if (script.includes("'ss' '-H' '-ltnp'")) return { stdout: '' };
+    if (script.includes("'df' '-Pk'")) return { stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 9000000 1 8000000 0% /\n/dev/a 9000000 1 8000000 0% /\n' };
+    if (script.includes('native-owner')) return { stdout: '0\n' };
+    if (script.includes('systemd')) return { code: 1 };
+    return { code: 1 };
+  } });
+  const { core } = installer({ native: desktop });
+  try {
+    const id = await session(core, server);
+    const polled = await core.nativeAction(1, id, { action: 'poll' });
+    assert.equal(polled.ok, true);
+    const checked = await core.nativeAction(1, id, { action: 'check' });
+    assert.equal(checked.ok, true);
+    assert.equal(checked.ok && checked.check?.checks.some(row => row.id === 'linux' && row.status === 'pass'), true);
+  } finally { await server.close(); }
 });

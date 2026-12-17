@@ -1234,7 +1234,7 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
   await page.addInitScript((options) => {
     const calls: unknown[] = [], listeners = new Set<(event: unknown) => void>(), releases: (() => void)[] = [];
     const noop = () => {}, hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-stream' };
-    let currentRun = '', checks = 0;
+    let currentRun = '', checks = 0, liveSession = '';
     const emit = (event: unknown) => { for (const listener of [...listeners]) listener(event); };
     Object.assign(window, {
       setupCalls: calls,
@@ -1248,13 +1248,15 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
           identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
           connect: async (input: { trust?: string }) => {
             calls.push(input);
-            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
-              : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
+            if (input.trust !== hostKey.fingerprint) return { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
+            liveSession = 'fixture-session';
+            return { ok: true, session: 'fixture-session', hostKey, keyAdded: false };
           },
-          close: async (id: string) => { calls.push(id); },
+          close: async (id: string) => { calls.push(id); if (id === liveSession) liveSession = ''; },
           onCheckProgress: (listener: (event: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
           action: async (id: string, input: { action: string; run?: string }) => {
             calls.push([id, input]);
+            if (!liveSession || id !== liveSession) return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
             if (input.action === 'poll') return { ok: true, progress: null };
             if (input.action !== 'check') return { ok: true };
             const index = checks++;
@@ -1282,6 +1284,38 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
   await trustConnection(dialog);
   return dialog;
 }
+test('the connect screen shows one connecting line while SSH login is pending', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-connect-pending-')), launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {}, hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-pending-line' };
+      let release: (() => void) | undefined;
+      Object.assign(window, { releaseConnect: () => release?.(), polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => {
+            if (input.trust !== hostKey.fingerprint) return { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
+            await new Promise<void>(resolve => { release = resolve; });
+            return { ok: true, session: 'fixture-session', hostKey, keyAdded: false };
+          },
+          close: async () => {}, onCheckProgress: () => () => {},
+          action: async () => ({ ok: true, progress: null }),
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await trustConnection(dialog);
+    await expect(dialog.locator('.native-wizard-pending')).toHaveCount(0);
+    await expect(dialog.getByText('正在通过 SSH 连接…')).toHaveCount(1);
+    await page.evaluate(() => (Reflect.get(window, 'releaseConnect') as () => void)());
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
+});
 test('login enters the checks screen at once and streams each item as it arrives', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'native-first-use-stream-')), launcher = await viteHarness('src/launcher/index.html', cache);
   try {
@@ -1290,6 +1324,7 @@ test('login enters the checks screen at once and streams each item as it arrives
     await expect(rows).toHaveCount(9); await expect(rows).toHaveText(Array.from({ length: 9 }, () => '检查中'));
     await expect(rows.first()).toHaveAttribute('data-check', 'linux');
     await expect(rows.first()).toHaveAttribute('data-status', 'checking');
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '登录服务器', exact: true })).toHaveCount(0);
     await expect(dialog.getByText('对外访问')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '安装', exact: true })).toHaveCount(0);
