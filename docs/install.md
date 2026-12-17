@@ -203,8 +203,9 @@ are marked in place with their reason; a protected directory itself can
 be opened, while the inside of protected roots such as `/proc`, `/sys` and
 `/dev` cannot, and protected, registered or nested directories cannot be
 added. New folder creates only an empty directory, initializes nothing and
-registers nothing; a repeat with an existing directory name is idempotent,
-and a file or symlink of that name is refused. The selection bar shows the
+registers nothing; folder names are at most 64 characters and cannot
+contain `/`, `"`, `\` or control characters; a repeat with an existing
+directory name is idempotent, and a file or symlink of that name is refused. The selection bar shows the
 full path and verdict, and **添加此目录** (Add this directory) is enabled
 only for `ok`; a failed registration shows the host's reason in the dialog
 and leaves it open, and closing the dialog lets a registration already in
