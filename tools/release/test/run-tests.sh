@@ -122,6 +122,7 @@ DBH=$T/dev-build-home
 mkdir -p "$DBH"
 no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
 no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
+eq '开发频道版本选择：公网频道读不到时从 .1 起' 0.3.0-dev.20261217.1 env PF_DEV_CHANNEL_ORIGIN=http://127.0.0.1:9 node "$LIB/dev-channel-version.mjs" 0.3.0 20261217
 
 # ---------------------------------------------------------------- a throwaway signing key
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
@@ -920,7 +921,7 @@ ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest dig
   bash "$HERE/channel/aihub-trust-test.sh"
 ok '频道流水线：stage → rehearse → publish-vm → prune-vm（fake VM：强制命令、覆盖拒绝、后检查失败回退 exit 10、续跑、revert、ledger）；只发主页（dry-run diff、发布、无变化、快照回退、拒绝非主页）' \
   bash "$HERE/channel/pipeline-test.sh"
-ok 'dev-publish：5 件输入校验、版本 N 自动递增、签名、install-mac-dev.sh 渲染、假 VM 全流水线与不写发布状态' \
+ok 'dev-publish：从 5 件读版本并校验新于频道、签名、install-mac-dev.sh 渲染、假 VM 全流水线与不写发布状态' \
   bash "$HERE/channel/dev-channel-test.sh"
 ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、pf-channel-ssh）' bash -c '
   for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/channel-e2e.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done

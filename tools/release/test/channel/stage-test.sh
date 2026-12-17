@@ -288,6 +288,19 @@ ok 'build 不带 --site-builder：不删任何主页文件（没有 remove）' b
     --public-key "$6" --published 2026-12-02T00:00:07Z < "$7" &&
   jq -e "has(\"remove\") | not" "$4/upload/PROMOTE.json" && jq -e "(.site.remove // []) == []" "$4/plan.json"' \
   _ "$STAGE_MJS" "$T/items-27.json" "$M" "$T/o14" "$ENV" "$T/pub.pem" "$T/key.pem"
+# The dev Mac installer is written by dev-publish, not by the home page build: a page build on release/rc keeps it.
+mkdir -p "$M/incoming/20261202T000009Z-dev-installer/files/site"
+printf 'dev installer\n' > "$M/incoming/20261202T000009Z-dev-installer/files/site/install-mac-dev.sh"
+jq -n --arg s "$(printf 'dev installer\n' | sha256sum | cut -c1-64)" \
+  '{schema: 1, run: "20261202T000009Z-dev-installer", channel: "rc", version: "0.3.0",
+  items: [{path: "site/install-mac-dev.sh", sha256: $s, size: 14}]}' > "$M/incoming/20261202T000009Z-dev-installer/PROMOTE.json"
+pfc_at "$M" promote 20261202T000009Z-dev-installer --confirm 0.3.0 > /dev/null
+ok 'site：dev 的 install-mac-dev.sh 不在 remove（保留在线上）' bash -c '
+  node "$1" site --mirror "$2" --channel test --out "$3" --run 20261202T000010Z-test-site-0-3-0-dev-26 \
+    --site-builder "$4" --public-key "$5" < /dev/null &&
+  jq -e "(.site.remove | index(\"install-mac-dev.sh\")) == null and (.site.liveOnly | index(\"install-mac-dev.sh\")) != null" "$3/plan.json" &&
+  test -f "$2/site/install-mac-dev.sh"' \
+  _ "$STAGE_MJS" "$M" "$T/s-devkeep" "$SV/site/build.mjs" "$T/pub.pem"
 mkdir -p "$T/empty"
 no 'site：镜像目录没有 index.json（频道未上线）→ 拒绝' site_only "$T/s3" "$T/empty"
 no 'site：信封验签失败（换了公钥）→ 拒绝' node "$STAGE_MJS" site --mirror "$M" --channel test --out "$T/s4" \

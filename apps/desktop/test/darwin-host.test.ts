@@ -821,6 +821,7 @@ test('the local host wiring reports the release version, not the package version
       const inside = (nested: ts.Node): void => {
         if (ts.isPropertyAssignment(nested) && ts.isIdentifier(nested.name) && nested.name.text === 'clientVersion')
           versions.push(nested.initializer.getText(source));
+        else if (ts.isShorthandPropertyAssignment(nested) && nested.name.text === 'clientVersion') versions.push('clientVersion');
         nested.forEachChild(inside);
       };
       node.forEachChild(inside);
@@ -828,7 +829,9 @@ test('the local host wiring reports the release version, not the package version
     node.forEachChild(visit);
   };
   visit(source);
-  assert.deepEqual(versions, ['(release ?? app.getVersion()).replace(/^v/, \'\')', '(release ?? app.getVersion()).replace(/^v/, \'\')']);
+  assert.deepEqual(versions, ['clientVersion', 'clientVersion']);
+  assert.ok(source.text.includes('const clientVersion = (packageRelease ?? app.getVersion()).replace(/^v/, \'\')'));
+  assert.ok(source.text.includes("const release = process.platform === 'darwin' ? packageRelease : undefined;"));
 });
 
 const interruptedOp = (patch: object = {}) => opState({ id: 'op_1', kind: 'upgrade', from: A, to: B,

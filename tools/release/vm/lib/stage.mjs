@@ -129,7 +129,10 @@ export function ledgerRows(root) {
 // ledger.tsv row of the path is a write (pruned '-') and the file on disk has that row's sha256, as {path under site/:
 // sha256}. Only these may be removed when a page build stops writing them; pf-channel checks the same again. A published
 // export skill (export-v02/<sha256>.tar, site/build.mjs) is not among them: hosts of older releases still name it.
+// site/install-mac-dev.sh is written by dev-publish, not by the page build, so no page build may remove it.
 export const KEPT_SITE_DIR = 'export-v02/';
+export const KEPT_SITE_FILES = ['site/install-mac-dev.sh'];
+const keptSite = path => path.startsWith(`site/${KEPT_SITE_DIR}`) || KEPT_SITE_FILES.includes(path);
 function managedSite(root) {
   let text;
   try { text = readFileSync(join(root, 'ledger.tsv'), 'utf8'); } catch { return {}; }
@@ -137,7 +140,7 @@ function managedSite(root) {
   for (const line of text.split('\n')) {
     if (!line || line.startsWith('#')) continue;
     const [path, sha, , , , pruned] = line.split('\t');
-    if (path.startsWith('site/') && !path.startsWith(`site/${KEPT_SITE_DIR}`)) last[path] = pruned === '-' ? sha : null;
+    if (path.startsWith('site/') && !keptSite(path)) last[path] = pruned === '-' ? sha : null;
   }
   const out = {};
   for (const [path, sha] of Object.entries(last)) {

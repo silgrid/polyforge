@@ -64,9 +64,11 @@ test('engines ranges: comparators, caret, tilde, x-ranges, hyphen and ||; an unk
   for (const [version, range, want] of cases) assert.equal(satisfiesRange(version, range), want, `${version} ${range}`);
 });
 
-test('development versions are recognized by the -dev. marker alone', { timeout: 10_000 }, () => {
-  for (const version of ['0.3.0-dev.20261217.1', '0.3.0-dev.20261217.12', '0.3.0-dev.26']) assert.equal(isDevVersion(version), true, version);
-  for (const version of ['0.3.0', '0.3.0-rc.5', '0.3.0-rc.4.dev.1', 'v0.3.0']) assert.equal(isDevVersion(version), false, version);
+test('development versions are exactly X.Y.Z-dev.YYYYMMDD.N', { timeout: 10_000 }, () => {
+  for (const version of ['0.3.0-dev.20261217.1', '0.3.0-dev.20261217.12']) assert.equal(isDevVersion(version), true, version);
+  for (const version of ['0.3.0', '0.3.0-rc.5', '0.3.0-rc.4.dev.1', '0.3.0-dev.26', '0.3.0.dev.1', 'v0.3.0']) {
+    assert.equal(isDevVersion(version), false, version);
+  }
 });
 
 test('host package versions: dev versions order by base, date and sequence; releases by the release order', { timeout: 10_000 }, () => {

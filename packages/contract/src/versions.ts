@@ -18,9 +18,12 @@ export function channelsFrom(name: ChannelName): ChannelName[] {
   return UPDATE_CHANNELS.slice(0, UPDATE_CHANNELS.indexOf(name) + 1).reverse();
 }
 
-/** Whether `version` names a development build: its release string contains the development prerelease marker. */
+// X.Y.Z-dev.YYYYMMDD.N: a development build's date and sequence number.
+const DEV_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
+
+/** Whether `version` is a development channel version X.Y.Z-dev.YYYYMMDD.N. */
 export function isDevVersion(version: string): boolean {
-  return version.includes('-dev.');
+  return DEV_VERSION.test(version);
 }
 
 /** X.Y.Z with an optional pre-release (0.3.0-dev.26): no build metadata, no leading zeros. */
@@ -60,9 +63,6 @@ export function newerRelease(candidate: string, current: string): boolean {
   const release = (value: string) => Boolean(parseReleasePayloadVersion(value)) || DEV_VERSION.test(value);
   return release(candidate) && release(current) && compareHostVersions(candidate, current) > 0;
 }
-
-// X.Y.Z-dev.YYYYMMDD.N: a development build's date and sequence number.
-const DEV_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
 
 /**
  * A release version or a development version `X.Y.Z-dev.YYYYMMDD.N`: `base` is the comparable release version

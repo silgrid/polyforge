@@ -500,6 +500,16 @@ def channel_files(channel):
     return found
 
 
+KEPT_SITE_DIRS = ('site/export-v02/',)
+KEPT_SITE_FILES = ('site/install-mac-dev.sh',)
+
+
+def kept_site(rel):
+    """Site files no page build or snapshot revert may remove or roll back: export kits older hosts name and the dev
+    installer dev-publish writes outside the home page build."""
+    return rel in KEPT_SITE_FILES or rel.startswith(KEPT_SITE_DIRS)
+
+
 def site_files():
     base = p('site')
     found = []
@@ -757,6 +767,8 @@ def plan_promote(run):
     # Removals last: only a site file pf-channel published and still serves (its last ledger row is a write of these
     # bytes); the provisioned placeholder or a hand-placed file is never pf-channel's to delete.
     for rel in remove:
+        if kept_site(rel):
+            raise Refused(f'{rel}: a kept site file cannot be removed')
         dest = p(rel)
         if os.path.islink(dest) or not os.path.isfile(dest):
             raise Refused(f'{rel}: remove names no site file')
@@ -951,7 +963,7 @@ def revert_snapshot(channel, confirm):
             steps.append(('remove', rel, None))
     # Only site files pf-channel itself has written (they are in the ledger) are reverted; others (the provisioned
     # placeholder page, a mirror that never had the site) are not pf-channel's to touch.
-    managed = {rel for rel in Ledger().history if rel.startswith('site/')}
+    managed = {rel for rel in Ledger().history if rel.startswith('site/') and not kept_site(rel)}
     for rel in sorted((set(want_site) | set(now_site)) & managed):
         if classify(rel)[0] != 'site':
             raise Refused(f'snapshot site entry {rel} is not a site path')

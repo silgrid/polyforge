@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# dev-publish end to end against a fake VM: the five input files and their .sha256 sidecars, version N auto-increment,
-# native-envelope signing (read minClient from the tar), stage.mjs signing the Mac/Linux envelopes, install-mac-dev.sh
-# rendering, the full stage -> rehearse -> publish-vm -> prune-vm pipeline on channel dev, and no release state.
+# dev-publish end to end against a fake VM: the five input files and their .sha256 sidecars, the version read from
+# them, native-envelope signing (read minClient from the tar), stage.mjs signing the Mac/Linux envelopes,
+# install-mac-dev.sh rendering, the full stage -> rehearse -> publish-vm -> prune-vm pipeline on channel dev, and no
+# release state.
 # Throwaway key, temp config, temp mirror/VM: no network, no real key, no real channel.
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -139,6 +140,10 @@ B=$T/bad-in2; make_input "$B" "$v1"; printf '%064d  Polyforge-%s-arm64.dmg\n' 0 
 rc_is 'dev-publish：.sha256 摘要不符 → 失败' 1 dev_release --from "$B"
 B=$T/bad-in3; make_input "$B" "$v1"; printf 'garbage\n' > "$B/Polyforge-$v1-linux-amd64.tar.gz.sha256"
 rc_is 'dev-publish：.sha256 格式不对 → 失败' 1 dev_release --from "$B"
+B=$T/bad-inmix; make_input "$B" "$v1"; cp "$T/in2/Polyforge-$v2-arm64.dmg" "$B/"; cp "$T/in2/Polyforge-$v2-arm64.dmg.sha256" "$B/"
+rc_is 'dev-publish：五件版本不一致 → 失败' 1 dev_release --from "$B"
+B=$T/bad-intern; make_input "$B" 0.3.0-rc.6
+rc_is 'dev-publish：输入版本不是开发版本 → 失败' 1 dev_release --from "$B"
 rc_is 'dev-publish：不接受 --version' 1 dev_release --from "$T/in1" --version "$v1"
 rc_is 'dev-publish：不接受 --channel' 1 dev_release --from "$T/in1" --channel dev
 rc_is 'dev-publish：不接受 --min-client' 1 dev_release --from "$T/in1" --min-client 0.3.0-rc.5
@@ -199,7 +204,7 @@ ok 'v1：VM 与镜像目录一致，快照存在' bash -c '
   diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/dl" && find . -type f -exec sha256sum {} + | sort) &&
   ls "$3/snapshots/"*.json > /dev/null' _ "$VMROOT" "$MIRROR/root" "$MIRROR"
 
-ok 'dev-publish v2：版本 N 自动取当天最大 +1' dev_release --from "$T/in2"
+ok 'dev-publish v2：输入的新版本 v2 → 发布' dev_release --from "$T/in2"
 R2=$(find "$T/sessions" -mindepth 1 -maxdepth 1 -name "*-286-dev-$today-2-*" | sort | tail -n 1)
 ok 'v2：运行目录、指针与别名为 v2，v1 文件仍保留，发布状态仍未写' bash -c '
   [[ -n $1 ]] && grep -qx "VERSION=$3" "$1/release.env" &&
@@ -208,7 +213,8 @@ ok 'v2：运行目录、指针与别名为 v2，v1 文件仍保留，发布状�
   test -f "$2/dl/channels/dev/mac/Polyforge-$4-arm64.dmg" &&
   [[ ! -e $5/state/last-release.env && ! -e $5/state/releases.tsv ]]' _ "$R2" "$VMROOT" "$v2" "$v1" "$T"
 
-# Bad input after v2 does not publish or change pointers.
+# Input versions not newer than the channel, or incomplete, do not publish or change pointers.
+rc_is 'dev-publish：v1 不比频道现有的 v2 新 → 失败' 1 dev_release --from "$T/in1"
 B=$T/bad-in4; v3=0.3.0-dev.$today.3; make_input "$B" "$v3"; rm "$B/polyforge-host-$v3-darwin-arm64.tar"
 rc_is 'dev-publish：输入缺一件 → 失败' 1 dev_release --from "$B"
 ok '失败后 VM 的 dev 指针仍是 v2，发布状态仍未写' bash -c '

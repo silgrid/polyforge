@@ -521,6 +521,24 @@ class Revert(unittest.TestCase):
         self.assertFalse(os.path.exists(r.path('site/verify/index.html')), 'a site file added after the snapshot goes')
         self.assertFalse(os.path.exists(r.path('site/index.html')), 'the unmanaged placeholder is not recreated')
 
+    def test_snapshot_revert_keeps_the_dev_installer(self):
+        r = self.r
+        promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), 'site/install-mac.sh': b'v1'}), '0.0.1-dev.1')
+        snap = call('status', '--json')[1].encode()
+        promote(r, r.run('0.0.1-dev.2', {**r.mac('0.0.1-dev.2'), 'site/install-mac.sh': b'v2',
+                                          'site/install-mac-dev.sh': b'dev1'}), '0.0.1-dev.2')
+        rc, _, err = call('revert', CH, '--snapshot', '-', '--confirm', sha(snap), stdin=snap)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(r.read('site/install-mac.sh'), b'v1')
+        self.assertEqual(r.read('site/install-mac-dev.sh'), b'dev1', 'a kept site file added after the snapshot stays')
+        snap = call('status', '--json')[1].encode()
+        promote(r, r.run('0.0.1-dev.3', {**r.mac('0.0.1-dev.3'), 'site/install-mac.sh': b'v3',
+                                          'site/install-mac-dev.sh': b'dev2'}), '0.0.1-dev.3')
+        rc, _, err = call('revert', CH, '--snapshot', '-', '--confirm', sha(snap), stdin=snap)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(r.read('site/install-mac.sh'), b'v1')
+        self.assertEqual(r.read('site/install-mac-dev.sh'), b'dev2', 'a kept site file is not rolled back')
+
     def test_version_revert_and_pruned_targets(self):
         r = self.r
         for n in range(1, 7):
@@ -677,6 +695,13 @@ class SiteRemove(unittest.TestCase):
         self.assertEqual(r.ledger(), ledger)
         bad = r.run('0.0.1-dev.2', {})
         self.assertEqual(call('promote', bad, '--dry-run')[0], 1, 'no item and nothing to remove')
+
+    def test_refuses_to_remove_the_dev_installer(self):
+        r = self.r
+        promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), 'site/install-mac-dev.sh': b'dev'}), '0.0.1-dev.1')
+        run = r.run('0.0.1-dev.2', {**r.mac('0.0.1-dev.2'), 'site/index.html': b'v2'}, remove=['site/install-mac-dev.sh'])
+        self.assertEqual(call('promote', run, '--dry-run')[0], 1)
+        self.assertEqual(r.read('site/install-mac-dev.sh'), b'dev')
 
 
 def single(channel, series, kind, version, data, name, **extra):

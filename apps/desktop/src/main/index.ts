@@ -139,11 +139,14 @@ const supportsLocal = app.isPackaged && process.platform === 'darwin' && process
 const darwinPaths = darwinHostPaths(app.getPath('home'));
 const quitLauncherUrl = `${launcherUrl}${QUIT_LAUNCHER_SEARCH}`;
 const userData = app.getPath('userData');
-/** This package's release (Resources/release.json): the version 「检查更新…」 compares. */
-const release = appRelease(process.resourcesPath);
+/** The version in Resources/release.json: the app's release identity, and on macOS the version 「检查更新…」 compares. */
+const packageRelease = appRelease(process.resourcesPath);
+/** Only the macOS app updates itself; on Linux release.json identifies a development build. */
+const release = process.platform === 'darwin' ? packageRelease : undefined;
+const clientVersion = (packageRelease ?? app.getVersion()).replace(/^v/, '');
 const channelFetch = webFetch((url, init) => net.fetch(url, init));
 /** The app's own release identity: a development build reads only the dev channel and cannot switch channels. */
-const devClient = release !== undefined && isDevVersion(release);
+const devClient = packageRelease !== undefined && isDevVersion(packageRelease);
 /** The user's 「更新频道」: every channel read below takes it at the moment it reads (effectiveChannel). */
 let updateChannel = readChannelChoice(userData);
 const currentChannelName = () => selectedChannel(devClient, updateChannel);
@@ -782,7 +785,7 @@ async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   }
   // The host's own declaration before its page loads: a version this build cannot work with stays offline, in its words.
   const answered = await hostVersionAnswer(row);
-  const issue = answered && hostVersionIssue(answered.info, (release ?? app.getVersion()).replace(/^v/, ''), NATIVE_MIN_HOST);
+  const issue = answered && hostVersionIssue(answered.info, clientVersion, NATIVE_MIN_HOST);
   if (issue) {
     const words = WORKSTATION_COPY.offline.version;
     setStatus(row.id, 'offline', 'incompatible');
@@ -1342,9 +1345,9 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     }, 3_000);
   },
   native: {
-  clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
+  clientVersion,
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
-    channel: currentChannelName(), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
+    channel: currentChannelName(), platform, clientVersion }),
   async version(origin, cert) {
     // The probe runs in the host's own partition — its pinned certificate and its proxy rules — and asks for nothing private.
     const profile = workstationSession(origin, false, cert);
@@ -1572,7 +1575,7 @@ void app.whenReady().then(() => {
     darwinLocal = darwinLocalHost({
       paths: darwinPaths,
       appName,
-      clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
+      clientVersion,
       changed: announce,
       tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
       notify: body => new Notification({ title: appName, body }).show(),
@@ -1593,7 +1596,7 @@ void app.whenReady().then(() => {
       ipc: ipcMain,
       async channel() {
         const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
-          channel: currentChannelName(), platform: 'darwin/arm64', clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
+          channel: currentChannelName(), platform: 'darwin/arm64', clientVersion,
         });
         return found ? { version: found.selection.version, sha256: found.sha256, source: { type: 'channel', url: found.url } } : undefined;
       },

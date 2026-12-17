@@ -32,27 +32,16 @@ if [[ $mode == client ]]; then
   # The app's release name (menu 检查更新… compares it): the dev version.
   client_version=$(node -p 'require("./apps/desktop/package.json").version')
   out=$HOME/.polyforge/dev-builds/client
-  app_release=$(node --input-type=module -e '
-    import { existsSync, readdirSync } from "node:fs";
-    import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-    const [given, base, out, date] = process.argv.slice(1);
-    const devRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
-    let version = given;
-    if (version) {
-      const p = parseReleasePayloadVersion(version);
-      if (!devRe.test(version) || p?.kind !== "dev") throw new Error(`not a dev version: ${version}`);
-    } else {
-      const prefix = `${base}-dev.${date}.`;
-      let max = 0;
-      if (existsSync(out)) for (const file of readdirSync(out)) {
-        const rest = file.startsWith(`Polyforge-${prefix}`) ? file.slice(`Polyforge-${prefix}`.length) : null;
-        const m = rest && /^([1-9]\d*)-/.exec(rest);
-        if (m) max = Math.max(max, Number(m[1]));
-      }
-      version = `${prefix}${max + 1}`;
-    }
-    console.log(version);
-  ' "$app_release" "$client_version" "$out" "$(date -u +%Y%m%d)")
+  if [[ -n $app_release ]]; then
+    app_release=$(node --input-type=module -e '
+      import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+      const version = process.argv[1];
+      if (parseReleasePayloadVersion(version)?.kind !== "dev") throw new Error(`not a dev version: ${version}`);
+      console.log(version);
+    ' "$app_release")
+  else
+    app_release=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$client_version" "$(date -u +%Y%m%d)")
+  fi
   case ${os:-$(uname -s)} in
     Darwin|darwin) os=darwin ;;
     Linux|linux) os=linux ;;
@@ -142,31 +131,24 @@ if [[ -z $base ]]; then
   base=${tag#v}
 fi
 out=$HOME/.polyforge/dev-builds/host
-version=$(node --input-type=module -e '
-  import { existsSync, readdirSync } from "node:fs";
+base=$(node --input-type=module -e '
   import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-  const [fixed, baseInput, minClient, out, date] = process.argv.slice(1);
+  const [baseInput, minClient] = process.argv.slice(1);
   const baseParsed = parseReleasePayloadVersion(baseInput);
   if (!baseParsed) throw new Error(`Invalid --base-version: ${baseInput}`);
-  const base = baseParsed.anchor.split("-")[0];
   if (!parseReleasePayloadVersion(minClient)) throw new Error("Invalid --min-client version");
-  const devRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
-  let version;
-  if (fixed) {
-    if (!devRe.test(fixed) || parseReleasePayloadVersion(fixed)?.kind !== "dev") throw new Error(`not a dev version: ${fixed}`);
-    version = fixed;
-  } else {
-    const prefix = `${base}-dev.${date}.`;
-    let max = 0;
-    if (existsSync(out)) for (const file of readdirSync(out)) {
-      const rest = file.startsWith(`polyforge-host-${prefix}`) ? file.slice(`polyforge-host-${prefix}`.length) : null;
-      const m = rest && /^([1-9]\d*)-(linux|darwin)-(amd64|arm64)\.tar$/.exec(rest);
-      if (m) max = Math.max(max, Number(m[1]));
-    }
-    version = `${prefix}${max + 1}`;
-  }
-  console.log(version);
-' "$fixed_version" "$base" "$min_client" "$out" "$(date -u +%Y%m%d)")
+  console.log(baseParsed.anchor.split("-")[0]);
+' "$base" "$min_client")
+if [[ -n $fixed_version ]]; then
+  version=$(node --input-type=module -e '
+    import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+    const version = process.argv[1];
+    if (parseReleasePayloadVersion(version)?.kind !== "dev") throw new Error(`not a dev version: ${version}`);
+    console.log(version);
+  ' "$fixed_version")
+else
+  version=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$base" "$(date -u +%Y%m%d)")
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

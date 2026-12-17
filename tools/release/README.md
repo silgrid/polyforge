@@ -12,14 +12,14 @@ $R/dev-release.sh client --version 0.3.0-rc.6 --channel rc                      
 $R/dev-release.sh full   --version 0.3.0 --channel release --min-client 0.3.0-rc.5 --dry-run             # 正式版：只打印每步的命令和参数
 $R/dev-release.sh site   --channel rc --dry-run                                                          # 只发主页：打印主页 diff（见「只发主页」）
 $R/dev-release.sh full   --rehearsal --version 0.3.0-rc.5 --min-client 0.3.0-rc.5 --commit <sha>         # 发布演练：test 频道、一次性密钥，到 rehearse 为止
-$R/dev-release.sh dev-publish --from <RUN>/out                                                           # 把 5 件开发版产物发布到 dev 频道（版本自动）
+$R/dev-release.sh dev-publish --from <RUN>/out                                                           # 把 5 件开发版产物发布到 dev 频道（版本取自产物）
 ```
 
 参数说明：
 
 - `--version V`：本线（`lib/entry.sh` 的 `LINE`，0.3.0）的发布版本，准入和排序都用产品的 `packages/contract/src/release-order.mjs`（`lib/release-version.mjs`），kit、stage.mjs、pf-channel、主机和应用比法一致；开发频道版本为 `X.Y.Z-dev.YYYYMMDD.N`（同一 core 内按日期、N 排序）。版本必须新于所选频道全部上线系列（preflight 与 stage）。运行目录、Docker 前缀取 `version_tag`：`rc5`、`dev20261217-1`、`v0-3-0`（`pf286-rc5-`）。主机和客户端的版本号各走各的；同一次 full 两者相同。
 - `--channel CH`：要发布的分发频道 `release`、`rc` 或 `dev`，**没有默认值**；记进 `W/release.env`，续跑不能换。`test` 只给演练和只发主页用；`site` 拒绝 `dev`。
-- `--from DIR`：只用于 `dev-publish`；目录里是五件开发版产物与各自的 `.sha256`（三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`）。
+- `--from DIR`：只用于 `dev-publish`；目录里是五件开发版产物与各自的 `.sha256`（三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`）。发布版本从这些文件名读出，五件必须同一个开发版本且新于开发频道已有的版本。
 - `--min-client V`：host 与 full 必须给：主机接受的最旧客户端版本，写进每个原生 tar 的 `.release.json`（`minClient`）与信封；客户端低于它时提示「先更新客户端」。client 与 site 不收。记进 `W/release.env`，续跑不能换。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--commit SHA`：本次要发布的提交；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
@@ -93,7 +93,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 
 ## 本地开发版客户端（`tools/dev-build.sh client`）
 
-与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本为开发版 `X.Y.Z-dev.YYYYMMDD.N`（`--app-release` 可固定），写入 `Resources/release.json`（菜单「检查更新…」比较的版本），经 `PF_APP_RELEASE` 交给 `package:mac` / `package:linux`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。开发版客户端有自己的应用身份：appId `dev.polyforge.client.dev`，productName 和应用名 `Polyforge Dev`（DMG 里是 `Polyforge Dev.app`，DMG / tar.gz 文件名不变），Electron 的 userData 目录为 `Polyforge Dev`（与 rc/正式版的 `dev.polyforge.client`、`Polyforge`、`polyforge-client` 分开），所以能和 rc/正式版同时安装、同时打开；Linux 开发版归档的顶层目录是 `<版本>-dev`、菜单文件 `polyforge-client-dev.desktop`（`StartupWMClass=Polyforge Dev`），与 rc 的 `<版本>` / `polyforge-client.desktop` 分开；开发版写入的 `Resources/release.json` 版本是开发版本号，客户端只读开发频道并只从这里更新。Mac 本机主机不分开：`~/.local/lib/polyforge` 与 `~/.local/state/polyforge/station` 由两个客户端共用，两个客户端同时开着时，只在其中一个里安装或启动本机主机。
+与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本为开发版 `X.Y.Z-dev.YYYYMMDD.N`（`--app-release` 可固定），写入 `Resources/release.json`（Linux 上只用来判断开发身份，菜单「检查更新…」只在 macOS 启用），经 `PF_APP_RELEASE` 交给 `package:mac` / `package:linux`——与发布链的 mac、linux-client 步骤同一条路径。版本缺省时读公网开发频道的当天已有最大 N 再加 1（`lib/dev-channel-version.mjs`；频道读不到从 1 起）；一次出 5 件发布产物时先定一个版本，再用 `--version` / `--app-release` 传给三台主机和两个客户端。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。开发版客户端有自己的应用身份：appId `dev.polyforge.client.dev`，productName 和应用名 `Polyforge Dev`（DMG 里是 `Polyforge Dev.app`，DMG / tar.gz 文件名不变），Electron 的 userData 目录为 `Polyforge Dev`（与 rc/正式版的 `dev.polyforge.client`、`Polyforge`、`polyforge-client` 分开），所以能和 rc/正式版同时安装、同时打开；Linux 开发版归档的顶层目录是 `<版本>-dev`、菜单文件 `polyforge-client-dev.desktop`（`StartupWMClass=Polyforge Dev`），与 rc 的 `<版本>` / `polyforge-client.desktop` 分开；开发版写入的 `Resources/release.json` 版本是开发版本号，客户端只读开发频道并只从这里更新。Mac 本机主机不分开：`~/.local/lib/polyforge` 与 `~/.local/state/polyforge/station` 由两个客户端共用，两个客户端同时开着时，只在其中一个里安装或启动本机主机。
 
 ## host-smoke
 
@@ -227,8 +227,8 @@ verify 有子项失败时，步骤最后一行给出命令：`dev-release.sh <�
 $R/dev-release.sh dev-publish --from <RUN>/out [--dry-run] [--until STEP]
 ```
 
-- 计划只有 `stage rehearse publish-vm prune-vm`：不构建、不签包、不跑 preflight/gates/handoff；频道固定 `dev`，不接受 `--channel`、`--version`、`--min-client`；版本自动为 `0.3.0-dev.<当天 UTC YYYYMMDD>.<N>`，`N` 是镜像目录 `dl/channels/dev` 历史当天最大值 +1。
-- 输入五件（各带 `<sha>  <文件名>` 的 `.sha256`）：三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`。主机信封由 `sign_native` 签（`minClient` 取自 tar 的 `.release.json`），Mac/Linux 信封由 `stage.mjs` 签；Mac 只发 DMG（payload 的 `file` 就是 DMG），Linux 条目的 payload 是 `linux/amd64`。
+- 计划只有 `stage rehearse publish-vm prune-vm`：不构建、不签包、不跑 preflight/gates/handoff；频道固定 `dev`，不接受 `--channel`、`--version`、`--min-client`；版本从 `--from` 目录的五件产物读出（`X.Y.Z-dev.YYYYMMDD.N`），只校验它是开发版本、五件一致且新于镜像目录 `dl/channels/dev` 已有的开发版本，不在发布时分配新号。
+- 输入五件（各带 `<sha>  <文件名>` 的 `.sha256`）：三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`。版本在出产物时定下：`tools/dev-build.sh` 缺省读公网开发频道 `https://dl.polyforge.silgrid.ai/channels/dev/` 的 index/manifest 当天已有最大 N 再加 1（读不到从 1 起）；同一批 5 件先算一次版本，再用 `--version`（主机）与 `--app-release`（客户端）固定为同一个号。主机信封由 `sign_native` 签（`minClient` 取自 tar 的 `.release.json`），Mac/Linux 信封由 `stage.mjs` 签；Mac 只发 DMG（payload 的 `file` 就是 DMG），Linux 条目的 payload 是 `linux/amd64`。
 - 额外生成并上传唯一的 site 文件 `site/install-mac-dev.sh`（模板 `apps/site/install-mac-dev.sh`，钉住本次 dev mac 信封字段与 dev 公钥），不重建也不上传主页；开发频道的 `latest` 路由由 `dl-block.caddy` 提供。
 - 运行目录与日志命名 `<UTC>-286-dev-<日期>-<N>-<hex>`；不写 `last-release.env`、`releases.tsv`，失败也不生成 handoff。
 

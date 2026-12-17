@@ -388,11 +388,10 @@ rehearsal_version() {
 # version_cmp A B: prints -1, 0 or 1 by the release order; exit 2 (nothing printed) when either is no release version.
 version_cmp() { node "$LIB/release-version.mjs" cmp "$1" "$2" 2> /dev/null; }
 
-# dev_next_version ROOT BASE DATE: N for BASE-dev.DATE.N, one above the largest such version in the dev channel
-# history of ROOT (ledger, index, manifest names and version directories).
-dev_next_version() {
-  local root=$1 base=$2 date=$3 pre
-  pre="$base-dev.$date."
+# dev_channel_versions ROOT: the version strings the dev channel of a pf-channel root names (ledger, index, manifest
+# names and version directories).
+dev_channel_versions() {
+  local root=$1
   {
     [[ ! -f $root/ledger.tsv ]] || awk -F '\t' '!/^#/ { print $4 }' "$root/ledger.tsv"
     if [[ -f $root/dl/channels/dev/index.json ]]; then
@@ -401,9 +400,39 @@ dev_next_version() {
     [[ ! -d $root/dl/channels/dev ]] || find "$root/dl/channels/dev" -type f -name 'manifest-*.json' -printf '%f\n' 2> /dev/null |
       sed -n 's/^manifest-\(.*\)\.json$/\1/p'
     [[ ! -d $root/dl/channels/dev ]] || find "$root/dl/channels/dev" -type d -printf '%f\n' 2> /dev/null
-  } | awk -v pre="$pre" 'index($0, pre) == 1 { rest = substr($0, length(pre) + 1)
-      if (rest ~ /^[1-9][0-9]*$/) { n = rest + 0; if (n > max) max = n } }
-    END { print max + 1 }'
+  }
+}
+# dev_version_newer ROOT VERSION: VERSION is a dev version newer than every dev version the dev channel of ROOT has.
+dev_version_newer() {
+  local root=$1 v=$2 x kind
+  [[ $(node "$LIB/release-version.mjs" kind "$v" 2> /dev/null) == dev ]] || return 1
+  while IFS= read -r x; do
+    [[ -n $x ]] || continue
+    kind=$(node "$LIB/release-version.mjs" kind "$x" 2> /dev/null) || continue
+    [[ $kind == dev ]] || continue
+    [[ $(version_cmp "$v" "$x") == 1 ]] || return 1
+  done < <(dev_channel_versions "$root")
+}
+# dev_input_version DIR: the one development version the artifact names in DIR agree on (empty output fails).
+dev_input_version() {
+  local dir=$1 f name v found=''
+  [[ -d $dir ]] || return 1
+  for f in "$dir"/*; do
+    [[ -f $f && ! -L $f ]] || continue
+    name=${f##*/}
+    case $name in
+      polyforge-host-*-linux-amd64.tar) v=${name#polyforge-host-}; v=${v%-linux-amd64.tar} ;;
+      polyforge-host-*-linux-arm64.tar) v=${name#polyforge-host-}; v=${v%-linux-arm64.tar} ;;
+      polyforge-host-*-darwin-arm64.tar) v=${name#polyforge-host-}; v=${v%-darwin-arm64.tar} ;;
+      Polyforge-*-arm64.dmg) v=${name#Polyforge-}; v=${v%-arm64.dmg} ;;
+      Polyforge-*-linux-amd64.tar.gz) v=${name#Polyforge-}; v=${v%-linux-amd64.tar.gz} ;;
+      *) continue ;;
+    esac
+    [[ -n $v ]] || continue
+    if [[ -z $found ]]; then found=$v; elif [[ $found != "$v" ]]; then return 1; fi
+  done
+  [[ -n $found ]] || return 1
+  printf '%s\n' "$found"
 }
 # dev_input_files VERSION: the five files of a dev-publish input directory.
 dev_input_files() {

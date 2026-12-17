@@ -25,7 +25,7 @@
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
 #   dev-publish only the five dev-build inputs in --from: sign, stage, rehearse, publish-vm, prune-vm on channel dev;
-#           no build, preflight or gates; version is LINE-dev.YYYYMMDD.N (N one above the channel's history).
+#           no build, preflight or gates; version is read from the inputs and must be newer than the channel's.
 #   --from DIR  dev-publish: directory with the five files and their .sha256 sidecars
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --min-client V      host, full (required): the oldest client release the host Bundles accept (.release.json
@@ -115,7 +115,7 @@ if (( REHEARSAL )); then
   cli_channel='test'
 fi
 if [[ $MODE == dev-publish ]]; then
-  [[ -z $VERSION ]] || die 'dev-publish 的版本自动计算，不接受 --version'
+  [[ -z $VERSION ]] || die 'dev-publish 从 --from 产物读出版本，不接受 --version'
   [[ -z $cli_channel ]] || die 'dev-publish 只发 dev 频道，不接受 --channel'
   [[ -z $MIN_CLIENT ]] || die 'dev-publish 不接受 --min-client'
   if [[ -n $RESUME ]]; then
@@ -128,15 +128,17 @@ if [[ $MODE == dev-publish ]]; then
       done
     fi
     [[ -n $found && -f $found/release.env ]] || die "找不到 dev-publish 的运行目录（$SESSIONS/*-286-dev-*），可用 RUN_DIR 指定"
-    [[ -n $VERSION ]] || VERSION=$(sed -n 's/^VERSION=//p' "$found/release.env" | head -n 1)
     [[ -n $FROM ]] || FROM=$(sed -n 's/^FROM=//p' "$found/release.env" | head -n 1)
-    [[ -n $VERSION ]] || die "运行目录 $found 没有记录版本"
+    [[ -n $FROM && -d $FROM ]] || die "--from 目录不存在：${FROM:-<空>}"
+    FROM=$(realpath -e -- "$FROM")
+    VERSION=$(dev_input_version "$FROM") || die "--from 目录里必须恰有一个版本的产物：$FROM"
+    saved=$(sed -n 's/^VERSION=//p' "$found/release.env" | head -n 1)
+    [[ -z $saved || $saved == "$VERSION" ]] || die "输入目录的版本 $VERSION 与运行记录的 $saved 不符"
   else
     [[ -n $FROM ]] || die 'dev-publish 必须给出 --from <RUN/out>'
     [[ -d $FROM ]] || die "--from 目录不存在：$FROM"
     FROM=$(realpath -e -- "$FROM")
-    today=$(date -u +%Y%m%d)
-    VERSION="$LINE-dev.$today.$(dev_next_version "$MIRROR_ROOT" "$LINE" "$today")"
+    VERSION=$(dev_input_version "$FROM") || die "--from 目录里必须恰有一个版本的产物：$FROM"
   fi
   cli_channel=dev
 fi
@@ -151,6 +153,11 @@ if [[ $MODE == site ]]; then   # the run is named after the live index; site fil
   version_valid "$VERSION" || die "线上 index 的版本不合规：$VERSION"
 else
   version_in_line "$VERSION" || die "--version 必须是 $LINE 线的发布版本（packages/contract/src/release-order.mjs；得到 '${VERSION}'）"
+fi
+if [[ $MODE == dev-publish ]]; then
+  [[ $(node "$LIB/release-version.mjs" kind "$VERSION" 2> /dev/null) == dev ]] ||
+    die "--from 的版本必须是开发版本 X.Y.Z-dev.YYYYMMDD.N（得到 '$VERSION'）"
+  dev_version_newer "$MIRROR_ROOT" "$VERSION" || die "版本 $VERSION 不比开发频道已有版本新"
 fi
 if [[ $MODE == client || $MODE == site || $MODE == dev-publish ]]; then
   [[ -z $MIN_CLIENT ]] || die "--min-client 只用于 host 和 full（主机 Bundle 的 minClient）"
