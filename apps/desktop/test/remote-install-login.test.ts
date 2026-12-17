@@ -171,7 +171,7 @@ test('closing the dialog abandons its login: close(attempt) drops the connection
   }
 });
 
-test('a connected session stays usable for poll and check after the login panel unmounts', async () => {
+test('a connected session stays usable for poll and check on the same session', async () => {
   const desktop: NativeDesktop = {
     clientVersion: '0.3.0-rc.5', version: async () => ({ version: '0.3.0-rc.5', minClient: '0.3.0-rc.4' }),
     confirm: async () => true, confirmRequest: async () => true, catalogue: async () => null,
