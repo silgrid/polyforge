@@ -25,6 +25,7 @@ const desktop: NativeDesktop = {
 };
 
 async function fixture(saved = true, missing = false) {
+  const savedRows = saved ? [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }] : [];
   const server = await sshServer({ exec: script => {
     if (script.includes('hostop.mjs') && script.endsWith("'status'")) return missing
       ? { code: 127, stderr: '/opt/polyforge/current/runtime/bin/node: not found\n' } : { stdout: `${JSON.stringify(status)}\n` };
@@ -36,13 +37,13 @@ async function fixture(saved = true, missing = false) {
   } });
   const rechecked: string[] = [];
   const { core, userData } = installer({
-    saved: () => saved ? [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }] : [],
+    saved: () => savedRows,
     recheckHost: id => { rechecked.push(id); },
     native: desktop,
   });
   await new SshStore(userData).saveTarget(hostId, server.target);
   const id = await session(core, server);
-  return { server, core, id, rechecked };
+  return { server, core, id, rechecked, savedRows };
 }
 
 test('savedHostCheck runs status and start-host on the saved target and schedules a recheck after starting', async t => {
@@ -120,6 +121,16 @@ test('concurrent saved checks share one login and a close racing them leaves no 
   const pending = f.core.savedHostCheck(1, hostId, { action: 'status' });
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'close' }), { ok: true });
   assert.equal((await pending).ok, false);
+  assert.equal(await until(() => f.server.open === 0), true);
+});
+
+test('removing a saved host then checking status drops its reused connection', async t => {
+  const f = await fixture();
+  t.after(() => f.server.close());
+  assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
+  assert.equal(f.server.open, 1);
+  f.savedRows.length = 0;
+  assert.equal(code(await f.core.savedHostCheck(1, hostId, { action: 'status' })), 'not-found');
   assert.equal(await until(() => f.server.open === 0), true);
 });
 
