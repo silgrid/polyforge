@@ -423,8 +423,8 @@ export const WORKSTATION_COPY = {
       layout: '主机包结构、版本元数据或来源不正确，无法使用；请重试下载或清理已有同名版本。',
       'prepare-exit': '服务器上的主机包准备脚本异常退出或意外中止；请重试或查看服务器磁盘空间。',
       'launch-exit': '启动主机操作的命令异常退出；请查看主机操作日志。',
-      'ssh-closed': 'SSH 连接已断开；服务器上的准备可能仍在继续，请重新连接后重试，会接着读取准备结果。',
-      'ssh-timeout': 'SSH 命令超时；服务器上的准备可能仍在继续，请稍后重试。',
+      'ssh-closed': 'SSH 连接已断开；请重新连接后重试。',
+      'ssh-timeout': 'SSH 命令超时；请稍后重试。',
     } as Record<string, string>,
     /** 步骤列表的标题。 */
     stepsTitle: '安装步骤',

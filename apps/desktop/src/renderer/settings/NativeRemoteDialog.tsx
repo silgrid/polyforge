@@ -11,7 +11,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard, PrepareStepList } from './RemoteInstallSteps.tsx';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import type { SshConnected } from './SshLoginPanel.tsx';
-import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStepRows, prepareRowsStart, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
+import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
 import type { CheckRow, PrepareRow, WizardFlow as InstallFlow, WizardPending } from './install-progress.ts';
 import './settings-remote.css';
 import './native-wizard.css';
@@ -27,7 +27,7 @@ const legacyUnitCommands = [
 
 /** The copyable fix of a failed check, where one exists: the packages the message names, on the Debian family. */
 const checkFixes: Partial<Record<string, (ordinary: boolean) => string>> = {
-  tools: () => 'apt-get install -y curl tar sha256sum setsid nohup openssl',
+  tools: () => 'apt-get install -y curl tar sha256sum setsid nohup flock openssl',
   git: () => 'apt-get install -y git',
   'legacy-units': ordinary => legacyUnitCommands.map(line => `${ordinary ? 'sudo ' : ''}${line}`).join('\n'),
 };
@@ -132,6 +132,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   useEffect(() => {
     const stop = bridge.onCheckProgress?.(event => {
       if (event.kind === 'prepare') {
+        setPreparing(true);
         setPrepareRows(rows => applyPrepareEvent(rows, event));
         return;
       }
@@ -320,8 +321,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   function start(input: Extract<NativeRemoteAction, { action: 'start' }>) {
     if (!session) return;
-    setPreparing(true);
-    setPrepareRows(prepareRowsStart());
+    setPrepareRows([]);
     act('install', wizardCopy.startingInstall, 'installing', async () => {
       setNotice('');
       ownSince.current = Date.now();
@@ -329,7 +329,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         await request(session, input);
         ownOp.current.started = true;
       } catch (failed) {
-        setPreparing(false);
+        setPreparing(false); setPrepareRows([]);
         throw failed;
       } finally { setAuto(true); }
     });
@@ -338,8 +338,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   function upgradeHost() {
     if (!session) return;
     const before = check;
-    setPreparing(true);
-    setPrepareRows(prepareRowsStart());
+    setPrepareRows([]);
     act('upgrade', wizardCopy.pendingUpgrade, 'upgrading', async () => {
       setNotice('');
       try {
@@ -359,7 +358,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         ownOp.current.started = true;
         setAuto(true);
       } catch (failed) {
-        setPreparing(false);
+        setPreparing(false); setPrepareRows([]);
         throw failed;
       }
     });

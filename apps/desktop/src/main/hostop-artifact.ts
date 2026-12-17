@@ -69,12 +69,12 @@ while [ ! -s "$lock" ] && [ "$i" -lt 50 ]; do sleep 0.05 2>/dev/null || sleep 1;
 
 const readStatus = `set -eu
 status=$1 lock=$2
-if [ -f "$status" ]; then cat -- "$status"; else printf 'state=missing\\n'; fi
 alive=0
 if [ -f "$lock" ]; then
   p=$(cat -- "$lock" 2>/dev/null || true)
   if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then alive=1; fi
 fi
+if [ -f "$status" ]; then cat -- "$status"; else printf 'state=missing\\n'; fi
 printf 'alive=%s\\n' "$alive"`;
 
 type PrepareStatus = { state: 'running' | 'ok' | 'fail' | 'missing'; stage: string; code: string; alive: boolean };
@@ -91,9 +91,6 @@ function parseStatus(text: string): PrepareStatus {
   }
   return { state, stage: fields.get('stage') ?? '', code: fields.get('code') ?? '0', alive: fields.get('alive') === '1' };
 }
-
-const failureCode = (code: string): NativeHostErrorCode => code === '46' ? 'fetch'
-  : code === '47' ? 'digest' : code === '48' ? 'layout' : 'prepare-exit';
 
 function failureForCode(code: string): NativeClientError {
   if (code === '46') return new NativeClientError('could not fetch native host archive', undefined, 'fetch');
@@ -130,7 +127,7 @@ export async function prepareHostOpRelease(transport: HostOpTransport, releasesD
       const at = stages.indexOf(status.stage as PrepareStage);
       const failed = at >= 0 ? stages[at]! : 'unpack';
       for (const step of stages) { if (step === failed) break; emit(step, 'done'); }
-      emit(failed, 'fail', failureCode(status.code));
+      emit(failed, 'fail', failureForCode(status.code).code);
       return;
     }
     if (status.state !== 'running') return;

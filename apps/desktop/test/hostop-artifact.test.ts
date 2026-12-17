@@ -107,6 +107,24 @@ test('the preparation poll reports download, verify and unpack stages in order',
   assert.deepEqual(stages, ['download:running', 'download:done', 'verify:running', 'verify:done', 'unpack:running', 'unpack:done']);
 });
 
+test('a status poll checks liveness before reading the status file', async () => {
+  let script = '';
+  const transport: HostOpTransport = {
+    async exec(argv) {
+      if (argv[3] === 'hostop-prepare-launch') return { code: 0, stdout: '', stderr: '' };
+      if (argv[3] === 'hostop-prepare-status') { script = argv[2]!; return { code: 0, stdout: 'state=ok\nstage=done\ncode=0\nalive=0\n', stderr: '' }; }
+      if (argv[0] === 'cat') return { code: 0, stdout: JSON.stringify({ version, source: { type: 'channel', sha256: 'b'.repeat(64) } }), stderr: '' };
+      assert.fail('unexpected fixture command');
+    },
+  };
+  await prepareHostOpRelease(transport, '/opt/polyforge/releases', {
+    version, sha256: 'b'.repeat(64), source: { type: 'channel', url: 'https://dl.example.invalid/host.tar' },
+  }, { pollMs: 1 });
+  // A status read after the process exited must observe a final state, so liveness cannot lag behind the read.
+  assert.ok(script.indexOf('kill -0') >= 0);
+  assert.ok(script.indexOf('kill -0') < script.indexOf('cat -- "$status"'));
+});
+
 test('a dropped poll leaves the detached preparation running and a retry reads its result without downloading again', linux, async t => {
   const f = fixture(t, { slowDownload: true });
   const log = join(f.dir, 'curl.log');

@@ -213,9 +213,8 @@ test('the preparation rows walk 复核预检, download, verify and unpack ahead 
   ]);
 });
 
-test('clicking install opens the install screen during preparation and keeps stage ③', () => {
+test('preparation opens the install screen and keeps stage ③', () => {
   assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, preparing: true }), 'install');
   assert.equal(wizardScreenOf({ connected: false, opened: false, progress: null, preparing: true }), 'connect');
-  assert.equal(installStageOf({ connected: true, preparing: true, events: [] }), 2);
   assert.equal(wizardStepBar({ screen: 'checks', flow: 'install', pending: 'installing' }).at, 2);
 });

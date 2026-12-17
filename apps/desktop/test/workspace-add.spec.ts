@@ -85,7 +85,7 @@ test('protected directories show their reason and disable rename, create, delete
   const row = dirRow(page, 'system'); await expect(row.locator('.workspace-add-dir-tag')).toHaveText('系统目录');
   for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, 'system', label)).toBeDisabled();
   await expect(rowAction(page, '.', '重命名')).toBeDisabled(); await expect(rowAction(page, '.', '删除')).toBeDisabled();
-  await expect(rowAction(page, '.', '固定')).toBeDisabled(); await expect(rowAction(page, '.', '新增')).toBeDisabled();
+  await expect(rowAction(page, '.', '固定')).toBeDisabled(); await expect(rowAction(page, '.', '新增')).toBeEnabled();
   await expect(rowAction(page, 'system', '重命名')).toHaveAttribute('title', /系统目录/);
   await row.click(); await expect(pathField(page)).toHaveValue('/fixture/system');
   for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, '.', label)).toBeDisabled();
@@ -114,6 +114,17 @@ test('新增 validates locally, creates a subfolder and keeps the row open on fa
   expect((await sent).postDataJSON()).toEqual({ path: '/fixture/beta/new-project' });
   await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 new-project');
   await done(page).click(); await expect(rail(page).getByTitle('/fixture/beta/new-project', { exact: true })).toBeVisible();
+});
+
+test('the home directory creates a subfolder from its . row', async ({ page }) => {
+  await openAdd(page);
+  await rowAction(page, '.', '新增').click();
+  await dialog(page).getByLabel('新文件夹名称').fill('from-home');
+  const created = folderRequest(page, 'folder');
+  await dialog(page).getByRole('button', { name: '新建', exact: true }).click();
+  expect((await created).postDataJSON()).toEqual({ parent: '/fixture', name: 'from-home' });
+  await expect(dirRow(page, 'from-home')).toBeVisible();
+  await expect(pathField(page)).toHaveValue('/fixture');
 });
 
 test('重命名 validates, cancels with Escape, keeps input on failure and renames entries or the current directory', async ({ page }) => {

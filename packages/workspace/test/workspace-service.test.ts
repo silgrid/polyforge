@@ -206,6 +206,8 @@ test('folders can be renamed or deleted only when empty, unprotected, unregister
   const alpha = join(base, 'alpha'), beta = join(base, 'beta'), empty = join(alpha, 'empty'), outer = join(base, 'outer'), child = join(outer, 'child');
   mkdirSync(empty, { recursive: true }); mkdirSync(child, { recursive: true });
   assert.deepEqual(await rename(alpha, 'renamed'), { path: join(base, 'renamed'), state: 'ok' });
+  // Same inode: the path equals its target here, as a case-only rename does on a case-insensitive disk.
+  assert.deepEqual(await rename(join(base, 'renamed'), 'renamed'), { path: join(base, 'renamed'), state: 'ok' });
   assert.equal(existsSync(alpha), false); assert.ok(existsSync(join(base, 'renamed', 'empty')));
   assert.deepEqual(await remove(join(base, 'renamed', 'empty')), { deleted: true, path: join(base, 'renamed', 'empty') });
   writeFileSync(join(base, 'renamed', 'note.txt'), 'x');

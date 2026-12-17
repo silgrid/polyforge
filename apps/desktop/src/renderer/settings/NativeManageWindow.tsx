@@ -100,7 +100,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
 
   async function request(id: string, input: NativeRemoteAction) {
     const result = await settleRemote(() => bridge.action(id, input));
-    if (!result.ok) throw new Error(result.message);
+    if (!result.ok) throw Object.assign(new Error(result.message), result.reason !== undefined ? { reason: result.reason } : {});
     if (result.check) setCheck(result.check);
     if (result.progress !== undefined) {
       setProgress(result.progress);
@@ -123,7 +123,11 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     try {
       const reply = await request(id, { action: 'status' });
       if (reply.status !== undefined) setHostStatus(reply.status);
-    } catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
+    } catch (error) {
+      const reason = (error as { reason?: string }).reason;
+      if (reason === 'not-installed' || reason === 'root-install') return;
+      setError(error instanceof Error ? error.message : manageCopy.failed);
+    }
   }
 
   // Connected: what waits (poll), whether the host runs, the version candidates and the uninstall data, read-only;

@@ -6,14 +6,11 @@ export function installStageOf(input: {
   connected: boolean;
   /** 预检列表已得：接口定稿的参数；归段规则本身不按它分支（已登录未开始即停在 ②）。 */
   checked?: boolean;
-  /** 安装/升级的准备阶段正在进行（复核预检、下载、校验、解包），已在 ③ 安装。 */
-  preparing?: boolean;
   events: readonly { step: string; ev: string }[];
   done?: 'committed' | 'rolled-back' | 'failed';
 }): 0 | 1 | 2 | 3 {
   if (!input.connected) return 0;
   if (input.done === 'committed') return 3;
-  if (input.preparing === true) return 2;
   const last = input.events.at(-1);
   // 已登录且操作未开始（或仍在 preflight 步）停在 ②；claim 及之后（含 undo-*/cancel）进入 ③。
   return !last || last.step === 'preflight' ? 1 : 2;
