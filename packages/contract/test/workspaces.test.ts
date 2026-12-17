@@ -33,10 +33,13 @@ test('browse and folder replies parse strict shapes and reject invalid ones', ()
     { state: 'protected', reason: 'mac-home', name: 'c', path: '/w/c', enterable: false },
     { state: 'contains-registered', workspaces: [ref], name: 'd', path: '/w/d', enterable: true },
     { state: 'inside-registered', workspace: ref, name: 'e', path: '/w/e', enterable: true },
+    { state: 'protected', reason: 'name-invalid', name: 'f"g', path: '/w/f"g', enterable: true },
   ];
   const browse = { state: 'protected', reason: 'root', path: '/', home: '/home/example', parent: null, hidden: false, truncated: false, entries };
   assert.deepEqual(workspaceBrowse(browse), browse);
   assert.equal(workspaceBrowse({ ...browse, state: 'ok', entries: [], truncated: true, parent: '/w' }).parent, '/w');
+  const quoted = { ...browse, path: '/w/f"g', parent: '/w', entries: [{ state: 'protected', reason: 'name-invalid', name: 'f"g', path: '/w/f"g', enterable: true }] };
+  assert.deepEqual(workspaceBrowse(quoted), quoted);
   assert.deepEqual(workspaceFolder({ state: 'registered', workspace: ref, path: '/w/a' }),
     { state: 'registered', workspace: ref, path: '/w/a' });
   for (const broken of [
@@ -48,8 +51,11 @@ test('browse and folder replies parse strict shapes and reject invalid ones', ()
     { ...browse, entries: [{ ...entries[0], enterable: 'yes' }] },
     { ...browse, entries: [{ ...entries[1], workspace: { path: '/w/b', name: '' } }] },
     { ...browse, entries: [{ ...entries[3], workspaces: [] }] },
-    { ...browse, entries: [{ ...entries[0], path: '/w/../x' }] },
+    { ...browse, entries: [{ ...entries[0], path: '/w/\0x' }] },
+    { ...browse, entries: [{ ...entries[0], path: 'relative' }] },
     { ...browse, entries: [{ ...entries[0], name: 'a/b' }] },
+    { ...browse, entries: [{ ...entries[0], name: 'x'.repeat(256) }] },
   ]) assert.throws(() => workspaceBrowse(broken), /无效的工作空间数据/, JSON.stringify(broken));
   assert.throws(() => workspaceFolder({ state: 'ok', path: 'relative' }), /无效的工作空间数据/);
+  assert.throws(() => workspaceFolder({ state: 'ok', path: '/w/a"b' }), /无效的工作空间数据/);
 });

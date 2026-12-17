@@ -15,7 +15,8 @@ export type WorkspaceProtectedReason =
   | 'host-state'
   | 'pf-config'
   | 'library'
-  | 'mac-home';
+  | 'mac-home'
+  | 'name-invalid';
 export type WorkspaceRef = { path: string; name: string };
 export type WorkspaceDirectoryVerdict =
   | { state: 'ok' }

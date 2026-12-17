@@ -48,8 +48,7 @@ function validBrowsePath(value: unknown): value is string {
 }
 
 function validFolderName(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.isWellFormed() && Buffer.byteLength(value) <= 255 &&
-    !value.includes('/') && !/\p{Cc}/u.test(value) && value !== '.' && value !== '..';
+  return validName(value) && !/[/"\\\p{Cc}]/u.test(value) && value !== '.' && value !== '..';
 }
 
 const writable = (cell?: CellRef) => cell?.state === 'serving' || cell?.state === 'degraded';
@@ -137,18 +136,19 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     { path: dirname(defaultConfigPath()), reason: 'pf-config' },
     { path: dataDir(root), reason: 'pf-config' },
   ];
+  type RootHit = { root: string; index: number; reason: RootReason };
+  type VerdictContext = { roots: RootHit[]; registered: { path: string; name: string }[] };
   const rootPaths = (entry: { path: string }) => [...new Set([entry.path, resolvePath(entry.path)])].map(path => path === '/' ? '/' : path.replace(/\/+$/, ''));
-  function protectedReason(path: string): WorkspaceProtectedReason | undefined {
-    const at = resolvePath(path);
+  const rootHits = (): RootHit[] => protectedRoots.flatMap((entry, index) => rootPaths(entry).map(root => ({ root, index, reason: entry.reason })));
+  function protectedReasonAt(at: string, roots: RootHit[]): WorkspaceProtectedReason | undefined {
     if (at === '/') return 'root';
     if (at === root || at === rootDir || at === homeDir) return 'home';
-    const hits: { root: string; index: number; reason: RootReason; relation: 'exact' | 'ancestor' | 'descendant' }[] = [];
-    protectedRoots.forEach((entry, index) => {
-      for (const dir of rootPaths(entry)) {
-        const relation = at === dir ? 'exact' : at.startsWith(dir === '/' ? '/' : `${dir}/`) ? 'ancestor' : dir.startsWith(at === '/' ? '/' : `${at}/`) ? 'descendant' : undefined;
-        if (relation) hits.push({ root: dir, index, reason: entry.reason, relation });
-      }
-    });
+    const hits: (RootHit & { relation: 'exact' | 'ancestor' | 'descendant' })[] = [];
+    for (const entry of roots) {
+      const dir = entry.root;
+      const relation = at === dir ? 'exact' : at.startsWith(dir === '/' ? '/' : `${dir}/`) ? 'ancestor' : dir.startsWith(at === '/' ? '/' : `${at}/`) ? 'descendant' : undefined;
+      if (relation) hits.push({ ...entry, relation });
+    }
     if (!hits.length) {
       return platform === 'darwin' && at !== homeDir && !at.startsWith(homeDir === '/' ? '/' : `${homeDir}/`) ? 'mac-home' : undefined;
     }
@@ -158,11 +158,16 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     if (containing.length) return containing.sort((a, b) => b.root.length - a.root.length || a.index - b.index)[0]!.reason;
     return hits.sort((a, b) => a.root.length - b.root.length || a.index - b.index)[0]!.reason;
   }
+  function protectedReason(path: string): WorkspaceProtectedReason | undefined {
+    return protectedReasonAt(resolvePath(path), rootHits());
+  }
   const protectedPath = (path: string) => protectedReason(path) !== undefined;
-  function blockedInsideProtected(path: string) {
-    const at = resolvePath(path);
+  function blockedInsideProtectedAt(at: string, roots: RootHit[]) {
     if (at === '/') return false;
-    return protectedRoots.some(entry => rootPaths(entry).some(dir => dir !== '/' && at !== dir && at.startsWith(`${dir}/`)));
+    return roots.some(({ root }) => root !== '/' && at !== root && at.startsWith(`${root}/`));
+  }
+  function blockedInsideProtected(path: string) {
+    return blockedInsideProtectedAt(resolvePath(path), rootHits());
   }
   let writing = false;
   let cached: { at: number; rows: ReturnType<WorkspaceSource['registry']> } | undefined;
@@ -174,11 +179,13 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
   }
   const sections = () => read(() => file.routing().workspace);
 
-  function verdict(path: string, all: Record<string, WorkspaceSection>): WorkspaceDirectoryVerdict {
-    const at = resolvePath(path);
-    const reason = protectedReason(at);
+  function verdictContext(all: Record<string, WorkspaceSection>): VerdictContext {
+    return { roots: rootHits(), registered: Object.entries(all).map(([workspacePath, section]) => ({ path: resolvePath(workspacePath), name: section.name })) };
+  }
+  function verdictAt(at: string, { roots, registered }: VerdictContext): WorkspaceDirectoryVerdict {
+    const reason = protectedReasonAt(at, roots);
     if (reason) return { state: 'protected', reason };
-    const registered = Object.entries(all).map(([workspacePath, section]) => ({ path: resolvePath(workspacePath), name: section.name }));
+    if (!validPath(at) || !validName(basename(at))) return { state: 'protected', reason: 'name-invalid' };
     for (const row of registered) if (row.path === at) return { state: 'registered', workspace: { path: row.path, name: row.name } };
     const inside = registered.filter(row => at !== row.path && at.startsWith(row.path === '/' ? '/' : `${row.path}/`))
       .sort((a, b) => b.path.length - a.path.length)[0];
@@ -187,6 +194,9 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
     if (contains.length) return { state: 'contains-registered', workspaces: contains.map(row => ({ path: row.path, name: row.name })) };
     return { state: 'ok' };
+  }
+  function verdict(path: string, all: Record<string, WorkspaceSection>): WorkspaceDirectoryVerdict {
+    return verdictAt(resolvePath(path), verdictContext(all));
   }
 
   function snapshot(path: unknown) {
@@ -266,7 +276,10 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
   async function register(input: Change) {
     const path = canonicalDirectory(directory(input));
     const decision = verdict(path, sections());
-    if (decision.state === 'protected') throw problem(403, '不能登记或注销受保护的目录。');
+    if (decision.state === 'protected') {
+      if (decision.reason === 'name-invalid') throw problem(400, '真实路径或目录名不受支持。');
+      throw problem(403, '不能登记或注销受保护的目录。');
+    }
     if (decision.state !== 'ok') throw problem(409, '目录已登记或与已登记的工作空间互相嵌套。');
     const name = basename(path);
     if (!validPath(path) || !validName(name)) throw problem(400, '真实路径或目录名不受支持。');
@@ -311,6 +324,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     const hidden = input.hidden === true;
     if (input.path !== undefined && input.path !== '' && !validBrowsePath(input.path)) throw problem(400, '查询参数无效。');
     const all = sections();
+    const context = verdictContext(all);
     let requested = input.path;
     if (requested === undefined || requested === '') {
       const last = Object.keys(all).at(-1);
@@ -319,7 +333,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       if (requested === undefined) throw problem(403, '主机无法访问该目录。');
     }
     const dir = await resolveDirectory(requested);
-    if (blockedInsideProtected(dir)) throw problem(403, '不能进入受保护的目录内部。');
+    if (blockedInsideProtectedAt(dir, context.roots)) throw problem(403, '不能进入受保护的目录内部。');
     await access(dir, constants.R_OK | constants.X_OK).catch(error => ioProblem(error));
     const listing = await readDirectoryEntries(dir).catch(error => ioProblem(error));
     const entries: WorkspaceBrowseEntry[] = [];
@@ -336,9 +350,9 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       }
       if (path === undefined) continue;
       if (entries.length === 1000) { truncated = true; break; }
-      entries.push({ ...verdict(path, all), name: item.name, path, enterable: !blockedInsideProtected(path) });
+      entries.push({ ...verdictAt(path, context), name: item.name, path, enterable: !blockedInsideProtectedAt(path, context.roots) });
     }
-    return { ...verdict(dir, all), path: dir, home: homeDir, parent: dir === '/' ? null : dirname(dir), hidden, truncated, entries };
+    return { ...verdictAt(dir, context), path: dir, home: homeDir, parent: dir === '/' ? null : dirname(dir), hidden, truncated, entries };
   }
 
   async function createFolder(_p: Principal, input: { parent: unknown; name: unknown; hidden?: unknown }, _signal: AbortSignal): Promise<WorkspaceFolder> {
@@ -347,7 +361,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     }
     if (input.hidden !== undefined && typeof input.hidden !== 'boolean') throw problem(400, 'hidden 须为 true 或 false。');
     if (!validBrowsePath(input.parent)) throw problem(400, '需要绝对目录 parent。');
-    if (!validFolderName(input.name)) throw problem(400, '名称不能为空、不能含 / 或控制字符，且不能是 . 或 ..，最多 255 字节。');
+    if (!validFolderName(input.name)) throw problem(400, '名称不能为空、不能含 /、"、\\ 或控制字符，不能是 . 或 ..，最多 64 个字符。');
     if (input.name.startsWith('.') && input.hidden !== true) throw problem(400, '名称不能以 . 开头，除非显示隐藏目录。');
     const all = sections();
     const parent = await realpath(input.parent).catch(error => ioProblem(error));

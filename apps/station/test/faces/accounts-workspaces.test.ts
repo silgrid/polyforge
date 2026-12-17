@@ -1,4 +1,4 @@
-// carries: packages/workspace/src/workspaces.ts packages/hub/src/cells.ts apps/station/src/assemble.ts packages/workspace/src/workspace-index.ts packages/contract/src/workspaces.ts apps/station/test/station-fake.ts
+// carries: packages/workspace/src/workspaces.ts packages/hub/src/cells.ts apps/station/src/assemble.ts packages/workspace/src/workspace-index.ts packages/contract/src/workspaces.ts packages/contract/src/wire/client/workspace-wire.ts apps/station/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { configFile, dataDir, defaultConfigPath } from '@polyforge/settings';
+import { workspaceBrowse } from '@polyforge/contract';
 import { json } from '../../src/http.ts';
 import type { WorkspaceActivity } from '@polyforge/workspace';
 import { createWorkspaces, workspacePages } from '../../src/faces/accounts.ts';
@@ -698,6 +699,16 @@ test('browse classifies protected roots, registrations, links, hidden entries an
   const shown = await call('GET', `/api/workspaces/browse?path=${q(f.home)}&hidden=1`);
   assert.ok(shown.body.entries.some((e: any) => e.name === '.secret'));
   assert.equal((await call('GET', `/api/workspaces/browse?path=${q(join(f.home, 'alias'))}`)).body.path, reg);
+  const quoted = join(f.home, 'bad"dir'), long = join(f.home, 'x'.repeat(65));
+  await mkdir(quoted); await mkdir(long);
+  const listed = await call('GET', `/api/workspaces/browse?path=${q(f.home)}`);
+  assert.deepEqual(workspaceBrowse(listed.body), listed.body);
+  for (const [name, dir] of [['bad"dir', quoted], ['x'.repeat(65), long]] as const) {
+    const entry = listed.body.entries.find((e: any) => e.name === name);
+    assert.deepEqual([entry?.state, entry?.reason, entry?.path, entry?.enterable], ['protected', 'name-invalid', dir, true]);
+  }
+  assert.deepEqual(await registerPath(call, long), { status: 400, body: { error: '真实路径或目录名不受支持。' } });
+  assert.equal((await registerPath(call, quoted)).status, 400);
   const protectedRoot = await call('GET', `/api/workspaces/browse?path=${q(install)}`);
   assert.equal(protectedRoot.status, 200);
   assert.equal(protectedRoot.body.state, 'protected');
@@ -754,8 +765,8 @@ test('creating a folder validates names, checks the new path verdict, and is ide
   assert.equal((await post({ parent: f.home, name: '.dot' })).body.error, '名称不能以 . 开头，除非显示隐藏目录。');
   assert.deepEqual(await post({ parent: f.home, name: '.dot', hidden: true }),
     { status: 200, body: { path: join(f.home, '.dot'), state: 'ok' } });
-  for (const name of ['', '.', '..', 'a/b', 'a\nb', 'x'.repeat(256)]) {
-    assert.equal((await post({ parent: f.home, name })).body.error, '名称不能为空、不能含 / 或控制字符，且不能是 . 或 ..，最多 255 字节。', name);
+  for (const name of ['', '.', '..', 'a/b', 'a"b', 'a\\b', 'a\nb', 'x'.repeat(65)]) {
+    assert.equal((await post({ parent: f.home, name })).body.error, '名称不能为空、不能含 /、"、\\ 或控制字符，不能是 . 或 ..，最多 64 个字符。', name);
   }
   for (const body of [{ parent: f.home }, {}, { parent: f.home, name: 'x', extra: 1 }, { parent: f.home, name: 'x', hidden: 'yes' }]) {
     assert.equal((await post(body)).status, 400, JSON.stringify(body));

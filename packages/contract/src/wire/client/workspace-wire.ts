@@ -90,15 +90,16 @@ export function workspaceDeregistered(value: unknown): WorkspaceDeregistered {
 }
 
 const directoryStates = new Set<unknown>(['ok', 'registered', 'protected', 'contains-registered', 'inside-registered']);
-const protectedReasons = new Set<unknown>(['root', 'system', 'home', 'host-install', 'host-state', 'pf-config', 'library', 'mac-home']);
+const protectedReasons = new Set<unknown>(['root', 'system', 'home', 'host-install', 'host-state', 'pf-config', 'library', 'mac-home', 'name-invalid']);
 
-function workspaceRef(value: unknown): WorkspaceRef {
+type PathCheck = (value: unknown) => value is string;
+function workspaceRef(value: unknown, check: PathCheck): WorkspaceRef {
   const { path, name } = record(value);
-  if (!validNativeWorkspacePath(path) || !validName(name)) throw invalid();
+  if (!check(path) || !validName(name)) throw invalid();
   return { path, name };
 }
 
-function directoryVerdict(value: unknown): WorkspaceDirectoryVerdict {
+function directoryVerdict(value: unknown, check: PathCheck): WorkspaceDirectoryVerdict {
   const row = record(value);
   if (!directoryStates.has(row.state)) throw invalid();
   if (row.state === 'ok') return { state: 'ok' };
@@ -106,33 +107,34 @@ function directoryVerdict(value: unknown): WorkspaceDirectoryVerdict {
     if (!protectedReasons.has(row.reason)) throw invalid();
     return { state: 'protected', reason: row.reason as WorkspaceProtectedReason };
   }
-  if (row.state === 'registered') return { state: 'registered', workspace: workspaceRef(row.workspace) };
-  if (row.state === 'inside-registered') return { state: 'inside-registered', workspace: workspaceRef(row.workspace) };
-  const workspaces = list(row.workspaces, workspaceRef);
+  if (row.state === 'registered') return { state: 'registered', workspace: workspaceRef(row.workspace, check) };
+  if (row.state === 'inside-registered') return { state: 'inside-registered', workspace: workspaceRef(row.workspace, check) };
+  const workspaces = list(row.workspaces, item => workspaceRef(item, check));
   if (!workspaces.length) throw invalid();
   return { state: 'contains-registered', workspaces };
 }
 
 function browseEntry(value: unknown): WorkspaceBrowseEntry {
   const row = record(value);
-  if (typeof row.name !== 'string' || !row.name || row.name.length > 255 || /[/\\\x00-\x1f\x7f]/.test(row.name) ||
-      !validNativeWorkspacePath(row.path) || typeof row.enterable !== 'boolean') throw invalid();
-  return { ...directoryVerdict(row), name: row.name, path: row.path, enterable: row.enterable };
+  if (typeof row.name !== 'string' || !row.name || new TextEncoder().encode(row.name).length > 255 ||
+      /^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(row.name) ||
+      !validWorkspacePath(row.path) || typeof row.enterable !== 'boolean') throw invalid();
+  return { ...directoryVerdict(row, validWorkspacePath), name: row.name, path: row.path, enterable: row.enterable };
 }
 
 export function workspaceBrowse(value: unknown): WorkspaceBrowse {
   const row = record(value);
-  if (!validNativeWorkspacePath(row.path) || !validNativeWorkspacePath(row.home) ||
-      (row.parent !== null && !validNativeWorkspacePath(row.parent)) ||
+  if (!validWorkspacePath(row.path) || !validWorkspacePath(row.home) ||
+      (row.parent !== null && !validWorkspacePath(row.parent)) ||
       typeof row.hidden !== 'boolean' || typeof row.truncated !== 'boolean') throw invalid();
-  return { ...directoryVerdict(row), path: row.path, home: row.home, parent: row.parent, hidden: row.hidden,
+  return { ...directoryVerdict(row, validWorkspacePath), path: row.path, home: row.home, parent: row.parent, hidden: row.hidden,
     truncated: row.truncated, entries: list(row.entries, browseEntry) };
 }
 
 export function workspaceFolder(value: unknown): WorkspaceFolder {
   const row = record(value);
   if (!validNativeWorkspacePath(row.path)) throw invalid();
-  return { ...directoryVerdict(row), path: row.path };
+  return { ...directoryVerdict(row, validNativeWorkspacePath), path: row.path };
 }
 
 function conflict(value: unknown): BindingConflict {
