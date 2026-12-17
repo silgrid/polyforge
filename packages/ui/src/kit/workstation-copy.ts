@@ -412,6 +412,23 @@ export const WORKSTATION_COPY = {
       'hostop-start-timeout': '主机在等待期内没有启动；请查看主机日志。',
       'hostop-supervisor-stop-timeout': '看管进程在等待期内没有停止；请查看主机日志。',
     } as Record<string, string>,
+    /** 安装准备的四步：向导安装页在 hostop 步骤之前显示。 */
+    prepareStep: { recheck: '复核预检', download: '下载主机包', verify: '校验', unpack: '解包' } as const,
+    preparing: '正在准备安装…',
+    /** 原生主机操作失败时按原因给出的句子。 */
+    nativeError: {
+      'download-failed': '下载主机包失败：服务器连不上下载地址，请检查服务器网络后重试。',
+      'digest-mismatch': '主机包校验不符（SHA-256 不一致），下载可能不完整；请重试。',
+      'invalid-archive': '主机包结构或版本元数据不正确，无法使用；请重试下载。',
+      'different-source': '服务器上已有同名主机版本但来源不同；请清理后重试。',
+      'prepare-exit': '服务器上的主机包准备脚本异常退出；请重试或查看服务器磁盘空间。',
+      'prepare-interrupted': '服务器上的主机包准备进程意外中止；请重试，已下载的部分会复用。',
+      'launch-exit': '启动主机操作的命令异常退出；请查看主机操作日志。',
+      'preflight-failed': '安装前的复核预检未通过；请返回检查。',
+      'ssh-disconnected': 'SSH 连接已断开；服务器上的准备可能仍在继续，请重新连接后重试，会接着读取准备结果。',
+      'ssh-timeout': 'SSH 命令超时；服务器上的准备可能仍在继续，请稍后重试。',
+      unknown: '主机操作失败；请重新连接查看进度或稍后重试。',
+    } as Record<string, string>,
     /** 步骤列表的标题。 */
     stepsTitle: '安装步骤',
     /** What a polled operation's own line says of its status, when it has no more specific reason. */

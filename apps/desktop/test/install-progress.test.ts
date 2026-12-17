@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
+import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, prepareRowsStart, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -187,4 +187,35 @@ test('connect mode streaming starts on the connect-existing screen once its mode
   assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, checkMode: 'connect' }), 'connect-existing');
   assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, checkMode: 'install' }), 'checks');
   assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null }), 'checks');
+});
+
+test('the preparation rows walk 复核预检, download, verify and unpack ahead of hostop steps', () => {
+  let rows = prepareRowsStart();
+  assert.deepEqual(rows.map(row => `${row.step}:${row.state}`),
+    ['recheck:current', 'download:pending', 'verify:pending', 'unpack:pending']);
+  const apply = (step: 'recheck' | 'download' | 'verify' | 'unpack', state: 'running' | 'done' | 'fail', code?: string) => {
+    rows = applyPrepareEvent(rows, { kind: 'prepare', step, state, ...(code !== undefined && { code }) } as Parameters<typeof applyPrepareEvent>[1]);
+  };
+  apply('recheck', 'done');
+  assert.deepEqual(rows.map(row => row.state), ['done', 'current', 'pending', 'pending']);
+  apply('download', 'running'); apply('download', 'done');
+  apply('verify', 'running'); apply('verify', 'done');
+  apply('unpack', 'running');
+  assert.deepEqual(rows.map(row => row.state), ['done', 'done', 'done', 'current']);
+  apply('unpack', 'done');
+  assert.deepEqual(rows.map(row => row.state), ['done', 'done', 'done', 'done']);
+  let failed = applyPrepareEvent(prepareRowsStart(), { kind: 'prepare', step: 'recheck', state: 'done' });
+  failed = applyPrepareEvent(failed, { kind: 'prepare', step: 'download', state: 'running' });
+  failed = applyPrepareEvent(failed, { kind: 'prepare', step: 'download', state: 'fail', code: 'download-failed' });
+  assert.deepEqual(failed, [
+    { step: 'recheck', state: 'done' }, { step: 'download', state: 'fail', code: 'download-failed' },
+    { step: 'verify', state: 'pending' }, { step: 'unpack', state: 'pending' },
+  ]);
+});
+
+test('clicking install opens the install screen during preparation and keeps stage ③', () => {
+  assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, preparing: true }), 'install');
+  assert.equal(wizardScreenOf({ connected: false, opened: false, progress: null, preparing: true }), 'connect');
+  assert.equal(installStageOf({ connected: true, preparing: true, events: [] }), 2);
+  assert.equal(wizardStepBar({ screen: 'checks', flow: 'install', pending: 'installing' }).at, 2);
 });

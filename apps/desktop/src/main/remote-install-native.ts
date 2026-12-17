@@ -94,7 +94,6 @@ function resumedOp(state: HostOpState): NativeAdoptedOp {
 export async function nativeUIFlow(input: DesktopLogin) {
   const { desktop, userData, target, hostKey, connection, open } = input;
   const transport = { exec: connection.execArgv.bind(connection) };
-  const long = { exec: (argv: readonly string[], stdin: string | null) => transport.exec(argv, stdin, 660_000) };
   const account = target.user === 'root' ? undefined : await ordinaryAccount(connection, target.user);
   const mode = account ? 'linux-user' : 'linux-root';
   const hostDir = account ? `${account.home}/.local/state/polyforge/station/host` : '/var/lib/polyforge/station/host';
@@ -122,7 +121,7 @@ export async function nativeUIFlow(input: DesktopLogin) {
   }
   const deps: NativeDeps = {
     ...transport,
-    prepare: (dir, artifact) => prepareHostOpRelease(long, dir, artifact),
+    prepare: (dir, artifact, onStage) => prepareHostOpRelease(transport, dir, artifact, { ...(onStage && { onStage }) }),
     async catalogue(platform) {
       const found = await desktop.catalogue(platform);
       const channel = found?.channel.name === 'release' || found?.channel.name === 'rc' || found?.channel.name === 'dev'

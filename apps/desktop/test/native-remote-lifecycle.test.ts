@@ -45,6 +45,15 @@ test('uninstall launches the current release detached for either account', async
   assert.deepEqual(f.calls.at(-1), root);
 });
 
+test('a detached launch that exits nonzero carries its launch exit code', async () => {
+  const broken: HostOpTransport = { async exec(args) {
+    return args[3] === 'hostop-release'
+      ? result(JSON.stringify({ version: from, source })) : result('', 7);
+  } };
+  await assert.rejects(startHostOp(broken, 'linux-root', op),
+    (error: Error & { code?: string }) => error.code === 'launch-exit' && /exited with 7/.test(error.message));
+});
+
 test('uninstall reads the current release, persists its intent after confirmation and then launches', async () => {
   let intent: NativeIntent | null = null;
   const order: string[] = [];

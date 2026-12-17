@@ -127,6 +127,23 @@ type SavedCheck = LoginSlot & { owner: number; hostId: WorkstationId };
 const attemptId = /^[A-Za-z0-9_-]{16,64}$/;
 
 const failure = (code: SshFailureCode, extra: Partial<SshFailure> = {}): SshFailure => ({ ok: false, code, message: sshCopy.fail[code], ...extra });
+
+/** 原生主机操作失败：按错误类型给准确句子，并把原始错误和上下文写进主进程日志。 */
+export function nativeFailure(error: unknown, context: string): SshFailure {
+  console.error(`Native host operation failed (${context}):`, error);
+  const copy = WORKSTATION_COPY.install.nativeError;
+  if (error instanceof NativeClientError) {
+    if (error.code !== undefined) return failure('remote-failed', { message: copy[error.code] ?? copy.unknown });
+    return failure('remote-failed', { message: error.message, ...(error.reason === 'not-installed' && { reason: error.reason }) });
+  }
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  const code = isRecord(error) && typeof error.code === 'string' ? error.code : '';
+  if (/tim(?:e|ed)[\s-]?out|ETIMEDOUT|deadline/i.test(`${text} ${code}`)) return failure('remote-failed', { message: copy['ssh-timeout'] });
+  if (/reconnect|abort|disconnect|closed|lost|reset|ECONNRESET|ECONNREFUSED|EPIPE|channel|no response|did not report/i.test(`${text} ${code}`)) {
+    return failure('remote-failed', { message: copy['ssh-disconnected'] });
+  }
+  return failure('remote-failed', { message: copy.unknown });
+}
 const newId = () => randomBytes(8).toString('hex');
 /** `signal` aborting drops `connection` at once; nothing once the connection has ended. */
 function dropOnAbort(signal: AbortSignal, connection: SshConnection) {
@@ -508,11 +525,10 @@ export class RemoteInstaller {
         const start = nativeStart(input.start);
         if (input.action !== 'start' || !start) return failure('remote-failed');
         if (!await desktop.confirm(session.target, start) || !this.live(session)) return failure('cancelled');
-        await remote.start(start);
+        await remote.start(start, notify ? event => notify(event) : undefined);
         return { ok: true as const };
       } catch (error) {
-        return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请重新连接并查看进度。',
-          ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
+        return nativeFailure(error, `nativeAction:${input.action}`);
       }
     }, readOnly));
   }
@@ -561,7 +577,7 @@ export class RemoteInstaller {
       await remote.start(start);
       return { ok: true as const };
     } catch (error) {
-      return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请稍后再看进度。' });
+      return nativeFailure(error, 'nativeUpdate');
     } finally {
       login.connection.end();
     }

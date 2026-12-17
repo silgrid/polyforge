@@ -1,16 +1,19 @@
 // The native host install's stage and step-list rows: pure functions, so the settings' unit tests drive them.
 import { NATIVE_CHECK_ORDER } from '../../shared/native-remote-bridge.ts';
-import type { NativeBusyOp, NativeCheck, NativeCheckMode, NativeCheckStatus } from '../../shared/native-remote.ts';
+import type { NativeBusyOp, NativeCheck, NativeCheckMode, NativeCheckStatus, NativePrepareProgress, NativePrepareStep } from '../../shared/native-remote.ts';
 /** install/upgrade/rollback 的当前阶段：0 连接 1 检查 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
   /** 预检列表已得：接口定稿的参数；归段规则本身不按它分支（已登录未开始即停在 ②）。 */
   checked?: boolean;
+  /** 安装/升级的准备阶段正在进行（复核预检、下载、校验、解包），已在 ③ 安装。 */
+  preparing?: boolean;
   events: readonly { step: string; ev: string }[];
   done?: 'committed' | 'rolled-back' | 'failed';
 }): 0 | 1 | 2 | 3 {
   if (!input.connected) return 0;
   if (input.done === 'committed') return 3;
+  if (input.preparing === true) return 2;
   const last = input.events.at(-1);
   // 已登录且操作未开始（或仍在 preflight 步）停在 ②；claim 及之后（含 undo-*/cancel）进入 ③。
   return !last || last.step === 'preflight' ? 1 : 2;
@@ -59,11 +62,14 @@ export function wizardScreenOf(input: {
   upgrading?: boolean;
   /** The operation this visit started or adopted. */
   adopted?: string;
+  /** The install/upgrade was clicked and its preparation is still before the first hostop poll. */
+  preparing?: boolean;
 }): WizardScreen {
   if (!input.connected) return 'connect';
   const { progress } = input;
   if (progress?.busy !== undefined) return 'install';
   if (progress && ['waiting', 'running', 'stuck'].includes(progress.status)) return 'install';
+  if (input.preparing === true) return 'install';
   const op = progress?.op;
   const ownInstall = op !== undefined && (op.kind === 'install' || op.kind === 'upgrade') && op.id === input.adopted;
   if (input.opened) return 'done';
@@ -135,6 +141,31 @@ export function installElapsedSeconds(input: {
   const parsed = first !== undefined ? Date.parse(first) : NaN;
   const startedAt = Number.isFinite(parsed) ? parsed : input.ownSince;
   return Math.max(0, Math.round((input.now - Math.max(startedAt, input.ownSince)) / 1000));
+}
+
+export const PREPARE_STEPS: readonly NativePrepareStep[] = ['recheck', 'download', 'verify', 'unpack'];
+export type PrepareRow = { step: NativePrepareStep; state: 'pending' | 'current' | 'done' | 'fail'; code?: string };
+
+export function prepareRowsStart(): PrepareRow[] {
+  return PREPARE_STEPS.map((step, index) => ({ step, state: index === 0 ? 'current' as const : 'pending' as const }));
+}
+
+/** Applies one preparation progress event: steps before the current one become done, the current one carries the
+ * state, and a done step hands the marker to the next pending step. */
+export function applyPrepareEvent(rows: readonly PrepareRow[], event: NativePrepareProgress): PrepareRow[] {
+  const base = rows.length ? [...rows] : prepareRowsStart();
+  const at = PREPARE_STEPS.indexOf(event.step);
+  if (at < 0) return base;
+  if (event.state === 'fail') {
+    return base.map((row, index) => index < at && row.state !== 'fail' ? { step: row.step, state: 'done' as const }
+      : index === at ? { step: row.step, state: 'fail' as const, ...(event.code !== undefined && { code: event.code }) } : row);
+  }
+  if (event.state === 'running') {
+    return base.map((row, index) => index < at && row.state !== 'fail' ? { step: row.step, state: 'done' as const }
+      : index === at ? { step: row.step, state: 'current' as const } : row);
+  }
+  return base.map((row, index) => index === at ? { step: row.step, state: 'done' as const }
+    : index === at + 1 && row.state === 'pending' ? { step: row.step, state: 'current' as const } : row);
 }
 
 export type InstallStepRow = { step: string; state: 'done' | 'current' | 'fail'; code?: string; at?: string };

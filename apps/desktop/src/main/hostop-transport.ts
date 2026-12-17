@@ -5,6 +5,7 @@ import {
   type HostOpEvent, type HostOpSource, type HostOpState, type HostOpTerminalEvent,
 } from '@polyforge/host';
 import { checkHostOpId, hostOpPath, isHostVersion } from './hostop-paths.ts';
+import { NativeClientError } from '../shared/native-remote.ts';
 
 // Only main-process administrators with an already trusted SSH login can reach this transport.
 export type ExecResult = { code: number; stdout: string; stderr: string };
@@ -90,7 +91,7 @@ export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, 
   await verifyRelease(transport, dir, posix.basename(dir), op.releaseSource);
   if (op.kind === 'rollback') await verifyRelease(transport, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
   const result = await transport.exec(invocation.argv, null);
-  if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
+  if (result.code !== 0) throw new NativeClientError(`Detached host-op launch exited with ${result.code}; check the operation log.`, undefined, 'launch-exit');
 }
 
 const checkRelease = `[ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && exec cat -- "$1/.release.json"
@@ -99,10 +100,12 @@ exit 1`;
 /** The release must be unpacked and record the source the operation was started for. */
 export async function verifyRelease(transport: HostOpTransport, dir: string, version: string, source: HostOpSource): Promise<void> {
   const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir], null);
-  if (r.code !== 0) throw new Error('could not verify host-op release');
-  const meta = record(r.stdout, 'release metadata');
+  if (r.code !== 0) throw new NativeClientError('could not verify host-op release', undefined, 'invalid-archive');
+  let meta: Record<string, unknown>;
+  try { meta = record(r.stdout, 'release metadata'); }
+  catch { throw new NativeClientError('invalid host-op release metadata', undefined, 'invalid-archive'); }
   if (meta.version !== version || !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== source.sha256) {
-    throw new Error('host-op release provenance mismatch');
+    throw new NativeClientError('host-op release provenance mismatch', undefined, 'different-source');
   }
 }
 
@@ -285,5 +288,5 @@ export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode,
     if (r.code !== 10) throw new Error('could not finish the uninstall');
   }
   const result = await transport.exec(buildHostOpLaunch(mode, argv).argv, null);
-  if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
+  if (result.code !== 0) throw new NativeClientError(`Detached host-op launch exited with ${result.code}; check the operation log.`, undefined, 'launch-exit');
 }

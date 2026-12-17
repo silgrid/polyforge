@@ -8,11 +8,11 @@ import { settleRemote } from '../client-workstations.ts';
 import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
 import { copyText, useNow } from '@polyforge/ui/kit/browser';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
+import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard, PrepareStepList } from './RemoteInstallSteps.tsx';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import type { SshConnected } from './SshLoginPanel.tsx';
-import { checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
-import type { CheckRow, WizardFlow as InstallFlow, WizardPending } from './install-progress.ts';
+import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStepRows, prepareRowsStart, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
+import type { CheckRow, PrepareRow, WizardFlow as InstallFlow, WizardPending } from './install-progress.ts';
 import './settings-remote.css';
 import './native-wizard.css';
 
@@ -72,6 +72,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const [candidate, setCandidate] = useState('');
   const [name, setName] = useState('');
   const [progress, setProgress] = useState<NativeProgress | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [prepareRows, setPrepareRows] = useState<PrepareRow[]>([]);
   const [stationLog, setStationLog] = useState<string>();
   const [logOpen, setLogOpen] = useState(false);
   const [startingHost, setStartingHost] = useState(false);
@@ -129,6 +131,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   useEffect(() => {
     const stop = bridge.onCheckProgress?.(event => {
+      if (event.kind === 'prepare') {
+        setPrepareRows(rows => applyPrepareEvent(rows, event));
+        return;
+      }
       if (event.kind === 'starting-host') { setStartingHost(true); return; }
       if (event.run !== runRef.current) return;
       if (event.kind === 'start') {
@@ -185,6 +191,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     }
     if (result.progress !== undefined) {
       const next = result.progress;
+      setPreparing(false);
       if (next?.status === 'expired') {
         progressRef.current = null;
         setProgress(null);
@@ -200,6 +207,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     }
     if (result.opened) {
       setOpened(result.opened);
+      setPreparing(false);
       setAuto(false);
       if (autoCloseOnOpen) setTimeout(onClose, 0);
     }
@@ -215,6 +223,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     runRef.current = run;
     if (options.reset) {
       checkRef.current = undefined; setCheck(undefined); setError(''); action.clearError(); setNotice('');
+      setPreparing(false); setPrepareRows([]);
       setCheckFailed(false); setCheckStreaming(true);
       setCheckRows(rows => rows.map(row => ({ id: row.id, state: 'checking' })));
       if (!options.keepMode) { modeRef.current = undefined; setStreamMode(undefined); }
@@ -263,6 +272,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     setProgress(null);
     setAuto(false);
     setUpgrading(false);
+    setPreparing(false);
+    setPrepareRows([]);
     setStationLog(undefined);
     setStartingHost(false);
     setRestarting(false);
@@ -309,12 +320,17 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   function start(input: Extract<NativeRemoteAction, { action: 'start' }>) {
     if (!session) return;
+    setPreparing(true);
+    setPrepareRows(prepareRowsStart());
     act('install', wizardCopy.startingInstall, 'installing', async () => {
       setNotice('');
       ownSince.current = Date.now();
       try {
         await request(session, input);
         ownOp.current.started = true;
+      } catch (failed) {
+        setPreparing(false);
+        throw failed;
       } finally { setAuto(true); }
     });
   }
@@ -322,23 +338,30 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   function upgradeHost() {
     if (!session) return;
     const before = check;
+    setPreparing(true);
+    setPrepareRows(prepareRowsStart());
     act('upgrade', wizardCopy.pendingUpgrade, 'upgrading', async () => {
       setNotice('');
-      const reply = await request(session, { action: 'check', full: true });
-      const next = reply.check?.versions.find(item => !item.incompatible);
-      if (!next) {
-        if (before) {
-          checkRef.current = before; setCheck(before);
-          setCheckRows(checkRowsAlign(before.checks)); modeRef.current = before.mode;
+      try {
+        const reply = await request(session, { action: 'check', full: true });
+        const next = reply.check?.versions.find(item => !item.incompatible);
+        if (!next) {
+          if (before) {
+            checkRef.current = before; setCheck(before);
+            setCheckRows(checkRowsAlign(before.checks)); modeRef.current = before.mode;
+          }
+          throw new Error(wizardCopy.noVersions);
         }
-        throw new Error(wizardCopy.noVersions);
+        setUpgrading(true);
+        setCandidate(next.version);
+        ownSince.current = Date.now();
+        await request(session, { action: 'start', start: { kind: 'upgrade', version: next.version } });
+        ownOp.current.started = true;
+        setAuto(true);
+      } catch (failed) {
+        setPreparing(false);
+        throw failed;
       }
-      setUpgrading(true);
-      setCandidate(next.version);
-      ownSince.current = Date.now();
-      await request(session, { action: 'start', start: { kind: 'upgrade', version: next.version } });
-      ownOp.current.started = true;
-      setAuto(true);
     });
   }
 
@@ -380,6 +403,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     if (!session) return;
     progressRef.current = null;
     setProgress(null);
+    setPreparing(false); setPrepareRows([]);
     ownOp.current = { started: false };
     setAuto(false);
     act('recheck', wizardCopy.checking, 'checking', async () => {
@@ -468,7 +492,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const mode = check?.mode ?? streamMode;
   const flow: InstallFlow = mode === 'connect' && !upgrading ? 'connect' : 'install';
   const screen = wizardScreenOf({ connected: session !== undefined, opened: opened !== undefined, progress,
-    ...(mode !== undefined && { checkMode: mode }), ...(upgrading && { upgrading }),
+    ...(mode !== undefined && { checkMode: mode }), ...(upgrading && { upgrading }), ...(preparing && { preparing }),
     ...(ownOp.current.id !== undefined && { adopted: ownOp.current.id }) });
   const barError = (screen === 'checks' || screen === 'connect-existing' ? failedChecks || checkFailed
     : screen === 'install' && progress !== null && ['failed', 'rolled-back'].includes(progress.status)) === true;
@@ -624,8 +648,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
           {wizardCopy.install}</Button>}
       </footer>
     </section>}
-    {screen === 'install' && shownProgress !== null && <InstallScreen
-      action={action} progress={shownProgress} version={installing} stationLog={stationLog} logOpen={logOpen} onLogOpen={setLogOpen}
+    {screen === 'install' && (shownProgress !== null || preparing) && <InstallScreen
+      action={action} progress={shownProgress} prepareRows={prepareRows} version={installing} stationLog={stationLog} logOpen={logOpen} onLogOpen={setLogOpen}
       notice={notice} error={error} pending={pending || checkStreaming} auto={auto} hostJson={hostJson}
       ownOpId={ownOp.current.id} ownSince={ownSince.current} canAbandon={canAbandon} onAbandon={abandon}
       resumable={legacy === undefined && progress !== null && progress.busy !== undefined && progress.busy.phase !== 'stuck' &&
@@ -673,11 +697,12 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
 /** ③ 安装：its own operation's bar and steps, or another client's busy card or a dead owner's interruption;
  * a failed one gets the reason, the engine's refusal line and the host log, and offers a retry. */
-function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto,
+function InstallScreen({ action, progress, prepareRows, version, stationLog, logOpen, onLogOpen, notice, error, pending, auto,
   hostJson, ownOpId, ownSince, canAbandon, onAbandon, resumable, onEndBusy, onResume,
   checking, onCleanRecheck, onRecheck, onRefresh, onForce, onManage, onRetry, onCancel, onBackground }: {
   action: ReturnType<typeof useAction>;
-  progress: NativeProgress; version: string; stationLog?: string; logOpen: boolean; onLogOpen(open: boolean): void;
+  progress: NativeProgress | null; prepareRows: readonly PrepareRow[];
+  version: string; stationLog?: string; logOpen: boolean; onLogOpen(open: boolean): void;
   notice: string; error: string; pending: boolean; auto: boolean; hostJson: string;
   ownOpId?: string; ownSince: number; canAbandon: boolean; onAbandon(): void;
   resumable: boolean; checking: boolean; onEndBusy(): void; onResume(): void; onCleanRecheck(): void;
@@ -686,39 +711,43 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
   onRetry(): void; onCancel(): void;
   onBackground(): void;
 }) {
-  const busy = progress.busy;
-  const failed = ['failed', 'rolled-back'].includes(progress.status);
-  const done = ['committed', 'rolled-back', 'failed'].includes(progress.status)
+  const busy = progress?.busy;
+  const failed = progress !== null && ['failed', 'rolled-back'].includes(progress.status);
+  const done = progress !== null && ['committed', 'rolled-back', 'failed'].includes(progress.status)
     ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
-  const rows = installStepRows(progress.events);
-  const now = useNow(1_000, !failed && !busy);
-  const elapsed = installElapsedSeconds({ progress, ...(ownOpId !== undefined && { ownOpId }), ownSince, now });
+  const rows = progress !== null ? installStepRows(progress.events) : [];
+  const now = useNow(1_000, !failed && busy === undefined);
+  const elapsed = progress !== null
+    ? installElapsedSeconds({ progress, ...(ownOpId !== undefined && { ownOpId }), ownSince, now }) : undefined;
   const engineLine = failed ? engineRefusalLine(stationLog) : undefined;
   return <>
-    {busy !== undefined
-      ? progress.interrupted
-        ? <InterruptedCard busy={busy} hostJson={hostJson} resumable={resumable} checking={checking} disabled={pending}
-          onResume={onResume} onRecheck={onCleanRecheck} onAbandon={onAbandon} abandonBusy={action.isBusy('abandon')} />
-        : <BusyCard busy={busy} hostJson={hostJson} onCancel={onEndBusy} disabled={pending} />
-      : failed
-        ? <section className="workstation-dialog-card" data-tone="danger">
-          <h3>{progress.reason ?? installCopy.status[progress.status]}</h3>
-          {engineLine !== undefined && <>
-            <p>{wizardCopy.engineIntro}</p>
-            <pre className="native-wizard-quote"><code>{engineLine}</code></pre>
+    {prepareRows.length > 0 && <PrepareStepList rows={prepareRows} />}
+    {progress === null
+      ? <p className="desktop-field-hint" role="status">{installCopy.preparing}</p>
+      : busy !== undefined
+        ? progress.interrupted
+          ? <InterruptedCard busy={busy} hostJson={hostJson} resumable={resumable} checking={checking} disabled={pending}
+            onResume={onResume} onRecheck={onCleanRecheck} onAbandon={onAbandon} abandonBusy={action.isBusy('abandon')} />
+          : <BusyCard busy={busy} hostJson={hostJson} onCancel={onEndBusy} disabled={pending} />
+        : failed
+          ? <section className="workstation-dialog-card" data-tone="danger">
+            <h3>{progress.reason ?? installCopy.status[progress.status]}</h3>
+            {engineLine !== undefined && <>
+              <p>{wizardCopy.engineIntro}</p>
+              <pre className="native-wizard-quote"><code>{engineLine}</code></pre>
+            </>}
+            {progress.status === 'rolled-back' && <p className="desktop-field-hint">{wizardCopy.rolledBackNote}</p>}
+          </section>
+          : <>
+            <p className="desktop-field-hint" role="status">{progress.reason ?? installCopy.status[progress.status]}</p>
+            <div className="native-wizard-progress"><div style={{ width: `${Math.round(installBarOf(rows, done) * 100)}%` }} /></div>
+            <div className="native-wizard-prog-meta">
+              <span>{version !== '' ? wizardCopy.installing(version) : installCopy.status[progress.status]}</span>
+              <span>{elapsed !== undefined ? wizardCopy.elapsed(elapsed) : ''}</span>
+            </div>
           </>}
-          {progress.status === 'rolled-back' && <p className="desktop-field-hint">{wizardCopy.rolledBackNote}</p>}
-        </section>
-        : <>
-          <p className="desktop-field-hint" role="status">{progress.reason ?? installCopy.status[progress.status]}</p>
-          <div className="native-wizard-progress"><div style={{ width: `${Math.round(installBarOf(rows, done) * 100)}%` }} /></div>
-          <div className="native-wizard-prog-meta">
-            <span>{version !== '' ? wizardCopy.installing(version) : installCopy.status[progress.status]}</span>
-            <span>{elapsed !== undefined ? wizardCopy.elapsed(elapsed) : ''}</span>
-          </div>
-        </>}
-    {!busy && <InstallStepList events={progress.events} done={done} />}
-    {!busy && <details className="native-wizard-log" open={logOpen || failed}
+    {!busy && progress !== null && <InstallStepList events={progress.events} done={done} />}
+    {!busy && progress !== null && <details className="native-wizard-log" open={logOpen || failed}
       onToggle={event => onLogOpen(event.currentTarget.open)}>
       <summary>{failed ? installCopy.stationLogTitle : installCopy.logToggle}</summary>
       {failed
@@ -738,29 +767,31 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
       <ActionFeedback action={action} at="recheck" />
       <ActionFeedback action={action} at="resume" />
       <ActionFeedback action={action} at="end" />
-      {busy !== undefined || failed
-        ? <>
-          {busy !== undefined && <Button onClick={onBackground}>{wizardCopy.close}</Button>}
-          {busy !== undefined && !auto && <Button busy={action.isBusy('refresh')} disabled={pending} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
-          {failed && <>
-            {onManage !== undefined && <Button disabled={pending} onClick={onManage}>{wizardCopy.manage}</Button>}
-            <Button onClick={() => { void copyText([progress.reason ?? installCopy.status[progress.status],
-              engineLine, stationLog].filter(Boolean).join('\n')); }}>
-              {wizardCopy.copyDiagnostic}</Button>
-            <Button busy={action.isBusy('recheck')} disabled={pending || auto} onClick={onRecheck}>{wizardCopy.backToCheck}</Button>
-            <Button kind="primary" busy={action.isBusy('install')} disabled={pending || auto} onClick={onRetry}>{wizardCopy.retry}</Button>
+      {progress === null
+        ? null
+        : busy !== undefined || failed
+          ? <>
+            {busy !== undefined && <Button onClick={onBackground}>{wizardCopy.close}</Button>}
+            {busy !== undefined && !auto && <Button busy={action.isBusy('refresh')} disabled={pending} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
+            {failed && <>
+              {onManage !== undefined && <Button disabled={pending} onClick={onManage}>{wizardCopy.manage}</Button>}
+              <Button onClick={() => { void copyText([progress.reason ?? installCopy.status[progress.status],
+                engineLine, stationLog].filter(Boolean).join('\n')); }}>
+                {wizardCopy.copyDiagnostic}</Button>
+              <Button busy={action.isBusy('recheck')} disabled={pending || auto} onClick={onRecheck}>{wizardCopy.backToCheck}</Button>
+              <Button kind="primary" busy={action.isBusy('install')} disabled={pending || auto} onClick={onRetry}>{wizardCopy.retry}</Button>
+            </>}
+          </>
+          : <>
+            <span className="native-wizard-hint">{wizardCopy.backgroundHint}</span>
+            {canAbandon && <Button busy={action.isBusy('abandon')} disabled={pending} onClick={onAbandon}>{wizardCopy.abandonRecord}</Button>}
+            {!auto && <Button busy={action.isBusy('refresh')} disabled={pending} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
+            <Button onClick={onBackground}>{wizardCopy.background}</Button>
+            {progress.requestTarget !== undefined &&
+              <Button busy={action.isBusy('force')} disabled={pending} onClick={onForce}>{manageCopy.force}</Button>}
+            <Button kind="danger" busy={action.isBusy('cancel')} disabled={pending || progress.requestTarget === undefined} onClick={onCancel}>
+              {wizardCopy.cancelInstall}</Button>
           </>}
-        </>
-        : <>
-          <span className="native-wizard-hint">{wizardCopy.backgroundHint}</span>
-          {canAbandon && <Button busy={action.isBusy('abandon')} disabled={pending} onClick={onAbandon}>{wizardCopy.abandonRecord}</Button>}
-          {!auto && <Button busy={action.isBusy('refresh')} disabled={pending} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
-          <Button onClick={onBackground}>{wizardCopy.background}</Button>
-          {progress.requestTarget !== undefined &&
-            <Button busy={action.isBusy('force')} disabled={pending} onClick={onForce}>{manageCopy.force}</Button>}
-          <Button kind="danger" busy={action.isBusy('cancel')} disabled={pending || progress.requestTarget === undefined} onClick={onCancel}>
-            {wizardCopy.cancelInstall}</Button>
-        </>}
     </footer>
   </>;
 }
