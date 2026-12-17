@@ -47,6 +47,7 @@ export function InitResults({ results, cells, onRetry }: {
 export const takenText = (place: { path: string; name: string | null }) => `已绑定到工作空间 ${place.name ?? place.path}`;
 
 type SelectionMode = { kind: 'default' } | { kind: 'name'; name: string } | { kind: 'keep'; previous?: WorkspaceSelection } | { kind: 'folder'; folder: WorkspaceFolder };
+type BrowseFallback = { target: undefined; hidden: boolean; mode: SelectionMode };
 const sameSelection = (selected: WorkspaceSelection | undefined, entry: WorkspaceBrowseEntry) =>
   selected !== undefined && selected.path === entry.path && (selected.name === undefined || selected.name === entry.name);
 
@@ -64,7 +65,7 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
     mode.kind === 'name' ? selectionFromBrowse(result, { name: mode.name }) : mode.kind === 'keep' ? keepSelection(result, mode.previous)
       : mode.kind === 'folder' ? createdFolderSelection(result, mode.folder) : currentSelection(result);
 
-  async function browseDirectory(target: string | undefined, nextHidden: boolean, mode: SelectionMode): Promise<boolean> {
+  async function browseDirectory(target: string | undefined, nextHidden: boolean, mode: SelectionMode, fallback?: BrowseFallback): Promise<boolean> {
     const ticket = ++request.current, edits = pathEdit.current;
     setBrowsing(true); setError('');
     try {
@@ -75,12 +76,16 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
       return true;
     } catch (failure) {
       if (!alive.current || ticket !== request.current) return false;
+      if (fallback) return await browseDirectory(fallback.target, fallback.hidden, fallback.mode);
       setError(errorText(failure)); return false;
     } finally { if (alive.current && ticket === request.current) setBrowsing(false); }
   }
   useEffect(() => {
     alive.current = true;
-    void browseDirectory(initial.path, initial.hidden, initial.selectName ? { kind: 'name', name: initial.selectName } : { kind: 'default' });
+    const mode: SelectionMode = initial.selectName ? { kind: 'name', name: initial.selectName } : { kind: 'default' };
+    const fallback: BrowseFallback | undefined = initial.path !== undefined
+      ? { target: undefined, hidden: false, mode: { kind: 'default' } } : undefined;
+    void browseDirectory(initial.path, initial.hidden, mode, fallback);
     return () => { alive.current = false; request.current++; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the dialog opens once on its initial directory
 
@@ -194,9 +199,11 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
             className={`workspace-add-dir${active ? ' is-selected' : ''}${tag ? ' has-tag' : ''}`} data-state={entry.state}
             data-enterable={entry.enterable ? undefined : false} onClick={() => chooseEntry(entry, true)} onDoubleClick={() => enterEntry(entry)}>
             <span className="workspace-add-dir-icon" aria-hidden="true">📁</span><span className="workspace-add-dir-name">{entry.name}</span>
-            {tag ? <span className="workspace-add-dir-tag">{tag}</span> : entry.enterable && <span className="workspace-add-chev" aria-hidden="true">›</span>}</li>;
+            {tag && <span className="workspace-add-dir-tag">{tag}</span>}
+            {entry.enterable && <button type="button" className="workspace-add-chev" aria-label={WORKSPACE_ADD_COPY.enter(entry.name)}
+              onClick={event => { event.stopPropagation(); enterEntry(entry); }} onDoubleClick={event => event.stopPropagation()}>›</button>}</li>;
         })}
-      </ul> : <p className="workspace-add-loading" role="status">{WORKSPACE_ADD_COPY.loading}</p>}
+      </ul> : (browsing || !error) && <p className="workspace-add-loading" role="status">{WORKSPACE_ADD_COPY.loading}</p>}
       {browse && !browse.entries.length && <p className="workspace-add-empty">{WORKSPACE_ADD_COPY.emptyDirs}</p>}
       {browse?.truncated && <p className="workspace-add-truncated">{WORKSPACE_ADD_COPY.truncated}</p>}
       <div className="workspace-add-tools">

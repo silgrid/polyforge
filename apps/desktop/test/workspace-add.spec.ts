@@ -125,6 +125,29 @@ test('an uninitialized directory opens the dialog on its parent and selects that
   await done(page).click(); await expect(loose).toHaveCount(0);
 });
 
+test('an initialPath browse failure falls back to the default start, and a failed fallback shows the error without loading', async ({ page }) => {
+  await start(page, { directories: ['/fixture/scratch', '/fixture/alpha'] }, { sessions: [{ id: 'loose-1', name: '临时会话', cwd: '/fixture/scratch' }] });
+  let phase = 'initial-fail';
+  const calls: string[] = [];
+  await page.route(url => url.pathname === '/api/workspaces/browse', async route => {
+    const search = new URL(route.request().url()).search; calls.push(search);
+    if (phase === 'all-fail') return route.fulfill({ status: 403, json: { error: '主机无法访问该目录。' } });
+    if (phase === 'initial-fail' && search.includes('path=')) { phase = 'fallback'; return route.fulfill({ status: 404, json: { error: '目录不存在或无法确认。' } }); }
+    return route.fallback();
+  });
+  const loose = rail(page).getByRole('region', { name: '未初始化目录', exact: true });
+  await loose.getByRole('button', { name: '将 /fixture/scratch 添加为工作空间', exact: true }).click();
+  await expect(dialog(page)).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture'); await expect(alert(page)).toHaveCount(0);
+  await expect(dirRow(page, 'alpha')).toBeVisible();
+  expect(calls).toHaveLength(2); expect(calls[0]).toContain('path='); expect(calls[1]).not.toContain('path=');
+  await page.keyboard.press('Escape'); await expect(dialog(page)).toHaveCount(0);
+  phase = 'all-fail'; calls.length = 0;
+  await loose.getByRole('button', { name: '将 /fixture/scratch 添加为工作空间', exact: true }).click();
+  await expect(alert(page)).toHaveText('主机无法访问该目录。');
+  await expect(dialog(page).getByText('正在读取目录…', { exact: true })).toHaveCount(0);
+  expect(calls).toHaveLength(2); expect(calls[0]).toContain('path='); expect(calls[1]).not.toContain('path=');
+});
+
 test('a registration failure stays in the dialog with its selection; closing while registering reports the outcome in a toast', async ({ page }) => {
   await start(page);
   const work = rail(page).getByTitle('/fixture/work', { exact: true });

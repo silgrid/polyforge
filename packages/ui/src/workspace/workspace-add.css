@@ -32,8 +32,13 @@
 .workspace-add-dir[data-state='protected'], .workspace-add-dir[data-state='registered'], .workspace-add-dir[data-state='inside-registered'] { color: var(--muted); }
 .workspace-add-dir-icon { flex: none; font-style: normal; }
 .workspace-add-dir-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-add-dir-tag, .workspace-add-chev { flex: none; margin-left: auto; color: var(--muted); }
-.workspace-add-dir-tag { font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.workspace-add-dir-tag, .workspace-add-chev { flex: none; color: var(--muted); }
+.workspace-add-dir-tag { margin-left: auto; font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.workspace-add-chev { display: inline-flex; align-items: center; justify-content: center; min-width: max(20px, var(--workspace-add-tap));
+  min-height: max(20px, var(--workspace-add-tap)); margin-left: auto; padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; cursor: pointer; }
+.workspace-add-dir-tag + .workspace-add-chev { margin-left: 4px; }
+.workspace-add-chev:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.workspace-add-chev:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .workspace-add-loading, .workspace-add-empty, .workspace-add-truncated { margin: 0; padding: 10px 12px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workspace-add-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--workspace-add-tap); padding: 6px 12px; border-top: 1px solid var(--line); }
 .workspace-add-check { display: inline-flex; align-items: center; gap: 6px; min-height: max(30px, var(--workspace-add-tap)); color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }

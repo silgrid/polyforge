@@ -16,6 +16,10 @@ test('a phone opens the picker from the drawer, taps 44px targets and creates an
   const upBox = (await up.boundingBox())!; expect(Math.min(upBox.width, upBox.height)).toBeGreaterThanOrEqual(44);
   const dialogBox = (await picker.boundingBox())!, listBox = (await picker.getByRole('listbox', { name: '子目录' }).boundingBox())!;
   expect(listBox.width).toBeGreaterThanOrEqual(dialogBox.width - 4); expect(listBox.width).toBeLessThanOrEqual(page.viewportSize()!.width); expect(['auto', 'scroll']).toContain(await picker.locator('.desktop-dialog-body').evaluate(element => getComputedStyle(element).overflowY));
+  const enterBeta = picker.getByRole('button', { name: '进入 beta', exact: true });
+  expect(await heightOf(enterBeta)).toBeGreaterThanOrEqual(44); expect((await enterBeta.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  await enterBeta.tap(); await expect(picker.getByLabel('目录路径')).toHaveValue('/fixture/beta'); await expect(picker.locator('.workspace-add-sel-path')).toHaveText('/fixture/beta');
+  await up.tap(); await expect(picker.getByLabel('目录路径')).toHaveValue('/fixture');
   await newFolder.click();
   const createForm = picker.locator('.workspace-add-create'), createInput = createForm.getByLabel('新文件夹名称'), create = createForm.getByRole('button', { name: '新建', exact: true });
   for (const target of [createInput, create, createForm.getByRole('button', { name: '取消', exact: true })]) expect(await heightOf(target)).toBeGreaterThanOrEqual(44);
