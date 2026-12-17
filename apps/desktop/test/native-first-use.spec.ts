@@ -30,10 +30,12 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
       // The host idles until the install starts; then two running polls and the commit.
-      let started = false, polls = 0, finishPrepare: (() => void) | undefined;
+      let started = false, polls = 0, startAttempts = 0, cancelStart: (() => void) | undefined, allowStart: (() => void) | undefined;
+      let finishPrepare: (() => void) | undefined;
       const listeners = new Set<(event: unknown) => void>();
       const emit = (event: unknown) => { for (const listener of [...listeners]) listener(event); };
       Object.assign(window, { setupCalls: calls, finishPrepare: () => finishPrepare?.(),
+        releaseCancelStart: () => cancelStart?.(), releaseStart: () => allowStart?.(),
         polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
@@ -59,6 +61,12 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
                 events: [{ step: 'commit', ev: 'committed' }] } })
               : { ok: true, progress: null };
             if (input.action === 'start') {
+              startAttempts++;
+              if (startAttempts === 1) {
+                await new Promise<void>(resolve => { cancelStart = resolve; });
+                return { ok: false, code: 'cancelled', message: '已取消。' };
+              }
+              await new Promise<void>(resolve => { allowStart = resolve; });
               emit({ kind: 'prepare', step: 'recheck', state: 'running' });
               emit({ kind: 'prepare', step: 'recheck', state: 'done' });
               emit({ kind: 'prepare', step: 'download', state: 'running' });
@@ -107,11 +115,23 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await expect(dialog.getByText('0.3.0-dev.20261211.1')).toBeVisible();
     await expect(dialog.getByText('开发版')).toBeVisible();
     await dialog.getByRole('button', { name: '安装', exact: true }).click();
+    // The main process confirms first: before its first prepare event the check screen stays put.
+    await expect(dialog.locator('.native-wizard-checks')).toBeVisible();
+    await expect(dialog.locator('.native-wizard-prepare-steps')).toHaveCount(0);
+    await page.evaluate(() => (Reflect.get(window, 'releaseCancelStart') as () => void)());
+    await expect(dialog.locator('.native-wizard-checks')).toBeVisible();
+    await expect(dialog.locator('.native-wizard-prepare-steps')).toHaveCount(0);
+    const install = dialog.getByRole('button', { name: '安装', exact: true });
+    await expect(install).toBeEnabled();
+    await install.click();
+    await expect(dialog.locator('.native-wizard-checks')).toBeVisible();
+    await expect(dialog.locator('.native-wizard-prepare-steps')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
       'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
-    // ③ 安装 opens at once, before preparation finishes: the four preparation rows replace the check list.
+    await page.evaluate(() => (Reflect.get(window, 'releaseStart') as () => void)());
+    // ③ 安装 opens on the first prepare event, before preparation finishes: the four preparation rows replace the check list.
     await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('安装');
     await expect(dialog.locator('.native-wizard-prepare-steps')).toBeVisible();
     for (const label of ['复核预检', '下载主机包', '校验', '解包']) await expect(dialog.getByText(label, { exact: true })).toBeVisible();
@@ -188,7 +208,7 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
             if (input.action === 'check') return { ok: true, check: checks++ === 0
               ? { checks: [
                 { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
-                { id: 'tools', status: 'fail', message: '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。' },
+                { id: 'tools', status: 'fail', message: '请安装 curl、tar、sha256sum、setsid、nohup、flock 和 openssl。' },
                 { id: 'legacy-units', status: 'fail', message: '发现旧的 systemd 单元，请先移除后重试。' },
                 { id: 'ports', status: 'fail', message: '端口 8443 被 caddy 占用。' }], versions: [], port: 8443 }
               : { checks: passChecks, port: 8443, versions: [
@@ -209,7 +229,7 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
     await trustConnection(dialog);
     await expect(dialog.getByText('端口 8443 被 caddy 占用。')).toBeVisible();
     // A failed check names its fix, the bar marks ② red, and 安装 stays gray with the reason beside it.
-    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup openssl')).toBeVisible();
+    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup flock openssl')).toBeVisible();
     const legacyFix = dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]');
     expect(await legacyFix.textContent()).toBe([
       'systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service',
@@ -1163,6 +1183,8 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
       const version = '0.3.0-dev.20261211.1';
       let pendingCheck: (() => void) | undefined, pendingStart: (() => void) | undefined;
       let delayCheck = true, expired = false, waiting = false;
+      const listeners = new Set<(event: unknown) => void>();
+      const emit = (event: unknown) => { for (const listener of [...listeners]) listener(event); };
       const check = { mode: 'install', port: 8443, versions: [{ version, source: { type: 'channel', channel: 'dev' } }],
         checks: [{ id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }] };
       Object.assign(window, { setupCalls: calls, releaseCheck: () => pendingCheck?.(), releaseStart: () => pendingStart?.(),
@@ -1177,6 +1199,7 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
                 : { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
             },
             close: async (id: string) => { calls.push(id); },
+            onCheckProgress: (listener: (event: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
             action: async (id: string, input: { action: string }) => {
               calls.push([id, input]);
               switch (input.action) {
@@ -1186,6 +1209,7 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
                   if (delayCheck) { delayCheck = false; await new Promise<void>(resolve => { pendingCheck = resolve; }); }
                   return { ok: true, check };
                 case 'start':
+                  emit({ kind: 'prepare', step: 'recheck', state: 'running' });
                   if (!pendingStart) await new Promise<void>(resolve => { pendingStart = resolve; });
                   return { ok: true };
                 case 'abandon': return { ok: true };
@@ -1285,7 +1309,10 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
             calls.push([id, input]);
             if (!liveSession || id !== liveSession) return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
             if (input.action === 'poll') return { ok: true, progress: null };
-            if (input.action !== 'check') return { ok: true };
+            if (input.action !== 'check') {
+              if (input.action === 'start') emit({ kind: 'prepare', step: 'recheck', state: 'running' });
+              return { ok: true };
+            }
             const index = checks++;
             currentRun = input.run ?? '';
             emit({ run: currentRun, kind: 'start', mode: options.mode, ids: options.ids });
@@ -1377,12 +1404,12 @@ test('a failed check keeps finished rows, marks pending rows unfinished, and rec
     const rows = dialog.locator('.native-wizard-checks > li');
     await expect(rows).toHaveCount(9);
     await emitCheck(page, 'linux', 'pass', 'Linux amd64 已支持。');
-    await emitCheck(page, 'tools', 'fail', '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。');
+    await emitCheck(page, 'tools', 'fail', '请安装 curl、tar、sha256sum、setsid、nohup、flock 和 openssl。');
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(0));
     await expect(dialog.getByText('检查中断了')).toBeVisible();
     await expect(dialog.locator('li[data-check="linux"]')).toHaveAttribute('data-status', 'pass');
     await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'fail');
-    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup openssl')).toBeVisible();
+    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup flock openssl')).toBeVisible();
     await expect(dialog.locator('.native-wizard-checks > li[data-status="unfinished"]')).toHaveCount(7);
     await expect(dialog.locator('li[data-check="owner"]')).toContainText('未完成');
     await expect(dialog.getByRole('button', { name: '安装', exact: true })).toHaveCount(0);
@@ -1406,10 +1433,9 @@ test('a failed upgrade recheck restores the connect screen rows with the restore
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(0));
     await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
     await dialog.getByRole('button', { name: '升级主机', exact: true }).click();
-    // 升级 also enters ③ immediately while the recheck runs, without the check list.
-    await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('安装');
-    await expect(dialog.locator('.native-wizard-prepare-steps')).toBeVisible();
-    await expect(dialog.locator('.native-wizard-checks')).toHaveCount(0);
+    // The upgrade rechecks before starting; no prepare event yet, so the screen stays put.
+    await expect(dialog.locator('.native-wizard-prepare-steps')).toHaveCount(0);
+    await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(1));
     await expect(dialog.getByText('未发现适用于此机器的原生版本。')).toBeVisible();
     await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);

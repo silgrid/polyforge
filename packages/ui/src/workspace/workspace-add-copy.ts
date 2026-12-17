@@ -43,7 +43,8 @@ export function verdictNote(verdict: WorkspaceDirectoryVerdict): string {
   return WORKSPACE_ADD_COPY.verdict.ok;
 }
 export const canModifyFolder = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok';
-export const canCreateInside = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok' || verdict.state === 'contains-registered';
+export const canCreateInside = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok' || verdict.state === 'contains-registered' ||
+  (verdict.state === 'protected' && verdict.reason === 'home');
 export const canFixFolder = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok';
 export const fixLabel = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'registered' ? WORKSPACE_ADD_COPY.fixed : WORKSPACE_ADD_COPY.fix;
 export const verdictTag = (verdict: WorkspaceDirectoryVerdict): string | undefined => verdict.state === 'registered' ? WORKSPACE_ADD_COPY.registeredTag

@@ -389,9 +389,12 @@ test('legacy systemd units fail preflight, tools no longer need sudo, and host.j
   assert.equal(legacy.checks.some(row => row.id === 'systemd' || row.id === 'wsl' || row.id === 'detach'), false);
   const tools = fixture();
   const toolsBase = tools.deps.exec;
-  tools.deps.exec = (argv, stdin) => argv[0] === 'sh' && argv[2]?.startsWith('for tool in') ? Promise.resolve({ code: 1, stdout: '', stderr: '' }) : toolsBase(argv, stdin);
+  let toolsProbe = '';
+  tools.deps.exec = (argv, stdin) => argv[0] === 'sh' && argv[2]?.startsWith('for tool in')
+    ? (toolsProbe = argv[2]!, Promise.resolve({ code: 1, stdout: '', stderr: '' })) : toolsBase(argv, stdin);
   const missing = await new NativeRemote(tools.deps).preflight(undefined, { full: true });
-  assert.equal(missing.checks.find(row => row.id === 'tools')?.message, '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。');
+  assert.equal(missing.checks.find(row => row.id === 'tools')?.message, '请安装 curl、tar、sha256sum、setsid、nohup、flock 和 openssl。');
+  assert.ok(toolsProbe.includes('flock'));
   const owned = fixture();
   const ownedBase = owned.deps.exec;
   owned.deps.exec = (argv, stdin) => argv[0] === 'sh' && argv[3] === 'native-owner' ? Promise.resolve({ code: 0, stdout: '1000\n', stderr: '' }) : ownedBase(argv, stdin);

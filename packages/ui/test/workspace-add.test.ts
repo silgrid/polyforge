@@ -36,7 +36,7 @@ test('verdict notes and row actions follow the host verdict', () => {
   assert.equal(canModifyFolder(inside), false); assert.equal(canFixFolder(inside), false); assert.equal(canModifyFolder(registered), false);
   assert.equal(canModifyFolder({ state: 'protected', reason: 'home' }), false);
   assert.equal(canCreateInside({ state: 'ok' }), true); assert.equal(canCreateInside({ state: 'contains-registered', workspaces: [{ path: '/a', name: 'a' }] }), true);
-  assert.equal(canCreateInside({ state: 'protected', reason: 'home' }), false); assert.equal(canCreateInside({ state: 'protected', reason: 'root' }), false);
+  assert.equal(canCreateInside({ state: 'protected', reason: 'home' }), true); assert.equal(canCreateInside({ state: 'protected', reason: 'root' }), false);
   assert.equal(canCreateInside({ state: 'protected', reason: 'system' }), false); assert.equal(canCreateInside(inside), false);
   assert.equal(canCreateInside({ state: 'contains-registered', workspaces: [{ path: '/a', name: 'a' }] }), true);
   assert.equal(canModifyFolder({ state: 'contains-registered', workspaces: [{ path: '/a', name: 'a' }] }), false);

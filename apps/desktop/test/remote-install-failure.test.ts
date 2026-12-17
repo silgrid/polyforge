@@ -33,16 +33,12 @@ test('native host failures map each cause to its own sentence and log the raw er
   assert.deepEqual(logs[0]?.slice(0, 2), ['Native host operation failed (nativeAction:fetch):', errors[0]]);
 });
 
-test('SSH disconnects, timeouts, aborted commands and unknown errors get distinct sentences', () => {
+test('SSH failures map by error code and unknown errors get the generic sentence', () => {
   const cases: [unknown, string][] = [
-    [new Error('The SSH connection is closed.'), 'ssh-closed'],
-    [Object.assign(new Error('lost'), { code: 'ssh-closed' }), 'ssh-closed'],
-    [Object.assign(new Error('SSH argv command did not report an exit code.'), { code: 'ssh-closed' }), 'ssh-closed'],
-    [Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }), 'ssh-closed'],
-    [new Error('Request aborted by reconnection'), 'ssh-closed'],
-    [new Error('SSH argv command timed out.'), 'ssh-timeout'],
-    [Object.assign(new Error('deadline'), { code: 'ssh-timeout' }), 'ssh-timeout'],
-    [Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }), 'ssh-timeout'],
+    [Object.assign(new Error('The SSH connection is closed.'), { code: 'ssh-closed' }), 'ssh-closed'],
+    [Object.assign(new Error('read ECONNRESET'), { code: 'ssh-closed' }), 'ssh-closed'],
+    [Object.assign(new Error('SSH argv command timed out.'), { code: 'ssh-timeout' }), 'ssh-timeout'],
+    [Object.assign(new Error('connect ETIMEDOUT'), { code: 'ssh-timeout' }), 'ssh-timeout'],
   ];
   capturing(() => {
     for (const [error, key] of cases) {
@@ -50,7 +46,10 @@ test('SSH disconnects, timeouts, aborted commands and unknown errors get distinc
       assert.equal(result.ok, false);
       assert.equal(result.message, WORKSTATION_COPY.install.nativeError[key]);
     }
-    assert.equal(nativeFailure(new Error('something else entirely'), 'nativeUpdate').message, '服务器上的命令执行失败。');
+    for (const error of [new Error('The SSH connection is closed.'), new Error('SSH argv command timed out.'),
+      Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }), new Error('something else entirely')]) {
+      assert.equal(nativeFailure(error, 'nativeUpdate').message, '服务器上的命令执行失败。');
+    }
   });
 });
 

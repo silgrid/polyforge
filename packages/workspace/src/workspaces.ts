@@ -443,7 +443,8 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     if (targetDecision.state === 'registered') throw problem(409, '目标目录已经登记为工作空间。');
     if (targetDecision.state === 'inside-registered') throw problem(409, '不能在已登记的工作空间内重命名文件夹。');
     if (targetDecision.state === 'contains-registered') throw problem(409, '目标目录包含已登记的工作空间，不能重命名。');
-    const exists = await lstat(target).then(() => true, error => {
+    const sourceStat = await lstat(source).catch(error => ioProblem(error));
+    const exists = await lstat(target).then(info => info.dev !== sourceStat.dev || info.ino !== sourceStat.ino, error => {
       const code = (error as NodeJS.ErrnoException).code ?? '';
       if (code === 'ENOENT' || code === 'ENOTDIR') return false;
       if (code === 'EACCES' || code === 'EPERM') throw problem(403, '主机没有访问目标位置的权限。');

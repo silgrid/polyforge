@@ -330,7 +330,7 @@ rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar" "$3/releases/.dl/$old.st
 const ownerStat = `[ -e "$1" ] || exit 44
 stat -c %u -- "$1"`;
 const legacyUnits = ['test', '-e', '/etc/systemd/system/polyforge-station.service', '-o', '-e', '/etc/systemd/system/polyforge-aihub.service'];
-const toolsScript = 'for tool in curl tar sha256sum setsid nohup openssl; do command -v "$tool" >/dev/null || exit 1; done';
+const toolsScript = 'for tool in curl tar sha256sum setsid nohup flock openssl; do command -v "$tool" >/dev/null || exit 1; done';
 const ownerCopy = { pass: '主机文件归属正确。', fail: '主机由其他账户安装，无法确认归属。' };
 type Probe = Awaited<ReturnType<NativeDeps['exec']>>;
 const isRoot = (reply: Probe) => reply.code === 0 && !reply.stderr && reply.stdout.trim() === '0';
@@ -457,7 +457,7 @@ export class NativeRemote {
           'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
       }),
       on(this.output('sh', '-c', toolsScript), tools =>
-        check('tools', tools !== undefined, '安装工具齐全。', '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。')),
+        check('tools', tools !== undefined, '安装工具齐全。', '请安装 curl、tar、sha256sum、setsid、nohup、flock 和 openssl。')),
       on(this.output('git', '--version'), git => check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn')),
       on(this.deps.exec(['sh', '-c', otherPfProbe], null), reply => {
         sink.resolve('other-pf-daemon', otherPfRunning(reply.code)
@@ -884,9 +884,7 @@ export class NativeRemote {
     emit('recheck', 'done');
     const channel = gathered.channel!;
     const artifact: Artifact = { version: to, sha256: channel.sha256, source: { type: 'channel', url: channel.url } };
-    const stage: Parameters<NativeDeps['prepare']>[2] = (step, state, code) =>
-      onProgress?.({ kind: 'prepare', step, state, ...(code !== undefined && { code }) });
-    return { to, ...await this.fetch(artifact, stage), ports: gathered.ports };
+    return { to, ...await this.fetch(artifact, emit), ports: gathered.ports };
   }
 
   /** The upgrade this host's last finished operation rolled back is not offered again by itself; manual upgrade still is. */

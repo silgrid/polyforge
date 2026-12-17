@@ -139,12 +139,8 @@ export function nativeFailure(error: unknown, context: string): SshFailure {
     if (error.code !== undefined) return failure('remote-failed', { message: copy[error.code]! });
     return failure('remote-failed', { message: error.message, ...(error.reason !== undefined && { reason: error.reason }) });
   }
-  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   const code = isRecord(error) && typeof error.code === 'string' ? error.code : '';
-  const key = code === 'ssh-timeout' || code === 'ssh-closed' ? code
-    : /tim(?:e|ed)[\s-]?out|ETIMEDOUT|deadline/i.test(`${text} ${code}`) ? 'ssh-timeout'
-      : /reconnect|abort|disconnect|closed|lost|reset|ECONNRESET|ECONNREFUSED|EPIPE|channel|no response|did not report/i.test(`${text} ${code}`) ? 'ssh-closed' : '';
-  return key ? failure('remote-failed', { message: copy[key]! }) : failure('remote-failed');
+  return Object.hasOwn(copy, code) ? failure('remote-failed', { message: copy[code]! }) : failure('remote-failed');
 }
 const newId = () => randomBytes(8).toString('hex');
 /** `signal` aborting drops `connection` at once; nothing once the connection has ended. */
