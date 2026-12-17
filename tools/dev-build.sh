@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo 'Usage: tools/dev-build.sh host --min-client VERSION [--base-version VERSION] [--os linux|darwin] [--arch amd64|arm64]' >&2
+  echo 'Usage: tools/dev-build.sh host --min-client VERSION [--version VERSION] [--base-version VERSION] [--os linux|darwin] [--arch amd64|arm64]' >&2
   echo '       [--runtime-tarball FILE] [--hostop FILE] (Darwin requires --arch arm64 --runtime-tarball FILE --pf-pty FILE)' >&2
   echo '       tools/dev-build.sh client [--os linux|darwin] [--app-release VERSION] [--rcodesign FILE] [--dmg-tools DIR]' >&2
   echo '       (client: the local dev client; --os defaults to this machine;' >&2
@@ -29,16 +29,30 @@ if [[ $mode == client ]]; then
   repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
   cd "$repo"
   unset NODE_ENV TAR_OPTIONS
-  # The app's release name (menu 检查更新… compares it): the channel version plus a local stamp, like the host
-  # dev build. package-mac.mjs accepts the same shape.
+  # The app's release name (menu 检查更新… compares it): the dev version.
   client_version=$(node -p 'require("./apps/desktop/package.json").version')
+  out=$HOME/.polyforge/dev-builds/client
   app_release=$(node --input-type=module -e '
-    const given = process.argv[1];
-    const version = given || `${process.argv[2]}-local.${new Date().toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
-    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version))
-      throw new Error(`not a client release: ${version}`);
+    import { existsSync, readdirSync } from "node:fs";
+    import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+    const [given, base, out, date] = process.argv.slice(1);
+    const devRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
+    let version = given;
+    if (version) {
+      const p = parseReleasePayloadVersion(version);
+      if (!devRe.test(version) || p?.kind !== "dev") throw new Error(`not a dev version: ${version}`);
+    } else {
+      const prefix = `${base}-dev.${date}.`;
+      let max = 0;
+      if (existsSync(out)) for (const file of readdirSync(out)) {
+        const rest = file.startsWith(`Polyforge-${prefix}`) ? file.slice(`Polyforge-${prefix}`.length) : null;
+        const m = rest && /^([1-9]\d*)-/.exec(rest);
+        if (m) max = Math.max(max, Number(m[1]));
+      }
+      version = `${prefix}${max + 1}`;
+    }
     console.log(version);
-  ' "$app_release" "$client_version")
+  ' "$app_release" "$client_version" "$out" "$(date -u +%Y%m%d)")
   case ${os:-$(uname -s)} in
     Darwin|darwin) os=darwin ;;
     Linux|linux) os=linux ;;
@@ -55,7 +69,6 @@ if [[ $mode == client ]]; then
   fi
   [[ -z $rcodesign ]] || pkg_env+=("RCODESIGN=$rcodesign")
   [[ -z $dmg_tools ]] || pkg_env+=("PF_DMG_TOOLS=$dmg_tools")
-  out=$HOME/.polyforge/dev-builds/client
   case $os in
     darwin)
       (cd apps/desktop && "${pkg_env[@]}" npm run package:mac)
@@ -81,7 +94,7 @@ if [[ $mode == client ]]; then
   echo "客户端开发版 $app_release（未上频道）"
   exit 0
 fi
-os=linux arch='' base='' min_client='' runtime_tarball='' hostop='' pf_pty=''
+os=linux arch='' base='' min_client='' runtime_tarball='' hostop='' pf_pty='' fixed_version=''
 while (( $# )); do
   [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
   case $1 in
@@ -90,6 +103,7 @@ while (( $# )); do
     --pf-pty) pf_pty=$(realpath -- "$2") ;;
     --base-version) base=$2 ;;
     --min-client) min_client=$2 ;;
+    --version) fixed_version=$2 ;;
     --runtime-tarball) runtime_tarball=$(realpath -- "$2") ;;
     --hostop) hostop=$(realpath -- "$2") ;;
     *) usage ;;
@@ -127,14 +141,32 @@ if [[ -z $base ]]; then
   tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$commit")
   base=${tag#v}
 fi
-version=$(node --input-type=module -e '
-  import { parseHostVersion, parseReleasePayloadVersion } from "./packages/contract/src/versions.ts";
-  if (!parseReleasePayloadVersion(process.argv[2])) throw new Error("Invalid --min-client version");
-  const version = `${process.argv[1]}-local.${new Date().toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
-  if (!parseHostVersion(version)) throw new Error(`not a host version: ${version}`);
-  console.log(version);
-' "$base" "$min_client")
 out=$HOME/.polyforge/dev-builds/host
+version=$(node --input-type=module -e '
+  import { existsSync, readdirSync } from "node:fs";
+  import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+  const [fixed, baseInput, minClient, out, date] = process.argv.slice(1);
+  const baseParsed = parseReleasePayloadVersion(baseInput);
+  if (!baseParsed) throw new Error(`Invalid --base-version: ${baseInput}`);
+  const base = baseParsed.anchor.split("-")[0];
+  if (!parseReleasePayloadVersion(minClient)) throw new Error("Invalid --min-client version");
+  const devRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
+  let version;
+  if (fixed) {
+    if (!devRe.test(fixed) || parseReleasePayloadVersion(fixed)?.kind !== "dev") throw new Error(`not a dev version: ${fixed}`);
+    version = fixed;
+  } else {
+    const prefix = `${base}-dev.${date}.`;
+    let max = 0;
+    if (existsSync(out)) for (const file of readdirSync(out)) {
+      const rest = file.startsWith(`polyforge-host-${prefix}`) ? file.slice(`polyforge-host-${prefix}`.length) : null;
+      const m = rest && /^([1-9]\d*)-(linux|darwin)-(amd64|arm64)\.tar$/.exec(rest);
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+    version = `${prefix}${max + 1}`;
+  }
+  console.log(version);
+' "$fixed_version" "$base" "$min_client" "$out" "$(date -u +%Y%m%d)")
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -198,4 +230,24 @@ git archive "$commit" workflows skills/polyforge skills/output-format skills/lan
 npm run build:web -w polyforge-client -- --outDir "$work/web"
 node apps/station/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch" --version "$version" --min-client "$min_client" \
   --pf-artifact "$artifact" --runtime "$runtime" --tailscale "$tailscale" --web "$work/web" \
-  --hostop "$hostop" --out "$out" --prune-dev
+  --hostop "$hostop" --out "$out"
+node --input-type=module -e '
+  import { existsSync, readdirSync, rmSync } from "node:fs";
+  import { join } from "node:path";
+  import { compareReleaseVersions, parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+  const [out, os] = process.argv.slice(1);
+  if (!existsSync(out)) process.exit(0);
+  const re = new RegExp(`^polyforge-host-(.+)-${os}-(?:amd64|arm64)\\.tar$`);
+  const found = [];
+  for (const file of readdirSync(out)) {
+    const m = re.exec(file);
+    if (!m || !existsSync(join(out, `${file}.sha256`))) continue;
+    const p = parseReleasePayloadVersion(m[1]);
+    if (p?.kind === "dev") found.push({ file, version: m[1] });
+  }
+  found.sort((a, b) => compareReleaseVersions(b.version, a.version) || (a.file < b.file ? 1 : a.file > b.file ? -1 : 0));
+  for (const { file } of found.slice(3)) {
+    rmSync(join(out, file), { force: true });
+    rmSync(join(out, `${file}.sha256`), { force: true });
+  }
+' "$out" "$os"

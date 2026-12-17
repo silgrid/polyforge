@@ -9,7 +9,7 @@
 #   --tailscale    the linux-amd64 Tailscale dir (tailscale, tailscaled, LICENSE) of the pinned download; every test
 #                  tar carries the three files unchanged — the preflight verifies them, nothing runs the node, and no
 #                  test ever logs in
-#   --version V    the release version: the three test builds are V's local builds a < b < c, made a minute apart
+#   --version V    the release version: the three test builds are dev versions of its core a < b < c,
 #                  from the same inputs; c's station never becomes ready (the bad candidate)
 # The client can install developer builds only, so the release's own tars are not the ones installed here: a and b
 # stand for N-1 and N, from the same commit.
@@ -50,16 +50,21 @@ mkdir -p "$work/builds" "$work/node"
 cp "$tailscale/tailscale" "$tailscale/tailscaled" "$tailscale/LICENSE" "$work/node/"
 
 # 1. the three test builds
+test_date=$(date -u +%Y%m%d)
 mapfile -t versions < <(cd "$src" && node --input-type=module -e '
-  import { parseHostVersion } from "./packages/contract/src/versions.ts";
-  const now = Date.now();
-  for (const minutes of [0, 1, 2]) {
-    const v = `${process.argv[1]}-local.${new Date(now + minutes * 60_000).toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
-    if (!parseHostVersion(v)) throw new Error(`not a host version: ${v}`);
+  import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+  const parsed = parseReleasePayloadVersion(process.argv[1]);
+  if (!parsed) throw new Error(`not a release version: ${process.argv[1]}`);
+  const core = parsed.anchor.split("-")[0];
+  for (const n of [1, 2, 3]) {
+    const v = `${core}-dev.${process.argv[2]}.${n}`;
+    if (parseReleasePayloadVersion(v)?.kind !== "dev") throw new Error(`not a dev version: ${v}`);
     console.log(v);
   }
-' "$version")
-(( ${#versions[@]} == 3 )) || { say "no local versions of $version"; exit 1; }
+' "$version" "$test_date")
+(( ${#versions[@]} == 3 )) || { say "no dev versions of $version"; exit 1; }
+core=${versions[0]%%-dev.*}
+client_version=$core-dev.$test_date.99
 for v in "${versions[@]}"; do
   art=$work/art-$v
   cp -a "$artifact" "$art"
@@ -84,13 +89,12 @@ ssh-keygen -q -t ed25519 -N '' -C host-smoke -f "$work/key"
 
 # host NAME USER: a fresh host for one account; prints the driver's config path
 host() {
-  local name=$prefix$1 user=$2 port dev home keys
+  local name=$prefix$1 user=$2 port home keys channel=/tmp/polyforge-dev-channel i up=''
   docker rm -f "$name" > /dev/null 2>&1 || true
   docker run -d --name "$name" -p 127.0.0.1::22 "$image" > /dev/null
   port=$(docker port "$name" 22/tcp 2> /dev/null | head -n 1 || true)
   port=${port##*:}
   [[ -n $port ]] || { say "$name: sshd port not published" >&2; return 1; }
-  local i up=''
   for (( i = 0; i < 120; i++ )); do
     if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then up=1; break; fi
     sleep 1
@@ -98,17 +102,30 @@ host() {
   [[ -n $up ]] || { say "$name: sshd did not accept connections" >&2; return 1; }
   if [[ $user != root ]]; then docker exec "$name" useradd -m -s /bin/bash "$user"; fi
   home=$(docker exec "$name" getent passwd "$user" | cut -d : -f6)
-  dev=$home/.polyforge/dev-builds/host keys=$home/.ssh
+  keys=$home/.ssh
   docker exec "$name" install -d -m 0700 -o "$user" -g "$user" "$keys"
-  docker exec "$name" install -d -m 0755 -o "$user" -g "$user" "$home/.polyforge" "$home/.polyforge/dev-builds" "$dev"
   docker cp "$work/key.pub" "$name:$keys/authorized_keys"
-  docker cp "$work/builds/." "$name:$dev/"
-  docker exec "$name" sh -c "chown -R $user:$user '$keys' '$dev' && chmod 0600 '$keys/authorized_keys' && chmod 0644 '$dev'/*"
+  docker exec "$name" sh -c "chown -R $user:$user '$keys' && chmod 0600 '$keys/authorized_keys'"
+  docker exec "$name" mkdir -p "$channel"
+  docker cp "$work/builds/." "$name:$channel/"
+  docker exec "$name" sh -c "chmod 0755 '$channel' && chmod 0644 '$channel'/*"
+  docker exec -d "$name" python3 -m http.server 18080 --bind 127.0.0.1 --directory "$channel" > /dev/null 2>&1
+  up=''
+  for (( i = 0; i < 50; i++ )); do
+    if docker exec "$name" curl -fsS -o /dev/null "http://127.0.0.1:18080/polyforge-host-${versions[0]}-linux-amd64.tar.sha256" 2> /dev/null; then up=1; break; fi
+    sleep 0.2
+  done
+  [[ -n $up ]] || { say "$name: local dev channel did not answer" >&2; return 1; }
   jq -n --arg port "$port" --arg user "$user" --arg key "$(docker exec "$name" cut -d ' ' -f2 /etc/ssh/ssh_host_ed25519_key.pub)" \
-    --arg container "$name" --arg client "$version" --arg a "${versions[0]}" --arg b "${versions[1]}" --arg c "${versions[2]}" \
-    --arg work "$work/$1" --arg dir "$work" \
+    --arg container "$name" --arg client "$client_version" --arg minclient "$min_client" \
+    --arg a "${versions[0]}" --arg b "${versions[1]}" --arg c "${versions[2]}" \
+    --arg sha_a "$(cut -d ' ' -f1 "$work/builds/polyforge-host-${versions[0]}-linux-amd64.tar.sha256")" \
+    --arg sha_b "$(cut -d ' ' -f1 "$work/builds/polyforge-host-${versions[1]}-linux-amd64.tar.sha256")" \
+    --arg sha_c "$(cut -d ' ' -f1 "$work/builds/polyforge-host-${versions[2]}-linux-amd64.tar.sha256")" \
+    --arg url_base "http://127.0.0.1:18080" --arg work "$work/$1" --arg dir "$work" \
     '{host: "127.0.0.1", port: ($port | tonumber), user: $user, hostKey: $key, privateKey: "\($dir)/key",
-      container: $container, clientVersion: $client, versions: {a: $a, b: $b, c: $c}, work: $work}' > "$work/$1.json"
+      container: $container, clientVersion: $client, minClient: $minclient, urlBase: $url_base,
+      versions: {a: $a, b: $b, c: $c}, hashes: {($a): $sha_a, ($b): $sha_b, ($c): $sha_c}, work: $work}' > "$work/$1.json"
   printf '%s\n' "$work/$1.json"
 }
 

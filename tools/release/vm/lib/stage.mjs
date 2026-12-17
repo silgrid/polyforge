@@ -54,7 +54,7 @@ import { nativeFilename } from '@polyforge/host';
 
 export const KEEP_VERSIONS = 5;
 // The channels a release may publish: the public ones and the kit's rehearsal channel (pf-channel CHANNELS agrees).
-export const CHANNELS = ['release', 'rc', 'test'];
+export const CHANNELS = ['release', 'rc', 'dev', 'test'];
 // The home page's download sections, most stable first: a section shows the newest client of its channel and the more
 // stable ones (the one reading rule). The primary (hero buttons, install-mac.sh) is the first of SITE_PRIMARY_ORDER
 // with a mac envelope.
@@ -312,6 +312,10 @@ async function build(args) {
       const series = perArch ? `${SERIES_OF_KIND[item.kind]}${item.arch}` : SERIES_OF_KIND[item.kind];
       if (payloads[series]) fail(`two ${series} items`);
       if (!namePattern.test(name ?? '') || name.startsWith('manifest')) fail(`invalid file name ${name}`);
+      if (channel === 'dev' && item.kind === 'mac-app') {
+        if (!name?.endsWith('.dmg')) fail('dev mac-app file must be a dmg');
+        if (item.dmg !== undefined) fail('dev mac-app carries no zip/dmg pair');
+      }
       if (item.kind === 'aihub' && name !== `polyforge-aihub-${version}-${item.arch}.tar.zst`) fail(`aihub: file name ${name} (want polyforge-aihub-${version}-${item.arch}.tar.zst)`);
       if (item.kind !== 'aihub' && item.deploy !== undefined) fail(`${item.kind}: only an aihub item carries a deploy package`);
       const entry = addFile(`${c}/${series}/${name}`, item.file);
@@ -481,6 +485,7 @@ async function site(args) {
   for (const name of ['mirror', 'channel', 'out', 'run', 'site-builder', 'public-key']) if (!o[name]) fail(`--${name} is required`);
   if (!/^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]{0,47}$/.test(o.run)) fail(`invalid run name ${o.run}`);
   if (!CHANNELS.includes(o.channel)) fail(`channel ${o.channel} not allowed`);
+  if (o.channel === 'dev') fail('channel dev has no home page');
   if (existsSync(o.out)) fail(`${o.out} already exists: a stage is never rebuilt in place`);
   const c = join(o.mirror, 'dl', 'channels', o.channel);
   const { indexVersion: version } = channelState(o.mirror, o.channel);

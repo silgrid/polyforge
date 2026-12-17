@@ -143,6 +143,82 @@ if [[ ${1:-} == --site-only ]]; then
   jq -r '.site.remove[] | "remove  site/\(.)"' "$CW/plan.json"
   exit 0
 fi
+if [[ ${MODE:-} == dev-publish ]]; then
+  need_context
+  ENVELOPE_MJS=${ENVELOPE_MJS:-$LIB/envelope.mjs}
+  SITE_TEMPLATE=$APPS/site/install-mac-dev.sh
+  SEGFETCH=$APPS/site/segfetch.sh
+  if dry; then
+    note "dev-publish：输入 $FROM 的 5 件（各带 .sha256）；签 3 个 native-host 信封（channel dev，minClient 取自 tar 的 .release.json）"
+    for platform in "${PLATFORMS[@]}"; do
+      tar=$FROM/polyforge-host-$VERSION-$platform.tar
+      if [[ -f $tar ]]; then
+        minc=$(tar -xOf "$tar" .release.json 2> /dev/null | jq -r .minClient 2> /dev/null || true)
+        sha=$(sha256sum "$tar" | cut -d ' ' -f1)
+      else
+        minc='<minClient>'; sha='<tar 的 sha256>'
+      fi
+      sign_native "$L/stage.log" sign --tar "$tar" --channel dev --version "$VERSION" --platform "${platform/-//}" \
+        --min-client "${minc:-<minClient>}" --public-key "$DIST_PUBKEY" --sha256 "${sha:-<tar 的 sha256>}" \
+        --published "$PUBLISHED" --out "$W/bundle/$platform/manifest-$VERSION.json"
+    done
+    note "读 $FROM/Polyforge-$VERSION-arm64.dmg 的 Polyforge Dev.app 的 LSMinimumSystemVersion"
+    note "node $LIB/render-dev-installer.mjs --template $SITE_TEMPLATE --segfetch $SEGFETCH --out $W/channel-input/install-mac-dev.sh ..."
+    sign_channel "$L/stage.log" build --input "$W/channel-input/items.json" --mirror "$MIRROR_ROOT" --out "$CW" \
+      --run "$(channel_run_name "$DIST_CHANNEL" "$VERSION")" --envelope "$ENVELOPE_MJS" --key-name "$DIST_KEY_NAME" \
+      --public-key "$DIST_PUBKEY" --published "$PUBLISHED"
+    exit 0
+  fi
+  check "签名器 $ENVELOPE_MJS 存在" test -f "$ENVELOPE_MJS"
+  check "install-mac-dev.sh 模板与 segfetch 存在" test -f "$SITE_TEMPLATE" -a -f "$SEGFETCH"
+  dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
+  rm -rf "$CW" "$W/channel-input" "$W/bundle"
+  mkdir -p "$W/channel-input" "$W/bundle"
+  items=()
+  for platform in "${PLATFORMS[@]}"; do
+    tar=$FROM/polyforge-host-$VERSION-$platform.tar
+    release_meta=$(tar -xOf "$tar" .release.json 2> /dev/null) || die "$platform tar 里没有 .release.json"
+    minc=$(jq -er .minClient <<< "$release_meta") || die "$platform tar 的 .release.json 没有 minClient"
+    [[ $(jq -r .version <<< "$release_meta") == "$VERSION" ]] || die "$platform tar 的版本不是 $VERSION"
+    [[ $(jq -r .platform <<< "$release_meta") == "${platform/-//}" ]] || die "$platform tar 的平台不是 ${platform/-//}"
+    sha=$(sha256sum "$tar" | cut -d ' ' -f1)
+    d=$W/bundle/$platform
+    mkdir -p "$d"
+    manifest=$d/manifest-$VERSION.json
+    sign_native "$L/stage.log" sign --tar "$tar" --channel dev --version "$VERSION" --platform "${platform/-//}" \
+      --min-client "$minc" --public-key "$DIST_PUBKEY" --sha256 "$sha" --published "$PUBLISHED" --out "$manifest" ||
+      die "$platform 的信封签名失败（见 $L/stage.log）"
+    items+=("$(jq -cn --arg p "${platform/-//}" --arg m "$minc" --arg f "$tar" --arg e "$manifest" \
+      '{kind: "native-host", platform: $p, minClient: $m, file: $f, envelope: $e}')")
+  done
+  mac=$FROM/Polyforge-$VERSION-arm64.dmg
+  linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
+  min_macos=$(dev_mac_min_macos "$mac") || die "读不出 Mac 应用的 minMacOS（$mac）"
+  rendered=$W/channel-input/install-mac-dev.sh
+  node "$LIB/render-dev-installer.mjs" --template "$SITE_TEMPLATE" --segfetch "$SEGFETCH" --out "$rendered" \
+    --public-key "$DIST_PUBKEY" --version "$VERSION" --file "Polyforge-$VERSION-arm64.dmg" \
+    --size "$(stat -c %s "$mac")" --sha256 "$(sha256sum "$mac" | cut -d ' ' -f1)" --dl "$DL_ORIGIN" --channel dev \
+    --min-macos "$min_macos" --key-id "$(key_id "$DIST_PUBKEY" "$DIST_KEY_NAME")" || die '渲染 install-mac-dev.sh 失败'
+  items+=("$(jq -cn --arg f "$mac" --arg n "Polyforge-$VERSION-arm64.dmg" --arg m "$min_macos" \
+    '{kind: "mac-app", file: $f, name: $n, payload: {arch: "arm64", minMacOS: $m, signing: "adhoc"}}')")
+  items+=("$(jq -cn --arg f "$linux_client" --arg n "Polyforge-$VERSION-linux-amd64.tar.gz" \
+    '{kind: "linux-client", arch: "amd64", file: $f, name: $n, payload: {}}')")
+  items+=("$(jq -cn --arg f "$rendered" '{kind: "site", file: $f, path: "install-mac-dev.sh"}')")
+  printf '%s\n' "${items[@]}" | jq -s --arg c "$DIST_CHANNEL" --arg v "$VERSION" --arg p "$PUBLISHED" \
+    '{channel: $c, version: $v, published: $p, items: .}' > "$W/channel-input/items.json"
+  run rm -rf "$CW"
+  run mkdir -p "$MIRROR_ROOT" "$MIRROR/snapshots"
+  run_name=$(channel_run_name "$DIST_CHANNEL" "$VERSION")
+  note "run $run_name；镜像目录 $MIRROR_ROOT 是当前频道状态的真源（只读）"
+  sign_channel "$L/stage.log" build --input "$W/channel-input/items.json" --mirror "$MIRROR_ROOT" --out "$CW" \
+    --run "$run_name" --envelope "$ENVELOPE_MJS" --key-name "$DIST_KEY_NAME" --public-key "$DIST_PUBKEY" \
+    ${PUBLISHED:+--published "$PUBLISHED"} || die "stage 失败（见 $L/stage.log）"
+  printf '%s\n' "$run_name" > "$CW/run"
+  tail -n 1 "$L/stage.log"
+  jq -r '.pointers | keys[] | "pointer \(.)"' "$CW/plan.json"
+  jq -r '.files | to_entries[] | "file    \(.key) \(.value.sha256) \(.value.size)"' "$CW/plan.json"
+  exit 0
+fi
 input=$W/channel-input/items.json
 ENVELOPE_MJS=${ENVELOPE_MJS:-$W/source/tools/release/lib/envelope.mjs}   # the frozen snapshot's signer
 SITE_BUILDER=$P/site/build.mjs

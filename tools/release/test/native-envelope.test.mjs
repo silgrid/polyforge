@@ -40,9 +40,13 @@ function fixture(t, { os = 'linux', arch = os === 'darwin' ? 'arm64' : 'amd64', 
   put('runtime/LICENSE', 'license');
   put('web/index.html', '<html>native envelope fixture</html>');
   put('web/assets/test.js', 'void 0');
+  put('tailscale/tailscale', 'tailscale');
+  put('tailscale/tailscaled', 'tailscaled');
+  put('tailscale/LICENSE', 'license');
   const packed = node([pack, '--unsigned', '--version', version, '--min-client', minClient, '--os', os, '--arch', arch,
     '--pf-artifact', join(root, 'pf-artifact'), '--runtime', join(root, 'runtime'),
-    '--web', join(root, 'web'), '--hostop', put('hostop.mjs', 'export {};'), '--out', join(root, 'out')]);
+    '--tailscale', join(root, 'tailscale'), '--web', join(root, 'web'),
+    '--hostop', put('hostop.mjs', 'export {};'), '--out', join(root, 'out')]);
   assert.equal(packed.status, 0, packed.stderr);
   const tar = packed.stdout.trim();
   const digest = readFileSync(`${tar}.sha256`, 'utf8').split(' ')[0];
@@ -75,6 +79,8 @@ for (const selection of [
   { os: 'linux', arch: 'arm64', version: '0.3.0', channel: 'release' },
   { os: 'darwin', arch: 'arm64', version: '0.3.0-rc.5', channel: 'rc' },
   { os: 'darwin', arch: 'arm64', version: '0.3.0', channel: 'release' },
+  { os: 'linux', arch: 'amd64', version: '0.3.0-dev.20261217.1', channel: 'dev' },
+  { os: 'darwin', arch: 'arm64', version: '0.3.0-dev.20261217.1', channel: 'dev' },
 ]) {
   test(`pack, sign and verify native host for ${selection.channel}/${selection.os}/${selection.arch}`, t => {
     const f = fixture(t, selection);
@@ -108,7 +114,9 @@ test('signing refuses tar bytes or release selection that do not match', t => {
     [{ platform: 'darwin/arm64' }, /metadata mismatch/],
     [{ platform: 'darwin/amd64' }, /supported native host platform/],
     [{ version: '0.3.0-rc.5.dev.1' }, /version/],
-    [{ channel: 'dev' }, /channel/],
+    [{ version: '0.3.0-dev.20261217.1' }, /version/],
+    [{ channel: 'dev' }, /dev host version/],
+    [{ channel: 'stable' }, /channel/],
     [{ published: '2026-02-30T01:02:03Z' }, /published/],
     [{ sha256: '0'.repeat(63) }, /SHA-256/],
   ]) {
@@ -124,6 +132,17 @@ test('the rehearsal channel test signs under its own key name', t => {
   assert.equal(JSON.parse(readFileSync(f.manifest)).key, keyIdFor(f.publicKey, 'test'));
   const checked = f.check();
   assert.equal(checked.status, 0, checked.stderr);
+});
+
+test('dev channel takes only dev versions and rc takes only stable or rc', t => {
+  const dev = fixture(t, { channel: 'dev', version: '0.3.0-dev.20261217.1' });
+  const signed = dev.sign();
+  assert.equal(signed.status, 0, signed.stderr);
+  assert.equal(dev.check().status, 0);
+  const rcWithDev = fixture(t, { channel: 'rc', version: '0.3.0-dev.20261217.1' });
+  refused(rcWithDev.sign(), /stable or RC host version/);
+  const devWithRc = fixture(t, { channel: 'dev', version: '0.3.0-rc.5' });
+  refused(devWithRc.sign(), /dev host version/);
 });
 
 test('validation requires pinned signature, native kind and exact selection and tar bytes', t => {

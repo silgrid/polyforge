@@ -1,6 +1,6 @@
 # 发布脚本 dev-release.sh
 
-把 Polyforge 发布到自建分发频道 `https://dl.polyforge.silgrid.ai/channels/<频道>/`（主页 `https://polyforge.silgrid.ai`）。公开频道只有两个：`release`（正式版）和 `rc`（预览版）。频道名就是目录名，也是签名信封里的 `channel` 字段；两个频道用同一把钥匙签名，密钥名固定 `dev`（只是个字符串，key id `dev-1a312310322d2bf5`，公钥 `dl/keys/dev.pem`）；同一条发布流程，只差目标目录。`test` 只是 kit 演练（和 VM 的 `channel-e2e.sh`）用的频道，签名用一次性钥匙（密钥名 `test`）。读取规则只有一条：所选频道加上比它更稳定的频道，取最新；某个频道没有这个系列（404）就跳过（客户端与主页都这样读；主页由 `vm/lib/stage.mjs` 的 `siteBuilderArgv` 选信封）。顺序固定，每次都直接执行它，不再临场拼脚本。
+把 Polyforge 发布到自建分发频道 `https://dl.polyforge.silgrid.ai/channels/<频道>/`（主页 `https://polyforge.silgrid.ai`）。公开频道有三个：`release`（正式版）、`rc`（预览版）和 `dev`（开发版）。频道名就是目录名，也是签名信封里的 `channel` 字段；三个频道用同一把钥匙签名，密钥名固定 `dev`（只是个字符串，key id `dev-1a312310322d2bf5`，公钥 `dl/keys/dev.pem`）；同一条发布流程，只差目标目录。`test` 只是 kit 演练（和 VM 的 `channel-e2e.sh`）用的频道，签名用一次性钥匙（密钥名 `test`）。主页只有 `release`、`rc` 两栏，`site` 模式拒绝 `dev`；开发频道发布由 `dev-publish` 单独完成。读取规则：非开发版客户端读所选频道加上比它更稳定的频道，取最新；开发版客户端只读开发频道；某个频道没有这个系列（404）就跳过（主页由 `vm/lib/stage.mjs` 的 `siteBuilderArgv` 选信封，只含 release、rc）。顺序固定，每次都直接执行它，不再临场拼脚本。
 
 ```bash
 R=<发布 worktree>/tools/release                                                                          # 见「发布 worktree」：发布的就是它的 HEAD
@@ -12,12 +12,14 @@ $R/dev-release.sh client --version 0.3.0-rc.6 --channel rc                      
 $R/dev-release.sh full   --version 0.3.0 --channel release --min-client 0.3.0-rc.5 --dry-run             # 正式版：只打印每步的命令和参数
 $R/dev-release.sh site   --channel rc --dry-run                                                          # 只发主页：打印主页 diff（见「只发主页」）
 $R/dev-release.sh full   --rehearsal --version 0.3.0-rc.5 --min-client 0.3.0-rc.5 --commit <sha>         # 发布演练：test 频道、一次性密钥，到 rehearse 为止
+$R/dev-release.sh dev-publish --from <RUN>/out                                                           # 把 5 件开发版产物发布到 dev 频道（版本自动）
 ```
 
 参数说明：
 
-- `--version V`：本线（`lib/entry.sh` 的 `LINE`，0.3.0）的发布版本，准入和排序都用产品的 `packages/contract/src/release-order.mjs`（`lib/release-version.mjs`），kit、stage.mjs、pf-channel、主机和应用比法一致。版本必须新于所选频道全部上线系列（preflight 与 stage）。运行目录、Docker 前缀取 `version_tag`：`rc5`、`v0-3-0`（`pf286-rc5-`）。主机和客户端的版本号各走各的；同一次 full 两者相同。
-- `--channel CH`：要发布的分发频道 `release` 或 `rc`，**没有默认值**；记进 `W/release.env`，续跑不能换。`test` 只给演练和只发主页用。
+- `--version V`：本线（`lib/entry.sh` 的 `LINE`，0.3.0）的发布版本，准入和排序都用产品的 `packages/contract/src/release-order.mjs`（`lib/release-version.mjs`），kit、stage.mjs、pf-channel、主机和应用比法一致；开发频道版本为 `X.Y.Z-dev.YYYYMMDD.N`（同一 core 内按日期、N 排序）。版本必须新于所选频道全部上线系列（preflight 与 stage）。运行目录、Docker 前缀取 `version_tag`：`rc5`、`dev20261217-1`、`v0-3-0`（`pf286-rc5-`）。主机和客户端的版本号各走各的；同一次 full 两者相同。
+- `--channel CH`：要发布的分发频道 `release`、`rc` 或 `dev`，**没有默认值**；记进 `W/release.env`，续跑不能换。`test` 只给演练和只发主页用；`site` 拒绝 `dev`。
+- `--from DIR`：只用于 `dev-publish`；目录里是五件开发版产物与各自的 `.sha256`（三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`）。
 - `--min-client V`：host 与 full 必须给：主机接受的最旧客户端版本，写进每个原生 tar 的 `.release.json`（`minClient`）与信封；客户端低于它时提示「先更新客户端」。client 与 site 不收。记进 `W/release.env`，续跑不能换。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--commit SHA`：本次要发布的提交；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
@@ -91,7 +93,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 
 ## 本地开发版客户端（`tools/dev-build.sh client`）
 
-与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不上频道、不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本缺省 `<客户端版本>-local.<UTC 分钟>`，写入 `Resources/release.json`（菜单「检查更新…」比较的版本），经 `PF_APP_RELEASE` 交给 `package:mac` / `package:linux`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。开发版客户端有自己的应用身份：appId `dev.polyforge.client.dev`，productName 和应用名 `Polyforge Dev`（DMG 里是 `Polyforge Dev.app`，DMG / tar.gz 文件名不变），Electron 的 userData 目录为 `Polyforge Dev`（与 rc/正式版的 `dev.polyforge.client`、`Polyforge`、`polyforge-client` 分开），所以能和 rc/正式版同时安装、同时打开；Linux 开发版归档的顶层目录是 `<版本>-dev`、菜单文件 `polyforge-client-dev.desktop`（`StartupWMClass=Polyforge Dev`），与 rc 的 `<版本>` / `polyforge-client.desktop` 分开；开发版写入的 `Resources/release.json` 版本带 `-local.<时间>`，不在频道发布顺序里，「检查更新…」不会把它更新回频道版本。Mac 本机主机不分开：`~/.local/lib/polyforge` 与 `~/.local/state/polyforge/station` 由两个客户端共用，两个客户端同时开着时，只在其中一个里安装或启动本机主机。
+与主机的 `tools/dev-build.sh host` 同一入口的 `client` 模式（不打 tag）：`--os` 缺省取本机，darwin 出 ad-hoc 签名的 DMG，linux 出用户目录 tar.gz；版本为开发版 `X.Y.Z-dev.YYYYMMDD.N`（`--app-release` 可固定），写入 `Resources/release.json`（菜单「检查更新…」比较的版本），经 `PF_APP_RELEASE` 交给 `package:mac` / `package:linux`——与发布链的 mac、linux-client 步骤同一条路径。签名与 DMG 工具的位置用 `--rcodesign`、`--dmg-tools`（或环境变量 `RCODESIGN`、`PF_DMG_TOOLS`）传入；该脚本不读发布配置，在 Linux 上出 darwin 包时两者必给（下载与校验步骤见 `apps/desktop/README.md`）。产物写 `~/.polyforge/dev-builds/client/`（`Polyforge-<版本>-arm64.dmg` 或 `Polyforge-<版本>-linux-amd64.tar.gz`，各带 `.sha256`）；打包器留在 `apps/desktop/release/` 的其余产物随构建清理，便于重跑。开发版客户端有自己的应用身份：appId `dev.polyforge.client.dev`，productName 和应用名 `Polyforge Dev`（DMG 里是 `Polyforge Dev.app`，DMG / tar.gz 文件名不变），Electron 的 userData 目录为 `Polyforge Dev`（与 rc/正式版的 `dev.polyforge.client`、`Polyforge`、`polyforge-client` 分开），所以能和 rc/正式版同时安装、同时打开；Linux 开发版归档的顶层目录是 `<版本>-dev`、菜单文件 `polyforge-client-dev.desktop`（`StartupWMClass=Polyforge Dev`），与 rc 的 `<版本>` / `polyforge-client.desktop` 分开；开发版写入的 `Resources/release.json` 版本是开发版本号，客户端只读开发频道并只从这里更新。Mac 本机主机不分开：`~/.local/lib/polyforge` 与 `~/.local/state/polyforge/station` 由两个客户端共用，两个客户端同时开着时，只在其中一个里安装或启动本机主机。
 
 ## host-smoke
 
@@ -99,7 +101,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 
 - 每个账户一台一次性普通 Ubuntu 24.04 容器（`lib/smoke/host-smoke/Dockerfile`：只有 sshd、python3、curl、ca-certificates、iproute2、procps、git、sqlite3 等运行所需包，无 systemd、无 sudo 包，也不进特权容器；sshd 只映射到 127.0.0.1 的随机端口，`CMD ["/usr/sbin/sshd","-D"]`），先 root，再一个普通账户（没有 sudo）；测试 tar 原样带上 `--tailscale` 给的三个文件（预检逐字节核对，不运行节点，也不登录）。
 - 驱动 `lib/smoke/host-smoke.ts` 用客户端自己的无界面代码：`ssh-session.ts` 的登录（钉住容器的 ed25519 主机公钥、一次性密钥）+ `remote-install-native.ts` 的 `nativeUIFlow`（root 与普通账户都走首装、管理与卸载，不需要 sudo 密码）。
-- 包：客户端目前只装开发包，所以不装本次的发布 tar：用同一提交的输入打三个相差一分钟的 local 版本 a < b < c（`localHostVersion(--version, …)`，pf 按各自版本重新打戳），c 把 station 换成立刻退出的脚本，作坏候选。a、b 代表 N-1、N。
+- 包：客户端只装开发版主机，所以不装本次的发布 tar：用同一提交的输入打三个开发版版本 a < b < c（`<core>-dev.<当天>.<1|2|3>`，pf 按各自版本重新打戳），由容器内的本地开发频道提供下载，c 把 station 换成立刻退出的脚本，作坏候选。a、b 代表 N-1、N。
 - 每个账户依次：首装 a → 写一行 AIHub 标记（sqlite）→ 升级 b → 坏候选 c 自动回滚到 b → 手动回滚（每一步 `kill -9` 操作进程并断开 SSH，重连后由客户端续跑）→ 两个客户端同时重跑同一个被打断的操作，只有一个所有者在做（没有哪一步完成两次）→ 保留数据卸载 → 重装 a → 杀 station 由看管进程自动拉起 → `kill -9` 看管进程后 station 继续应答、`status` 显示看管进程不在、`start-host` 接管（一套服务，无重复监听）→ 两个客户端并发 `start-host` 仍只有一个看管进程 → 容器重启后 `status` 显示看管进程与两个服务全停、`start-host` 恢复；每一步之后核对 AIHub 标记还在。
 - 容器、镜像与一次性密钥在结束时删掉；Docker 名字以本次的前缀开头（`<PFX>hs-`）。失败的账户把容器里的 `<状态>/host/logs/{supervisor,station,aihub}.log` 留在 `W/host-smoke/<root|ordinary>-logs/`。
 
@@ -115,13 +117,13 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 
 ## 分发频道（dl.polyforge.silgrid.ai，S1）
 
-自建分发频道的发布步骤（分发方案 v2 §4）。它们在 host、client、full 的计划里（冒烟之后、`docker-restore` 之前），频道由 `--channel` 给出：`release`、`rc`（`common.sh` 的 `PUBLIC_CHANNELS`；pf-channel 的 `CHANNELS` 与 stage.mjs 的 `CHANNELS` 另加 `test`），都在 VM 的 `/srv/polyforge/dl/channels/<频道>/`，同一个 Caddy `dl` 站点块服务。签名的密钥名对两个公开频道都是 `dev`（`dist_key_name`；key id `DEV_KEY_ID`，客户端钉它），公钥只有一份 `dl/keys/dev.pem`。VM kit 在 `vm/`（`vm/PROVISION.md`）。
+自建分发频道的发布步骤（分发方案 v2 §4）。它们在 host、client、full 的计划里（冒烟之后、`docker-restore` 之前），频道由 `--channel` 给出：`release`、`rc`、`dev`（`common.sh` 的 `PUBLIC_CHANNELS`；pf-channel 的 `CHANNELS` 与 stage.mjs 的 `CHANNELS` 另加 `test`），都在 VM 的 `/srv/polyforge/dl/channels/<频道>/`，同一个 Caddy `dl` 站点块服务。签名的密钥名对三个公开频道都是 `dev`（`dist_key_name`；key id `DEV_KEY_ID`，客户端钉它），公钥只有一份 `dl/keys/dev.pem`。VM kit 在 `vm/`（`vm/PROVISION.md`）。
 
-系列：`bundle/linux-amd64`、`bundle/linux-arm64`、`bundle/darwin-arm64`（原生主机 tar 在 `<版本>/` 子目录，信封 kind `native-host`，由 package 步骤的 `native-envelope.mjs` 签、stage 原样上传；Darwin 只给同一台 Mac 本机用）、`aihub/amd64`、`aihub/arm64`（共享 AIHub 的镜像存档与部署包）、`mac`、`linux-client/linux-amd64`、`android`。`latest` 固定地址只有客户端有（`mac`、`mac/latest.dmg`、`linux-client/linux-amd64`、`android`；`files/dl-block.caddy`，`common.sh` 的 `latest_alias`），test 没有。pf-channel 不认识的系列一律拒收：kit 改了系列后，先用 `vm/provision.sh` 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（preflight 与 publish-vm 的 sha256 比对会停下并提示，`common.sh` 的 `vm_helpers_current`）。publish-vm 另要求 VM 剩余 ≥ 2×上传量＋1 GiB。一个 aihub 信封（kind `aihub`、platform `linux/<arch>`）写镜像存档 `polyforge-aihub-<v>-<arch>.tar.zst` 的 `file/size/sha256`、`imageId`、`manifestDigest`、镜像里 aihub 程序的 `aihub.sha256`，和同目录部署包 `deploy: {file, size, sha256}`。
+系列：`bundle/linux-amd64`、`bundle/linux-arm64`、`bundle/darwin-arm64`（原生主机 tar 在 `<版本>/` 子目录，信封 kind `native-host`，由 package 步骤的 `native-envelope.mjs` 签、stage 原样上传；`release`、`rc`、`dev` 都有，Darwin 只给同一台 Mac 本机用）、`aihub/amd64`、`aihub/arm64`（共享 AIHub 的镜像存档与部署包）、`mac`、`linux-client/linux-amd64`、`android`。`latest` 固定地址只有客户端有（`mac`、`mac/latest.dmg`、`linux-client/linux-amd64`、`android`；`files/dl-block.caddy`，`common.sh` 的 `latest_alias`），三个公开频道都有，test 没有。pf-channel 不认识的系列一律拒收：kit 改了系列后，先用 `vm/provision.sh` 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（preflight 与 publish-vm 的 sha256 比对会停下并提示，`common.sh` 的 `vm_helpers_current`）。publish-vm 另要求 VM 剩余 ≥ 2×上传量＋1 GiB。一个 aihub 信封（kind `aihub`、platform `linux/<arch>`）写镜像存档 `polyforge-aihub-<v>-<arch>.tar.zst` 的 `file/size/sha256`、`imageId`、`manifestDigest`、镜像里 aihub 程序的 `aihub.sha256`，和同目录部署包 `deploy: {file, size, sha256}`。
 
 | 步骤 | 做什么 | 产物 |
 |---|---|---|
-| stage（`--site-only`：见「只发主页」） | 发布运行里由本次制品写 `W/channel-input/items.json`（其他调用者自己写，格式见 `vm/lib/stage.mjs` 头部；`native-host` 是 package 签好的信封，原样上传），组装 payload，**一个进程签全部新信封**（`envelope.mjs`，私钥只走 stdin），再用 `DIST_PUBKEY` 逐个验签；`--site-builder` build 主页并加进同一次上传（release、rc 两栏，每栏按读取规则取本频道与更稳定频道里最新的 mac、Linux 客户端、android 信封，本次上传的优先于镜像目录线上的，主区是 rc；每个有 mac 信封的频道一份 `install-mac-<频道>.sh`，`install-mac.sh` = rc 的；test 频道的主页只有 test，`V/site/README.md`），镜像目录里 pf-channel 发布过、这次主页不再生成的 site 文件列进 PROMOTE.json 的 `remove` 与 plan.json 的 `site.remove`（promote 最后删除；stage 日志与 rehearse 的 dry-run 都列出）。镜像目录里已有的同名不同字节、或系列线上版本不早于本版本时拒绝 | `W/channel/{run, upload/PROMOTE.json, upload/files/…, payloads/, plan.json}` |
+| stage（`--site-only`：见「只发主页」） | 发布运行里由本次制品写 `W/channel-input/items.json`（其他调用者自己写，格式见 `vm/lib/stage.mjs` 头部；`native-host` 是 package 签好的信封，原样上传），组装 payload，**一个进程签全部新信封**（`envelope.mjs`，私钥只走 stdin），再用 `DIST_PUBKEY` 逐个验签；`--site-builder` build 主页并加进同一次上传（release、rc 两栏，每栏按读取规则取本频道与更稳定频道里最新的 mac、Linux 客户端、android 信封，本次上传的优先于镜像目录线上的，主区是 rc；每个有 mac 信封的频道一份 `install-mac-<频道>.sh`，`install-mac.sh` = rc 的；test 频道的主页只有 test，`V/site/README.md`），镜像目录里 pf-channel 发布过、这次主页不再生成的 site 文件列进 PROMOTE.json 的 `remove` 与 plan.json 的 `site.remove`（promote 最后删除；stage 日志与 rehearse 的 dry-run 都列出）。镜像目录里已有的同名不同字节、或系列线上版本不早于本版本时拒绝。`dev-publish` 的 stage 从 `--from` 五件产物签三个 native-host 信封、渲染 `site/install-mac-dev.sh`，不构建主页 | `W/channel/{run, upload/PROMOTE.json, upload/files/…, payloads/, plan.json}` |
 | rehearse | 镜像目录的副本上（`common.sh` 的 `can_hardlink`：从镜像目录往运行目录试链一个文件，成了才硬链接，否则完整复制——同一 st_dev 的两个挂载点之间 link() 也是 EXDEV），用 VM 上同一个 `pf-channel` 完整 promote；指针等于 stage、全部信封验签且引用可解析、修剪 dry-run 与独立算出的保留集合不相交、`revert --snapshot` 能回到 promote 前。选本地目录而不是容器：决定发布什么的都在这里逐字节跑；sshd、rrsync、Caddy、TLS 由 vm-check 和 publish-vm 的公网后检查覆盖 | `W/channel/rehearse/*.json` |
 | publish-vm | VM `status --json --verify` → `vm-before.json`；断言 VM 的两个 helper 与 kit 同 sha256、无锁、ledger `+a`、磁盘 < 85% 且剩余 ≥ 2×上传量＋1 GiB（status 的 `disk_free_bytes`，`common.sh` 的 `vm_room`；dev.31 起）、VM 与镜像目录一致 → rsync 到 `incoming/<run>/` → promote（dry-run 覆盖的路径和字节须与 rehearse 相同）→ 公网 HTTPS 后检查（新指针与 stage 逐字节相同并验签、新文件 sha256）→ 镜像目录同样 promote、再核对一致 → 写 `W/channel/published`（run 与 plan.json 的 sha256，续跑见到它就直接结束）。promote 被拒 exit 1（VM 未动）；之后任何失败都 `revert --snapshot vm-before.json`，exit 10 | `W/channel/vm-*.json`、`post-check.txt`、`mirror/snapshots/<run>.json` |
 | prune-vm | VM 与镜像目录的 dry-run 删除清单相同、与 `stage.mjs retain` 的保留集合不相交、两边算出的保留版本相同 → `prune --confirm <清单 sha256>`（VM，再镜像目录）→ 已删路径 HTTPS 404、上线指针 200 | `W/channel/*prune*.json`、`retain.json` |
@@ -219,6 +221,17 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 verify 有子项失败时，步骤最后一行给出命令：`dev-release.sh <模式> --version <v> --resume verify --only a,b`。`--only` 的名字是 `VERIFY_ITEMS` 各项与 `build-web`；只重跑这些，其余沿用本次运行同一快照（`L/verify/snapshot.txt` = 冻结的提交与指纹）的上次结果，全部为 0 才算 verify 通过，之后照常往下跑。快照变了（从 freeze 续跑过）或某项在本次运行里还没有结果，就拒绝，要去掉 `--only` 全量跑。`exit-codes.tsv` 只追加，同一项以最后一行为准。
 
+## 开发频道发布（dev-publish）
+
+```bash
+$R/dev-release.sh dev-publish --from <RUN>/out [--dry-run] [--until STEP]
+```
+
+- 计划只有 `stage rehearse publish-vm prune-vm`：不构建、不签包、不跑 preflight/gates/handoff；频道固定 `dev`，不接受 `--channel`、`--version`、`--min-client`；版本自动为 `0.3.0-dev.<当天 UTC YYYYMMDD>.<N>`，`N` 是镜像目录 `dl/channels/dev` 历史当天最大值 +1。
+- 输入五件（各带 `<sha>  <文件名>` 的 `.sha256`）：三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`。主机信封由 `sign_native` 签（`minClient` 取自 tar 的 `.release.json`），Mac/Linux 信封由 `stage.mjs` 签；Mac 只发 DMG（payload 的 `file` 就是 DMG），Linux 条目的 payload 是 `linux/amd64`。
+- 额外生成并上传唯一的 site 文件 `site/install-mac-dev.sh`（模板 `apps/site/install-mac-dev.sh`，钉住本次 dev mac 信封字段与 dev 公钥），不重建也不上传主页；开发频道的 `latest` 路由由 `dl-block.caddy` 提供。
+- 运行目录与日志命名 `<UTC>-286-dev-<日期>-<N>-<hex>`；不写 `last-release.env`、`releases.tsv`，失败也不生成 handoff。
+
 ## 只发主页（site）
 
 只改了 V/site（主页文案、install-mac.sh、verify 页）时用它，取代 PUBREL 的 `site-only.sh` 和 HOTFIX1 的手工流程。不构建、不签名、**不读私钥**，不碰信封和 index。
@@ -270,7 +283,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 
 ## 发布状态（STATE_DIR，发布配置的 PF_RELEASE_STATE_DIR）
 
-- `last-release.env`：上次发布（不分频道）的版本、模式、运行目录、提交（`LAST_COMMIT`；dev.28 及以前没有，freeze 就不比较）、频道（`LAST_CHANNEL`）。
+- `last-release.env`：上次发布（不分频道）的版本、模式、运行目录、提交（`LAST_COMMIT`；dev.28 及以前没有，freeze 就不比较）、频道（`LAST_CHANNEL`）。`dev-publish` 不读也不写它。
 - `releases.tsv`：发布历史，列为版本、模式、时间、W、指纹、提交（第 6 列 dev.29 起才有）。
 - 门禁记录与签名结果不在这里，在发布数据目录的 `gate-records/`（见「本地门禁的记录与签名结果」）。
 - `scan-cache/`：安全门 1 的扫描缓存（`<扫描器 sha>/<公钥 SPKI sha>/seg-*.jsonl`，只有类别、成员路径、匹配摘要）；扫描器一改、换密钥，旧缓存自动不用；删掉只会让下一次扫描变慢。
@@ -286,11 +299,12 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 - `lib/steps/<step>.sh`：各步骤。
 - `lib/verify-items.sh`：verify 的各项（`VERIFY_ITEMS`）、命令（`verify_item`、`sub`）与输入（`verify_inputs`、`verify_hits`、`verify_diff_hits`），verify 步骤与本地门禁的 G8 共用；common.sh 会 source 它。
 - `lib/smoke/`：host-smoke（`host-smoke.sh` 编排、`host-smoke.ts` 驱动、`host-smoke/` 的容器 Dockerfile 与 Tailscale 替身）、安卓冒烟、Mac 核对（`verify-mac.py`，`--static` 只查客户端构建）、界面字面量检查（`ui-literals.py`、`ui-check.mjs`）、keep-going 帮手（`keepgoing.mjs`）。来源见 `SOURCES.txt`。<br>**这些脚本里的功能断言随功能演进，要在这里修改，不改流程。**
+- `lib/dev-mac-minos.mjs`、`lib/render-dev-installer.mjs`：`dev-publish` 从 DMG 读 Mac 应用的最低 macOS 并渲染 `install-mac-dev.sh`。
 - `lib/envelope.mjs`：频道单文件信封 `{key, payload, signature}` 的签名、验签与 key id（`key-id`、`sign`、`verify` 三个子命令，私钥只从 stdin 读）。验签只有一份实现：`packages/contract/src/envelope.ts`（格式和规则写在它的文件头，客户端也用它；向量 `conformance/tables/envelope-vectors.json`），envelope.mjs 只用 Node 的 Ed25519 包一层，所以运行它的树要带上 `packages/contract/src`。stage.mjs、rehearse、publish-vm、门 2、`vm/vm-check.sh`、`native-envelope.mjs` 和主页的 build.mjs 都用它；冻结后用 `W/source/` 里的那份。测试 `test/envelope.test.mjs`（kit 自测里跑）。
 - `native-envelope.mjs`：原生主机信封的签名与验签（`sign` 的私钥只从 stdin 读；`verify` 核对 key id、频道、版本、平台、`minClient`，再用 `readNativeRelease` 比对整包摘要与 `.release.json`）。package 与 bundle-check 调它，`common.sh` 的 `live_native` 用它验镜像目录里线上的原生 tar。
 - `lib/run-desktop-smoke.sh`：Electron 冒烟 test:desktop（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/desktop`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
-- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。要 `jq`、`caddy`（2.10）、`rsync`、`zstd` 在 PATH 上。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
+- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/channel/`（含 `dev-channel-test.sh`）和 `envelope.test.mjs`。要 `jq`、`caddy`（2.10）、`rsync`、`zstd` 在 PATH 上。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
 - `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
 - 制品存档不在本目录，在频道任务目录的 `artifacts/`：`node/<版本>/<平台>/`（runtime.json 钉住的 Node）、`android/<版本>/`（该版本要发的 APK 与 `android.json`）。
 - 某个版本要随发布带上 Android APK（只有 client 与 full 计划会发）：发布前执行 `lib/android-pin.sh <APK> <版本> <交付方给的 sha256> <构建它的 V/android 目录>`。**第 4 个参数必须给**：client/full 的 preflight 要求 `android.json` 有 `sourceSha256` 且 `android-src.tar.gz` 在（android-smoke 用它重建核对并构建 x86_64 冒烟包）。它从 APK 本身读 versionCode、versionName、minSdk、native-code（只收 arm64-v8a）和签名证书，并从第 4 个参数的 `app/build.gradle.kts` 读唯一一行 `val minHost = "<版本>"`（APK 配对所需的最低主机 Bundle，写成 `android.json` 与 android 信封的 `minHost`，主页据此显示「主机需 … 或更新」；读不出就拒绝），把 APK 复制成 `artifacts/android/<版本>/polyforge-android-<版本>+<versionCode>-arm64.apk` 并写 `android.json`。stage 每次都核对 sha256 和大小，再作为本次频道的 android 条目发布（频道版本 = 发布版本）。存档按版本分目录，下一个版本不会重复发同一个 APK。
@@ -302,5 +316,5 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 
 - **deps/**（`$PF_RELEASE_DATA_DIR/deps/`）：都是从原位置 `cp -a` 复制来的，sha256 已与原件逐文件核对：Playwright 浏览器、GTK 与 linux-libs、rcodesign、DMG 工具、certutil（trust-tools）。`SHA256SUMS` 和 `SYMLINKS.txt` 覆盖这些文件；`SOURCES.tsv` 记录每项来自哪里。脚本只从 deps/ 读取（lib/common.sh），preflight 每次都会核对 sha 和符号链接。不再读的旧夹具（Kiri 运行时归档 `kiri/`、对外访问 e2e 的 Tailscale 镜像与 Headscale 等）可以从 deps/ 删掉，同时改 `SHA256SUMS`、`SYMLINKS.txt`。
 - package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、.cache、test-results（与 `apps/desktop/release`）以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
-- host-smoke 要能拉 `ubuntu:24.04` 与 apt 源（无特权容器，无 systemd、无 sudo）；客户端还不能从频道装发布 tar，所以它验的是同一提交的 local 包，不是发布字节本身（发布字节由 bundle-check 与 gates 核对）。
+- host-smoke 要能拉 `ubuntu:24.04` 与 apt 源（无特权容器，无 systemd、无 sudo）；客户端只从开发频道安装开发版主机，所以它验的是同一提交出包流程打出的开发版包（本地 HTTP 频道），不是发布字节本身（发布字节由 bundle-check 与 gates 核对）。
 - Mac、WSL2 与 Linux 客户端的桌面不在门禁里：每次发布按 `apps/TESTING-real-devices.md` 走一遍真机清单。

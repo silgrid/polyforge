@@ -71,6 +71,12 @@ no 'beta 不是本线的预发布词（SemVer 下 beta 排在 dev 之前）' ver
 no 'rc 前导零' version_valid 0.3.0-rc.01
 no '缺 rc 号' version_valid 0.3.0-rc
 no '带 v' version_valid v0.3.0-dev.1
+ok '开发频道版本 0.3.0-dev.20261217.1 合法' version_valid 0.3.0-dev.20261217.1
+no '开发频道版本 N 从 1 起' version_valid 0.3.0-dev.20261217.0
+no '开发频道版本日期必须 8 位' version_valid 0.3.0-dev.2026121.1
+ok '开发频道版本属于 0.3.0 线' version_in_line 0.3.0-dev.20261217.1
+eq '开发频道版本 dev 内按日期与 N 排序 1' 1 version_cmp 0.3.0-dev.20261217.2 0.3.0-dev.20261217.1
+eq '开发频道版本 dev 内按日期与 N 排序 2' -1 version_cmp 0.3.0-dev.20261217.10 0.3.0-dev.20261218.1
 ok '属于 0.3.0 线' version_in_line 0.3.0-dev.7
 no '不属于 0.3.0 线' version_in_line 0.4.0-dev.1
 eq 'tag' dev23 version_tag 0.3.0-dev.23
@@ -111,6 +117,11 @@ order_ok() {
   done
 }
 ok '发布顺序 dev.N < rc.N < 正式版（两两比较）' order_ok
+
+DBH=$T/dev-build-home
+mkdir -p "$DBH"
+no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
+no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
 
 # ---------------------------------------------------------------- a throwaway signing key
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
@@ -177,7 +188,7 @@ eq 'stage_kinds full' 'native-host aihub mac linux-client android' stage_kinds f
 no 'stage_kinds：未知模式' stage_kinds site
 eq 'keep_going_step：只有两个冒烟' 'host-smoke android-smoke' bash -c '. "$1"; for s in $(plan_for full); do keep_going_step "$s" && printf "%s " "$s"; done | sed "s/ $//"' _ "$LIB/common.sh"
 eq 'PLATFORMS：三个平台的主机 Bundle' 'linux-amd64 linux-arm64 darwin-arm64' echo "${PLATFORMS[*]}"
-eq 'PUBLIC_CHANNELS：只有 release 与 rc' 'release rc' echo "${PUBLIC_CHANNELS[*]}"
+eq 'PUBLIC_CHANNELS：release、rc、dev' 'release rc dev' echo "${PUBLIC_CHANNELS[*]}"
 ok '没有 lanes 步：每种模式的计划与演练都没有' bash -c '. "$1"
   for m in host client full site; do [[ " $(plan_for $m) " != *" lanes "* ]] || exit 1; done
   [[ " $(rehearsal_plan full) " != *" lanes "* ]]' _ "$LIB/common.sh"
@@ -205,11 +216,15 @@ for ch in release rc; do
     [[ $out == *"频道 $3（"*"/channels/$3）"* && $out == *"--key-name dev "* && $out == *"native-envelope.mjs sign"*"--channel $3 "*"--min-client 0.3.0-rc.4 "* &&
       $out == *"Docker 前缀 pf286-rc5-"* ]] || { printf "%s\n" "$out" | tail -n 40; exit 1; }' _ "$KIT" "$T" "$ch"
 done
-for ch in dev stable test; do
+for ch in stable test; do
   no "dev-release.sh：没有 $ch 公开频道" env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" host --version 0.3.0-rc.5 --channel "$ch" --min-client 0.3.0-rc.5 --dry-run
 done
-eq 'dist_key_name：公开频道都是 dev，test 是 test' 'dev dev test' bash -c '. "$1"; echo $(dist_key_name release) $(dist_key_name rc) $(dist_key_name test)' _ "$LIB/common.sh"
-no 'dist_check：dev 频道已删' dist_check dev dev "$PUBKEY"
+ok 'dev-release.sh host --channel dev（dry-run，开发版号）：允许' bash -c '
+  out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" host --version 0.3.0-dev.20261217.1 --channel dev --min-client 0.3.0-rc.4 --dry-run 2>&1)
+  [[ $out == *"频道 dev（"*"/channels/dev）"* && $out == *"--key-name dev "* && $out == *"--channel dev "* ]]' _ "$KIT" "$T"
+eq 'dist_key_name：公开频道都是 dev，test 是 test' 'dev dev dev test' bash -c '. "$1"; echo $(dist_key_name release) $(dist_key_name rc) $(dist_key_name dev) $(dist_key_name test)' _ "$LIB/common.sh"
+ok 'dist_check：dev 是公开频道、同一把 dev 密钥' dist_check dev dev "$PUBKEY"
+no 'dist_check：dev 密钥名不是 dev' dist_check dev rc "$PUBKEY"
 eq 'latest_alias：mac 指针 → 302 到其文件' "$DL_ORIGIN/channels/rc/mac/latest $DL_ORIGIN/channels/rc/mac/Polyforge-0.3.0-rc.5-arm64.zip" \
   latest_alias dl/channels/rc/mac/manifest.json Polyforge-0.3.0-rc.5-arm64.zip
 eq 'latest_alias：Linux 客户端' "$DL_ORIGIN/channels/release/linux-client/linux-amd64/latest $DL_ORIGIN/channels/release/linux-client/linux-amd64/f.tar.gz" \
@@ -217,13 +232,13 @@ eq 'latest_alias：Linux 客户端' "$DL_ORIGIN/channels/release/linux-client/li
 eq 'latest_alias：主机 Bundle 没有别名' '' latest_alias dl/channels/rc/bundle/linux-amd64/manifest.json x
 eq 'latest_alias：index.json 没有别名' '' latest_alias dl/channels/rc/index.json x
 eq 'latest_alias：test 频道没有别名路由' '' latest_alias dl/channels/test/mac/manifest.json x
-eq 'latest_alias：dev 频道已删' '' latest_alias dl/channels/dev/mac/manifest.json x
+eq 'latest_alias：dev 频道 mac' "$DL_ORIGIN/channels/dev/mac/latest $DL_ORIGIN/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.dmg" latest_alias dl/channels/dev/mac/manifest.json Polyforge-0.3.0-dev.20261217.1-arm64.dmg
 eq 'latest_alias：release 的 android' "$DL_ORIGIN/channels/release/android/latest $DL_ORIGIN/channels/release/android/f.apk" latest_alias dl/channels/release/android/manifest.json f.apk
 no 'latest_alias：文件名不合规' latest_alias dl/channels/rc/mac/manifest.json '../x'
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
 ok 'dl-block.caddy 的 latest 路由与 latest_alias 认的系列一致' bash -c '
   got=$(grep -o "^	import latest [a-z]* [a-z/0-9-]*" "$1" | awk "{print \$3 \"/\" \$4}" | LC_ALL=C sort | tr "\n" " ")
-  [[ $got == "rc/android rc/linux-client/linux-amd64 rc/mac release/android release/linux-client/linux-amd64 release/mac " ]] || { echo "$got"; exit 1; }' _ "$VM_KIT/files/dl-block.caddy"
+  [[ $got == "dev/android dev/linux-client/linux-amd64 dev/mac rc/android rc/linux-client/linux-amd64 rc/mac release/android release/linux-client/linux-amd64 release/mac " ]] || { echo "$got"; exit 1; }' _ "$VM_KIT/files/dl-block.caddy"
 mkdir -p "$T/helpers"
 helpers_status() {   # helpers_status PF_CHANNEL_SHA PF_CHANNEL_SSH_SHA: a status --json with those helper sha256s (pf-vm-selfcheck the kit's)
   jq -n --arg a "$1" --arg b "$2" --arg c "$(sha256sum "$VM_KIT/files/pf-vm-selfcheck" | cut -d ' ' -f1)" \
@@ -396,7 +411,7 @@ for m in host client full; do
   esac
 done
 ok 'stage：mac-app 不再带 base 配对字段；原生条目带平台与 minClient' bash -c '
-  ! grep -qE "baseLevel|stage0|mac-base|bundle-envelope|kind: \"base\"|installer" "$1" && grep -q "kind: \"native-host\", platform: \$p, minClient: \$m" "$1"' _ "$LIB/steps/stage.sh"
+  ! grep -qE "baseLevel|stage0|mac-base|bundle-envelope|kind: \"base\"|kind: \"installer\"|W/installer" "$1" && grep -q "kind: \"native-host\", platform: \$p, minClient: \$m" "$1"' _ "$LIB/steps/stage.sh"
 for s in "${FP[@]}"; do
   read -r -a sc <<< "$(step_script "$s")"
   ok "步骤脚本存在：$s" test -f "$LIB/steps/${sc[0]}"
@@ -433,7 +448,7 @@ HS=$(DRY=1 MODE=host VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l MIN_
 ok 'host-smoke（dry-run）：本次 linux-amd64 的 pf 制品、W/web、hostop，本次前缀' bash -c '
   [[ $1 == *"host-smoke.sh --source /w/source"*"--pf-artifact /w/pf-artifact/linux-amd64"*"--web /w/web --hostop /w/bundle/hostop.mjs --version 0.3.0-rc.26 --min-client 0.3.0-rc.25"*"--prefix pf286-rc26-hs-"* ]] || { printf "%s\n" "$1"; exit 1; }
   [[ $1 == *"--tailscale "*"ARTIFACTS/tailscale"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$HS"
-ok 'host-smoke：脚本、驱动与容器文件就位，语法正确' bash -c 'bash -n "$1/host-smoke.sh" && ! grep -v "^[[:space:]]*#" "$1/host-smoke/Dockerfile" | grep -qi "systemd" && grep -q "sshd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts"' _ "$LIB/smoke"
+ok 'host-smoke：脚本、驱动与容器文件就位，语法正确（开发版本地频道，不用 dev-builds）' bash -c 'bash -n "$1/host-smoke.sh" && ! grep -v "^[[:space:]]*#" "$1/host-smoke/Dockerfile" | grep -qi "systemd" && grep -q "sshd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts" && grep -q "urlBase" "$1/host-smoke.ts" && ! grep -q "dev-builds" "$1/host-smoke.sh" "$1/host-smoke.ts"' _ "$LIB/smoke"
 
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
   grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
@@ -785,7 +800,7 @@ for s in stage rehearse publish-vm prune-vm; do
   ok "三种发布计划里都有 $s" bash -c 'for m in host client full; do [[ " $(. "$1"; plan_for $m) " == *" $2 "* ]] || exit 1; done' _ "$LIB/common.sh" "$s"
 done
 no '频道：未知频道' dist_check prod prod "$T/test-public.pem"
-no '频道：没有 dev 频道' dist_check dev dev "$PUBKEY"
+ok '频道：dev 用同一把 dev 密钥' dist_check dev dev "$PUBKEY"
 ok '频道：rc 用同一把 dev 密钥' dist_check rc dev "$PUBKEY"
 ok '频道：release 用同一把 dev 密钥' dist_check release dev "$PUBKEY"
 no '频道：rc 的密钥名不是 rc' dist_check rc rc "$PUBKEY"
@@ -867,6 +882,7 @@ no 'dev-release.sh：--pf-artifact 已删除（pf 从发布提交编译）' env 
 no 'dev-release.sh site：--version 与线上 index 不同 → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --channel rc --version 0.3.0-dev.27 --dry-run
 ok 'dev-release.sh site：拒绝原因是版本（镜像目录可读）' bash -c 'out=$(env MIRROR="$1" bash "$2" site --channel rc --version 0.3.0-dev.27 --dry-run 2>&1); [[ $out == *"只能是线上 index 的版本 0.3.0-dev.26"* ]]' _ "$T/li" "$KIT/dev-release.sh"
 no 'dev-release.sh site：没有 --channel → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --dry-run
+no 'dev-release.sh site：拒绝 dev 频道' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --channel dev --dry-run
 ok '产品版本规则：生成产物与规则源逐字节一致' node "$KIT/gen-release-order.mjs" --check
 ok '产品版本规则：JS 副本和 Python 段的漂移均会被拒，检查不改文件' bash -c '
   set -e
@@ -897,12 +913,15 @@ ok 'latest 固定地址：真 Caddy + 真 Caddyfile + pf-channel（302/no-cache/
   unshare -n sh -c 'ip link set lo up && exec "$@"' netns python3 -I -W error::ResourceWarning "$HERE/channel/test_latest_caddy.py"
 ok 'pf-channel-ssh 强制命令：允许清单与拒绝清单' bash "$HERE/channel/test-pf-channel-ssh.sh"
 ok 'envelope.mjs 单元测试（lib/envelope.mjs）' node --test "$HERE/envelope.test.mjs"
+ok 'native-envelope.mjs 单元测试（dev/rc/release 组合、tar 摘要与 stage 引用）' node --test "$HERE/native-envelope.test.mjs"
 ok 'stage.mjs：bundle-envelope 原样上传、组件进 blobs、site builder 用本次 mac 信封生成主页；site 子命令只上传变了的主页文件；aihub/<arch> 带部署包（含拒绝情形）' \
   bash "$HERE/channel/stage-test.sh"
 ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest digest，镜像里与同次 Bundle 内置的 aihub 同一份字节（trust-chain.py --upload）' \
   bash "$HERE/channel/aihub-trust-test.sh"
 ok '频道流水线：stage → rehearse → publish-vm → prune-vm（fake VM：强制命令、覆盖拒绝、后检查失败回退 exit 10、续跑、revert、ledger）；只发主页（dry-run diff、发布、无变化、快照回退、拒绝非主页）' \
   bash "$HERE/channel/pipeline-test.sh"
+ok 'dev-publish：5 件输入校验、版本 N 自动递增、签名、install-mac-dev.sh 渲染、假 VM 全流水线与不写发布状态' \
+  bash "$HERE/channel/dev-channel-test.sh"
 ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、pf-channel-ssh）' bash -c '
   for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/channel-e2e.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done
   sh -n "$1/files/pf-channel-ssh" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel"
@@ -1801,7 +1820,7 @@ PY
 ok 'verify-mac.py --static：客户端构建带齐全部标记 → 0' python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json"
 # The local dev client: Polyforge Dev.app and dev.polyforge.client.dev, and its packaged package.json names it.
 eq 'verify-mac.py --identity：开发版 app 名与 bundle id' 'Polyforge Dev dev.polyforge.client.dev' \
-  python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-local.20261216T0838
+  python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-dev.20261217.1
 eq 'verify-mac.py --identity：频道包 app 名与 bundle id' 'Polyforge dev.polyforge.client' \
   python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-rc.26
 VMD=$T/vmd
