@@ -125,7 +125,9 @@ export async function nativeUIFlow(input: DesktopLogin) {
     prepare: (dir, artifact) => prepareHostOpRelease(long, dir, artifact),
     async catalogue(platform) {
       const found = await desktop.catalogue(platform);
-      return found && { version: found.selection.version, sha256: found.sha256, url: found.url, channel: found.channel.name === 'release' ? 'release' : 'rc' };
+      const channel = found?.channel.name === 'release' || found?.channel.name === 'rc' || found?.channel.name === 'dev'
+        ? found.channel.name : undefined;
+      return found && channel ? { version: found.selection.version, sha256: found.sha256, url: found.url, channel } : null;
     },
     request: (op, shown, action) => sendLifecycleRequest(transport, op, shown, action),
     start: op => startHostOp(transport, mode, op),

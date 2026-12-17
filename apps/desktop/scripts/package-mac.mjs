@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { accessSync, constants, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildDmg, dmgContents, dmgTools, fileSha256, sameTree, treeOf } from './mac-dmg.mjs';
-import { identityArgs, identityFor, isDevClient } from './client-identity.mjs';
+import { identityArgs, identityFor, isDevClient, validateAppRelease } from './client-identity.mjs';
 
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
 const [mode, ...extraArgs] = process.argv.slice(2);
@@ -38,12 +38,8 @@ const dmgTool = dmgTools(process.env, process.platform);
 
 // release.json names this release: the version the menu's 「检查更新…」 compares (src/main/channel.ts appRelease).
 // Without PF_APP_RELEASE the package has no update check.
-const appRelease = process.env.PF_APP_RELEASE;
-if (appRelease !== undefined && !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(appRelease)) {
-  throw new Error('PF_APP_RELEASE must be a release version such as 0.3.0-rc.5.');
-}
-
 const dev = isDevClient(process.env);
+const appRelease = validateAppRelease(process.env.PF_APP_RELEASE, dev);
 const { version, build } = JSON.parse(readFileSync('package.json', 'utf8'));
 // electron-builder names the bundle after productName (also the Dock name and CFBundleName); a dev build has its own.
 const { productName } = identityFor(dev, build);

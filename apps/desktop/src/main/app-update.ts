@@ -1,11 +1,11 @@
 // The Mac app's 「检查更新…」: reads the live signed mac manifest (<root>/mac/manifest.json, channel.ts) of the chosen
 // channel and every steadier one (channelsFrom), verifies each with the embedded key and compares the newest with this
-// app's release (appRelease) in the release order. Only a newer one is offered: switching to a channel whose newest is
-// older waits for it to catch up. A newer app is
+// app's release (appRelease) in the release order. A development app reads only the dev channel; other apps skip it.
+// Only a newer one is offered: switching to a channel whose newest is older waits for it to catch up. A newer app is
 // offered the way the home page installs it: install-mac.sh (in Terminal, or its command copied), or the home page.
 // install-mac.sh checks the same signed manifest, downloads, verifies, quits this app and replaces it. No Squirrel:
 // an ad-hoc signed app cannot update itself that way.
-import { newerRelease } from '@polyforge/contract';
+import { isDevVersion, newerRelease } from '@polyforge/contract';
 import type { ChannelPayload } from '@polyforge/contract';
 import { newestOnChannels } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
@@ -54,6 +54,12 @@ export function installScript(command: string): string {
  */
 export function createAppUpdate(release: string | undefined, appDir: string, host: AppUpdateHost, channels: () => Channel[]) {
   let busy = false;
+  const selected = () => {
+    const available = channels();
+    return release !== undefined && isDevVersion(release)
+      ? available.filter(channel => channel.name === 'dev')
+      : available.filter(channel => channel.name !== 'dev');
+  };
   return {
     get available() { return release !== undefined; },
     get busy() { return busy; },
@@ -64,7 +70,7 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
     async peek(): Promise<string | null | undefined> {
       if (release === undefined) return undefined;
       try {
-        const { payload } = await newestApp(host.fetch, channels());
+        const { payload } = await newestApp(host.fetch, selected());
         return newerRelease(payload.version, release) ? payload.version : null;
       } catch {
         return undefined;
@@ -77,7 +83,7 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
       host.changed();
       let offer: AppUpdateOffer | undefined;
       try {
-        const { payload, channel: from } = await newestApp(host.fetch, channels());
+        const { payload, channel: from } = await newestApp(host.fetch, selected());
         if (!newerRelease(payload.version, release)) {
           host.notice(`已是最新版本（${release}）`);
           return { status: 'latest', current: release };

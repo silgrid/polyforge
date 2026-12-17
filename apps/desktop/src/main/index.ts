@@ -16,7 +16,7 @@ import {
 import type { LauncherWorkstation, LocalOpView, QuitView } from '../launcher/bridge.ts';
 import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
   githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
-import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isUpdateChannel, UPDATE_CHANNELS } from '@polyforge/contract';
+import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isDevVersion, isUpdateChannel } from '@polyforge/contract';
 import type {
   ClientWorkstation, SshTarget, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
@@ -30,7 +30,7 @@ import type { HostMode } from './app-quit.ts';
 import { readLoginItem } from './host-mode.ts';
 import { menuBarIcon } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
-import { appRelease, channelOf, effectiveChannel, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
+import { appRelease, channelChoices, channelOf, readChannelChoice, saveChannelChoice, selectedChannel, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { cleanupInterruptedOp, darwinHostPaths } from './darwin-host.ts';
 import { parseHostOpState } from './hostop-transport.ts';
@@ -142,11 +142,14 @@ const userData = app.getPath('userData');
 /** This package's release (Resources/release.json): the version 「检查更新…」 compares. */
 const release = appRelease(process.resourcesPath);
 const channelFetch = webFetch((url, init) => net.fetch(url, init));
+/** The app's own release identity: a development build reads only the dev channel and cannot switch channels. */
+const devClient = release !== undefined && isDevVersion(release);
 /** The user's 「更新频道」: every channel read below takes it at the moment it reads (effectiveChannel). */
 let updateChannel = readChannelChoice(userData);
-const currentChannel = () => channelOf(effectiveChannel(updateChannel));
-/** The chosen channel and every steadier one: the app's own update is looked for there. */
-const currentChannels = () => channelsFrom(effectiveChannel(updateChannel)).map(channelOf);
+const currentChannelName = () => selectedChannel(devClient, updateChannel);
+const currentChannel = () => channelOf(currentChannelName());
+/** The chosen channel and every steadier one (the dev channel alone for a development client). */
+const currentChannels = () => channelsFrom(currentChannelName()).map(channelOf);
 const remotes = new RemoteWorkstations(userData);
 // Read once; a damaged list is set aside and the launcher says so.
 const remotesLoaded = remotes.load().catch(error => {
@@ -1341,7 +1344,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
-    channel: effectiveChannel(updateChannel), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
+    channel: currentChannelName(), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
   async version(origin, cert) {
     // The probe runs in the host's own partition — its pinned certificate and its proxy rules — and asks for nothing private.
     const profile = workstationSession(origin, false, cert);
@@ -1375,8 +1378,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const rollback = input.kind === 'rollback';
     const action = rollback ? '回滚' : input.kind === 'install' ? '安装' : '升级';
     const detail = rollback ? `若旧版不能读取现有数据，将恢复快照 ${input.previous.snapshot}，之后写入的数据会移入隔离区。`
-      : `${input.version.includes('-local.') ? '这是主机上的开发版，不签名；仅在你信任它时继续。' : '这是已验证签名的频道版本。'}${
-        input.kind === 'install' ? (target.user === 'root' ? '初次安装以 root 运行主机。' : '') : '升级会暂停并重启主机服务。'}`;
+      : `这是已验证签名的频道版本。${input.kind === 'install' ? (target.user === 'root' ? '初次安装以 root 运行主机。' : '') : '升级会暂停并重启主机服务。'}`;
     const { response } = await appUpdateDialog({ type: 'warning', message: `在 ${target.user}@${target.host}:${target.port} ${action}到 ${rollback ? input.previous.version : input.version}？`,
       detail, buttons: ['取消', action], defaultId: 0, cancelId: 0 });
     return response === 1;
@@ -1512,11 +1514,13 @@ ipcMain.handle(CLIENT_APP_UPDATE.check, async event => {
 // next read; the app's newer-version mark looks again at once.
 const lookAgain = () => { if (appNews) void appUpdate.peek().then(version => appNews?.set(version ?? null)); };
 ipcMain.handle(CLIENT_UPDATE_CHANNEL.get, event => ({
-  channel: senderHost(event) ? effectiveChannel(updateChannel) : DEFAULT_UPDATE_CHANNEL, choices: [...UPDATE_CHANNELS],
+  channel: senderHost(event) ? currentChannelName() : devClient ? 'dev' : DEFAULT_UPDATE_CHANNEL,
+  choices: channelChoices(devClient),
 }));
 ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
   const host = senderHost(event);
   if (!host || quitting) return { ok: false, message: '无法保存更新频道。' };
+  if (devClient) return { ok: false, message: '开发版只读开发频道，不能更改。' };
   if (!isUpdateChannel(value)) return { ok: false, message: '更新频道的格式不对。' };
   try { await saveChannelChoice(userData, value); }
   catch { return { ok: false, message: '无法保存更新频道，请检查磁盘空间后重试。' }; }
@@ -1589,7 +1593,7 @@ void app.whenReady().then(() => {
       ipc: ipcMain,
       async channel() {
         const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
-          channel: effectiveChannel(updateChannel), platform: 'darwin/arm64', clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
+          channel: currentChannelName(), platform: 'darwin/arm64', clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
         });
         return found ? { version: found.selection.version, sha256: found.sha256, source: { type: 'channel', url: found.url } } : undefined;
       },

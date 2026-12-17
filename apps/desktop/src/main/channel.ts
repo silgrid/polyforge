@@ -1,7 +1,7 @@
-// The self-hosted distribution channels this app reads: release and rc, one directory each on one origin, both signed
-// with one public key. The user picks one (UPDATE_CHANNELS, saved in userData); the Mac new-version prompt
-// (app-update.ts), native host bundles (native-host-catalogue.ts) and shared AIHubs (aihub-source.ts) read signed
-// envelopes from it:
+// The self-hosted distribution channels this app reads: release and rc, plus the internal dev channel a development
+// client alone reads, one directory each on one origin, all signed with one public key. The user picks one of the
+// public channels (UPDATE_CHANNELS, saved in userData); the Mac new-version prompt (app-update.ts), native host bundles
+// (native-host-catalogue.ts) and shared AIHubs (aihub-source.ts) read signed envelopes from it:
 //   {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
 // The signature covers the payload's raw bytes; the payload is read only after it verifies (@polyforge/contract
 // envelope.ts reads it, with Node's Ed25519 here).
@@ -11,8 +11,8 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { maxEnvelopeBytes, newerRelease, openEnvelope as openSignedEnvelope, releaseVersion } from '@polyforge/contract';
 import type { ChannelPayload } from '@polyforge/contract';
-import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel } from '@polyforge/contract';
-import type { UpdateChannel } from '../shared/client-app-bridge.ts';
+import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel, UPDATE_CHANNELS } from '@polyforge/contract';
+import type { ChannelName, UpdateChannel } from '../shared/client-app-bridge.ts';
 import { writePrivateAtomic } from './private-file.ts';
 
 export type Channel = {
@@ -31,7 +31,7 @@ export type Channel = {
  * Channel `name` on dl.polyforge.silgrid.ai. Every channel is signed with https://dl.polyforge.silgrid.ai/keys/dev.pem
  * (key id dev-1a312310322d2bf5, SPKI sha256 1a312310…dc1e0); the tools/release kit writes the same key id.
  */
-export function channelOf(name: UpdateChannel): Channel {
+export function channelOf(name: ChannelName): Channel {
   return {
     name,
     origin: 'https://dl.polyforge.silgrid.ai',
@@ -60,6 +60,16 @@ export function readChannelChoice(userData: string): UpdateChannel | undefined {
 /** The channel the app reads: the saved one, else the default. */
 export function effectiveChannel(saved: UpdateChannel | undefined): UpdateChannel {
   return saved ?? DEFAULT_UPDATE_CHANNEL;
+}
+
+/** The channel choices the settings page offers: the dev channel alone for a development app. */
+export function channelChoices(devClient: boolean): ChannelName[] {
+  return devClient ? ['dev'] : [...UPDATE_CHANNELS];
+}
+
+/** The channel the app reads for its own identity and saved choice. */
+export function selectedChannel(devClient: boolean, saved: UpdateChannel | undefined): ChannelName {
+  return devClient ? 'dev' : effectiveChannel(saved);
 }
 
 export async function saveChannelChoice(userData: string, channel: UpdateChannel): Promise<void> {
