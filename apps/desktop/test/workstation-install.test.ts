@@ -97,7 +97,7 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.ok(texts.length > 80);
   // The client update sentence names the client explicitly; every other sentence names hosts only through TERM.
   const clientUpdate = [WORKSTATION_COPY.wizard.clientUpdate('名称', true), WORKSTATION_COPY.wizard.clientUpdate('名称', false),
-    WORKSTATION_COPY.wizard.installedIncompatibleLine('名称')];
+    WORKSTATION_COPY.wizard.installedIncompatibleLine('名称'), WORKSTATION_COPY.version.client];
   for (const text of texts) if (!clientUpdate.includes(text)) assert.doesNotMatch(text, /工作站|客户端|Cell|宿主机/, text);
   assert.equal(WORKSTATION_COPY.dialog.httpHint, 'HTTP 会明文传输主机密钥，只适合内网或 VPN。');
   assert.equal('http' in WORKSTATION_COPY.err, false);

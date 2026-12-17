@@ -91,7 +91,7 @@ try {
     // its popover is titled 「Polyforge」 (settings/SettingsVersionPopover.tsx, the panel's <h2>).
     await brand.locator('small').filter({ hasText: bundleVersion }).waitFor();
     await brandButton.click();
-    await panel.getByRole('link', { name: '查看发布', exact: true }).waitFor();
+    await panel.getByText('当前主机版本', { exact: true }).waitFor();
     await page.screenshot({ path: join(shots, 'brand-version.png') });
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
@@ -99,7 +99,7 @@ try {
     const height = selector => page.locator(selector).first().evaluate(node => node.getBoundingClientRect().height);
     assert.equal(await height('.shell-brand'), 48);
     assert.equal(await height('.shell-topbar'), 42);
-    console.log(`PASS brand shows ${bundleVersion}; its popover opens with 查看发布; brand row 48px, toolbar 42px`);
+    console.log(`PASS brand shows ${bundleVersion}; its popover opens with the host version row; brand row 48px, toolbar 42px`);
   });
 
   await section('侧栏 工作空间 / 对话', async () => {
