@@ -468,6 +468,11 @@ export const WORKSTATION_COPY = {
   check: {
     copyFix: '复制',
     notInstalled: '主机尚未安装或当前版本无效。',
+    startingHost: '主机未运行，正在启动…',
+    portUnreachable: (origin: string, port: number) =>
+      `${origin} 连不上：主机在服务器上运行正常。请检查端口映射、防火墙（放行 ${port} 和 ${port + 1}）或对外地址。`,
+    hostRestarting: '主机服务正在重启或启动失败。',
+    viewLog: '查看日志',
     checking: '检查中',
     unfinished: '未完成',
     linuxPass: (arch: string) => `Linux ${arch} 已支持。`,

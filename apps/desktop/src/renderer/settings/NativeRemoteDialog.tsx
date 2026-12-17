@@ -74,6 +74,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [stationLog, setStationLog] = useState<string>();
   const [logOpen, setLogOpen] = useState(false);
+  const [startingHost, setStartingHost] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [auto, setAuto] = useState(false);
   const [opened, setOpened] = useState<OpenedHost>();
   const [upgrading, setUpgrading] = useState(false);
@@ -127,6 +129,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   useEffect(() => {
     const stop = bridge.onCheckProgress?.(event => {
+      if (event.kind === 'starting-host') { setStartingHost(true); return; }
       if (event.run !== runRef.current) return;
       if (event.kind === 'start') {
         modeRef.current = event.mode; setStreamMode(event.mode); setCheckRows(checkRowsStart(event.ids));
@@ -206,6 +209,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   function beginStreamCheck(id: string, options: { withPoll?: boolean; reset: boolean; keepMode?: boolean; port?: number;
     defaultName?: string; pending?: { kind: WizardPending; key: string; label: string } }) {
     if (running.current) return;
+    setStartingHost(false);
+    setRestarting(false);
     const run = newRun();
     runRef.current = run;
     if (options.reset) {
@@ -259,6 +264,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     setAuto(false);
     setUpgrading(false);
     setStationLog(undefined);
+    setStartingHost(false);
+    setRestarting(false);
     setCandidate('');
     setCheckedPort(undefined);
     setPagePort('');
@@ -338,9 +345,20 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   function openHost() {
     if (!session) return;
     const bindSaved = savedId !== undefined && checkRef.current?.mode === 'connect';
+    const recover = screen === 'connect-existing';
     act('open', wizardCopy.connectingHost, 'opening', async () => {
-      await request(session, { action: 'open', name: name.trim() || checkRef.current?.connect?.hostname || host.trim(),
-        ...(bindSaved && { savedId }) });
+      setStartingHost(false);
+      setRestarting(false);
+      setStationLog(undefined);
+      try {
+        await request(session, { action: 'open', name: name.trim() || checkRef.current?.connect?.hostname || host.trim(),
+          ...(bindSaved && { savedId }), ...(recover && { recover: true as const }) });
+      } catch (failed) {
+        if (failed instanceof Error && failed.message === checkCopy.hostRestarting) { setRestarting(true); return; }
+        throw failed;
+      } finally {
+        setStartingHost(false);
+      }
     });
   }
 
@@ -522,6 +540,18 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         ? <p className="native-wizard-installed off">{wizardCopy.needsReinstall(check.installed ?? check.connect?.version ?? '')}</p>
         : incompatible && <p className="native-wizard-installed off">{wizardCopy.installedIncompatibleLine(check.installed ?? check.connect?.version ?? '')}</p>)}
       {check?.rootInstall && ordinary && <p role="alert">{wizardCopy.rootInstallBlocked}</p>}
+      {startingHost && <p role="status">{checkCopy.startingHost}</p>}
+      {restarting && <section className="workstation-dialog-card" data-tone="warn">
+        <p role="alert">{checkCopy.hostRestarting}</p>
+        <Button busy={action.isBusy('log')} disabled={pending} onClick={() => background('log', async () => {
+          const reply = await request(session!, { action: 'station-log' });
+          setStationLog(reply.stationLog ?? '');
+        })}>{checkCopy.viewLog}</Button>
+      </section>}
+      {restarting && stationLog !== undefined && <details className="native-wizard-log" open>
+        <summary>{installCopy.stationLogTitle}</summary>
+        <pre className="native-wizard-logtext"><code>{stationLog || installCopy.stationLogEmpty}</code></pre>
+      </details>}
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot">
         {check && <span className="native-wizard-hint">{rootBlocked ? wizardCopy.rootInstallBlocked
@@ -530,6 +560,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         <ActionFeedback action={action} at="open" />
         <ActionFeedback action={action} at="upgrade" />
         <ActionFeedback action={action} at="recheck" />
+        {onManage !== undefined && session !== undefined && <Button disabled={pending || auto || checkStreaming}
+          onClick={() => onManage(name.trim() !== '' ? name.trim() : host.trim(), session)}>{WORKSTATION_COPY.hostCheck.manage}</Button>}
         <Button onClick={backToConnect} disabled={pending || auto || checkStreaming}>{wizardCopy.back}</Button>
         {(check !== undefined || checkFailed) && <Button busy={action.isBusy('recheck')}
           disabled={pending || auto || checkStreaming} onClick={recheck}>{wizardCopy.recheck}</Button>}

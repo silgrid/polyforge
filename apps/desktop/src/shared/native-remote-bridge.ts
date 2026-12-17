@@ -1,6 +1,6 @@
 import type { RemoteInstall, SshAuth, SshResult, SshTarget, WorkstationId } from './client-app-bridge.ts';
 import type { HostOpKind, HostStartResult, HostStatus } from '@polyforge/host';
-import type { NativeAihubKind, NativeCheckMode, NativeCheckProgress, NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRequestAction, NativeRequestTarget, NativeStart } from './native-remote.ts';
+import type { NativeAihubKind, NativeCheckMode, NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRemoteProgress, NativeRequestAction, NativeRequestTarget, NativeStart } from './native-remote.ts';
 
 export const NATIVE_REMOTE_IPC = {
   available: 'client-native-remote:available',
@@ -25,7 +25,7 @@ export type HostCheckAction = { action: 'status' } | { action: 'start-host' } | 
 // port: the page port the user named for an install's preflight (absent: the host picks a free pair itself).
 export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolean; run?: string } | { action: 'poll' | 'check-uninstall' | 'station-log' | 'resume-interrupted' | 'abandon' } |
   { action: 'start'; start: NativeStart } |
-  { action: 'open'; name: string; savedId?: WorkstationId } | { action: 'uninstall'; version: string; deleteData?: true } |
+  { action: 'open'; name: string; savedId?: WorkstationId; recover?: true } | { action: 'uninstall'; version: string; deleteData?: true } |
   { action: 'aihub'; kind: NativeAihubKind; snapshot?: string } |
   { action: 'readdress'; address: string; rotateCert?: true } |
   { action: 'status'; hostId?: WorkstationId } | { action: 'start-host'; hostId?: WorkstationId } |
@@ -34,7 +34,7 @@ export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolea
     other?: { kind: HostOpKind; client: string } };
 export type NativeSetupSsh = Pick<RemoteInstall, 'identity' | 'close'> & {
   connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string; auth?: SshAuth; savedHostId?: string }): ReturnType<RemoteInstall['connect']>;
-  onCheckProgress(listener: (event: NativeCheckProgress) => void): () => void;
+  onCheckProgress(listener: (event: NativeRemoteProgress) => void): () => void;
 };
 export type NativeRemoteBridge = {
   available(): Promise<boolean>;
@@ -49,5 +49,5 @@ export type NativeRemoteBridge = {
   check(hostId: WorkstationId, input: HostCheckAction): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>>;
   /** The update card of this page's own host: prepare and read what waits, start it, follow it. */
   update(action: 'check' | 'start' | 'poll'): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>>;
-  onCheckProgress(listener: (event: NativeCheckProgress) => void): () => void;
+  onCheckProgress(listener: (event: NativeRemoteProgress) => void): () => void;
 };

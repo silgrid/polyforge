@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import type { HostOpState } from '@polyforge/host';
+import type { HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeRemote, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
+import { NativeClientError, NativeRemote, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
 import { RemoteInstaller } from '../src/main/remote-install.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
@@ -1024,4 +1024,148 @@ test('nativeAction rejects a malformed check run before opening a session', asyn
     assert.equal(refused.ok, false);
     assert.equal(refused.ok === false && refused.code, 'remote-failed');
   }
+});
+
+const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+const localOrigin = 'https://box.test-tail.ts.net:9543';
+const hostStatusOf = (overrides: Partial<HostStatus> = {}): HostStatus => ({ v: 1, account: 'root', installed: true, current: previous.current,
+  hold: false, hostOp: null, supervisor: { running: false }, services: { aihub: { running: false }, station: { running: false } },
+  ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+  logs: { supervisor: '', station: '', aihub: '' }, ...overrides });
+const readyStatus = hostStatusOf({ supervisor: { running: true }, services: { aihub: { running: true }, station: { running: true } },
+  ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } } });
+const notInstalledOutcome = { kind: 'not-installed' as const, message: WORKSTATION_COPY.check.notInstalled };
+const portOutcome = { kind: 'port' as const, origin: localOrigin, port: 9543, message: WORKSTATION_COPY.check.portUnreachable(localOrigin, 9543) };
+function hostop(f: ReturnType<typeof fixture>, status: () => HostStatus | Promise<HostStatus>,
+  start: () => HostStartResult | Promise<HostStartResult> = () => ({ started: true })) {
+  const base = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => argv[0] === '/opt/polyforge/current/runtime/bin/node' && argv[1] === '/opt/polyforge/current/hostop/hostop.mjs'
+    ? { code: 0, stderr: '', stdout: `${JSON.stringify(argv[2] === 'status' ? await status() : await start())}\n` } : base(argv, stdin);
+}
+function hostJsonAt(f: ReturnType<typeof fixture>, address: string) {
+  const base = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => argv.join(' ') === `cat -- ${hostDir}/host.json`
+    ? { code: 0, stderr: '', stdout: JSON.stringify({ origin: address, preview: `${address}:8443` }) } : base(argv, stdin);
+}
+test('recoverRemoteHost reports not-installed from a missing hostop or installed false', async () => {
+  const missing = fixture(); hostop(missing, () => { throw new NativeClientError(WORKSTATION_COPY.check.notInstalled, 'not-installed'); });
+  assert.deepEqual(await new NativeRemote(missing.deps).recoverRemoteHost(localOrigin), notInstalledOutcome);
+  const absent = fixture(); hostop(absent, () => hostStatusOf({ installed: false }));
+  assert.deepEqual(await new NativeRemote(absent.deps).recoverRemoteHost(localOrigin), notInstalledOutcome);
+});
+test('recoverRemoteHost reports busy holders and interrupted operations without starting', async () => {
+  let starts = 0; const neverStart = () => { starts++; return { started: true as const }; };
+  const hold = fixture(); hostop(hold, () => hostStatusOf({ hold: true }), neverStart);
+  assert.deepEqual(await new NativeRemote(hold.deps).recoverRemoteHost(localOrigin), { kind: 'busy', interrupted: false, message: WORKSTATION_COPY.hostCheck.holdBody });
+  const alive = fixture(); hostop(alive, () => hostStatusOf({ hostOp: { id: 'op_a', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'desktop', ownerAlive: true } }), neverStart);
+  assert.deepEqual(await new NativeRemote(alive.deps).recoverRemoteHost(localOrigin), { kind: 'busy', interrupted: false,
+    message: WORKSTATION_COPY.hostCheck.opBody(WORKSTATION_COPY.busy.kind.upgrade, WORKSTATION_COPY.install.step.start, 'desktop') });
+  const dead = fixture(); hostop(dead, () => hostStatusOf({ hostOp: { id: 'op_b', kind: 'install', phase: 'running', step: 'verify', attempt: 1, client: 'phone', ownerAlive: false } }), neverStart);
+  assert.deepEqual(await new NativeRemote(dead.deps).recoverRemoteHost(localOrigin), { kind: 'busy', interrupted: true, message: WORKSTATION_COPY.hostCheck.opInterruptedBody });
+  assert.equal(starts, 0);
+});
+test('recoverRemoteHost reports the local port when healthy, restarting when services are down and unknown status', async () => {
+  const healthy = fixture(); hostop(healthy, () => readyStatus);
+  assert.deepEqual(await new NativeRemote(healthy.deps).recoverRemoteHost(localOrigin), portOutcome);
+  const restarting = fixture(); hostop(restarting, () => hostStatusOf({ supervisor: { running: true }, services: { aihub: { running: false }, station: { running: true } } }));
+  assert.deepEqual(await new NativeRemote(restarting.deps).recoverRemoteHost(localOrigin), { kind: 'restarting', message: WORKSTATION_COPY.check.hostRestarting });
+  const unreadable = fixture(); hostop(unreadable, () => { throw new NativeClientError('无法读取主机状态。'); });
+  assert.equal((await new NativeRemote(unreadable.deps).recoverRemoteHost(localOrigin)).kind, 'unknown-status');
+});
+test('recoverRemoteHost starts a stopped supervisor, waits for readiness and probes the recorded origin', async t => {
+  const f = fixture(); let starts = 0, starting = 0, statusCalls = 0;
+  hostop(f, () => (++statusCalls === 1 ? hostStatusOf() : readyStatus), () => { starts++; return { started: true }; });
+  const probed: string[] = []; f.deps.version = async got => { probed.push(got); return { version, minClient: '0.3.0-rc.4' }; };
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const pending = new NativeRemote(f.deps).recoverRemoteHost(localOrigin, () => { starting++; });
+  await flush(); assert.equal(starts, 1); assert.equal(starting, 1);
+  t.mock.timers.tick(2_500); await flush();
+  assert.deepEqual(await pending, { kind: 'started' }); assert.deepEqual(probed, [localOrigin]);
+});
+test('recoverRemoteHost continues polling when another client already started the supervisor', async t => {
+  const f = fixture(); let statusCalls = 0;
+  hostop(f, () => (++statusCalls === 1 ? hostStatusOf() : readyStatus), () => ({ started: false, reason: 'already-running' }));
+  f.deps.version = async () => ({ version, minClient: '0.3.0-rc.4' });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const pending = new NativeRemote(f.deps).recoverRemoteHost(localOrigin);
+  await flush(); t.mock.timers.tick(2_500); await flush();
+  assert.deepEqual(await pending, { kind: 'started' });
+});
+test('recoverRemoteHost maps startHost refusals and a readiness timeout', async t => {
+  const launchFailed = fixture(); hostop(launchFailed, () => hostStatusOf(), () => ({ started: false, reason: 'launch-failed' }));
+  assert.deepEqual(await new NativeRemote(launchFailed.deps).recoverRemoteHost(localOrigin), { kind: 'start-failed', message: WORKSTATION_COPY.hostCheck.startReasons['launch-failed'] });
+  const missing = fixture(); hostop(missing, () => hostStatusOf(), () => ({ started: false, reason: 'not-installed' }));
+  assert.deepEqual(await new NativeRemote(missing.deps).recoverRemoteHost(localOrigin), notInstalledOutcome);
+  const thrownMissing = fixture(); hostop(thrownMissing, () => hostStatusOf(), () => { throw new NativeClientError(WORKSTATION_COPY.check.notInstalled, 'not-installed'); });
+  assert.deepEqual(await new NativeRemote(thrownMissing.deps).recoverRemoteHost(localOrigin), notInstalledOutcome);
+  const held = fixture(); let statusCalls = 0;
+  hostop(held, () => (++statusCalls === 1 ? hostStatusOf() : hostStatusOf({ hold: true })), () => ({ started: false, reason: 'operation' }));
+  assert.deepEqual(await new NativeRemote(held.deps).recoverRemoteHost(localOrigin), { kind: 'busy', interrupted: false, message: WORKSTATION_COPY.hostCheck.holdBody });
+  const timeout = fixture(); hostop(timeout, () => hostStatusOf());
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const pending = new NativeRemote(timeout.deps).recoverRemoteHost(localOrigin);
+  await flush(); for (let i = 0; i < 24; i++) { t.mock.timers.tick(2_500); await flush(); }
+  assert.deepEqual(await pending, { kind: 'start-failed', message: WORKSTATION_COPY.hostCheck.startTimeout });
+});
+test('recoverRemoteHost reports the port sentence or TLS sentence when the post-start probe fails', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const portFail = fixture(); let statusCalls = 0;
+  hostop(portFail, () => (++statusCalls === 1 ? hostStatusOf() : readyStatus));
+  portFail.deps.version = async () => { throw Object.assign(new Error('net::ERR_CONNECTION_REFUSED'), { kind: 'unreachable' }); };
+  const pendingPort = new NativeRemote(portFail.deps).recoverRemoteHost(localOrigin);
+  await flush(); t.mock.timers.tick(2_500); await flush();
+  assert.deepEqual(await pendingPort, portOutcome);
+  const tlsFail = fixture(); statusCalls = 0;
+  hostop(tlsFail, () => (++statusCalls === 1 ? hostStatusOf() : readyStatus));
+  tlsFail.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'tls' }); };
+  const pendingTls = new NativeRemote(tlsFail.deps).recoverRemoteHost(localOrigin);
+  await flush(); t.mock.timers.tick(2_500); await flush();
+  assert.deepEqual(await pendingTls, { kind: 'tls', message: WORKSTATION_COPY.wizard.versionTls });
+});
+test('connect with recover starts the host once and completes the open on the next probe', async t => {
+  const f = fixture(); hostJsonAt(f, localOrigin);
+  f.deps.open = async got => { assert.equal(got, localOrigin); f.order.push('open'); };
+  let statusCalls = 0, starting = 0, probes = 0;
+  hostop(f, () => (++statusCalls === 1 ? hostStatusOf() : readyStatus));
+  f.deps.version = async got => { assert.equal(got, localOrigin);
+    if (probes++ === 0) throw Object.assign(new Error('net::ERR_CONNECTION_REFUSED'), { kind: 'unreachable' });
+    return { version, minClient: '0.3.0-rc.4' }; };
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const pending = new NativeRemote(f.deps).connect('fixture', undefined, { recover: true, onStarting: () => { starting++; } });
+  await flush(); t.mock.timers.tick(2_500); await flush();
+  assert.deepEqual(await pending, { origin: localOrigin, version });
+  assert.equal(starting, 1); assert.equal(probes, 3); assert.deepEqual(f.order, ['open']);
+});
+test('connect with recover maps port, busy, not-installed and unknown status outcomes', async () => {
+  const port = fixture(); hostJsonAt(port, localOrigin); hostop(port, () => readyStatus);
+  port.deps.version = async () => { throw Object.assign(new Error('net::ERR_CONNECTION_REFUSED'), { kind: 'unreachable' }); };
+  await assert.rejects(new NativeRemote(port.deps).connect('fixture', undefined, { recover: true }), (error: Error) => error.message === portOutcome.message);
+  const busy = fixture(); hostJsonAt(busy, localOrigin); hostop(busy, () => hostStatusOf({ hold: true }));
+  busy.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'timeout' }); };
+  await assert.rejects(new NativeRemote(busy.deps).connect('fixture', undefined, { recover: true }), (error: Error) => error.message === WORKSTATION_COPY.hostCheck.holdBody);
+  const missing = fixture(); hostJsonAt(missing, localOrigin); hostop(missing, () => hostStatusOf({ installed: false }));
+  missing.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'unreachable' }); };
+  await assert.rejects(new NativeRemote(missing.deps).connect('fixture', undefined, { recover: true }),
+    (error: NativeClientError) => error.reason === 'not-installed' && error.message === WORKSTATION_COPY.check.notInstalled);
+  const unknown = fixture(); hostJsonAt(unknown, localOrigin); hostop(unknown, () => { throw new NativeClientError('无法读取主机状态。'); });
+  for (const [detail, kind, expected] of [
+    [new Error('x'), 'timeout', WORKSTATION_COPY.wizard.versionTimeout(localOrigin, 9543)],
+    [new Error('net::ERR_CONNECTION_REFUSED'), '', WORKSTATION_COPY.wizard.versionRefused(localOrigin, 9543)],
+    [new Error('x'), 'unreachable', WORKSTATION_COPY.wizard.versionUnreachable(localOrigin, 9543)],
+  ] as const) {
+    unknown.deps.version = async () => { throw Object.assign(detail, { kind }); };
+    await assert.rejects(new NativeRemote(unknown.deps).connect('fixture', undefined, { recover: true }), (error: Error) => error.message === expected);
+  }
+});
+test('connect without recover keeps the version sentences and TLS never triggers recovery', async () => {
+  const plain = fixture(); hostJsonAt(plain, localOrigin);
+  let hostopCalls = 0; const base = plain.deps.exec;
+  plain.deps.exec = async (argv, stdin) => { if (argv[1]?.endsWith('hostop.mjs')) hostopCalls++; return base(argv, stdin); };
+  plain.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'timeout' }); };
+  await assert.rejects(new NativeRemote(plain.deps).connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTimeout(localOrigin, 9543));
+  await assert.rejects(new NativeRemote(plain.deps).connect('fixture', undefined, { recover: false }), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTimeout(localOrigin, 9543));
+  assert.equal(hostopCalls, 0);
+  plain.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'tls' }); };
+  await assert.rejects(new NativeRemote(plain.deps).connect('fixture', undefined, { recover: true }), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTls);
+  assert.equal(hostopCalls, 0);
 });

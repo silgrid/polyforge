@@ -7,6 +7,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
 import { otherPfProbe, otherPfRunning } from '../main/other-pf.ts';
+import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostReady } from './host-ready.ts';
 import { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
 
 /** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
@@ -38,6 +39,20 @@ export type NativeCheckMode = 'install' | 'connect';
 export type NativeCheckProgress =
   | { run: string; kind: 'start'; mode: NativeCheckMode; ids: readonly string[] }
   | { run: string; kind: 'item'; id: string; status: NativeCheckStatus; message: string };
+
+/** nativeAction 的进度回调：检查项事件，或打开主机时正在启动的通知。 */
+export type NativeRemoteProgress = NativeCheckProgress | { kind: 'starting-host' };
+
+/** When a host cannot answer on its recorded origin: what the probe found and the sentence the caller shows. */
+export type NativeRecoverOutcome =
+  | { kind: 'not-installed'; message: string }
+  | { kind: 'busy'; interrupted: boolean; message: string }
+  | { kind: 'started' }
+  | { kind: 'port'; origin: string; port: number; message: string }
+  | { kind: 'restarting'; message: string }
+  | { kind: 'tls'; message: string }
+  | { kind: 'unknown-status'; message: string }
+  | { kind: 'start-failed'; message: string };
 
 type CheckProgressSink = { resolve(id: string, row: NativeCheck | null): void; list(): NativeCheck[] };
 
@@ -718,6 +733,83 @@ export class NativeRemote {
     return value as unknown as HostStartResult;
   }
 
+  private recoverBusy(status: HostStatus): Extract<NativeRecoverOutcome, { kind: 'busy' }> | undefined {
+    const op = status.hostOp;
+    if (op === null && !status.hold) return undefined;
+    if (op === null) return { kind: 'busy', interrupted: false, message: WORKSTATION_COPY.hostCheck.holdBody };
+    const kindCopy = WORKSTATION_COPY.busy.kind, stepCopy = WORKSTATION_COPY.install.step;
+    const interrupted = !op.ownerAlive;
+    return { kind: 'busy', interrupted, message: interrupted ? WORKSTATION_COPY.hostCheck.opInterruptedBody
+      : WORKSTATION_COPY.hostCheck.opBody(kindCopy[op.kind as keyof typeof kindCopy] ?? op.kind,
+        stepCopy[op.step as keyof typeof stepCopy] ?? op.step, op.client) };
+  }
+
+  private portUnreachable(origin: string): Extract<NativeRecoverOutcome, { kind: 'port' }> {
+    const port = this.portOf(origin);
+    return { kind: 'port', origin, port, message: WORKSTATION_COPY.check.portUnreachable(origin, port) };
+  }
+
+  private startFailed(reason: 'launch-failed' | 'timeout'): Extract<NativeRecoverOutcome, { kind: 'start-failed' }> {
+    return { kind: 'start-failed', message: reason === 'timeout' ? WORKSTATION_COPY.hostCheck.startTimeout : WORKSTATION_COPY.hostCheck.startReasons['launch-failed'] };
+  }
+
+  /** Reports why the recorded origin cannot be reached over HTTPS, or starts the supervisor and waits until ready. */
+  async recoverRemoteHost(origin: string, onStarting?: () => void): Promise<NativeRecoverOutcome> {
+    const notInstalled: NativeRecoverOutcome = { kind: 'not-installed', message: WORKSTATION_COPY.check.notInstalled };
+    let status: HostStatus;
+    try { status = await this.hostStatus(); }
+    catch (error) {
+      if (error instanceof NativeClientError && error.reason === 'not-installed') return notInstalled;
+      return { kind: 'unknown-status', message: error instanceof Error ? error.message : WORKSTATION_COPY.manage.failed };
+    }
+    if (status.installed === false) return notInstalled;
+    const busy = this.recoverBusy(status);
+    if (busy) return busy;
+    if (status.supervisor.running) {
+      return hostReady(status) ? this.portUnreachable(origin) : { kind: 'restarting', message: WORKSTATION_COPY.check.hostRestarting };
+    }
+    onStarting?.();
+    let started: HostStartResult;
+    try { started = await this.startHost(); }
+    catch (error) {
+      if (error instanceof NativeClientError && error.reason === 'not-installed') return notInstalled;
+      return this.startFailed('launch-failed');
+    }
+    if (!started.started) {
+      if (started.reason === 'already-running') {
+        // Another client started the supervisor meanwhile: poll for readiness like any other start.
+      } else if (started.reason === 'hold' || started.reason === 'operation') {
+        try {
+          const again = await this.hostStatus();
+          if (again.installed === false) return notInstalled;
+          const nowBusy = this.recoverBusy(again);
+          if (nowBusy) return nowBusy;
+        } catch { /* report the recorded start refusal */ }
+        return { kind: 'busy', interrupted: false, message: WORKSTATION_COPY.hostCheck.startReasons[started.reason] };
+      } else return started.reason === 'not-installed' ? notInstalled : this.startFailed('launch-failed');
+    }
+    const deadline = Date.now() + HOST_READY_TIMEOUT_MS;
+    let ready = false;
+    for (let remaining = deadline - Date.now(); remaining > 0; remaining = deadline - Date.now()) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(HOST_READY_POLL_MS, remaining)));
+      try {
+        const next = await this.hostStatus();
+        if (next.installed === false) return notInstalled;
+        if (hostReady(next)) { ready = true; break; }
+      } catch (error) {
+        if (error instanceof NativeClientError && error.reason === 'not-installed') return notInstalled;
+      }
+    }
+    if (!ready) return this.startFailed('timeout');
+    try { await this.deps.version(origin, await this.cert()); }
+    catch (error) {
+      const kind = isRecord(error) && typeof error.kind === 'string' ? error.kind : '';
+      if (kind === 'tls' || kind === 'redirect') return { kind: 'tls', message: WORKSTATION_COPY.wizard.versionTls };
+      return this.portUnreachable(origin);
+    }
+    return { kind: 'started' };
+  }
+
   /** The interruption card's 「续跑」: replays the recorded command with --resume and adopts the operation. */
   async resumeInterrupted(): Promise<boolean> {
     const op = await this.deps.resumeActive?.(this.hostDir);
@@ -941,7 +1033,8 @@ export class NativeRemote {
     return info.version;
   }
 
-  async connect(name: string, savedId?: string): Promise<{ origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }> {
+  async connect(name: string, savedId?: string,
+    options: { recover?: boolean; onStarting?: () => void } = {}): Promise<{ origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }> {
     const issue = nameIssue(name, []);
     if (issue) throw new NativeClientError(issue.message);
     const origin = await this.origin();
@@ -949,16 +1042,24 @@ export class NativeRemote {
     const parsedCert = await this.certParsed();
     const cert = parsedCert?.pem;
     let info;
-    try { info = await this.deps.version(origin, cert); }
-    catch (error) {
-      if (error instanceof NativeClientError) throw error;
-      const detail = error instanceof Error ? error.message : String((error as { detail?: unknown } | null)?.detail ?? '');
-      const kind = isRecord(error) && typeof error.kind === 'string' ? error.kind : '';
-      const port = (() => { try { return Number(new URL(origin).port) || 443; } catch { return 443; } })();
-      if (kind === 'tls' || kind === 'redirect') throw new NativeClientError(WORKSTATION_COPY.wizard.versionTls);
-      if (kind === 'timeout' || /ERR_(?:CONNECTION_)?TIMED_OUT/.test(detail)) throw new NativeClientError(WORKSTATION_COPY.wizard.versionTimeout(origin, port));
-      if (/ERR_CONNECTION_REFUSED/.test(detail)) throw new NativeClientError(WORKSTATION_COPY.wizard.versionRefused(origin, port));
-      throw new NativeClientError(WORKSTATION_COPY.wizard.versionUnreachable(origin, port));
+    for (let attempt = 0; ; attempt++) {
+      try { info = await this.deps.version(origin, cert); break; }
+      catch (error) {
+        if (error instanceof NativeClientError) throw error;
+        const detail = error instanceof Error ? error.message : String((error as { detail?: unknown } | null)?.detail ?? '');
+        const kind = isRecord(error) && typeof error.kind === 'string' ? error.kind : '';
+        if (kind === 'tls' || kind === 'redirect') throw new NativeClientError(WORKSTATION_COPY.wizard.versionTls);
+        if (attempt > 0) throw new NativeClientError(this.portUnreachable(origin).message);
+        if (options.recover === true) {
+          const outcome = await this.recoverRemoteHost(origin, options.onStarting);
+          if (outcome.kind === 'started') continue;
+          if (outcome.kind === 'not-installed') throw new NativeClientError(WORKSTATION_COPY.check.notInstalled, 'not-installed');
+          if (outcome.kind === 'tls') throw new NativeClientError(WORKSTATION_COPY.wizard.versionTls);
+          if (outcome.kind === 'unknown-status') throw new NativeClientError(this.versionFailure(origin, kind, detail));
+          throw new NativeClientError(outcome.message);
+        }
+        throw new NativeClientError(this.versionFailure(origin, kind, detail));
+      }
     }
     const version = this.checkCompatibility(info);
     const result = await this.deps.exec(['cat', '--', `${this.hostDir}/host-key`], null);
@@ -967,6 +1068,17 @@ export class NativeRemote {
     await this.deps.open(origin, name, key, cert, savedId);
     const certInfo = parsedCert && { fingerprint256: parsedCert.fingerprint256, ...certExpiry(parsedCert.pem) };
     return { origin, version, ...(certInfo !== undefined && { cert: certInfo }) };
+  }
+
+  private portOf(origin: string): number {
+    try { return Number(new URL(origin).port) || 443; } catch { return 443; }
+  }
+
+  private versionFailure(origin: string, kind: string, detail: string): string {
+    const port = this.portOf(origin);
+    if (kind === 'timeout' || /ERR_(?:CONNECTION_)?TIMED_OUT/.test(detail)) return WORKSTATION_COPY.wizard.versionTimeout(origin, port);
+    if (/ERR_CONNECTION_REFUSED/.test(detail)) return WORKSTATION_COPY.wizard.versionRefused(origin, port);
+    return WORKSTATION_COPY.wizard.versionUnreachable(origin, port);
   }
 }
 

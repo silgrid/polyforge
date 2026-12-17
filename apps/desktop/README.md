@@ -74,6 +74,8 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 连通性状态与「检查」：主机列表只在打开列表与手动刷新时探测，不常驻轮询；应用启动时先探测上次打开的主机，失败就停在启动窗口并显示异常原因与「检查」，不进入页面。已打开页面的连接断开时，页面断连条报给主进程，由主进程做一次 `probeHost` 判定：探测通了只算网络抖动，不标异常；失败才把该行标为异常（原因「连接中断」），恢复时自动清除。远程 Linux 主机行在启动窗口的「⋯」菜单、宿主页主机菜单和页面断连条都有「检查」入口：经保存的 SSH 目标（没有则走 SSH 登录组件）只读查看 hostop `status` 给出的看管进程、station、AIHub、页面/预览/AIHub 端口、`hold` 与主机操作状态、三份日志最后 20 行与 `stationIssue`；有 `hold` 或未结束的主机操作时显示「主机操作进行中 / 已中断」并引导去管理窗口，不给「启动」；无 `hold` 与主机操作且看管进程或服务未全运行时给「启动」（`start-host`），结果失败显示原因与日志尾，启动后轮询到就绪或 60 秒超时；看管进程和两个服务都在跑、页面端口也在监听而客户端仍连不上时提示检查网络并在防火墙放行页面端口与预览端口。窗口还提供「刷新」和「复制诊断信息」。
 
+连不上时客户端经 SSH 判断：向导「连接已有主机」复用当前已登录的 SSH 会话，打开已保存主机时用该行保存的 SSH 目标与应用密钥；看管进程没跑且无 `hold`、无进行中操作时直接自动启动（界面提示「主机未运行，正在启动…」），轮询到就绪后继续连接或打开；看管进程在跑且 station、AIHub 都在跑、页面端口在监听时按这台主机本地记录的地址和端口提示检查端口映射、防火墙或对外地址；看管进程在跑但服务未就绪时提示主机服务正在重启或启动失败并提供「查看日志」；未安装时向导回到安装流程、打开主机报未确认主机。后台探测、页面断连上报和应用启动不触发 SSH 启动；手机/PWA 连不上只报连不上。
+
 频道目录（`src/main/native-host-catalogue.ts`，只在主进程）读 `channels/<频道>/bundle/<平台>/manifest.json`（`release` 只查自身，`rc` 也查 `release`；404 跳过），验 Ed25519 签名，取满足 `minClient` 的最新版本；归档在同目录的 `<版本>/polyforge-host-<版本>-<平台>.tar`。版本兼容见主机的 `.release.json` / `/api/version` 里的 `minClient` 与客户端的 `NATIVE_MIN_HOST`：客户端太旧提示「请先更新客户端」，主机太旧提示「请先升级主机」。
 
 首装的浏览器夹具为 `test/native-first-use.spec.ts`。在 Linux 上构建桌面客户端后，可用本地 Electron 和 Xvfb 运行 `CLIENT_FIXTURE_ELECTRON=/path/to/electron ../../tools/netns-run.sh xvfb-run -a node test/native-first-use-electron.mjs`（在 `apps/desktop`，使用隔离 HOME）。该夹具使用全新应用配置和回环服务，不执行远端命令。
