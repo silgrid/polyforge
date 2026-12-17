@@ -667,4 +667,13 @@ export const WORKSTATION_COPY = {
     /** 对外访问区：主机证书的到期年月。 */
     certExpiry: (month: string) => `证书 ${month} 到期`,
   },
+  /** The brand's version popover (renderer/settings/SettingsVersionPopover.tsx): the version rows and their copy. */
+  version: {
+    client: '客户端版本',
+    host: '当前主机版本',
+    unknown: '未知',
+    copy: '复制',
+    copied: '已复制',
+    copyFailed: '复制失败',
+  },
 } as const;

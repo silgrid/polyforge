@@ -1566,7 +1566,8 @@ void app.whenReady().then(() => {
       else event.preventDefault();
     });
   });
-  if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: appName });
+  // Info.plist keeps the numeric CFBundleShortVersionString macOS requires; the About panel shows the full release.
+  if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: appName, applicationVersion: clientVersion, version: '' });
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform, {
     ...(appUpdate.available && { checkClientUpdate: () => { if (!quitting) void checkApp(); } }),
     // ⌘,: the shown page's 设置; the launcher's host list where no page shows or the page cannot (an older one).

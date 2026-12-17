@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { Session } from '@polyforge/contract';
-import { BrandVersion, newsDescription } from '../BrandVersion.tsx';
+import { BrandVersion } from '../BrandVersion.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
@@ -18,7 +18,7 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
     workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     session, sessionPlace, running, awaiting, groupKey, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
-    generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, updateNews, sessionTitle,
+    generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     archiveSession, pulledRefresh, listPull, newSession } = state;
@@ -86,17 +86,17 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
   const generalRowsView = <div className="shell-directory-rows shell-general-rows">{renderSessionRows(generalRows)}
     {connection && !term && !generalRows.length && <p className="shell-list-note shell-group-empty">暂无对话</p>}</div>;
   return <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
-      {/* The brand names the host's Bundle version, marked 「↑」 when a newer Mac app is known (BrandVersion.tsx); a click
-          opens the version popover. */}
+      {/* The brand names the host's Bundle version (BrandVersion.tsx); a click opens the version popover. */}
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover
+          clientVersion={debugVersions.client}
+          hostVersion={workstationSettings.bundleVersion}
           trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
             title: railTitle(workstationSettings.bundleVersion ? `Polyforge ${workstationSettings.bundleVersion}` : 'Polyforge'),
-            description: newsDescription(updateNews),
             children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
               <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
-                <BrandVersion installed={workstationSettings.bundleVersion} news={updateNews} />}</div></> }} />
+                <BrandVersion installed={workstationSettings.bundleVersion} />}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
       {/* The folded strip's three cards (a desktop's only): each opens its flyout beside the strip. */}
       {railFolded && <div className="shell-fold-strip">

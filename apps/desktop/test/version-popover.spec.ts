@@ -1,9 +1,10 @@
-// carries: apps/desktop/src/renderer/settings/SettingsVersionPopover.tsx, apps/desktop/src/renderer/update-watch.ts, apps/desktop/src/renderer/BrandVersion.tsx
+// carries: apps/desktop/src/renderer/settings/SettingsVersionPopover.tsx, apps/desktop/src/renderer/BrandVersion.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Polyforge', exact: true });
+const row = (page: Page, label: string) => panel(page).locator('.pf-version-row').filter({ hasText: label });
 /** Whether focus is inside the version popover. */
 const focusInside = (page: Page) => page.evaluate(() => Boolean(document.activeElement?.closest('.pf-version')));
 
@@ -22,7 +23,7 @@ async function signIn(page: Page) {
 
 async function open(page: Page, trigger: Locator) {
   await trigger.click();
-  await expect(panel(page).getByRole('link', { name: '查看发布' })).toBeVisible();
+  await expect(panel(page).getByText('当前主机版本', { exact: true })).toBeVisible();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 }
 
@@ -46,6 +47,8 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   const trigger = rail(page).locator('.shell-brand-button');
   // A click on the session area, on the toolbar, and on another panel's button.
   await open(page, trigger);
+  await expect(row(page, '客户端版本')).toHaveCount(0);
+  await expect(row(page, '当前主机版本').locator('code')).toHaveText('0.3.0-dev.19');
   await page.getByRole('heading', { name: '选择会话' }).click();
   await closed(page, trigger);
   await open(page, trigger);
@@ -69,7 +72,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await tabOut(page, trigger);
   // Esc hands focus back to its button.
   await open(page, trigger);
-  await panel(page).getByRole('link', { name: '查看发布', exact: true }).focus();
+  await panel(page).getByRole('button', { name: '复制当前主机版本', exact: true }).focus();
   await page.keyboard.press('Escape');
   await closed(page, trigger);
   await expect(trigger).toBeFocused();
@@ -123,43 +126,45 @@ test('under the brand it starts at the brand\'s left edge and keeps 8 px inside 
   }
 });
 
-/** The Mac app's bridge: its own newer version (`appUpdate`), and what the page asked of it. */
-async function macApp(page: Page, version: string | null) {
-  await page.addInitScript(initial => {
-    const listeners = new Set<(version: string | null) => void>();
-    const calls: string[] = [];
-    Object.assign(window, {
-      appCalls: calls,
-      appNews: (next: string | null) => { for (const listener of listeners) listener(next); },
-      polyforgeClient: {
-        setThemeSource: () => undefined,
-        appUpdate: {
-          state: async () => initial,
-          onChange: (listener: (version: string | null) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
-          check: async () => { calls.push('check'); },
-        },
-      },
-    });
-  }, version);
-}
-
-test('in the Mac app a newer app marks the brand too, and the popover offers 「安装…」, the menu\'s own 「检查更新…」', async ({ page }) => {
-  await macApp(page, '0.3.0-beta.2');
+test('in the Mac app the popover shows the app\'s version and the host\'s, each with 复制, and no update row, release link or brand mark', async ({ page }) => {
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    Object.assign(window, { copied, polyforgeClient: {
+      version: '1.4.0',
+      setThemeSource: () => undefined,
+      appUpdate: { state: async () => '0.3.0-beta.2', onChange: () => () => undefined, check: async () => { throw new Error('check must not be called'); } },
+    } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+  });
   await signIn(page);
   const version = rail(page).locator('.shell-brand small');
-  await expect(version).toHaveText('0.3.0-dev.19 ↑');
-  const trigger = rail(page).locator('.shell-brand-button');
-  await expect(trigger).toHaveAccessibleDescription('Polyforge 应用 0.3.0-beta.2 可以安装了');
-  await trigger.click();
-  const app = panel(page).locator('.pf-version-app');
-  await expect(app).toContainText('Polyforge 应用 0.3.0-beta.2 可以安装了');
-  await app.getByRole('button', { name: '安装…', exact: true }).click();
-  expect(await page.evaluate(() => (window as unknown as { appCalls: string[] }).appCalls)).toEqual(['check']);
-  await page.keyboard.press('Escape');
-  // The app learns it is up to date (installed, or the menu's check said so): the mark goes.
-  await page.evaluate(() => (window as unknown as { appNews: (version: string | null) => void }).appNews(null));
-  await expect(rail(page).locator('.shell-brand-news')).toHaveCount(0);
   await expect(version).toHaveText('0.3.0-dev.19');
+  await expect(rail(page).locator('.shell-brand-news')).toHaveCount(0);
+  const trigger = rail(page).locator('.shell-brand-button');
+  await expect(trigger).not.toHaveAttribute('aria-description', /.+/);
   await trigger.click();
-  await expect(panel(page).locator('.pf-version-app')).toHaveCount(0);
+  await expect(panel(page).getByRole('link', { name: '查看发布' })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: '安装…', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByText('Polyforge 应用 0.3.0-beta.2 可以安装了', { exact: true })).toHaveCount(0);
+  await expect(row(page, '客户端版本').locator('code')).toHaveText('1.4.0');
+  await expect(row(page, '当前主机版本').locator('code')).toHaveText('0.3.0-dev.19');
+  await row(page, '客户端版本').getByRole('button', { name: '复制客户端版本', exact: true }).click();
+  await expect(row(page, '客户端版本').getByRole('status')).toHaveText('已复制');
+  await row(page, '当前主机版本').getByRole('button', { name: '复制当前主机版本', exact: true }).click();
+  await expect(row(page, '当前主机版本').getByRole('status')).toHaveText('已复制');
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual(['1.4.0', '0.3.0-dev.19']);
+});
+
+test('a refused copy says 复制失败 and keeps the popover open', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } });
+    document.execCommand = () => false;
+  });
+  await signIn(page);
+  const trigger = rail(page).locator('.shell-brand-button');
+  await trigger.click();
+  const hostRow = row(page, '当前主机版本');
+  await hostRow.getByRole('button', { name: '复制当前主机版本', exact: true }).click();
+  await expect(hostRow.getByRole('status')).toHaveText('复制失败');
+  await expect(panel(page)).toBeVisible();
 });

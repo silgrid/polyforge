@@ -66,6 +66,11 @@ test('the edit and workstation menus keep their items; other platforms have no a
   assert.deepEqual(items(applicationMenu('darwin', all)[2]).slice(0, 2), ['connection-settings:切换主机', 'reload-workstation:刷新主机界面']);
 });
 
+test('the macOS About panel is configured with the full release version rather than only the numeric bundle version', () => {
+  const source = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
+  assert.match(source, /app\.setAboutPanelOptions\(\{ applicationName: appName, applicationVersion: clientVersion, version: '' \}\)/);
+});
+
 test('the app is named Polyforge while userData stays in the polyforge-client directory', () => {
   // Like Electron: userData follows the app name until a path is set for it.
   const appData = '/Users/owner/Library/Application Support';

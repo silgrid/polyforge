@@ -95,9 +95,6 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The name and the version line take what the brand row leaves and no more; the line is cut, never the row. */
 .shell-brand-text { min-width: 0; }
-/* A newer release (BrandVersion.tsx): 「· B ↑」 in amber after the installed version, as the design's
-   client-version; 「↑」 alone on a narrow rail. */
-.shell-brand-news { color: var(--amber); }
 /* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
 .shell-brand-button {
   display: flex;
