@@ -122,7 +122,7 @@ DBH=$T/dev-build-home
 mkdir -p "$DBH"
 no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
 no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
-eq '开发频道版本选择：公网频道读不到时从 .1 起' 0.3.0-dev.20261217.1 env PF_DEV_CHANNEL_ORIGIN=http://127.0.0.1:9 node "$LIB/dev-channel-version.mjs" 0.3.0 20261217
+ok '开发频道版本选择：读 index/manifest 当天最大 N 加 1，读不到从 1 起' node --test "$HERE/dev-channel-version.test.mjs"
 
 # ---------------------------------------------------------------- a throwaway signing key
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null

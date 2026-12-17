@@ -114,6 +114,7 @@ if (( REHEARSAL )); then
   [[ -z $cli_channel || $cli_channel == test ]] || die "演练只发 test 频道（得到 --channel $cli_channel）"
   cli_channel='test'
 fi
+DEV_RESUMED_VERSION=''
 if [[ $MODE == dev-publish ]]; then
   [[ -z $VERSION ]] || die 'dev-publish 从 --from 产物读出版本，不接受 --version'
   [[ -z $cli_channel ]] || die 'dev-publish 只发 dev 频道，不接受 --channel'
@@ -134,6 +135,7 @@ if [[ $MODE == dev-publish ]]; then
     VERSION=$(dev_input_version "$FROM") || die "--from 目录里必须恰有一个版本的产物：$FROM"
     saved=$(sed -n 's/^VERSION=//p' "$found/release.env" | head -n 1)
     [[ -z $saved || $saved == "$VERSION" ]] || die "输入目录的版本 $VERSION 与运行记录的 $saved 不符"
+    DEV_RESUMED_VERSION=$saved
   else
     [[ -n $FROM ]] || die 'dev-publish 必须给出 --from <RUN/out>'
     [[ -d $FROM ]] || die "--from 目录不存在：$FROM"
@@ -157,7 +159,8 @@ fi
 if [[ $MODE == dev-publish ]]; then
   [[ $(node "$LIB/release-version.mjs" kind "$VERSION" 2> /dev/null) == dev ]] ||
     die "--from 的版本必须是开发版本 X.Y.Z-dev.YYYYMMDD.N（得到 '$VERSION'）"
-  dev_version_newer "$MIRROR_ROOT" "$VERSION" || die "版本 $VERSION 不比开发频道已有版本新"
+  [[ -n $DEV_RESUMED_VERSION && $DEV_RESUMED_VERSION == "$VERSION" ]] ||
+    dev_version_newer "$MIRROR_ROOT" "$VERSION" || die "版本 $VERSION 不比开发频道已有版本新"
 fi
 if [[ $MODE == client || $MODE == site || $MODE == dev-publish ]]; then
   [[ -z $MIN_CLIENT ]] || die "--min-client 只用于 host 和 full（主机 Bundle 的 minClient）"

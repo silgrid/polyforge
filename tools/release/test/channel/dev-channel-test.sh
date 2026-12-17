@@ -124,7 +124,7 @@ make_input() {   # make_input DIR VERSION
 }
 dev_release() {   # dev_release ARGS...
   env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
-    RELEASE_STATE_DIR="$T/state" RELEASE_HEAVY_LOCK="$T/heavy.lock" DIST_MAX_DISK_PCT=101 \
+    RELEASE_STATE_DIR="$T/state" RELEASE_HEAVY_LOCK="$T/heavy.lock" DIST_MAX_DISK_PCT=101 RUN_DIR="${RUN_DIR:-}" \
     bash "$KITDIR/dev-release.sh" dev-publish "$@"
 }
 today=$(date -u +%Y%m%d)
@@ -204,10 +204,13 @@ ok 'v1：VM 与镜像目录一致，快照存在' bash -c '
   diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/dl" && find . -type f -exec sha256sum {} + | sort) &&
   ls "$3/snapshots/"*.json > /dev/null' _ "$VMROOT" "$MIRROR/root" "$MIRROR"
 
-ok 'dev-publish v2：输入的新版本 v2 → 发布' dev_release --from "$T/in2"
+ok 'dev-publish v2：跑到 publish-vm（版本已进频道）' dev_release --from "$T/in2" --until publish-vm
 R2=$(find "$T/sessions" -mindepth 1 -maxdepth 1 -name "*-286-dev-$today-2-*" | sort | tail -n 1)
+ok 'v2：publish-vm 后没跑 prune-vm' bash -c '[[ $(awk -F "\t" "!/^#/ { print \$1 }" "$1/steps.tsv" | paste -sd " ") == "stage rehearse publish-vm" ]]' _ "$R2"
+ok_resume() { local n=$1; shift; if ( RUN_DIR="$R2" "$@" ) > "$T/out" 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL（应成功）%s\n' "$n"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
+ok_resume 'v2：publish-vm 后版本已在频道里，--resume prune-vm 跳过比频道新的检查' dev_release --resume prune-vm
 ok 'v2：运行目录、指针与别名为 v2，v1 文件仍保留，发布状态仍未写' bash -c '
-  [[ -n $1 ]] && grep -qx "VERSION=$3" "$1/release.env" &&
+  [[ -n $1 && $(awk -F "\t" "!/^#/ && \$2 != 0" "$1/steps.tsv" | wc -l) == 0 ]] && grep -qx "VERSION=$3" "$1/release.env" &&
   python3 -I -c "import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"version\"]==sys.argv[2]" "$2/dl/channels/dev/mac/manifest.json" "$3" &&
   [[ $(cat "$2/latest/dev/mac") == "Polyforge-$3-arm64.dmg" ]] &&
   test -f "$2/dl/channels/dev/mac/Polyforge-$4-arm64.dmg" &&
