@@ -59,16 +59,30 @@ const linux = process.platform === 'linux' ? {} : { skip: 'Linux host shell and 
 test('a channel archive is downloaded detached to .dl/<version>.tar, kept, and not fetched again', linux, async t => {
   const { root, archive, transport, channel, release, calls } = fixture(t);
   assert.equal(await prepareHostOpRelease(transport, root, channel, { pollMs: 20 }), release);
-  assert.deepEqual(readdirSync(join(root, '.dl')).sort(), [`${version}.status`, `${version}.tar`]);
+  assert.deepEqual(readdirSync(join(root, '.dl')).sort(), [`${version}.lock`, `${version}.status`, `${version}.tar`]);
   assert.equal(readFileSync(join(root, '.dl', `${version}.status`), 'utf8'), 'state=ok\nstage=done\ncode=0\n');
   assert.deepEqual(JSON.parse(readFileSync(join(release, '.release.json'), 'utf8')).source, { type: 'channel', sha256: channel.sha256 });
   assert.deepEqual(calls[0]?.slice(3, 8), ['hostop-prepare-launch', root, version, channel.sha256, channel.source.url]);
   assert.deepEqual(calls[1]?.slice(3), ['hostop-prepare-status', join(root, '.dl', `${version}.status`), join(root, '.dl', `${version}.lock`)]);
   rmSync(archive);
   rmSync(release, { recursive: true });
+  rmSync(join(root, '.dl', `${version}.status`));
   assert.equal(await prepareHostOpRelease(transport, root, channel, { pollMs: 20 }), release);
   await assert.rejects(prepareHostOpRelease(transport, root, { ...channel, sha256: '0'.repeat(64) }, { pollMs: 20 }),
-    (error: Error & { code?: string }) => error.code === 'different-source' && /different source/.test(error.message));
+    (error: Error & { code?: string }) => error.code === 'layout' && /different source/.test(error.message));
+});
+
+test('two concurrent starts run one detached download', linux, async t => {
+  const f = fixture(t, { slowDownload: true });
+  const log = join(f.dir, 'curl.log');
+  const env = { ...f.env, CURL_LOG: log };
+  const run: HostOpTransport = { async exec(argv) {
+    const result = spawnSync(argv[0]!, argv.slice(1), { encoding: 'utf8', env });
+    return { code: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
+  } };
+  assert.deepEqual(await Promise.all([prepareHostOpRelease(run, f.root, f.channel, { pollMs: 20 }),
+    prepareHostOpRelease(run, f.root, f.channel, { pollMs: 20 })]), [f.release, f.release]);
+  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 1);
 });
 
 test('the preparation poll reports download, verify and unpack stages in order', async () => {
@@ -116,16 +130,18 @@ test('download, digest and archive failures keep distinct codes and leave no rel
   const fetchFail = fixture(t);
   const missingUrl: HostOpArtifact = { ...fetchFail.channel, source: { type: 'channel', url: 'https://dl.example.invalid/missing.tar' } };
   await assert.rejects(prepareHostOpRelease(fetchFail.transport, fetchFail.root, missingUrl, { pollMs: 20 }),
-    (error: Error & { code?: string }) => error.code === 'download-failed' && /fetch/.test(error.message));
+    (error: Error & { code?: string }) => error.code === 'fetch' && /fetch/.test(error.message));
   assert.equal(readFileSync(join(fetchFail.root, '.dl', `${version}.status`), 'utf8'), 'state=fail\nstage=download\ncode=46\n');
   assert.equal(existsSync(fetchFail.release), false);
+  assert.equal(await prepareHostOpRelease(fetchFail.transport, fetchFail.root, fetchFail.channel, { pollMs: 20 }), fetchFail.release);
+  assert.equal(readFileSync(join(fetchFail.root, '.dl', `${version}.status`), 'utf8'), 'state=ok\nstage=done\ncode=0\n');
 
   const badDigest = fixture(t);
   await assert.rejects(prepareHostOpRelease(badDigest.transport, badDigest.root, { ...badDigest.channel, sha256: '0'.repeat(64) }, { pollMs: 20 }),
-    (error: Error & { code?: string }) => error.code === 'digest-mismatch' && /digest mismatch/.test(error.message));
+    (error: Error & { code?: string }) => error.code === 'digest' && /digest mismatch/.test(error.message));
   assert.equal(readFileSync(join(badDigest.root, '.dl', `${version}.status`), 'utf8'), 'state=fail\nstage=verify\ncode=47\n');
   assert.equal(existsSync(badDigest.release), false);
-  assert.deepEqual(readdirSync(join(badDigest.root, '.dl')), [`${version}.status`]);
+  assert.deepEqual(readdirSync(join(badDigest.root, '.dl')).sort(), [`${version}.lock`, `${version}.status`]);
 
   const badLayout = fixture(t);
   const broken = join(badLayout.dir, 'broken.tar');
@@ -133,7 +149,7 @@ test('download, digest and archive failures keep distinct codes and leave no rel
   const brokenSha = createHash('sha256').update(readFileSync(broken)).digest('hex');
   await assert.rejects(prepareHostOpRelease(badLayout.transport, badLayout.root,
     { version, sha256: brokenSha, source: { type: 'channel', url: pathToFileURL(broken).href } }, { pollMs: 20 }),
-  (error: Error & { code?: string }) => error.code === 'invalid-archive' && /layout or metadata/.test(error.message));
+  (error: Error & { code?: string }) => error.code === 'layout' && /layout or metadata/.test(error.message));
   assert.equal(readFileSync(join(badLayout.root, '.dl', `${version}.status`), 'utf8'), 'state=fail\nstage=unpack\ncode=48\n');
   assert.equal(existsSync(badLayout.release), false);
 });

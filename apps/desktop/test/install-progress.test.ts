@@ -206,9 +206,9 @@ test('the preparation rows walk 复核预检, download, verify and unpack ahead 
   assert.deepEqual(rows.map(row => row.state), ['done', 'done', 'done', 'done']);
   let failed = applyPrepareEvent(prepareRowsStart(), { kind: 'prepare', step: 'recheck', state: 'done' });
   failed = applyPrepareEvent(failed, { kind: 'prepare', step: 'download', state: 'running' });
-  failed = applyPrepareEvent(failed, { kind: 'prepare', step: 'download', state: 'fail', code: 'download-failed' });
+  failed = applyPrepareEvent(failed, { kind: 'prepare', step: 'download', state: 'fail', code: 'fetch' });
   assert.deepEqual(failed, [
-    { step: 'recheck', state: 'done' }, { step: 'download', state: 'fail', code: 'download-failed' },
+    { step: 'recheck', state: 'done' }, { step: 'download', state: 'fail', code: 'fetch' },
     { step: 'verify', state: 'pending' }, { step: 'unpack', state: 'pending' },
   ]);
 });

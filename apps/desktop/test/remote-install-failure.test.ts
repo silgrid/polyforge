@@ -14,8 +14,8 @@ function capturing(run: () => void) {
 }
 
 test('native host failures map each cause to its own sentence and log the raw error with context', () => {
-  const codes: NativeHostErrorCode[] = ['download-failed', 'digest-mismatch', 'invalid-archive',
-    'different-source', 'prepare-exit', 'prepare-interrupted', 'launch-exit'];
+  const codes: NativeHostErrorCode[] = ['fetch', 'digest', 'layout', 'prepare-exit', 'launch-exit',
+    'ssh-closed', 'ssh-timeout'];
   const errors = codes.map(code => new NativeClientError(`raw ${code}`, undefined, code));
   const logs = capturing(() => {
     const messages = new Set<string>();
@@ -30,18 +30,19 @@ test('native host failures map each cause to its own sentence and log the raw er
     assert.equal(messages.size, codes.length);
   });
   assert.equal(logs.length, codes.length);
-  assert.deepEqual(logs[0]?.slice(0, 2), ['Native host operation failed (nativeAction:download-failed):', errors[0]]);
+  assert.deepEqual(logs[0]?.slice(0, 2), ['Native host operation failed (nativeAction:fetch):', errors[0]]);
 });
 
 test('SSH disconnects, timeouts, aborted commands and unknown errors get distinct sentences', () => {
   const cases: [unknown, string][] = [
-    [new Error('The SSH connection is closed.'), 'ssh-disconnected'],
-    [new Error('SSH argv command did not report an exit code.'), 'ssh-disconnected'],
-    [Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }), 'ssh-disconnected'],
-    [new Error('Request aborted by reconnection'), 'ssh-disconnected'],
+    [new Error('The SSH connection is closed.'), 'ssh-closed'],
+    [Object.assign(new Error('lost'), { code: 'ssh-closed' }), 'ssh-closed'],
+    [Object.assign(new Error('SSH argv command did not report an exit code.'), { code: 'ssh-closed' }), 'ssh-closed'],
+    [Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }), 'ssh-closed'],
+    [new Error('Request aborted by reconnection'), 'ssh-closed'],
     [new Error('SSH argv command timed out.'), 'ssh-timeout'],
+    [Object.assign(new Error('deadline'), { code: 'ssh-timeout' }), 'ssh-timeout'],
     [Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }), 'ssh-timeout'],
-    [new Error('something else entirely'), 'unknown'],
   ];
   capturing(() => {
     for (const [error, key] of cases) {
@@ -49,6 +50,7 @@ test('SSH disconnects, timeouts, aborted commands and unknown errors get distinc
       assert.equal(result.ok, false);
       assert.equal(result.message, WORKSTATION_COPY.install.nativeError[key]);
     }
+    assert.equal(nativeFailure(new Error('something else entirely'), 'nativeUpdate').message, '服务器上的命令执行失败。');
   });
 });
 
@@ -58,5 +60,12 @@ test('a native error without a mapped code keeps its own sentence and not-instal
       '主机预检未通过，请重新检查。');
     assert.deepEqual(nativeFailure(new NativeClientError(WORKSTATION_COPY.check.notInstalled, 'not-installed'), 'nativeAction:status'),
       { ok: false, code: 'remote-failed', message: WORKSTATION_COPY.check.notInstalled, reason: 'not-installed' });
+  });
+});
+
+test('a failure after the intent is written reports that the operation is unconfirmed', () => {
+  capturing(() => {
+    const raw = Object.assign(new Error('SSH connection lost'), { intentWritten: true as const });
+    assert.equal(nativeFailure(raw, 'nativeUpdate').message, '原生主机操作未收到确认；请重新连接并查看进度。');
   });
 });

@@ -26,8 +26,8 @@ export function nativeVersionCandidates(minHost: string,
     .map(item => compareHostVersions(clientMinVersion(item.version), clientMinVersion(minHost)) < 0
       ? { ...item, incompatible: WORKSTATION_COPY.check.needNewerHost(minHost) } : item);
 }
-export type NativeHostErrorCode = 'download-failed' | 'digest-mismatch' | 'invalid-archive' | 'different-source'
-  | 'prepare-exit' | 'prepare-interrupted' | 'launch-exit';
+export type NativeHostErrorCode = 'fetch' | 'digest' | 'layout' | 'prepare-exit' | 'launch-exit'
+  | 'ssh-closed' | 'ssh-timeout';
 export type NativePrepareStep = 'recheck' | 'download' | 'verify' | 'unpack';
 export type NativePrepareCode = NativeHostErrorCode | 'preflight-failed';
 export class NativeClientError extends Error {
@@ -325,7 +325,7 @@ mv -f -- "$1/prepared.json.tmp" "$1/prepared.json"
 case $old in ''|"$4"|*[!A-Za-z0-9.+-]*) exit 0 ;; esac
 [ "$(readlink -- "$3/current" || true)" != "releases/$old" ] || exit 0
 ! grep -qsF "\\"$old\\"" "$1/previous.json" "$1/host-op.json" "$1/host-op.last.json" || exit 0
-rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar"`;
+rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar" "$3/releases/.dl/$old.status" "$3/releases/.dl/$old.lock"`;
 
 const ownerStat = `[ -e "$1" ] || exit 44
 stat -c %u -- "$1"`;
@@ -840,7 +840,7 @@ export class NativeRemote {
   /** §4.2 step 1 on the host, then the release's compatibility. */
   private async fetch(artifact: Artifact, onStage?: Parameters<NativeDeps['prepare']>[2]) {
     const releaseDir = await this.deps.prepare(this.releases, artifact, onStage);
-    if (releaseDir !== `${this.releases}/${artifact.version}`) throw new NativeClientError('包准备结果与选定版本不符。', undefined, 'invalid-archive');
+    if (releaseDir !== `${this.releases}/${artifact.version}`) throw new NativeClientError('包准备结果与选定版本不符。', undefined, 'layout');
     const release = await this.release(artifact.version);
     this.checkCompatibility(release?.meta, artifact.version);
     return { releaseDir, releaseSource: release!.source };
@@ -990,7 +990,10 @@ export class NativeRemote {
 
   private async launch(op: NativeOp) {
     await this.deps.writeIntent({ op });
-    await this.deps.start(op);
+    try { await this.deps.start(op); } catch (error) {
+      if (error instanceof NativeClientError && error.code === 'launch-exit') throw error;
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { intentWritten: true as const });
+    }
   }
 
   /** §3.2: rewrites the host's external address (optionally signing a fresh certificate pair) and restarts the station. */

@@ -100,13 +100,14 @@ exit 1`;
 /** The release must be unpacked and record the source the operation was started for. */
 export async function verifyRelease(transport: HostOpTransport, dir: string, version: string, source: HostOpSource): Promise<void> {
   const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir], null);
-  if (r.code !== 0) throw new NativeClientError('could not verify host-op release', undefined, 'invalid-archive');
+  if (r.code !== 0) throw new NativeClientError('could not verify host-op release', undefined, 'layout');
   let meta: Record<string, unknown>;
   try { meta = record(r.stdout, 'release metadata'); }
-  catch { throw new NativeClientError('invalid host-op release metadata', undefined, 'invalid-archive'); }
-  if (meta.version !== version || !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== source.sha256) {
-    throw new NativeClientError('host-op release provenance mismatch', undefined, 'different-source');
+  catch { throw new NativeClientError('invalid host-op release metadata', undefined, 'layout'); }
+  if (meta.version !== version || !isHostOpSource(meta.source) || meta.source.type !== source.type) {
+    throw new NativeClientError('host-op release metadata mismatch', undefined, 'layout');
   }
+  if (meta.source.sha256 !== source.sha256) throw new NativeClientError('host-op release provenance mismatch', undefined, 'digest');
 }
 
 export type HostOpFiles = { stateJson: string | null; eventJsonl: string };

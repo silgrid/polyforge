@@ -225,7 +225,8 @@ test('preflight lists only the signed channel candidate and never scans a target
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
   const f = fixture();
   f.deps.start = async () => { throw new Error('lost reply'); };
-  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, address: installAddress }));
+  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, address: installAddress }),
+    (error: Error & { intentWritten?: true }) => error.intentWritten === true && /lost reply/.test(error.message));
   assert.ok(f.intent);
   const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
   f.deps.poll = async () => ({ status: 'running', events: [{ step: 'migrate', ev: 'start' }], resume: {

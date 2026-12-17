@@ -29,8 +29,7 @@ test('install copy names the four preparation steps and distinct native failure 
   const { install } = WORKSTATION_COPY;
   assert.deepEqual(Object.keys(install.prepareStep), ['recheck', 'download', 'verify', 'unpack']);
   assert.deepEqual(Object.values(install.prepareStep), ['复核预检', '下载主机包', '校验', '解包']);
-  const keys = ['download-failed', 'digest-mismatch', 'invalid-archive', 'different-source', 'prepare-exit',
-    'prepare-interrupted', 'launch-exit', 'ssh-disconnected', 'ssh-timeout', 'unknown'];
+  const keys = ['fetch', 'digest', 'layout', 'prepare-exit', 'launch-exit', 'ssh-closed', 'ssh-timeout'];
   const sentences = keys.map(key => install.nativeError[key]);
   for (const sentence of sentences) assert.ok(sentence && sentence.length > 0);
   assert.equal(new Set(sentences).size, sentences.length);

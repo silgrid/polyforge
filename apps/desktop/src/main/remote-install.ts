@@ -132,17 +132,19 @@ const failure = (code: SshFailureCode, extra: Partial<SshFailure> = {}): SshFail
 export function nativeFailure(error: unknown, context: string): SshFailure {
   console.error(`Native host operation failed (${context}):`, error);
   const copy = WORKSTATION_COPY.install.nativeError;
+  if (isRecord(error) && error.intentWritten === true) {
+    return failure('remote-failed', { message: '原生主机操作未收到确认；请重新连接并查看进度。' });
+  }
   if (error instanceof NativeClientError) {
-    if (error.code !== undefined) return failure('remote-failed', { message: copy[error.code] ?? copy.unknown });
+    if (error.code !== undefined) return failure('remote-failed', { message: copy[error.code]! });
     return failure('remote-failed', { message: error.message, ...(error.reason === 'not-installed' && { reason: error.reason }) });
   }
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   const code = isRecord(error) && typeof error.code === 'string' ? error.code : '';
-  if (/tim(?:e|ed)[\s-]?out|ETIMEDOUT|deadline/i.test(`${text} ${code}`)) return failure('remote-failed', { message: copy['ssh-timeout'] });
-  if (/reconnect|abort|disconnect|closed|lost|reset|ECONNRESET|ECONNREFUSED|EPIPE|channel|no response|did not report/i.test(`${text} ${code}`)) {
-    return failure('remote-failed', { message: copy['ssh-disconnected'] });
-  }
-  return failure('remote-failed', { message: copy.unknown });
+  const key = code === 'ssh-timeout' || code === 'ssh-closed' ? code
+    : /tim(?:e|ed)[\s-]?out|ETIMEDOUT|deadline/i.test(`${text} ${code}`) ? 'ssh-timeout'
+      : /reconnect|abort|disconnect|closed|lost|reset|ECONNRESET|ECONNREFUSED|EPIPE|channel|no response|did not report/i.test(`${text} ${code}`) ? 'ssh-closed' : '';
+  return key ? failure('remote-failed', { message: copy[key]! }) : failure('remote-failed');
 }
 const newId = () => randomBytes(8).toString('hex');
 /** `signal` aborting drops `connection` at once; nothing once the connection has ended. */

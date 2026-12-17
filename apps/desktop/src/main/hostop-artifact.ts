@@ -24,20 +24,19 @@ const prepare = `set -eu
 umask 077
 root=$1 version=$2 digest=$3 location=$4 lock=$5
 status="$root/.dl/$version.status"
-trap 'rm -rf -- "$lock"' EXIT
-printf '%s\\n' "$$" > "$lock/pid"
-write_status() { printf 'state=%s\\nstage=%s\\ncode=%s\\n' "$1" "$2" "$3" > "$status.tmp"; mv -f -- "$status.tmp" "$status"; }
+printf '%s\\n' "$$" > "$lock"
+write_status() { printf 'state=%s\\nstage=%s\\n' "$1" "$2" > "$status.tmp"; [ -z "\${3:-}" ] || printf 'code=%s\\n' "$3" >> "$status.tmp"; mv -f -- "$status.tmp" "$status"; }
 cd -- "$root"
 archive=.dl/$version.tar
 if [ ! -f "$archive" ]; then
-  write_status running download 0
-  curl -fsSL --retry 3 -o "$archive.partial" -- "$location" || { rm -f -- "$archive.partial"; write_status fail download 46; exit 46; }
-  write_status running verify 0
+  write_status running download
+  curl -fsSL --retry 3 --max-time 600 -o "$archive.partial" -- "$location" || { rm -f -- "$archive.partial"; write_status fail download 46; exit 46; }
+  write_status running verify
   printf '%s  %s\\n' "$digest" "$archive.partial" | sha256sum -c --status - || { rm -f -- "$archive.partial"; write_status fail verify 47; exit 47; }
   mv -f -- "$archive.partial" "$archive"
 fi
 [ -f "$version/.release.json" ] || {
-  write_status running unpack 0
+  write_status running unpack
   rm -rf -- "$version.partial" && mkdir -- "$version.partial"
   tar -xf "$archive" --no-same-owner -C "$version.partial" || { rm -rf -- "$version.partial"; write_status fail unpack 48; exit 48; }
   "$version.partial/runtime/bin/node" -e 'const fs = require("fs"), [file, version, sha256] = process.argv.slice(1);
@@ -53,45 +52,27 @@ fs.writeFileSync(file, JSON.stringify(meta) + "\\n");' "$version.partial/.releas
 write_status ok done 0`;
 
 // Starts the preparation detached and exits once its pid is recorded: an SSH drop during the download cannot end it.
-// A live preparation keeps its lock, so a second call from a reconnected client joins it instead of running another.
+// A live preparation holds a file lock and a finished status is kept, so a reconnected client joins or reads it.
 const launch = `set -eu
 umask 077
 root=$1 version=$2 digest=$3 location=$4 script=$5
 mkdir -p -- "$root/.dl"
-lock="$root/.dl/$version.lock"
-status="$root/.dl/$version.status"
-if [ -d "$lock" ]; then
-  pid=$(cat -- "$lock/pid" 2>/dev/null || true)
-  if [ -z "$pid" ]; then
-    i=0
-    while [ ! -f "$lock/pid" ] && [ "$i" -lt 20 ]; do sleep 0.05 2>/dev/null || sleep 1; i=$((i+1)); done
-    pid=$(cat -- "$lock/pid" 2>/dev/null || true)
-  fi
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then exit 0; fi
-  rm -rf -- "$lock"
-fi
-if ! mkdir -- "$lock" 2>/dev/null; then
-  pid=$(cat -- "$lock/pid" 2>/dev/null || true)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then exit 0; fi
-  rm -rf -- "$lock"
-  mkdir -- "$lock" || exit 1
-fi
-rm -f -- "$status"
-if ! /usr/bin/setsid -f /usr/bin/nohup /bin/sh -c "$script" hostop-prepare "$root" "$version" "$digest" "$location" "$lock" </dev/null >/dev/null 2>&1; then
-  rm -rf -- "$lock"
-  exit 1
-fi
+lock="$root/.dl/$version.lock" status="$root/.dl/$version.status"
+exec 9>>"$lock"
+flock -n 9 || exit 0
+if [ -f "$status" ]; then [ "$(sed -n 's/^state=//p' "$status")" = ok ] && exit 0; rm -f -- "$status"; fi
+: > "$lock"
+/usr/bin/setsid -f /usr/bin/nohup /bin/sh -c "$script" hostop-prepare "$root" "$version" "$digest" "$location" "$lock" </dev/null >/dev/null 2>&1 9>&9
 i=0
-while [ -d "$lock" ] && [ ! -f "$lock/pid" ] && [ "$i" -lt 50 ]; do sleep 0.05 2>/dev/null || sleep 1; i=$((i+1)); done
-if [ -d "$lock" ] && [ ! -f "$lock/pid" ]; then rm -rf -- "$lock"; exit 1; fi
-exit 0`;
+while [ ! -s "$lock" ] && [ "$i" -lt 50 ]; do sleep 0.05 2>/dev/null || sleep 1; i=$((i+1)); done
+[ -s "$lock" ]`;
 
 const readStatus = `set -eu
 status=$1 lock=$2
 if [ -f "$status" ]; then cat -- "$status"; else printf 'state=missing\\n'; fi
 alive=0
-if [ -f "$lock/pid" ]; then
-  p=$(cat -- "$lock/pid" 2>/dev/null || true)
+if [ -f "$lock" ]; then
+  p=$(cat -- "$lock" 2>/dev/null || true)
   if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then alive=1; fi
 fi
 printf 'alive=%s\\n' "$alive"`;
@@ -111,13 +92,13 @@ function parseStatus(text: string): PrepareStatus {
   return { state, stage: fields.get('stage') ?? '', code: fields.get('code') ?? '0', alive: fields.get('alive') === '1' };
 }
 
-const failureCode = (code: string): NativeHostErrorCode => code === '46' ? 'download-failed'
-  : code === '47' ? 'digest-mismatch' : code === '48' ? 'invalid-archive' : 'prepare-exit';
+const failureCode = (code: string): NativeHostErrorCode => code === '46' ? 'fetch'
+  : code === '47' ? 'digest' : code === '48' ? 'layout' : 'prepare-exit';
 
 function failureForCode(code: string): NativeClientError {
-  if (code === '46') return new NativeClientError('could not fetch native host archive', undefined, 'download-failed');
-  if (code === '47') return new NativeClientError('native host archive digest mismatch', undefined, 'digest-mismatch');
-  if (code === '48') return new NativeClientError('invalid native host archive layout or metadata', undefined, 'invalid-archive');
+  if (code === '46') return new NativeClientError('could not fetch native host archive', undefined, 'fetch');
+  if (code === '47') return new NativeClientError('native host archive digest mismatch', undefined, 'digest');
+  if (code === '48') return new NativeClientError('invalid native host archive layout or metadata', undefined, 'layout');
   return new NativeClientError(`native host release preparation exited with ${code}`, undefined, 'prepare-exit');
 }
 
@@ -170,22 +151,22 @@ export async function prepareHostOpRelease(transport: HostOpTransport, releasesD
     if (status.state === 'fail') { emitStatus(status); throw failureForCode(status.code); }
     if (status.state === 'running' && !status.alive) {
       const failed = running ?? 'download';
-      emit(failed, 'fail', 'prepare-interrupted');
-      throw new NativeClientError('native host release preparation stopped before finishing', undefined, 'prepare-interrupted');
+      emit(failed, 'fail', 'prepare-exit');
+      throw new NativeClientError('native host release preparation stopped before finishing', undefined, 'prepare-exit');
     }
     if (status.state === 'missing' && !status.alive) {
-      throw new NativeClientError('native host release preparation stopped before starting', undefined, 'prepare-interrupted');
+      throw new NativeClientError('native host release preparation stopped before starting', undefined, 'prepare-exit');
     }
     emitStatus(status);
-    if (Date.now() >= deadline) throw new NativeClientError('native host release preparation timed out', undefined, 'prepare-interrupted');
+    if (Date.now() >= deadline) throw new NativeClientError('native host release preparation timed out', undefined, 'prepare-exit');
     await new Promise(resolve => setTimeout(resolve, options.pollMs ?? 500));
   }
   const metadata = await transport.exec(['cat', '--', posix.join(root, artifact.version, '.release.json')], null);
-  if (metadata.code !== 0) throw new NativeClientError('could not read native host release metadata', undefined, 'invalid-archive');
+  if (metadata.code !== 0) throw new NativeClientError('could not read native host release metadata', undefined, 'layout');
   let meta;
   try { meta = JSON.parse(metadata.stdout); } catch { /* rejected below */ }
   if (meta?.version !== artifact.version || !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== artifact.sha256) {
-    throw new NativeClientError('native release already exists with a different source', undefined, 'different-source');
+    throw new NativeClientError('native release already exists with a different source', undefined, 'layout');
   }
   return posix.join(root, artifact.version);
 }
