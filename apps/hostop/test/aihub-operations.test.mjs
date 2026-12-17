@@ -227,7 +227,7 @@ test('the CLI lets a new install take over a stuck operation and runs an AIHub k
   mkdirSync(join(release, 'runtime/bin'), { recursive: true });
   mkdirSync(join(host, 'ops'), { recursive: true });
   copyFileSync(process.execPath, node, constants.COPYFILE_FICLONE);
-  writeFileSync(join(release, '.release.json'), JSON.stringify({ version, source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  writeFileSync(join(release, '.release.json'), JSON.stringify({ version, source: { type: 'channel', sha256: 'a'.repeat(64) } }));
   // A rollback that failed for good on another boot: its owner is gone and its record stays active.
   writeFileSync(join(host, 'host-op.json'), JSON.stringify({ v: 1, id: 'op_stuck', kind: 'rollback', cmd: ['x'], client: 'old', from: '0.3.0-rc.6',
     to: version, pid: 1, pidStart: '1', bootId: 'another-boot', phase: 'stuck', step: 'undo-stop', touched: true, snapshot: 'snap-A',

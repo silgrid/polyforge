@@ -186,10 +186,10 @@ test('a committed install or upgrade drops the prepared record of its version; a
   const host = join(home, '.local/state/polyforge/station/host'), record = join(host, 'prepared.json');
   mkdirSync(host, { recursive: true });
   const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_prepared', kind: 'upgrade' }, async () => assert.fail('no command'));
-  writeFileSync(record, JSON.stringify({ v: 1, version: '0.3.0-rc.7', source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  writeFileSync(record, JSON.stringify({ v: 1, version: '0.3.0-rc.7', source: { type: 'channel', sha256: 'a'.repeat(64) } }));
   p.dropPrepared(B);
   assert.equal(existsSync(record), true);
-  writeFileSync(record, JSON.stringify({ v: 1, version: B, source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  writeFileSync(record, JSON.stringify({ v: 1, version: B, source: { type: 'channel', sha256: 'a'.repeat(64) } }));
   p.dropPrepared(B);
   assert.equal(existsSync(record), false);
   p.dropPrepared(B);
@@ -202,5 +202,5 @@ test('a release directory is named by a release version: SemVer, no leading zero
   for (const version of ['00.3.0', '0.03.0', '0.3.00', '0.3.0+build.1', 'v0.3.0', '0.3', '0.3.0\n', `0.3.0-rc.${'1'.repeat(56)}`]) {
     assert.equal(versionName(version), false, version);
   }
-  assert.equal(versionName('0.3.0-rc.5-local.20261211T0930'), true);
+  assert.equal(versionName('0.3.0-dev.20261211.1'), true);
 });

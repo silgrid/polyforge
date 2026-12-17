@@ -11,7 +11,7 @@ export type HostOpPhase = 'running' | 'rolling-back' | 'stuck';
 export type HostOpRequest = 'force' | 'cancel';
 
 /** Where the release an operation runs came from. */
-export type HostOpSource = Readonly<{ type: 'channel' | 'dev'; sha256: string }>;
+export type HostOpSource = Readonly<{ type: 'channel'; sha256: string }>;
 
 export function isHostOpKind(kind: unknown): kind is HostOpKind {
   return kind === 'install' || kind === 'upgrade' || kind === 'rollback' || kind === 'uninstall' ||
@@ -25,7 +25,7 @@ export function isHostOpId(value: unknown): value is string {
 export function isHostOpSource(value: unknown): value is HostOpSource {
   if (!value || typeof value !== 'object') return false;
   const { type, sha256 } = value as Record<string, unknown>;
-  return (type === 'channel' || type === 'dev') && typeof sha256 === 'string' && sha256.length === 64 && /^[0-9a-f]+$/.test(sha256);
+  return type === 'channel' && typeof sha256 === 'string' && sha256.length === 64 && /^[0-9a-f]+$/.test(sha256);
 }
 
 /** The process that claimed the operation: alive means the operation is still running. */

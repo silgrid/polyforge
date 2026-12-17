@@ -15,7 +15,7 @@ const cli = fileURLToPath(new URL('./native-package.mjs', import.meta.url));
 import { service as source } from './build-station.mjs';
 const extensions = fileURLToPath(new URL('../../../packages/session/src/pi-extensions/', import.meta.url));
 const repoWorkflows = fileURLToPath(new URL('../../../workflows', import.meta.url));
-const version = '0.3.0-rc.5-local.20261211T0930';
+const version = '0.3.0-dev.20261211.1';
 const commit = 'a'.repeat(40);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 /** Every file of the service's pi-extensions tree outside its test/ directories, named as the package should. */

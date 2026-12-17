@@ -46,7 +46,7 @@ async function fixture(t, account) {
   save(join(host, 'host-key'), 'fixture only');
   save(join(host, 'host.json'), JSON.stringify({ port: 30141, origin: 'https://host.example', preview: 'https://host.example:8443' }));
   save(entry, 'wrapper', 0o755);
-  save(join(install, release, '.release.json'), JSON.stringify({ version, source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  save(join(install, release, '.release.json'), JSON.stringify({ version, source: { type: 'channel', sha256: 'a'.repeat(64) } }));
   save(join(install, release, 'bin/pf'), '# fixture only', 0o755);
   symlinkSync(release, join(install, 'current'));
   mkdirSync(dirname(join(install, runtimePath)), { recursive: true });
