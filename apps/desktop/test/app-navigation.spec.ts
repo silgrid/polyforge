@@ -1103,14 +1103,18 @@ test('the brand names the connected host\'s version and opens its version popove
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.pf-version')).toHaveCount(0);
   await signIn(page);
-  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone.
+  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix.
   await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
   await expect(brand).toHaveText('Polyforge0.3.0-dev.18');
   const trigger = brand.getByRole('button', { name: 'Bundle 版本 0.3.0-dev.18', exact: true });
   await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
   await trigger.click();
   const panel = page.getByRole('dialog', { name: 'Polyforge', exact: true });
-  await expect(panel.getByRole('link', { name: '查看发布' })).toBeVisible();
+  const versionRow = (label: string) => panel.locator('.pf-version-row').filter({ hasText: label });
+  await expect(versionRow('客户端版本').locator('code')).toHaveText('0.3.0-dev.18');
+  await expect(versionRow('当前主机版本').locator('code')).toHaveText('0.3.0-dev.18');
+  await expect(panel.getByRole('link', { name: '查看发布' })).toHaveCount(0);
+  await expect(brand.locator('.shell-brand-news')).toHaveCount(0);
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   // Under the brand, left edges aligned, inside the window.
   const button = (await trigger.boundingBox())!;

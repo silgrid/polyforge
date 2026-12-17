@@ -19,7 +19,6 @@ import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import { useWorkstationSettings } from './SettingsView.tsx';
 import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';
-import { useUpdateNews } from './update-watch.ts';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import { useWorkstationConnections } from '@polyforge/ui/settings/read';
 import type { SettingsPage, SettingsPlace, SettingsTarget } from '@polyforge/ui/settings';
@@ -504,8 +503,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // One settings snapshot per connection, read on connecting: the brand's host version and the settings dialog share it
   // (the dialog reads it again only when opened after a write); writes, a version check and the dialog's refresh buttons renew it.
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
-  // The brand's newer-version mark (update-watch.ts): in the Mac app, the app's own newer release.
-  const updateNews = useUpdateNews();
   // The 调试 panel's: a session's sidebar title (on the screen only), and the versions the page already read — the host's
   // Bundle (this settings read) and a phone app's own (its bridge); none is requested for it.
   const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
@@ -1010,7 +1007,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, hidden, selected, session, sessionPlace, running, awaiting, groupKey, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
-    generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, updateNews, sessionTitle,
+    generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     archiveSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,

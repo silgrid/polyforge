@@ -23,21 +23,10 @@
 .pf-version[data-align='start'] { left: clamp(8px, var(--pf-version-left, 8px), calc(100vw - 8px - var(--pf-version-width))); }
 .pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--line); }
 .pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
-/* :any-link outranks the settings' blue links (settings-view.css). */
-.pf-version .pf-version-releases:any-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 0 12px 10px;
-  color: var(--dim);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  text-decoration: none;
-}
-.pf-version .pf-version-releases:any-link:hover { color: var(--blue); }
-.pf-version-releases .pf-settings-icon { width: 14px; height: 14px; }
-/* Before an update closes running terminals: the count, then 取消 and 关闭终端并更新. */
-/* The Mac app's own newer release (update-watch.ts): one amber line and 「安装…」, the menu's 「检查更新…」. */
-.pf-version-app { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 10px; padding: 6px 8px;
-  border-radius: 6px; background: var(--amber-bg); }
-.pf-version-app > p { min-width: 0; color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-version-list { display: grid; gap: 8px; padding: 10px 12px; }
+.pf-version-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
+.pf-version-label { grid-column: 1 / -1; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-version-value { min-width: 0; overflow-wrap: anywhere; color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-version .pf-version-copy { padding: 2px 6px; color: var(--blue); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-version-copy-state { grid-column: 1 / -1; min-height: 1.5em; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-version-copy-state:empty { display: none; }
