@@ -2,7 +2,7 @@
 // shows the supervisor, services, ports, hold/host-op state and log tails, and offers 启动 when the supervisor is not running.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostStatus } from '@polyforge/host';
-import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostReady } from '../../shared/host-ready.ts';
+import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostBusyMessage, hostReady } from '../../shared/host-ready.ts';
 import type { NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { copyText } from '@polyforge/ui/kit/browser';
@@ -227,10 +227,7 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
       {(!status.installed || status.current === null) && <p className="native-wizard-banner">{checkCopy.notInstalled}</p>}
       {blocked && <section className="workstation-dialog-card" data-tone="warn">
         <h3>{interrupted ? copy.interruptedTitle : copy.inProgress}</h3>
-        <p>{op !== null
-          ? (interrupted ? copy.opInterruptedBody : copy.opBody(kindCopy[op.kind as keyof typeof kindCopy] ?? op.kind,
-            stepCopy[op.step as keyof typeof stepCopy] ?? op.step, op.client))
-          : copy.holdBody}</p>
+        <p>{hostBusyMessage(status)}</p>
         {onManage && <Button onClick={onManage}>{copy.manage}</Button>}
       </section>}
       {firewall && <p className="native-wizard-banner">{copy.firewall(status.ports.page.port)}</p>}

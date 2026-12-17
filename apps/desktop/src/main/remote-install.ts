@@ -364,6 +364,16 @@ export class RemoteInstaller {
     this.deps.recheckHost?.(hostId);
   }
 
+  private async withNativeRemote<T extends object>(desktop: NativeDesktop, connection: SshConnection, target: SshTarget,
+    hostKey: SshHostKey, openError: string, task: (remote: NativeRemote) => Promise<T>): Promise<SshResult<T>> {
+    try {
+      const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target, hostKey, open: async () => { throw new NativeClientError(openError); } });
+      return Object.assign({ ok: true as const }, await task(remote));
+    } catch (error) {
+      return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : WORKSTATION_COPY.manage.failed, ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
+    }
+  }
+
   /** Runs a saved host's 「检查」 over its saved SSH target with the app key; no saved target answers not-found. */
   async savedHostCheck(owner: number, hostId: unknown, action: unknown): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>> {
     const desktop = this.deps.native;
@@ -382,19 +392,11 @@ export class RemoteInstaller {
       if (this.savedChecks.get(key) === slot) { this.savedChecks.delete(key); slot.connection?.end(); }
       return failure('not-found');
     }
-    return this.reuse(slot, target, async (connection, hostKey) => {
-      try {
-        const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target, hostKey,
-          open: async () => { throw new NativeClientError('检查窗口不登录主机页面。'); } });
-        if (input.action === 'status') return { ok: true as const, status: await remote.hostStatus() };
-        const start = await remote.startHost();
-        this.scheduleRecheck(hostId as WorkstationId);
-        return { ok: true as const, start };
-      } catch (error) {
-        return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : WORKSTATION_COPY.manage.failed,
-          ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
-      }
-    }, { readOnly: input.action === 'status', valid: () => this.savedChecks.get(key) === slot });
+    return this.reuse(slot, target, (connection, hostKey) => this.withNativeRemote(desktop, connection, target, hostKey, '检查窗口不登录主机页面。', async remote => {
+        if (input.action === 'status') return { status: await remote.hostStatus() };
+        const start = await remote.startHost(); this.scheduleRecheck(hostId as WorkstationId);
+        return { start };
+      }), { readOnly: input.action === 'status', valid: () => this.savedChecks.get(key) === slot });
   }
 
   /** 已保存主机经应用密钥 SSH 走恢复流程：临时槽位，不进 savedChecks，不依赖页面 owner；结束即断连接。 */
@@ -405,16 +407,8 @@ export class RemoteInstaller {
     if (!desktop || !target || !row) return failure('not-found');
     const slot: LoginSlot = {};
     try {
-      return await this.reuse(slot, target, async (connection, hostKey) => {
-        try {
-          const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target, hostKey,
-            open: async () => { throw new NativeClientError('恢复流程不登录主机页面。'); } });
-          return { ok: true as const, outcome: await remote.recoverRemoteHost(row.origin) };
-        } catch (error) {
-          return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : WORKSTATION_COPY.manage.failed,
-            ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
-        }
-      }, { readOnly: false, valid: () => true });
+      return await this.reuse(slot, target, (connection, hostKey) => this.withNativeRemote(desktop, connection, target, hostKey,
+        '恢复流程不登录主机页面。', async remote => ({ outcome: await remote.recoverRemoteHost(row.origin) })), { readOnly: false, valid: () => true });
     } finally {
       slot.connection?.end();
       slot.connection = undefined;

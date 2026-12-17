@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostStatus } from '@polyforge/host';
-import { hostReady } from '../src/shared/host-ready.ts';
+import { hostBusyMessage, hostReady } from '../src/shared/host-ready.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -174,6 +174,9 @@ test('hostReady requires station, AIHub and the listening page port', () => {
   assert.equal(hostReady(readyStatus), true);
   assert.equal(hostReady({ ...readyStatus, services: { ...readyStatus.services, aihub: { running: false } } }), false);
   assert.equal(hostReady({ ...readyStatus, ports: { ...readyStatus.ports, page: { port: 8443, listening: false } } }), false);
+});
+test('hostBusyMessage names a held host', () => {
+  assert.equal(hostBusyMessage({ ...readyStatus, hold: true }), WORKSTATION_COPY.hostCheck.holdBody);
 });
 test('recoverSaved starts an offline saved host with the app key and releases its temporary connection', async t => {
   const f = await recoverFixture(); t.after(() => f.server.close());

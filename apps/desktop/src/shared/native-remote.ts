@@ -7,7 +7,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
 import { otherPfProbe, otherPfRunning } from '../main/other-pf.ts';
-import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostReady } from './host-ready.ts';
+import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostBusyMessage, hostReady } from './host-ready.ts';
 import { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
 
 /** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
@@ -734,14 +734,8 @@ export class NativeRemote {
   }
 
   private recoverBusy(status: HostStatus): Extract<NativeRecoverOutcome, { kind: 'busy' }> | undefined {
-    const op = status.hostOp;
-    if (op === null && !status.hold) return undefined;
-    if (op === null) return { kind: 'busy', interrupted: false, message: WORKSTATION_COPY.hostCheck.holdBody };
-    const kindCopy = WORKSTATION_COPY.busy.kind, stepCopy = WORKSTATION_COPY.install.step;
-    const interrupted = !op.ownerAlive;
-    return { kind: 'busy', interrupted, message: interrupted ? WORKSTATION_COPY.hostCheck.opInterruptedBody
-      : WORKSTATION_COPY.hostCheck.opBody(kindCopy[op.kind as keyof typeof kindCopy] ?? op.kind,
-        stepCopy[op.step as keyof typeof stepCopy] ?? op.step, op.client) };
+    const message = hostBusyMessage(status);
+    return message === undefined ? undefined : { kind: 'busy', interrupted: status.hostOp !== null && !status.hostOp.ownerAlive, message };
   }
 
   private portUnreachable(origin: string): Extract<NativeRecoverOutcome, { kind: 'port' }> {
@@ -797,12 +791,14 @@ export class NativeRemote {
         if (next.installed === false) return notInstalled;
         if (hostReady(next)) { ready = true; break; }
       } catch (error) {
-        if (error instanceof NativeClientError && error.reason === 'not-installed') return notInstalled;
+        if (!(error instanceof NativeClientError)) return this.startFailed('launch-failed');
+        if (error.reason === 'not-installed') return notInstalled;
       }
     }
     if (!ready) return this.startFailed('timeout');
     try { await this.deps.version(origin, await this.cert()); }
     catch (error) {
+      if (error instanceof NativeClientError) return { kind: 'start-failed', message: error.message };
       const kind = isRecord(error) && typeof error.kind === 'string' ? error.kind : '';
       if (kind === 'tls' || kind === 'redirect') return { kind: 'tls', message: WORKSTATION_COPY.wizard.versionTls };
       return this.portUnreachable(origin);

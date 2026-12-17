@@ -1107,6 +1107,13 @@ test('recoverRemoteHost maps startHost refusals and a readiness timeout', async 
   await flush(); for (let i = 0; i < 24; i++) { t.mock.timers.tick(2_500); await flush(); }
   assert.deepEqual(await pending, { kind: 'start-failed', message: WORKSTATION_COPY.hostCheck.startTimeout });
 });
+test('recoverRemoteHost stops the readiness poll when the host connection drops', async t => {
+  const f = fixture(); let statusCalls = 0; hostop(f, () => { if (++statusCalls === 1) return hostStatusOf(); throw new Error('connection closed'); });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] }); const start = Date.now(), pending = new NativeRemote(f.deps).recoverRemoteHost(localOrigin);
+  await flush(); t.mock.timers.tick(2_500); await flush();
+  assert.deepEqual(await pending, { kind: 'start-failed', message: WORKSTATION_COPY.hostCheck.startReasons['launch-failed'] });
+  assert.equal(Date.now() - start, 2_500);
+});
 test('recoverRemoteHost reports the port sentence or TLS sentence when the post-start probe fails', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const portFail = fixture(); let statusCalls = 0;
@@ -1121,6 +1128,10 @@ test('recoverRemoteHost reports the port sentence or TLS sentence when the post-
   const pendingTls = new NativeRemote(tlsFail.deps).recoverRemoteHost(localOrigin);
   await flush(); t.mock.timers.tick(2_500); await flush();
   assert.deepEqual(await pendingTls, { kind: 'tls', message: WORKSTATION_COPY.wizard.versionTls });
+  const rejected = fixture(); statusCalls = 0; rejected.deps.version = async () => { throw new NativeClientError('HTTPS 应答异常。'); };
+  hostop(rejected, () => (++statusCalls === 1 ? hostStatusOf() : readyStatus));
+  const pendingRejected = new NativeRemote(rejected.deps).recoverRemoteHost(localOrigin); await flush(); t.mock.timers.tick(2_500); await flush();
+  assert.deepEqual(await pendingRejected, { kind: 'start-failed', message: 'HTTPS 应答异常。' });
 });
 test('connect with recover starts the host once and completes the open on the next probe', async t => {
   const f = fixture(); hostJsonAt(f, localOrigin);
