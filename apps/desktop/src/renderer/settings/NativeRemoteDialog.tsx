@@ -321,7 +321,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       const reply = await request(session, { action: 'check', full: true });
       const next = reply.check?.versions.find(item => !item.incompatible);
       if (!next) {
-        if (before) { checkRef.current = before; setCheck(before); }
+        if (before) {
+          checkRef.current = before; setCheck(before);
+          setCheckRows(checkRowsAlign(before.checks)); modeRef.current = before.mode;
+        }
         throw new Error(wizardCopy.noVersions);
       }
       setUpgrading(true);
@@ -723,7 +726,7 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
           {!auto && <Button busy={action.isBusy('refresh')} disabled={pending} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
           <Button onClick={onBackground}>{wizardCopy.background}</Button>
           {progress.requestTarget !== undefined &&
-            <Button busy={action.isBusy('force')} onClick={onForce}>{manageCopy.force}</Button>}
+            <Button busy={action.isBusy('force')} disabled={pending} onClick={onForce}>{manageCopy.force}</Button>}
           <Button kind="danger" busy={action.isBusy('cancel')} disabled={pending || progress.requestTarget === undefined} onClick={onCancel}>
             {wizardCopy.cancelInstall}</Button>
         </>}

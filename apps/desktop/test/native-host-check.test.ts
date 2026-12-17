@@ -105,6 +105,24 @@ test('a dropped reused connection logs in once more on the next request', async 
   assert.equal(f.server.open, 1);
 });
 
+test('concurrent saved checks share one login and a close racing them leaves no connection', async t => {
+  const f = await fixture();
+  t.after(() => f.server.close());
+  const [first, second] = await Promise.all([
+    f.core.savedHostCheck(1, hostId, { action: 'status' }),
+    f.core.savedHostCheck(1, hostId, { action: 'status' }),
+  ]);
+  assert.deepEqual(first, { ok: true, status });
+  assert.deepEqual(second, { ok: true, status });
+  assert.equal(f.server.open, 1);
+  assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'close' }), { ok: true });
+  assert.equal(await until(() => f.server.open === 0), true);
+  const pending = f.core.savedHostCheck(1, hostId, { action: 'status' });
+  assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'close' }), { ok: true });
+  assert.equal((await pending).ok, false);
+  assert.equal(await until(() => f.server.open === 0), true);
+});
+
 test('an uninstalled host carries the structured reason from both status paths', async t => {
   const f = await fixture(true, true);
   t.after(() => f.server.close());

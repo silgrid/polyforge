@@ -105,18 +105,23 @@ export async function bindOpenedHost(input: {
   }
 }
 
-type Session = {
+type LoginSlot = {
+  /** Reused while alive across this window's requests; close() ends it. */
+  connection?: SshConnection;
+  hostKey?: SshHostKey;
+  /** The login in flight for this slot, shared by concurrent requests. */
+  login?: Promise<{ ok: true; connection: SshConnection; hostKey: SshHostKey } | SshFailure>;
+};
+type Session = LoginSlot & {
   id: string;
   owner: number;
   target: SshTarget;
   hostKey: SshHostKey;
   busy: boolean;
-  /** Reused while alive across this window's requests; close() ends it. */
-  connection?: SshConnection;
   /** The request in flight: close() aborts it, which drops its login or connection at once. */
   abort?: AbortController;
 };
-type SavedCheck = { owner: number; hostId: WorkstationId; target: SshTarget; connection?: SshConnection; hostKey?: SshHostKey };
+type SavedCheck = LoginSlot & { owner: number; hostId: WorkstationId };
 
 /** A page's own id for a login still running (connect's `attempt`): what close() abandons before there is a session. */
 const attemptId = /^[A-Za-z0-9_-]{16,64}$/;
@@ -217,37 +222,54 @@ export class RemoteInstaller {
     return this.sessions.get(session.id) === session;
   }
 
-  /** Runs `task` on `slot`'s live connection; logs in when absent, and once more after a reused connection dropped. */
-  private async reuse<T extends object>(slot: { connection?: SshConnection; hostKey?: SshHostKey }, target: SshTarget,
-    task: (connection: SshConnection, hostKey: SshHostKey) => Promise<T | SshFailure>, signal?: AbortSignal): Promise<T | SshFailure> {
+  /** One login per slot, shared while it runs. */
+  private loginSlot(slot: LoginSlot, target: SshTarget, signal?: AbortSignal) {
+    if (slot.login) return slot.login;
+    const pending = (async () => {
+      const key = await (await this.sshStore()).appKey();
+      const result = await this.login(target, { privateKey: key.privateKey }, undefined, undefined, signal);
+      return result.ok ? { ok: true as const, connection: result.connection, hostKey: result.hostKey } : this.loginFailure(result, 'key');
+    })();
+    slot.login = pending;
+    const clear = () => { if (slot.login === pending) slot.login = undefined; };
+    void pending.then(clear, clear);
+    return pending;
+  }
+
+  /** Runs `task` on `slot`'s live connection; logs in once when absent, and after a drop only for read-only actions. */
+  private async reuse<T extends object>(slot: LoginSlot, target: SshTarget,
+    task: (connection: SshConnection, hostKey: SshHostKey) => Promise<T | SshFailure>,
+    options: { readOnly: boolean; signal?: AbortSignal; valid?: () => boolean }): Promise<T | SshFailure> {
     for (let attempt = 0; ; attempt++) {
+      if (options.valid && !options.valid()) return failure('cancelled');
       if (!slot.connection?.alive) {
-        const key = await (await this.sshStore()).appKey();
-        const result = await this.login(target, { privateKey: key.privateKey }, undefined, undefined, signal);
-        if (!result.ok) return this.loginFailure(result, 'key');
-        slot.connection = result.connection;
-        slot.hostKey = result.hostKey;
+        const login = await this.loginSlot(slot, target, options.signal);
+        if (!login.ok) return login;
+        if (options.valid && !options.valid()) { login.connection.end(); return failure('cancelled'); }
+        if (!slot.connection?.alive) { slot.connection = login.connection; slot.hostKey = login.hostKey; }
+        if (slot.connection !== login.connection) login.connection.end();
       }
       const connection = slot.connection, hostKey = slot.hostKey!;
       try {
         const result = await task(connection, hostKey);
-        if (connection.alive || attempt > 0) return result;
+        if (connection.alive || !options.readOnly || attempt > 0) return result;
       } catch (error) {
-        if (connection.alive || attempt > 0) throw error;
+        if (connection.alive || !options.readOnly || attempt > 0) throw error;
       }
       connection.destroy();
       slot.connection = undefined;
     }
   }
 
-  private withLogin<T extends object>(session: Session, task: (connection: SshConnection) => Promise<T | SshFailure>): Promise<T | SshFailure> {
+  private withLogin<T extends object>(session: Session, task: (connection: SshConnection) => Promise<T | SshFailure>,
+    readOnly: boolean): Promise<T | SshFailure> {
     const signal = session.abort?.signal;
     return this.reuse(session, session.target, async connection => {
       const drop = () => connection.destroy();
       signal?.addEventListener('abort', drop, { once: true });
       try { return this.live(session) ? await task(connection) : failure('cancelled'); }
       finally { signal?.removeEventListener('abort', drop); }
-    }, signal);
+    }, { readOnly, signal, valid: () => this.live(session) });
   }
 
   /**
@@ -353,10 +375,13 @@ export class RemoteInstaller {
       if (slot) { this.savedChecks.delete(key); slot.connection?.end(); }
       return { ok: true };
     }
-    const target = (await this.targets())[hostId as WorkstationId];
-    if (!target || !this.deps.saved().some(row => row.id === hostId)) return failure('not-found');
     let slot = this.savedChecks.get(key);
-    if (!slot) { slot = { owner, hostId: hostId as WorkstationId, target }; this.savedChecks.set(key, slot); }
+    if (!slot) { slot = { owner, hostId: hostId as WorkstationId }; this.savedChecks.set(key, slot); }
+    const target = (await this.targets())[hostId as WorkstationId];
+    if (!target || !this.deps.saved().some(row => row.id === hostId)) {
+      if (this.savedChecks.get(key) === slot) this.savedChecks.delete(key);
+      return failure('not-found');
+    }
     return this.reuse(slot, target, async (connection, hostKey) => {
       try {
         const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target, hostKey,
@@ -369,7 +394,7 @@ export class RemoteInstaller {
         return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : WORKSTATION_COPY.manage.failed,
           ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
       }
-    });
+    }, { readOnly: input.action === 'status', valid: () => this.savedChecks.get(key) === slot });
   }
 
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
@@ -384,6 +409,7 @@ export class RemoteInstaller {
     if (!desktop || typeof input.action !== 'string' || !(NATIVE_ACTIONS as readonly string[]).includes(input.action)) return failure('not-found');
     if (input.action === 'check' && input.run !== undefined &&
         (typeof input.run !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(input.run))) return failure('remote-failed');
+    const readOnly = ['check', 'poll', 'status', 'station-log'].includes(input.action);
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       try {
         const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey,
@@ -467,7 +493,7 @@ export class RemoteInstaller {
         return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请重新连接并查看进度。',
           ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
       }
-    }));
+    }, readOnly));
   }
 
   /** After a committed readdress: the saved host at `target` moves to the host's new origin and certificate, then the

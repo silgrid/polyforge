@@ -8,7 +8,6 @@ import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
 import { otherPfProbe, otherPfRunning } from '../main/other-pf.ts';
 import { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
-export { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
 
 /** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
 const installDir = '/opt/polyforge';
@@ -53,7 +52,11 @@ function checkProgress(mode: NativeCheckMode, run: string,
     }
   };
   return {
-    resolve(id, row) { rows.set(id, row); flush(); },
+    resolve(id, row) {
+      if (!order.includes(id)) throw new Error(`Unknown native check id: ${id}`);
+      rows.set(id, row);
+      flush();
+    },
     list() { return order.flatMap(id => { const row = rows.get(id); return row ? [row] : []; }); },
   };
 }
@@ -508,34 +511,46 @@ export class NativeRemote {
   private async connectPreflight(version: string, installDirUsed: string, hostDir: string,
     owner: NativeConnectInfo['owner'], rootInstall: boolean, progress: CheckProgressSink): Promise<NativePreflight> {
     const ordinary = this.account;
-    const [machine, account, hostJson, keyResult, hostOwner] = await Promise.all([
-      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null),
-      this.output('cat', '--', `${hostDir}/host.json`), this.deps.exec(['cat', '--', `${hostDir}/host-key`], null),
-      this.ownsHost(hostDir, ordinary?.uid ?? '0'),
-    ]);
-    const platform = platformOf(machine);
-    const root = isRoot(account);
     const check = (id: string, ok: unknown, yes: string, no: string) =>
       progress.resolve(id, { id, status: ok ? 'pass' : 'fail', message: ok ? yes : no });
-    check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
-    if (ordinary) {
-      check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
-        `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
-      progress.resolve('root', null);
-    } else {
-      progress.resolve('account', null);
-      check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
-    }
-    check('owner', hostOwner, ownerCopy.pass, ownerCopy.fail);
-    const record = json(hostJson ?? '');
-    const originOk = isRecord(record) && typeof record.origin === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin);
-    const key = keyResult.stdout.replace(/\r?\n$/, '');
-    check('host-files', originOk && keyResult.code === 0 && !keyIssue(key), '主机配置、证书和主机密钥可读取。', '无法读取主机的配置、证书或主机密钥。');
+    let originOk: boolean | undefined, keyOk: boolean | undefined;
+    const settleHostFiles = () => {
+      if (originOk !== undefined && keyOk !== undefined)
+        check('host-files', originOk && keyOk, '主机配置、证书和主机密钥可读取。', '无法读取主机的配置、证书或主机密钥。');
+    };
     if (ordinary && rootInstall) {
       progress.resolve('root-install', { id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
     } else {
       progress.resolve('root-install', null);
     }
+    await Promise.all([
+      this.output('uname', '-sm').then(machine => {
+        const platform = platformOf(machine);
+        check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
+      }),
+      this.deps.exec(['id', '-u'], null).then(account => {
+        const root = isRoot(account);
+        if (ordinary) {
+          check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
+            `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
+          progress.resolve('root', null);
+        } else {
+          progress.resolve('account', null);
+          check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+        }
+      }),
+      this.output('cat', '--', `${hostDir}/host.json`).then(hostJson => {
+        const record = json(hostJson ?? '');
+        originOk = isRecord(record) && typeof record.origin === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin);
+        settleHostFiles();
+      }),
+      this.deps.exec(['cat', '--', `${hostDir}/host-key`], null).then(reply => {
+        const key = reply.stdout.replace(/\r?\n$/, '');
+        keyOk = reply.code === 0 && !keyIssue(key);
+        settleHostFiles();
+      }),
+      this.ownsHost(hostDir, ordinary?.uid ?? '0').then(hostOwner => check('owner', hostOwner, ownerCopy.pass, ownerCopy.fail)),
+    ]);
     const checks = progress.list();
     const connect = await this.connectInfo(version, installDirUsed, hostDir, owner);
     const incompatible = connect.incompatible !== undefined;
