@@ -88,14 +88,13 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
         throw new Error(result.message);
       }
       setPassword('');
-      active.current = result.session;
+      // The session is handed to the dialog before it unmounts this panel; only a failed handoff closes it.
+      attempt.current = undefined;
       setFingerprint(undefined);
       try {
         await onConnected({ session: result.session, target: { host: target.host, port: target.port, user: target.user }, hostKey: result.hostKey });
-        active.current = undefined;
       } catch (failed) {
         void ssh?.close(result.session).catch(() => {});
-        active.current = undefined;
         throw failed;
       }
     }, { key: 'connect', slow: pendingLabel });

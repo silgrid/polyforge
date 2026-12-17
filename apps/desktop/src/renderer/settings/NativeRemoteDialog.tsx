@@ -496,7 +496,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   return <Dialog title={wizardCopy.title} onClose={onClose} size="large">
     <InstallStepBar at={bar.at} error={bar.error} variant={bar.variant} />
-    {pendingAction && <p className="native-wizard-pending" role="status">{pendingAction.label}</p>}
+    {pendingAction && screen !== 'connect' && <p className="native-wizard-pending" role="status">{pendingAction.label}</p>}
     {screen === 'connect' && <SshLoginPanel ssh={ssh}
       initial={target.ok ? { host: target.host, port: target.port, user: target.user } : initial} savedHostId={savedId} chooseAccount={chooseAccount}
       allowPassword={chooseAccount} submitLabel={wizardCopy.connect} trustLabel={wizardCopy.trust}
