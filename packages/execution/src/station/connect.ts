@@ -71,6 +71,33 @@ function parkNote(guard: Guard, run: Run) {
     return `parked:engine: ${decision.why}`;
   }
 }
+export interface MailState {
+  machines: api.MachineStatus[];
+  nonAdmin: boolean;
+}
+export interface MailDeps {
+  listMachines(): Promise<{ machines?: api.MachineStatus[] | null }>;
+  projects(): string[];
+  poll(project: string): Promise<unknown>;
+  log(line: string): void;
+}
+/** One mail poll; a non-admin connection is remembered until reconnect so listMachines is not retried. */
+export async function pollMail(state: MailState, deps: MailDeps): Promise<void> {
+  if (!state.nonAdmin) {
+    try {
+      state.machines = (await deps.listMachines()).machines ?? [];
+    } catch (error) {
+      if (asPfError(error)?.code === 'AUTH-403') {
+        state.nonAdmin = true;
+        state.machines = [];
+        deps.log('此连接不是 AIHub 管理员，跨机器消息不可用');
+      } else {
+        deps.log(errorText(error));
+      }
+    }
+  }
+  for (const project of deps.projects()) await deps.poll(project);
+}
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegistry, taskSlots: TaskSlots,
   opts: EngineInputs, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
@@ -102,7 +129,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
   const headers = new Map<string, LaneHeader[]>();
-  let machines: api.MachineStatus[] = [];
+  const mailState: MailState = { machines: [], nonAdmin: false };
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   const awaitingButler = new Map<string, { project: string; at: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
@@ -311,8 +338,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   let verifying: Promise<number> | undefined;
   let queries: Promise<void> | undefined;
   async function mail() {
-    machines = (await client.listMachines()).machines ?? [];
-    for (const project of c.plan().projects()) await mailbox.poll({ hub, project });
+    await pollMail(mailState, {
+      listMachines: () => client.listMachines(),
+      projects: () => c.plan().projects(),
+      poll: project => mailbox.poll({ hub, project }),
+      log,
+    });
   }
   async function recover() {
     const tickets: string[] = [];
@@ -469,11 +500,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         stallWindowMs: Number(c.live.getStallWindow()) / 1e6 || undefined };
     },
     network() {
-      const ids = machines.map(m => m.id);
+      const ids = mailState.machines.map(m => m.id);
       return { machine, machines: ids, client };
     },
     projectOf(id: string, remote?: string) {
-      if (remote) return machines.some(m => m.id === remote) && c.plan().projects().length === 1 ? c.plan().projects()[0] : undefined;
+      if (remote) return mailState.machines.some(m => m.id === remote) && c.plan().projects().length === 1 ? c.plan().projects()[0] : undefined;
       const session = sessions.store.sessions.get(id);
       if (session?.butler?.cell === hub) return session.butler.project;
       for (const run of guard.list()) if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
