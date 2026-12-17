@@ -88,7 +88,7 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
         throw new Error(result.message);
       }
       setPassword('');
-      // The session is handed to the dialog before it unmounts this panel; only a failed handoff closes it.
+      // The dialog owns the session once onConnected runs; only a failed connect closes it.
       attempt.current = undefined;
       setFingerprint(undefined);
       try {
