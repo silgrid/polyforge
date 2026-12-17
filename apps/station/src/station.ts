@@ -97,9 +97,9 @@ function certExpiryDays(tls: { cert: string } | undefined): number | undefined {
   catch { return undefined; }
 }
 
-/** The workspace directories judged as workspaces here: registered ones on a native host, the workstation root in a container. */
-export function workspaceRootsOf(config: Config, file: ReturnType<typeof configFile>): () => readonly string[] {
-  return () => config.native ? registeredWorkspacePaths(file) : [config.workspace];
+/** The registered workspaces config.toml lists, read through the settings config file interface. */
+export function workspaceRootsOf(file: ReturnType<typeof configFile>): () => readonly string[] {
+  return () => registeredWorkspacePaths(file);
 }
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, providedHarnesses?: ReturnType<typeof createHarnesses>,
@@ -111,7 +111,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // The station's pf (assemble.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? withRegistry(offlinePf());
   const file = configFile(pf.configPath);
-  const roots = workspaceRootsOf(config, file);
+  const roots = workspaceRootsOf(file);
   const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const { executable } = harnesses;
   // Each request is answered on the origin its Host names (origins.ts).

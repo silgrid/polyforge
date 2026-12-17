@@ -67,10 +67,10 @@ test('isolation is refused clearly, with nothing written, when the checkout cann
   mkdirSync(join(repo, 'build'));
   await refused(join(repo, 'build'), /build is not in the last commit/);
   // The root itself inside the repository, or a repository outside the root.
-  await refused(repo, /holds the whole workstation root/, join(repo, 'src'));
+  await refused(repo, /holds the whole registered workspace/, join(repo, 'src'));
   const outside = realpathSync(await mkdtemp(join(tmpdir(), 'pf-isolation-other-')));
   t.after(() => rm(outside, { recursive: true, force: true }));
-  await refused(repo, /is outside the workstation root/, outside);
+  await refused(repo, /is outside the registered workspace/, outside);
   // Nothing was made by any refusal but the build folder's worktree, which was taken back.
   assert.equal(gitIn(repo, 'branch', '--list', 'polyforge/*'), '');
   assert.equal(gitIn(repo, 'worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ')).length, 1);
@@ -90,7 +90,7 @@ test('a worktree lives in the registered workspace holding the repository', asyn
   assert.equal(gitIn(repo, 'rev-parse', info.branch), head);
   assert.ok(plausibleWorktree(info, workspace));
   assert.equal(plausibleWorktree(info, outside), false);
-  await assert.rejects(createWorktree({ cwd: repo, agentId: AGENT, workspaces: [outside] }), /is outside the workstation root/);
+  await assert.rejects(createWorktree({ cwd: repo, agentId: AGENT, workspaces: [outside] }), /is outside the registered workspace/);
 });
 
 test('a run that changed nothing loses its worktree and branch; changes, untracked files or commits keep it', async t => {

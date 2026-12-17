@@ -76,15 +76,16 @@ project.demo.hub = "default"
   const launches = join(queued.capsule_path, 'launches');
   await call('/run/start', { wi: item.slug });
   await call('/run/step', { wi: item.id, step: 'work' });
-  let handed: { socket: string; configDir: string; step?: string } | undefined;
-  const records: { socket: string; configDir: string; step?: string }[] = [];
+  let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
+  const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
   for (let i = 0; i < 200 && !handed; i++) {
     const text = (await readFile(launches, 'utf8').catch(() => '')).trim();
-    if (text) records.push(...text.split('\n').map(line => JSON.parse(line) as { socket: string; configDir: string; step?: string }));
+    if (text) records.push(...text.split('\n').map(line => JSON.parse(line) as { socket: string; configDir: string; workspaces?: string; step?: string }));
     handed = records.findLast(entry => entry.step === 'work');
     if (!handed) await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.ok(handed, `the step process never started\n${logs.join('\n')}\nlaunches:\n${records.map(r => JSON.stringify(r)).join('\n')}`);
   assert.equal(handed.socket, join(state, 'engine/daemon.sock'), 'the socket is the account\'s, not the state directory\'s');
   assert.equal(handed.configDir, join(state, 'config'), 'the config directory is the account\'s, not the state directory\'s');
+  assert.equal(handed.workspaces, JSON.stringify([root]), 'the step carries only the registered workspaces');
 });

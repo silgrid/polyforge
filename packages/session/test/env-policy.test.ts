@@ -17,6 +17,10 @@ test('only interactive profiles inherit unlisted variables and the two harnesses
   assert.equal(launchEnvironment('pi', interactive, base).NODE_ENV, 'test');
   assert.deepEqual(launchEnvironment('pi', step, base, { PI_LOCAL: 'yes', PF_STEP: 'no' }), { HOME: '/tmp', PI_LOCAL: 'yes', PF_STEP: 'verify' });
   assert.deepEqual(launchEnvironment('claude', step, base), { HOME: '/tmp', PF_STEP: 'verify' });
+  const withWorkspaces = { HOME: '/tmp', PF_STATION_WORKSPACES: '["/stale"]' };
+  assert.deepEqual(launchEnvironment('pi', step, withWorkspaces), { HOME: '/tmp', PF_STEP: 'verify' });
+  assert.deepEqual(launchEnvironment('pi', { ...step, env: { PF_STEP: 'verify', PF_STATION_WORKSPACES: '["/workspace/osp-ws"]' } }, withWorkspaces),
+    { HOME: '/tmp', PF_STEP: 'verify', PF_STATION_WORKSPACES: '["/workspace/osp-ws"]' });
   assert.throws(() => launchEnvironment('pi', { ...step, env: { PF_UNLISTED: 'no' } }, base));
 });
 

@@ -14,7 +14,7 @@ import { configFile, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
-import { freezeSettings, isRepoClone, repoCloneDir, taskModels } from '@polyforge/workspace';
+import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
   runTools, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
@@ -137,7 +137,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
     runner: new ExecRunner({ piBin: cfg.piBin, claudeBin: () => c.live.getClaudeBin(), claudeConfigDir: claudeConfigDir(),
       piAgentDir: stepAgentDir(stepAgent), daemonID: machine, socketPath: cfg.socketPath, hub, tokens,
-      envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {} }),
+      envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {},
+      workspaceRoots: () => registeredWorkspacePaths(file) }),
     resolve: async project => {
       const list = taskModels(settings(project));
       if (!list?.length) throw new Error(`task model candidates for project ${project} are not configured: set task.models, project models or host.default_models in config.toml`);
@@ -264,6 +265,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const window = cfg.supervision.toolWindowMs;
       return { language: c.live.getAgentLanguage(), stepAgent, stationPath: opts.env.PATH, commandPath: c.core.commandPath,
         env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
+        PF_STATION_WORKSPACES: JSON.stringify(registeredWorkspacePaths(file)),
         ...(opts.env.POLYFORGE_CONFIG_DIR && { POLYFORGE_CONFIG_DIR: opts.env.POLYFORGE_CONFIG_DIR }),
         ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };

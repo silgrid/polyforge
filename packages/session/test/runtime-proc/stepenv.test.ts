@@ -56,6 +56,15 @@ test('the station\'s POLYFORGE_CONFIG_DIR travels as an addition and replaces th
   assert.equal(env.POLYFORGE_CONFIG_DIR, '/state/config');
 });
 
+test('the registered workspace list travels as an addition only', { timeout: 10_000 }, () => {
+  assert.ok(isStepEnvPfName('PF_STATION_WORKSPACES'));
+  const env = stepEnv({
+    base: { PATH: '/usr/bin', PF_STATION_WORKSPACES: '["/stale"]' },
+    additions: { PF_STATION_WORKSPACES: '["/workspace/osp-ws"]' }, secrets: [],
+  });
+  assert.deepEqual(env, { PATH: '/usr/bin', PF_STATION_WORKSPACES: '["/workspace/osp-ws"]' });
+});
+
 test('a task agent carries its scratch pair; an inherited copy never passes', { timeout: 10_000 }, () => {
   for (const name of ['PF_SCRATCH_DIR', 'PF_SCRATCH_RAW_DIR']) assert.ok(isStepEnvPfName(name), name);
   const env = stepEnv({

@@ -393,7 +393,8 @@ echo $$ > ${pidFile}
 while [ ! -e ${release} ]; do sleep 0.05; done
 echo '{"type":"message_update","usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0}}'
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}'
-`, { tokens, hub: 'cell-g6', daemonID: 'm-g6', socketPath: '/data/station.sock', baseEnv: () => station, envSecrets: () => ['fake-push-e8'] });
+`, { tokens, hub: 'cell-g6', daemonID: 'm-g6', socketPath: '/data/station.sock', baseEnv: () => station, envSecrets: () => ['fake-push-e8'],
+    workspaceRoots: () => ['/workspace/osp-ws'] });
   const running = r.run(never, await piSpec(t, 1000, { taskID: 'task_00000000000000e8', workItem: 'wi_g6', attempt: 2 }));
   let pid = 0;
   for (let i = 0; i < 200 && pid === 0; i++) {
@@ -417,6 +418,7 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
   assert.ok(environ.includes('PF_TASK_ID=task_00000000000000e8') && environ.includes('PF_DAEMON_ID=m-g6') && environ.includes('PF_DAEMON_SOCKET=/data/station.sock'));
   // the station's own config directory reaches the task's pf as an addition, not as an inherited copy
   assert.ok(environ.includes('POLYFORGE_CONFIG_DIR=/state/config'), 'no POLYFORGE_CONFIG_DIR');
+  assert.ok(environ.includes('PF_STATION_WORKSPACES=["/workspace/osp-ws"]'), 'no PF_STATION_WORKSPACES');
   await writeFile(release, '');
   const { err } = await running;
   assert.equal(err, null);

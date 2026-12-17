@@ -180,8 +180,8 @@ export async function createWorktree(input: { cwd: string; agentId: string; root
   const workspace = workspaces.filter(path => contains(path, toplevel)).sort((a, b) => b.length - a.length)[0];
   if (!workspace) {
     throw new WorktreeRefused(workspaces.some(path => toplevel === path || contains(toplevel, path))
-      ? `Agent isolation: the git repository ${toplevel} holds the whole workstation root; isolation needs a repository inside a workspace.`
-      : `Agent isolation: the git repository ${toplevel} is outside the workstation root${workspaces.length === 1 ? ` ${workspaces[0]}` : 's'}.`);
+      ? `Agent isolation: the git repository ${toplevel} holds the whole registered workspace; isolation needs a repository inside a workspace.`
+      : `Agent isolation: the git repository ${toplevel} is outside the registered workspace${workspaces.length === 1 ? ` ${workspaces[0]}` : 's'}.`);
   }
   let base: string;
   try {

@@ -152,6 +152,8 @@ export interface ExecRunnerOptions {
   baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
   /** the owner's Pi variables a pi task carries under the names below (runtime Config.piEnv); unset, none */
   piEnv?: (() => Readonly<Record<string, string>>) | null;
+  /** the registered workspace paths for sub-agent worktree isolation (PF_STATION_WORKSPACES); unset, absent */
+  workspaceRoots?: (() => readonly string[]) | null;
   /**
    * classifies a failed run's exit facts into the step's failure cause (G9FIX: the station binds the driver's one
    * classifier, the driver loop's classifyExitFacts, over the Host's live added patterns); null = unclassified ("")
@@ -227,6 +229,7 @@ export class ExecRunner implements Runner {
     if (spec.scratchRawDir !== '') additions[EnvScratchRawDir] = spec.scratchRawDir;
     additions[EnvTaskToken] = dispatchSecret;
     if (o.nodeCompileCacheDir) additions[EnvNodeCompileCache] = o.nodeCompileCacheDir;
+    if (o.workspaceRoots) additions.PF_STATION_WORKSPACES = JSON.stringify(o.workspaceRoots());
     const env = taskEnvironment(spec.candidate, this.#base(), additions, o.envSecrets?.(),
       harnessOf(spec.candidate.harness) === harnessPi ? o.piEnv?.() : undefined);
     return { bin: bin!, args, cwd: spec.workDir, env };

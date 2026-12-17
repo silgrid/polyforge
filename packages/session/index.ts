@@ -94,7 +94,7 @@ export type SessionOptions = {
     protectedPath(root: string): boolean;
     disabledAt(cwd: string): boolean | undefined;
     deletedAt(cwd: string): string | undefined;
-    /** The workspaces worktrees may live in: registered ones on a native host, the workstation root in a container. */
+    /** The registered workspaces worktrees may live in. */
     roots?(): readonly string[];
   };
   /** What else holds a workspace back besides its sessions (its open terminals); its count names them. */

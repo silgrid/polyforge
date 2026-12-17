@@ -29,7 +29,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
   config.pfCalls = assembleCalls({ engine: () => current?.router ?? null, down: () => down, env: pfEnv(), configPath,
     retry: () => schedule(engineRetrySoonMs) });
   config.engineDown = () => current ? undefined : engineDownText(down);
-  const roots = workspaceRootsOf(config, file);
+  const roots = workspaceRootsOf(file);
   const harnesses = createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const piEnv = () => piVariables(config.state);
   const adapters = {

@@ -83,6 +83,7 @@ header keys.
 | `PF_LANE_DIR` | Frozen lane directory. |
 | `PF_STEP` | Step ID. |
 | `PF_ROUND` | Dispatch round. |
+| `PF_STATION_WORKSPACES` | Registered workspace paths (JSON array) for sub-agent worktree isolation. |
 | `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. |
 
 The deploy procedure uses the connection's protocol names (Cell means hub).
