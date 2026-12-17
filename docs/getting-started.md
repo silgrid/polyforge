@@ -130,12 +130,21 @@ updates — live on Settings › Host › This host.
 
 ## 4. Bind a workspace to an AIHub project
 
-In the side panel, choose **+** (**Add workspace**). Select an existing
-writable directory or enter its absolute path on the selected host, then
-choose **Register**. For a remote host, use the server's path, not your
-Mac's. Registration initializes the workspace layout; it does not bind
-projects. If initialization fails, correct the reported problem and retry
-initialization in Settings › Workspaces.
+In the side panel, choose **+** (**Add workspace**). The **Add workspace**
+dialog browses directories on the selected host: use the path field and
+**Go**, breadcrumbs or **Parent directory**, single-click a directory to
+select it, double-click or press Enter to enter it, or use **New folder** to
+create one empty folder under the current directory and select it, then
+choose **Add this directory**. For a remote host, this is the server's
+filesystem, not your Mac's. The dialog opens at the parent of the last
+registered workspace, or at the host account's home directory. Protected
+directories, registered workspaces and nested directories are marked in
+place and cannot be added; on a macOS native host only folders under the
+account's home directory can be chosen. The footer notes that registration
+creates `scratch/` and `www/` in the directory without changing existing
+files, and does not bind a project. Registration initializes the workspace
+layout; it does not bind projects. If initialization fails, correct the
+reported problem and retry initialization in Settings › Workspaces.
 
 Scan the directory with the owner and select only the projects they want
 to bind. Registration does not sync local folders to AIHub. If a project

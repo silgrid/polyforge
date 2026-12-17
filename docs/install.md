@@ -187,16 +187,41 @@ installed again. The host's health page warns while the certificate has
 
 ### Register or deregister a workspace
 
-After signing into the Linux host page as its owner, open **设置 → 工作空间**
-(Settings → Workspaces) and choose **添加工作空间** (Add workspace). Enter an
-existing, absolute directory path on the Linux host, not on the desktop
-running the client. In the desktop app, for a host it saved an SSH target
-for, **浏览主机文件夹…** (browse host folders) lists the host's directories
-over SFTP as the SSH account sees them; any directory under `/` except `/`
-itself can be chosen. A browser only takes a typed path. The host
-checks access, rejects protected or overlapping paths, and registers the
-real directory without creating files, initializing it or changing project
-bindings.
+After signing into the host page as its owner, open **设置 → 工作空间**
+(Settings → Workspaces) and choose **添加工作空间** (Add workspace). The
+dialog browses directories on the host itself, not on the client, through
+the host's `GET /api/workspaces/browse` and `POST /api/workspaces/folder`;
+the desktop app, a browser and a phone all use the same dialog. It opens at
+the parent of the most recently registered workspace, or at the host
+account's home directory. The path field and **转到** (Go), breadcrumbs,
+**上级目录** (Parent) and **显示隐藏目录** (Show hidden directories) move
+between directories; single-click selects a directory, double-click or
+Enter enters it, and **＋ 新建文件夹** (New folder) creates one empty folder
+in the current directory and selects it. Protected directories, registered
+workspaces and directories that contain or sit inside a registered one
+are marked in place with their reason; a protected directory itself can
+be opened, while the inside of protected roots such as `/proc`, `/sys` and
+`/dev` cannot, and protected, registered or nested directories cannot be
+added. New folder creates only an empty directory, initializes nothing and
+registers nothing; a repeat with an existing directory name is idempotent,
+and a file or symlink of that name is refused. The selection bar shows the
+full path and verdict, and **添加此目录** (Add this directory) is enabled
+only for `ok`; a failed registration shows the host's reason in the dialog
+and leaves it open, and closing the dialog lets a registration already in
+progress finish with a notification. The footer says that registration
+creates `scratch/` and `www/` in the directory, does not change existing
+files, and does not bind a project. On a macOS native host only folders
+under the account's home directory can be chosen; anything outside it is
+protected and refused on registration as well.
+
+Registration still uses `POST /api/workspaces/register`: the host checks
+access and permissions, rejects protected or overlapping paths, and
+registers the real directory, initializing the workspace layout (`scratch/`,
+`www/` and the explanatory files) without changing existing files or
+binding projects. The picker routes require the host owner's login (browse
+is read-only; creating a folder is a same-origin write). If initialization
+fails, correct the reported problem and retry initialization in
+Settings › Workspaces.
 
 To remove it from the workspace list, choose **维护 → 注销工作空间**
 (Maintenance → Deregister workspace). This preserves directories, files,
