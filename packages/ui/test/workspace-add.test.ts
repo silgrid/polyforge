@@ -22,7 +22,11 @@ test('the copy table keeps the owner wording and every protected reason', () => 
   assert.equal(WORKSPACE_ADD_COPY.verdict.protected['mac-home'], '× Mac 上只能选家目录下的文件夹。'); assert.equal(WORKSPACE_ADD_COPY.errors.pathInvalid, '请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。');
   assert.equal(WORKSPACE_ADD_COPY.verdict['contains-registered']('a、b'), '! 已包含已登记的工作空间 a、b，不能整个登记');
   assert.equal(WORKSPACE_ADD_COPY.verdict['inside-registered']('work'), '× 它位于已登记的工作空间 work 内，不能重复登记或嵌套。请选其他文件夹。');
-  assert.deepEqual(Object.keys(WORKSPACE_ADD_COPY.protectedTags).sort(), ['home', 'host-install', 'host-state', 'library', 'mac-home', 'pf-config', 'root', 'system']);
+  assert.equal(WORKSPACE_ADD_COPY.errors.nameInvalid, '名称不能为空，不能含 /、"、\\ 或控制字符，且不超过 64 个字符。');
+  assert.equal(WORKSPACE_ADD_COPY.protectedTags['name-invalid'], '名称不支持');
+  assert.equal(WORKSPACE_ADD_COPY.verdict.protected['name-invalid'], '× 这个目录名不能登记，名称含不支持的字符或超过 64 个字符。请换一个文件夹。');
+  assert.deepEqual(Object.keys(WORKSPACE_ADD_COPY.protectedTags).sort(),
+    ['home', 'host-install', 'host-state', 'library', 'mac-home', 'name-invalid', 'pf-config', 'root', 'system']);
 });
 test('verdict notes, tones and button readiness follow the host verdict', () => {
   assert.equal(verdictNote({ state: 'ok' }), '✓ 可以登记'); assert.equal(verdictNote({ state: 'protected', reason: 'root' }), WORKSPACE_ADD_COPY.verdict.protected.root); assert.equal(verdictNote({ state: 'registered', workspace: { path: '/a', name: 'a' } }), '× 这个目录已登记为工作空间。');
@@ -43,7 +47,8 @@ test('browse selections follow initialPath, preserved entries and a newly create
 });
 test('folder names validate locally and failed creation keeps the row open and its input', () => {
   assert.equal(folderNameProblem('   ', false), WORKSPACE_ADD_COPY.errors.nameRequired);
-  for (const bad of ['.', '..', 'a/b', 'a\nb', 'x'.repeat(256)]) assert.equal(folderNameProblem(bad, true), WORKSPACE_ADD_COPY.errors.nameInvalid, bad);
+  for (const bad of ['.', '..', 'a/b', 'a\nb', 'a"b', 'a\\b', 'x'.repeat(65)]) assert.equal(folderNameProblem(bad, true), WORKSPACE_ADD_COPY.errors.nameInvalid, bad);
+  assert.equal(folderNameProblem('x'.repeat(64), true), undefined);
   assert.equal(folderNameProblem('.hidden', false), WORKSPACE_ADD_COPY.errors.nameDot); assert.equal(folderNameProblem('.hidden', true), undefined);
   const opened = { ...openedFolderCreate, name: 'new-project' };
   assert.deepEqual(folderCreateStarted(opened), { open: true, name: 'new-project', busy: true });

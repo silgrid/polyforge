@@ -700,7 +700,8 @@ export function createFixture({ tls, assets } = {}) {
       return at === '/' || at === root || at === home || [...spaces.directories, ...spaces.list.map(item => item.path)].map(normalize).some(item => under(item, at)); };
     const isDirectoryPath = path => !spaces.files.has(normalize(path)) && known(path);
     const validBrowsePath = value => typeof value === 'string' && value.length <= 4096 && value.startsWith('/') && value.isWellFormed() && !/[\x00-\x1f\x7f]/.test(value);
-    const validFolderName = value => typeof value === 'string' && value.length > 0 && value.isWellFormed() && Buffer.byteLength(value) <= 255 && !value.includes('/') && !/\p{Cc}/u.test(value) && value !== '.' && value !== '..';
+    const validFolderName = value => typeof value === 'string' && value.length > 0 && value.isWellFormed() && value.length <= 64 && Buffer.byteLength(value) <= 255 &&
+      !value.includes('/') && !/["\\]/.test(value) && !/\p{Cc}/u.test(value) && value !== '.' && value !== '..';
     function listDirectory(current, hidden) {
       const names = new Map();
       for (const item of [...spaces.directories, ...spaces.list.map(row => row.path)].map(normalize)) {
@@ -746,7 +747,7 @@ export function createFixture({ tls, assets } = {}) {
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['parent', 'name', 'hidden'].includes(key))) return refuse(400, '需要 parent、name 与可选的 hidden。');
       if (body.hidden !== undefined && typeof body.hidden !== 'boolean') return refuse(400, 'hidden 须为 true 或 false。');
       if (!validBrowsePath(body.parent)) return refuse(400, '需要绝对目录 parent。');
-      if (!validFolderName(body.name)) return refuse(400, '名称不能为空、不能含 / 或控制字符，且不能是 . 或 ..，最多 255 字节。');
+      if (!validFolderName(body.name)) return refuse(400, '名称不能为空、不能含 /、"、\\ 或控制字符，且不能是 . 或 ..，最多 64 个字符。');
       if (body.name.startsWith('.') && body.hidden !== true) return refuse(400, '名称不能以 . 开头，除非显示隐藏目录。');
       const parent = realPath(body.parent);
       if (spaces.files.has(parent)) return refuse(409, '路径不是目录。');
