@@ -150,7 +150,7 @@ export type SshFailure = {
   /** What the failed command printed (its last lines), for 「详情」 to show and copy. */
   detail?: string;
   /** A structured refusal the page branches on instead of comparing sentences. */
-  reason?: 'not-installed';
+  reason?: 'not-installed' | 'root-install';
 };
 export type SshResult<T extends object = object> = ({ ok: true } & T) | SshFailure;
 
@@ -176,7 +176,7 @@ export type RemoteInstall = {
    * (and `replace` for a changed one). A password login adds the app key to /root/.ssh/authorized_keys and checks it.
    * `attempt`: the page's id for this login, which close() abandons while it runs (16–64 of A–Z a–z 0–9 _ -).
    */
-  connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean; attempt?: string; savedHostId?: WorkstationId }):
+  connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean; attempt?: string }):
     Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>>;
   /** The shared AIHubs' SSH targets saved in this Mac app, by AIHub address (aihubAddress). Absent before rc.1. */
   aihubTargets?(): Promise<Record<string, SshTarget>>;

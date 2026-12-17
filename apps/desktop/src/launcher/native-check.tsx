@@ -16,14 +16,22 @@ export async function openNativeCheck(trigger: HTMLButtonElement, row: LauncherW
     trigger.focus();
   };
   const setup = window.polyforgeLauncher.nativeSetup;
-  root.render(<HostCheckWindow bridge={setup} ssh={setup} savedHostId={row.id} name={row.name}
+  const target = await window.polyforgeLauncher.manageWorkstation(row.id).catch(() => null);
+  root.render(<HostCheckWindow bridge={setup} ssh={setup} savedHostId={row.id} initial={target ?? undefined} name={row.name}
     entryDown={row.status !== 'online'}
     onManage={() => {
-      void window.polyforgeLauncher.manageWorkstation(row.id).catch(() => null).then(target => {
-        close();
-        return import('./native-manage.tsx').then(({ openNativeManage }) => openNativeManage(trigger, row.name, target ?? undefined, row.id));
-      }).catch(() => {});
+      close();
+      void import('./native-manage.tsx').then(({ openNativeManage }) => openNativeManage(trigger, row.name, target ?? undefined));
     }}
-    onStarted={() => { void window.polyforgeLauncher.refreshWorkstations().catch(() => {}); }}
+    onStarted={async () => {
+      await window.polyforgeLauncher.refreshWorkstations().catch(() => {});
+      try {
+        const result = await window.polyforgeLauncher.openWorkstation(row.id);
+        if (!result.ok) return result.message;
+      } catch {
+        return '无法打开主机，请重试。';
+      }
+      close();
+    }}
     onClose={close} />);
 }

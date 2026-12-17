@@ -28,7 +28,7 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
         localAction: async () => ({ ok: true }),
         nativeSetup: {
           identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
-          connect: async (input: { trust?: string; savedHostId?: string; attempt: string }) => {
+          connect: async (input: { trust?: string; attempt: string }) => {
             calls.push(['connect', input]);
             if (input.trust === undefined) return { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
             if (input.trust !== hostKey.fingerprint) return { ok: false, code: 'host-changed', hostKey: { ...hostKey, fingerprint: 'SHA256:other' }, message: '服务器指纹变了。' };
@@ -72,9 +72,9 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
       ['action', { action: 'open', name: '203.0.113.10', savedId: 'r-box', recover: true }]);
     const connects = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-      .filter(call => call[0] === 'connect').map(call => call[1] as { trust?: string; savedHostId?: string }));
-    expect(connects.every(input => input.savedHostId === 'r-box')).toBe(true);
+      .filter(call => call[0] === 'connect').map(call => call[1] as { trust?: string; replace?: boolean }));
     expect(connects.map(input => input.trust)).toEqual([undefined, 'SHA256:row-fingerprint']);
+    expect(connects.some(input => input.replace === true)).toBe(false);
     // The open action's pushed row update removes the offline badge; the launcher dialog closes after opening.
     await expect(dialog).toHaveCount(0);
     await expect(page.locator('#hosts li').filter({ hasText: 'box' }).locator('.badge')).toHaveCount(0);
@@ -101,9 +101,9 @@ test('a changed host key and a rejected password keep the login open with their 
         removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
         nativeSetup: {
           identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
-          connect: async (input: { host: string; trust?: string }) => {
+          connect: async (input: { host: string; trust?: string; replace?: boolean }) => {
             calls.push(input);
-            if (input.host === 'changed.example' && input.trust === undefined) {
+            if (input.host === 'changed.example' && (input.trust === undefined || input.replace !== true)) {
               return { ok: false, code: 'host-changed', hostKey: newKey, knownHostKey, message: '服务器指纹变了（重装或被冒充），请先在服务器上核对。' };
             }
             if (input.host === 'reject.example') return { ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。', field: 'password' };
@@ -135,8 +135,8 @@ test('a changed host key and a rejected password keep the login open with their 
     await expect(trust).toBeDisabled();
     await dialog.getByRole('checkbox', { name: '我已在服务器上核对' }).check();
     await trust.click();
-    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as { trust?: string }[])
-      .some(input => input.trust === 'SHA256:new'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as { trust?: string; replace?: boolean }[])
+      .some(input => input.trust === 'SHA256:new' && input.replace === true))).toBe(true);
     await dialog.getByLabel('关闭').click();
     await expect(dialog).toHaveCount(0);
     // A rejected password keeps its server sentence beside the button.
@@ -463,7 +463,7 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
   }
 });
 
-test('a saved row\'s 检查 opens the status window, polls serially after 启动 and refreshes the list', async ({ page }) => {
+test('a saved row\'s 检查 starts the host and opens it once the services are ready', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
   try {
@@ -502,7 +502,8 @@ test('a saved row\'s 检查 opens the status window, polls serially after 启动
           dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
           workstations: async () => rows,
           refreshWorkstations: async () => { calls.push(['refresh-workstations']); return rows; },
-          openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+          openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+          manageWorkstation: async () => null,
           removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }),
           localAction: async () => ({ ok: true }),
           nativeSetup: {
@@ -510,6 +511,7 @@ test('a saved row\'s 检查 opens the status window, polls serially after 启动
             action: async () => ({ ok: true }),
             check: async (hostId: string, input: { action: string }) => {
               calls.push([hostId, input]);
+              if (input.action === 'close') return { ok: true };
               if (input.action === 'start-host') { started = true; return { ok: true, start: { started: true } }; }
               metrics.times.push(Date.now());
               metrics.current++;
@@ -544,19 +546,20 @@ test('a saved row\'s 检查 opens the status window, polls serially after 启动
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls')), { timeout: 12_000 })
       .toContainEqual(['refresh-workstations']);
-    await expect(dialog.getByText('运行中').first()).toBeVisible({ timeout: 12_000 });
+    await expect(dialog).toHaveCount(0, { timeout: 12_000 });
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['open', 'r-box']);
     const metrics = await page.evaluate(() => Reflect.get(window, 'checkMetrics') as { times: number[]; maxConcurrent: number });
     expect(metrics.maxConcurrent).toBe(1);
     expect(metrics.times.length).toBeGreaterThanOrEqual(3);
     expect(metrics.times.at(-1)! - metrics.times.at(-2)!).toBeGreaterThanOrEqual(2_400);
-    await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
     // The supervisor is running while station crashed: the window shows the reason and logs, never 启动.
     await page.evaluate(() => (Reflect.get(window, 'setDegraded') as () => void)());
-    await dialog.getByRole('button', { name: '刷新', exact: true }).click();
-    await expect(dialog).toContainText('pf daemon: crash loop');
-    await expect(dialog).toContainText('station crash tail');
-    await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
-    await dialog.getByLabel('关闭').click();
+    await page.getByRole('button', { name: '检查', exact: true }).click();
+    const crashed = page.getByRole('dialog', { name: '检查 box' });
+    await expect(crashed).toContainText('pf daemon: crash loop');
+    await expect(crashed).toContainText('station crash tail');
+    await expect(crashed.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+    await crashed.getByLabel('关闭').click();
     // A paused host with an interrupted operation offers 管理主机 and never 启动.
     await page.evaluate(() => (Reflect.get(window, 'setPaused') as () => void)());
     await page.getByRole('button', { name: '检查', exact: true }).click();
@@ -577,7 +580,8 @@ test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when 
     await page.addInitScript(() => {
       const noop = () => {};
       const calls: unknown[] = [];
-      Object.assign(window, { checkCalls: calls, polyforgeLauncher: {
+      let reason = 'not-installed';
+      Object.assign(window, { checkCalls: calls, setCheckReason: (value: string) => { reason = value; }, polyforgeLauncher: {
         dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
         workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.31:8443',
           current: false, status: 'offline', offlineReason: 'disconnected' }],
@@ -589,7 +593,8 @@ test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when 
           check: async (hostId: string, input: { action: string }) => {
             calls.push([hostId, input]);
             if (input.action === 'close') return { ok: true };
-            return { ok: false, code: 'remote-failed', reason: 'not-installed', message: '主机尚未安装或当前版本无效。' };
+            return { ok: false, code: 'remote-failed', reason,
+              message: reason === 'root-install' ? '这台主机由 root 安装，请用 root 登录' : '主机尚未安装或当前版本无效。' };
           },
         },
       } });
@@ -607,6 +612,63 @@ test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when 
     await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
     await dialog.getByLabel('关闭').click();
     await expect(dialog).toHaveCount(0);
+    // An ordinary account over a root install gets its own sentence rather than 尚未安装.
+    await page.evaluate(() => (window as unknown as { setCheckReason(value: string): void }).setCheckReason('root-install'));
+    await page.getByRole('button', { name: 'box 的更多操作' }).click();
+    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+    const rootInstall = page.getByRole('dialog', { name: '检查 box' });
+    await expect(rootInstall.getByRole('alert')).toHaveText('这台主机由 root 安装，请用 root 登录');
+    await expect(rootInstall.getByLabel('服务器地址')).toHaveCount(0);
+    await expect(rootInstall.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+    await rootInstall.getByLabel('关闭').click();
+    await expect(rootInstall).toHaveCount(0);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('the check window prefills the saved SSH target and shows the port-aware host-key command', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const calls: unknown[] = [];
+      Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.32:8443',
+          current: false, status: 'offline', offlineReason: 'disconnected' }],
+        refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
+        manageWorkstation: async (id: string) => { calls.push(['manage', id]); return { host: '203.0.113.32', port: 22022, user: 'root' }; },
+        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+        nativeSetup: {
+          identity: async () => ({}),
+          connect: async (input: unknown) => {
+            calls.push(input);
+            return { ok: false, code: 'host-unknown', hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture' }, message: '请核对指纹' };
+          },
+          close: async () => {},
+          action: async () => ({ ok: true }),
+          check: async (_hostId: string, input: { action: string }) => input.action === 'close'
+            ? { ok: true } : { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: 'box 的更多操作' }).click();
+    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '检查 box' });
+    await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.32');
+    await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22022');
+    await expect(dialog.getByLabel('登录账户')).toHaveValue('root');
+    await dialog.getByRole('button', { name: '登录并检查' }).click();
+    await expect(dialog.getByText('首次连接 203.0.113.32:22022')).toBeVisible();
+    await expect(dialog.getByText('ssh-keyscan -p 22022 -t ed25519 localhost 2>/dev/null | ssh-keygen -lf -')).toBeVisible();
+    await expect(dialog.getByText('经端口映射时请用服务器上 sshd 的端口。')).toBeVisible();
+    const connect = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[])
+      .find(entry => typeof entry === 'object' && entry !== null && 'attempt' in entry));
+    expect(connect).not.toHaveProperty('savedHostId');
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });

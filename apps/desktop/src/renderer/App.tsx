@@ -128,13 +128,21 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
     { name: string; session: string }>();
   // 「检查」窗口：主机菜单的行条目，或断连条的按钮。当前宿主行按 origin 匹配。
-  const [hostCheck, setHostCheck] = useState<ClientWorkstation>();
+  const [hostCheck, setHostCheck] = useState<{ row: ClientWorkstation; target?: { host: string; port: number; user: string } }>();
   const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const checkableRow = (() => {
     const row = hosts?.current ?? hosts?.rows?.find(item => item.origin === origin);
     return row && !row.local && !row.legacy && !phone && nativeAvailable && nativeRemote ? row : undefined;
   })();
-  const liveCheckRow = hostCheck === undefined ? undefined : hosts?.rows?.find(item => item.id === hostCheck.id) ?? hostCheck;
+  const liveCheckRow = hostCheck === undefined ? undefined : hosts?.rows?.find(item => item.id === hostCheck.row.id) ?? hostCheck.row;
+  const openHostCheck = (row: ClientWorkstation) => {
+    const pending = remoteInstallBridge()?.targets().catch(() => undefined);
+    if (!pending) { setHostCheck({ row }); return; }
+    void pending.then(targets => {
+      const target = targets?.[row.id];
+      setHostCheck({ row, ...(target !== undefined && { target }) });
+    });
+  };
   const openNativeManage = async (row: ClientWorkstation) => {
     if (row.local || row.legacy || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
     const targets = await remoteInstallBridge()?.targets().catch(() => undefined);
@@ -149,7 +157,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
-    <ConnectionBar onCheck={checkableRow ? () => setHostCheck(checkableRow) : undefined} />
+    <ConnectionBar onCheck={checkableRow ? () => openHostCheck(checkableRow) : undefined} />
     <SessionNavigation state={state} />
     {!railFolded && <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />}
     <header className="shell-topbar">
@@ -161,7 +169,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onNative={nativeAvailable ? () => { setSettings(undefined); setMobileNav(false); setDialog('native-remote'); } : undefined}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => void openNativeManage(row)}
-        onCheck={nativeAvailable && nativeRemote ? row => setHostCheck(row) : undefined} />}
+        onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
@@ -345,12 +353,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
       onClose={() => setDialog(undefined)} />}
     {nativeManage && nativeRemote && ('row' in nativeManage
       ? <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh}
-        entry={{ name: nativeManage.row.name, online: nativeManage.row.status !== 'offline' }} initial={nativeManage.target}
-        savedHostId={nativeManage.row.id} onClose={() => setNativeManage(undefined)} />
-      : <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh} entry={{ name: nativeManage.name, online: true }}
+        entry={{ name: nativeManage.row.name }} initial={nativeManage.target}
+        onClose={() => setNativeManage(undefined)} />
+      : <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh} entry={{ name: nativeManage.name }}
         attached={{ session: nativeManage.session }} onClose={() => setNativeManage(undefined)} />)}
     {hostCheck && liveCheckRow && nativeRemote && <HostCheckWindow bridge={nativeRemote} ssh={nativeSsh}
-      savedHostId={hostCheck.id} name={liveCheckRow.name} entryDown={liveCheckRow.status !== 'online' || link.down}
+      savedHostId={hostCheck.row.id} initial={hostCheck.target} name={liveCheckRow.name}
+      entryDown={liveCheckRow.status !== 'online' || link.down}
       onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
       onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
     {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate bridge={nativeRemote} />}

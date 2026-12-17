@@ -31,9 +31,9 @@ export type NativeHostErrorCode = 'fetch' | 'digest' | 'layout' | 'prepare-exit'
 export type NativePrepareStep = 'recheck' | 'download' | 'verify' | 'unpack';
 export type NativePrepareCode = NativeHostErrorCode | 'preflight-failed';
 export class NativeClientError extends Error {
-  reason?: 'not-installed';
+  reason?: 'not-installed' | 'root-install';
   code?: NativeHostErrorCode;
-  constructor(message: string, reason?: 'not-installed', code?: NativeHostErrorCode) {
+  constructor(message: string, reason?: 'not-installed' | 'root-install', code?: NativeHostErrorCode) {
     super(message); this.reason = reason; this.code = code;
   }
 }
@@ -726,6 +726,9 @@ export class NativeRemote {
     const current = `${this.installDir}/current`;
     const reply = await this.deps.exec([`${current}/runtime/bin/node`, `${current}/hostop/hostop.mjs`, 'status'], null);
     if (reply.code === 127 || /No such file|not found/i.test(reply.stderr) && reply.stderr.includes(`${current}/`)) {
+      if (this.account && await this.rootLayoutSeen()) {
+        throw new NativeClientError(WORKSTATION_COPY.wizard.rootInstallBlocked, 'root-install');
+      }
       throw new NativeClientError(WORKSTATION_COPY.check.notInstalled, 'not-installed');
     }
     const value = reply.code === 0 ? json(reply.stdout.trim()) : undefined;

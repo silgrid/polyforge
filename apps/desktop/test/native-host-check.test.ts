@@ -7,6 +7,7 @@ import type { HostStatus } from '@polyforge/host';
 import { hostBusyMessage, hostReady } from '../src/shared/host-ready.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
+import { fingerprint } from '../src/main/ssh-session.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { code, installer, session, sshServer, until } from './remote-install-fixture.ts';
 
@@ -145,6 +146,30 @@ test('an uninstalled host carries the structured reason from both status paths',
     assert.equal(refused.ok, false);
     assert.deepEqual(refused.ok === false && { code: refused.code, reason: refused.reason, message: refused.message },
       { code: 'remote-failed', reason: 'not-installed', message: WORKSTATION_COPY.check.notInstalled });
+  }
+});
+
+test('an ordinary account over a root install gets root-install from both status paths', async t => {
+  const server = await sshServer({ exec: script => {
+    if (script.includes("'getent' 'passwd' 'fixture'")) return { stdout: 'fixture:x:1000:1000::/home/fixture:/bin/bash\n' };
+    if (script.includes("'readlink' '--' '/opt/polyforge/current'")) return { stdout: `releases/${version}\n` };
+    if (script.includes('hostop.mjs') && script.endsWith("'status'")) return { code: 127 };
+    return undefined;
+  } });
+  t.after(() => server.close());
+  const target = { ...server.target, user: 'fixture' };
+  const { core, userData } = installer({ saved: () => [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }], native: desktop });
+  await new SshStore(userData).saveTarget(hostId, target);
+  mkdirSync(join(server.authorized, '..'), { recursive: true });
+  writeFileSync(server.authorized, `${(await core.identity()).publicKey}\n`);
+  const connected = await core.connect(1, { ...target, auth: { method: 'key' }, trust: fingerprint(server.blob) });
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  const id = (connected as { session: string }).session;
+  for (const refused of [await core.savedHostCheck(1, hostId, { action: 'status' }),
+    await core.nativeAction(1, id, { action: 'status' })]) {
+    assert.equal(refused.ok, false);
+    assert.deepEqual(refused.ok === false && { code: refused.code, reason: refused.reason, message: refused.message },
+      { code: 'remote-failed', reason: 'root-install', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
   }
 });
 

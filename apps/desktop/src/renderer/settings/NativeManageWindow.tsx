@@ -5,6 +5,7 @@
 // interruption cards come from RemoteInstallSteps.tsx (whose own styles this window imports too: the launcher shows
 // it without the wizard dialog that would otherwise bring them).
 import { useEffect, useRef, useState } from 'react';
+import type { HostStatus } from '@polyforge/host';
 import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { settleRemote } from '../client-workstations.ts';
@@ -39,17 +40,15 @@ const certDaysLeft = (validTo: string): number | undefined => {
   return Math.ceil((Date.UTC(+match[1], +match[2], 0) - Date.now()) / 86_400_000);
 };
 
-/** The host whose row opened the window: its name for the title, and whether that row was online. */
-export type NativeManageEntry = { name: string; online: boolean };
+/** The host whose row opened the window: its name for the title. */
+export type NativeManageEntry = { name: string };
 
-export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, onInstall, attached, onClose }: {
+export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, attached, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>;
   ssh?: NativeSetupSsh;
   entry?: NativeManageEntry;
   /** The saved SSH target to start from (an offline row's or a host list row's 「管理」); without one the fields start empty. */
   initial?: { host: string; port: number; user: string };
-  /** The saved host's id: a successful SSH login binds its target for later maintenance. */
-  savedHostId?: string;
   /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
   onInstall?(): void;
   /** The wizard's own connected SSH session, handed over from its completion or failure page: the window starts
@@ -69,6 +68,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
   const [requestNotice, setRequestNotice] = useState('');
   const [check, setCheck] = useState<NativePreflight>();
   const [manage, setManage] = useState<NativeManage>();
+  const [hostStatus, setHostStatus] = useState<HostStatus>();
   const [section, setSection] = useState<keyof typeof manageCopy.nav>('overview');
   const [rotate, setRotate] = useState(false);
   const [manageAddress, setManageAddress] = useState('');
@@ -119,10 +119,18 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
     return result;
   }
 
-  // Connected: what waits (poll), the version candidates and the uninstall data, read-only; a failed read of the
-  // versions or the data does not stop the rest, the sections show what they got.
+  async function readStatus(id: string) {
+    try {
+      const reply = await request(id, { action: 'status' });
+      if (reply.status !== undefined) setHostStatus(reply.status);
+    } catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
+  }
+
+  // Connected: what waits (poll), whether the host runs, the version candidates and the uninstall data, read-only;
+  // a failed read of the status, versions or data does not stop the rest, the sections show what they got.
   async function initialReads(id: string) {
     await request(id, { action: 'poll' });
+    await readStatus(id);
     for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
       try { await request(id, input); }
       catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
@@ -216,6 +224,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
     }, manageCopy.requesting, 'resume');
   }
   const installed = manage?.version ?? undefined;
+  const running = hostStatus !== undefined && hostStatus.installed && hostStatus.supervisor.running &&
+    hostStatus.services.station.running && hostStatus.services.aihub.running;
   // Every operation needs an installed host and an idle one.
   const idle = !pending && !auto && installed !== undefined;
   const busy = progress?.busy;
@@ -230,7 +240,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
   const sections = Object.keys(manageCopy.nav) as (keyof typeof manageCopy.nav)[];
   return <Dialog title={manageCopy.title(entry?.name ?? host)} onClose={onClose} size="large" className="native-manage">
     {!session ? <>
-      <SshLoginPanel ssh={ssh} initial={initial} savedHostId={savedHostId} chooseAccount={chooseAccount}
+      <SshLoginPanel ssh={ssh} initial={initial} chooseAccount={chooseAccount}
         submitLabel={manageCopy.connect} trustLabel={manageCopy.trust} pendingLabel={manageCopy.connecting} disabled={pending}
         onConnected={async result => {
           active.current = result.session;
@@ -253,6 +263,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
       <div className="native-manage-pane">
         <p className="native-manage-line"><Button size="small" busy={feedback.isBusy('refresh')} disabled={pending || auto} onClick={() => void run(async () => {
           await request(session, { action: 'poll' });
+          await readStatus(session);
           for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
             try { await request(session, input); }
             catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
@@ -279,8 +290,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, savedHostId, o
         {section === 'overview' && <section className="native-manage-section" aria-label={manageCopy.nav.overview}>
           <dl className="native-manage-kv">
             <dt>{manageCopy.statusLabel}</dt>
-            <dd><span className="native-manage-dot" data-on={entry?.online || undefined} aria-hidden="true" />
-              {entry?.online ? manageCopy.running : manageCopy.offline}</dd>
+            <dd><span className="native-manage-dot" data-on={running || undefined} aria-hidden="true" />
+              {hostStatus === undefined ? '—' : running ? manageCopy.running : manageCopy.offline}</dd>
             <dt>{manageCopy.versionLabel}</dt><dd>{installed ?? '—'}</dd>
             <dt>{manageCopy.sshLabel}</dt><dd>{manageCopy.sshLine(user, host, port)}</dd>
           </dl>

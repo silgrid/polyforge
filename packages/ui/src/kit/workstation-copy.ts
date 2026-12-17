@@ -259,6 +259,7 @@ export const WORKSTATION_COPY = {
     hostKeyPathHint: '服务器上的主机密钥在 /var/lib/polyforge/station/host/host-key（root 安装，用 sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。',
     hostUnknownTitle: (host: string, port: number) => `首次连接 ${host}:${port}`,
     verifyHint: '可在服务器上运行下面的命令核对指纹：',
+    verifyPortHint: '经端口映射时请用服务器上 sshd 的端口。',
     trust: '信任并继续',
     knownKey: '上次记住的指纹',
     newKey: '这次的指纹',

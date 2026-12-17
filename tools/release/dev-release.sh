@@ -322,6 +322,15 @@ EOF
 total=${#PLAN[@]}
 i=0 started_plan=0
 failed_checks=()   # --keep-going: "step rc log" of the checks that failed so far
+resume_hint() {   # STEP [KEEP-GOING]: how to continue this mode's run after fixing a failure
+  local extra=''
+  [[ -z ${2:-} ]] || extra=' --keep-going'
+  if [[ $MODE == dev-publish ]]; then
+    printf '修好后续跑：%s/dev-release.sh dev-publish --from %s --resume %s%s' "$KIT" "$FROM" "$1" "$extra"
+  else
+    printf '修好后续跑：%s/dev-release.sh %s --version %s --resume %s%s' "$KIT" "$MODE" "$VERSION" "$1" "$extra"
+  fi
+}
 keep_going_stop() {   # the checks that failed, all at once; the run stops here
   local f first=''
   say "--keep-going：${#failed_checks[@]} 个检查步骤失败，停在这里（后面的步骤没有运行）："
@@ -335,7 +344,7 @@ keep_going_stop() {   # the checks that failed, all at once; the run stops here
     bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
     say "handoff（未完成）：$W/handoff.md"
   fi
-  say "修好后续跑：$KIT/dev-release.sh $MODE --version $VERSION --resume $first --keep-going"
+  say "$(resume_hint "$first" keep-going)"
   exit 1
 }
 for step in "${PLAN[@]}"; do
@@ -382,7 +391,7 @@ for step in "${PLAN[@]}"; do
     elif [[ $MODE == dev-publish ]]; then :
     else bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true; fi
     [[ $MODE == dev-publish ]] || say "handoff（未完成）：$W/handoff.md"
-    say "修好后续跑：$KIT/dev-release.sh $MODE --version $VERSION --resume $step"
+    say "$(resume_hint "$step")"
     exit "$rc"
   fi
   say 'ok'

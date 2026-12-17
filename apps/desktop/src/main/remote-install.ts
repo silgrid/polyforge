@@ -137,7 +137,7 @@ export function nativeFailure(error: unknown, context: string): SshFailure {
   }
   if (error instanceof NativeClientError) {
     if (error.code !== undefined) return failure('remote-failed', { message: copy[error.code]! });
-    return failure('remote-failed', { message: error.message, ...(error.reason === 'not-installed' && { reason: error.reason }) });
+    return failure('remote-failed', { message: error.message, ...(error.reason !== undefined && { reason: error.reason }) });
   }
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   const code = isRecord(error) && typeof error.code === 'string' ? error.code : '';
@@ -724,13 +724,13 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   const setup = bind(host.launcherSender, false);
   setup(NATIVE_SETUP.identity, true, () => core.identity());
   setup(NATIVE_SETUP.connect, true, (owner, input) => {
-    const { host, port, attempt, trust, user, auth, savedHostId } = record(input);
+    const { host, port, attempt, trust, replace, user, auth } = record(input);
     if (typeof attempt !== 'string' || !attemptId.test(attempt)) return failure('remote-failed');
     // The wizard sends the app key or a one-off password (sshAuthIssue checks it); an absent auth is the app key.
     const authIssue = auth === undefined ? undefined : sshAuthIssue(auth);
     if (authIssue) return remoteIssueFailure(authIssue);
     return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: (auth as SshAuth | undefined) ?? { method: 'key' },
-      ...(typeof savedHostId === 'string' && { savedHostId }) });
+      ...(replace === true && { replace: true }) });
   });
   setup(NATIVE_SETUP.action, true, function (owner, id, input) {
     // The launcher's own surfaces sit on this bridge: the install wizard and the manage window it opens send every

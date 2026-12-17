@@ -182,10 +182,10 @@ const hostKeyTypes: Record<string, string> = {
   'rsa-sha2-512': 'rsa', 'rsa-sha2-256': 'rsa', 'ssh-rsa': 'rsa',
 };
 
-/** What the user runs on the server to compare a host key's fingerprint; undefined for an algorithm OpenSSH has no file for. */
-export function hostKeyCheckCommand(algorithm: string): string | undefined {
+/** What the user runs on the server to compare a host key's fingerprint; undefined for an algorithm ssh-keyscan does not know. */
+export function hostKeyCheckCommand(algorithm: string, port: number): string | undefined {
   const type = Object.hasOwn(hostKeyTypes, algorithm) ? hostKeyTypes[algorithm] : undefined;
-  return type && `ssh-keygen -lf /etc/ssh/ssh_host_${type}_key.pub`;
+  return type && `ssh-keyscan -p ${port} -t ${type} localhost 2>/dev/null | ssh-keygen -lf -`;
 }
 
 const publicKeyLine = /^(?:ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa) ([A-Za-z0-9+/]+={0,2})(?: [A-Za-z0-9._@-]{1,64})?$/;
