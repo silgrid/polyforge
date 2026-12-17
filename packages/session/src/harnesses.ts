@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
 import { compareVersions, satisfiesRange } from '@polyforge/contract';
-import { contains } from '@polyforge/settings/service';
+import { conflictingWorkspace } from '@polyforge/workspace';
 import { object as record } from '@polyforge/contract';
 import type { Harness } from './store.ts';
 import { claudeStepEnv } from '@polyforge/contract/host';
@@ -474,7 +474,8 @@ function omitEmpty(status: cli.HarnessStatus): cli.HarnessStatus {
  */
 export function createHarnesses({ workspace, state }: { workspace: string; state?: string },
   install: Installer = installWithNpm, request: typeof fetch = fetch, home = homedir(),
-  { probeTimeout = probeTimeoutMs, env = process.env }: { probeTimeout?: number; env?: NodeJS.ProcessEnv } = {}) {
+  { probeTimeout = probeTimeoutMs, env = process.env, registeredWorkspaces }: {
+    probeTimeout?: number; env?: NodeJS.ProcessEnv; registeredWorkspaces?: () => readonly string[] } = {}) {
   const prefix = join(home, '.local');
   const jobs = new Map<Harness, { pending: Promise<void>; previousVersion?: string; startedAt: number }>();
   let registry = savedRegistry(state);
@@ -499,14 +500,16 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   const abort = new AbortController();
   const settled = new Set<() => void>();
   const command = (id: Harness) => join(prefix, 'bin', id);
-  // Session tools write inside the workspace; the harness they run must live outside it.
-  const separate = () => isAbsolute(home) && !contains(workspace, prefix) && !contains(prefix, workspace);
+  // Session tools write inside registered workspaces; the harness they run must live outside them.
+  const workspaceRoots = () => registeredWorkspaces ? registeredWorkspaces() : [workspace];
+  const conflictOf = (path: string) => conflictingWorkspace(path, workspaceRoots());
+  const separate = () => isAbsolute(home) && !conflictOf(prefix);
 
   const executable: HarnessExecutable = id => {
     const override = overrideOf(id);
     if (override) return overrideExecutable(override);
     const bin = executableFile(command(id));
-    return bin && separate() && !contains(workspace, bin) ? bin : undefined;
+    return bin && separate() && !conflictOf(bin) ? bin : undefined;
   };
 
   /** Changes whenever the executable is replaced, even in place: an update keeps the path but not the inode. */
@@ -580,7 +583,8 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     const spec = `${pkg.name}@${version}`;
     const paths = (): [string | undefined, string][] => [[scratch, '<临时目录>'], [home, '~']];
     try {
-      if (!separate()) fail(`${labels[id]} 的安装目录 ~/.local 必须在工作空间之外。`);
+      const conflict = isAbsolute(home) ? conflictOf(prefix) : undefined;
+      if (!isAbsolute(home) || conflict) fail(`${labels[id]} 的安装目录 ~/.local 必须在工作空间${conflict ? ` ${conflict} ` : ''}之外。`);
       await mkdir(join(prefix, 'bin'), { recursive: true, mode: 0o755 })
         .catch(error => fail(`无法创建 ~/.local/bin：${redactedTail(messageOf(error), paths())}`));
       const node = await probeNode(env, probeTimeout);

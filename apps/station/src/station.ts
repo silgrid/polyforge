@@ -29,6 +29,7 @@ import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile } from '@polyforge/settings';
+import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
@@ -96,21 +97,23 @@ function certExpiryDays(tls: { cert: string } | undefined): number | undefined {
   catch { return undefined; }
 }
 
-export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config),
+export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, providedHarnesses?: ReturnType<typeof createHarnesses>,
   bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
   runtime?: { launch?: EngineLaunch; log: EngineOptions['log'] }) {
   const rows = pageRows;
   const startedAt = Date.now();
   const { state, workspace, web } = config;
+  // The station's pf (assemble.ts): every pf call below runs in this process.
+  const pf = config.pfCalls ?? withRegistry(offlinePf());
+  const file = configFile(pf.configPath);
+  const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined,
+    config.native ? { registeredWorkspaces: () => registeredWorkspacePaths(file) } : {});
   const { executable } = harnesses;
   // Each request is answered on the origin its Host names (origins.ts).
   const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
   const auth = new Auth(config.password, state);
   // A workspace's deregistration is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
-  // The station's pf (assemble.ts): every pf call below runs in this process.
-  const pf = config.pfCalls ?? withRegistry(offlinePf());
-  const file = configFile(pf.configPath);
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
   const aihub = createHostAihub({ state, file });
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
@@ -139,7 +142,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     events.revokeInactive();
   } });
   // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
-  const github = createGitHub({ state, workspace });
+  const github = createGitHub({ state, workspace,
+    ...(config.native && { registeredWorkspaces: () => registeredWorkspacePaths(file) }) });
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), {
     ...config.native ? { darwinPty: join(dirname(config.pf), 'pf-pty') } : {},
     sessionRoot: cwd => {

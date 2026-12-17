@@ -4,7 +4,8 @@ import { createBus } from '@polyforge/events';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from './assemble.ts';
-import { defaultConfigPath } from '@polyforge/settings';
+import { configFile, defaultConfigPath } from '@polyforge/settings';
+import { registeredWorkspacePaths } from '@polyforge/workspace';
 import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
 import { piVariables, type Config } from '@polyforge/settings/service';
 import { assembleCalls } from './assemble.ts';
@@ -18,22 +19,24 @@ function maintenance(state: string) {
 
 /** Pages stay available for repairs even when a connection refuses startup. */
 export function production(config: Config, launch: EngineLaunch | undefined, opts: EngineOptions, issue?: string) {
-  const harnesses = createHarnesses(config);
-  const piEnv = () => piVariables(config.state);
-  const adapters = {
-    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv),
-    claude: createClaudeAdapter(() => harnesses.executable('claude')),
-  };
+  const configPath = launch?.config || defaultConfigPath({ ...opts.env, HOME: opts.home });
+  const file = configFile(configPath);
   let current: EngineHost | undefined;
   let down = issue ?? 'starting';
   let failures = 0;
   let retry: NodeJS.Timeout | undefined;
   let starting: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
-  const configPath = launch?.config || defaultConfigPath({ ...opts.env, HOME: opts.home });
   config.pfCalls = assembleCalls({ engine: () => current?.router ?? null, down: () => down, env: pfEnv(), configPath,
     retry: () => schedule(engineRetrySoonMs) });
   config.engineDown = () => current ? undefined : engineDownText(down);
+  const harnesses = createHarnesses(config, undefined, undefined, undefined,
+    config.native ? { registeredWorkspaces: () => registeredWorkspacePaths(file) } : {});
+  const piEnv = () => piVariables(config.state);
+  const adapters = {
+    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv),
+    claude: createClaudeAdapter(() => harnesses.executable('claude')),
+  };
   if (launch) config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
   const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log });
   function schedule(delay: number) {

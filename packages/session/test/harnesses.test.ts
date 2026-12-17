@@ -285,6 +285,55 @@ test('installs from the chosen npm registry, keeps a custom https registry in th
   assert.deepEqual((await fresh().snapshot()).registry, { choice: 'npmjs', url: npmRegistries.npmjs });
 });
 
+test('a native host bounds the harness prefix and its command by registered workspaces, not by its home', { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-native-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  const home = join(root, 'root');
+  for (const dir of [join(home, '.local', 'bin'), join(home, '.local', 'share')]) await mkdir(dir, { recursive: true });
+  const request = fakeRegistry(() => ({ latest: '1.7.0', versions: ['1.7.0'] }));
+  const install = async (_target: unknown, prefix: string) => {
+    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, '#!/bin/sh\nprintf "1.7.0\\n"\n', { mode: 0o700 });
+  };
+  const attempt = async (services: ReturnType<typeof createHarnesses>) => {
+    t.after(() => services.close());
+    const settled = new Promise<void>(resolve => services.onSettled(resolve));
+    await services.initialize('pi', () => {});
+    if (services.busy) await settled;
+    return (await services.snapshot()).harnesses[0];
+  };
+  // A registered workspace elsewhere leaves ~/.local alone: the install is allowed.
+  assert.deepEqual(await attempt(createHarnesses({ workspace: home }, install, request, home,
+    { registeredWorkspaces: () => ['/workspace/osp-ws'] })), { id: 'pi', state: 'ready', version: '1.7.0' });
+  // No registered workspace imposes no boundary.
+  const emptyHome = join(root, 'empty');
+  assert.deepEqual(await attempt(createHarnesses({ workspace: emptyHome }, install, request, emptyHome,
+    { registeredWorkspaces: () => [] })), { id: 'pi', state: 'ready', version: '1.7.0' });
+  // A registered workspace containing or inside ~/.local refuses the install and names the conflicting workspace.
+  const nested = join(home, '.local', 'share', 'nested');
+  for (const workspace of [home, nested]) {
+    assert.deepEqual(await attempt(createHarnesses({ workspace: home }, install, request, home,
+      { registeredWorkspaces: () => [workspace] })), { id: 'pi', state: 'failed',
+      error: `Pi 的安装目录 ~/.local 必须在工作空间 ${workspace} 之外。` });
+  }
+  // The resolved command is checked too: a link into a registered workspace is not used.
+  const linkHome = join(root, 'link');
+  await mkdir(join(linkHome, '.local', 'bin'), { recursive: true });
+  const workspace = join(root, 'workspace');
+  await mkdir(workspace, { recursive: true });
+  const inside = join(workspace, 'pi');
+  await writeFile(inside, '#!/bin/sh\nprintf "1.7.0\\n"\n', { mode: 0o700 });
+  await symlink(inside, join(linkHome, '.local', 'bin', 'pi'));
+  const linked = createHarnesses({ workspace: linkHome }, install, request, linkHome,
+    { registeredWorkspaces: () => [workspace] });
+  t.after(() => linked.close());
+  assert.equal(linked.executable('pi'), undefined);
+});
+
 test('a failure\'s detail keeps the last 40 lines with credentials and private paths masked', async () => {
   const { redactedTail } = await import('../src/harnesses.ts');
   const lines = Array.from({ length: 50 }, (_, at) => `line ${at}`);

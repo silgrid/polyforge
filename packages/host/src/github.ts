@@ -8,7 +8,7 @@ import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { compareVersions } from '@polyforge/contract';
-import { contains } from '../../settings/index.ts';
+import { conflictingWorkspace } from '@polyforge/workspace';
 import {
   download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runLong, seconds,
   urlCredentials,
@@ -103,6 +103,8 @@ export type GitHubOptions = {
   state: string;
   /** The workstation root: ~/.local must lie outside it (session tools write there). */
   workspace: string;
+  /** The registered workspaces the native host bounds ~/.local by; unset: the workstation root alone. */
+  registeredWorkspaces?: () => readonly string[];
   home?: string;
   /** The environment gh's lookup and proxy variables come from. */
   env?: NodeJS.ProcessEnv;
@@ -112,7 +114,7 @@ export type GitHubOptions = {
   arch?: string;
 };
 
-export function createGitHub({ state, workspace, home = homedir(), env: baseEnv = process.env, request = fetch,
+export function createGitHub({ state, workspace, registeredWorkspaces, home = homedir(), env: baseEnv = process.env, request = fetch,
   timeouts: overrides = {}, platform = process.platform, arch: nodeArch = process.arch }: GitHubOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const prefix = join(home, '.local');
@@ -136,7 +138,9 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
   /** Why this host cannot install gh or log in, if it cannot. */
   function issue(): string | undefined {
     if (!arch) return `此主机平台（${platform}/${nodeArch}）没有可安装的 gh。`;
-    if (!isAbsolute(home) || contains(workspace, prefix) || contains(prefix, workspace)) return 'gh 的安装目录 ~/.local 必须在工作空间之外。';
+    if (!isAbsolute(home)) return 'gh 的安装目录 ~/.local 必须在工作空间之外。';
+    const conflict = conflictingWorkspace(prefix, registeredWorkspaces ? registeredWorkspaces() : [workspace]);
+    if (conflict) return `gh 的安装目录 ~/.local 必须在工作空间 ${conflict} 之外。`;
   }
 
   // A station that died without closing left these behind: the login's gh and an install's scratch directory.

@@ -69,6 +69,25 @@ const alive = (pid: number) => {
 };
 const scratch = (home: string) => readdirSync(join(home, '.local')).filter(name => name.startsWith('.pf-gh-'));
 
+test('a native host bounds gh by registered workspaces, not by its home', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-github-native-'));
+  const home = join(root, 'root');
+  const state = join(root, 'state');
+  await Promise.all([mkdir(home), mkdir(state)]);
+  const make = (registeredWorkspaces: () => readonly string[]) => {
+    const service = createGitHub({ state, workspace: home, home, registeredWorkspaces, env: {}, platform: 'linux', arch: 'x64' });
+    t.after(() => service.close());
+    return service.read({ kind: 'user' }, { verify, fresh: false }, new AbortController().signal);
+  };
+  assert.equal((await make(() => ['/workspace/osp-ws'])).issue, undefined);
+  assert.equal((await make(() => [])).issue, undefined);
+  const nested = join(home, '.local', 'share', 'nested');
+  for (const workspace of [home, nested]) {
+    assert.equal((await make(() => [workspace])).issue, `gh 的安装目录 ~/.local 必须在工作空间 ${workspace} 之外。`);
+  }
+  t.after(() => rm(root, { recursive: true, force: true }));
+});
+
 test('installs gh from the official release after checking its checksum', async t => {
   const { github, home, gh, release } = await fixture(t);
   const before = await github.status();
