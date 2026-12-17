@@ -14,7 +14,7 @@ type Props = {
    * opens left-aligned under it.
    */
   trigger: { className: string; label: string; title?: string; children: ReactNode };
-  /** The client app's own version, else the host page's version in a browser. */
+  /** The client app's own version; absent in a browser, where the popover shows only the host's version. */
   clientVersion?: string;
   /** The connected host's Bundle version. */
   hostVersion?: string;
@@ -111,7 +111,7 @@ function VersionPanel({ titleId, clientVersion, hostVersion }: { titleId: string
   return <>
     <header className="pf-version-head"><h2 id={titleId}>Polyforge</h2></header>
     <div className="pf-version-list">
-      <VersionRow label={copy.client} value={clientVersion} />
+      {clientVersion && <VersionRow label={copy.client} value={clientVersion} />}
       <VersionRow label={copy.host} value={hostVersion} />
     </div>
   </>;

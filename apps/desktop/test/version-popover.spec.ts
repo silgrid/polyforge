@@ -23,7 +23,7 @@ async function signIn(page: Page) {
 
 async function open(page: Page, trigger: Locator) {
   await trigger.click();
-  await expect(panel(page).getByText('客户端版本', { exact: true })).toBeVisible();
+  await expect(panel(page).getByText('当前主机版本', { exact: true })).toBeVisible();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 }
 
@@ -47,7 +47,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   const trigger = rail(page).locator('.shell-brand-button');
   // A click on the session area, on the toolbar, and on another panel's button.
   await open(page, trigger);
-  await expect(row(page, '客户端版本').locator('code')).toHaveText('0.3.0-dev.19');
+  await expect(row(page, '客户端版本')).toHaveCount(0);
   await expect(row(page, '当前主机版本').locator('code')).toHaveText('0.3.0-dev.19');
   await page.getByRole('heading', { name: '选择会话' }).click();
   await closed(page, trigger);
@@ -72,7 +72,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await tabOut(page, trigger);
   // Esc hands focus back to its button.
   await open(page, trigger);
-  await panel(page).getByRole('button', { name: '复制客户端版本', exact: true }).focus();
+  await panel(page).getByRole('button', { name: '复制当前主机版本', exact: true }).focus();
   await page.keyboard.press('Escape');
   await closed(page, trigger);
   await expect(trigger).toBeFocused();
@@ -163,8 +163,8 @@ test('a refused copy says 复制失败 and keeps the popover open', async ({ pag
   await signIn(page);
   const trigger = rail(page).locator('.shell-brand-button');
   await trigger.click();
-  const clientRow = row(page, '客户端版本');
-  await clientRow.getByRole('button', { name: '复制客户端版本', exact: true }).click();
-  await expect(clientRow.getByRole('status')).toHaveText('复制失败');
+  const hostRow = row(page, '当前主机版本');
+  await hostRow.getByRole('button', { name: '复制当前主机版本', exact: true }).click();
+  await expect(hostRow.getByRole('status')).toHaveText('复制失败');
   await expect(panel(page)).toBeVisible();
 });

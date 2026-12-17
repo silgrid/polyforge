@@ -89,7 +89,7 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
       {/* The brand names the host's Bundle version (BrandVersion.tsx); a click opens the version popover. */}
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover
-          clientVersion={debugVersions.client ?? debugVersions.host}
+          clientVersion={debugVersions.client}
           hostVersion={workstationSettings.bundleVersion}
           trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',

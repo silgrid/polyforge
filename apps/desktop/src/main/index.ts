@@ -14,7 +14,7 @@ import {
   QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, LocalOpView, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
+import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
   githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isDevVersion, isUpdateChannel } from '@polyforge/contract';
 import type {
@@ -29,7 +29,7 @@ import { quitFlow } from './app-quit.ts';
 import type { HostMode } from './app-quit.ts';
 import { readLoginItem } from './host-mode.ts';
 import { menuBarIcon } from './menu-bar.ts';
-import { createAppUpdate } from './app-update.ts';
+import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelChoices, channelOf, readChannelChoice, saveChannelChoice, selectedChannel, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { cleanupInterruptedOp, darwinHostPaths } from './darwin-host.ts';
@@ -291,9 +291,14 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
   },
   changed() { refreshUpdateMenu(); },
 }, currentChannels);
-// The menu's 「检查更新…」: the channel's signed mac manifest against this package's release.
+// The newer-version mark's app half: one background watch for every host page, started when the app is
+// ready (an app without a release has no check and no watch). The menu's 「检查更新…」 answers it too.
+let appNews: ReturnType<typeof watchAppUpdate> | undefined;
 async function checkApp() {
-  return appUpdate.check();
+  const result = await appUpdate.check();
+  if (result.status === 'latest') appNews?.set(null);
+  else if (result.status === 'offered') appNews?.set(result.version);
+  return result;
 }
 
 // ---- The host list ----
@@ -650,9 +655,9 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
   };
 
   contents.setWindowOpenHandler(({ url }) => {
-    // An image of the page in a window of its own (imageWindow); a public release page, 设置 → GitHub to GitHub's
-    // device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 › 手机) to the Android
-    // app's download page, 反馈 to isFeedbackIssuePage's two; nothing else leaves.
+    // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
+    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
+    // 手机) to the Android app's download page, 反馈 to isFeedbackIssuePage's two; nothing else leaves.
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
     // A dev server's preview on this host (/preview/<port>/): the browser has no login there, so it opens in the app.
     if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
@@ -981,6 +986,7 @@ const appQuit = quitFlow({
   mode: quitMode,
   begin() {
     quitting = true;
+    appNews?.stop();
     const remote = allHosts().some(host => host.id !== LOCAL_ID);
     // A host operation in progress refuses the stop.
     const stop = darwinLocal?.quit().then(stopped => { if (!stopped) throw new Error('主机操作进行中，请等它完成后再退出。'); });
@@ -1513,8 +1519,17 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
   const window = stage?.window;
   event.returnValue = allHosts().some(host => host.contents === event.sender) && alive(window) && window.isFullScreen();
 });
+// polyforgeClient.appUpdate: any host page — a remote host's too, it is this Mac's app — reads the watch's
+// answer and may run the menu's 「检查更新…」 (its own native dialog asks before anything is installed). Electron IPC of
+// the Mac app, not a host or AIHub route: a step agent cannot reach it.
+ipcMain.handle(CLIENT_APP_UPDATE.state, event => senderHost(event) ? appNews?.version ?? null : null);
+ipcMain.handle(CLIENT_APP_UPDATE.check, async event => {
+  if (!senderHost(event) || quitting || !appUpdate.available) return;
+  await checkApp();
+});
 // polyforgeClient.updateChannel: any host page of this app reads and saves the app's channel. A new choice applies to the
-// next read.
+// next read; the app's newer-version mark looks again at once.
+const lookAgain = () => { if (appNews) void appUpdate.peek().then(version => appNews?.set(version ?? null)); };
 ipcMain.handle(CLIENT_UPDATE_CHANNEL.get, event => ({
   channel: senderHost(event) ? currentChannelName() : devClient ? 'dev' : DEFAULT_UPDATE_CHANNEL,
   choices: channelChoices(devClient),
@@ -1527,12 +1542,18 @@ ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
   try { await saveChannelChoice(userData, value); }
   catch { return { ok: false, message: '无法保存更新频道，请检查磁盘空间后重试。' }; }
   updateChannel = value;
+  lookAgain();
   return { ok: true };
 });
 registerLinuxSandbox(ipcMain);
 void app.whenReady().then(() => {
   if (supportsLocal && !app.requestSingleInstanceLock()) { app.quit(); return; }
   app.on('second-instance', () => openWindow());
+  if (appUpdate.available) {
+    appNews = watchAppUpdate(() => appUpdate.peek(), version => {
+      for (const host of allHosts()) if (!host.contents.isDestroyed()) host.contents.send(CLIENT_APP_UPDATE.changed, version);
+    });
+  }
   // Before any window exists, so the first frames of this start already have the last chosen theme's background.
   nativeTheme.themeSource = themeCache.initial;
   nativeTheme.on('updated', applyWindowBackground);
