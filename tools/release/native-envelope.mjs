@@ -9,7 +9,7 @@ import { parseReleasePayloadVersion } from '../../packages/contract/src/release-
 const kind = 'native-host';
 const platforms = ['linux/amd64', 'linux/arm64', 'darwin/arm64'];
 const selection = ['tar', 'channel', 'version', 'platform', 'min-client', 'public-key'];
-const usage = 'Usage: node tools/release/native-envelope.mjs sign|verify --tar TAR --channel release|rc|test --version V\n'
+const usage = 'Usage: node tools/release/native-envelope.mjs sign|verify --tar TAR --channel release|rc|dev|test --version V\n'
   + `  --platform ${platforms.join('|')} --min-client V --public-key PEM\n`
   + '  sign: --sha256 HEX --published UTC --out FILE (private PEM on stdin)\n'
   + '  verify: --envelope FILE';
@@ -28,12 +28,14 @@ function main([command, ...args]) {
   if (names.some(name => !o[name])) throw new Error(usage);
   const { tar, version, platform, channel } = o;
   const minClient = o['min-client'];
-  if (!['release', 'rc', 'test'].includes(channel)) throw new Error('Expected channel release, rc or test');
+  if (!['release', 'rc', 'dev', 'test'].includes(channel)) throw new Error('Expected channel release, rc, dev or test');
   // test is the release kit's rehearsal channel: its own throwaway key, under its own key name.
   const keyName = channel === 'test' ? 'test' : 'dev';
   if (!platforms.includes(platform)) throw new Error('Expected a supported native host platform');
-  if (!['stable', 'rc'].includes(parseReleasePayloadVersion(version)?.kind) || !parseReleasePayloadVersion(minClient)) {
-    throw new Error('Expected a stable or RC host version and a valid minClient version');
+  const versionKind = parseReleasePayloadVersion(version)?.kind;
+  if (!parseReleasePayloadVersion(minClient) || (channel === 'dev' ? versionKind !== 'dev' : !['stable', 'rc'].includes(versionKind))) {
+    throw new Error(channel === 'dev' ? 'Expected a dev host version and a valid minClient version'
+      : 'Expected a stable or RC host version and a valid minClient version');
   }
   const publicKey = createPublicKey(readFileSync(o['public-key']));
   const expect = { keyId: keyIdFor(publicKey, keyName), kind, channel, version };

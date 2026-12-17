@@ -140,70 +140,48 @@ class LatestUrls(unittest.TestCase):
         out = subprocess.run(['caddy', 'adapt', '--config', f, '--adapter', 'caddyfile'], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr[-2000:])
 
-    def test_dev_hashes_are_vm_local_and_uncached(self):
-        path = os.path.join(self.root, 'etc', 'polyforge', 'site', 'dev-channel-hashes')
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.assertEqual(request('GET', '/dev-channel-hashes', SITE)[0], 404)
-        with open(path, 'w') as f:
-            f.write('a' * 64 + '\n')
-        for method in ('GET', 'HEAD'):
-            status, h = request(method, '/dev-channel-hashes', SITE)
-            self.assertEqual(status, 200)
-            self.assertEqual(h.get('cache-control'), 'no-store')
-            self.assertTrue(h.get('content-type', '').startswith('text/plain'))
-        self.assertEqual(request('GET', '/dev-channel-hashes', DL)[0], 404)
-        self.assertEqual(request('POST', '/dev-channel-hashes', SITE)[0], 405)
-        self.assertEqual(request('GET', '/etc/polyforge/site/dev-channel-hashes', SITE)[0], 404)
-        with open(path, 'w') as f:
-            f.write('b' * 64 + '\n')
-        self.assertEqual(request('GET', '/dev-channel-hashes', SITE)[0], 200)
-        os.unlink(path)
-        self.assertEqual(request('GET', '/dev-channel-hashes', SITE)[0], 404)
-
     def test_no_live_pointer_is_404(self):
         for ch in ('release', 'rc', 'dev'):
-            for series in ('mac', 'installer', 'base/amd64', 'android'):
+            for series in ('mac', 'android', 'linux-client/linux-amd64'):
                 self.assertEqual(request('GET', f'/channels/{ch}/{series}/latest')[0], 404, (ch, series))
             self.assertEqual(request('GET', f'/channels/{ch}/mac/latest.dmg')[0], 404, ch)
 
     def test_latest_follows_promote_and_revert_without_reload(self):
-        self.publish('0.3.0-dev.27')
-        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.27-arm64.zip')
-        status, h = request('GET', '/channels/dev/mac/Polyforge-0.3.0-dev.27-arm64.zip')
+        self.publish('0.3.0-dev.20261217.1')
+        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.zip')
+        status, h = request('GET', '/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.zip')
         self.assertEqual((status, h.get('cache-control')), (200, 'public, max-age=31536000, immutable'), 'versioned file')
         self.assertEqual(request('GET', '/channels/dev/mac/manifest.json')[1].get('cache-control'), 'no-cache')
-        self.publish('0.3.0-dev.28')
-        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.28-arm64.zip')
-        rc, _, err = t.call('revert', 'dev', 'mac', '--to-version', '0.3.0-dev.27', '--confirm', '0.3.0-dev.27')
+        self.publish('0.3.0-dev.20261217.2')
+        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.20261217.2-arm64.zip')
+        rc, _, err = t.call('revert', 'dev', 'mac', '--to-version', '0.3.0-dev.20261217.1', '--confirm', '0.3.0-dev.20261217.1')
         self.assertEqual(rc, 0, err)
-        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.27-arm64.zip')
+        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.zip')
         self.assertIsNone(self.caddy.poll(), 'the same Caddy process throughout (no reload, no restart)')
 
     def test_every_kind(self):
-        base, inst, apk = b'base', b'installer', b'apk'
-        extra = {**t.single('dev', 'base/amd64', 'base', '0.3.0-dev.27', base, 'polyforge-base-0.3.0-dev.27-amd64.tar.zst'),
-                 **t.single('dev', 'installer', 'installer', '0.3.0-dev.27', inst, 'polyforge-host-installer-v0.3.0-dev.27.tar.gz'),
-                 **t.single('dev', 'android', 'android-apk', '0.3.0-dev.27', apk, 'polyforge-android-0.3.0-dev.27+4-arm64.apk')}
-        self.publish('0.3.0-dev.27', extra)
-        self.assert_redirect('/channels/dev/base/amd64/latest', '/channels/dev/base/amd64/polyforge-base-0.3.0-dev.27-amd64.tar.zst')
-        self.assert_redirect('/channels/dev/installer/latest', '/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.27.tar.gz')
-        self.assert_redirect('/channels/dev/android/latest', '/channels/dev/android/polyforge-android-0.3.0-dev.27+4-arm64.apk')
-        self.assertEqual(request('GET', '/channels/dev/bundle/amd64/latest')[0], 404, 'bundles have no single file')
+        v, apk = '0.3.0-dev.20261217.1', b'apk'
+        extra = {**t.single('dev', 'android', 'android-apk', v, apk, f'polyforge-android-{v}+4-arm64.apk'),
+                 **self.r.client(v, channel='dev')}
+        self.publish(v, extra)
+        self.assert_redirect('/channels/dev/android/latest', f'/channels/dev/android/polyforge-android-{v}+4-arm64.apk')
+        self.assert_redirect('/channels/dev/linux-client/linux-amd64/latest', f'/channels/dev/linux-client/linux-amd64/Polyforge-{v}-linux-amd64.tar.gz')
+        self.assertEqual(request('GET', '/channels/dev/bundle/linux-amd64/latest')[0], 404, 'host bundles have no single file')
         self.assertEqual(request('GET', '/channels/rc/android/latest')[0], 404, 'rc has no pointer')
 
     def test_mac_dmg_latest_follows_the_mac_pointer(self):
         self.assertEqual(request('GET', '/channels/dev/mac/latest.dmg')[0], 404, 'no live pointer')
-        self.publish('0.3.0-dev.27')
+        self.publish('0.3.0-dev.20261217.1')
         self.assertEqual(request('GET', '/channels/dev/mac/latest.dmg')[0], 404, 'the live release has no DMG')
-        self.publish('0.3.0-dev.28', dmg_bytes=b'dmg 28')
-        self.assert_redirect('/channels/dev/mac/latest.dmg', '/channels/dev/mac/Polyforge-0.3.0-dev.28-arm64.dmg')
-        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.28-arm64.zip')
-        status, h = request('GET', '/channels/dev/mac/Polyforge-0.3.0-dev.28-arm64.dmg')
+        self.publish('0.3.0-dev.20261217.2', dmg_bytes=b'dmg 28')
+        self.assert_redirect('/channels/dev/mac/latest.dmg', '/channels/dev/mac/Polyforge-0.3.0-dev.20261217.2-arm64.dmg')
+        self.assert_redirect('/channels/dev/mac/latest', '/channels/dev/mac/Polyforge-0.3.0-dev.20261217.2-arm64.zip')
+        status, h = request('GET', '/channels/dev/mac/Polyforge-0.3.0-dev.20261217.2-arm64.dmg')
         self.assertEqual((status, h.get('cache-control'), h.get('content-type')),
                          (200, 'public, max-age=31536000, immutable', 'application/x-apple-diskimage'), 'versioned DMG')
         self.assertEqual(request('POST', '/channels/dev/mac/latest.dmg')[0], 405)
         self.assertEqual(request('GET', '/channels/release/mac/latest.dmg')[0], 404, 'release has no pointer')
-        rc, _, err = t.call('revert', 'dev', 'mac', '--to-version', '0.3.0-dev.27', '--confirm', '0.3.0-dev.27')
+        rc, _, err = t.call('revert', 'dev', 'mac', '--to-version', '0.3.0-dev.20261217.1', '--confirm', '0.3.0-dev.20261217.1')
         self.assertEqual(rc, 0, err)
         self.assertEqual(request('GET', '/channels/dev/mac/latest.dmg')[0], 404, 'back on a release without a DMG')
         self.assertIsNone(self.caddy.poll(), 'no reload')
@@ -219,7 +197,7 @@ class LatestUrls(unittest.TestCase):
         self.publish('0.0.1-dev.1', channel='test')
         self.assertTrue(os.path.exists(os.path.join(self.root, 'latest/test/mac')))
         self.assertEqual(request('GET', '/channels/test/mac/latest')[0], 404, 'the test channel has no public alias')
-        self.publish('0.3.0-dev.27')
+        self.publish('0.3.0-dev.20261217.1')
         self.assertEqual(request('POST', '/channels/dev/mac/latest')[0], 405)
         self.assertEqual(request('GET', '/channels/dev/mac/latest/')[0], 404)
         self.assertEqual(request('GET', '/channels/dev/mac/latest', host=SITE)[0], 404, 'only on the dl host')

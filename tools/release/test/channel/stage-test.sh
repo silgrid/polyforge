@@ -90,7 +90,7 @@ ok '读取规则：镜像目录是空的（404 跳过）→ rc 一栏用本次�
   s=$4/upload/files/site
   cmp "$s/install-mac.sh" "$s/install-mac-rc.sh" && test ! -e "$s/install-mac-release.sh" && grep -q "^PF_VERSION=.0.3.1-rc.1.$" "$s/install-mac-rc.sh"' \
   _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-empty" "$T/o-rconly" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
-for ch in stable dev; do
+for ch in stable; do
   jq --arg c "$ch" '.channel = $c' "$T/items.json" > "$T/items-$ch.json"
   refuses "没有 $ch 频道：拒绝" "channel $ch not allowed" build "$T/o-$ch" "$T/items-$ch.json"
 done
@@ -292,5 +292,43 @@ mkdir -p "$T/empty"
 no 'site：镜像目录没有 index.json（频道未上线）→ 拒绝' site_only "$T/s3" "$T/empty"
 no 'site：信封验签失败（换了公钥）→ 拒绝' node "$STAGE_MJS" site --mirror "$M" --channel test --out "$T/s4" \
   --run 20261202T000001Z-test-site-0-3-0-dev-26 --site-builder "$SV/site/build.mjs" --public-key "$PUBKEY"
+# Dev channel: mac-app carries only its DMG (payload file = the DMG, no dmg field); native-host is accepted on dev;
+# site rejects dev.
+DEV_V=0.3.0-dev.20261217.1
+DEV_DMG=$T/Polyforge-$DEV_V-arm64.dmg
+head -c 3000 /dev/urandom > "$DEV_DMG"
+DEV_LINUX=$T/Polyforge-$DEV_V-linux-amd64.tar.gz
+cp "$T/linux.tar.gz" "$DEV_LINUX"
+mkdir -p "$T/devhost"
+printf '{"version":"%s","platform":"linux/amd64","commit":"%s","minClient":"0.3.0-rc.4"}\n' "$DEV_V" "$(printf 'a%.0s' {1..40})" > "$T/devhost/.release.json"
+DEV_TAR=$T/polyforge-host-$DEV_V-linux-amd64.tar
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$T/devhost" -cf "$DEV_TAR" .release.json
+DEV_SHA=$(sha256sum "$DEV_TAR" | cut -d' ' -f1)
+node "$KIT/native-envelope.mjs" sign --tar "$DEV_TAR" --channel dev --version "$DEV_V" --platform linux/amd64 \
+  --min-client 0.3.0-rc.4 --public-key "$T/pub.pem" --sha256 "$DEV_SHA" --published 2026-12-02T00:00:00Z \
+  --out "$T/dev-manifest.json" < "$T/key.pem"
+jq -n --arg v "$DEV_V" --arg d "$DEV_DMG" --arg l "$DEV_LINUX" --arg t "$DEV_TAR" --arg e "$T/dev-manifest.json" \
+  '{channel: "dev", version: $v, items: [
+    {kind: "mac-app", file: $d, name: "Polyforge-\($v)-arm64.dmg", payload: {arch: "arm64", minMacOS: "13.0", signing: "adhoc"}},
+    {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-\($v)-linux-amd64.tar.gz", payload: {}},
+    {kind: "native-host", platform: "linux/amd64", minClient: "0.3.0-rc.4", file: $t, envelope: $e}]}' > "$T/items-dev.json"
+ok 'dev：mac-app 只发 DMG、linux-client、native-host 成功（无 site builder）' bash -c '
+  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-dev-0-3-0-dev-20261217-1 \
+    --envelope "$5" --key-name dev --public-key "$6" --published 2026-12-02T00:00:00Z < "$7" &&
+  jq -e --arg f "Polyforge-0.3.0-dev.20261217.1-arm64.dmg" ".file == \$f and (has(\"dmg\") | not) and .size > 0 and (.sha256 | length) == 64" \
+    "$4/payloads/mac-manifest-0.3.0-dev.20261217.1.json" &&
+  test -f "$4/upload/files/dl/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.dmg" &&
+  jq -e ".platform == \"linux/amd64\" and .file == \"Polyforge-0.3.0-dev.20261217.1-linux-amd64.tar.gz\"" \
+    "$4/payloads/linux-client-linux-amd64-manifest-0.3.0-dev.20261217.1.json" &&
+  jq -e ".kind == \"native-host\" and .channel == \"dev\" and .minClient == \"0.3.0-rc.4\"" \
+    "$4/payloads/bundle-linux-amd64-manifest-0.3.0-dev.20261217.1.json" &&
+  test ! -e "$4/upload/files/site/index.html"' \
+  _ "$STAGE_MJS" "$T/items-dev.json" "$T/mirror-dev" "$T/o-dev" "$ENV" "$T/pub.pem" "$T/key.pem"
+jq -n --arg m "$T/mac.zip" --arg v "$DEV_V" '{channel:"dev",version:$v,items:[{kind:"mac-app",file:$m,name:"Polyforge-\($v)-arm64.zip",payload:{arch:"arm64"}}]}' > "$T/items-dev-zip.json"
+refuses 'dev：mac-app 发 zip → 拒绝' 'dev mac-app file must be a dmg' build "$T/o-dev-zip" "$T/items-dev-zip.json"
+refuses 'stage.mjs site：dev 频道没有主页 → 拒绝' 'channel dev has no home page' \
+  node "$STAGE_MJS" site --mirror "$M" --channel dev --out "$T/s-dev" --run 20261202T000001Z-dev-site \
+    --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
+
 printf '\nstage-test：通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

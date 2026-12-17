@@ -86,9 +86,9 @@ PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the V
 STAGE_MJS=$VM_KIT/lib/stage.mjs
 NATIVE_ENVELOPE=$KIT/native-envelope.mjs         # signs and verifies the native host envelopes (private key on stdin)
 # The channel steps publish DIST_CHANNEL (no default: dev-release.sh --channel or the caller names it), signed with
-# DIST_KEY under key name DIST_KEY_NAME and checked with DIST_PUBKEY. release and rc share the one key, named dev
+# DIST_KEY under key name DIST_KEY_NAME and checked with DIST_PUBKEY. release, rc and dev share the one key, named dev
 # (DEV_KEY_ID: the clients pin it); test signs with a throwaway key named test.
-PUBLIC_CHANNELS=(release rc)
+PUBLIC_CHANNELS=(release rc dev)
 dist_key_name() { if [[ $1 == test ]]; then echo test; else echo dev; fi; }   # dist_key_name CHANNEL
 DIST_CHANNEL=${DIST_CHANNEL:-}
 DIST_KEY=${DIST_KEY:-$KEY}
@@ -117,6 +117,7 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 plan_for() {   # plan_for MODE: the steps in order
   case $1 in
     site) echo stage rehearse publish-vm ;;
+    dev-publish) echo stage rehearse publish-vm prune-vm ;;
     host) echo preflight baseline freeze deps verify pf aihub package bundle-check host-smoke knob-audit stage \
                gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     client) echo preflight baseline freeze deps verify mac linux-client android-smoke knob-audit stage gates rehearse \
@@ -134,6 +135,7 @@ stage_kinds() {
     host) echo native-host aihub ;;
     client) echo mac linux-client android ;;
     full) echo native-host aihub mac linux-client android ;;
+    dev-publish) echo native-host mac linux-client ;;
     *) return 1 ;;
   esac
 }
@@ -166,11 +168,11 @@ live_native() {
   printf '%s\n' "$tar"
 }
 # latest_alias REL FILE: the fixed "latest" URL a pointer's series gets (LATEST: mac, android and linux-client/<platform>
-# of the release and rc channels, the ones dl-block.caddy routes; a Bundle has none, the test channel answers 404) and
-# where it must redirect: "<url> <target>"; nothing for a pointer without an alias.
+# of the public channels dl-block.caddy routes; a Bundle has none, the test channel answers 404) and where it must
+# redirect: "<url> <target>"; nothing for a pointer without an alias.
 latest_alias() {
   local rel=$1 file=$2 ch series
-  [[ $rel =~ ^dl/channels/(release|rc)/(mac|android|linux-client/linux-amd64)/manifest\.json$ ]] || return 0
+  [[ $rel =~ ^dl/channels/(release|rc|dev)/(mac|android|linux-client/linux-amd64)/manifest\.json$ ]] || return 0
   ch=${BASH_REMATCH[1]} series=${BASH_REMATCH[2]}
   [[ $file =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || return 1
   printf '%s/channels/%s/%s/latest %s/channels/%s/%s/%s\n' "$DL_ORIGIN" "$ch" "$series" "$DL_ORIGIN" "$ch" "$series" "$file"
@@ -363,8 +365,8 @@ aihub_items() {
 
 # ---------------------------------------------------------------- versions
 # Admission and order are the product's (lib/release-version.mjs reads packages/contract/src/release-order.mjs): X.Y.Z,
-# X.Y.Z-rc.N, the older X.Y.Z-dev.N, a development build X.dev.N of a release or RC X (before X), the one bridge
-# version. pf-channel admits any SemVer version; the VM's Caddy serves files by name.
+# X.Y.Z-rc.N, the dev channel X.Y.Z-dev.YYYYMMDD.N, the older X.Y.Z-dev.N, a development build X.dev.N of a release or
+# RC X (before X), the one bridge version. pf-channel admits any SemVer version; the VM's Caddy serves files by name.
 version_valid() { node "$LIB/release-version.mjs" core "$1" > /dev/null 2>&1; }
 version_in_line() { [[ $(node "$LIB/release-version.mjs" core "$1" 2> /dev/null) == "$LINE" ]]; }
 # version_tag V: the run dir's, image tag's and Docker prefix's short name, distinct per version: 0.3.0-dev.23 -> dev23,
@@ -385,6 +387,47 @@ rehearsal_version() {
 }
 # version_cmp A B: prints -1, 0 or 1 by the release order; exit 2 (nothing printed) when either is no release version.
 version_cmp() { node "$LIB/release-version.mjs" cmp "$1" "$2" 2> /dev/null; }
+
+# dev_next_version ROOT BASE DATE: N for BASE-dev.DATE.N, one above the largest such version in the dev channel
+# history of ROOT (ledger, index, manifest names and version directories).
+dev_next_version() {
+  local root=$1 base=$2 date=$3 pre
+  pre="$base-dev.$date."
+  {
+    [[ ! -f $root/ledger.tsv ]] || awk -F '\t' '!/^#/ { print $4 }' "$root/ledger.tsv"
+    if [[ -f $root/dl/channels/dev/index.json ]]; then
+      jq -r .payload "$root/dl/channels/dev/index.json" 2> /dev/null | base64 -d 2> /dev/null | jq -r .version 2> /dev/null || true
+    fi
+    [[ ! -d $root/dl/channels/dev ]] || find "$root/dl/channels/dev" -type f -name 'manifest-*.json' -printf '%f\n' 2> /dev/null |
+      sed -n 's/^manifest-\(.*\)\.json$/\1/p'
+    [[ ! -d $root/dl/channels/dev ]] || find "$root/dl/channels/dev" -type d -printf '%f\n' 2> /dev/null
+  } | awk -v pre="$pre" 'index($0, pre) == 1 { rest = substr($0, length(pre) + 1)
+      if (rest ~ /^[1-9][0-9]*$/) { n = rest + 0; if (n > max) max = n } }
+    END { print max + 1 }'
+}
+# dev_input_files VERSION: the five files of a dev-publish input directory.
+dev_input_files() {
+  local v=$1 p
+  for p in linux-amd64 linux-arm64 darwin-arm64; do printf 'polyforge-host-%s-%s.tar\n' "$v" "$p"; done
+  printf 'Polyforge-%s-arm64.dmg\nPolyforge-%s-linux-amd64.tar.gz\n' "$v" "$v"
+}
+# dev_input_check DIR VERSION: the five files exist, are regular, and each has a one-line "<sha>  <name>" sidecar
+# whose digest matches the file.
+dev_input_check() {
+  local dir=$1 v=$2 f sha line
+  for f in $(dev_input_files "$v"); do
+    [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
+    [[ -f $dir/$f.sha256 && ! -L $dir/$f.sha256 ]] || { echo "缺少 $f.sha256（$dir）" >&2; return 1; }
+    sha=$(sha256sum "$dir/$f" | cut -d ' ' -f1)
+    line=$(head -n 1 "$dir/$f.sha256")
+    [[ $line == "$sha  $f" ]] || { echo "$f.sha256 与文件不符" >&2; return 1; }
+    [[ $(grep -c . "$dir/$f.sha256") == 1 ]] || { echo "$f.sha256 必须恰好一行" >&2; return 1; }
+  done
+}
+# dev_mac_min_macos DMG: the Mac app's LSMinimumSystemVersion from the DMG's Polyforge Dev.app Info.plist.
+dev_mac_min_macos() {
+  node "$LIB/dev-mac-minos.mjs" --dmg "$1" --tools "${PF_DMG_TOOLS:-$DMG_TOOLS}"
+}
 
 # ---------------------------------------------------------------- channel (local files under a public root)
 
@@ -616,17 +659,17 @@ sign_channel() {
   if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$STAGE_MJS" "$@")" "$DIST_KEY" "$log"; return 0; fi
   node "$STAGE_MJS" "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
-# dist_check CHANNEL KEY_NAME PUBKEY: the channel may be signed this way. release, rc: key name dev; test: never
+# dist_check CHANNEL KEY_NAME PUBKEY: the channel may be signed this way. release, rc, dev: key name dev; test: never
 # the real key (its public key must differ from PUBKEY, and stage verifies every envelope with the given public key).
 dist_check() {
   local channel=$1 name=$2 pub=$3
   case $channel in
-    release|rc) [[ $name == dev ]] || { echo "频道 $channel 的密钥名必须是 dev（得到 '$name'）" >&2; return 1; } ;;
+    release|rc|dev) [[ $name == dev ]] || { echo "频道 $channel 的密钥名必须是 dev（得到 '$name'）" >&2; return 1; } ;;
     test) [[ $name == test ]] || { echo "test 频道的密钥名必须是 test" >&2; return 1; }
           # A rehearsal's dry run lists its steps before dev-release.sh has made the run's key.
           [[ -f $pub ]] || { [[ $REHEARSAL == 1 ]] && dry && return 0; echo "没有公钥 $pub" >&2; return 1; }
           if cmp -s "$pub" "$PUBKEY"; then echo 'test 频道不得使用正式签名密钥' >&2; return 1; fi ;;
-    *) echo "未知频道：'$channel'（release、rc、test）" >&2; return 1 ;;
+    *) echo "未知频道：'$channel'（release、rc、dev、test）" >&2; return 1 ;;
   esac
 }
 # dist_key_id: the key id this run's envelopes carry. release, rc: the pinned DEV_KEY_ID (preflight checks
@@ -896,13 +939,13 @@ key_id() {
 # WANT_COMMIT: dev-release.sh --commit (full sha; empty: whatever HEAD is). LAST_COMMIT: the commit the last release
 # shipped (empty for dev.28 and earlier: they shipped a product-tree snapshot, not a commit).
 # REHEARSAL: 1 for dev-release.sh --rehearsal (rehearsal_context), else 0.
-CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL MIN_CLIENT
+CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL MIN_CLIENT FROM
   LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL)
 need_context() {
   local name
   # From the environment (dev-release.sh exports them); unset means empty.
   : "${MODE:=}" "${VERSION:=}" "${TAG:=}" "${PFX:=}" "${W:=}" "${L:=}" "${CREATED:=}"
-  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}" "${MIN_CLIENT:=}"
+  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}" "${MIN_CLIENT:=}" "${FROM:=}"
   : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}" "${LAST_CHANNEL:=}"
   for name in "${CONTEXT_VARS[@]}"; do [[ -v $name ]] || die "CONTEXT_VARS 与 need_context 不一致：$name"; done
   for name in MODE VERSION TAG PFX W L; do [[ -n ${!name:-} ]] || die "缺少运行上下文 $name（请用 dev-release.sh 运行）"; done

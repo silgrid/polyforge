@@ -47,3 +47,29 @@ test('the payload length limit also applies after removing the tag prefix', { ti
   assert.equal(parseReleasePayloadVersion(edge + digit), undefined);
   assert.equal(parseReleaseTag(`v${edge}${digit}`), undefined);
 });
+
+test('dev channel versions parse as dev and order by core, date and serial', { timeout }, () => {
+  const versions = [
+    '0.3.0-dev.20261217.1',
+    '0.3.0-dev.20261217.2',
+    '0.3.0-dev.20261217.10',
+    '0.3.0-dev.20261218.1',
+    '0.3.1-dev.20261217.1',
+  ];
+  for (const version of versions) {
+    const parsed = parseReleasePayloadVersion(version);
+    assert.deepEqual(parsed, { version, kind: 'dev', anchor: version, development: null });
+    assert.deepEqual(parseReleaseTag(`v${version}`), parsed);
+  }
+  for (const [i, version] of versions.entries()) {
+    for (const [j, other] of versions.entries()) {
+      assert.equal(compareReleaseVersions(version, other), Math.sign(i - j), `${version} vs ${other}`);
+    }
+  }
+  assert.equal(parseReleasePayloadVersion('0.3.0-dev.23')?.kind, 'legacy-dev');
+  assert.equal(parseReleasePayloadVersion('0.3.0-dev.20261217.0'), undefined);
+  assert.equal(parseReleasePayloadVersion('0.3.0-dev.2026121.1'), undefined);
+  assert.equal(parseReleasePayloadVersion('0.3.0-local.20261217T0000'), undefined);
+  assert.doesNotThrow(() => compareReleaseVersions('0.3.0-dev.20261217.1', '0.3.0-rc.5'));
+  assert.doesNotThrow(() => compareReleaseVersions('0.3.0-rc.5', '0.3.0-dev.20261217.1'));
+});

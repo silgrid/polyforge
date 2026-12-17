@@ -7,7 +7,8 @@ const core = `${decimal}\\.${decimal}\\.${decimal}`;
 const positive = '[1-9][0-9]*';
 const bridge = '0.3.0-rc.3.1';
 const lines = ['dev', 'gmi', 'rc'];
-const prerelease = `-(?:${lines.join('|')})\\.${decimal}`;
+const devDate = `dev\\.[0-9]{8}\\.${positive}`;
+const prerelease = `-(?:${devDate}|(?:${lines.join('|')})\\.${decimal})`;
 const anchor = `(?:${core}(?:${prerelease})?|${bridge.replaceAll('.', '\\.')})`;
 // Captures 1/2 are the anchor and serial of development; only RC and stable are development anchors.
 const pattern = `^(?:(${core}(?:-rc\\.${decimal})?)\\.dev\\.(${positive})|${anchor})(?![\\s\\S])`;
@@ -59,8 +60,10 @@ export function parseReleasePayloadVersion(value) {
   if (!match) return;
   const [, developmentAnchor, development = null] = match;
   const anchor = developmentAnchor ?? value;
-  const line = anchor.split('-')[1]?.split('.')[0];
-  const kind = development ? 'development' : anchor === bridgeVersion ? 'bridge' : line === 'dev' ? 'legacy-dev' : line ?? 'stable';
+  const pre = anchor.includes('-') ? anchor.slice(anchor.indexOf('-') + 1) : '';
+  const line = pre.split('.')[0];
+  const kind = development ? 'development' : anchor === bridgeVersion ? 'bridge'
+    : line === 'dev' ? (/^dev\\.[0-9]{8}\\.[1-9][0-9]*$/.test(pre) ? 'dev' : 'legacy-dev') : line || 'stable';
   return { version: value, kind, anchor, development };
 }
 

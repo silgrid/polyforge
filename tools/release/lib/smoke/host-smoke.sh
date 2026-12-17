@@ -51,11 +51,12 @@ cp "$tailscale/tailscale" "$tailscale/tailscaled" "$tailscale/LICENSE" "$work/no
 
 # 1. the three test builds
 mapfile -t versions < <(cd "$src" && node --input-type=module -e '
-  import { parseHostVersion } from "./packages/contract/src/versions.ts";
-  const now = Date.now();
-  for (const minutes of [0, 1, 2]) {
-    const v = `${process.argv[1]}-local.${new Date(now + minutes * 60_000).toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
-    if (!parseHostVersion(v)) throw new Error(`not a host version: ${v}`);
+  import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+  const base = process.argv[1];
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  for (const n of [1, 2, 3]) {
+    const v = `${base}-dev.${date}.${n}`;
+    if (parseReleasePayloadVersion(v)?.kind !== "dev") throw new Error(`not a dev version: ${v}`);
     console.log(v);
   }
 ' "$version")

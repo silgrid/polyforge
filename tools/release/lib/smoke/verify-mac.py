@@ -1,5 +1,5 @@
 """Verify the Mac package of a full release (lib/smoke/verify-mac.py; from dev.22's verify-mac.py, itself from dev.16's):
-one top-level Polyforge.app (Polyforge Dev.app and bundle id dev.polyforge.client.dev for a -local. dev client);
+one top-level Polyforge.app (Polyforge Dev.app and bundle id dev.polyforge.client.dev for a dev client);
 Resources/release.json = this release; app.asar carries W/source's build (package.json name polyforge-client, no
 top-level productName, or productName Polyforge Dev in a dev client: userData stays polyforge-client / Polyforge Dev);
 Info.plist names the app (Dock); blockmap against the ZIP bytes; ad-hoc signature. Feature needles: update them here
@@ -160,8 +160,8 @@ def client_build_checks(out_dir, package_json, dev=False):
 
 
 def app_identity(version, dev=False):
-    """The Mac app name and bundle id expected for `version`; a -local. release is the local dev client."""
-    if dev or '-local.' in version:
+    """The Mac app name and bundle id expected for `version`; a -dev. release is the dev client."""
+    if dev or '-dev.' in version:
         return 'Polyforge Dev', 'dev.polyforge.client.dev'
     return 'Polyforge', 'dev.polyforge.client'
 
@@ -210,7 +210,7 @@ unpacked = f'{out}-asar'
 subprocess.run([asar, 'extract', f'{app}/Contents/Resources/app.asar', unpacked], check=True)
 for part in ('main/index.js', 'preload/index.js', 'preload/local-workstation.js', 'renderer/index.html'):
     assert sha(f'{unpacked}/out/{part}') == sha(f'{APPS}/desktop/out/{part}'), part
-ok_lines, bad = client_build_checks(f'{unpacked}/out', f'{unpacked}/package.json', dev_flag or '-local.' in VERSION)
+ok_lines, bad = client_build_checks(f'{unpacked}/out', f'{unpacked}/package.json', dev_flag or '-dev.' in VERSION)
 for line in bad:
     print(f'FAIL {line}')
 assert not bad, f'{len(bad)} client build check(s) failed (FAIL lines above)'
@@ -243,7 +243,7 @@ with zipfile.ZipFile(zip_path) as archive:
             closed.append(f'{item.filename} {stat.filemode(mode)}')
 assert not closed, f'{len(closed)} ZIP entries not readable by others: {closed[:10]}'
 print(f'PASS every ZIP entry readable by others, directories enterable ({len(zipped)} entries)')
-pkg_note = 'top-level productName Polyforge Dev (userData stays Polyforge Dev)' if (dev_flag or '-local.' in VERSION) else 'no top-level productName (userData stays polyforge-client)'
+pkg_note = 'top-level productName Polyforge Dev (userData stays Polyforge Dev)' if (dev_flag or '-dev.' in VERSION) else 'no top-level productName (userData stays polyforge-client)'
 print(f'PASS app.asar: package.json name polyforge-client, {pkg_note}; '
       'out/main, out/preload, out/renderer = W/source build; main has the mock keychain, hidden-inset title bar, '
       'Chinese app menu and the update wording (no 工作站/客户端, no 「Bundle」 in its notices)')

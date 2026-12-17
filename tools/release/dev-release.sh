@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # dev-release.sh: one Polyforge release, always the same steps in the same order (README.md), to one of the public
-# distribution channels release and rc (DL_ORIGIN/channels/<channel>, --channel): one pipeline and one signing key
-# for both; only the target directory differs.
+# distribution channels release, rc and dev (DL_ORIGIN/channels/<channel>, --channel): one pipeline and one signing key
+# for all; only the target directory differs. dev-publish publishes the five dev-build inputs to channel dev.
 # A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
 # (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
 # context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
 # continues with --resume <step>.
 #
-# Usage: dev-release.sh host|client|full --version V --channel release|rc [--min-client V] [--commit SHA] [--security]
+# Usage: dev-release.sh host|client|full --version V --channel release|rc|dev [--min-client V] [--commit SHA] [--security]
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh full --rehearsal --version V --min-client V [--commit SHA] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh site --channel release|rc|test [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
+#        dev-release.sh dev-publish --from DIR [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #   V       a release version of this line (packages/contract/src/release-order.mjs): 0.3.0, 0.3.0-rc.N; newer than
 #           everything live on the channel
 #   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64, signed) and the shared AIHub,
@@ -23,7 +24,10 @@
 #           live page, upload only the changed site/ files, rehearse, publish-vm. Never signs or reads the private key,
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
-#   --channel CH        the distribution channel to publish (release or rc; no default)
+#   dev-publish only the five dev-build inputs in --from: sign, stage, rehearse, publish-vm, prune-vm on channel dev;
+#           no build, preflight, gates or handoff; version is LINE-dev.YYYYMMDD.N (N one above the channel's history).
+#   --from DIR  dev-publish: directory with the five files and their .sha256 sidecars
+#   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --min-client V      host, full (required): the oldest client release the host Bundles accept (.release.json
 #                       minClient); a client below it is told to update first
 #   --commit SHA        the commit this release must be: HEAD must be it (preflight, freeze); default: whatever HEAD is
@@ -64,19 +68,19 @@ REPO=$(cd -- "$KIT/../.." && pwd -P)
 . "$KIT/lib/entry.sh"
 
 usage() {
-  sed -n '9,45p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '/^# Usage:/,/^# Env:/p' "$KIT/dev-release.sh" | sed -e 's/^# \{0,1\}//' -e '/^Env:/d' >&2
   exit 2
 }
 [[ $- != *x* ]] || die '不要在 xtrace（bash -x）下运行：签名命令行不得进日志'
 
 MODE=${1:-}
-[[ $MODE == host || $MODE == client || $MODE == full || $MODE == site ]] || usage
+[[ $MODE == host || $MODE == client || $MODE == full || $MODE == site || $MODE == dev-publish ]] || usage
 shift
-VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0 MIN_CLIENT=''
+VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0 MIN_CLIENT='' FROM=''
 declare -A seen_value=()
 while (( $# )); do
   case $1 in
-    --version|--commit|--only|--resume|--until|--channel|--min-client)
+    --version|--commit|--only|--resume|--until|--channel|--min-client|--from)
       if [[ -z ${2:-} || $2 == -* || -v seen_value[$1] ]]; then
         printf '错误：%s 必须给出一个非空值，且只能给出一次\n' "$1" >&2
         exit 2
@@ -90,6 +94,7 @@ while (( $# )); do
         --until) UNTIL=$2 ;;
         --channel) cli_channel=$2 ;;
         --min-client) MIN_CLIENT=$2 ;;
+        --from) FROM=$2 ;;
       esac
       shift 2 ;;
     --pf-artifact|--pf-from-git) die "$1 已删除：pf 从发布提交编译（W/source.tar，make dev-build），见 README" ;;
@@ -109,7 +114,34 @@ if (( REHEARSAL )); then
   [[ -z $cli_channel || $cli_channel == test ]] || die "演练只发 test 频道（得到 --channel $cli_channel）"
   cli_channel='test'
 fi
+if [[ $MODE == dev-publish ]]; then
+  [[ -z $VERSION ]] || die 'dev-publish 的版本自动计算，不接受 --version'
+  [[ -z $cli_channel ]] || die 'dev-publish 只发 dev 频道，不接受 --channel'
+  [[ -z $MIN_CLIENT ]] || die 'dev-publish 不接受 --min-client'
+  if [[ -n $RESUME ]]; then
+    found=${RUN_DIR:-}
+    if [[ -z $found ]]; then
+      for d in "$SESSIONS"/*-286-dev-*/; do
+        [[ -f ${d}release.env ]] || continue
+        grep -qx 'MODE=dev-publish' "${d}release.env" || continue
+        found=${d%/}
+      done
+    fi
+    [[ -n $found && -f $found/release.env ]] || die "找不到 dev-publish 的运行目录（$SESSIONS/*-286-dev-*），可用 RUN_DIR 指定"
+    [[ -n $VERSION ]] || VERSION=$(sed -n 's/^VERSION=//p' "$found/release.env" | head -n 1)
+    [[ -n $FROM ]] || FROM=$(sed -n 's/^FROM=//p' "$found/release.env" | head -n 1)
+    [[ -n $VERSION ]] || die "运行目录 $found 没有记录版本"
+  else
+    [[ -n $FROM ]] || die 'dev-publish 必须给出 --from <RUN/out>'
+    [[ -d $FROM ]] || die "--from 目录不存在：$FROM"
+    FROM=$(realpath -e -- "$FROM")
+    today=$(date -u +%Y%m%d)
+    VERSION="$LINE-dev.$today.$(dev_next_version "$MIRROR_ROOT" "$LINE" "$today")"
+  fi
+  cli_channel=dev
+fi
 if [[ $MODE == site ]]; then   # the run is named after the live index; site files carry no version
+  [[ $cli_channel != dev ]] || die 'site 模式拒绝 dev 频道（开发频道没有主页）'
   # a resume names the channel too: its live index version names the run
   [[ " ${PUBLIC_CHANNELS[*]} test " == *" $cli_channel "* ]] ||
     die "--channel 必须给出（${PUBLIC_CHANNELS[*]}、test；得到 '${cli_channel}'）"
@@ -120,7 +152,7 @@ if [[ $MODE == site ]]; then   # the run is named after the live index; site fil
 else
   version_in_line "$VERSION" || die "--version 必须是 $LINE 线的发布版本（packages/contract/src/release-order.mjs；得到 '${VERSION}'）"
 fi
-if [[ $MODE == client || $MODE == site ]]; then
+if [[ $MODE == client || $MODE == site || $MODE == dev-publish ]]; then
   [[ -z $MIN_CLIENT ]] || die "--min-client 只用于 host 和 full（主机 Bundle 的 minClient）"
 elif [[ -z $RESUME ]]; then
   version_valid "$MIN_CLIENT" || die "$MODE 必须给出 --min-client（主机接受的最旧客户端版本；得到 '${MIN_CLIENT}'）"
@@ -141,6 +173,7 @@ fi
 TAG=$(version_tag "$VERSION")
 v=${VERSION//./-}
 [[ $MODE != site ]] || TAG=site-$cli_channel-${v,,}   # site runs: <UTC>-286-site-rc-0-3-0-rc-4-<hex>, never found by host/full --resume
+[[ $MODE != dev-publish ]] || { TAG=dev-${VERSION#*-dev.}; TAG=${TAG//./-}; }
 (( ! REHEARSAL )) || TAG=rh-$TAG   # rehearsal runs: <UTC>-286-rh-rc2-<hex>, never found by a release's --resume
 PFX=pf286-$TAG-
 if (( REHEARSAL )); then read -r -a PLAN <<< "$(rehearsal_plan "$MODE")"; else read -r -a PLAN <<< "$(plan_for "$MODE")"; fi
@@ -213,7 +246,7 @@ else
   PUBLISHED=$CREATED   # every signed payload of this run (package.mjs, stage.mjs) carries it: reruns sign the same bytes
   # The last release (any channel), as its handoff step recorded it (README: 发布状态) — provenance-ok: handoff
 # is the kit's own step name.
-  [[ $MODE == site ]] || env_load "$STATE_DIR/last-release.env" || true
+  [[ $MODE == site || $MODE == dev-publish ]] || env_load "$STATE_DIR/last-release.env" || true
   if (( REHEARSAL )); then trap rehearsal_finish EXIT; fi
   if ! dry; then
     install -d -m 0700 "$W" "$L" || die "建不了 $W 或 $L"   # parents as they are; the run's own two private
@@ -232,6 +265,8 @@ export DRY DIST_KEY_NAME SMOKE_KEEP_GOING VERIFY_ONLY "${CONTEXT_VARS[@]}"
 
 if [[ $MODE == site ]]; then
   say "Polyforge 只发主页：频道 $DIST_CHANNEL（线上 index $VERSION）→ $SITE_ORIGIN（不签名、不读私钥、不动信封和 index）"
+elif [[ $MODE == dev-publish ]]; then
+  say "Polyforge 开发频道发布：$VERSION → 频道 dev（$DL_ORIGIN/channels/dev；输入 $FROM）"
 elif (( REHEARSAL )); then
   say "Polyforge 发布演练：$MODE $VERSION → 频道 test（一次性密钥，不读发布私钥，不连 VM；到 rehearse 为止，之后 Docker 回到基线）"
 else
@@ -286,8 +321,10 @@ keep_going_stop() {   # the checks that failed, all at once; the run stops here
     say "  - $s rc=$r 日志 $l"
   done
   if (( REHEARSAL )); then say "演练不续跑：修好后从头再跑（--rehearsal）"; exit 1; fi
-  bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
-  say "handoff（未完成）：$W/handoff.md"
+  if [[ $MODE != dev-publish ]]; then
+    bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
+    say "handoff（未完成）：$W/handoff.md"
+  fi
   say "修好后续跑：$KIT/dev-release.sh $MODE --version $VERSION --resume $first --keep-going"
   exit 1
 }
@@ -332,8 +369,9 @@ for step in "${PLAN[@]}"; do
     tail -n 15 "$log" | sed 's/^/    /'
     if (( REHEARSAL )); then say "演练不续跑：修好后从头再跑（--rehearsal）"; exit "$rc"; fi
     if [[ $MODE == site ]]; then site_handoff "失败于 $step，rc=$rc"
+    elif [[ $MODE == dev-publish ]]; then :
     else bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true; fi
-    say "handoff（未完成）：$W/handoff.md"
+    [[ $MODE == dev-publish ]] || say "handoff（未完成）：$W/handoff.md"
     say "修好后续跑：$KIT/dev-release.sh $MODE --version $VERSION --resume $step"
     exit "$rc"
   fi
@@ -353,8 +391,10 @@ for step in "${PLAN[@]}"; do
     exit 0
   fi
   if [[ $step == "$UNTIL" ]]; then
-    bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
-    say "handoff（未完成，停在 $step）：$W/handoff.md"
+    if [[ $MODE != dev-publish ]]; then
+      bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
+      say "handoff（未完成，停在 $step）：$W/handoff.md"
+    fi
     say "按 --until 停在 $step 之后。继续：$KIT/dev-release.sh $MODE --version $VERSION --resume ${PLAN[i]:-<无>}"
     exit 0
   fi
@@ -362,4 +402,5 @@ done
 (( ${#failed_checks[@]} == 0 )) || keep_going_stop
 if [[ $MODE == site ]] && ! dry; then site_handoff '已发布'; fi
 if (( REHEARSAL )); then dry || say '演练完成：到 rehearse 的每一步都通过，Docker 已回到基线'
+elif [[ $MODE == dev-publish ]]; then dry || say "完成：$VERSION 已发布到频道 dev（无 handoff）。"
 else dry || say "完成。handoff：$W/handoff.md"; fi

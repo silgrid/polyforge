@@ -297,11 +297,13 @@ class Promote(unittest.TestCase):
 
     def test_paths_channels_and_runs(self):
         r = self.r
-        for ch in ('release', 'rc', 'test'):
+        for ch in ('release', 'rc', 'dev', 'test'):
             self.assertEqual(pfc.classify(f'dl/channels/{ch}/mac/manifest.json')[1], ch)
-        self.assertEqual(pfc.CHANNELS, ('release', 'rc', 'test'))
+        for ch in ('release', 'rc', 'dev'):
+            self.assertEqual(pfc.classify(f'dl/channels/{ch}/bundle/linux-amd64/0.3.0-dev.20261217.1/polyforge-host-0.3.0-dev.20261217.1-linux-amd64.tar')[0], 'artifact')
+        self.assertEqual(pfc.CHANNELS, ('release', 'rc', 'dev', 'test'))
         for rel in ['dl/channels/test/../x', 'dl/channels/test/mac/.hidden', 'dl/channels/prod/mac/a.zip',
-                    'dl/channels/stable/mac/manifest.json', 'dl/channels/dev/mac/manifest.json', 'dl/keys/stable.pem', 'dl/keys/rc.pem',
+                    'dl/channels/stable/mac/manifest.json', 'dl/keys/stable.pem', 'dl/keys/rc.pem',
                     'dl/keys/other.pem', 'ledger.tsv', 'dl/channels/test/bundle/amd64/x.zip', 'dl/channels/test/mac/sub/a.zip',
                     'dl/channels/rc/base/amd64/manifest.json', 'dl/channels/rc/installer/manifest.json', 'dl/channels/rc/deps/amd64/c.tar.zst',
                     'dl/channels/test/blobs/sha256/' + 'a' * 64, 'site/../etc', 'dl/speedtest/test-100m.bin']:
@@ -841,6 +843,29 @@ class Aliases(unittest.TestCase):
         self.assertEqual(call('refresh-aliases')[0], 0)
         self.assertEqual(self.alias('mac'), 'Polyforge-0.0.1-dev.1-arm64.zip')
 
+    def test_dev_channel_has_aliases(self):
+        r = self.r
+        v = '0.3.0-dev.20261217.1'
+        dmg = f'Polyforge-{v}-arm64.dmg'
+        files = r.mac(v, channel='dev')
+        files = {k: val for k, val in files.items() if not k.endswith('.zip')}
+        mac_rel = f'dl/channels/dev/mac/{dmg}'
+        files[mac_rel] = b'dmg bytes'
+        payload = {'schema': 2, 'kind': 'mac-app', 'channel': 'dev', 'version': v, 'published': T0,
+                   'file': dmg, 'size': len(b'dmg bytes'), 'sha256': sha(b'dmg bytes')}
+        m = envelope(payload)
+        files[f'dl/channels/dev/mac/manifest-{v}.json'] = m
+        files[f'dl/channels/dev/mac/manifest.json'] = m
+        files.update(r.client(v, channel='dev'))
+        files[f'dl/channels/dev/index.json'] = envelope(
+            {'schema': 2, 'kind': 'channel-index', 'channel': 'dev', 'version': v, 'published': T0})
+        promote(r, r.run(v, files, channel='dev'), v)
+        self.assertEqual(self.alias('mac', 'dev'), dmg)
+        self.assertEqual(self.alias('linux-client/linux-amd64', 'dev'), f'Polyforge-{v}-linux-amd64.tar.gz')
+        self.assertIsNone(self.alias('mac.dmg', 'dev'))
+        st = json.loads(call('status', '--json')[1])
+        self.assertEqual(st['aliases']['latest/dev/mac'], dmg)
+
     def test_purge_test_drops_its_aliases(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1')), '0.0.1-dev.1')
@@ -895,6 +920,13 @@ class Versions(unittest.TestCase):
         for historical in ('0.3.0-rc.04.dev.2', '0.3.0-rc.4.dev.2\n', '0.3.0-rc.3.1.dev.2'):
             anchor = historical.split('.dev.')[0]
             self.assertGreater(pfc.version_cmp(historical, anchor), 0, historical)
+
+    def test_dev_channel_version_order(self):
+        versions = ['0.3.0-dev.20261217.1', '0.3.0-dev.20261217.2', '0.3.0-dev.20261217.10',
+                    '0.3.0-dev.20261218.1', '0.3.1-dev.20261217.1']
+        for i, left in enumerate(versions):
+            for j, right in enumerate(versions):
+                self.assertEqual(pfc.version_cmp(left, right), (i > j) - (i < j), (left, right))
 
     def test_semver_precedence(self):
         cmp = pfc.version_cmp

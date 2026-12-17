@@ -12,8 +12,9 @@ Kit for the Polyforge distribution channel VM (plan-distribution v1 §9, v2 §4)
 
 ## Release order in `pf-channel`
 
-The standalone Python helper orders `X.dev.N` before its anchor `X` (a release
-or an RC); ordinary SemVer identifiers keep their order. The same key drives
+The standalone Python helper orders the dev channel versions `X.Y.Z-dev.YYYYMMDD.N`
+by core, date and serial, orders `X.dev.N` before its anchor `X` (a release or
+an RC), and keeps ordinary SemVer identifiers in their order. The same key drives
 live pointer/index checks and pruning. It is not a version admission check:
 the kit admits versions (`lib/release-version.mjs`, the product's
 `packages/contract/src/release-order.mjs`); the helper accepts any SemVer
@@ -27,30 +28,30 @@ checked by preflight.
 
 ## Channels
 
-Two public channels, `release` and `rc`, plus the kit's rehearsal channel `test`, all served from
+Three public channels, `release`, `rc` and `dev`, plus the kit's rehearsal channel `test`, all served from
 `/srv/polyforge/dl/channels/<channel>/` at `https://dl.polyforge.silgrid.ai/channels/<channel>/` by the same Caddy
 `dl` block (`files/dl-block.caddy`). One signing key (public half `dl/keys/dev.pem`, key id `dev-1a312310322d2bf5`)
 signs every channel's envelopes; the envelope's `channel` field names the directory. pf-channel's `CHANNELS` lists the
-three; `test` has no `latest` aliases. Series: `bundle/{linux-amd64,linux-arm64,darwin-arm64}` (native host tars in
-their version directory), `aihub/{amd64,arm64}`, `mac`, `linux-client/linux-amd64`, `android`; each keeps its newest
-five versions plus the live and the previous live one. Readers take the newest of the channel they follow and the more
-stable ones (release is more stable than rc); a series a channel does not have (404) is skipped.
+four; `test` has no `latest` aliases. Series: `bundle/{linux-amd64,linux-arm64,darwin-arm64}` (native host tars in
+their version directory, on `release`, `rc` and `dev`), `aihub/{amd64,arm64}`, `mac`, `linux-client/linux-amd64`,
+`android`; each keeps its newest five versions plus the live and the previous live one. The home page covers only
+`release` and `rc`; dev builds publish through `dev-release.sh dev-publish` and install from `install-mac-dev.sh`.
+Readers of non-dev clients take the newest of the channel they follow and the more stable ones (release is more stable
+than rc); dev clients read only `dev`; a series a channel does not have (404) is skipped.
 
 Provisioning renders the whole Caddyfile from `files/Caddyfile.tmpl` and `files/dl-block.caddy`: a route added by hand
 on the VM is replaced.
 
 ### One-time cleanup when moving to the native channels
 
-The VM (and the mirror, `$PF_RELEASE_MIRROR/root`) still hold the retired series and channel: `dl/channels/dev/`, and
-in `release` and `rc` the `base/`, `installer/`, `deps/`, `blobs/`, `bundle/amd64/` and `bundle/arm64/` directories.
-The new pf-channel does not know them, so `status` lists them as unknown and publish-vm stops. Before the first release
-of this kit, as root on the VM and then on the mirror, move them aside (not into `dl/`), e.g.
-`mkdir -p /srv/polyforge-retired && mv /srv/polyforge/dl/channels/dev /srv/polyforge-retired/` and the same for each
-retired directory of `release` and `rc`; then remove the developer list's leftovers: `/usr/local/bin/pf-dev-hashes`,
+The VM (and the mirror, `$PF_RELEASE_MIRROR/root`) hold retired series in `release` and `rc`: `base/`, `installer/`,
+`deps/`, `blobs/`, `bundle/amd64/` and `bundle/arm64/`. pf-channel does not know them, so `status` lists them as
+unknown and publish-vm stops. Before the first release of this kit, as root on the VM and then on the mirror, move
+them aside (not into `dl/`), e.g. `mkdir -p /srv/polyforge-retired && mv /srv/polyforge/dl/channels/<ch>/<series>
+/srv/polyforge-retired/`; then remove the developer list's leftovers: `/usr/local/bin/pf-dev-hashes`,
 `/etc/polyforge/site/` and the `command="/usr/local/bin/pf-dev-hashes"` line of root's `authorized_keys`; run
-`vm/provision.sh` (new pf-channel, Caddyfile without the dev routes and `/dev-channel-hashes`), then
-`pub_ssh refresh-aliases` and `vm/vm-check.sh`. The ledger keeps its rows (append-only); nothing reads them for the
-moved paths.
+`vm/provision.sh`, then `pub_ssh refresh-aliases` and `vm/vm-check.sh`. Before the first dev-publish, remove the old
+`/channels/dev/` content on the VM and mirror; the ledger keeps its rows (append-only).
 
 ## Owner steps (console)
 
@@ -114,7 +115,7 @@ immutability and order.
 
 ```
 /srv/polyforge/
-  dl/channels/<release|rc|test>/ served by Caddy (layout: plan v2 §4.1)
+  dl/channels/<release|rc|dev|test>/ served by Caddy (layout: plan v2 §4.1)
   site/                            served by Caddy (home page)
   incoming/<run>/                  uploads: PROMOTE.json + files/<root-relative path>
   ledger.tsv                       append-only: path sha256 kind version published pruned run
@@ -170,11 +171,11 @@ reverts), 75 locked. Every writing verb holds the flock.
   snapshot did not have is removed), plus the site files pf-channel itself wrote. A pointer is restored only while its
   `manifest-<v>.json` and referenced files are still published.
 
-The native host series are `bundle/linux-amd64`, `bundle/linux-arm64`, and `bundle/darwin-arm64`, on `release` and `rc` only. For a `schema: 1`, `kind: native-host` manifest the helper derives `<version>/polyforge-host-<version>-<platform-slug>.tar` under that series. Promote and revert check the digest; prune retains the tar with its manifest. Stage and `verify-tree` do the signature checks, not this helper. No `latest` alias is added. The Darwin bundle is for use on the local Mac, not a remotely managed host or the `mac/` client artifact.
+The native host series are `bundle/linux-amd64`, `bundle/linux-arm64`, and `bundle/darwin-arm64`, on `release`, `rc` and `dev`. For a `schema: 1`, `kind: native-host` manifest the helper derives `<version>/polyforge-host-<version>-<platform-slug>.tar` under that series. Promote and revert check the digest; prune retains the tar with its manifest. Stage and `verify-tree` do the signature checks, not this helper. No `latest` alias is added. The Darwin bundle is for use on the local Mac, not a remotely managed host or the `mac/` client artifact.
 
 ### Stable "latest" URLs (owner 2026-12-03, lane LATEST)
 
-`https://dl.polyforge.silgrid.ai/channels/<release|rc>/<mac|android|linux-client/linux-amd64>/latest` answers **302**
+`https://dl.polyforge.silgrid.ai/channels/<release|rc|dev>/<mac|android|linux-client/linux-amd64>/latest` answers **302**
 (`Cache-Control: no-cache`, absolute `Location`) to the versioned, immutable file the channel's signed live pointer
 (`manifest.json`) names; **404** while that series has no live pointer; 405 for anything but GET/HEAD. Host Bundles and
 the shared AIHub have no alias: the client and the Mac app read their signed pointers. For people and browsers only:
@@ -184,7 +185,7 @@ The Mac DMG (owner 2026-12-03): a mac manifest may name, besides its zip `file`,
 `dmg: {file, size, sha256}` (`<name>.dmg` in the same `mac/` directory). pf-channel references it like the zip
 (`refs_of`: promote needs it in the run or published with those bytes, prune keeps and deletes it with its manifest) and
 derives `latest/<ch>/mac.dmg` from the live mac pointer's `dmg` (no `dmg` → no alias); Caddy (`dl-block.caddy`, snippet
-`latest-dmg`) answers `/channels/<release|rc>/mac/latest.dmg` with 302 to it, else 404; `.dmg` files are served as
+`latest-dmg`) answers `/channels/<release|rc|dev>/mac/latest.dmg` with 302 to it, else 404; `.dmg` files are served as
 `application/x-apple-diskimage`. vm-check checks it as the other aliases (or 404 and no VM alias while the live mac
 pointer has no `dmg`). Order: provision this pf-channel and Caddyfile before the first release whose mac manifest has a
 `dmg` (an older pf-channel accepts the upload but references only the zip, so prune would delete the DMG, and an older
@@ -243,7 +244,7 @@ standing in for a freshly provisioned VM (dev.31 RELTOOLS handoff); the drill on
 
 ### Publishing from the dev machine
 
-`R/lib/steps/{stage,rehearse,publish-vm,prune-vm}.sh` (README: 分发频道). The mirror `R/../mirror/root` runs the same
+`R/lib/steps/{stage,rehearse,publish-vm,prune-vm}.sh` (README: 分发频道; dev builds via `dev-release.sh dev-publish`). The mirror `R/../mirror/root` runs the same
 pf-channel and must equal the VM before and after every publish.
 
 ## S1 proof: channel-e2e.sh

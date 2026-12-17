@@ -37,15 +37,18 @@ allow 'ledger' '[ledger]'
 allow "promote $R --dry-run" "[promote][$R][--dry-run]"
 allow "promote $R --confirm 0.0.1-dev.1" "[promote][$R][--confirm][0.0.1-dev.1]"
 allow 'prune test --dry-run' '[prune][test][--dry-run]'
+allow 'prune dev --dry-run' '[prune][dev][--dry-run]'
 allow "prune rc --confirm $S" "[prune][rc][--confirm][$S]"
-deny "prune dev --confirm $S"
+allow "prune dev --confirm $S" "[prune][dev][--confirm][$S]"
 allow "revert test --snapshot - --confirm $S" "[revert][test][--snapshot][-][--confirm][$S]"
+allow "revert dev --snapshot - --confirm $S" "[revert][dev][--snapshot][-][--confirm][$S]"
 allow 'revert rc bundle/linux-amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3' '[revert][rc][bundle/linux-amd64][--to-version][0.3.0-rc.3][--confirm][0.3.0-rc.3]'
 allow 'revert rc linux-client/linux-amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3' '[revert][rc][linux-client/linux-amd64][--to-version][0.3.0-rc.3][--confirm][0.3.0-rc.3]'
 deny 'revert rc bundle/amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3'
 deny 'revert rc base/amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3'
 allow "prune release --confirm $S" "[prune][release][--confirm][$S]"
 deny 'prune stable --dry-run'
+allow 'revert dev bundle/linux-amd64 --to-version 0.3.0-dev.20261217.1 --confirm 0.3.0-dev.20261217.1' '[revert][dev][bundle/linux-amd64][--to-version][0.3.0-dev.20261217.1][--confirm][0.3.0-dev.20261217.1]'
 allow 'revert release aihub/arm64 --to-version 0.3.0-rc.1 --confirm 0.3.0-rc.1' '[revert][release][aihub/arm64][--to-version][0.3.0-rc.1][--confirm][0.3.0-rc.1]'
 deny 'revert release aihub/riscv64 --to-version 0.3.0-rc.1 --confirm 0.3.0-rc.1'
 allow 'purge-test --confirm test' '[purge-test][--confirm][test]'

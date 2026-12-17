@@ -37,3 +37,4 @@ tools/release/vm/vm-check.sh	step	gates（门 5）	只在发版跑	只读检查�
 apps/android/e2e/check_apk_hooks.py	step	gates（门 4）	只在发版跑	要本次发版的 APK
 tools/release/lib/smoke/android-smoke.py	step	android-smoke	只在发版跑	要本次 APK、离线安卓工具链和 Redroid
 tools/release/lib/smoke/host-smoke.sh	step	host-smoke	G5.host-native（hostop 的生命周期测试）	要本次的原生主机包和一次性的无特权 Ubuntu 容器（无 systemd、无 sudo，root 与普通账户各一台）：只在发版跑
+tools/release/test/channel/dev-channel-test.sh	nested	run-tests.sh → dev-publish	只在发版跑	dev-publish 的 5 件输入、签名、install-mac-dev.sh 渲染与假 VM 流水线：需要 dev 签名密钥与镜像目录，只在发版机跑
