@@ -191,39 +191,20 @@ installed again. The host's health page warns while the certificate has
 ### Register or deregister a workspace
 
 After signing into the host page as its owner, open **设置 → 工作空间**
-(Settings → Workspaces) and choose **添加工作空间** (Add workspace). The
-dialog browses directories on the host itself, not on the client, through
-the host's `GET /api/workspaces/browse` and `POST /api/workspaces/folder`;
-the desktop app, a browser and a phone all use the same dialog. It opens at
-the parent of the most recently registered workspace, or at the host
-account's home directory. The path field and **转到** (Go), breadcrumbs,
-**上级目录** (Parent) and **显示隐藏目录** (Show hidden directories) move
-between directories; single-click selects a directory, double-click or
-Enter enters it, and **＋ 新建文件夹** (New folder) creates one empty folder
-in the current directory and selects it. Protected directories, registered
-workspaces and directories that contain or sit inside a registered one
-are marked in place with their reason; a protected directory itself can
-be opened, while the inside of protected roots such as `/proc`, `/sys` and
-`/dev` cannot, and protected, registered or nested directories cannot be
-added. New folder creates only an empty directory, initializes nothing and
-registers nothing; folder names are at most 64 characters and cannot
-contain `/`, `"`, `\` or control characters; a repeat with an existing
-directory name is idempotent, and a file or symlink of that name is refused. The selection bar shows the
-full path and verdict, and **添加此目录** (Add this directory) is enabled
-only for `ok`; a failed registration shows the host's reason in the dialog
-and leaves it open, and closing the dialog lets a registration already in
-progress finish with a notification. The footer says that registration
-creates `scratch/` and `www/` in the directory, does not change existing
-files, and does not bind a project. On a macOS native host only folders
-under the account's home directory can be chosen; anything outside it is
-protected and refused on registration as well.
+(Settings → Workspaces) and choose **添加工作空间** (Add workspace). The dialog browses directories on the host itself, not on the client, through `GET /api/workspaces/browse`, `POST /api/workspaces/folder`, `POST /api/workspaces/folder/rename` and `POST /api/workspaces/folder/delete`; the desktop app, a browser and a phone share it. It opens at the parent of the most recently registered workspace or the host account's home directory; entries opened from a specific directory go straight to that directory and register it with the `.` row's fix button.
+
+The path field and **转到** (Go), breadcrumbs, **显示隐藏目录** (Show hidden directories) and Cancel navigate the tree. Only directories are listed, with `.` and `..` rows at the top: `.` and every directory row have four buttons — rename, new child folder, delete and fix (register); `..` has none and returns to the parent.
+
+Registered directories show **已固定**; protected, registered and nested directories disable actions with their reason; symlink rows have no rename or delete. Delete asks for confirmation with the full path and removes only an empty folder; rename refuses an existing target. Folder names are at most 64 characters and cannot contain `/`, `"`, `\` or control characters; a leading `.` needs show-hidden.
+
+A failed registration shows the host's reason at the bottom of the dialog and keeps it open; closing the dialog lets registration finish with a notification, and results with **完成** stay in the footer. On a macOS native host only folders under the account's home directory can be chosen; anything outside it is protected and refused on registration as well. On narrow screens (< 600px) row actions collapse into an in-row **⋯** menu with touch targets at least 44px.
 
 Registration still uses `POST /api/workspaces/register`: the host checks
 access and permissions, rejects protected or overlapping paths, and
 registers the real directory, initializing the workspace layout (`scratch/`,
 `www/` and the explanatory files) without changing existing files or
 binding projects. The picker routes require the host owner's login (browse
-is read-only; creating a folder is a same-origin write). If initialization
+is read-only; creating, renaming or deleting a folder is a same-origin write). If initialization
 fails, correct the reported problem and retry initialization in
 Settings › Workspaces.
 
