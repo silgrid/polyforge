@@ -244,7 +244,7 @@ def envelope_payload(data, what):
     for field in ('kind', 'channel', 'version', 'published'):
         if not isinstance(payload.get(field), str):
             raise Refused(f'{what}: payload {field} missing')
-    if not VERSION_RE.match(payload['version']) or '-local.' in payload['version']:
+    if not VERSION_RE.match(payload['version']):
         raise Refused(f'{what}: payload version invalid')
     return payload
 

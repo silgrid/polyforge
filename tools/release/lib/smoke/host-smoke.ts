@@ -4,9 +4,9 @@
 // config of another AIHub): the host must come up on its own state directories and never touch them.
 //   node --conditions=source host-smoke.ts CONFIG.json
 // CONFIG: {host, port, user, hostKey (the server's raw public key, base64), privateKey (path), container, clientVersion,
-// versions: {a, b, c}, work}. The three tars are in the account's dev-builds directory on the host. a < b are good
-// builds of the release commit, c is b's commit with a station that never becomes ready. Exit 0 when every phase
-// passed; each phase prints one line.
+// minClient, urlBase, versions: {a, b, c}, hashes: {version: sha256}, work}. The three tars are served by the host's
+// local dev channel at urlBase. a < b are good builds of the release commit, c is b's commit with a station that never
+// becomes ready. Exit 0 when every phase passed; each phase prints one line.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -15,9 +15,10 @@ import type { HostStartResult, HostStatus } from '@polyforge/host';
 import { login } from '../../../../apps/desktop/src/main/ssh-session.ts';
 import { nativeUIFlow } from '../../../../apps/desktop/src/main/remote-install-native.ts';
 import type { NativeProgress, NativeStart } from '../../../../apps/desktop/src/shared/native-remote.ts';
+import type { NativeHostCandidate } from '../../../../apps/desktop/src/main/native-host-catalogue.ts';
 
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const { host, port, user, container, clientVersion, versions, work } = config;
+const { host, port, user, container, clientVersion, minClient, urlBase, versions, hashes, work } = config;
 const root = user === 'root';
 let target = { host, port, user };
 const known = Buffer.from(config.hostKey, 'base64');
@@ -41,6 +42,11 @@ const current = () => inContainer('readlink', '--', `${install}/current`).replac
 const marker = () => inContainer('sqlite3', `${state}/aihub/data/aihub.db`, 'SELECT v FROM pf_smoke_marker');
 
 type Session = Awaited<ReturnType<typeof open>>;
+let catalogueVersion = versions.a;
+async function start(session: Session, input: NativeStart): Promise<void> {
+  if (input.kind === 'install' || input.kind === 'upgrade') catalogueVersion = input.version;
+  await session.remote.start(input);
+}
 async function open(userData: string, retryUntil = 0) {
   await mkdir(userData, { recursive: true, mode: 0o700 });
   let result = await login(target, { privateKey }, { known }, retryUntil ? { readyTimeout: 5_000 } : {});
@@ -53,7 +59,11 @@ async function open(userData: string, retryUntil = 0) {
   const unused = async (): Promise<never> => fail('outside the headless smoke');
   const { remote } = await nativeUIFlow({
     target, hostKey, connection, userData, open: unused,
-    desktop: { clientVersion, version: unused, confirm: unused, confirmRequest: unused, catalogue: async () => null },
+    desktop: { clientVersion, version: unused, confirm: unused, confirmRequest: unused, catalogue: async platform => {
+      if (platform !== 'linux/amd64' || !hashes[catalogueVersion]) return null;
+      return { channel: { name: 'dev' }, selection: { version: catalogueVersion, platform: 'linux/amd64', minClient },
+        sha256: hashes[catalogueVersion], url: `${urlBase}/polyforge-host-${catalogueVersion}-linux-amd64.tar` } as unknown as NativeHostCandidate;
+    } },
   });
   return { connection, remote, close: () => { connection.end(); return connection.closed; } };
 }
@@ -252,7 +262,7 @@ async function main() {
   const foreignBefore = accountDigests();
 
   // 1. first install of N-1
-  await session.remote.start({ kind: 'install', version: versions.a, address: 'pf-smoke' });
+  await start(session, { kind: 'install', version: versions.a, address: 'pf-smoke' });
   expect(await settle(session), 'committed', 'install N-1');
   if (current() !== versions.a) fail(`after install current is ${current()}`);
   // The engine came up on the host's own directories while the account's pf stayed untouched.
@@ -264,19 +274,19 @@ async function main() {
   say(`installed ${versions.a}, AIHub marker written`);
 
   // 2. upgrade to N
-  await session.remote.start({ kind: 'upgrade', version: versions.b });
+  await start(session, { kind: 'upgrade', version: versions.b });
   expect(await settle(session), 'committed', 'upgrade to N');
   if (current() !== versions.b || marker() !== token) fail('upgrade to N: wrong release or AIHub data lost');
   say(`upgraded to ${versions.b}`);
 
   // 3. a bad candidate rolls back by itself
-  await session.remote.start({ kind: 'upgrade', version: versions.c });
+  await start(session, { kind: 'upgrade', version: versions.c });
   expect(await settle(session), 'rolled-back', 'bad candidate');
   if (current() !== versions.b || marker() !== token) fail('bad candidate: not back on N or AIHub data lost');
   say(`bad candidate ${versions.c} rolled back to ${versions.b}`);
 
   // 4. manual rollback, with SSH dropped and the operation killed -9 at every step it reaches
-  await session.remote.start(await previous(session));
+  await start(session, await previous(session));
   const killed = new Set<string>();
   for (;;) {
     const progress = await session.remote.poll();
@@ -301,7 +311,7 @@ async function main() {
 
   // 5. two clients rerun the same interrupted operation at once: one attempt runs it
   const upTo = rolled === versions.a ? versions.b : versions.a;
-  await session.remote.start(upTo === versions.b ? { kind: 'upgrade', version: upTo } : await previous(session));
+  await start(session, upTo === versions.b ? { kind: 'upgrade', version: upTo } : await previous(session));
   await underway(session);
   kill9();
   session.connection.destroy();
@@ -331,7 +341,7 @@ async function main() {
   inContainer('test', '-f', `${state}/aihub/data/aihub.db`);
   await session.close();
   session = await open(join(work, 'reinstall'));
-  await session.remote.start({ kind: 'install', version: versions.a, address: 'pf-smoke' });
+  await start(session, { kind: 'install', version: versions.a, address: 'pf-smoke' });
   expect(await settle(session), 'committed', 'reinstall');
   if (marker() !== token) fail('reinstall: the built-in AIHub lost its data');
   if (JSON.stringify(accountDigests()) !== JSON.stringify(foreignBefore)) fail('reinstall: the account pf directories changed');

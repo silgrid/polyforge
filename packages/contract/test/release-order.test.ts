@@ -69,7 +69,6 @@ test('dev channel versions parse as dev and order by core, date and serial', { t
   assert.equal(parseReleasePayloadVersion('0.3.0-dev.23')?.kind, 'legacy-dev');
   assert.equal(parseReleasePayloadVersion('0.3.0-dev.20261217.0'), undefined);
   assert.equal(parseReleasePayloadVersion('0.3.0-dev.2026121.1'), undefined);
-  assert.equal(parseReleasePayloadVersion('0.3.0-local.20261217T0000'), undefined);
   assert.doesNotThrow(() => compareReleaseVersions('0.3.0-dev.20261217.1', '0.3.0-rc.5'));
   assert.doesNotThrow(() => compareReleaseVersions('0.3.0-rc.5', '0.3.0-dev.20261217.1'));
 });

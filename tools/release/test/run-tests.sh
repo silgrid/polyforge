@@ -74,7 +74,6 @@ no '带 v' version_valid v0.3.0-dev.1
 ok '开发频道版本 0.3.0-dev.20261217.1 合法' version_valid 0.3.0-dev.20261217.1
 no '开发频道版本 N 从 1 起' version_valid 0.3.0-dev.20261217.0
 no '开发频道版本日期必须 8 位' version_valid 0.3.0-dev.2026121.1
-no '-local 版本不再接受' version_valid 0.3.0-local.20261217T0000
 ok '开发频道版本属于 0.3.0 线' version_in_line 0.3.0-dev.20261217.1
 eq '开发频道版本 dev 内按日期与 N 排序 1' 1 version_cmp 0.3.0-dev.20261217.2 0.3.0-dev.20261217.1
 eq '开发频道版本 dev 内按日期与 N 排序 2' -1 version_cmp 0.3.0-dev.20261217.10 0.3.0-dev.20261218.1
@@ -121,8 +120,8 @@ ok '发布顺序 dev.N < rc.N < 正式版（两两比较）' order_ok
 
 DBH=$T/dev-build-home
 mkdir -p "$DBH"
-no 'dev-build.sh host：--version 不接受 -local' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-local.20261217T0000
-no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-local.20261217T0000
+no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
+no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
 
 # ---------------------------------------------------------------- a throwaway signing key
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
@@ -449,7 +448,7 @@ HS=$(DRY=1 MODE=host VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l MIN_
 ok 'host-smoke（dry-run）：本次 linux-amd64 的 pf 制品、W/web、hostop，本次前缀' bash -c '
   [[ $1 == *"host-smoke.sh --source /w/source"*"--pf-artifact /w/pf-artifact/linux-amd64"*"--web /w/web --hostop /w/bundle/hostop.mjs --version 0.3.0-rc.26 --min-client 0.3.0-rc.25"*"--prefix pf286-rc26-hs-"* ]] || { printf "%s\n" "$1"; exit 1; }
   [[ $1 == *"--tailscale "*"ARTIFACTS/tailscale"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$HS"
-ok 'host-smoke：脚本、驱动与容器文件就位，语法正确' bash -c 'bash -n "$1/host-smoke.sh" && ! grep -v "^[[:space:]]*#" "$1/host-smoke/Dockerfile" | grep -qi "systemd" && grep -q "sshd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts"' _ "$LIB/smoke"
+ok 'host-smoke：脚本、驱动与容器文件就位，语法正确（开发版本地频道，不用 dev-builds）' bash -c 'bash -n "$1/host-smoke.sh" && ! grep -v "^[[:space:]]*#" "$1/host-smoke/Dockerfile" | grep -qi "systemd" && grep -q "sshd" "$1/host-smoke/Dockerfile" && grep -q "nativeUIFlow" "$1/host-smoke.ts" && grep -q "urlBase" "$1/host-smoke.ts" && ! grep -q "dev-builds" "$1/host-smoke.sh" "$1/host-smoke.ts"' _ "$LIB/smoke"
 
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
   grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
@@ -1822,8 +1821,6 @@ ok 'verify-mac.py --static：客户端构建带齐全部标记 → 0' python3 -I
 # The local dev client: Polyforge Dev.app and dev.polyforge.client.dev, and its packaged package.json names it.
 eq 'verify-mac.py --identity：开发版 app 名与 bundle id' 'Polyforge Dev dev.polyforge.client.dev' \
   python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-dev.20261217.1
-eq 'verify-mac.py --identity：-local 不当作开发版' 'Polyforge dev.polyforge.client' \
-  python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-local.20261216T0838
 eq 'verify-mac.py --identity：频道包 app 名与 bundle id' 'Polyforge dev.polyforge.client' \
   python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-rc.26
 VMD=$T/vmd
