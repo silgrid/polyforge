@@ -86,15 +86,18 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
 
   // The local dev client: its own productName in the packaged package.json (Electron's app name and userData) and
   // desktop entry, with the same Linux layout.
+  assert.equal(existsSync(join(app, 'resources/release.json')), false);
   rmSync(join(cwd, 'release'), { recursive: true, force: true });
   const devResult = spawnSync('npm', ['run', 'package:linux'], { cwd, encoding: 'utf8', env: {
     ...process.env, PATH: bins + delimiter + process.env.PATH, PF_CLIENT_DEV: '1',
+    PF_APP_RELEASE: '0.3.0-dev.20261217.1',
   } });
   assert.equal(devResult.status, 0, devResult.error?.message ?? `${devResult.stdout}\n${devResult.stderr}`);
   execFileSync('tar', ['-xzpf', join(cwd, 'release', artifact), '-C', local]);
   assert.deepEqual(readdirSync(local).sort(), [`${version}-dev`, version].sort());
   const devApp = join(local, `${version}-dev`);
   assert.equal(JSON.parse(extractFile(join(devApp, 'resources/app.asar'), 'package.json').toString()).productName, 'Polyforge Dev');
+  assert.deepEqual(JSON.parse(readFileSync(join(devApp, 'resources/release.json'), 'utf8')), { version: '0.3.0-dev.20261217.1' });
   assert.equal(existsSync(join(devApp, 'polyforge-client.desktop')), false);
   const devEntry = readFileSync(join(devApp, 'polyforge-client-dev.desktop'), 'utf8');
   assert.match(devEntry, /^Name=Polyforge Dev$/m);

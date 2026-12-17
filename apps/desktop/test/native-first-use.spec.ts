@@ -23,7 +23,7 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -46,7 +46,7 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
           action: async (id: string, input: { action: string }) => {
             calls.push([id, input]);
             if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             if (input.action === 'poll') return started ? (polls++ < 2
               ? { ok: true, progress: { status: 'running', op: { id: 'op_install', kind: 'install', to: version }, events: [
                 { step: 'claim', ev: 'done', t: '2026-12-16T12:00:00Z' },
@@ -88,15 +88,15 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await expect(dialog.getByText('这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。')).toBeVisible();
     await expect(dialog.getByLabel('对外地址')).toHaveValue('fixture.example.invalid');
     await expect(dialog.getByText('请先在云防火墙 / 安全组放行 TCP 8443 和 8444（8444 是网页预览）。')).toBeVisible();
-    await expect(dialog.getByText('0.3.0-rc.5-local.20261211T1200')).toBeVisible();
+    await expect(dialog.getByText('0.3.0-dev.20261211.1')).toBeVisible();
     await expect(dialog.getByText('开发版')).toBeVisible();
     await dialog.getByRole('button', { name: '安装', exact: true }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
+      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
     // ③ 安装: the running version, the Chinese step list, and the auto-poll's commit into ④.
-    await expect(dialog.getByText('正在安装 0.3.0-rc.5-local.20261211T1200')).toBeVisible();
+    await expect(dialog.getByText('正在安装 0.3.0-dev.20261211.1')).toBeVisible();
     await expect(dialog.getByText('传输主机文件')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '在后台继续' })).toBeEnabled();
     await expect(dialog.getByRole('button', { name: '取消安装' })).toBeDisabled();
@@ -137,7 +137,7 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -166,9 +166,9 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
                 { id: 'legacy-units', status: 'fail', message: '发现旧的 systemd 单元，请先移除后重试。' },
                 { id: 'ports', status: 'fail', message: '端口 8443 被 caddy 占用。' }], versions: [], port: 8443 }
               : { checks: passChecks, port: 8443, versions: [
-                { version: '0.3.0-rc.4-local.20261211T0930', source: { type: 'dev' },
+                { version: '0.3.0-dev.20261211.1', source: { type: 'channel', channel: 'dev' },
                   incompatible: '低于本应用需要的最低主机版本 0.3.0-rc.5，暂不能安装' },
-                { version, source: { type: 'dev' } },
+                { version, source: { type: 'channel', channel: 'dev' } },
                 { version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }] } };
             return { ok: true };
           },
@@ -227,7 +227,7 @@ test('a failed install shows the engine line above the auto-opened log, and offe
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const stationLog = 'pf daemon: refusing to start: default Cell (/var/lib/polyforge/station/config/config.toml)\n' +
         'station: engine down, retry in 30s';
       const passChecks = [
@@ -259,7 +259,7 @@ test('a failed install shows the engine line above the auto-opened log, and offe
                   { step: 'verify', ev: 'fail', code: 'hostop-readiness-timeout', t: '2026-12-16T12:00:40Z' }] } })
               : { ok: true, progress: null };
             if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             if (input.action === 'station-log') return { ok: true, stationLog };
             if (input.action === 'start') { started = true; return { ok: true }; }
             return { ok: true };
@@ -286,7 +286,7 @@ test('a failed install shows the engine line above the auto-opened log, and offe
     await dialog.getByRole('button', { name: '复制诊断信息' }).click();
     await dialog.getByRole('button', { name: '重试' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
+      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
     // The failure card hands the session to the manage window too.
@@ -372,7 +372,7 @@ test('a stuck interruption offers cleanup and abandon, never 续跑', async ({ p
     await page.addInitScript(() => {
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       Object.assign(window, { polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
@@ -389,7 +389,7 @@ test('a stuck interruption offers cleanup and abandon, never 续跑', async ({ p
                 to: version, release: version, id: 'op_stuck', attempt: 1, pid: 99, events: [] } } };
             if (input.action === 'check') return { ok: true, check: {
               checks: [{ id: 'linux', status: 'pass', message: 'Linux x86_64 已支持。' }],
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             return { ok: true };
           },
         },
@@ -420,7 +420,7 @@ test('an interrupted operation checks the version neutrally before offering the 
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -443,11 +443,11 @@ test('an interrupted operation checks the version neutrally before offering the 
             calls.push([id, input]);
             if (input.action === 'poll') return { ok: true, progress: { status: 'blocked', interrupted: true,
               events: [], busy: { kind: 'install', client: '旧版本的桌面客户端', startedAt: '12-15 10:33',
-                step: 'select', phase: 'stuck', to: '0.3.0-rc.5-local.20261215T0934', id: 'op_stale',
+                step: 'select', phase: 'stuck', to: '0.3.0-dev.20261215.1', id: 'op_stale',
                 attempt: 1, pid: 99, events: [] } } };
             if (input.action === 'check') {
               if (delayed) { delayed = false; await new Promise<void>(resolve => { releaseCheck = resolve; }); }
-              return { ok: true, check: { checks: passChecks, versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              return { ok: true, check: { checks: passChecks, versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             }
             return { ok: true };
           },
@@ -493,7 +493,7 @@ test('an interrupted card can abandon its saved record and return to the checks 
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [{ id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }];
       let abandoned = false, failCheck = true;
       Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
@@ -511,11 +511,11 @@ test('an interrupted card can abandon its saved record and return to the checks 
             calls.push([id, input]);
             if (input.action === 'poll') return { ok: true, progress: abandoned ? null : { status: 'blocked', interrupted: true,
               events: [], busy: { kind: 'install', client: '旧版本的桌面客户端', startedAt: '12-15 10:33',
-                step: 'select', phase: 'stuck', to: '0.3.0-rc.5-local.20261215T0934', id: 'op_stale',
+                step: 'select', phase: 'stuck', to: '0.3.0-dev.20261215.1', id: 'op_stale',
                 attempt: 1, pid: 99, events: [] } } };
             if (input.action === 'check') {
               if (failCheck) { failCheck = false; return { ok: false, code: 'remote-failed', message: '检查失败' }; }
-              return { ok: true, check: { checks: passChecks, versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              return { ok: true, check: { checks: passChecks, versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             }
             if (input.action === 'abandon') { abandoned = true; return { ok: true }; }
             return { ok: true };
@@ -552,7 +552,7 @@ test('an ordinary account sees no sudo password field and runs legacy unit clean
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -575,7 +575,7 @@ test('an ordinary account sees no sudo password field and runs legacy unit clean
             if (input.action === 'check') return { ok: true, check: checks++ === 0
               ? { checks: [{ id: 'legacy-units', status: 'fail', message: '发现旧的 systemd 单元，请先移除后重试。' }],
                 versions: [], port: 8443 }
-              : { checks: passChecks, versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              : { checks: passChecks, versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             if (input.action === 'poll') return { ok: true, progress: null };
             return { ok: true };
           },
@@ -600,7 +600,7 @@ test('an ordinary account sees no sudo password field and runs legacy unit clean
     await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
     await dialog.getByRole('button', { name: '安装', exact: true }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
+      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
     await expect(dialog.getByLabel(/sudo 密码/)).toHaveCount(0);
@@ -618,7 +618,7 @@ test('an earlier visit\'s finished uninstall does not pass for a finished instal
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -641,7 +641,7 @@ test('an earlier visit\'s finished uninstall does not pass for a finished instal
             if (input.action === 'poll') return { ok: true, progress: { status: 'committed',
               op: { id: 'op_old', kind: 'uninstall' }, events: [{ step: 'uninstall-commit', ev: 'committed' }] } };
             if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             return { ok: true };
           },
         },
@@ -676,7 +676,7 @@ test('an install adopted on reconnecting retries with the record\'s version, not
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -705,7 +705,7 @@ test('an install adopted on reconnecting retries with the record\'s version, not
                   { step: 'verify', ev: 'fail', code: 'hostop-readiness-timeout', t: '2026-12-16T12:00:40Z' }] } };
             if (input.action === 'station-log') return { ok: true, stationLog: '' };
             if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             return { ok: true };
           },
         },
@@ -718,12 +718,12 @@ test('an install adopted on reconnecting retries with the record\'s version, not
     await page.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
     // The adopted install shows the record's own version (no preflight ran to choose one).
-    await expect(dialog.getByText('正在安装 0.3.0-rc.5-local.20261211T1200')).toBeVisible();
+    await expect(dialog.getByText('正在安装 0.3.0-dev.20261211.1')).toBeVisible();
     // Its failure keeps the retry card, and the retry names the same version — not an empty string.
     await expect(dialog.getByText('主机引擎没有启动，安装已回退')).toBeVisible({ timeout: 10000 });
     await dialog.getByRole('button', { name: '重试' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200',
+      'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
   } finally {
@@ -740,7 +740,7 @@ test('a stuck install offers 强制继续 and a manual 查询操作进度 once t
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -767,7 +767,7 @@ test('a stuck install offers 强制继续 and a manual 查询操作进度 once t
               events: [{ step: 'claim', ev: 'done', t: '2026-12-16T12:00:00Z' },
                 { step: 'pause', ev: 'wait', t: '2026-12-16T12:01:00Z' }] } } : { ok: true, progress: null };
             if (input.action === 'check') return { ok: true, check: { checks: passChecks,
-              versions: [{ version, source: { type: 'dev' } }], port: 8443 } };
+              versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
             if (input.action === 'request') return { ok: true, requested: true };
             if (input.action === 'start') { started = true; return { ok: true }; }
             return { ok: true };
@@ -1053,7 +1053,7 @@ test('a repin that starts a fresh install does not send the saved row id on open
       const calls: unknown[] = [];
       const noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:repin-install' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       const passChecks = [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -1087,7 +1087,7 @@ test('a repin that starts a fresh install does not send the saved row id on open
             if (input.action === 'check') return { ok: true, check: installed
               ? { mode: 'connect', checks: passChecks, versions: [], installed: version, port: 8443,
                 connect: { version, origin: 'https://box.example.invalid:8443', hostname: 'box', owner: 'root' } }
-              : { mode: 'install', checks: passChecks, port: 8443, versions: [{ version, source: { type: 'dev' } }] } };
+              : { mode: 'install', checks: passChecks, port: 8443, versions: [{ version, source: { type: 'channel', channel: 'dev' } }] } };
             if (input.action === 'start') { started = true; return { ok: true }; }
             if (input.action === 'open') return { ok: true, opened: { origin: 'https://box.example.invalid:8443', version } };
             return { ok: true };
@@ -1133,10 +1133,10 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
     await page.addInitScript(() => {
       const calls: unknown[] = [], noop = () => {};
       const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-pending' };
-      const version = '0.3.0-rc.5-local.20261211T1200';
+      const version = '0.3.0-dev.20261211.1';
       let pendingCheck: (() => void) | undefined, pendingStart: (() => void) | undefined;
       let delayCheck = true, expired = false, waiting = false;
-      const check = { mode: 'install', port: 8443, versions: [{ version, source: { type: 'dev' } }],
+      const check = { mode: 'install', port: 8443, versions: [{ version, source: { type: 'channel', channel: 'dev' } }],
         checks: [{ id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }] };
       Object.assign(window, { setupCalls: calls, releaseCheck: () => pendingCheck?.(), releaseStart: () => pendingStart?.(),
         setExpired: () => { expired = true; }, setWaiting: () => { expired = false; waiting = true; },

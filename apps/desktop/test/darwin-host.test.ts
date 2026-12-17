@@ -12,7 +12,7 @@ import {
   powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt, stationLogExcerptText,
 } from '../src/main/darwin-host.ts';
 import { darwinLocalHost, type DarwinAppDeps } from '../src/main/darwin-host-app.ts';
-import { darwinReaddress, localHostOffer, newestDevBuild, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
+import { darwinReaddress, localHostOffer, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
 import type { TailscaleCli } from '@polyforge/host';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
@@ -434,22 +434,13 @@ test('the login item switch writes the Mac login item', async t => {
   assert.equal(f.menus.at(-1)!.find(item => item.label === '开机自启')!.checked, true);
 });
 
-test('developer builds need their .sha256; the newest newer candidate is offered', async t => {
-  const paths = home(t);
-  mkdirSync(paths.devBuilds, { recursive: true });
-  const local = `${A}-local.20261212T0505`;
-  writeFileSync(join(paths.devBuilds, `polyforge-host-${local}-darwin-arm64.tar`), '');
-  writeFileSync(join(paths.devBuilds, `polyforge-host-${local}-darwin-arm64.tar.sha256`), `${sha('c')}  x\n`);
-  writeFileSync(join(paths.devBuilds, `polyforge-host-${A}-local.20261212T0600-darwin-arm64.tar`), '');
-  const dev = await newestDevBuild(paths);
-  assert.equal(dev?.version, local);
-  assert.equal(pickOffer(A, dev)?.version, local);
-  assert.equal(pickOffer(local, dev), undefined);
-  assert.equal(pickOffer(A, dev, { version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://x/y' } })?.version, B);
-  const channel = { version: local, sha256: sha('d'), source: { type: 'channel' as const, url: 'https://x/z' } };
-  // The app passes the channel's first: on a tie it is the one offered.
-  assert.equal(pickOffer(A, channel, dev), channel);
-  assert.equal(pickOffer('', undefined, dev), dev);
+test('pickOffer chooses the newest newer channel package and none otherwise', () => {
+  const channel = { version: B, sha256: sha('b'), source: { type: 'channel' as const, url: 'https://x/y' } };
+  const older = { version: A, sha256: sha('a'), source: { type: 'channel' as const, url: 'https://x/z' } };
+  assert.equal(pickOffer(A, channel)?.version, B);
+  assert.equal(pickOffer(B, channel), undefined);
+  assert.equal(pickOffer(A, older), undefined);
+  assert.equal(pickOffer('', channel, older)?.version, B);
   assert.equal(pickOffer(A), undefined);
 });
 
@@ -655,46 +646,42 @@ test('spawnDetached appends the child\'s output to the log, creating the state\'
   assert.match(readFileSync(logFile, 'utf8'), /hostop speaks/);
 });
 
-test('the local offer rules: dev builds win, a -local. client takes dev builds only, prepared stays when chosen', () => {
-  const dev = { version: `${B}-local.20261215T0300`, sha256: sha('d'), source: { type: 'dev' as const, path: '/dev' } };
+test('the local offer rules: channel identity must match the client, a dev client reinstalls a non-dev host, prepared stays when chosen', () => {
   const channel = { version: B, sha256: sha('b'), source: { type: 'channel' as const, url: 'https://dl.example/x.tar' } };
-  // A developer build beats the channel for every client; only a newer-than-current candidate is an offer.
-  assert.equal(localHostOffer(A, '0.3.0', dev, channel)?.version, dev.version);
-  assert.equal(localHostOffer(A, '0.3.0', undefined, channel)?.version, B);
-  assert.equal(localHostOffer(B, '0.3.0', undefined, channel), undefined);
-  // A developer client never takes a channel package…
-  assert.equal(localHostOffer(A, `${B}-local.1`, undefined, channel), undefined);
-  assert.equal(localHostOffer(A, `${B}-local.1`, dev, channel)?.version, dev.version);
-  // …and a staged release stays only when it is the very version chosen here.
-  const prepared = { ...channel, source: { type: 'dev' as const, path: '/staged' } };
-  assert.equal(localHostOffer(A, '0.3.0', undefined, channel, prepared), prepared);
+  const devChannel = { version: '0.3.0-dev.20261215.1', sha256: sha('d'), source: { type: 'channel' as const, url: 'https://dl.example/dev.tar' } };
+  // A channel client takes only a non-development channel candidate newer than installed.
+  assert.equal(localHostOffer(A, '0.3.0-rc.5', channel)?.version, B);
+  assert.equal(localHostOffer(B, '0.3.0-rc.5', channel), undefined);
+  assert.equal(localHostOffer(A, '0.3.0-rc.5', devChannel), undefined);
+  // A development client never takes the ordinary channel, only the dev channel; a non-dev host needs reinstalling.
+  assert.equal(localHostOffer(A, '0.3.0-dev.20261215.2', channel), undefined);
+  assert.equal(localHostOffer(A, '0.3.0-dev.20261215.2', devChannel)?.version, devChannel.version);
+  assert.equal(localHostOffer('0.3.0-dev.20261216.1', '0.3.0-dev.20261215.2', devChannel), undefined);
+  // A staged release stays only when it is the very version chosen here.
+  const prepared = { ...channel };
+  assert.equal(localHostOffer(A, '0.3.0-rc.5', channel, prepared), prepared);
   const stale = { ...prepared, version: '0.3.0-rc.4' };
-  assert.equal(localHostOffer(A, '0.3.0', undefined, channel, stale)?.version, B);
-  assert.equal(localHostOffer(A, '0.3.0'), undefined);
+  assert.equal(localHostOffer(A, '0.3.0-rc.5', channel, stale)?.version, B);
+  assert.equal(localHostOffer(A, '0.3.0-rc.5'), undefined);
 });
 
-test('a developer client without a developer build offers nothing; the row says where to put one, no notification', async t => {
-  const { host, menus, notes } = loneHost(t, { clientVersion: `${B}-local.20261215T0400` });
+test('a development client gets the dev channel offer and sees that a non-development host needs reinstalling', async t => {
+  const devChannel = { version: '0.3.0-dev.20261215.1', sha256: sha('d'), source: { type: 'channel' as const, url: 'https://dl.example/dev.tar' } };
+  const { host, menus } = loneHost(t, { clientVersion: '0.3.0-dev.20261215.2', channel: async () => devChannel });
   await host.boot();
-  assert.equal(labels(menus.at(-1)!).includes(`更新本机主机到 ${B}`), false);
-  // The boot-time refresh stays quiet; the hint appears in the row's own progress area when the user installs.
+  assert.equal(labels(menus.at(-1)!).includes('本机主机需要重装'), true);
+  assert.equal(labels(menus.at(-1)!).includes(`重新安装本机主机到 ${devChannel.version}`), true);
+});
+
+test('a development client with no channel offer reports no installable version without a notification', async t => {
+  const { host, notes } = loneHost(t, { clientVersion: '0.3.0-dev.20261215.2', channel: async () => undefined });
+  await host.boot();
   host.actions.install();
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
   let view = host.op()!;
   for (let polls = 0; view.done === undefined && polls < 200; polls++) { await tick(); view = host.op()!; }
-  assert.deepEqual({ ...view, startedAt: 'x' }, { kind: 'install', startedAt: 'x', done: 'failed',
-    code: WORKSTATION_COPY.launcher.localOp.needDevBuild });
+  assert.deepEqual({ ...view, startedAt: 'x' }, { kind: 'install', startedAt: 'x', done: 'failed', code: '没有可安装的本机主机版本。' });
   assert.deepEqual(notes, []);
-});
-
-test('a developer build is offered over the channel for a release client too', async t => {
-  const local = `${B}-local.20261215T0300`;
-  const { paths, host, menus } = loneHost(t);
-  mkdirSync(paths.devBuilds, { recursive: true });
-  writeFileSync(join(paths.devBuilds, `polyforge-host-${local}-darwin-arm64.tar`), '');
-  writeFileSync(join(paths.devBuilds, `polyforge-host-${local}-darwin-arm64.tar.sha256`), `${sha('d')}  x\n`);
-  await host.boot();
-  assert.equal(labels(menus.at(-1)!).includes(`更新本机主机到 ${local}`), true);
 });
 
 test('the station log excerpt carries the last pf daemon line and the tail; the tail helper caps its lines', t => {
@@ -824,8 +811,8 @@ test('a failed spawn writes its error into the log and emits no exit', async t =
 });
 
 test('the local host wiring reports the release version, not the package version', () => {
-  // The packaged app's own version is Resources/release.json's — package.json's number knows nothing of a `-local.`
-  // developer build, and the injected clientVersion of these unit tests cannot see the wiring in main/index.ts.
+  // The packaged app's own version is Resources/release.json's; the injected clientVersion of these unit tests
+  // cannot see the wiring in main/index.ts.
   const source = ts.createSourceFile('index.ts', readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf-8'),
     ts.ScriptTarget.Latest, true);
   const versions: string[] = [];

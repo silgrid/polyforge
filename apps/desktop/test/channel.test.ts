@@ -5,15 +5,17 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { channelsFrom, DEFAULT_UPDATE_CHANNEL, maxEnvelopeBytes, UPDATE_CHANNELS } from '@polyforge/contract';
-import { appRelease, CHANNEL_FILE, channelOf, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice,
-  saveChannelChoice, webFetch } from '../src/main/channel.ts';
+import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isDevVersion, isUpdateChannel, maxEnvelopeBytes, UPDATE_CHANNELS } from '@polyforge/contract';
+import { appRelease, CHANNEL_FILE, channelChoices, channelOf, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice,
+  saveChannelChoice, selectedChannel, webFetch } from '../src/main/channel.ts';
+import { UPDATE_CHANNEL_LABELS } from '../src/shared/client-app-bridge.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
-test('release and rc are directories of dl.polyforge.silgrid.ai, both signed with the published key; rc by default', () => {
+test('release and rc are public directories of dl.polyforge.silgrid.ai; the internal dev channel shares the published key', () => {
   assert.deepEqual(UPDATE_CHANNELS, ['release', 'rc']);
   assert.equal(DEFAULT_UPDATE_CHANNEL, 'rc');
-  for (const name of UPDATE_CHANNELS) {
+  assert.equal(isUpdateChannel('dev'), false);
+  for (const name of [...UPDATE_CHANNELS, 'dev'] as const) {
     const channel = channelOf(name);
     assert.equal(channel.name, name);
     assert.equal(channel.origin, 'https://dl.polyforge.silgrid.ai');
@@ -32,8 +34,19 @@ test('a saved channel is read as saved; no choice reads the default', () => {
   assert.equal(effectiveChannel(undefined), DEFAULT_UPDATE_CHANNEL);
 });
 
-test('a check reads the chosen channel and every steadier one', () => {
+test('a development app is fixed to the dev channel and its single choice; channel apps keep release and rc', () => {
+  assert.deepEqual(channelChoices(true), ['dev']);
+  assert.deepEqual(channelChoices(false), ['release', 'rc']);
+  assert.equal(selectedChannel(true, 'release'), 'dev');
+  assert.equal(selectedChannel(true, undefined), 'dev');
+  assert.equal(selectedChannel(false, 'release'), 'release');
+  assert.equal(selectedChannel(false, undefined), 'rc');
+  assert.deepEqual(UPDATE_CHANNEL_LABELS, { release: '正式版', rc: '预览版', dev: '开发' });
+});
+
+test('a check reads the chosen channel and every steadier one; the dev channel stands alone', () => {
   assert.deepEqual(UPDATE_CHANNELS.map(channelsFrom), [['release'], ['rc', 'release']]);
+  assert.deepEqual(channelsFrom('dev'), ['dev']);
 });
 
 test('the channel choice is saved in userData (mode 0600); none, a damaged or another file is no choice', async t => {
@@ -104,6 +117,9 @@ test('the app\'s release is the version in its Resources/release.json; none with
   const file = join(resources, 'release.json');
   await writeFile(file, JSON.stringify({ version: '0.3.0-rc.5' }));
   assert.equal(appRelease(resources), '0.3.0-rc.5');
+  await writeFile(file, JSON.stringify({ version: '0.3.0-dev.20261217.1' }));
+  assert.equal(appRelease(resources), '0.3.0-dev.20261217.1');
+  assert.equal(isDevVersion(appRelease(resources)!), true);
   for (const bad of ['{', JSON.stringify({ version: 'v0.3.0' }), JSON.stringify({ version: 26 }), JSON.stringify([]), 'x'.repeat(70000)]) {
     await writeFile(file, bad);
     assert.equal(appRelease(resources), undefined, bad.slice(0, 40));

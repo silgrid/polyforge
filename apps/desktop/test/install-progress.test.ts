@@ -134,18 +134,18 @@ test('wizardStepBar shows 3 stages in connect flow and moves on pending before a
   assert.deepEqual(wizardStepBar({ screen: 'checks', flow: 'install', error: true }), { at: 1, variant: 'install', error: true });
 });
 test('legacyInterrupted turns an unknown-version install record into the non-resumable card', () => {
-  const progress = { status: 'stuck', op: { id: 'op_old', kind: 'install', to: '0.3.0-rc.5-local.20261215T0934' },
+  const progress = { status: 'stuck', op: { id: 'op_old', kind: 'install', to: '0.3.0-dev.20261215.1' },
     events: [{ step: 'claim', ev: 'start', t: '2026-12-15T10:33:00Z', attempt: 2 }, { step: 'select', ev: 'start', attempt: 2 }] };
   const check = { installed: '0.3.0-rc.5', versions: [{ version: '0.3.0-rc.6' }] };
   assert.deepEqual(legacyInterrupted(progress, check), { kind: 'install', client: 'desktop', startedAt: '2026-12-15T10:33:00Z',
-    step: 'select', phase: 'stuck', to: '0.3.0-rc.5-local.20261215T0934', id: 'op_old', attempt: 2, pid: 0,
-    release: '0.3.0-rc.5-local.20261215T0934', events: progress.events });
-  assert.equal(legacyInterrupted(progress, { versions: [{ version: '0.3.0-rc.5-local.20261215T0934' }] }), undefined);
+    step: 'select', phase: 'stuck', to: '0.3.0-dev.20261215.1', id: 'op_old', attempt: 2, pid: 0,
+    release: '0.3.0-dev.20261215.1', events: progress.events });
+  assert.equal(legacyInterrupted(progress, { versions: [{ version: '0.3.0-dev.20261215.1' }] }), undefined);
   assert.equal(legacyInterrupted({ ...progress, busy: { id: 'op_b' } }, check), undefined);
   // Before the preflight arrives the record is still shown, but its version is unconfirmed (neutral card).
   assert.equal(interruptedVersion(progress, undefined), 'checking');
   assert.equal(interruptedVersion(progress, check), 'old');
-  assert.equal(interruptedVersion(progress, { installed: '0.3.0-rc.5-local.20261215T0934' }), 'known');
+  assert.equal(interruptedVersion(progress, { installed: '0.3.0-dev.20261215.1' }), 'known');
   assert.deepEqual(legacyInterrupted(progress, undefined), legacyInterrupted(progress, check));
 });
 test('installElapsedSeconds only counts this visit and floors at ownSince', () => {

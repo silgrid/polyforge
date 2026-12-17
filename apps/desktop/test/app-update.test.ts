@@ -15,8 +15,8 @@ function fixture(options: { release?: string; live?: (envelope: Envelope) => Buf
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let hold = false;
-  const live = options.live ? options.live(envelope) : envelope(macPayload('0.3.0-dev.27'));
-  const update = createAppUpdate('release' in options ? options.release : '0.3.0-dev.26', options.appDir ?? '/Applications', {
+  const live = options.live ? options.live(envelope) : envelope(macPayload('0.3.0-rc.6'));
+  const update = createAppUpdate('release' in options ? options.release : '0.3.0-rc.5', options.appDir ?? '/Applications', {
     async fetch(url) {
       calls.push(['fetch', url]);
       if (hold) await gate;
@@ -38,7 +38,7 @@ test('a newer mac app on the channel is offered with the version, its install co
   await update.check();
   assert.deepEqual(calls.filter(call => call !== 'changed'), [
     ['fetch', 'https://dl.example.test/channels/rc/mac/manifest.json'],
-    ['ask', { version: '0.3.0-dev.27', current: '0.3.0-dev.26', home: 'https://www.example.test',
+    ['ask', { version: '0.3.0-rc.6', current: '0.3.0-rc.5', home: 'https://www.example.test',
       command: 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh' }],
   ]);
 });
@@ -59,10 +59,10 @@ test('the choices: run the installer in Terminal, copy its command, open the hom
 });
 
 test('the same or an older version says the app is up to date', async () => {
-  for (const version of ['0.3.0-dev.26', '0.3.0-dev.9']) {
+  for (const version of ['0.3.0-rc.5', '0.3.0-rc.2']) {
     const { update, calls } = fixture({ live: envelope => envelope(macPayload(version)) });
     await update.check();
-    assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] !== 'fetch'), [['notice', '已是最新版本（0.3.0-dev.26）']], version);
+    assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] !== 'fetch'), [['notice', '已是最新版本（0.3.0-rc.5）']], version);
   }
 });
 
@@ -77,13 +77,15 @@ test('versions order as releases do: X.dev.N before X, the bridge rc.3.1 between
   }
 });
 
-test('the newest of the chosen channel and every steadier one is offered, with that channel\'s install command', async () => {
+test('a non-development app reads the chosen channel and every steadier one, never the dev channel', async () => {
   const keys = testChannel();
   const at = (name: string) => ({ ...keys.channel, name, root: `/channels/${name}` });
-  const run = async (live: Record<string, string | number>, current = '0.3.0-rc.4.dev.2') => {
+  const run = async (live: Record<string, string | number>, current = '0.3.0-rc.4') => {
     const calls: unknown[] = [];
+    const asked: string[] = [];
     const update = createAppUpdate(current, '/Applications', {
       async fetch(url) {
+        asked.push(url);
         const name = /channels\/([a-z]+)\//.exec(url)![1];
         const found = live[name];
         if (found === undefined) return { status: 404, body: Buffer.alloc(0) };
@@ -94,24 +96,47 @@ test('the newest of the chosen channel and every steadier one is offered, with t
       async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
       async runInstall() {}, changed() {},
     }, () => ['dev', 'rc', 'release'].map(at));
-    return { result: await update.check(), calls };
+    return { result: await update.check(), calls, asked };
   };
-  // The steadier rc was published after the dev channel's newest: it is the offer.
-  let { result, calls } = await run({ dev: '0.3.0-rc.4.dev.3', rc: '0.3.0-rc.4', release: '0.2.4' });
-  assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4.dev.2', version: '0.3.0-rc.4' });
-  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh');
-  ({ result, calls } = await run({ dev: '0.3.0-rc.5.dev.1', rc: '0.3.0-rc.4' }));
-  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-dev.sh | sh');
+  // The steadier release is newer than rc: it is the offer.
+  let { result, calls, asked } = await run({ dev: '0.3.0-dev.20261217.2', rc: '0.3.0-rc.4', release: '0.3.0' });
+  assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4', version: '0.3.0' });
+  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-release.sh | sh');
+  assert.deepEqual(asked, ['https://dl.example.test/channels/rc/mac/manifest.json', 'https://dl.example.test/channels/release/mac/manifest.json']);
+  // An unreadable dev channel does not affect a non-development app.
+  ({ result, asked } = await run({ dev: 503, rc: '0.3.0-rc.5' }));
+  assert.equal(result.status, 'offered');
+  assert.ok(!asked.some(url => url.includes('/channels/dev/')));
   // A channel with no mac app is passed over; one that cannot be read fails the check (no half answer).
-  assert.equal((await run({ rc: '0.3.0-rc.4' })).result.status, 'offered');
-  assert.equal((await run({ dev: 503, rc: '0.3.0-rc.4' })).result.status, 'failed');
+  assert.equal((await run({ release: '0.3.0-rc.4' }, '0.3.0-rc.3')).result.status, 'offered');
+  assert.equal((await run({ rc: 503, release: '0.3.0-rc.4' }, '0.3.0-rc.3')).result.status, 'failed');
   // A tie goes to the chosen channel, the first one read.
-  ({ calls } = await run({ dev: '0.3.0-rc.4', rc: '0.3.0-rc.4' }));
-  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-dev.sh | sh');
-  // A mac app for another architecture is passed over like a missing one, even when it is newer.
-  ({ result, calls } = await run({ dev: '0.3.0-rc.5 x64', rc: '0.3.0-rc.4' }));
-  assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4.dev.2', version: '0.3.0-rc.4' });
+  ({ calls } = await run({ rc: '0.3.0-rc.4', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
   assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh');
+  // A mac app for another architecture is passed over like a missing one, even when it is newer.
+  ({ result, calls } = await run({ rc: '0.3.0-rc.5 x64', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
+  assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.3', version: '0.3.0-rc.4' });
+  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-release.sh | sh');
+});
+
+test('a development app reads only the dev channel, whose install command is install-mac-dev.sh', async () => {
+  const keys = testChannel();
+  const at = (name: string) => ({ ...keys.channel, name, root: `/channels/${name}` });
+  const calls: unknown[] = [];
+  const asked: string[] = [];
+  const update = createAppUpdate('0.3.0-dev.20261216.1', '/Applications', {
+    async fetch(url) {
+      asked.push(url);
+      if (!url.includes('/channels/dev/')) return { status: 500, body: Buffer.alloc(0) };
+      return { status: 200, body: keys.envelope(macPayload('0.3.0-dev.20261217.2', { channel: 'dev' })) };
+    },
+    async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
+    async runInstall() {}, changed() {},
+  }, () => ['release', 'rc', 'dev'].map(at));
+  assert.deepEqual(await update.check(), { status: 'offered', current: '0.3.0-dev.20261216.1', version: '0.3.0-dev.20261217.2' });
+  assert.deepEqual(asked, ['https://dl.example.test/channels/dev/mac/manifest.json']);
+  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-dev.sh | sh');
+  assert.equal(await update.peek(), '0.3.0-dev.20261217.2');
 });
 
 test('the channel is read at each check: a switch applies to the next one', async () => {
@@ -123,14 +148,14 @@ test('the channel is read at each check: a switch applies to the next one', asyn
     async ask() { return 'later'; }, notice() {}, copy() {}, openExternal() {}, async runInstall() {}, changed() {},
   }, () => [channel]);
   await update.peek();
-  channel = { ...keys.channel, name: 'dev', root: '/channels/dev' };
+  channel = { ...keys.channel, name: 'release', root: '/channels/release' };
   await update.peek();
-  assert.deepEqual(asked, ['https://dl.example.test/channels/rc/mac/manifest.json', 'https://dl.example.test/channels/dev/mac/manifest.json']);
+  assert.deepEqual(asked, ['https://dl.example.test/channels/rc/mac/manifest.json', 'https://dl.example.test/channels/release/mac/manifest.json']);
 });
 
 test('an envelope that does not verify, is missing, or the channel unreachable: a failure notice, no offer', async () => {
   const other = testChannel();
-  for (const live of [other.envelope(macPayload('0.3.0-dev.99')), 404, 500, Buffer.from('{')]) {
+  for (const live of [other.envelope(macPayload('0.3.0-rc.99')), 404, 500, Buffer.from('{')]) {
     const { update, calls } = fixture({ live: () => live });
     await update.check();
     assert.ok(!calls.some(call => Array.isArray(call) && call[0] === 'ask'), String(live));
@@ -140,7 +165,7 @@ test('an envelope that does not verify, is missing, or the channel unreachable: 
 });
 
 test('a mac app for another architecture is not offered', async () => {
-  const { update, calls } = fixture({ live: envelope => envelope(macPayload('0.3.0-dev.30', { arch: 'x64' })) });
+  const { update, calls } = fixture({ live: envelope => envelope(macPayload('0.3.0-rc.7', { arch: 'x64' })) });
   await update.check();
   assert.ok(!calls.some(call => Array.isArray(call) && call[0] === 'ask'));
   assert.deepEqual(calls.filter(call => call !== 'changed').at(-1), ['notice', '无法检查 Polyforge 更新。请检查网络后重试。']);
@@ -157,17 +182,6 @@ test('one check at a time; busy while it runs', async () => {
   release();
   await first;
   assert.equal(update.busy, false);
-});
-
-test('a local dev client release never gets a channel app offered as an update', async () => {
-  const local = '0.3.0-local.20261216T0838';
-  for (const live of ['0.3.0-rc.5', '0.3.0', '0.3.0-dev.27']) {
-    const { update, calls } = fixture({ release: local, live: envelope => envelope(macPayload(live)) });
-    assert.deepEqual(await update.check(), { status: 'latest', current: local }, live);
-    assert.equal(await update.peek(), null, live);
-    assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] !== 'fetch'),
-      [['notice', `已是最新版本（${local}）`]], live);
-  }
 });
 
 test('no release (a package without the local host): no check at all', async () => {
@@ -189,9 +203,9 @@ test('the install command names the app\'s folder when it is not /Applications, 
 });
 
 test('the check answers its outcome (Settings → 主机 →「镜像版本」 shows it) after the same dialogs as the menu', async () => {
-  assert.deepEqual(await fixture().update.check(), { status: 'offered', current: '0.3.0-dev.26', version: '0.3.0-dev.27' });
-  assert.deepEqual(await fixture({ live: envelope => envelope(macPayload('0.3.0-dev.26')) }).update.check(),
-    { status: 'latest', current: '0.3.0-dev.26' });
+  assert.deepEqual(await fixture().update.check(), { status: 'offered', current: '0.3.0-rc.5', version: '0.3.0-rc.6' });
+  assert.deepEqual(await fixture({ live: envelope => envelope(macPayload('0.3.0-rc.5')) }).update.check(),
+    { status: 'latest', current: '0.3.0-rc.5' });
   assert.deepEqual(await fixture({ live: () => 500 }).update.check(), { status: 'failed' });
   assert.deepEqual(await fixture({ release: undefined }).update.check(), { status: 'unavailable' });
   const { update, hold, release } = fixture();
@@ -206,9 +220,9 @@ test('the check answers its outcome (Settings → 主机 →「镜像版本」 s
 // The newer-version mark: peek() is the check without any dialog, for the background watch.
 test('peek finds a newer app without a dialog or notice, says null when none, and undefined when it cannot tell', { timeout: 10_000 }, async () => {
   const newer = fixture();
-  assert.equal(await newer.update.peek(), '0.3.0-dev.27');
+  assert.equal(await newer.update.peek(), '0.3.0-rc.6');
   assert.deepEqual(newer.calls, [['fetch', 'https://dl.example.test/channels/rc/mac/manifest.json']]);
-  const same = fixture({ release: '0.3.0-dev.27' });
+  const same = fixture({ release: '0.3.0-rc.6' });
   assert.equal(await same.update.peek(), null);
   const down = fixture({ live: () => 503 });
   assert.equal(await down.update.peek(), undefined);

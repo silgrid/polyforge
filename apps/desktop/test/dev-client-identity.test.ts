@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { DEV_APP_ID, DEV_PRODUCT_NAME, identityArgs, identityFor, isDevClient } from '../scripts/client-identity.mjs';
+import { DEV_APP_ID, DEV_PRODUCT_NAME, identityArgs, identityFor, isDevClient, validateAppRelease } from '../scripts/client-identity.mjs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -38,5 +38,20 @@ test('dev-build.sh client hands the dev identity to both packaging paths and kee
     const source = readFileSync(new URL(`../scripts/${file}`, import.meta.url), 'utf8');
     assert.match(source, /isDevClient\(process\.env\)/, file);
     assert.match(source, /identityArgs\(dev\)/, file);
+  }
+});
+
+
+test('packaging validates channel and development app releases, rejecting other shapes', () => {
+  assert.equal(validateAppRelease(undefined, false), undefined);
+  assert.equal(validateAppRelease('0.3.0', false), '0.3.0');
+  assert.equal(validateAppRelease('0.3.0-rc.5', false), '0.3.0-rc.5');
+  assert.equal(validateAppRelease('0.3.0-dev.20261217.1', false), '0.3.0-dev.20261217.1');
+  assert.equal(validateAppRelease('0.3.0-dev.20261217.1', true), '0.3.0-dev.20261217.1');
+  assert.throws(() => validateAppRelease(undefined, true), /development version/);
+  assert.throws(() => validateAppRelease('0.3.0', true), /development version/);
+  assert.throws(() => validateAppRelease('0.3.0-dev.2026121.1', true), /development version/);
+  for (const bad of ['v0.3.0', '0.3', '0.3.0-beta.1', '0.3.0-rc.5-extra']) {
+    assert.throws(() => validateAppRelease(bad, false), /release version/, bad);
   }
 });
