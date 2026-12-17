@@ -125,7 +125,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       if (reply.status !== undefined) setHostStatus(reply.status);
     } catch (error) {
       const reason = (error as { reason?: string }).reason;
-      if (reason === 'not-installed' || reason === 'root-install') return;
+      if (reason === 'not-installed') return;
       setError(error instanceof Error ? error.message : manageCopy.failed);
     }
   }

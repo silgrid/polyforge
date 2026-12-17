@@ -27,7 +27,7 @@ const legacyUnitCommands = [
 
 /** The copyable fix of a failed check, where one exists: the packages the message names, on the Debian family. */
 const checkFixes: Partial<Record<string, (ordinary: boolean) => string>> = {
-  tools: () => 'apt-get install -y curl tar sha256sum setsid nohup flock openssl',
+  tools: () => 'apt-get install -y curl tar coreutils util-linux openssl',
   git: () => 'apt-get install -y git',
   'legacy-units': ordinary => legacyUnitCommands.map(line => `${ordinary ? 'sudo ' : ''}${line}`).join('\n'),
 };

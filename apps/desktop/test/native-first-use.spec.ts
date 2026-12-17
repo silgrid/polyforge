@@ -229,7 +229,7 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
     await trustConnection(dialog);
     await expect(dialog.getByText('端口 8443 被 caddy 占用。')).toBeVisible();
     // A failed check names its fix, the bar marks ② red, and 安装 stays gray with the reason beside it.
-    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup flock openssl')).toBeVisible();
+    await expect(dialog.getByText('apt-get install -y curl tar coreutils util-linux openssl')).toBeVisible();
     const legacyFix = dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]');
     expect(await legacyFix.textContent()).toBe([
       'systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service',
@@ -1409,7 +1409,7 @@ test('a failed check keeps finished rows, marks pending rows unfinished, and rec
     await expect(dialog.getByText('检查中断了')).toBeVisible();
     await expect(dialog.locator('li[data-check="linux"]')).toHaveAttribute('data-status', 'pass');
     await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'fail');
-    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup flock openssl')).toBeVisible();
+    await expect(dialog.getByText('apt-get install -y curl tar coreutils util-linux openssl')).toBeVisible();
     await expect(dialog.locator('.native-wizard-checks > li[data-status="unfinished"]')).toHaveCount(7);
     await expect(dialog.locator('li[data-check="owner"]')).toContainText('未完成');
     await expect(dialog.getByRole('button', { name: '安装', exact: true })).toHaveCount(0);
