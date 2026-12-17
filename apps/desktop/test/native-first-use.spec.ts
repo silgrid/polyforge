@@ -1214,7 +1214,8 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
 });
 
 type StreamCheck = { id: string; status: string; message: string };
-type StreamSetup = { mode: 'install' | 'connect'; ids: string[]; checks: StreamCheck[]; failFirst?: string };
+type StreamSetup = { mode: 'install' | 'connect'; ids: string[]; checks: StreamCheck[]; failFirst?: string;
+  incompatible?: boolean; full?: { checks: StreamCheck[]; versions?: unknown[] } };
 const streamInstallIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'];
 const streamInstallChecks: StreamCheck[] = [
   { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }, { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
@@ -1238,6 +1239,7 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
     Object.assign(window, {
       setupCalls: calls,
       emitItem: (id: string, status: string, message: string) => emit({ run: currentRun, kind: 'item', id, status, message }),
+      emitStale: (run: string, id: string, status: string, message: string) => emit({ run, kind: 'item', id, status, message }),
       releaseCheck: (index = 0) => { releases[index]?.(); },
       polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
@@ -1260,10 +1262,12 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
             emit({ run: currentRun, kind: 'start', mode: options.mode, ids: options.ids });
             await new Promise<void>(resolve => { releases[index] = resolve; });
             if (index === 0 && options.failFirst) return { ok: false, code: 'remote-failed', message: options.failFirst };
+            if (index > 0 && options.full) return { ok: true, check: { checks: options.full.checks, versions: options.full.versions ?? [], installed: '0.3.0-rc.5' } };
             const version = options.mode === 'connect' ? '0.3.0-rc.5' : '0.3.0-dev.20261211.1';
             return { ok: true, check: options.mode === 'connect'
               ? { mode: 'connect', versions: [], installed: version, checks: options.checks,
-                connect: { version, origin: 'https://existing.example.invalid:8443', hostname: 'server-name', owner: 'root' } }
+                connect: { version, origin: 'https://existing.example.invalid:8443', hostname: 'server-name', owner: 'root',
+                  ...(options.incompatible && { incompatible: { installed: version, minHost: '0.3.0-rc.6' } }) } }
               : { checks: options.checks, versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
           },
         },
@@ -1329,6 +1333,39 @@ test('a failed check keeps finished rows, marks pending rows unfinished, and rec
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(1));
     await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
     await expect(dialog.getByText('对外访问')).toBeVisible();
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
+});
+test('a failed upgrade recheck restores the connect screen rows with the restored check', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-upgrade-rows-')), launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    const checks = streamConnectChecks.map(row => row.id === 'owner' ? { ...row, status: 'warn' } : row);
+    const dialog = await openStreamWizard(page, launcher, { mode: 'connect', ids: ['linux', 'root', 'owner', 'host-files'], checks,
+      incompatible: true, full: { checks: streamInstallChecks } });
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(0));
+    await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
+    await dialog.getByRole('button', { name: '升级主机', exact: true }).click();
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(1));
+    await expect(dialog.getByText('未发现适用于此机器的原生版本。')).toBeVisible();
+    await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
+    await expect(dialog.locator('li[data-check="owner"]')).toHaveAttribute('data-status', 'warn');
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
+});
+test('a stale run event is ignored after a recheck starts a new run', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-stale-run-')), launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    const checks = streamInstallChecks.filter(row => row.id !== 'other-pf-daemon');
+    const dialog = await openStreamWizard(page, launcher, { mode: 'install', ids: streamInstallIds, checks, failFirst: '检查中断了' });
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(0));
+    await expect(dialog.getByText('检查中断了')).toBeVisible();
+    const first = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string; run?: string }][])
+      .filter(entry => Array.isArray(entry) && entry[1]?.action === 'check').map(entry => entry[1]?.run)[0]!);
+    await dialog.getByRole('button', { name: '重新检查' }).click();
+    const rows = dialog.locator('.native-wizard-checks > li');
+    await expect(rows).toHaveText(Array.from({ length: 9 }, () => '检查中'));
+    await page.evaluate(run => (Reflect.get(window, 'emitStale') as (...args: string[]) => void)(run, 'linux', 'pass', 'Linux amd64 已支持。'), first);
+    await expect(rows.first()).toHaveAttribute('data-status', 'checking');
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(1));
+    await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
   } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
 });
 test('an installed host streams all checks on the connect screen before showing its four details', async ({ page }) => {
