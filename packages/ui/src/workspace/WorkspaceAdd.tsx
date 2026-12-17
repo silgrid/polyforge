@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceFolder, Transport } from '@polyforge/contract';
-import { CommandOutcomeUnknown, errorText, validNativeWorkspacePath } from '@polyforge/contract';
+import { CommandOutcomeUnknown, errorText, validBrowseWorkspacePath } from '@polyforge/contract';
 import { aihubName, call } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import {
@@ -114,7 +114,7 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
   }
   async function goPath() {
     if (busy) return;
-    if (!validNativeWorkspacePath(pathInput)) { setError(WORKSPACE_ADD_COPY.errors.pathInvalid); return; }
+    if (!validBrowseWorkspacePath(pathInput)) { setError(WORKSPACE_ADD_COPY.errors.pathInvalid); return; }
     await browseDirectory(pathInput, hidden, { kind: 'default' });
   }
   async function changeHidden(next: boolean) {
@@ -200,7 +200,7 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
             data-enterable={entry.enterable ? undefined : false} onClick={() => chooseEntry(entry, true)} onDoubleClick={() => enterEntry(entry)}>
             <span className="workspace-add-dir-icon" aria-hidden="true">📁</span><span className="workspace-add-dir-name">{entry.name}</span>
             {tag && <span className="workspace-add-dir-tag">{tag}</span>}
-            {entry.enterable && <button type="button" className="workspace-add-chev" aria-label={WORKSPACE_ADD_COPY.enter(entry.name)}
+            {entry.enterable && <button type="button" tabIndex={-1} className="workspace-add-chev" aria-label={WORKSPACE_ADD_COPY.enter(entry.name)}
               onClick={event => { event.stopPropagation(); enterEntry(entry); }} onDoubleClick={event => event.stopPropagation()}>›</button>}</li>;
         })}
       </ul> : (browsing || !error) && <p className="workspace-add-loading" role="status">{WORKSPACE_ADD_COPY.loading}</p>}

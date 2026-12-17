@@ -26,7 +26,10 @@ export function nativeVersionCandidates(minHost: string,
     .map(item => compareHostVersions(clientMinVersion(item.version), clientMinVersion(minHost)) < 0
       ? { ...item, incompatible: WORKSTATION_COPY.check.needNewerHost(minHost) } : item);
 }
-export class NativeClientError extends Error {}
+export class NativeClientError extends Error {
+  reason?: 'not-installed';
+  constructor(message: string, reason?: 'not-installed') { super(message); this.reason = reason; }
+}
 
 export type NativeCheckStatus = 'pass' | 'warn' | 'fail';
 export type NativeCheck = { id: string; status: NativeCheckStatus; message: string };
@@ -680,7 +683,7 @@ export class NativeRemote {
     const current = `${this.installDir}/current`;
     const reply = await this.deps.exec([`${current}/runtime/bin/node`, `${current}/hostop/hostop.mjs`, 'status'], null);
     if (reply.code === 127 || /No such file|not found/i.test(reply.stderr) && reply.stderr.includes(`${current}/`)) {
-      throw new NativeClientError('主机尚未安装。');
+      throw new NativeClientError(WORKSTATION_COPY.check.notInstalled, 'not-installed');
     }
     const value = reply.code === 0 ? json(reply.stdout.trim()) : undefined;
     if (!isRecord(value) || value.v !== 1 || typeof value.installed !== 'boolean' || typeof value.hold !== 'boolean' ||

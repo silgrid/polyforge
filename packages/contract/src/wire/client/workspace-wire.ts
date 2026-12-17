@@ -14,6 +14,8 @@ export const validWorkspacePath = (value: unknown): value is string =>
 export const validNativeWorkspacePath = (value: unknown): value is string =>
   validWorkspacePath(value) && value.isWellFormed() && !/["\\\x00-\x1f\x7f]/.test(value) &&
   (value === '/' || value.slice(1).split('/').every(part => part && part !== '.' && part !== '..'));
+export const validBrowseWorkspacePath = (value: unknown): value is string =>
+  validWorkspacePath(value) && (value === '/' || value.slice(1).split('/').every(part => part !== '.' && part !== '..'));
 /** An AIHub project name as a Cell maps it (`[workspace."<path>"] projects=a,b`). */
 export const validProjectName = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
@@ -118,16 +120,16 @@ function browseEntry(value: unknown): WorkspaceBrowseEntry {
   const row = record(value);
   if (typeof row.name !== 'string' || !row.name || new TextEncoder().encode(row.name).length > 255 ||
       /^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(row.name) ||
-      !validWorkspacePath(row.path) || typeof row.enterable !== 'boolean') throw invalid();
-  return { ...directoryVerdict(row, validWorkspacePath), name: row.name, path: row.path, enterable: row.enterable };
+      !validBrowseWorkspacePath(row.path) || typeof row.enterable !== 'boolean') throw invalid();
+  return { ...directoryVerdict(row, validBrowseWorkspacePath), name: row.name, path: row.path, enterable: row.enterable };
 }
 
 export function workspaceBrowse(value: unknown): WorkspaceBrowse {
   const row = record(value);
-  if (!validWorkspacePath(row.path) || !validWorkspacePath(row.home) ||
-      (row.parent !== null && !validWorkspacePath(row.parent)) ||
+  if (!validBrowseWorkspacePath(row.path) || !validBrowseWorkspacePath(row.home) ||
+      (row.parent !== null && !validBrowseWorkspacePath(row.parent)) ||
       typeof row.hidden !== 'boolean' || typeof row.truncated !== 'boolean') throw invalid();
-  return { ...directoryVerdict(row, validWorkspacePath), path: row.path, home: row.home, parent: row.parent, hidden: row.hidden,
+  return { ...directoryVerdict(row, validBrowseWorkspacePath), path: row.path, home: row.home, parent: row.parent, hidden: row.hidden,
     truncated: row.truncated, entries: list(row.entries, browseEntry) };
 }
 

@@ -467,6 +467,7 @@ export const WORKSTATION_COPY = {
   },
   check: {
     copyFix: '复制',
+    notInstalled: '主机尚未安装或当前版本无效。',
     checking: '检查中',
     unfinished: '未完成',
     linuxPass: (arch: string) => `Linux ${arch} 已支持。`,
@@ -594,7 +595,6 @@ export const WORKSTATION_COPY = {
       'launch-failed': '主机没有启动成功，请查看主机日志。',
     },
     failed: '操作失败，请重试。',
-    notInstalled: '主机尚未安装。',
     openFailed: '无法打开主机检查，请重试。',
   },
   /**

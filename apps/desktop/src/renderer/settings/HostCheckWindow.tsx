@@ -12,6 +12,7 @@ import type { SshConnected } from './SshLoginPanel.tsx';
 import './settings-remote.css';
 import './native-wizard.css';
 const copy = WORKSTATION_COPY.hostCheck;
+const checkCopy = WORKSTATION_COPY.check;
 const kindCopy = WORKSTATION_COPY.busy.kind;
 const stepCopy = WORKSTATION_COPY.install.step;
 const failedOf = (error: unknown) => error instanceof Error ? error.message : copy.failed;
@@ -94,7 +95,7 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
         if (active.current) { setNeedLogin(true); setStatus(undefined); setUninstalled(false); setError(''); }
         return undefined;
       }
-      if (result.message === copy.notInstalled) {
+      if (result.reason === 'not-installed') {
         if (active.current) { setUninstalled(true); setStatus(undefined); setError(''); setNeedLogin(false); }
         return 'uninstalled';
       }
@@ -119,7 +120,8 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
     const id = sessionRef.current;
     sessionRef.current = undefined;
     if (id !== undefined) void ssh?.close(id).catch(() => {});
-  }, [ssh]);
+    if (savedHostId !== undefined) void bridge.check(savedHostId, { action: 'close' }).catch(() => {});
+  }, [ssh, bridge, savedHostId]);
   async function refreshStatus(announceLoading = false) {
     if (announceLoading) { setLoading(true); setCopied(''); }
     try {
@@ -152,12 +154,7 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
           ? await settleRemote(() => bridge.check(savedHostId, { action: 'start-host' }))
           : undefined;
       if (result === undefined) { setNeedLogin(true); return; }
-      if (!result.ok) {
-        if (result.message === copy.notInstalled) {
-          if (active.current) { setUninstalled(true); setStatus(undefined); setError(''); setNeedLogin(false); }
-        } else setError(result.message);
-        return;
-      }
+      if (!result.ok) { setError(result.message); return; }
       const start = result.start;
       if (start === undefined) return;
       if (start.started) {
@@ -217,7 +214,7 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
   return <Dialog title={copy.title(name)} onClose={onClose} size="large">
     {status === undefined && loading && <p className="desktop-field-hint" role="status">{copy.checking}</p>}
     {status === undefined && !loading && (uninstalled ? <>
-      <p role="alert">{copy.notInstalled}</p>
+      <p role="alert">{checkCopy.notInstalled}</p>
       <footer className="native-wizard-foot">
         <Button busy={loading} onClick={() => void refreshStatus(true)}>{copy.refresh}</Button>
       </footer>
@@ -228,7 +225,7 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
         pendingLabel={copy.connecting} onConnected={connected} />
     </>)}
     {status !== undefined && <>
-      {!status.installed && <p className="native-wizard-banner">{copy.notInstalled}</p>}
+      {(!status.installed || status.current === null) && <p className="native-wizard-banner">{checkCopy.notInstalled}</p>}
       {blocked && <section className="workstation-dialog-card" data-tone="warn">
         <h3>{interrupted ? copy.interruptedTitle : copy.inProgress}</h3>
         <p>{op !== null

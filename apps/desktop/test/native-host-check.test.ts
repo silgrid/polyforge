@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import type { HostStatus } from '@polyforge/host';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
-import { code, installer, session, sshServer } from './remote-install-fixture.ts';
+import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { code, installer, session, sshServer, until } from './remote-install-fixture.ts';
 
 const hostId = 'r-0123456789abcdef';
 const version = '0.3.0-rc.5';
@@ -23,9 +24,10 @@ const desktop: NativeDesktop = {
   catalogue: async () => null,
 };
 
-async function fixture(saved = true) {
+async function fixture(saved = true, missing = false) {
   const server = await sshServer({ exec: script => {
-    if (script.includes('hostop.mjs') && script.endsWith("'status'")) return { stdout: `${JSON.stringify(status)}\n` };
+    if (script.includes('hostop.mjs') && script.endsWith("'status'")) return missing
+      ? { code: 127, stderr: '/opt/polyforge/current/runtime/bin/node: not found\n' } : { stdout: `${JSON.stringify(status)}\n` };
     if (script.includes('hostop.mjs') && script.endsWith("'start-host'")) return { stdout: '{"started":true}\n' };
     if (script.includes('tail -n 200')) return { stdout: [
       'pf daemon: old verdict', '--- polyforge start 2026-12-16T12:00:00.000Z ---',
@@ -73,4 +75,43 @@ test('nativeAction status, start-host and station-log reuse the session flow', a
   assert.equal(log.ok && log.stationLog?.includes('pf daemon: new verdict'), true);
   assert.equal(log.ok && log.stationLog?.includes('old verdict'), false);
   assert.equal(code(await f.core.nativeAction(1, f.id, { action: 'continue' })), 'not-found');
+});
+
+test('savedHostCheck and session requests reuse one connection until closed or replaced', async t => {
+  const f = await fixture();
+  t.after(() => f.server.close());
+  assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
+  assert.equal(f.server.open, 1);
+  assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'start-host' }), { ok: true, start: { started: true } });
+  assert.equal(f.server.open, 1);
+  assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'close' }), { ok: true });
+  assert.equal(await until(() => f.server.open === 0), true);
+  assert.deepEqual(await f.core.nativeAction(1, f.id, { action: 'status' }), { ok: true, status });
+  assert.equal(f.server.open, 1);
+  assert.deepEqual(await f.core.nativeAction(1, f.id, { action: 'status' }), { ok: true, status });
+  assert.equal(f.server.open, 1);
+  await f.core.close(1, f.id);
+  assert.equal(await until(() => f.server.open === 0), true);
+});
+
+test('a dropped reused connection logs in once more on the next request', async t => {
+  const f = await fixture();
+  t.after(() => f.server.close());
+  assert.equal((await f.core.savedHostCheck(1, hostId, { action: 'status' })).ok, true);
+  assert.equal(f.server.open, 1);
+  f.server.drop();
+  assert.equal(await until(() => f.server.open === 0), true);
+  assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
+  assert.equal(f.server.open, 1);
+});
+
+test('an uninstalled host carries the structured reason from both status paths', async t => {
+  const f = await fixture(true, true);
+  t.after(() => f.server.close());
+  for (const refused of [await f.core.savedHostCheck(1, hostId, { action: 'status' }),
+    await f.core.nativeAction(1, f.id, { action: 'status' })]) {
+    assert.equal(refused.ok, false);
+    assert.deepEqual(refused.ok === false && { code: refused.code, reason: refused.reason, message: refused.message },
+      { code: 'remote-failed', reason: 'not-installed', message: WORKSTATION_COPY.check.notInstalled });
+  }
 });

@@ -230,8 +230,10 @@ test('workspace browse and folder actions send their routes and headers and read
   replies.push([409, { error: '已有同名的文件或符号链接。' }]);
   assert.deepEqual(await workstation.call('createWorkspaceFolder', { key, parent: '/home/example', name: 'file' }),
     { ok: false, error: '已有同名的文件或符号链接。' });
-  replies.push([200, { ...browsed, path: 'relative' }]);
-  const invalid = await workstation.call('browseWorkspace', { key });
-  assert.ok(!invalid.ok && invalid.error.includes('无效的工作空间数据'));
+  for (const path of ['/home/example/../bad', 'relative']) {
+    replies.push([200, { ...browsed, path }]);
+    const invalid = await workstation.call('browseWorkspace', { key });
+    assert.ok(!invalid.ok && invalid.error.includes('无效的工作空间数据'), path);
+  }
   workstation.close();
 });

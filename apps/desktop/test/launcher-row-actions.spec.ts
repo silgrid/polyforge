@@ -588,7 +588,8 @@ test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when 
           action: async () => ({ ok: true }),
           check: async (hostId: string, input: { action: string }) => {
             calls.push([hostId, input]);
-            return { ok: false, code: 'remote-failed', message: '主机尚未安装。' };
+            if (input.action === 'close') return { ok: true };
+            return { ok: false, code: 'remote-failed', reason: 'not-installed', message: '主机尚未安装或当前版本无效。' };
           },
         },
       } });
@@ -598,12 +599,12 @@ test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when 
     await page.getByRole('menuitem', { name: '检查', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '检查 box' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装。');
+    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
     await expect(dialog.getByLabel('服务器地址')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
     await dialog.getByRole('button', { name: '刷新', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'checkCalls') as unknown[]).length)).toBe(2);
-    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装。');
+    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
     await dialog.getByLabel('关闭').click();
     await expect(dialog).toHaveCount(0);
   } finally {
