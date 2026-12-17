@@ -52,7 +52,6 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
   const [verified, setVerified] = useState(false);
   const [problem, setProblem] = useState('');
   const attempt = useRef<string | undefined>(undefined);
-  const active = useRef<string | undefined>(undefined);
   const action = useAction();
   const manageStyle = submitLabel === manageCopy.connect || submitLabel === WORKSTATION_COPY.rowMenu.repinSubmit;
   const labels = manageStyle
@@ -65,7 +64,7 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
   const pending = action.isBusy('connect');
 
   useEffect(() => () => {
-    const id = active.current ?? attempt.current;
+    const id = attempt.current;
     if (id) void ssh?.close(id).catch(() => {});
   }, [ssh]);
 

@@ -135,9 +135,9 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
     }
   }
   async function connected(result: SshConnected) {
+    sessionRef.current = result.session;
     const next = await callStatus({ kind: 'session', id: result.session, ...(savedHostId !== undefined && { hostId: savedHostId }) });
     if (next === undefined) throw new Error(copy.failed);
-    sessionRef.current = result.session;
     if (active.current) setSession(result.session);
   }
   async function startHost() {

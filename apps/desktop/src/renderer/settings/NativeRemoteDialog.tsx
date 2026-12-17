@@ -80,7 +80,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const [pendingAction, setPendingAction] = useState<{ kind: WizardPending; key: string; label: string }>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const attempt = useRef<string>(undefined);
   const active = useRef<string>(undefined);
   const runRef = useRef<string>(undefined);
   const modeRef = useRef<NativeCheckMode>(undefined);
@@ -122,7 +121,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   }
 
   useEffect(() => () => {
-    const id = active.current ?? attempt.current;
+    const id = active.current;
     if (id) void ssh?.close(id).catch(() => {});
   }, [ssh]);
 
