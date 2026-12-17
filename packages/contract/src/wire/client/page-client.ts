@@ -5,14 +5,14 @@ import type { Operation } from '../../op.ts';
 import { client } from '../../client.ts';
 import { pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces } from '../../ops/http.ts';
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../index.ts';
-import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceIndex } from '../../index.ts';
+import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex } from '../../index.ts';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused } from '../../index.ts';
 import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '../../index.ts';
 import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../index.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../index.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../index.ts';
-import { bindingResult, initResult, projectCandidates, workspaceBrowse, workspaceDeregistered, workspaceFolder, workspaceIndex, workspaceRegistered } from '../../index.ts';
+import { bindingResult, initResult, projectCandidates, workspaceBrowse, workspaceDeregistered, workspaceFolder, workspaceFolderDeleted, workspaceIndex, workspaceRegistered } from '../../index.ts';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 /** A page id as the routes take it: the host's own session, stream and task ids. */
@@ -253,6 +253,15 @@ export class PageClient {
   async createWorkspaceFolder(parent: string, name: string, hidden = false): Promise<WorkspaceFolder> {
     const body = { parent, name, ...(hidden && { hidden: true }) };
     return workspaceFolder(await this.workspaceJson(pageWorkspaces.folder, { body, timeoutMs: 15_000 }));
+  }
+
+  async renameWorkspaceFolder(path: string, name: string, hidden = false): Promise<WorkspaceFolder> {
+    const body = { path, name, ...(hidden && { hidden: true }) };
+    return workspaceFolder(await this.workspaceJson(pageWorkspaces.renameFolder, { body, timeoutMs: 15_000 }));
+  }
+
+  async deleteWorkspaceFolder(path: string): Promise<WorkspaceFolderDeleted> {
+    return workspaceFolderDeleted(await this.workspaceJson(pageWorkspaces.deleteFolder, { body: { path }, timeoutMs: 15_000 }));
   }
 
   async jobs(): Promise<Output<'jobs'>> {

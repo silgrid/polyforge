@@ -1,7 +1,7 @@
 // Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
 // shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
 // whole: the shell then shows a read error instead of a partial workspace list.
-import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason, WorkspaceRef } from '../../index.ts';
+import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex, WorkspaceProtectedReason, WorkspaceRef } from '../../index.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceDeregistered } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { isCount, record } from './wire.ts';
@@ -137,6 +137,12 @@ export function workspaceFolder(value: unknown): WorkspaceFolder {
   const row = record(value);
   if (!validNativeWorkspacePath(row.path)) throw invalid();
   return { ...directoryVerdict(row, validNativeWorkspacePath), path: row.path };
+}
+
+export function workspaceFolderDeleted(value: unknown): WorkspaceFolderDeleted {
+  const row = record(value);
+  if (row.deleted !== true || !validBrowseWorkspacePath(row.path)) throw invalid();
+  return { deleted: true, path: row.path };
 }
 
 function conflict(value: unknown): BindingConflict {

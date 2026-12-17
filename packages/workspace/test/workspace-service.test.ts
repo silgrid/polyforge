@@ -197,3 +197,40 @@ test('shared verdicts report protected roots, registration nesting and mac home'
   assert.equal(mac.protectedReason(path), undefined);
   await assert.rejects(mac.register(user, change({ path: outside }), signal), { code: 'HTTP-403' });
 });
+
+test('folders can be renamed or deleted only when empty, unprotected, unregistered and outside registered directories', async t => {
+  const { base, path, service, start, register } = await fixture(t);
+  const rename = (at: string, name: string, hidden?: boolean) => service.renameFolder(user, { path: at, name, ...(hidden && { hidden }) }, signal);
+  const remove = (at: string) => service.deleteFolder(user, { path: at }, signal);
+  const refuse = async (call: Promise<unknown>, code: string, detail?: string) => assert.rejects(call, detail ? { code, detail } : { code });
+  const alpha = join(base, 'alpha'), beta = join(base, 'beta'), empty = join(alpha, 'empty'), outer = join(base, 'outer'), child = join(outer, 'child');
+  mkdirSync(empty, { recursive: true }); mkdirSync(child, { recursive: true });
+  assert.deepEqual(await rename(alpha, 'renamed'), { path: join(base, 'renamed'), state: 'ok' });
+  assert.equal(existsSync(alpha), false); assert.ok(existsSync(join(base, 'renamed', 'empty')));
+  assert.deepEqual(await remove(join(base, 'renamed', 'empty')), { deleted: true, path: join(base, 'renamed', 'empty') });
+  writeFileSync(join(base, 'renamed', 'note.txt'), 'x');
+  await refuse(remove(join(base, 'renamed')), 'HTTP-409', '目录不为空。');
+  mkdirSync(beta); await refuse(rename(join(base, 'renamed'), 'beta'), 'HTTP-409', '目标位置已有同名文件或文件夹。');
+  await refuse(rename(join(base, 'renamed'), '.kept'), 'HTTP-400');
+  assert.deepEqual(await rename(join(base, 'renamed'), '.kept', true), { path: join(base, '.kept'), state: 'ok' });
+  for (const name of ['', '.', '..', 'a/b', 'a"b', 'a\\b', 'a\nb', 'x'.repeat(65)]) await refuse(rename(join(base, '.kept'), name), 'HTTP-400');
+  await refuse(rename(join(base, 'missing'), 'x'), 'HTTP-404'); await refuse(remove(join(base, 'missing')), 'HTTP-404');
+  const file = join(base, 'file'); writeFileSync(file, 'x');
+  await refuse(rename(file, 'other'), 'HTTP-409', '路径不是目录。'); await refuse(remove(file), 'HTTP-409', '路径不是目录。');
+  const link = join(base, 'link'); symlinkSync(join(base, '.kept'), link);
+  await refuse(rename(link, 'other'), 'HTTP-409', '不能重命名符号链接。'); await refuse(remove(link), 'HTTP-409', '不能删除符号链接。');
+  for (const guarded of ['/', join(base, 'state')]) { await refuse(rename(guarded, 'x'), 'HTTP-403'); await refuse(remove(guarded), 'HTTP-403'); }
+  await register();
+  await refuse(rename(path, 'other'), 'HTTP-409', '已登记的工作空间不能重命名。');
+  await refuse(remove(path), 'HTTP-409', '已登记的工作空间不能删除。');
+  const inside = join(path, 'www'); mkdirSync(inside, { recursive: true });
+  await refuse(rename(inside, 'other'), 'HTTP-409', '不能在已登记的工作空间内重命名文件夹。');
+  await refuse(remove(inside), 'HTTP-409', '不能在已登记的工作空间内删除文件夹。');
+  await register(child);
+  await refuse(rename(outer, 'other'), 'HTTP-409', '目录包含已登记的工作空间，不能重命名。');
+  await refuse(remove(outer), 'HTTP-409', '目录包含已登记的工作空间，不能删除。');
+  const mac = start({ platform: 'darwin', home: base }), outside = mkdtempSync(join(tmpdir(), 'outside-'));
+  t.after(() => rmSync(outside, { recursive: true })); mkdirSync(join(outside, 'dir'));
+  await assert.rejects(mac.renameFolder(user, { path: join(outside, 'dir'), name: 'x' }, signal), { code: 'HTTP-403', detail: 'Mac 上只能选家目录下的文件夹。' });
+  await assert.rejects(mac.deleteFolder(user, { path: join(outside, 'dir') }, signal), { code: 'HTTP-403', detail: 'Mac 上只能选家目录下的文件夹。' });
+});

@@ -1,18 +1,18 @@
-/* 添加工作空间: the directory picker, its selected verdict, the host location after adding and Settings' init results. */
-.desktop-dialog.workspace-add { --workspace-add-tap: 0px; --wa-list-height: 220px; --wa-list-pad: 4px 6px; --wa-dir-radius: 6px; --wa-dir-pad: 6px 10px;
-  --wa-dialog-width: min(560px, calc(100% - 24px)); --wa-hint-basis: 190px; --wa-actions-width: auto; --wa-footer-pb: 8px; width: var(--wa-dialog-width); }
+/* 添加工作空间: the directory tree, its row actions, inline editor/confirm and Settings' init results. */
+.desktop-dialog.workspace-add { --workspace-add-tap: 0px; --wa-list-height: 260px; --wa-list-pad: 4px 6px; --wa-dir-radius: 6px; --wa-dir-pad: 6px 10px;
+  --wa-dialog-width: min(620px, calc(100% - 24px)); --wa-hint-basis: 190px; --wa-actions-width: auto; --wa-footer-pb: 8px; width: var(--wa-dialog-width); }
 .workspace-add code, .workspace-init-results code { overflow-wrap: anywhere; }
 .workspace-add .desktop-dialog-body { gap: 0; padding: 0; overscroll-behavior: contain; }
 .workspace-add.workspace-add-done .desktop-dialog-body { gap: 10px; padding: 12px 14px; }
 .workspace-add .desktop-dialog-footer { flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 8px 12px var(--wa-footer-pb); }
 .workspace-add .desktop-dialog-footer .desktop-button, .workspace-add .workspace-add-pathbar .desktop-button, .workspace-add .workspace-add-tools .desktop-button,
-.workspace-add .workspace-add-create .desktop-button { min-height: max(calc(30px * var(--pf-ui-scale, 1)), var(--workspace-add-tap)); }
+.workspace-add .workspace-add-create .desktop-button, .workspace-add .workspace-add-confirm .desktop-button { min-height: max(calc(30px * var(--pf-ui-scale, 1)), var(--workspace-add-tap)); }
+.workspace-add .workspace-add-row-action.desktop-button { min-width: max(32px, var(--workspace-add-tap)); min-height: max(calc(30px * var(--pf-ui-scale, 1)), var(--workspace-add-tap)); padding: 0 8px; }
 .desktop-dialog.workspace-add .desktop-dialog-close.desktop-button { width: max(30px, var(--workspace-add-tap)); min-width: max(30px, var(--workspace-add-tap)); }
 .workspace-add-picker { display: grid; min-height: 0; }
 .workspace-add-pathbar { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
 .workspace-add-pathbar input { flex: 1; min-width: 0; min-height: max(32px, var(--workspace-add-tap)); padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--text); font: calc(13px * var(--pf-ui-scale, 1))/1.4 var(--pf-font-mono); }
-.workspace-add .workspace-add-up { width: max(32px, var(--workspace-add-tap)); min-width: max(32px, var(--workspace-add-tap)); min-height: max(32px, var(--workspace-add-tap)); padding: 0; }
 .workspace-add-crumbs { display: flex; align-items: center; gap: 2px 6px; min-width: 0; padding: 4px 12px; overflow-x: auto; border-bottom: 1px solid var(--line);
   font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: nowrap; }
 .workspace-add-crumb { display: inline-flex; align-items: center; min-height: max(24px, var(--workspace-add-tap)); padding: 0 2px; border: 0; border-radius: 4px;
@@ -23,35 +23,26 @@
 .workspace-add-create { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .workspace-add-create input { flex: 1; min-width: 0; min-height: max(30px, var(--workspace-add-tap)); padding: 0 8px; border: 1px solid var(--blue); border-radius: 6px;
   background: var(--surface); color: var(--text); font: calc(13px * var(--pf-ui-scale, 1)) var(--font); }
+.workspace-add-confirm { display: grid; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--sub); }
+.workspace-add-confirm-text { margin: 0; overflow-wrap: anywhere; color: var(--text); font: calc(12px * var(--pf-ui-scale, 1))/1.45 var(--pf-font-mono); }
+.workspace-add-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .workspace-add-dirs { width: 100%; height: var(--wa-list-height); margin: 0; padding: var(--wa-list-pad); overflow: auto; list-style: none; outline: none; }
 .workspace-add-dirs:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-.workspace-add-dir { display: flex; align-items: center; gap: 8px; width: 100%; min-height: max(32px, var(--workspace-add-tap)); padding: var(--wa-dir-pad);
+.workspace-add-dir { display: flex; align-items: center; gap: 6px; width: 100%; min-height: max(32px, var(--workspace-add-tap)); padding: var(--wa-dir-pad);
   border-radius: var(--wa-dir-radius); color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; user-select: none; }
 .workspace-add-dir:hover { background: var(--hover); }
-.workspace-add-dir.is-selected { background: var(--blue-bg); outline: 1px solid color-mix(in srgb, var(--blue) 35%, transparent); }
+.workspace-add-dir.is-active { background: var(--blue-bg); outline: 1px solid color-mix(in srgb, var(--blue) 35%, transparent); }
 .workspace-add-dir[data-state='protected'], .workspace-add-dir[data-state='registered'], .workspace-add-dir[data-state='inside-registered'] { color: var(--muted); }
+.workspace-add-dir[data-kind='parent'] { color: var(--muted); }
+.workspace-add-dir[data-disabled='true'] { cursor: default; }
 .workspace-add-dir-icon { flex: none; font-style: normal; }
-.workspace-add-dir-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-add-dir-tag, .workspace-add-chev { flex: none; color: var(--muted); }
-.workspace-add-dir-tag { margin-left: auto; font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.workspace-add-chev { display: inline-flex; align-items: center; justify-content: center; min-width: max(20px, var(--workspace-add-tap));
-  min-height: max(20px, var(--workspace-add-tap)); margin-left: auto; padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; cursor: pointer; }
-.workspace-add-dir-tag + .workspace-add-chev { margin-left: 4px; }
-.workspace-add-chev:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.workspace-add-chev:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.workspace-add-dir-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-add-dir-tag { flex: none; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.workspace-add-row-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: 4px; }
 .workspace-add-loading, .workspace-add-empty, .workspace-add-truncated { margin: 0; padding: 10px 12px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.workspace-add-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--workspace-add-tap); padding: 6px 12px; border-top: 1px solid var(--line); }
+.workspace-add-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: var(--workspace-add-tap); padding: 6px 12px; border-top: 1px solid var(--line); }
 .workspace-add-check { display: inline-flex; align-items: center; gap: 6px; min-height: max(30px, var(--workspace-add-tap)); color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .workspace-add-check input { width: 16px; height: 16px; margin: 0; }
-.workspace-add-selected { margin: 8px 12px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
-.workspace-add-selected.is-ok { border-color: color-mix(in srgb, var(--green) 35%, var(--line)); background: var(--green-bg); }
-.workspace-add-selected.is-ok .workspace-add-sel-note { color: var(--green); }
-.workspace-add-selected.is-warn { border-color: color-mix(in srgb, var(--amber) 35%, var(--line)); background: var(--amber-bg); }
-.workspace-add-selected.is-warn .workspace-add-sel-note { color: var(--amber); }
-.workspace-add-selected.is-bad { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); background: var(--red-bg); }
-.workspace-add-selected.is-bad .workspace-add-sel-note { color: var(--red); }
-.workspace-add-sel-path { font: calc(13px * var(--pf-ui-scale, 1))/1.4 var(--pf-font-mono); overflow-wrap: anywhere; }
-.workspace-add-sel-note { margin-top: 2px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .workspace-add-hint { flex: 1 1 var(--wa-hint-basis); min-width: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.45; }
 .workspace-add-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: var(--wa-actions-width); margin-left: auto; }
 .workspace-add-error { flex: 1 0 100%; }
@@ -67,10 +58,16 @@
 .workspace-init-results li button { justify-self: start; }
 .workspace-init-error pre { max-height: 160px; padding: 6px; overflow: auto; border-radius: 4px; background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 @media (max-width: 700px) and (pointer: coarse) {
-  .desktop-dialog.workspace-add { --workspace-add-tap: 44px; --wa-list-height: min(260px, 36dvh); --wa-list-pad: 4px 0; --wa-dir-radius: 0; --wa-dir-pad: 6px 14px;
+  .desktop-dialog.workspace-add { --workspace-add-tap: 44px; --wa-list-height: min(300px, 40dvh); --wa-list-pad: 4px 0; --wa-dir-radius: 0; --wa-dir-pad: 6px 14px;
     --wa-dialog-width: calc(100% - 16px); --wa-hint-basis: 100%; --wa-actions-width: 100%; --wa-footer-pb: max(8px, var(--pf-safe-bottom)); }
   .workspace-add .workspace-add-actions .desktop-button { flex: 1; }
+  .workspace-add-dir { flex-wrap: wrap; }
+  .workspace-add-row-actions { width: 100%; justify-content: flex-end; }
+  .workspace-add .workspace-add-row-action.desktop-button { flex: 1; }
 }
-html[data-shell] .desktop-dialog.workspace-add { --workspace-add-tap: 44px; --wa-list-height: min(260px, 36dvh); --wa-list-pad: 4px 0; --wa-dir-radius: 0;
+html[data-shell] .desktop-dialog.workspace-add { --workspace-add-tap: 44px; --wa-list-height: min(300px, 40dvh); --wa-list-pad: 4px 0; --wa-dir-radius: 0;
   --wa-dir-pad: 6px 14px; --wa-hint-basis: 100%; --wa-actions-width: 100%; --wa-footer-pb: max(8px, var(--pf-safe-bottom)); }
 html[data-shell] .workspace-add .workspace-add-actions .desktop-button { flex: 1; }
+html[data-shell] .workspace-add-dir { flex-wrap: wrap; }
+html[data-shell] .workspace-add-row-actions { width: 100%; justify-content: flex-end; }
+html[data-shell] .workspace-add .workspace-add-row-action.desktop-button { flex: 1; }

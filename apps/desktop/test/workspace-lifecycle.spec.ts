@@ -54,7 +54,8 @@ test('workspaces register an existing host path and only deregister its real pat
   const add = page.getByRole('dialog', { name: '添加工作空间' });
   const input = add.getByLabel('目录路径');
   const go = add.getByRole('button', { name: '转到', exact: true });
-  const addButton = add.getByRole('button', { name: '添加此目录', exact: true });
+  const currentFix = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) })
+    .getByRole('button', { name: '固定', exact: true });
   // A browser navigates by the path bar instead of the Mac app's old SFTP folder browser.
   await expect(add.getByRole('button', { name: '浏览主机文件夹…' })).toHaveCount(0);
   await input.fill('relative/dir');
@@ -66,8 +67,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await input.fill(alias);
   await go.click();
   await expect(input).toHaveValue(path);
-  await expect(add.locator('.workspace-add-sel-path')).toHaveText(path);
-  await addButton.click();
+  await currentFix.click();
   await expect(add.getByText(path, { exact: true })).toBeVisible();
   await add.getByRole('button', { name: '完成' }).click();
   await expect(group(page, path)).toBeVisible();
@@ -89,7 +89,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await input.fill(path);
   await go.click();
   await expect(input).toHaveValue(path);
-  await addButton.click();
+  await currentFix.click();
   await expect(add.getByText(path, { exact: true })).toBeVisible();
   expect(requests).toEqual([
     ['/api/workspaces/register', { path }],

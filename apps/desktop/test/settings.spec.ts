@@ -1666,9 +1666,10 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await legacy.getByRole('button', { name: '登记此目录', exact: true }).click();
   const add = page.getByRole('dialog', { name: '添加工作空间' });
   await expect(add.getByLabel('目录路径')).toHaveValue('/fixture');
-  await expect(add.locator('.workspace-add-sel-path')).toHaveText('/fixture/legacy');
+  const legacyRow = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^legacy$/ }) });
+  await expect(legacyRow).toHaveClass(/is-active/);
   const registered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/register');
-  await add.getByRole('button', { name: '添加此目录', exact: true }).click();
+  await legacyRow.getByRole('button', { name: '固定', exact: true }).click();
   expect((await registered).postDataJSON()).toEqual({ path: '/fixture/legacy' });
   await add.getByRole('button', { name: '完成', exact: true }).click();
   await expect(list.getByRole('button', { name: /^legacy/ })).toBeVisible();

@@ -130,7 +130,7 @@ const http = [
     'GET /api/workspaces/projects',
     'PUT /api/workspaces/binding',
     'GET /api/workspaces/browse',
-    'POST /api/workspaces/folder',
+    'POST|PATCH|DELETE /api/workspaces/folder',
     'GET /api/alerts',
     'GET /api/dashboard',
     'GET /api/dashboard/active',

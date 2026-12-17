@@ -43,6 +43,7 @@ export type WorkspaceBrowse = WorkspaceDirectoryVerdict & {
   entries: WorkspaceBrowseEntry[];
 };
 export type WorkspaceFolder = WorkspaceDirectoryVerdict & { path: string };
+export type WorkspaceFolderDeleted = { deleted: true; path: string };
 export type Binding = { profile: string; projects: string[] };
 /**
  * `disabled` retains the bindings and session history but excludes the directory from active routing.

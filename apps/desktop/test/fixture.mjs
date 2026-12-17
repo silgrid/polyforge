@@ -763,6 +763,53 @@ export function createFixture({ tls, assets } = {}) {
       spaces.directories.add(target);
       return json(response, { path: target, state: 'ok' });
     }
+    if (pathname === '/api/workspaces/folder' && (method === 'PATCH' || method === 'DELETE')) {
+      if (searchParams.size) return refuse(400, '此接口不接受查询参数。');
+      const folderNameError = '名称不能为空、不能含 /、"、\\ 或控制字符，不能是 . 或 ..，最多 64 个字符。';
+      const guard = source => {
+        const decision = verdict(source);
+        if (decision.state === 'protected') return decision.reason === 'mac-home' ? [403, 'Mac 上只能选家目录下的文件夹。'] : [403, `不能${method === 'PATCH' ? '重命名' : '删除'}受保护的目录。`];
+        if (decision.state === 'registered') return [409, `已登记的工作空间不能${method === 'PATCH' ? '重命名' : '删除'}。`];
+        if (decision.state === 'inside-registered') return [409, `不能在已登记的工作空间内${method === 'PATCH' ? '重命名' : '删除'}文件夹。`];
+        if (decision.state === 'contains-registered') return [409, `目录包含已登记的工作空间，不能${method === 'PATCH' ? '重命名' : '删除'}。`];
+        return undefined;
+      };
+      const sourceOf = path => {
+        if (spaces.aliases[normalize(path)] !== undefined) return refuse(409, method === 'PATCH' ? '不能重命名符号链接。' : '不能删除符号链接。');
+        const source = realPath(path);
+        if (spaces.files.has(source)) return refuse(409, '路径不是目录。');
+        if (!isDirectoryPath(source)) return refuse(404, '目录不存在或无法确认。');
+        const refusal = guard(source);
+        return refusal ? refuse(refusal[0], refusal[1]) : source;
+      };
+      if (method === 'PATCH') {
+        if (Object.keys(input).some(key => !['path', 'name', 'hidden'].includes(key))) return refuse(400, '需要 path、name 与可选的 hidden。');
+        if (input.hidden !== undefined && typeof input.hidden !== 'boolean') return refuse(400, 'hidden 须为 true 或 false。');
+        if (!validBrowsePath(input.path)) return refuse(400, '需要绝对目录 path。');
+        if (!validFolderName(input.name)) return refuse(400, folderNameError);
+        if (input.name.startsWith('.') && input.hidden !== true) return refuse(400, '名称不能以 . 开头，除非显示隐藏目录。');
+        const source = sourceOf(input.path); if (typeof source !== 'string') return source;
+        const target = childPath(parentPath(source), input.name), next = verdict(target);
+        const blocked = next.state === 'protected' ? [403, next.reason === 'mac-home' ? 'Mac 上只能选家目录下的文件夹。' : '不能重命名到这个位置：这是受保护的目录。']
+          : next.state === 'registered' ? [409, '目标目录已经登记为工作空间。'] : next.state === 'inside-registered' ? [409, '不能在已登记的工作空间内重命名文件夹。']
+            : next.state === 'contains-registered' ? [409, '目标目录包含已登记的工作空间，不能重命名。'] : undefined;
+        if (blocked) return refuse(blocked[0], blocked[1]);
+        if (spaces.aliases[target] !== undefined || spaces.files.has(target) || isDirectoryPath(target)) return refuse(409, '目标位置已有同名文件或文件夹。');
+        const moved = path => path === source || under(path, source) ? target + path.slice(source.length) : path;
+        spaces.directories = new Set([...spaces.directories].map(moved)); spaces.files = new Set([...spaces.files].map(moved));
+        for (const alias of Object.keys(spaces.aliases)) {
+          if (alias === source || under(alias, source)) { const nextAlias = moved(alias); spaces.aliases[nextAlias] = moved(spaces.aliases[alias]); delete spaces.aliases[alias]; }
+        }
+        return json(response, { path: target, ...verdict(target) });
+      }
+      if (Object.keys(input).length !== 1 || !validBrowsePath(input.path)) return refuse(400, '需要绝对目录 path。');
+      const source = sourceOf(input.path); if (typeof source !== 'string') return source;
+      const nonEmpty = [...spaces.directories, ...spaces.files, ...Object.keys(spaces.aliases)]
+        .some(path => { const at = normalize(path); return at !== source && under(at, source); });
+      if (nonEmpty) return refuse(409, '目录不为空。');
+      spaces.directories.delete(source);
+      return json(response, { deleted: true, path: source });
+    }
     if (['/api/workspaces/register', '/api/workspaces/deregister'].includes(pathname) && method === 'POST') {
       const origin = `${tls ? 'https' : 'http'}://${request.headers.host}`;
       if (origin !== request.headers.origin) return json(response, { error: '请求来源不被允许。' }, 403);
@@ -849,7 +896,7 @@ export function createFixture({ tls, assets } = {}) {
     try {
       const { pathname, searchParams, search } = new URL(request.url, 'http://localhost');
       const method = request.method;
-      const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
+      const input = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
       if (pathname === '/__fixture/butler' && method === 'GET') return json(response, butler?.writes() ?? []);

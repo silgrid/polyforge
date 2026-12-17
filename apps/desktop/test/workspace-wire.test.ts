@@ -230,6 +230,26 @@ test('workspace browse and folder actions send their routes and headers and read
   replies.push([409, { error: '已有同名的文件或符号链接。' }]);
   assert.deepEqual(await workstation.call('createWorkspaceFolder', { key, parent: '/home/example', name: 'file' }),
     { ok: false, error: '已有同名的文件或符号链接。' });
+  replies.push([200, { state: 'ok', path: '/home/example/renamed' }]);
+  assert.deepEqual(await workstation.call('renameWorkspaceFolder', { key, path: '/home/example/new', name: 'renamed' }),
+    { ok: true, value: { state: 'ok', path: '/home/example/renamed' } });
+  assert.deepEqual(requests.at(-1), { method: 'PATCH', url: '/api/workspaces/folder', origin: null, key: requests.at(-1)!.key,
+    body: { path: '/home/example/new', name: 'renamed' } });
+  assert.ok(requests.at(-1)?.key);
+  replies.push([409, { error: '目录不为空。' }]);
+  assert.deepEqual(await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/full' }),
+    { ok: false, error: '目录不为空。' });
+  assert.deepEqual(requests.at(-1), { method: 'DELETE', url: '/api/workspaces/folder', origin: null, key: requests.at(-1)!.key,
+    body: { path: '/home/example/full' } });
+  replies.push([200, { deleted: true, path: '/home/example/empty' }]);
+  assert.deepEqual(await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/empty' }),
+    { ok: true, value: { deleted: true, path: '/home/example/empty' } });
+  replies.push([200, { deleted: false, path: '/home/example/empty' }]);
+  const invalidDelete = await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/empty' });
+  assert.ok(!invalidDelete.ok && invalidDelete.error.includes('无效的工作空间数据'));
+  replies.push([200, { state: 'ok', path: 'relative' }]);
+  const invalidRename = await workstation.call('renameWorkspaceFolder', { key, path: '/home/example/new', name: 'renamed' });
+  assert.ok(!invalidRename.ok && invalidRename.error.includes('无效的工作空间数据'));
   for (const path of ['/home/example/../bad', 'relative']) {
     replies.push([200, { ...browsed, path }]);
     const invalid = await workstation.call('browseWorkspace', { key });

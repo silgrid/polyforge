@@ -1,5 +1,5 @@
-// Copy and state rules for 添加工作空间's directory picker: the host judges every directory and registers its real path.
-import type { WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceProtectedReason } from '@polyforge/contract';
+// Copy and state rules for 添加工作空间's directory tree: the host judges every directory and registers its real path.
+import type { WorkspaceDirectoryVerdict, WorkspaceProtectedReason } from '@polyforge/contract';
 import { validNativeWorkspacePath } from '@polyforge/contract';
 
 const protectedTags = {
@@ -16,10 +16,12 @@ const protectedVerdicts = {
 
 export const WORKSPACE_ADD_COPY = {
   title: '添加工作空间', cancel: '取消', close: '关闭', done: '完成', footerHint: '登记后会在目录里建 scratch/ 和 www/，不改动已有文件，也不绑定项目',
-  pathLabel: '目录路径', parent: '上级目录', go: '转到', crumbsLabel: '路径', newFolder: '＋ 新建文件夹', create: '新建', cancelCreate: '取消',
-  folderLabel: '新文件夹名称', hidden: '显示隐藏目录', listLabel: '子目录', emptyDirs: '没有子目录。', truncated: '子目录较多，仅列出前 1000 个。',
-  loading: '正在读取目录…', add: '添加此目录', adding: '正在登记…', enter: (name: string) => `进入 ${name}`, selectPrompt: '选择一个目录，或在上方输入路径后转到。',
-  registeredTag: '已登记', insideTag: '已登记空间内', protectedTags, protectedVerdicts,
+  pathLabel: '目录路径', go: '转到', crumbsLabel: '路径', hidden: '显示隐藏目录', listLabel: '目录',
+  current: '.', parent: '..', upHint: '上一级', enter: (name: string) => `进入 ${name}`,
+  rename: '重命名', create: '新增', remove: '删除', fix: '固定', fixed: '已固定', registering: '正在登记…',
+  folderLabel: '新文件夹名称', renameLabel: '重命名文件夹', submitCreate: '新建', submitRename: '保存', cancelCreate: '取消',
+  emptyDirs: '没有子目录。', truncated: '子目录较多，仅列出前 1000 个。', loading: '正在读取目录…', deleting: '正在删除…', deleteTitle: '删除空目录',
+  registeredTag: '已登记', insideTag: '已登记空间内', protectedTags,
   verdict: {
     ok: '✓ 可以登记', registered: '× 这个目录已登记为工作空间。', protected: protectedVerdicts,
     'inside-registered': (name: string) => `× 它位于已登记的工作空间 ${name} 内，不能重复登记或嵌套。请选其他文件夹。`,
@@ -29,15 +31,10 @@ export const WORKSPACE_ADD_COPY = {
     pathInvalid: '请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。', nameRequired: '请输入文件夹名称。',
     nameInvalid: '名称不能为空，不能含 /、"、\\ 或控制字符，且不超过 64 个字符。', nameDot: '名称不能以 . 开头，打开「显示隐藏目录」后可以新建隐藏文件夹。',
   },
+  deleteConfirm: (path: string) => `确认删除空目录 ${path}？`,
   added: (name: string) => `已登记工作空间 ${name}。`, registeredToast: (name: string) => `已登记工作空间 ${name}`, location: '主机位置：',
 } as const;
 
-export type WorkspaceSelection = { path: string; name?: string; verdict: WorkspaceDirectoryVerdict };
-export function verdictOf(value: WorkspaceDirectoryVerdict): WorkspaceDirectoryVerdict {
-  if (value.state === 'protected') return { state: 'protected', reason: value.reason };
-  if (value.state === 'registered' || value.state === 'inside-registered') return { state: value.state, workspace: value.workspace };
-  return value.state === 'contains-registered' ? { state: 'contains-registered', workspaces: value.workspaces } : { state: 'ok' };
-}
 export function verdictNote(verdict: WorkspaceDirectoryVerdict): string {
   if (verdict.state === 'registered') return WORKSPACE_ADD_COPY.verdict.registered;
   if (verdict.state === 'protected') return WORKSPACE_ADD_COPY.verdict.protected[verdict.reason];
@@ -45,30 +42,30 @@ export function verdictNote(verdict: WorkspaceDirectoryVerdict): string {
   if (verdict.state === 'contains-registered') return WORKSPACE_ADD_COPY.verdict['contains-registered'](verdict.workspaces.map(row => row.name).join('、'));
   return WORKSPACE_ADD_COPY.verdict.ok;
 }
-export const verdictTone = (verdict: WorkspaceDirectoryVerdict): 'ok' | 'warn' | 'bad' =>
-  verdict.state === 'ok' ? 'ok' : verdict.state === 'contains-registered' ? 'warn' : 'bad';
-export const canAdd = (verdict: WorkspaceDirectoryVerdict | undefined) => verdict?.state === 'ok';
-export const entryTag = (entry: WorkspaceBrowseEntry): string | undefined => entry.state === 'registered' ? WORKSPACE_ADD_COPY.registeredTag
-  : entry.state === 'inside-registered' ? WORKSPACE_ADD_COPY.insideTag : entry.state === 'protected' ? WORKSPACE_ADD_COPY.protectedTags[entry.reason] : undefined;
-export const entrySelection = (entry: WorkspaceBrowseEntry): WorkspaceSelection => ({ path: entry.path, name: entry.name, verdict: verdictOf(entry) });
-export const currentSelection = (browse: WorkspaceBrowse): WorkspaceSelection => ({ path: browse.path, verdict: verdictOf(browse) });
-export function selectionFromBrowse(browse: WorkspaceBrowse, target: { name?: string; path?: string } = {}): WorkspaceSelection {
-  const entry = (target.name !== undefined && browse.entries.find(item => item.name === target.name)) ||
-    (target.path !== undefined ? browse.entries.find(item => item.path === target.path) : undefined);
-  return entry ? entrySelection(entry) : currentSelection(browse);
-}
-export function keepSelection(browse: WorkspaceBrowse, previous?: WorkspaceSelection): WorkspaceSelection {
-  if (!previous) return currentSelection(browse);
-  const named = previous.name === undefined ? undefined : browse.entries.find(item => item.name === previous.name && item.path === previous.path);
-  if (named) return entrySelection(named);
-  if (previous.path === browse.path) return currentSelection(browse);
-  const byPath = previous.name === undefined ? browse.entries.find(item => item.path === previous.path) : undefined;
-  return byPath ? entrySelection(byPath) : currentSelection(browse);
-}
-export function createdFolderSelection(browse: WorkspaceBrowse | undefined, folder: WorkspaceFolder): WorkspaceSelection {
-  const entry = browse?.entries.find(item => item.path === folder.path);
-  return { path: folder.path, name: entry?.name ?? folder.path.slice(folder.path.lastIndexOf('/') + 1), verdict: verdictOf(folder) };
-}
+export const canModifyFolder = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok';
+export const canCreateInside = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok' || verdict.state === 'contains-registered' ||
+  (verdict.state === 'protected' && (verdict.reason === 'home' || verdict.reason === 'root'));
+export const canFixFolder = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok';
+export const fixLabel = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'registered' ? WORKSPACE_ADD_COPY.fixed : WORKSPACE_ADD_COPY.fix;
+export const verdictTag = (verdict: WorkspaceDirectoryVerdict): string | undefined => verdict.state === 'registered' ? WORKSPACE_ADD_COPY.registeredTag
+  : verdict.state === 'inside-registered' ? WORKSPACE_ADD_COPY.insideTag : verdict.state === 'protected' ? WORKSPACE_ADD_COPY.protectedTags[verdict.reason] : undefined;
+
+export type FolderEditMode = 'rename' | 'create';
+export type FolderEditState = { mode: FolderEditMode; path: string; name: string; busy: boolean };
+export const editTitle = (mode: FolderEditMode) => mode === 'rename' ? WORKSPACE_ADD_COPY.renameLabel : WORKSPACE_ADD_COPY.folderLabel;
+export const editSubmitLabel = (mode: FolderEditMode) => mode === 'rename' ? WORKSPACE_ADD_COPY.submitRename : WORKSPACE_ADD_COPY.submitCreate;
+export const openedFolderCreate = (path: string): FolderEditState => ({ mode: 'create', path, name: '', busy: false });
+export const openedFolderRename = (path: string, name: string): FolderEditState => ({ mode: 'rename', path, name, busy: false });
+export const folderEditStarted = (state: FolderEditState): FolderEditState => ({ ...state, busy: true });
+export const folderEditFailed = (state: FolderEditState): FolderEditState => ({ ...state, busy: false });
+export const folderEditSucceeded = (): undefined => undefined;
+export type FolderDeleteState = { path: string; busy: boolean };
+export const openedFolderDelete = (path: string): FolderDeleteState => ({ path, busy: false });
+export const folderDeleteStarted = (state: FolderDeleteState): FolderDeleteState => ({ ...state, busy: true });
+export const folderDeleteFailed = (state: FolderDeleteState): FolderDeleteState => ({ ...state, busy: false });
+export const folderDeleteSucceeded = (): undefined => undefined;
+
+export const folderBaseName = (path: string) => path === '/' ? '/' : path.slice(path.lastIndexOf('/') + 1);
 export const parentDirectory = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), 0)) || '/';
 export function breadcrumbs(path: string): { name: string; path: string }[] {
   if (!path) return [];
@@ -91,9 +88,3 @@ export function folderNameProblem(rawName: string, hidden: boolean): string | un
   }
   return name.startsWith('.') && !hidden ? WORKSPACE_ADD_COPY.errors.nameDot : undefined;
 }
-export type FolderCreateState = { open: boolean; name: string; busy: boolean };
-export const closedFolderCreate: FolderCreateState = { open: false, name: '', busy: false };
-export const openedFolderCreate: FolderCreateState = { open: true, name: '', busy: false };
-export const folderCreateStarted = (state: FolderCreateState): FolderCreateState => ({ ...state, busy: true });
-export const folderCreateFailed = (state: FolderCreateState): FolderCreateState => ({ ...state, busy: false });
-export const folderCreateSucceeded = (): FolderCreateState => closedFolderCreate;
