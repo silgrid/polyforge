@@ -152,7 +152,7 @@ export function InstallStepList({ events, done, stalled }: {
 
 /** The busy card: another client's live operation — what it is, who started it and where it stands, the
  * 「结束这个操作」 request, and the commands to run on the server when that fails. */
-export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hostJson: string; onCancel(): void }) {
+export function BusyCard({ busy, hostJson, onCancel, disabled = false }: { busy: NativeBusyOp; hostJson: string; onCancel(): void; disabled?: boolean }) {
   const ids = useId();
   const [shown, setShown] = useState(false);
   const kind = busyCopy.kind[busy.kind];
@@ -167,7 +167,7 @@ export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hos
     <div className="workstation-dialog-actions">
       <Button size="small" aria-expanded={shown} onClick={() => setShown(value => !value)}>{busyCopy.viewProgress}</Button>
       {busy.phase === 'running' && !busy.requestsClosed &&
-        <Button size="small" kind="danger" onClick={onCancel}>{busyCopy.stopRequest}</Button>}
+        <Button size="small" kind="danger" disabled={disabled} onClick={onCancel}>{busyCopy.stopRequest}</Button>}
     </div>
     {shown && <InstallStepList events={busy.events} />}
     {shown && <>
@@ -180,8 +180,8 @@ export function BusyCard({ busy, hostJson, onCancel }: { busy: NativeBusyOp; hos
 /** The interruption card: a dead owner's unfinished operation — resume it when its release is one this session
  * knows, otherwise the commands that move the stale record aside so a fresh install can start, and the recheck
  * once the user has run them. Until the preflight confirms the version it stays neutral and shows no cleanup command. */
-export function InterruptedCard({ busy, hostJson, resumable, checking = false, onResume, onRecheck, onAbandon, abandonBusy }: {
-  busy: NativeBusyOp; hostJson: string; resumable: boolean; checking?: boolean;
+export function InterruptedCard({ busy, hostJson, resumable, checking = false, disabled = false, onResume, onRecheck, onAbandon, abandonBusy }: {
+  busy: NativeBusyOp; hostJson: string; resumable: boolean; checking?: boolean; disabled?: boolean;
   onResume(): void; onRecheck?(): void; onAbandon?(): void; abandonBusy?: boolean;
 }) {
   const ids = useId();
@@ -200,9 +200,9 @@ export function InterruptedCard({ busy, hostJson, resumable, checking = false, o
       <CommandBlock label={busyCopy.stale} text={`cat -- ${hostJson}\nmv -- ${hostJson} ${hostJson.replace(/host-op\.json$/, `host-op.stale-${busy.id}.json`)}`} />
     </>}
     <div className="workstation-dialog-actions">
-      {resumable && <Button size="small" onClick={onResume}>{busyCopy.resume}</Button>}
-      {!resumable && !checking && onRecheck && <Button size="small" onClick={onRecheck}>{busyCopy.cleaned}</Button>}
-      {onAbandon && <Button size="small" busy={abandonBusy} onClick={onAbandon}>{wizard.abandonRecord}</Button>}
+      {resumable && <Button size="small" disabled={disabled} onClick={onResume}>{busyCopy.resume}</Button>}
+      {!resumable && !checking && onRecheck && <Button size="small" disabled={disabled} onClick={onRecheck}>{busyCopy.cleaned}</Button>}
+      {onAbandon && <Button size="small" busy={abandonBusy} disabled={disabled} onClick={onAbandon}>{wizard.abandonRecord}</Button>}
     </div>
   </section>;
 }

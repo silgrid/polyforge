@@ -32,7 +32,11 @@
 .native-wizard-checks > li[data-status='pass'] .native-wizard-mark { background: var(--green); }
 .native-wizard-checks > li[data-status='warn'] .native-wizard-mark { background: var(--amber); }
 .native-wizard-checks > li[data-status='fail'] .native-wizard-mark { background: var(--red); }
+.native-wizard-checks > li[data-status='checking'] .native-wizard-mark { background: none; border: 2px solid var(--line);
+  border-top-color: var(--blue); animation: native-wizard-spin 0.8s linear infinite; }
+.native-wizard-checks > li[data-status='unfinished'] .native-wizard-mark { background: var(--hover); color: var(--muted); }
 .native-wizard-checks .workstation-dialog-fix { margin-top: 6px; }
+@keyframes native-wizard-spin { to { transform: rotate(360deg); } }
 
 .native-wizard-banner { margin: 0; padding: calc(8px * var(--pf-ui-scale, 1)) 12px; border-radius: 6px;
   background: var(--amber-bg); color: var(--amber); font-size: calc(13px * var(--pf-ui-scale, 1)); }

@@ -1,7 +1,7 @@
 // 「添加远程 Linux 主机」：四步向导 ① 连接 ② 检查 ③ 安装 ④ 完成。安装向导只管装与连接已有主机；
 // 升级、回滚、改地址、AIHub、卸载在单独的「管理主机」窗口。每个句子的键见 packages/ui/src/kit/workstation-copy.ts。
 import { useEffect, useId, useRef, useState } from 'react';
-import type { NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
+import type { NativeCheckMode, NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { nameIssue, parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { settleRemote } from '../client-workstations.ts';
@@ -11,8 +11,8 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import type { SshConnected } from './SshLoginPanel.tsx';
-import { engineRefusalLine, installBarOf, installElapsedSeconds, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
-import type { WizardFlow as InstallFlow, WizardPending } from './install-progress.ts';
+import { checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
+import type { CheckRow, WizardFlow as InstallFlow, WizardPending } from './install-progress.ts';
 import './settings-remote.css';
 import './native-wizard.css';
 
@@ -41,9 +41,11 @@ const hostJsonOf = (ordinary: boolean) => ordinary ? '"$HOME/.local/state/polyfo
   : '/var/lib/polyforge/station/host/host-op.json';
 
 type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
+const newRun = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
 
 export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoCloseOnOpen, onManage, onClose }: {
-  bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; onClose(): void;
+  bridge: Pick<NativeRemoteBridge, 'action'> & { onCheckProgress?: NativeRemoteBridge['onCheckProgress'] };
+  ssh?: NativeSetupSsh; onClose(): void;
   /** The saved SSH target to start from (an offline row's 「管理（SSH）」): absent, the fields start empty. */
   initial?: { host: string; port: number; user: string };
   /** A saved row's repin flow: SSH success binds its target and open updates that row. */
@@ -60,6 +62,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const [savedId] = useState(initialSavedId);
   const [session, setSession] = useState<string>();
   const [check, setCheck] = useState<NativePreflight>();
+  const [checkRows, setCheckRows] = useState<CheckRow[]>([]);
+  const [streamMode, setStreamMode] = useState<NativeCheckMode>();
+  const [checkStreaming, setCheckStreaming] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [address, setAddress] = useState('');
   const [pagePort, setPagePort] = useState('');
   const [checkedPort, setCheckedPort] = useState<number | undefined>();
@@ -76,6 +82,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const [notice, setNotice] = useState('');
   const attempt = useRef<string>(undefined);
   const active = useRef<string>(undefined);
+  const runRef = useRef<string>(undefined);
+  const modeRef = useRef<NativeCheckMode>(undefined);
   const running = useRef(false);
   const action = useAction();
   const pending = action.busy;
@@ -118,6 +126,19 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     if (id) void ssh?.close(id).catch(() => {});
   }, [ssh]);
 
+  useEffect(() => {
+    const stop = bridge.onCheckProgress?.(event => {
+      if (event.run !== runRef.current) return;
+      if (event.kind === 'start') {
+        modeRef.current = event.mode; setStreamMode(event.mode); setCheckRows(checkRowsStart(event.ids));
+        setCheckStreaming(true); setCheckFailed(false); return;
+      }
+      const mode = modeRef.current;
+      if (mode) setCheckRows(rows => checkRowsItem(rows, mode, event));
+    });
+    return () => { stop?.(); };
+  }, [bridge]);
+
   /** Adopts an in-flight install/upgrade record only when it is this visit's own or names a version this session knows. */
   function adopt(next: NativeProgress | null, known: NativePreflight | undefined) {
     const op = next?.op;
@@ -147,6 +168,9 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       const next = result.check;
       checkRef.current = next;
       setCheck(next);
+      modeRef.current = next.mode;
+      setCheckRows(checkRowsAlign(next.checks));
+      setCheckFailed(false);
       setCandidate(current => next.versions.some(item => item.version === current && !item.incompatible) ? current
         : next.versions.find(item => !item.incompatible)?.version ?? '');
       if (next.port !== undefined) { setPagePort(String(next.port)); setCheckedPort(next.port); }
@@ -180,31 +204,57 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     return result;
   }
 
-  async function connected(result: SshConnected) {
+  function beginStreamCheck(id: string, options: { withPoll?: boolean; reset: boolean; keepMode?: boolean; port?: number;
+    defaultName?: string; pending?: { kind: WizardPending; key: string; label: string } }) {
+    if (running.current) return;
+    const run = newRun();
+    runRef.current = run;
+    if (options.reset) {
+      checkRef.current = undefined; setCheck(undefined); setError(''); action.clearError(); setNotice('');
+      setCheckFailed(false); setCheckStreaming(true);
+      setCheckRows(rows => rows.map(row => ({ id: row.id, state: 'checking' })));
+      if (!options.keepMode) { modeRef.current = undefined; setStreamMode(undefined); }
+    }
+    running.current = true;
+    if (options.pending) setPendingAction(options.pending);
+    void action.run(async () => {
+      try {
+        if (options.withPoll) {
+          try { await request(id, { action: 'poll' }); }
+          catch (failed) { setError(failed instanceof Error ? failed.message : manageCopy.failed); }
+        }
+        try {
+          await request(id, { action: 'check', run, ...(options.port !== undefined && { port: options.port }) });
+          if (options.defaultName !== undefined) setName(current => current.trim() ? current : options.defaultName!);
+          if (runRef.current === run) { setCheckStreaming(false); setCheckFailed(false); }
+        } catch (failed) {
+          setError(failed instanceof Error ? failed.message : manageCopy.failed);
+          if (runRef.current === run) { setCheckRows(checkRowsUnfinished); setCheckStreaming(false); setCheckFailed(true); }
+        }
+      } finally {
+        running.current = false;
+        if (options.pending) setPendingAction(undefined);
+        if (runRef.current === run) runRef.current = undefined;
+      }
+    }, { key: options.pending?.key ?? 'check', ...(options.pending !== undefined && { slow: options.pending.label }), handled: true });
+  }
+
+  function connected(result: SshConnected) {
     active.current = result.session;
     setSession(result.session);
     setHost(result.target.host);
     setPort(String(result.target.port));
     setUser(result.target.user);
     setAddress(current => current.trim() ? current : result.target.host);
-    const reply = await request(result.session, { action: 'poll' });
-    const polled = reply.progress ?? null;
-    // Always check: the connection screen needs the installed details, and the busy card needs resumable knowledge.
-    // A progress record keeps its card (checking/neutral until the version is confirmed) even if this check fails.
-    try { await request(result.session, { action: 'check' }); }
-    catch (failed) {
-      if (!polled || (polled.busy === undefined && !['waiting', 'running', 'stuck'].includes(polled.status))) throw failed;
-    }
-    setName(current => current.trim() ? current : result.target.host);
+    beginStreamCheck(result.session, { withPoll: true, reset: true, defaultName: result.target.host });
   }
 
   function backToConnect() {
     const id = active.current;
     if (id) void ssh?.close(id).catch(() => {});
-    active.current = undefined;
-    setSession(undefined);
-    checkRef.current = undefined;
-    setCheck(undefined);
+    active.current = undefined; runRef.current = undefined; setSession(undefined);
+    checkRef.current = undefined; setCheck(undefined); modeRef.current = undefined; setStreamMode(undefined);
+    setCheckRows([]); setCheckStreaming(false); setCheckFailed(false);
     progressRef.current = null;
     setProgress(null);
     setAuto(false);
@@ -395,16 +445,14 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const connectable = check?.installed !== undefined && !incompatible;
   const rootBlocked = check?.rootInstall === true && ordinary;
   const nameValid = name.trim() !== '' && nameIssue(name.trim(), []) === undefined;
-  const flow: InstallFlow = check?.mode === 'connect' && !upgrading ? 'connect' : 'install';
+  const mode = check?.mode ?? streamMode;
+  const flow: InstallFlow = mode === 'connect' && !upgrading ? 'connect' : 'install';
   const screen = wizardScreenOf({ connected: session !== undefined, opened: opened !== undefined, progress,
-    ...(check?.mode !== undefined && { checkMode: check.mode }), ...(upgrading && { upgrading }),
+    ...(mode !== undefined && { checkMode: mode }), ...(upgrading && { upgrading }),
     ...(ownOp.current.id !== undefined && { adopted: ownOp.current.id }) });
-  // While the first check is still running the ① screen (and its busy button) stays until the answer picks ②/③.
-  const displayScreen = screen === 'checks' && check === undefined && progress === null && pendingAction?.kind === 'checking'
-    ? 'connect' : screen;
-  const barError = (screen === 'checks' || screen === 'connect-existing' ? failedChecks
+  const barError = (screen === 'checks' || screen === 'connect-existing' ? failedChecks || checkFailed
     : screen === 'install' && progress !== null && ['failed', 'rolled-back'].includes(progress.status)) === true;
-  const bar = wizardStepBar({ screen: displayScreen, flow, ...(barError && { error: true }),
+  const bar = wizardStepBar({ screen, flow, ...(barError && { error: true }),
     ...(pendingAction !== undefined && { pending: pendingAction.kind }) });
   const installable = !failedChecks && candidate !== '' && address.trim() !== '' && hostOnly.test(address.trim()) && portOk;
   const openable = name.trim() !== '';
@@ -417,82 +465,85 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const interruptedChecking = check === undefined && progress !== null &&
     (legacy !== undefined || (progress.interrupted === true && progress.busy !== undefined));
   const ids = useId();
+  const connectRows = check === undefined ? checkRows : checkRows.filter(row => row.state !== 'pass');
 
-  /** 「重新检查」/「返回检查」: both drop the polled record first, so a finished operation from an earlier
-   * visit cannot hold the screen, and the preflight that follows is this screen's own fresh answer. */
+  /** 「重新检查」: drops the polled record first, then streams a fresh preflight as this screen's current run. */
   function recheck() {
     if (!session) return;
     progressRef.current = null;
     setProgress(null);
-    act('recheck', wizardCopy.checking, 'checking', async () => {
-      setNotice('');
-      await request(session, { action: 'check', ...(namedPort !== undefined && portOk && { port: namedPort }) });
-    });
+    beginStreamCheck(session, { reset: true, keepMode: true,
+      ...(namedPort !== undefined && portOk && { port: namedPort }),
+      defaultName: target.ok ? target.host : host,
+      pending: { kind: 'checking', key: 'recheck', label: wizardCopy.checking } });
+  }
+
+  function checkRowList(rows: readonly CheckRow[]) {
+    const mark = (state: CheckRow['state']) => state === 'pass' ? installCopy.doneMark : state === 'warn' ? '!'
+      : state === 'fail' ? installCopy.failMark : state === 'unfinished' ? '–' : '';
+    return <ul className="native-wizard-checks">
+      {rows.map(row => <li key={row.id} data-check={row.id} data-status={row.state}>
+        <span className="native-wizard-mark" aria-hidden="true">{mark(row.state)}</span>
+        <span>{row.message ?? (row.state === 'checking' ? checkCopy.checking : row.state === 'unfinished' ? checkCopy.unfinished : '')}</span>
+        {row.state === 'fail' && row.message !== undefined && checkFixes[row.id] &&
+          <CommandBlock label={row.message} text={checkFixes[row.id]!(ordinary)} />}
+      </li>)}
+    </ul>;
   }
 
   return <Dialog title={wizardCopy.title} onClose={onClose} size="large">
     <InstallStepBar at={bar.at} error={bar.error} variant={bar.variant} />
     {pendingAction && <p className="native-wizard-pending" role="status">{pendingAction.label}</p>}
-    {displayScreen === 'connect' && <SshLoginPanel ssh={ssh}
+    {screen === 'connect' && <SshLoginPanel ssh={ssh}
       initial={target.ok ? { host: target.host, port: target.port, user: target.user } : initial} savedHostId={savedId} chooseAccount={chooseAccount}
       allowPassword={chooseAccount} submitLabel={wizardCopy.connect} trustLabel={wizardCopy.trust}
       cancelLabel={wizardCopy.cancel} onCancel={onClose} backLabel={wizardCopy.back} onBack={() => {}}
       pendingLabel={wizardCopy.connecting} onConnected={connected}
       onPending={label => setPendingAction({ kind: 'checking', key: 'connect', label })}
       onSettled={() => setPendingAction(undefined)} />}
-    {displayScreen === 'connect-existing' && check?.connect && <section className="native-wizard-body">
+    {screen === 'connect-existing' && <section className="native-wizard-body">
       {notice && <p role="status">{notice}</p>}
-      <dl className="native-wizard-info">
+      {check?.connect && <dl className="native-wizard-info">
         <div><dt>{wizardCopy.existingVersion}</dt><dd>{check.connect.version}</dd></div>
         <div><dt>{wizardCopy.existingAddress}</dt><dd><code>{check.connect.origin}</code></dd></div>
         <div><dt>{wizardCopy.existingCert}</dt><dd>{check.connect.cert
           ? `${wizardCopy.certPinned} ${check.connect.cert.fingerprint256}${check.connect.cert.validTo !== undefined ? ` · ${wizardCopy.certExpiry(check.connect.cert.validTo)}` : ''}`
           : wizardCopy.certUnpinned}</dd></div>
         <div><dt>{wizardCopy.existingHostname}</dt><dd>
-          <input value={name} disabled={pending} aria-label={wizardCopy.existingHostname}
+          <input value={name} disabled={pending || checkStreaming} aria-label={wizardCopy.existingHostname}
             onChange={event => setName(event.target.value)} />
         </dd></div>
-      </dl>
-      {check.checks.filter(row => row.status !== 'pass').length > 0 && <ul className="native-wizard-checks">
-        {check.checks.filter(row => row.status !== 'pass').map(row => <li key={row.id} data-status={row.status}>
-          <span className="native-wizard-mark" aria-hidden="true">{row.status === 'warn' ? '!' : installCopy.failMark}</span>
-          <span>{row.message}</span>
-          {row.status === 'fail' && checkFixes[row.id] &&
-            <CommandBlock label={row.message} text={checkFixes[row.id]!(ordinary)} />}
-        </li>)}
-      </ul>}
-      {reinstall && !clientBlocked
-        ? <p className="native-wizard-installed off">{wizardCopy.needsReinstall(check.installed ?? check.connect.version)}</p>
-        : incompatible && !clientBlocked && <p className="native-wizard-installed off">{wizardCopy.installedIncompatibleLine(check.installed ?? check.connect.version)}</p>}
-      {check.rootInstall && ordinary && <p role="alert">{wizardCopy.rootInstallBlocked}</p>}
+      </dl>}
+      {!check && checkRows.length === 0 && checkStreaming && <p className="desktop-field-hint" role="status">{checkCopy.checking}</p>}
+      {connectRows.length > 0 && checkRowList(connectRows)}
+      {check && !clientBlocked && (reinstall
+        ? <p className="native-wizard-installed off">{wizardCopy.needsReinstall(check.installed ?? check.connect?.version ?? '')}</p>
+        : incompatible && <p className="native-wizard-installed off">{wizardCopy.installedIncompatibleLine(check.installed ?? check.connect?.version ?? '')}</p>)}
+      {check?.rootInstall && ordinary && <p role="alert">{wizardCopy.rootInstallBlocked}</p>}
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot">
-        <span className="native-wizard-hint">{rootBlocked ? wizardCopy.rootInstallBlocked
+        {check && <span className="native-wizard-hint">{rootBlocked ? wizardCopy.rootInstallBlocked
           : clientBlocked ? wizardCopy.clientUpdate(clientNeed!, clientDev) : failedChecks ? wizardCopy.connectExistingBlocked
-          : !nameValid ? WORKSTATION_COPY.err.name : ''}</span>
+          : !nameValid ? WORKSTATION_COPY.err.name : ''}</span>}
         <ActionFeedback action={action} at="open" />
         <ActionFeedback action={action} at="upgrade" />
-        <Button onClick={backToConnect} disabled={pending || auto}>{wizardCopy.back}</Button>
-        {clientBlocked
+        <ActionFeedback action={action} at="recheck" />
+        <Button onClick={backToConnect} disabled={pending || auto || checkStreaming}>{wizardCopy.back}</Button>
+        {(check !== undefined || checkFailed) && <Button busy={action.isBusy('recheck')}
+          disabled={pending || auto || checkStreaming} onClick={recheck}>{wizardCopy.recheck}</Button>}
+        {check && (clientBlocked
           ? <Button kind="primary" disabled>{wizardCopy.connectExisting}</Button>
           : incompatible
-            ? <Button kind="primary" busy={action.isBusy('upgrade')} disabled={pending || failedChecks || rootBlocked || !nameValid || auto}
+            ? <Button kind="primary" busy={action.isBusy('upgrade')} disabled={pending || failedChecks || rootBlocked || !nameValid || auto || checkStreaming}
               onClick={upgradeHost}>{reinstall ? wizardCopy.reinstallHost : wizardCopy.upgradeHost}</Button>
-            : <Button kind="primary" busy={action.isBusy('open')} disabled={pending || failedChecks || !connectable || rootBlocked || !nameValid || auto}
-              onClick={openHost}>{wizardCopy.connectExisting}</Button>}
+            : <Button kind="primary" busy={action.isBusy('open')} disabled={pending || failedChecks || !connectable || rootBlocked || !nameValid || auto || checkStreaming}
+              onClick={openHost}>{wizardCopy.connectExisting}</Button>)}
       </footer>
     </section>}
-    {displayScreen === 'checks' && <section className="native-wizard-body">
+    {screen === 'checks' && <section className="native-wizard-body">
       {notice && <p role="status">{notice}</p>}
-      {check && <ul className="native-wizard-checks">
-        {check.checks.map(row => <li key={row.id} data-status={row.status}>
-          <span className="native-wizard-mark" aria-hidden="true">
-            {row.status === 'pass' ? installCopy.doneMark : row.status === 'warn' ? '!' : installCopy.failMark}</span>
-          <span>{row.message}</span>
-          {row.status === 'fail' && checkFixes[row.id] &&
-            <CommandBlock label={row.message} text={checkFixes[row.id]!(ordinary)} />}
-        </li>)}
-      </ul>}
+      {checkRows.length > 0 ? checkRowList(checkRows)
+        : checkStreaming && <p className="desktop-field-hint" role="status">{checkCopy.checking}</p>}
       {check && !failedChecks && <>
         {check.installed !== undefined && <p className={incompatible ? 'native-wizard-installed off' : 'native-wizard-installed'}>
           {reinstall ? wizardCopy.needsReinstall(check.installed)
@@ -531,30 +582,30 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         <ActionFeedback action={action} at="recheck" />
         <ActionFeedback action={action} at="install" />
         <ActionFeedback action={action} at="upgrade" />
-        <Button onClick={backToConnect} disabled={pending || auto}>{wizardCopy.back}</Button>
-        <Button busy={action.isBusy('recheck')} disabled={pending || auto} onClick={recheck}>{wizardCopy.recheck}</Button>
-        <Button kind="primary" busy={action.isBusy('install')} disabled={pending || auto || !installable || rootBlocked}
+        <Button onClick={backToConnect} disabled={pending || auto || checkStreaming}>{wizardCopy.back}</Button>
+        <Button busy={action.isBusy('recheck')} disabled={pending || auto || checkStreaming} onClick={recheck}>{wizardCopy.recheck}</Button>
+        {check !== undefined && <Button kind="primary" busy={action.isBusy('install')} disabled={pending || auto || checkStreaming || !installable || rootBlocked}
           onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate, address: address.trim(),
             ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}>
-          {wizardCopy.install}</Button>
+          {wizardCopy.install}</Button>}
       </footer>
     </section>}
-    {displayScreen === 'install' && shownProgress !== null && <InstallScreen
+    {screen === 'install' && shownProgress !== null && <InstallScreen
       action={action} progress={shownProgress} version={installing} stationLog={stationLog} logOpen={logOpen} onLogOpen={setLogOpen}
-      notice={notice} error={error} pending={pending} auto={auto} hostJson={hostJson}
+      notice={notice} error={error} pending={pending || checkStreaming} auto={auto} hostJson={hostJson}
       ownOpId={ownOp.current.id} ownSince={ownSince.current} canAbandon={canAbandon} onAbandon={abandon}
       resumable={legacy === undefined && progress !== null && progress.busy !== undefined && progress.busy.phase !== 'stuck' &&
         progress.interrupted === true && progress.busy.release !== undefined &&
         ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
       onEndBusy={endBusyOperation} onResume={resumeInterrupted}
-      checking={interruptedChecking} onCleanRecheck={cleanRecheck}
+      checking={interruptedChecking || checkStreaming} onCleanRecheck={cleanRecheck}
       onRecheck={recheck} onRefresh={refreshProgress} onForce={forceContinue}
       onManage={onManage !== undefined && session !== undefined
         ? () => onManage(name.trim() !== '' ? name.trim() : host.trim(), session) : undefined}
       onRetry={() => start({ action: 'start', start: { kind: 'install', version: installing, address: address.trim(),
         ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}
       onCancel={cancelInstall} onBackground={onClose} />}
-    {displayScreen === 'done' && <section aria-labelledby={`${ids}-done`} className="native-wizard-body native-wizard-center">
+    {screen === 'done' && <section aria-labelledby={`${ids}-done`} className="native-wizard-body native-wizard-center">
       <div className="native-wizard-big-ok" aria-hidden="true">✓</div>
       <h3>{flow === 'connect' ? wizardCopy.connectedTitle : wizardCopy.doneTitle}</h3>
       <dl className="native-wizard-info">
@@ -612,9 +663,9 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
   return <>
     {busy !== undefined
       ? progress.interrupted
-        ? <InterruptedCard busy={busy} hostJson={hostJson} resumable={resumable} checking={checking}
+        ? <InterruptedCard busy={busy} hostJson={hostJson} resumable={resumable} checking={checking} disabled={pending}
           onResume={onResume} onRecheck={onCleanRecheck} onAbandon={onAbandon} abandonBusy={action.isBusy('abandon')} />
-        : <BusyCard busy={busy} hostJson={hostJson} onCancel={onEndBusy} />
+        : <BusyCard busy={busy} hostJson={hostJson} onCancel={onEndBusy} disabled={pending} />
       : failed
         ? <section className="workstation-dialog-card" data-tone="danger">
           <h3>{progress.reason ?? installCopy.status[progress.status]}</h3>
@@ -656,9 +707,9 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
       {busy !== undefined || failed
         ? <>
           {busy !== undefined && <Button onClick={onBackground}>{wizardCopy.close}</Button>}
-          {busy !== undefined && !auto && <Button busy={action.isBusy('refresh')} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
+          {busy !== undefined && !auto && <Button busy={action.isBusy('refresh')} disabled={pending} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
           {failed && <>
-            {onManage !== undefined && <Button onClick={onManage}>{wizardCopy.manage}</Button>}
+            {onManage !== undefined && <Button disabled={pending} onClick={onManage}>{wizardCopy.manage}</Button>}
             <Button onClick={() => { void copyText([progress.reason ?? installCopy.status[progress.status],
               engineLine, stationLog].filter(Boolean).join('\n')); }}>
               {wizardCopy.copyDiagnostic}</Button>
@@ -669,7 +720,7 @@ function InstallScreen({ action, progress, version, stationLog, logOpen, onLogOp
         : <>
           <span className="native-wizard-hint">{wizardCopy.backgroundHint}</span>
           {canAbandon && <Button busy={action.isBusy('abandon')} disabled={pending} onClick={onAbandon}>{wizardCopy.abandonRecord}</Button>}
-          {!auto && <Button busy={action.isBusy('refresh')} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
+          {!auto && <Button busy={action.isBusy('refresh')} disabled={pending} onClick={onRefresh}>{manageCopy.pollNow}</Button>}
           <Button onClick={onBackground}>{wizardCopy.background}</Button>
           {progress.requestTarget !== undefined &&
             <Button busy={action.isBusy('force')} onClick={onForce}>{manageCopy.force}</Button>}

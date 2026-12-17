@@ -1,12 +1,14 @@
 import { clientMinVersion, compareHostVersions, isDevVersion, parseHostVersion, releaseVersion } from '@polyforge/contract';
 import type { ChannelName } from '@polyforge/contract';
-import { X509Certificate } from 'node:crypto';
+import { randomBytes, X509Certificate } from 'node:crypto';
 import { parseHostCert } from '@polyforge/host';
 import type { HostOpEvent, HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
 import { otherPfProbe, otherPfRunning } from '../main/other-pf.ts';
+import { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
+export { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
 
 /** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
 const installDir = '/opt/polyforge';
@@ -26,7 +28,37 @@ export function nativeVersionCandidates(minHost: string,
 }
 export class NativeClientError extends Error {}
 
-export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; message: string };
+export type NativeCheckStatus = 'pass' | 'warn' | 'fail';
+export type NativeCheck = { id: string; status: NativeCheckStatus; message: string };
+export type NativeCheckMode = 'install' | 'connect';
+
+/** 一次检查的逐项进度事件，经 IPC 推给发起本次 check 的窗口。 */
+export type NativeCheckProgress =
+  | { run: string; kind: 'start'; mode: NativeCheckMode; ids: readonly string[] }
+  | { run: string; kind: 'item'; id: string; status: NativeCheckStatus; message: string };
+
+type CheckProgressSink = { resolve(id: string, row: NativeCheck | null): void; list(): NativeCheck[] };
+
+function checkProgress(mode: NativeCheckMode, run: string,
+  onProgress?: (event: NativeCheckProgress) => void): CheckProgressSink {
+  const order = NATIVE_CHECK_ORDER[mode], rows = new Map<string, NativeCheck | null>();
+  let next = 0;
+  const flush = () => {
+    while (next < order.length && rows.has(order[next]!)) {
+      const row = rows.get(order[next++]!);
+      if (row && onProgress) onProgress({ run, kind: 'item', id: row.id, status: row.status, message: row.message });
+    }
+  };
+  return {
+    resolve(id, row) { rows.set(id, row); flush(); },
+    list() { return order.flatMap(id => { const row = rows.get(id); return row ? [row] : []; }); },
+  };
+}
+
+function checkIds(mode: NativeCheckMode, ordinary: OrdinaryNativeAccount | undefined): readonly string[] {
+  const hidden = new Set(['other-pf-daemon', 'channel', 'root-install', ordinary ? 'root' : 'account']);
+  return NATIVE_CHECK_ORDER[mode].filter(id => !hidden.has(id));
+}
 /** An install candidate a preflight lists: its source for the version card and, when this client cannot manage
  * it, the sentence the grayed card shows. */
 export type NativeVersionCandidate = {
@@ -332,56 +364,100 @@ export class NativeRemote {
     return r.code === 44 || r.code === 0 && !r.stderr && r.stdout.trim() === uid;
   }
 
-  private async gather(userPort?: number) {
+  private async gather(userPort?: number, progress?: CheckProgressSink) {
     const ordinary = this.account;
-    // sshd's default MaxSessions allows 10 exec channels per connection, so gather runs in two batches.
-    const [machine, account, glibc, tools, git, otherPf, hostJson, listeners, disk] = await Promise.all([
-      this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('getconf', 'GNU_LIBC_VERSION'),
-      this.output('sh', '-c', toolsScript), this.output('git', '--version'),
-      this.deps.exec(['sh', '-c', otherPfProbe], null), this.output('cat', '--', `${this.hostDir}/host.json`),
-      this.output('ss', '-H', '-ltnp'), this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
-    ]);
-    const [legacy, owner] = await Promise.all([
-      this.deps.exec(legacyUnits, null), this.ownsHost(this.hostDir, ordinary?.uid ?? '0'),
-    ]);
-    const configured = configuredPorts(json(hostJson ?? ''));
-    const named = userPort !== undefined && (!Number.isInteger(userPort) || userPort < 1024 || userPort > 65534);
-    const picked = configured ?? (listeners === undefined || named ? undefined : pickPorts(listeners, userPort));
-    const ports = picked !== undefined && 'port' in picked ? picked : undefined;
-    const platform = platformOf(machine);
-    const checks: NativeCheck[] = [];
+    const sink = progress ?? checkProgress('install', '');
     const check = (id: string, ok: unknown, yes: string, no: string, severity: 'warn' | 'fail' = 'fail') =>
-      checks.push({ id, status: ok ? 'pass' : severity, message: ok ? yes : no });
-    const libc = /^glibc (\d+)\.(\d+)$/.exec(glibc ?? '');
-    const root = isRoot(account);
-    const diskRows = disk?.split('\n').slice(1);
-    check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
-    if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
-      `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
-    else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
-    check('glibc', libc && (+libc[1] > 2 || +libc[1] === 2 && +libc[2] >= 28), 'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
-    check('tools', tools !== undefined, '安装工具齐全。', '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。');
-    check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn');
-    check('owner', owner, ownerCopy.pass, ownerCopy.fail);
-    check('legacy-units', legacy.code === 1, '没有旧的 systemd 单元。', '发现旧的 systemd 单元，请先移除后重试。');
-    // A pf of the account's own (an interactive install) runs beside the host's own directories; warn, never block.
-    if (otherPfRunning(otherPf.code)) checks.push({ id: 'other-pf-daemon', status: 'warn', message: WORKSTATION_COPY.check.otherPf });
-    checks.push(ports
-      ? { id: 'ports', status: 'pass', message: `将使用 ${ports.port}、${ports.port + 1}（AIHub ${ports.aihubPort}）。` }
-      : { id: 'ports', status: 'fail', message: listeners === undefined ? '请安装 iproute2。' : named ?
-        '端口需为 1024–65534 之间的整数。' : (picked as { error: string }).error });
-    check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。',
-      ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
+      sink.resolve(id, { id, status: ok ? 'pass' : severity, message: ok ? yes : no });
+    const none = (id: string) => sink.resolve(id, null);
+    const applyAccount = (reply: Probe): boolean => {
+      const root = isRoot(reply);
+      if (ordinary) {
+        check('account', !root && reply.code === 0 && !reply.stderr && reply.stdout.trim() === ordinary.uid,
+          `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
+        none('root');
+      } else {
+        none('account');
+        check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+      }
+      return root;
+    };
+    const on = async <T>(promise: Promise<T>, apply: (value: T) => void): Promise<T> => {
+      const value = await promise;
+      apply(value);
+      return value;
+    };
+    let root = false;
+    let platform: NativePlatform | undefined;
+    let hostJson: string | undefined;
+    let listeners: string | undefined;
+    let hostJsonDone = false;
+    let listenersDone = false;
+    let picked: ReturnType<typeof pickPorts> | undefined;
+    let ports: NativePorts | undefined;
+    const named = userPort !== undefined && (!Number.isInteger(userPort) || userPort < 1024 || userPort > 65534);
+    const settlePorts = () => {
+      if (!hostJsonDone || !listenersDone) return;
+      const configured = configuredPorts(json(hostJson ?? ''));
+      picked = configured ?? (listeners === undefined || named ? undefined : pickPorts(listeners, userPort));
+      ports = picked !== undefined && 'port' in picked ? picked : undefined;
+      if (ports) {
+        sink.resolve('ports', { id: 'ports', status: 'pass',
+          message: `将使用 ${ports.port}、${ports.port + 1}（AIHub ${ports.aihubPort}）。` });
+      } else {
+        check('ports', false, '', listeners === undefined ? '请安装 iproute2。' : named ?
+          '端口需为 1024–65534 之间的整数。' : (picked as { error: string }).error);
+      }
+    };
+    // sshd's default MaxSessions allows 10 exec channels per connection, so gather runs in two batches.
+    await Promise.all([
+      on(this.output('uname', '-sm'), value => {
+        platform = platformOf(value);
+        check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'),
+          '仅支持 Linux amd64 或 arm64。');
+      }),
+      on(this.deps.exec(['id', '-u'], null), reply => { root = applyAccount(reply); }),
+      on(this.output('getconf', 'GNU_LIBC_VERSION'), glibc => {
+        const libc = /^glibc (\d+)\.(\d+)$/.exec(glibc ?? '');
+        check('glibc', libc && (+libc[1]! > 2 || +libc[1]! === 2 && +libc[2]! >= 28),
+          'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
+      }),
+      on(this.output('sh', '-c', toolsScript), tools =>
+        check('tools', tools !== undefined, '安装工具齐全。', '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。')),
+      on(this.output('git', '--version'), git => check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn')),
+      on(this.deps.exec(['sh', '-c', otherPfProbe], null), reply => {
+        sink.resolve('other-pf-daemon', otherPfRunning(reply.code)
+          ? { id: 'other-pf-daemon', status: 'warn', message: WORKSTATION_COPY.check.otherPf } : null);
+      }),
+      on(this.output('cat', '--', `${this.hostDir}/host.json`), value => { hostJson = value; hostJsonDone = true; settlePorts(); }),
+      on(this.output('ss', '-H', '-ltnp'), value => { listeners = value; listenersDone = true; settlePorts(); }),
+      on(this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'), disk => {
+        const diskRows = disk?.split('\n').slice(1);
+        check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024),
+          '安装与状态磁盘各有至少 1 GiB 空间。',
+          ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
+      }),
+    ]);
+    let owner: boolean | undefined;
+    await Promise.all([
+      on(this.deps.exec(legacyUnits, null), legacy =>
+        check('legacy-units', legacy.code === 1, '没有旧的 systemd 单元。', '发现旧的 systemd 单元，请先移除后重试。')),
+      on(this.ownsHost(this.hostDir, ordinary?.uid ?? '0'), value => {
+        owner = value;
+        check('owner', value, ownerCopy.pass, ownerCopy.fail);
+      }),
+    ]);
     const current = (ordinary ? owner : root) ? await this.currentVersion() : undefined;
-    const usable = platform && (root || ordinary);
-    const channel = usable ? await this.deps.catalogue(platform).catch(() => undefined) : null;
+    const usable = platform !== undefined && (root || ordinary !== undefined);
+    const channel = usable ? await this.deps.catalogue(platform!).catch(() => undefined) : null;
     if (usable) check('channel', channel !== undefined, '已读取更新频道。', '暂时连不上更新频道，无法列出可安装版本。', 'warn');
+    else none('channel');
     const devClient = isDevVersion(this.deps.clientVersion);
     const reinstall = devClient && current !== undefined && !isDevVersion(current);
     const parsedCurrent = current !== undefined && parseHostVersion(current) !== undefined;
     const candidate = channel && isDevVersion(channel.version) === devClient ? channel : undefined;
     const newer = (version: string) => !current || reinstall || !parsedCurrent || compareHostVersions(version, current) > 0;
-    return { checks, channel: candidate && newer(candidate.version) ? candidate : undefined,
+    return { checks: sink.list(), channel: candidate && newer(candidate.version) ? candidate : undefined,
       previous: root || current ? await this.previous() : undefined, ports, reinstall };
   }
 
@@ -427,7 +503,7 @@ export class NativeRemote {
 
   /** mode='connect': only what the connection screen needs; never catalogue, ss, df, git or otherPfProbe. */
   private async connectPreflight(version: string, installDirUsed: string, hostDir: string,
-    owner: NativeConnectInfo['owner'], rootInstall: boolean): Promise<NativePreflight> {
+    owner: NativeConnectInfo['owner'], rootInstall: boolean, progress: CheckProgressSink): Promise<NativePreflight> {
     const ordinary = this.account;
     const [machine, account, hostJson, keyResult, hostOwner] = await Promise.all([
       this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null),
@@ -436,19 +512,28 @@ export class NativeRemote {
     ]);
     const platform = platformOf(machine);
     const root = isRoot(account);
-    const checks: NativeCheck[] = [];
     const check = (id: string, ok: unknown, yes: string, no: string) =>
-      checks.push({ id, status: ok ? 'pass' : 'fail', message: ok ? yes : no });
+      progress.resolve(id, { id, status: ok ? 'pass' : 'fail', message: ok ? yes : no });
     check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
-    if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
-      `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
-    else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+    if (ordinary) {
+      check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
+        `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
+      progress.resolve('root', null);
+    } else {
+      progress.resolve('account', null);
+      check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+    }
     check('owner', hostOwner, ownerCopy.pass, ownerCopy.fail);
     const record = json(hostJson ?? '');
     const originOk = isRecord(record) && typeof record.origin === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(record.origin);
     const key = keyResult.stdout.replace(/\r?\n$/, '');
     check('host-files', originOk && keyResult.code === 0 && !keyIssue(key), '主机配置、证书和主机密钥可读取。', '无法读取主机的配置、证书或主机密钥。');
-    if (ordinary && rootInstall) checks.push({ id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
+    if (ordinary && rootInstall) {
+      progress.resolve('root-install', { id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
+    } else {
+      progress.resolve('root-install', null);
+    }
+    const checks = progress.list();
     const connect = await this.connectInfo(version, installDirUsed, hostDir, owner);
     const incompatible = connect.incompatible !== undefined;
     const reinstall = connect.incompatible?.reinstall === true;
@@ -459,20 +544,32 @@ export class NativeRemote {
 
   /** The preflight of a fresh install; a port the user named replaces the automatic choice and is never swapped.
    * An installed host without `full` answers only the connection screen's minimal information. */
-  async preflight(userPort?: number, options: { full?: boolean } = {}): Promise<NativePreflight> {
+  async preflight(userPort?: number, options: { full?: boolean; run?: string; onProgress?: (event: NativeCheckProgress) => void } = {}): Promise<NativePreflight> {
     const ordinary = this.account;
     const own = await this.installed();
     const ownRaw = await this.currentVersion();
     const rootSeen = await this.rootLayoutSeen();
     const rootVersion = rootSeen ? await this.versionAt(installDir) : undefined;
     const hostVersion = ownRaw ?? rootVersion;
+    const run = options.run ?? randomBytes(8).toString('hex');
+    const start = (mode: NativeCheckMode) => {
+      if (options.onProgress) options.onProgress({ run, kind: 'start', mode, ids: checkIds(mode, ordinary) });
+    };
     if (hostVersion && options.full !== true) {
+      start('connect');
       return this.connectPreflight(hostVersion, ownRaw ? this.installDir : installDir, ownRaw ? this.hostDir : `${stateDir}/host`,
-        ordinary ? (ownRaw ? 'account' : 'root') : 'root', !ownRaw && rootSeen);
+        ordinary ? (ownRaw ? 'account' : 'root') : 'root', !ownRaw && rootSeen,
+        checkProgress('connect', run, options.onProgress));
     }
-    const { checks, channel, previous, ports, reinstall } = await this.gather(userPort);
+    start('install');
+    const progress = checkProgress('install', run, options.onProgress);
+    const { checks, channel, previous, ports, reinstall } = await this.gather(userPort, progress);
     if (ordinary && rootSeen) {
-      checks.push({ id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
+      const row: NativeCheck = { id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked };
+      progress.resolve('root-install', row);
+      checks.push(row);
+    } else {
+      progress.resolve('root-install', null);
     }
     const versions = nativeVersionCandidates(this.deps.minHost, channel);
     const installedVersion = ownRaw ?? own?.version;

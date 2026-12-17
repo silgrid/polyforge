@@ -9,7 +9,8 @@ import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { HostOpState } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeRemote, nativeStart, nativeVersionCandidates, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
+import { NativeRemote, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
+import { RemoteInstaller } from '../src/main/remote-install.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
@@ -886,4 +887,141 @@ test('connect maps version interface failures to timeout, refused, unreachable a
     '连接被拒绝：https://box.example:9443 没有接受连接。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
   assert.equal(WORKSTATION_COPY.wizard.versionUnreachable('https://box.example:9443', 9443),
     '连不上主机版本接口 https://box.example:9443。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
+});
+
+const checkRow = (id: string, status: NativeCheck['status'], message: string): NativeCheck => ({ id, status, message });
+const installHead = (account: boolean) => [
+  checkRow('linux', 'pass', 'Linux amd64 已支持。'),
+  account ? checkRow('account', 'pass', 'SSH 已以 fixture 登录。') : checkRow('root', 'pass', 'SSH 已以 root 登录。'),
+  checkRow('glibc', 'pass', 'glibc 满足要求。'), checkRow('tools', 'pass', '安装工具齐全。'), checkRow('git', 'warn', '建议安装 Git。'),
+  checkRow('owner', 'pass', '主机文件归属正确。'), checkRow('legacy-units', 'pass', '没有旧的 systemd 单元。')];
+const installTail = (channelStatus: 'pass' | 'warn') => [
+  checkRow('ports', 'pass', '将使用 8443、8444（AIHub 8420）。'), checkRow('disk', 'pass', '安装与状态磁盘各有至少 1 GiB 空间。'),
+  channelStatus === 'pass' ? checkRow('channel', 'pass', '已读取更新频道。') : checkRow('channel', 'warn', '暂时连不上更新频道，无法列出可安装版本。')];
+const baselineInstallRoot = [...installHead(false), ...installTail('pass')];
+const baselineInstallOtherPfChannelFail = [...installHead(false),
+  checkRow('other-pf-daemon', 'warn', '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。'), ...installTail('warn')];
+const baselineInstallOrdinaryRootInstall = [...installHead(true), ...installTail('pass'),
+  checkRow('root-install', 'fail', '这台主机由 root 安装，请用 root 登录')];
+const baselineConnectRoot = [checkRow('linux', 'pass', 'Linux amd64 已支持。'), checkRow('root', 'pass', 'SSH 已以 root 登录。'),
+  checkRow('owner', 'pass', '主机文件归属正确。'), checkRow('host-files', 'pass', '主机配置、证书和主机密钥可读取。')];
+const baselineConnectOrdinaryRootInstall = [checkRow('linux', 'pass', 'Linux amd64 已支持。'),
+  checkRow('account', 'pass', 'SSH 已以 fixture 登录。'), checkRow('owner', 'fail', '主机由其他账户安装，无法确认归属。'),
+  checkRow('host-files', 'pass', '主机配置、证书和主机密钥可读取。'),
+  checkRow('root-install', 'fail', '这台主机由 root 安装，请用 root 登录')];
+
+const itemsOf = (events: readonly NativeCheckProgress[]) => events.flatMap(event =>
+  event.kind === 'item' ? [checkRow(event.id, event.status, event.message)] : []);
+const collector = () => { const events: NativeCheckProgress[] = []; return { events, onProgress: (event: NativeCheckProgress) => events.push(event) }; };
+
+function ordinaryRootFixture(mode: 'install' | 'connect') {
+  const f = fixture();
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const base = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => {
+    const line = argv.join(' ');
+    if (line === 'id -u') return { code: 0, stdout: '1000', stderr: '' };
+    if (line === 'test -f /var/lib/polyforge/station/host/host.json') return { code: 0, stdout: '', stderr: '' };
+    if (argv[0] === 'df') return base(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
+    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 0, stdout: `releases/${previous.current}\n`, stderr: '' };
+    if (mode === 'connect') return line === 'uname -n' ? { code: 0, stdout: 'box-name\n', stderr: '' } : base(argv, stdin);
+    return base(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
+      .replace('/home/fixture/', '/root/').replace(/^\/home\/fixture$/, '/opt')), stdin);
+  };
+  return { f, account };
+}
+
+async function streamed(f: ReturnType<typeof fixture>, account: { user: string; uid: string; home: string } | undefined,
+  options: { full?: boolean; run?: string }, mode: 'install' | 'connect', ids: readonly string[], baseline: NativeCheck[]) {
+  const { events, onProgress } = collector();
+  const answer = await new NativeRemote(f.deps, account).preflight(undefined, { ...options, onProgress });
+  assert.deepEqual(events[0], { run: options.run, kind: 'start', mode, ids });
+  assert.ok(events.every(event => event.run === options.run));
+  assert.deepEqual(itemsOf(events), baseline);
+  assert.deepEqual(answer.checks, baseline);
+  return events;
+}
+
+test('install preflight streams each item in fixed order and matches the recorded checks', async t => {
+  const rootIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'];
+  const scenarios = [
+    { name: 'root', run: 'fixture-run-01', baseline: baselineInstallRoot, ids: rootIds, make: () => ({ f: fixture() }) },
+    { name: 'conditional rows', run: 'fixture-run-02', baseline: baselineInstallOtherPfChannelFail, ids: rootIds,
+      make: () => { const f = fixture(); const base = f.deps.exec;
+        f.deps.exec = async (argv, stdin) => argv[0] === 'sh' && argv[2]?.includes('daemon.sock')
+          ? { code: 1, stdout: '', stderr: '' } : base(argv, stdin);
+        f.deps.catalogue = async () => { throw new Error('offline'); };
+        return { f }; } },
+    { name: 'ordinary root install', run: 'fixture-run-03', baseline: baselineInstallOrdinaryRootInstall,
+      ids: ['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'],
+      make: () => ordinaryRootFixture('install') },
+  ];
+  for (const scenario of scenarios) await t.test(scenario.name, async () => {
+    const made = scenario.make() as { f: ReturnType<typeof fixture>; account?: { user: string; uid: string; home: string } };
+    const events = await streamed(made.f, made.account, { full: true, run: scenario.run }, 'install', scenario.ids, scenario.baseline);
+    if (scenario.name === 'ordinary root install') {
+      assert.deepEqual(events.at(-1), { run: scenario.run, kind: 'item', id: 'root-install', status: 'fail',
+        message: '这台主机由 root 安装，请用 root 登录' });
+    }
+  });
+});
+
+test('a finished command reports its item before the rest of the check completes', async () => {
+  const f = fixture(); const base = f.deps.exec;
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  f.deps.exec = async (argv, stdin) => { if (argv[0] === 'df') await gate; return base(argv, stdin); };
+  const { events, onProgress } = collector();
+  const pending = new NativeRemote(f.deps).preflight(undefined, { full: true, run: 'stream-run-01', onProgress });
+  for (let i = 0; i < 50 && !events.some(event => event.kind === 'item' && event.id === 'linux'); i++) {
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+  assert.equal(events[0]?.kind, 'start');
+  assert.ok(events.some(event => event.kind === 'item' && event.id === 'linux'), 'the linux item arrives while later commands still run');
+  assert.equal(events.some(event => event.kind === 'item' && event.id === 'disk'), false);
+  release();
+  const answer = await pending;
+  assert.deepEqual(answer.checks, baselineInstallRoot);
+  assert.deepEqual(itemsOf(events), baselineInstallRoot);
+});
+
+test('connect preflight streams its items in fixed order with the recorded checks', async t => {
+  const scenarios = [
+    { name: 'root', run: 'fixture-run-04', baseline: baselineConnectRoot, account: undefined,
+      ids: ['linux', 'root', 'owner', 'host-files'] },
+    { name: 'ordinary root install', run: 'fixture-run-05', baseline: baselineConnectOrdinaryRootInstall,
+      account: { user: 'fixture', uid: '1000', home: '/home/fixture' }, ids: ['linux', 'account', 'owner', 'host-files'] },
+  ];
+  for (const scenario of scenarios) await t.test(scenario.name, async () => {
+    let f: ReturnType<typeof fixture>;
+    if (scenario.account) ({ f } = ordinaryRootFixture('connect'));
+    else {
+      f = fixture(); const base = f.deps.exec;
+      f.deps.exec = (argv, stdin) => argv.join(' ') === 'uname -n'
+        ? Promise.resolve({ code: 0, stdout: 'box-name\n', stderr: '' }) : base(argv, stdin);
+    }
+    await streamed(f, scenario.account, { run: scenario.run }, 'connect', scenario.ids, scenario.baseline);
+  });
+});
+
+test('preflight without onProgress returns the same recorded checks and generates a default run when observed', async () => {
+  const plain = await new NativeRemote(fixture().deps).preflight(undefined, { full: true });
+  assert.deepEqual(plain.checks, baselineInstallRoot);
+  const { events, onProgress } = collector();
+  const answer = await new NativeRemote(fixture().deps).preflight(undefined, { full: true, onProgress });
+  assert.deepEqual(answer.checks, plain.checks);
+  assert.match(events[0]?.run ?? '', /^[a-f0-9]{16}$/);
+});
+
+test('nativeAction rejects a malformed check run before opening a session', async () => {
+  const core = new RemoteInstaller({ userData: '/tmp/polyforge-native-run-fixture', saved: () => [],
+    addHost: async () => ({ ok: true as const, id: 'r-00000000000000aa' }),
+    replaceHost: async input => ({ ok: true as const, id: input.id }),
+    native: { clientVersion: '0.3.0-rc.5', version: async () => ({}), confirm: async () => true, confirmRequest: async () => true,
+      catalogue: async () => null } });
+  for (const run of ['short', 'bad run', 'x'.repeat(65)]) {
+    const refused = await core.nativeAction(1, 'missing-session', { action: 'check', run });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.ok === false && refused.code, 'remote-failed');
+  }
 });

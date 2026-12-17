@@ -1,5 +1,6 @@
 // The native host install's stage and step-list rows: pure functions, so the settings' unit tests drive them.
-import type { NativeBusyOp } from '../../shared/native-remote.ts';
+import { NATIVE_CHECK_ORDER } from '../../shared/native-remote-bridge.ts';
+import type { NativeBusyOp, NativeCheck, NativeCheckMode, NativeCheckStatus } from '../../shared/native-remote.ts';
 /** install/upgrade/rollback 的当前阶段：0 连接 1 检查 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
@@ -19,6 +20,27 @@ export type WizardScreen = 'connect' | 'connect-existing' | 'checks' | 'install'
 export type WizardFlow = 'install' | 'connect';
 export type WizardPending = 'connecting' | 'checking' | 'installing' | 'upgrading' | 'opening';
 
+export type CheckRow = { id: string; state: 'checking' | NativeCheckStatus | 'unfinished'; message?: string };
+
+export function checkRowsStart(ids: readonly string[]): CheckRow[] {
+  return ids.map(id => ({ id, state: 'checking' }));
+}
+export function checkRowsItem(rows: readonly CheckRow[], mode: NativeCheckMode, item: NativeCheck): CheckRow[] {
+  const next: CheckRow = { id: item.id, state: item.status, message: item.message };
+  if (rows.some(row => row.id === item.id)) return rows.map(row => row.id === item.id ? next : row);
+  const order = NATIVE_CHECK_ORDER[mode], at = order.indexOf(item.id);
+  if (at < 0) return [...rows, next];
+  const insertAt = rows.findIndex(row => order.indexOf(row.id) > at);
+  return insertAt < 0 ? [...rows, next] : [...rows.slice(0, insertAt), next, ...rows.slice(insertAt)];
+}
+export function checkRowsAlign(checks: readonly NativeCheck[]): CheckRow[] {
+  return checks.map(row => ({ id: row.id, state: row.status, message: row.message }));
+}
+export function checkRowsUnfinished(rows: readonly CheckRow[]): CheckRow[] {
+  return rows.map(row => row.state === 'checking' ? { id: row.id, state: 'unfinished' as const }
+    : { id: row.id, state: row.state, ...(row.message !== undefined && { message: row.message }) });
+}
+
 /** The wizard's screens: ① until a session holds, ③ while an operation shows — this visit's own install or
  * another client's busy/interruption card; ④ once our own install committed or the host was opened; else ②.
  * An installed host without a full check shows the connection screen; an expired record is treated as no operation. */
@@ -31,7 +53,7 @@ export function wizardScreenOf(input: {
     op?: { id: string; kind: string; to?: string };
     events?: readonly unknown[];
   } | null;
-  /** The preflight mode; undefined before any check answered. */
+  /** The check mode from the start event or the answered preflight; undefined before either. */
   checkMode?: 'install' | 'connect';
   /** An upgrade of the installed host was started from the connection screen. */
   upgrading?: boolean;

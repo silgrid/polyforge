@@ -12,7 +12,7 @@ import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../sha
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { LAUNCHER_NATIVE_CHECK, NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
-import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRemote } from '../shared/native-remote.ts';
+import type { NativeCheckProgress, NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRemote } from '../shared/native-remote.ts';
 import type { HostStartResult, HostStatus } from '@polyforge/host';
 import type {
   SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,
@@ -340,7 +340,7 @@ export class RemoteInstaller {
   }
 
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
-  async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
+  async nativeAction(owner: number, id: unknown, action: unknown, notify?: (event: NativeCheckProgress) => void): Promise<SshResult<{
     check?: NativePreflight; progress?: NativeProgress | null;
     opened?: { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }; requested?: boolean;
     manage?: NativeManage; stationLog?: string;
@@ -349,6 +349,8 @@ export class RemoteInstaller {
     const desktop = this.deps.native;
     const input = record(action);
     if (!desktop || typeof input.action !== 'string' || !(NATIVE_ACTIONS as readonly string[]).includes(input.action)) return failure('not-found');
+    if (input.action === 'check' && input.run !== undefined &&
+        (typeof input.run !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(input.run))) return failure('remote-failed');
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       try {
         const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey,
@@ -364,7 +366,9 @@ export class RemoteInstaller {
         if (input.action === 'check') {
           const port = input.port;
           if (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port))) return failure('remote-failed');
-          return { ok: true as const, check: await remote.preflight(port, { full: input.full === true }) };
+          const run = input.run;
+          return { ok: true as const, check: await remote.preflight(port, { full: input.full === true,
+            ...(typeof run === 'string' && { run }), ...(notify !== undefined && { onProgress: notify }) }) };
         }
         if (input.action === 'poll') {
           const progress = await remote.poll();
@@ -607,6 +611,9 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     };
   const handle = bind(host.sender, true);
   // A separate IPC surface for first install; neither host pages nor step agents can invoke it.
+  const notify = (sender: WebContents, channel: string) => (event: NativeCheckProgress) => {
+    if (!sender.isDestroyed()) sender.send(channel, event);
+  };
   const setup = bind(host.launcherSender, false);
   setup(NATIVE_SETUP.identity, true, () => core.identity());
   setup(NATIVE_SETUP.connect, true, (owner, input) => {
@@ -618,12 +625,12 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: (auth as SshAuth | undefined) ?? { method: 'key' },
       ...(typeof savedHostId === 'string' && { savedHostId }) });
   });
-  setup(NATIVE_SETUP.action, true, (owner, id, input) => {
+  setup(NATIVE_SETUP.action, true, function (owner, id, input) {
     // The launcher's own surfaces sit on this bridge: the install wizard and the manage window it opens send every
     // action the host pages can; the mutations still pass the confirmations inside nativeAction.
     const { action } = record(input);
     if (typeof action !== 'string' || !(NATIVE_ACTIONS as readonly string[]).includes(action)) return failure('not-found');
-    return core.nativeAction(owner, id, input);
+    return core.nativeAction(owner, id, input, notify(this.sender, NATIVE_SETUP.checkProgress));
   });
   setup(NATIVE_SETUP.close, false, (owner, id) => core.close(owner, id));
   setup(LAUNCHER_NATIVE_CHECK, true, (owner, hostId, input) => core.savedHostCheck(owner, hostId, input));
@@ -631,7 +638,9 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));
   handle(NATIVE_REMOTE_IPC.available, false, () => core.nativeAvailable());
-  handle(NATIVE_REMOTE_IPC.action, true, (owner, id, action) => core.nativeAction(owner, id, action));
+  handle(NATIVE_REMOTE_IPC.action, true, function (owner, id, action) {
+    return core.nativeAction(owner, id, action, notify(this.sender, NATIVE_REMOTE_IPC.checkProgress));
+  });
   // Any host page acts on its own saved host only; the main process maps the page to the host.
   handle(NATIVE_REMOTE_IPC.update, false, function (_owner, action) { return core.nativeUpdate(host.sender(this)?.id, action); });
   handle(NATIVE_REMOTE_IPC.check, true, function (owner, hostId, input) {

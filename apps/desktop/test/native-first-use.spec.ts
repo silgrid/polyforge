@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { viteHarness } from './vite-harness.ts';
 
 // The launcher wizard's fixture lives whole inside each test's addInitScript body (a closure or a function-valued
@@ -296,8 +296,9 @@ test('a failed install shows the engine line above the auto-opened log, and offe
     await manage.getByLabel('关闭').click();
     await expect(manage).toHaveCount(0);
     await dialog.getByRole('button', { name: '返回检查' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
-      ['fixture-session', { action: 'check', port: 8443 }]);
+    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string; port?: number; run?: string }][])
+      .some(entry => Array.isArray(entry) && entry[1]?.action === 'check' && entry[1]?.port === 8443
+        && /^[a-f0-9]{32}$/.test(entry[1]?.run ?? '')))).toBe(true);
     // The failed record is dropped: ② with its fresh preflight, no retry card left.
     await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '重试' })).toHaveCount(0);
@@ -1176,10 +1177,11 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
     await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
     const trust = dialog.getByRole('button', { name: '信任并连接' });
     await trust.click();
-    // The click moves the step bar and shows the pending block before the check reply arrives.
+    // The click enters ② at once and shows checking while the preflight reply is still pending.
     await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('检查');
-    await expect(dialog.getByText('正在通过 SSH 连接…')).toBeVisible();
-    await expect(dialog.locator('button[aria-busy="true"]')).toHaveCount(1);
+    await expect(dialog.getByText('检查中')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '登录服务器', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '返回' })).toBeDisabled();
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as () => void)());
     await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
     const install = dialog.getByRole('button', { name: '安装', exact: true });
@@ -1209,4 +1211,144 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
   }
+});
+
+type StreamCheck = { id: string; status: string; message: string };
+type StreamSetup = { mode: 'install' | 'connect'; ids: string[]; checks: StreamCheck[]; failFirst?: string };
+const streamInstallIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'];
+const streamInstallChecks: StreamCheck[] = [
+  { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }, { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
+  { id: 'glibc', status: 'pass', message: 'glibc 满足要求。' }, { id: 'tools', status: 'pass', message: '安装工具齐全。' },
+  { id: 'git', status: 'warn', message: '建议安装 Git。' }, { id: 'owner', status: 'pass', message: '主机文件归属正确。' },
+  { id: 'legacy-units', status: 'pass', message: '没有旧的 systemd 单元。' },
+  { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
+  { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }, { id: 'disk', status: 'pass', message: '安装与状态磁盘各有至少 1 GiB 空间。' }];
+const streamConnectChecks: StreamCheck[] = [
+  { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }, { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
+  { id: 'owner', status: 'pass', message: '主机文件归属正确。' }, { id: 'host-files', status: 'pass', message: '主机配置、证书和主机密钥可读取。' }];
+const emitCheck = (page: Page, id: string, status: string, message: string) => page.evaluate(({ id, status, message }) =>
+  (Reflect.get(window, 'emitItem') as (id: string, status: string, message: string) => void)(id, status, message), { id, status, message });
+
+async function openStreamWizard(page: Page, launcher: { origin: string }, options: StreamSetup) {
+  await page.addInitScript((options) => {
+    const calls: unknown[] = [], listeners = new Set<(event: unknown) => void>(), releases: (() => void)[] = [];
+    const noop = () => {}, hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-stream' };
+    let currentRun = '', checks = 0;
+    const emit = (event: unknown) => { for (const listener of [...listeners]) listener(event); };
+    Object.assign(window, {
+      setupCalls: calls,
+      emitItem: (id: string, status: string, message: string) => emit({ run: currentRun, kind: 'item', id, status, message }),
+      releaseCheck: (index = 0) => { releases[index]?.(); },
+      polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => {
+            calls.push(input);
+            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+              : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
+          },
+          close: async (id: string) => { calls.push(id); },
+          onCheckProgress: (listener: (event: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+          action: async (id: string, input: { action: string; run?: string }) => {
+            calls.push([id, input]);
+            if (input.action === 'poll') return { ok: true, progress: null };
+            if (input.action !== 'check') return { ok: true };
+            const index = checks++;
+            currentRun = input.run ?? '';
+            emit({ run: currentRun, kind: 'start', mode: options.mode, ids: options.ids });
+            await new Promise<void>(resolve => { releases[index] = resolve; });
+            if (index === 0 && options.failFirst) return { ok: false, code: 'remote-failed', message: options.failFirst };
+            const version = options.mode === 'connect' ? '0.3.0-rc.5' : '0.3.0-dev.20261211.1';
+            return { ok: true, check: options.mode === 'connect'
+              ? { mode: 'connect', versions: [], installed: version, checks: options.checks,
+                connect: { version, origin: 'https://existing.example.invalid:8443', hostname: 'server-name', owner: 'root' } }
+              : { checks: options.checks, versions: [{ version, source: { type: 'channel', channel: 'dev' } }], port: 8443 } };
+          },
+        },
+      },
+    });
+  }, options);
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+  const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+  await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+  await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+  await trustConnection(dialog);
+  return dialog;
+}
+test('login enters the checks screen at once and streams each item as it arrives', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-stream-')), launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    const dialog = await openStreamWizard(page, launcher, { mode: 'install', ids: streamInstallIds, checks: streamInstallChecks });
+    const rows = dialog.locator('.native-wizard-checks > li');
+    await expect(rows).toHaveCount(9); await expect(rows).toHaveText(Array.from({ length: 9 }, () => '检查中'));
+    await expect(rows.first()).toHaveAttribute('data-check', 'linux');
+    await expect(rows.first()).toHaveAttribute('data-status', 'checking');
+    await expect(dialog.getByRole('button', { name: '登录服务器', exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('对外访问')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '安装', exact: true })).toHaveCount(0);
+    await emitCheck(page, 'linux', 'pass', 'Linux amd64 已支持。');
+    await expect(rows.first()).toHaveAttribute('data-status', 'pass'); await expect(rows.first()).toContainText('Linux amd64 已支持。');
+    await expect(rows.nth(1)).toHaveAttribute('data-status', 'checking');
+    await emitCheck(page, 'other-pf-daemon', 'warn', '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。');
+    await expect(rows).toHaveCount(10);
+    expect(await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-check')))).toEqual([
+      'linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'other-pf-daemon', 'ports', 'disk']);
+    await expect(dialog.locator('li[data-check="other-pf-daemon"]')).toHaveAttribute('data-status', 'warn');
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as () => void)());
+    await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
+    await expect(dialog.getByText('对外访问')).toBeVisible(); await expect(rows).toHaveCount(10);
+    await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'pass');
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
+});
+test('a failed check keeps finished rows, marks pending rows unfinished, and rechecks with a new run', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-check-fail-')), launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    const checks = streamInstallChecks.filter(row => row.id !== 'other-pf-daemon');
+    const dialog = await openStreamWizard(page, launcher, { mode: 'install', ids: streamInstallIds, checks, failFirst: '检查中断了' });
+    const rows = dialog.locator('.native-wizard-checks > li');
+    await expect(rows).toHaveCount(9);
+    await emitCheck(page, 'linux', 'pass', 'Linux amd64 已支持。');
+    await emitCheck(page, 'tools', 'fail', '请安装 curl、tar、sha256sum、setsid、nohup 和 openssl。');
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(0));
+    await expect(dialog.getByText('检查中断了')).toBeVisible();
+    await expect(dialog.locator('li[data-check="linux"]')).toHaveAttribute('data-status', 'pass');
+    await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'fail');
+    await expect(dialog.getByText('apt-get install -y curl tar sha256sum setsid nohup openssl')).toBeVisible();
+    await expect(dialog.locator('.native-wizard-checks > li[data-status="unfinished"]')).toHaveCount(7);
+    await expect(dialog.locator('li[data-check="owner"]')).toContainText('未完成');
+    await expect(dialog.getByRole('button', { name: '安装', exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: '重新检查' }).click();
+    await expect(rows).toHaveCount(9); await expect(rows).toHaveText(Array.from({ length: 9 }, () => '检查中'));
+    await expect(dialog.getByText('检查中断了')).toHaveCount(0);
+    const runs = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string; run?: string }][])
+      .filter(entry => Array.isArray(entry) && entry[1]?.action === 'check').map(entry => entry[1]?.run));
+    expect(runs).toHaveLength(2); expect(runs[0]).toMatch(/^[a-f0-9]{32}$/); expect(runs[1]).not.toBe(runs[0]);
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(1));
+    await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
+    await expect(dialog.getByText('对外访问')).toBeVisible();
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
+});
+test('an installed host streams all checks on the connect screen before showing its four details', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-connect-stream-')), launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    const dialog = await openStreamWizard(page, launcher, { mode: 'connect',
+      ids: ['linux', 'root', 'owner', 'host-files'], checks: streamConnectChecks });
+    const rows = dialog.locator('.native-wizard-checks > li');
+    await expect(dialog.locator('.workstation-dialog-steps li')).toHaveCount(3);
+    await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('检查');
+    await expect(rows).toHaveCount(4); await expect(rows).toHaveText(Array.from({ length: 4 }, () => '检查中'));
+    await expect(dialog.getByText('已安装版本')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '连接这台主机' })).toHaveCount(0);
+    await emitCheck(page, 'linux', 'pass', 'Linux amd64 已支持。');
+    await expect(dialog.locator('li[data-check="linux"]')).toHaveAttribute('data-status', 'pass');
+    await expect(rows.nth(1)).toHaveAttribute('data-status', 'checking');
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as () => void)());
+    await expect(dialog.getByText('已安装版本')).toBeVisible();
+    await expect(dialog.getByText('https://existing.example.invalid:8443')).toBeVisible();
+    await expect(dialog.getByLabel('主机名称')).toHaveValue('server-name');
+    await expect(rows).toHaveCount(0); await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeEnabled();
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
 });
