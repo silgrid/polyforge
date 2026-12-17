@@ -6,6 +6,8 @@ import { lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } fro
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { configFile } from '@polyforge/settings';
+import { registeredWorkspacePaths } from '@polyforge/workspace';
 import { createHarnesses } from '../src/harnesses.ts';
 
 const piPackage = '@earendil-works/pi-coding-agent';
@@ -332,6 +334,14 @@ test('a native host bounds the harness prefix and its command by registered work
     { registeredWorkspaces: () => [workspace] });
   t.after(() => linked.close());
   assert.equal(linked.executable('pi'), undefined);
+  // A broken config leaves no registered workspace and makes no harness probe throw.
+  const badConfig = join(root, 'bad.toml');
+  await writeFile(badConfig, '[workspace."/broken"\nname = ', { mode: 0o600 });
+  const broken = createHarnesses({ workspace: join(root, 'broken') }, install, request, join(root, 'broken'),
+    { registeredWorkspaces: () => registeredWorkspacePaths(configFile(badConfig)) });
+  t.after(() => broken.close());
+  assert.equal(broken.executable('pi'), undefined);
+  assert.equal(await broken.ready('pi'), false);
 });
 
 test('a failure\'s detail keeps the last 40 lines with credentials and private paths masked', async () => {

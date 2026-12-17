@@ -18,6 +18,7 @@ import { readPi } from '@polyforge/settings/service';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { POLICY_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
+import { WORKSPACES_ENV } from '../pi-extensions/common.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
 import { object as record } from '@polyforge/contract';
 import { withUserBin } from '@polyforge/kernel';
@@ -165,7 +166,8 @@ class PiRuntime implements Runtime {
   private readonly save?: SaveImage;
 
   constructor(input: RuntimeInput, stateDir: string, binary: string, extensions?: PiExtensionLaunch,
-    policy?: PolicyLaunch, variables: Readonly<Record<string, string>> = {}) {
+    policy?: PolicyLaunch, variables: Readonly<Record<string, string>> = {},
+    hostEnv: Readonly<Record<string, string>> = {}) {
     this.input = input;
     if (input.saveImage) this.save = image => input.saveImage!(image);
     this.policy = policy;
@@ -187,7 +189,7 @@ class PiRuntime implements Runtime {
     // its tools start.
     this.child = spawn(launch.command, launch.args, { cwd: input.cwd, detached: !!dispatch,
       env: dispatch ? launchEnvironment('pi', dispatch, process.env, variables)
-        : { ...childEnv(), ...variables, ...input.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
+        : { ...childEnv(), ...variables, ...input.env, ...policyEnv, ...hostEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic.
     this.frames = attachPi(this.child, (record, line) => {
@@ -622,7 +624,8 @@ class PiRuntime implements Runtime {
  * reaches the next Pi; a running one keeps what it started with.
  */
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions,
-  policyExtension = bundledPolicy, variables: () => Readonly<Record<string, string>> = () => ({})): Adapter {
+  policyExtension = bundledPolicy, variables: () => Readonly<Record<string, string>> = () => ({}),
+  workspaceRoots?: () => readonly string[]): Adapter {
   return {
     // Any point (全部放行 natively, any other under the policy extension) once Pi is installed.
     async accessCapability() {
@@ -650,6 +653,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const binary = select();
       if (!binary) throw new Error('Pi executable not found.');
       const stateDir = resolve(input.stateDir);
+      const hostEnv: Readonly<Record<string, string>> = workspaceRoots ? { [WORKSPACES_ENV]: JSON.stringify(workspaceRoots()) } : {};
       if (input.dispatch) {
         const runtime = new PiRuntime(input, stateDir, binary, undefined, undefined, variables());
         await runtime.initialize(stateDir);
@@ -658,7 +662,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       // 全部放行 → the native Pi.
       if (input.access === undefined || sameAccess(input.access, allowAll)) {
         const native = async (launch?: PiExtensionLaunch) => {
-          const runtime = new PiRuntime(input, stateDir, binary, launch, undefined, variables());
+          const runtime = new PiRuntime(input, stateDir, binary, launch, undefined, variables(), hostEnv);
           await runtime.initialize(stateDir);
           return runtime;
         };
@@ -687,7 +691,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const policy: PolicyLaunch = { extension: policyExtension, text: JSON.stringify(compiled.policy),
         builtins: compiled.tools };
       try {
-        const runtime = new PiRuntime(input, stateDir, binary, launch, policy, variables());
+        const runtime = new PiRuntime(input, stateDir, binary, launch, policy, variables(), hostEnv);
         await runtime.initialize(stateDir);
         return runtime;
       } catch (error) {

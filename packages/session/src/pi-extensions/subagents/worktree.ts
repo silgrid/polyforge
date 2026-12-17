@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { WORKSPACES_ENV } from '../common.ts';
 
 /**
  * `Agent{isolation: "worktree"}` (PROTOCOL.md §10): the subagent works in a git worktree of the parent session's
  * repository on a branch of its own, so its edits never touch the parent's checkout.
  *
  * - Repository: the checkout that holds the parent's cwd (`git rev-parse --show-toplevel`); a linked worktree is a
- *   checkout too. It must lie inside the workstation root (`PF_STATION_WORKSPACE`, default `/workspace`, as the host
- *   reads it) and must not hold the root itself.
+ *   checkout too. It must lie inside a registered workspace (the host passes their paths in `PF_STATION_WORKSPACES`)
+ *   and must not hold a workspace itself.
  * - Refusals, before anything is written: not a git checkout, no commit yet, a merge/rebase/cherry-pick/revert/bisect
  *   in progress, or tracked changes (staged or not): the worktree starts from HEAD and would not see them. Untracked
  *   files do not count (they stay in the parent and are not copied).
@@ -117,14 +118,23 @@ async function gitOk(cwd: string, args: readonly string[]): Promise<boolean> {
 
 const firstLine = (text: string) => text.trim().split('\n').slice(0, 3).join(' ').slice(0, 300);
 
-/** The workstation root the host serves (`PF_STATION_WORKSPACE`, default `/workspace`), resolved. */
-export function workstationRoot(env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.PF_STATION_WORKSPACE || '/workspace';
-  try {
-    return realpathSync(configured);
-  } catch {
-    throw new WorktreeRefused(`Agent isolation: the workstation root ${configured} does not exist here; run the agent without isolation.`);
+/** The registered workspaces the host handed Pi (`PF_STATION_WORKSPACES`), resolved and existing. */
+export function registeredWorkspaces(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = env[WORKSPACES_ENV];
+  let parsed: unknown;
+  try { parsed = raw === undefined ? undefined : JSON.parse(raw); } catch { parsed = undefined; }
+  if (!Array.isArray(parsed) || !parsed.every(path => typeof path === 'string' && isAbsolute(path))) {
+    throw new WorktreeRefused('Agent isolation: the registered workspaces are unavailable here; run the agent without isolation.');
   }
+  const roots: string[] = [];
+  for (const path of parsed) {
+    try {
+      const real = realpathSync(path);
+      if (statSync(real).isDirectory()) roots.push(real);
+    } catch { /* a registered workspace that is gone is skipped */ }
+  }
+  if (!roots.length) throw new WorktreeRefused('Agent isolation: no registered workspace exists here; run the agent without isolation.');
+  return roots;
 }
 
 /** A short, path-safe form of the repository's folder name. */
@@ -142,8 +152,14 @@ const OPERATIONS: [string, string][] = [
  * Makes the worktree for agent `agentId` from the checkout holding `cwd`. Throws WorktreeRefused (nothing written)
  * when the checkout cannot be isolated.
  */
-export async function createWorktree(input: { cwd: string; agentId: string; root: string }): Promise<WorktreeInfo> {
-  const root = realpathSync(input.root);
+export async function createWorktree(input: { cwd: string; agentId: string; root?: string; workspaces?: readonly string[] }): Promise<WorktreeInfo> {
+  const workspaces = (input.workspaces ?? (input.root ? [input.root] : [])).flatMap(path => {
+    try {
+      const real = realpathSync(path);
+      return statSync(real).isDirectory() ? [real] : [];
+    } catch { return []; }
+  });
+  if (!workspaces.length) throw new WorktreeRefused('Agent isolation: no registered workspace exists here; run the agent without isolation.');
   let cwd: string;
   try {
     cwd = realpathSync(input.cwd);
@@ -161,10 +177,11 @@ export async function createWorktree(input: { cwd: string; agentId: string; root
     const detail = error instanceof GitFailed && /dubious ownership/.test(error.message) ? ` (${firstLine(error.message)})` : '';
     throw new WorktreeRefused(`Agent isolation: the session's directory ${input.cwd} is not inside a git checkout${detail}; isolation needs a git repository. Run the agent without isolation.`);
   }
-  if (!contains(root, toplevel)) {
-    throw new WorktreeRefused(toplevel === root || contains(toplevel, root)
+  const workspace = workspaces.filter(path => contains(path, toplevel)).sort((a, b) => b.length - a.length)[0];
+  if (!workspace) {
+    throw new WorktreeRefused(workspaces.some(path => toplevel === path || contains(toplevel, path))
       ? `Agent isolation: the git repository ${toplevel} holds the whole workstation root; isolation needs a repository inside a workspace.`
-      : `Agent isolation: the git repository ${toplevel} is outside the workstation root ${root}.`);
+      : `Agent isolation: the git repository ${toplevel} is outside the workstation root${workspaces.length === 1 ? ` ${workspaces[0]}` : 's'}.`);
   }
   let base: string;
   try {
@@ -197,7 +214,7 @@ export async function createWorktree(input: { cwd: string; agentId: string; root
   if (await gitOk(toplevel, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])) {
     throw new WorktreeRefused(`Agent isolation: the branch ${branch} already exists in ${toplevel}.`);
   }
-  const dir = join(root, WORKTREES_DIR);
+  const dir = join(workspace, WORKTREES_DIR);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o750 });
     if (realpathSync(dir) !== dir) throw new Error('moved');

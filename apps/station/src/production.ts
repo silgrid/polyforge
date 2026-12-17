@@ -5,12 +5,11 @@ import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/exe
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { registeredWorkspacePaths } from '@polyforge/workspace';
 import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
 import { piVariables, type Config } from '@polyforge/settings/service';
 import { assembleCalls } from './assemble.ts';
 import { createEngine, EngineRefusal, type EngineHost, type EngineLaunch, type EngineOptions } from './engine/index.ts';
-import { createStation } from './station.ts';
+import { createStation, workspaceRootsOf } from './station.ts';
 
 function maintenance(state: string) {
   try { return !!lstatSync(join(state, 'host', 'host-op.json'), { throwIfNoEntry: false }); }
@@ -30,11 +29,11 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
   config.pfCalls = assembleCalls({ engine: () => current?.router ?? null, down: () => down, env: pfEnv(), configPath,
     retry: () => schedule(engineRetrySoonMs) });
   config.engineDown = () => current ? undefined : engineDownText(down);
-  const harnesses = createHarnesses(config, undefined, undefined, undefined,
-    config.native ? { registeredWorkspaces: () => registeredWorkspacePaths(file) } : {});
+  const roots = workspaceRootsOf(config, file);
+  const harnesses = createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const piEnv = () => piVariables(config.state);
   const adapters = {
-    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv),
+    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv, roots),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };
   if (launch) config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');

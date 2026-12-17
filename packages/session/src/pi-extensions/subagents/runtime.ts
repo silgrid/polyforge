@@ -23,7 +23,7 @@ import { resolveResume } from './resume.ts';
 import { parseResultParams, resultOutput } from './result.ts';
 import type { ResultSnapshot } from './result.ts';
 import {
-  createWorktree, discardWorktree, finishWorktree, isolationNote, readWorktreeRecord, workstationRoot, worktreeText,
+  createWorktree, discardWorktree, finishWorktree, isolationNote, readWorktreeRecord, registeredWorkspaces, worktreeText,
 } from './worktree.ts';
 import type { WorktreeRecord } from './worktree.ts';
 import { inputLimits, loadInputFiles, parseInputFiles, withInputFiles } from './input.ts';
@@ -309,7 +309,7 @@ export interface SubagentsOptions {
   abortWaitMs?: number;
   inboxScanMs?: number;
   spawn?(options: GuardOptions): GuardedChild;
-  /** SA4: the workstation root worktrees go under; defaults to {@link workstationRoot} of `env`. */
+  /** SA4: a single workspace root for tests; defaults to {@link registeredWorkspaces} of `env`. */
   workspaceRoot?: string;
 }
 
@@ -739,7 +739,8 @@ export function createSubagents(options: SubagentsOptions): Subagents {
 
   /** A new worktree for agent `agentId` (awaits git); its note goes in front of the child's first prompt. */
   async function isolate(agentId: string, params: AgentParams, ctx: PiContext, input: Pick<AgentParams, 'childPrompt'>): Promise<Pick<AgentParams, 'worktree' | 'childPrompt'>> {
-    const info = await createWorktree({ cwd: ctx.cwd, agentId, root: options.workspaceRoot ?? workstationRoot(options.env ?? process.env) });
+    const workspaces = options.workspaceRoot === undefined ? registeredWorkspaces(options.env ?? process.env) : [options.workspaceRoot];
+    const info = await createWorktree({ cwd: ctx.cwd, agentId, workspaces });
     return { worktree: { ...info, state: 'active' }, childPrompt: `${isolationNote(info, ctx.cwd)}\n\n${input.childPrompt ?? params.prompt}` };
   }
 

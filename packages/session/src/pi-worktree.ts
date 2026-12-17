@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { matchWorkspace } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import { piWorkDir, readPiRecord } from './pi-background.ts';
@@ -12,8 +13,8 @@ import type { WorktreeChanges, WorktreeInfo } from './pi-extensions/subagents/wo
 
 // The git worktree of an isolated Pi sub-agent (`Agent{isolation: "worktree"}`, pi-extensions/PROTOCOL.md §11): its
 // state for the page, and the owner's removal of a kept one. The record is the extension's `agent.json`; the worktree it
-// names is trusted only when it is one folder in `<workstation root>/.polyforge-worktrees`, on a `polyforge/agent-…`
-// branch of a repository inside the root, and git lists it among that repository's worktrees. The host writes no
+// names is trusted only when it is one folder in `<workspace>/.polyforge-worktrees`, on a `polyforge/agent-…` branch
+// of a repository inside that workspace, and git lists it among that repository's worktrees. The host writes no
 // record: the state is read off the disk each time (a resume refuses a worktree that is gone).
 
 export type PiWorktreeView = {
@@ -26,12 +27,23 @@ export type PiWorktreeView = {
   changes?: WorktreeChanges;
 };
 
-async function load(sessionId: string, agentId: string, root: string) {
+type Roots = string | readonly string[];
+
+function workspaceOf(roots: Roots, repo: string): string | undefined {
+  const list = (typeof roots === 'string' ? [roots] : roots).flatMap(path => {
+    try { return [{ path: realpathSync(path) }]; } catch { return []; }
+  });
+  const matched = matchWorkspace(list, repo);
+  return matched && matched !== repo ? matched : undefined;
+}
+
+async function load(sessionId: string, agentId: string, roots: Roots) {
   const dir = await piWorkDir('subagents', sessionId, agentId);
   const data = await readPiRecord(join(dir, 'agent.json'));
   if (data?.agentId !== agentId || data.sessionId !== sessionId) throw failure(404, '找不到这个子 Agent。');
   const worktree = readWorktreeRecord(data.worktree);
-  if (!worktree || !plausibleWorktree(worktree, root)) throw failure(404, '这个子 Agent 没有隔离的 worktree。');
+  const root = worktree ? workspaceOf(roots, worktree.repo) : undefined;
+  if (!worktree || !root || !plausibleWorktree(worktree, root)) throw failure(404, '这个子 Agent 没有隔离的 worktree。');
   const pid = data.childPid;
   const running = data.status === 'running' && typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 1 &&
     typeof data.childStart === 'number' && procStartTime(pid) === data.childStart;
@@ -48,8 +60,8 @@ async function view(agentId: string, info: WorktreeInfo, running: boolean): Prom
 }
 
 /** GET …/background/<agentId>/worktree: where the agent's worktree is and what it holds now. */
-export async function piSubagentWorktree(sessionId: string, agentId: string, root: string): Promise<PiWorktreeView> {
-  const { info, running } = await load(sessionId, agentId, root);
+export async function piSubagentWorktree(sessionId: string, agentId: string, roots: Roots): Promise<PiWorktreeView> {
+  const { info, running } = await load(sessionId, agentId, roots);
   return view(agentId, info, running);
 }
 
@@ -58,9 +70,9 @@ export async function piSubagentWorktree(sessionId: string, agentId: string, roo
  * changes included, and its branch when the branch holds no commit past its base (a branch with commits stays, so
  * nothing committed is lost). A worktree already gone answers its state. Refused (409) while the agent runs.
  */
-export async function removePiSubagentWorktree(sessionId: string, agentId: string, root: string):
+export async function removePiSubagentWorktree(sessionId: string, agentId: string, roots: Roots):
   Promise<PiWorktreeView & { branchDeleted: boolean; branchCommits: number }> {
-  const { info, running } = await load(sessionId, agentId, root);
+  const { info, running } = await load(sessionId, agentId, roots);
   if (running) throw refused(409, '子 Agent 还在运行，结束后才能移除它的 worktree。');
   let outcome: { branchDeleted: boolean; branchCommits: number };
   try {
@@ -77,7 +89,7 @@ export async function removePiSubagentWorktree(sessionId: string, agentId: strin
  * while one runs), for the delete confirmation. Records that name no plausible worktree are left out, as are worktrees
  * already gone.
  */
-export async function piSessionWorktrees(sessionId: string, root: string): Promise<PiWorktreeView[]> {
+export async function piSessionWorktrees(sessionId: string, roots: Roots): Promise<PiWorktreeView[]> {
   if (!isPathSegment(sessionId)) return [];
   let names: string[];
   try {
@@ -87,7 +99,7 @@ export async function piSessionWorktrees(sessionId: string, root: string): Promi
   const views: PiWorktreeView[] = [];
   for (const agentId of names.sort()) {
     let found: Awaited<ReturnType<typeof load>>;
-    try { found = await load(sessionId, agentId, root); }
+    try { found = await load(sessionId, agentId, roots); }
     catch (error) {
       if (error instanceof PfError && error.httpStatus === 404) continue;
       throw error;

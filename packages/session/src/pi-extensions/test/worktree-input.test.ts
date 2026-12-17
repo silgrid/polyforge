@@ -12,7 +12,7 @@ import {
 } from '../subagents/input.ts';
 import {
   WORKTREES_DIR, WorktreeRefused, changesSummary, createWorktree, finishWorktree, plausibleWorktree, registeredWorktree,
-  removeWorktree, workstationRoot, worktreeChanges,
+  registeredWorkspaces, removeWorktree, worktreeChanges,
 } from '../subagents/worktree.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 
@@ -74,8 +74,23 @@ test('isolation is refused clearly, with nothing written, when the checkout cann
   // Nothing was made by any refusal but the build folder's worktree, which was taken back.
   assert.equal(gitIn(repo, 'branch', '--list', 'polyforge/*'), '');
   assert.equal(gitIn(repo, 'worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ')).length, 1);
-  assert.throws(() => workstationRoot({ PF_STATION_WORKSPACE: join(root, 'missing') }), WorktreeRefused);
-  assert.equal(workstationRoot({ PF_STATION_WORKSPACE: root }), root);
+  assert.deepEqual(registeredWorkspaces({ PF_STATION_WORKSPACES: JSON.stringify([root]) }), [root]);
+  assert.throws(() => registeredWorkspaces({ PF_STATION_WORKSPACES: JSON.stringify([join(root, 'missing')]) }), WorktreeRefused);
+  assert.throws(() => registeredWorkspaces({ PF_STATION_WORKSPACES: '[]' }), WorktreeRefused);
+  assert.throws(() => registeredWorkspaces({}), WorktreeRefused);
+});
+
+test('a worktree lives in the registered workspace holding the repository', async t => {
+  const { root, repo, head } = await workstation(t);
+  const workspace = join(root, 'ws');
+  const outside = realpathSync(await mkdtemp(join(tmpdir(), 'pf-isolation-other-')));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  const info = await createWorktree({ cwd: repo, agentId: AGENT, workspaces: [outside, workspace] });
+  assert.equal(info.path, join(workspace, WORKTREES_DIR, 'repo-0a1b2c3d'));
+  assert.equal(gitIn(repo, 'rev-parse', info.branch), head);
+  assert.ok(plausibleWorktree(info, workspace));
+  assert.equal(plausibleWorktree(info, outside), false);
+  await assert.rejects(createWorktree({ cwd: repo, agentId: AGENT, workspaces: [outside] }), /is outside the workstation root/);
 });
 
 test('a run that changed nothing loses its worktree and branch; changes, untracked files or commits keep it', async t => {

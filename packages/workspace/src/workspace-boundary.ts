@@ -8,5 +8,5 @@ export function conflictingWorkspace(path: string, workspaces: readonly string[]
 
 /** The registered workspace paths in config.toml, read through the settings config file interface. */
 export function registeredWorkspacePaths(file: ConfigFile): string[] {
-  return Object.keys(file.read().workspace);
+  try { return Object.keys(file.routing().workspace); } catch { return []; }
 }

@@ -94,6 +94,8 @@ export type SessionOptions = {
     protectedPath(root: string): boolean;
     disabledAt(cwd: string): boolean | undefined;
     deletedAt(cwd: string): string | undefined;
+    /** The workspaces worktrees may live in: registered ones on a native host, the workstation root in a container. */
+    roots?(): readonly string[];
   };
   /** What else holds a workspace back besides its sessions (its open terminals); its count names them. */
   busyOutside?(path: string): number;
@@ -336,6 +338,7 @@ export function sessions(options: SessionOptions) {
 
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
+  const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
 
   /** A refusal the page answers as is: its status, detail and extra envelope. */
@@ -482,8 +485,9 @@ export function sessions(options: SessionOptions) {
     await live.get(id)?.stopForDelete();
     // Before anything of the session goes: its agent records are what makes a worktree trusted for removal.
     if (removeWorktrees && item.harness === 'pi') {
-      for (const { agentId } of await piSessionWorktrees(id, workspaceRoot())) {
-        try { await removePiSubagentWorktree(id, agentId, workspaceRoot()); }
+      const roots = worktreeRoots();
+      for (const { agentId } of await piSessionWorktrees(id, roots)) {
+        try { await removePiSubagentWorktree(id, agentId, roots); }
         catch (error) {
           if (error instanceof PfError) throw refused(409, `会话未删除：${error.detail}`, { ok: false, outcome: 'refused' });
           throw error;
@@ -541,7 +545,7 @@ export function sessions(options: SessionOptions) {
     if (part === 'worktree') {
       if (method !== 'GET' && method !== 'POST') throw refused(405, 'Method not allowed.');
       if (method === 'GET') {
-        const view = await piSubagentWorktree(id, taskId, workspaceRoot());
+        const view = await piSubagentWorktree(id, taskId, worktreeRoots());
         verify();
         return view;
       }
@@ -550,7 +554,7 @@ export function sessions(options: SessionOptions) {
       if (input?.action !== 'remove' || Object.keys(input ?? {}).length !== 1) {
         throw refused(400, 'Expected {"action": "remove"}.', { ok: false, outcome: 'refused' });
       }
-      return { ok: true, ...await removePiSubagentWorktree(id, taskId, workspaceRoot()) };
+      return { ok: true, ...await removePiSubagentWorktree(id, taskId, worktreeRoots()) };
     }
     if (part === 'steer') {
       if (method !== 'POST') throw refused(405, 'Method not allowed.');
@@ -588,7 +592,7 @@ export function sessions(options: SessionOptions) {
 
   /** GET /api/sessions/<id>/worktrees: a Pi session's kept sub-agent worktrees. */
   async function worktrees(_principal: Principal, { session }: { session: Session }, verify: () => void) {
-    const rows = session.harness === 'pi' ? await piSessionWorktrees(session.id, workspaceRoot()) : [];
+    const rows = session.harness === 'pi' ? await piSessionWorktrees(session.id, worktreeRoots()) : [];
     verify();
     return { worktrees: rows };
   }

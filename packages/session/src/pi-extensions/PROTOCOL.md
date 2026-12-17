@@ -65,8 +65,8 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
     └── inbox/           主机的插话请求（§7.1）：<uuid>.req.json → 扩展回 <uuid>.ack.json
 ```
 
-隔离的子代理（§11）的 worktree 不在这个根目录下，而在工作站根目录（`PF_STATION_WORKSPACE`，缺省 `/workspace`）的
-`.polyforge-worktrees/<仓库名>-<id8>/`。
+隔离的子代理（§11）的 worktree 不在这个根目录下，而在仓库所属的已登记工作空间（主机经 `PF_STATION_WORKSPACES`
+传入路径列表）的 `.polyforge-worktrees/<仓库名>-<id8>/`。
 
 `<piSessionId>` 就是主机给原生会话的 `--session-id`（主机会话 id）。主机读文件前必须确认路径
 （realpath 后）落在这个根目录内；`logPath` 恒等于 `<根>/bg-tasks/<sid>/<id>/log`，`sessionFile` 恒在
@@ -419,9 +419,9 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 
 | 项 | 规则 |
 |---|---|
-| 仓库 | 父 cwd 所在的 checkout（`git rev-parse --show-toplevel`；linked worktree 也算）。必须在工作站根目录内，且不能包含根目录本身 |
+| 仓库 | 父 cwd 所在的 checkout（`git rev-parse --show-toplevel`；linked worktree 也算）。必须在某个已登记的工作空间内，且不能包含该工作空间本身 |
 | 拒绝（什么都不写） | 不是 git checkout；还没有提交；正在 merge/rebase/cherry-pick/revert/bisect；有已跟踪文件的未提交改动（暂存或未暂存，列出前 5 个路径）——worktree 从 HEAD 开始，看不到这些改动。未跟踪文件不算（留在父目录，不复制）。父 cwd 在 HEAD 里不存在（未提交的目录）时，刚建的 worktree 收回再拒绝 |
-| 位置 | `<根>/.polyforge-worktrees/<仓库名>-<agentId 前 8 位>`（名字已占用时用完整 agentId）：在工作站卷上、各工作空间旁边；点目录，主机的文件夹列表不显示；永远不在某个仓库里面 |
+| 位置 | `<仓库所属工作空间>/.polyforge-worktrees/<仓库名>-<agentId 前 8 位>`（名字已占用时用完整 agentId）：在工作空间卷上；点目录，主机的文件夹列表不显示；永远不在某个仓库里面 |
 | 分支 | `polyforge/agent-<id8>`（已存在时 `polyforge/agent-<agentId>`；仍存在则拒绝），起点是父 HEAD 的提交 |
 | 子进程 cwd | worktree 里对应父 cwd 的子目录 |
 | 子进程第一条 prompt | 前面加一段说明：所在 worktree、分支、起点；任务里指向父仓库的路径都对应 worktree 里的同名文件，只在 worktree 里改 |
@@ -465,8 +465,8 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 - `POST …/worktree`，body 必须是 `{"action": "remove"}`：移除已结束 agent 保留的 worktree（`git worktree remove --force`，
   未提交改动一并删除）；分支没有新提交则删分支，有提交则保留（`branchCommits`）。回 `{ok:true, …状态, branchDeleted, branchCommits}`；
   已不存在时照样回 `removed`。运行中 409；git 拒绝 409（`outcome: refused`）。
-- 主机只信任这样的记录：`path` 是 `<根>/.polyforge-worktrees/` 下的一级目录，分支 `polyforge/agent-…`，`base` 是提交哈希，
-  `repo` 在根目录内，且 `git worktree list` 里有这个路径；否则 404/409，什么都不动。主机不写记录。
+- 主机只信任这样的记录：`path` 是仓库所属已登记工作空间的 `.polyforge-worktrees/` 下的一级目录，分支 `polyforge/agent-…`，`base` 是提交哈希，
+  `repo` 在该工作空间内，且 `git worktree list` 里有这个路径；否则 404/409，什么都不动。主机不写记录。
 - 删除会话（`removePiBackground`）默认不动 worktree：保留的 worktree 里是用户的改动。删除确认框经 `GET /api/sessions/<id>/worktrees` 列出分支与路径，并给「同时移除这 N 个子代理工作树」勾选项（默认不勾）；勾选后页面发 `POST /api/sessions/<id>/delete?worktrees=remove`，主机先停会话、再逐个按上面的移除规则删 worktree，最后才删会话（任一移除被拒则 409、会话不删）。不勾时只能事后在终端里 `git worktree remove`。
 
 ## 12. 访问策略扩展 `policy/`（polyforge#286 dev.31）

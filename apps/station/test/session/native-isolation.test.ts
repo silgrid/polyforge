@@ -1,7 +1,7 @@
 // carries: packages/session/src/pi-extensions/subagents/* packages/session/src/pi-extensions/common.ts
 // SA4 of Pi subagent v2 with a real Pi, opt-in like native.test.ts: PF_STATION_PI_TEST_REAL=1, PF_PI_EXTENSIONS_TEST_BINS
 // (comma-separated; default PF_STATION_PI or `pi`). The model is a local OpenAI-compatible fixture server: no real key,
-// no network. Pi gets PF_STATION_WORKSPACE as the host's Pi does. Covers Agent{isolation: "worktree"} (the child runs and
+// no network. Pi gets PF_STATION_WORKSPACES as the host's Pi does. Covers Agent{isolation: "worktree"} (the child runs and
 // edits in its worktree, on its branch; the parent checkout stays untouched; the kept worktree is reported), a resume
 // continuing in it, a clean run leaving no worktree, the refusal for tracked changes, and Agent{input_files}.
 import assert from 'node:assert/strict';
@@ -198,8 +198,8 @@ for (const bin of bins) {
     } } }));
 
     const sessionId = randomUUID();
-    // The host's Pi inherits PF_STATION_WORKSPACE (adapters/pi.ts childEnv): the root worktrees go under.
-    const env = { PATH: process.env.PATH, HOME: home, XDG_CACHE_HOME: join(root, '.cache'), PI_TELEMETRY: '0', PF_STATION_WORKSPACE: root,
+    // The host's Pi gets the registered workspaces (adapters/pi.ts): worktrees go under the one holding the repository.
+    const env = { PATH: process.env.PATH, HOME: home, XDG_CACHE_HOME: join(root, '.cache'), PI_TELEMETRY: '0', PF_STATION_WORKSPACES: JSON.stringify([root]),
       GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' };
     rpc = new Rpc(bin, [
       '--mode', 'rpc', '--session-dir', stateDir, '--session-id', sessionId,

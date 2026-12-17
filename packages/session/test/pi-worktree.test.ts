@@ -29,7 +29,7 @@ const startTime = (pid: number) => {
 };
 
 /** A private HOME and a workstation root with one isolated agent's record (its worktree made by the extension's code). */
-async function isolated(t: TestContext, record: Record<string, unknown> = {}) {
+async function isolated(t: TestContext, record: Record<string, unknown> = {}, workspaces?: (root: string) => readonly string[]) {
   const { root, repo, head } = await workstation(t);
   const home = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-home-'));
   const old = process.env.HOME;
@@ -41,7 +41,7 @@ async function isolated(t: TestContext, record: Record<string, unknown> = {}) {
   });
   const sessionId = randomUUID();
   const agentId = randomUUID();
-  const info = await createWorktree({ cwd: repo, agentId, root });
+  const info = await createWorktree({ cwd: repo, agentId, workspaces: workspaces ? workspaces(root) : [root] });
   const dir = join(home, '.pi', 'agent', 'polyforge', 'subagents', sessionId, agentId);
   await mkdir(dir, { recursive: true });
   const write = (extra: Record<string, unknown>) => writeFileSync(join(dir, 'agent.json'), JSON.stringify({
@@ -74,6 +74,13 @@ test('the state of a kept worktree: where, on which branch, what it holds; a run
   write({ status: 'running', childPid: 999_999_999, childStart: 1 });
   assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'kept');
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+});
+
+test('the host trusts a worktree under the registered workspace holding its repository', async t => {
+  const { root, sessionId, agentId, info } = await isolated(t, {}, root => [join(root, 'ws')]);
+  assert.equal(info.path, join(root, 'ws', '.polyforge-worktrees', `repo-${agentId.replace(/-/g, '').slice(0, 8)}`));
+  assert.equal((await piSubagentWorktree(sessionId, agentId, [join(root, 'ws'), join(root, 'other')])).state, 'kept');
+  await assert.rejects(piSubagentWorktree(sessionId, agentId, [join(root, 'other')]), (error: { httpStatus?: number }) => error.httpStatus === 404);
 });
 
 test('the owner removes a kept worktree; its branch goes unless it holds commits; removing again answers removed', async t => {

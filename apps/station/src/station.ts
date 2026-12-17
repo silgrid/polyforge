@@ -97,6 +97,11 @@ function certExpiryDays(tls: { cert: string } | undefined): number | undefined {
   catch { return undefined; }
 }
 
+/** The workspace directories judged as workspaces here: registered ones on a native host, the workstation root in a container. */
+export function workspaceRootsOf(config: Config, file: ReturnType<typeof configFile>): () => readonly string[] {
+  return () => config.native ? registeredWorkspacePaths(file) : [config.workspace];
+}
+
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, providedHarnesses?: ReturnType<typeof createHarnesses>,
   bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
   runtime?: { launch?: EngineLaunch; log: EngineOptions['log'] }) {
@@ -106,8 +111,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // The station's pf (assemble.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? withRegistry(offlinePf());
   const file = configFile(pf.configPath);
-  const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined,
-    config.native ? { registeredWorkspaces: () => registeredWorkspacePaths(file) } : {});
+  const roots = workspaceRootsOf(config, file);
+  const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const { executable } = harnesses;
   // Each request is answered on the origin its Host names (origins.ts).
   const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
@@ -142,8 +147,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     events.revokeInactive();
   } });
   // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
-  const github = createGitHub({ state, workspace,
-    ...(config.native && { registeredWorkspaces: () => registeredWorkspacePaths(file) }) });
+  const github = createGitHub({ state, workspace, registeredWorkspaces: roots });
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), {
     ...config.native ? { darwinPty: join(dirname(config.pf), 'pf-pty') } : {},
     sessionRoot: cwd => {
@@ -212,7 +216,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     onKilled: () => void hostMemory.check().catch(() => undefined),
     onBackground: (session, task) => events.broadcast({ type: 'background', session: session.id, task }),
     workspaces: { of: cwd => workspaces.workspaceOf(cwd), protectedPath: root => workspaces.protectedPath(root),
-      disabledAt: cwd => workspaces.disabledAt(cwd), deletedAt: cwd => workspaces.deletedAt(cwd) },
+      disabledAt: cwd => workspaces.disabledAt(cwd), deletedAt: cwd => workspaces.deletedAt(cwd), roots },
     busyOutside: path => workspaceShell.openIn(path),
     initialOptions: harness => sessionDefaults.initialOptions(harness),
     available,

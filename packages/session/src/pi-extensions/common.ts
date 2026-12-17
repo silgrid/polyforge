@@ -22,6 +22,8 @@ import type { Readable } from 'node:stream';
 
 /** The host protocol version both extensions speak (PROTOCOL.md). */
 export const PROTOCOL_VERSION = 2;
+/** The registered workspace paths the host hands Pi, as a JSON array, for worktree isolation. */
+export const WORKSPACES_ENV = 'PF_STATION_WORKSPACES';
 /** The extensions' own version, reported in the handshake. */
 export const EXTENSION_VERSION = '2.0.0';
 
