@@ -43,7 +43,6 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     identity: () => ipc.invoke(ssh.identity),
     targets: () => ipc.invoke(ssh.targets),
     connect: input => ipc.invoke(ssh.connect, input),
-    listDirectories: (host, path) => ipc.invoke(ssh.listDirectories, host, path),
     aihubTargets: () => ipc.invoke(ssh.aihubTargets),
     saveAihubTarget: (session, aihub) => ipc.invoke(ssh.saveAihubTarget, session, aihub),
     forgetAihubTarget: aihub => ipc.invoke(ssh.forgetAihubTarget, aihub),

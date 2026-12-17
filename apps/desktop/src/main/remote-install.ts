@@ -15,7 +15,7 @@ import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
 import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRemote } from '../shared/native-remote.ts';
 import type { HostStartResult, HostStatus } from '@polyforge/host';
 import type {
-  HostDirectories, SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,
+  SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import {
   authorizedKeyCommand, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS, sshAuthIssue,
@@ -521,22 +521,6 @@ export class RemoteInstaller {
     return this.aihub.dismiss(aihub);
   }
 
-  /** RemoteInstall.listDirectories: one SFTP read on the saved host `id`'s saved SSH target. */
-  async listDirectories(owner: number, id: unknown, path: unknown): Promise<SshResult<HostDirectories>> {
-    if (typeof id !== 'string' || !/^r-[0-9a-f]{16}$/.test(id) || typeof path !== 'string' || !path || path.length > 4096 ||
-        /[\0\n]/.test(path) || (path !== '.' && !path.startsWith('/'))) return failure('invalid');
-    const target = this.deps.saved().some(row => row.id === id) && (await this.targets())[id];
-    if (!target) return failure('not-found', { message: WORKSTATION_COPY.fail.notFound });
-    const session: Session = { id: newId(), owner, target, hostKey: { algorithm: '', fingerprint: '' }, busy: true };
-    this.sessions.set(session.id, session);
-    try {
-      return await this.withLogin(session, async connection => {
-        try { return { ok: true as const, ...await connection.listDirectories(path) }; }
-        catch { return failure('remote-failed', { message: '无法读取这个目录，请确认它存在且 SSH 账户有权访问。' }); }
-      });
-    } finally { this.sessions.delete(session.id); }
-  }
-
   /**
    * Ends the session `id`: the request in flight is aborted. An `id` that is a login attempt still running abandons that
    * login.
@@ -646,7 +630,6 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.identity, false, () => core.identity());
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));
-  handle(channel.listDirectories, true, (owner, id, path) => core.listDirectories(owner, id, path));
   handle(NATIVE_REMOTE_IPC.available, false, () => core.nativeAvailable());
   handle(NATIVE_REMOTE_IPC.action, true, (owner, id, action) => core.nativeAction(owner, id, action));
   // Any host page acts on its own saved host only; the main process maps the page to the host.

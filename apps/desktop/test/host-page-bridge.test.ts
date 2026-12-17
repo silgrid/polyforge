@@ -14,7 +14,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   workstations: ['abort', 'add', 'generateKey', 'list', 'onChange', 'open', 'refresh', 'remove', 'reportConnection', 'signInAgain', 'test', 'update'],
   mobileAccess: ['login', 'setEnabled', 'state'],
   remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget',
-    'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
+    'identity', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
   nativeRemote: ['action', 'available', 'check', 'update'],
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],

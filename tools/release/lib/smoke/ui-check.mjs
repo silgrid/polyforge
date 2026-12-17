@@ -209,9 +209,13 @@ try {
     await rail.getByRole('button', { name: '添加工作空间', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '添加工作空间' });
     await dialog.waitFor();
-    await dialog.getByRole('textbox', { name: '主机目录的绝对路径', exact: true }).fill('/workspace/smoke-ws');
+    await dialog.getByRole('textbox', { name: '目录路径', exact: true }).fill('/workspace/smoke-ws');
+    const browsed = response('/api/workspaces/browse', 'GET');
+    await dialog.getByRole('button', { name: '转到', exact: true }).click();
+    await browsed;
+    await dialog.getByText('/workspace/smoke-ws', { exact: true }).first().waitFor({ timeout: 60_000 });
     const added = response('/api/workspaces/register', 'POST');
-    await dialog.getByRole('button', { name: '登记', exact: true }).click();
+    await dialog.getByRole('button', { name: '添加此目录', exact: true }).click();
     const addedResponse = await added;
     assert.equal(addedResponse.status(), 200, await addedResponse.text());
     await dialog.getByRole('status').filter({ hasText: '已登记工作空间' }).first().waitFor({ timeout: 180_000 });

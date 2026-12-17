@@ -1,12 +1,21 @@
-// carries: packages/ui/src/workspace/WorkspaceAdd.tsx, apps/desktop/src/renderer/pages/WorkspaceDialog.tsx, packages/ui/src/workspace/workspace-add.css, packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
+// carries: packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, packages/ui/src/workspace/workspace-add.css, packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const dialog = (page: Page) => page.getByRole('dialog', { name: '添加工作空间' });
-const pathField = (page: Page) => dialog(page).getByLabel('主机目录的绝对路径');
-const registerButton = (page: Page) => dialog(page).getByRole('button', { name: '登记', exact: true });
+const pathField = (page: Page) => dialog(page).getByLabel('目录路径');
+const addButton = (page: Page) => dialog(page).getByRole('button', { name: '添加此目录', exact: true });
+const go = (page: Page) => dialog(page).getByRole('button', { name: '转到', exact: true });
+const done = (page: Page) => dialog(page).getByRole('button', { name: '完成', exact: true });
+const alert = (page: Page) => dialog(page).getByRole('alert');
+const selected = (page: Page) => dialog(page).locator('.workspace-add-selected');
+const selPath = (page: Page) => selected(page).locator('.workspace-add-sel-path');
+const selNote = (page: Page) => selected(page).locator('.workspace-add-sel-note');
 const registered = (page: Page) => page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/register');
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const dirRow = (page: Page, name: string) => dialog(page).getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: new RegExp(`^${escape(name)}$`) }) });
+const chosen = async (page: Page, path: string, note?: string) => { await expect(selPath(page)).toHaveText(path); if (note) await expect(selNote(page)).toHaveText(note); };
 
 async function signIn(page: Page) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -17,12 +26,19 @@ async function signIn(page: Page) {
 
 async function reset(page: Page, workspaces: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: { ...extra, workspaces: {
-    directories: ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/team', '/fixture/gamma'],
-    list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/team/app', name: 'app', bindings: [] }],
+    directories: ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/beta/.secret', '/fixture/team', '/fixture/gamma'],
+    list: [{ path: '/fixture/team/app', name: 'app', bindings: [] }, { path: '/fixture/work', name: 'work', bindings: [] }],
     ...workspaces,
   } } })).ok()).toBe(true);
 }
-
+async function openAdd(page: Page, workspaces?: Record<string, unknown>, extra?: Record<string, unknown>) {
+  await reset(page, workspaces, extra); await page.goto('/'); await signIn(page);
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await expect(dialog(page)).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture');
+}
+async function start(page: Page, workspaces?: Record<string, unknown>, extra?: Record<string, unknown>) {
+  await reset(page, workspaces, extra); await page.goto('/'); await signIn(page);
+}
 /**
  * Holds the page's next `method` request to `pathname` at the browser until `release`; with `refusal` it then answers 409
  * with that text, else it goes on to the fixture.
@@ -40,103 +56,120 @@ async function holdNext(page: Page, method: string, pathname: string, refusal?: 
   });
   return { seen: seen.promise, release: () => gate.resolve() };
 }
-
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('添加工作空间 closes on 取消 or × while it registers (owner 12-03): the write goes on, a toast says how it ended, and the group open in the sidebar stays open', async ({ page }) => {
-  await reset(page);
-  await page.goto('/');
-  await signIn(page);
+test('browsing selects a directory by its real path, with breadcrumbs, parent, hidden folders and the keyboard', async ({ page }) => {
+  await openAdd(page, { aliases: { '/fixture/alias': '/fixture/alpha' } });
+  await chosen(page, '/fixture'); await expect(addButton(page)).toBeDisabled();
+  await pathField(page).fill('relative/dir'); await go(page).click();
+  await expect(alert(page)).toHaveText('请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。');
+  await pathField(page).fill('/fixture/beta/inner'); await pathField(page).press('Enter');
+  await expect(pathField(page)).toHaveValue('/fixture/beta/inner'); await chosen(page, '/fixture/beta/inner', '✓ 可以登记');
+  const crumbs = dialog(page).getByRole('navigation', { name: '路径' });
+  await crumbs.getByRole('button', { name: 'beta', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture/beta');
+  await expect(dirRow(page, '.secret')).toHaveCount(0); await dialog(page).getByLabel('显示隐藏目录').check();
+  await expect(dirRow(page, '.secret')).toBeVisible(); await dirRow(page, '.secret').click(); await chosen(page, '/fixture/beta/.secret');
+  await dialog(page).getByLabel('显示隐藏目录').uncheck(); await expect(dirRow(page, '.secret')).toHaveCount(0); await chosen(page, '/fixture/beta');
+  await dirRow(page, 'inner').dblclick(); await expect(pathField(page)).toHaveValue('/fixture/beta/inner');
+  await dialog(page).getByRole('button', { name: '上级目录', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture/beta');
+  const list = dialog(page).getByRole('listbox', { name: '子目录' });
+  await list.focus(); await list.press('ArrowDown'); await chosen(page, '/fixture/beta/inner'); await list.press('Enter');
+  await expect(pathField(page)).toHaveValue('/fixture/beta/inner');
+  await crumbs.getByRole('button', { name: 'fixture', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture');
+  await dirRow(page, 'alias').click(); await chosen(page, '/fixture/alpha', '✓ 可以登记');
+  const sent = registered(page); await addButton(page).click();
+  expect((await sent).postDataJSON()).toEqual({ path: '/fixture/alpha' });
+  await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 alpha');
+  await done(page).click(); await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toBeVisible();
+});
+
+test('protected directories show their reason and refuse registration; only a directory inside a protected root is unenterable', async ({ page }) => {
+  await openAdd(page, { directories: ['/fixture/system', '/fixture/system/inner', '/fixture/alpha'], protected: { '/fixture/system': 'system' } });
+  const row = dirRow(page, 'system'); await expect(row.locator('.workspace-add-dir-tag')).toHaveText('系统目录');
+  await row.click(); await chosen(page, '/fixture/system', '× 这是系统目录，不能登记。请选其他文件夹。'); await expect(addButton(page)).toBeDisabled();
+  await row.dblclick(); await expect(pathField(page)).toHaveValue('/fixture/system');
+  const inner = dirRow(page, 'inner'); await expect(inner).toHaveAttribute('data-enterable', 'false');
+  await inner.dblclick(); await expect(pathField(page)).toHaveValue('/fixture/system');
+  await inner.click(); await chosen(page, '/fixture/system/inner', '× 这是系统目录，不能登记。请选其他文件夹。'); await expect(addButton(page)).toBeDisabled();
+  await pathField(page).fill('/fixture/system/inner'); await go(page).click();
+  await expect(alert(page)).toHaveText('不能进入受保护的目录内部。'); await chosen(page, '/fixture/system/inner');
+});
+
+test('新建文件夹 validates locally, keeps the dialog open on failure and selects the new folder', async ({ page }) => {
+  await openAdd(page);
+  await dialog(page).getByRole('button', { name: '＋ 新建文件夹', exact: true }).click();
+  const createInput = dialog(page).getByLabel('新文件夹名称'), create = dialog(page).getByRole('button', { name: '新建', exact: true });
+  await expect(createInput).toBeFocused(); await create.click(); await expect(alert(page)).toHaveText('请输入文件夹名称。');
+  await createInput.fill('.secret-project'); await create.click();
+  await expect(alert(page)).toHaveText('名称不能以 . 开头，打开「显示隐藏目录」后可以新建隐藏文件夹。');
+  await page.route('**/api/workspaces/folder', route => route.fulfill({ status: 409, json: { error: '主机没有在这个目录下新建文件夹的权限。' } }), { times: 1 });
+  await dialog(page).getByLabel('新文件夹名称').fill('new-project'); await create.click();
+  await expect(alert(page)).toHaveText('主机没有在这个目录下新建文件夹的权限。');
+  await expect(dialog(page)).toBeVisible(); await expect(dialog(page).getByLabel('新文件夹名称')).toHaveValue('new-project');
+  const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/folder'); await create.click();
+  expect((await created).postDataJSON()).toEqual({ parent: '/fixture', name: 'new-project' });
+  await expect(createInput).toHaveCount(0); await chosen(page, '/fixture/new-project', '✓ 可以登记');
+  const sent = registered(page); await addButton(page).click();
+  expect((await sent).postDataJSON()).toEqual({ path: '/fixture/new-project' });
+  await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 new-project');
+  await done(page).click(); await expect(rail(page).getByTitle('/fixture/new-project', { exact: true })).toBeVisible();
+});
+
+test('an uninitialized directory opens the dialog on its parent and selects that directory', async ({ page }) => {
+  await start(page, { directories: ['/fixture/scratch', '/fixture/alpha'] }, { sessions: [{ id: 'loose-1', name: '临时会话', cwd: '/fixture/scratch' }] });
+  const loose = rail(page).getByRole('region', { name: '未初始化目录', exact: true });
+  await loose.getByRole('button', { name: '将 /fixture/scratch 添加为工作空间', exact: true }).click();
+  await expect(pathField(page)).toHaveValue('/fixture'); await chosen(page, '/fixture/scratch', '✓ 可以登记');
+  const sent = registered(page); await addButton(page).click();
+  expect((await sent).postDataJSON()).toEqual({ path: '/fixture/scratch' });
+  await done(page).click(); await expect(loose).toHaveCount(0);
+});
+
+test('a registration failure stays in the dialog with its selection; closing while registering reports the outcome in a toast', async ({ page }) => {
+  await start(page);
   const work = rail(page).getByTitle('/fixture/work', { exact: true });
   if (await work.getAttribute('aria-expanded') !== 'true') await work.click();
   await expect(work).toHaveAttribute('aria-expanded', 'true');
+  const toastBox = page.locator('.desktop-toast');
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture');
+  await dirRow(page, 'alpha').click();
+  await page.route('**/api/workspaces/register', route => route.fulfill({ status: 409, json: { error: '主机对该文件夹没有写权限。' } }), { times: 1 });
+  await addButton(page).click(); await expect(alert(page)).toHaveText('主机对该文件夹没有写权限。');
+  await expect(dialog(page)).toBeVisible(); await chosen(page, '/fixture/alpha');
+  await expect(dirRow(page, 'alpha')).toBeVisible(); await expect(addButton(page)).toBeEnabled();
   const cancel = dialog(page).getByRole('button', { name: '取消', exact: true });
   const registering = dialog(page).getByRole('button', { name: '正在登记…', exact: true });
-  const toastBox = page.locator('.desktop-toast');
-
-  // 取消 while the registration runs: the dialog closes at once; the registration finishes and says so.
-  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await pathField(page).fill('/fixture/alpha');
   let held = await holdNext(page, 'POST', '/api/workspaces/register');
-  await registerButton(page).click();
-  await held.seen;
-  await expect(registering).toBeDisabled();
-  await expect(cancel).toBeEnabled();
-  await cancel.click();
-  await expect(dialog(page)).toHaveCount(0);
-  held.release();
+  await addButton(page).click(); await held.seen;
+  await expect(registering).toBeDisabled(); await expect(cancel).toBeEnabled();
+  await cancel.click(); await expect(dialog(page)).toHaveCount(0); held.release();
   await expect(toastBox).toHaveText('已登记工作空间 alpha');
-  const added = rail(page).getByTitle('/fixture/alpha', { exact: true });
-  await expect(added).toBeVisible();
-  // Listed, but the group open before stays open: the closed dialog moves nothing.
-  await expect(added).toHaveAttribute('aria-expanded', 'false');
   await expect(work).toHaveAttribute('aria-expanded', 'true');
-
-  // × while the registration runs: the host's refusal comes as a toast, nothing is listed.
-  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await pathField(page).fill('/fixture/beta');
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture');
+  await dirRow(page, 'beta').click();
   held = await holdNext(page, 'POST', '/api/workspaces/register', '已有一项工作空间操作正在进行。');
-  await registerButton(page).click();
-  await held.seen;
-  await expect(registering).toBeDisabled();
-  await dialog(page).getByRole('button', { name: '关闭', exact: true }).click();
-  await expect(dialog(page)).toHaveCount(0);
-  held.release();
+  await addButton(page).click(); await held.seen; await expect(registering).toBeDisabled();
+  await dialog(page).getByRole('button', { name: '关闭', exact: true }).click(); await expect(dialog(page)).toHaveCount(0); held.release();
   await expect(toastBox).toHaveText('已有一项工作空间操作正在进行。');
   await expect(rail(page).getByTitle('/fixture/beta', { exact: true })).toHaveCount(0);
 });
 
-test('an uninitialized directory opens the dialog on its path, at any depth', async ({ page }) => {
-  await reset(page, { directories: ['/fixture/scratch', '/fixture/scratch/tmp', '/fixture/alpha'] }, { sessions: [
-    { id: 'loose-1', name: '临时会话', cwd: '/fixture/scratch' },
-    { id: 'loose-2', name: '更深的会话', cwd: '/fixture/scratch/tmp' },
-  ] });
-  await page.goto('/');
-  await signIn(page);
-  const loose = rail(page).getByRole('region', { name: '未初始化目录', exact: true });
-  await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toBeVisible();
-  await loose.getByRole('button', { name: '将 /fixture/scratch 添加为工作空间', exact: true }).click();
-  await expect(pathField(page)).toHaveValue('/fixture/scratch');
-  const sent = registered(page);
-  await registerButton(page).click();
-  expect((await sent).postDataJSON()).toEqual({ path: '/fixture/scratch' });
-  await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
-  // Both sessions now belong to the workspace: nothing is left uninitialized.
-  await expect(loose).toHaveCount(0);
-});
-
 test('the dialog in light and dark', async ({ page }, testInfo) => {
   for (const colorScheme of ['light', 'dark'] as const) {
-    // Each pass signs in afresh.
-    await page.context().clearCookies();
-    await page.emulateMedia({ colorScheme });
-    await reset(page);
-    await page.goto('/');
-    await signIn(page);
-    await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+    await page.context().clearCookies(); await page.emulateMedia({ colorScheme }); await openAdd(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
-    await pathField(page).fill('/fixture/alpha');
-    await dialog(page).screenshot({ path: testInfo.outputPath(`workspace-add-${colorScheme}.png`) });
-  }
+    await dirRow(page, 'alpha').click(); await expect(selNote(page)).toHaveText('✓ 可以登记'); await dialog(page).screenshot({ path: testInfo.outputPath(`workspace-add-${colorScheme}.png`) }); }
 });
 
-// S12: 设置 › 工作空间 adds one too, with the same dialog over 设置; once it closes, 设置 shows the new workspace.
 test('「＋ 添加工作空间」 at the end of 设置\'s list opens the dialog over 设置, which then shows the new workspace', async ({ page }) => {
-  await reset(page);
-  await page.goto('/');
-  await signIn(page);
-  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await start(page); await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '工作空间', exact: true }).click();
-  const list = settings.getByRole('navigation', { name: '工作空间列表' });
-  await list.getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await expect(dialog(page)).toBeVisible();
-  await expect(settings).toBeVisible();
-  await pathField(page).fill('/fixture/gamma');
-  await registerButton(page).click();
+  const list = settings.getByRole('navigation', { name: '工作空间列表' }); await list.getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await expect(dialog(page)).toBeVisible(); await expect(settings).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture');
+  await dirRow(page, 'gamma').click(); await addButton(page).click();
   await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 gamma');
-  await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
-  await expect(dialog(page)).toHaveCount(0);
+  await done(page).click(); await expect(dialog(page)).toHaveCount(0);
   await expect(settings.getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
   await expect(list.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-pressed', 'true');
 });

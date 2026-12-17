@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/workspace/WorkspaceAdd.tsx, apps/desktop/src/renderer/pages/WorkspaceDialog.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/contract/src/workspaces.ts, packages/ui/src/workspace/workspace-read.ts
+// carries: packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/contract/src/workspaces.ts, packages/ui/src/workspace/workspace-read.ts
 // A workspace's life: registered by its host path, 停用 and 启用 in Settings (the sidebar's menu opens it there; pf and the
 // folder untouched), a project the AIHub maps elsewhere refused by name with a one-step 「从 A 解绑后绑到这里」, and
 // deregistered from Settings, its sessions kept as read-only history under 「已注销的工作空间」.
@@ -52,17 +52,22 @@ test('workspaces register an existing host path and only deregister its real pat
   });
   await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
   const add = page.getByRole('dialog', { name: '添加工作空间' });
-  const input = add.getByLabel('主机目录的绝对路径');
-  const register = add.getByRole('button', { name: '登记', exact: true });
-  // A browser has no SFTP of the Mac app: only the path is typed.
+  const input = add.getByLabel('目录路径');
+  const go = add.getByRole('button', { name: '转到', exact: true });
+  const addButton = add.getByRole('button', { name: '添加此目录', exact: true });
+  // A browser navigates by the path bar instead of the Mac app's old SFTP folder browser.
   await expect(add.getByRole('button', { name: '浏览主机文件夹…' })).toHaveCount(0);
   await input.fill('relative/dir');
-  await expect(register).toBeDisabled();
+  await go.click();
+  await expect(add.getByRole('alert')).toHaveText('请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。');
   await input.fill('/srv/missing');
-  await register.click();
+  await go.click();
   await expect(add.getByRole('alert')).toHaveText('目录不存在或无法确认。');
   await input.fill(alias);
-  await register.click();
+  await go.click();
+  await expect(input).toHaveValue(path);
+  await expect(add.locator('.workspace-add-sel-path')).toHaveText(path);
+  await addButton.click();
   await expect(add.getByText(path, { exact: true })).toBeVisible();
   await add.getByRole('button', { name: '完成' }).click();
   await expect(group(page, path)).toBeVisible();
@@ -82,10 +87,12 @@ test('workspaces register an existing host path and only deregister its real pat
   await expect(workspaceList(page).getByRole('button', { name: /未登记的映射/ })).toHaveCount(0);
   await workspaceList(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
   await input.fill(path);
-  await register.click();
+  await go.click();
+  await expect(input).toHaveValue(path);
+  await addButton.click();
   await expect(add.getByText(path, { exact: true })).toBeVisible();
   expect(requests).toEqual([
-    ['/api/workspaces/register', { path: '/srv/missing' }], ['/api/workspaces/register', { path: alias }],
+    ['/api/workspaces/register', { path }],
     ['/api/workspaces/deregister', { path }], ['/api/workspaces/deregister', { path }], ['/api/workspaces/register', { path }],
   ]);
 });

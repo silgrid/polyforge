@@ -163,9 +163,6 @@ export type SshIdentity = {
   regenerated?: boolean;
 };
 
-/** A directory on a remote host and its subdirectories' names. */
-export type HostDirectories = { path: string; home: string; directories: string[]; truncated: boolean };
-
 /** Present on each host page's main frame in the Mac app; absent in browsers. */
 export type RemoteInstall = {
   /** The app's SSH public key, created on first use. */
@@ -179,11 +176,6 @@ export type RemoteInstall = {
    */
   connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean; attempt?: string; savedHostId?: WorkstationId }):
     Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>>;
-  /**
-   * The subdirectories of `path` ('.' the login's home) on the saved host `host`, read over SFTP with its saved SSH
-   * target and the app key; read-only. Refused for a host without a saved SSH target.
-   */
-  listDirectories?(host: WorkstationId, path: string): Promise<SshResult<HostDirectories>>;
   /** The shared AIHubs' SSH targets saved in this Mac app, by AIHub address (aihubAddress). Absent before rc.1. */
   aihubTargets?(): Promise<Record<string, SshTarget>>;
   /** 「设置 SSH 登录…」: saves the target of `session` (connect, root on the AIHub's server) for the AIHub at `aihub`. */
@@ -396,7 +388,6 @@ export const CLIENT_REMOTE_INSTALL = {
   identity: 'client-remote-install:identity',
   targets: 'client-remote-install:targets',
   connect: 'client-remote-install:connect',
-  listDirectories: 'client-remote-install:list-directories',
   aihubTargets: 'client-remote-install:aihub-targets',
   saveAihubTarget: 'client-remote-install:save-aihub-target',
   forgetAihubTarget: 'client-remote-install:forget-aihub-target',

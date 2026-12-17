@@ -21,6 +21,9 @@ const baseRows = structuredClone(seeds);
 // registration finds. `reset({ workspaces })` overrides any part of it.
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
+  const protectedRows = options.protected === undefined ? []
+    : Array.isArray(options.protected) ? options.protected.map(row => ({ path: row.path, reason: row.reason }))
+      : Object.entries(options.protected).map(([path, reason]) => ({ path, reason }));
   return {
     aliases: options.aliases ?? {},
     list: structuredClone(options.list ?? [{ path: '/fixture/work', name: 'work', bindings: [] }]),
@@ -29,6 +32,11 @@ function fixtureWorkspaces(options = {}) {
     unavailable: options.unavailable,
     // Plain directories under the root (registered paths and every ancestor are directories too).
     directories: new Set(options.directories ?? ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner']),
+    // Files exist on disk but are never listed as directories; creating a folder over one is refused.
+    files: new Set(options.files ?? []),
+    home: options.home ?? workspaceRoot,
+    platform: options.platform ?? 'linux',
+    protected: protectedRows,
     // Project candidates per Cell; `{ reason }` answers candidates: null.
     candidates: options.candidates ?? { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] },
     // Projects the Hub can resolve.
@@ -375,7 +383,7 @@ export function createFixture({ tls, assets } = {}) {
       row.seenAt = options.seenAt?.[row.id] ?? row.lastMessageAt;
       row.archived = (options.archived ?? []).includes(row.id);
     }
-    spaces = fixtureWorkspaces(options.workspaces);
+    spaces = fixtureWorkspaces({ ...(options.protected !== undefined && { protected: options.protected }), ...(options.home !== undefined && { home: options.home }), ...(options.platform !== undefined && { platform: options.platform }), ...(options.files !== undefined && { files: options.files }), ...options.workspaces });
     settingsRead = structuredClone(options.settings ?? { cells: [] });
     aihub = createAihub(options.aihub);
     projectsHub = createProjectsHub(options.projects, aihub, (profile, name) => {
@@ -651,10 +659,109 @@ export function createFixture({ tls, assets } = {}) {
   const conflictText = ({ profile, project, path, name }) => `项目 ${project} 已绑定到工作空间 ${name ?? path}（AIHub ${profile}）。`;
   // The workspace routes of wave2-plan-v2 §2, on fixture state.
   function workspaceRoute(request, response, method, pathname, searchParams, input) {
-    // A directory exists when it, or one below it, is listed or registered.
-    const known = path => [...spaces.directories, ...spaces.list.map(item => item.path)].some(item => insideOf(item, path));
-    const registered = path => spaces.list.find(item => item.path === path);
+    const normalize = path => path.length > 1 ? path.replace(/\/+$/, '') || '/' : path;
+    const realPath = path => { let at = normalize(path); for (let d = 0; d < 16 && spaces.aliases[at]; d++) at = normalize(spaces.aliases[at]); return at; };
+    const under = (path, parent) => parent === '/' ? path.startsWith('/') : path === parent || path.startsWith(`${parent}/`);
+    const parentPath = path => path === '/' ? '/' : path.slice(0, Math.max(path.lastIndexOf('/'), 0)) || '/';
+    const baseName = path => path === '/' ? '' : path.slice(path.lastIndexOf('/') + 1), childPath = (parent, name) => parent === '/' ? `/${name}` : `${parent}/${name}`;
+    const home = normalize(spaces.home), root = normalize(workspaceRoot);
+    const protectedTable = new Map([['/proc', 'system'], ['/sys', 'system'], ['/dev', 'system'], [`${root}/Library`, 'library']]);
+    for (const row of spaces.protected) protectedTable.set(normalize(row.path), row.reason);
+    const protectedRoots = [...protectedTable].filter(([path]) => path !== '/' && path !== root && path !== home).map(([path, reason]) => ({ path, reason })), rootPaths = entry => [...new Set([entry.path, realPath(entry.path)])];
+    const protectedReason = path => {
+      const at = normalize(path);
+      if (at === '/') return 'root';
+      if (at === root || at === home) return 'home';
+      const hits = [];
+      protectedRoots.forEach((entry, index) => { for (const dir of rootPaths(entry)) {
+        const relation = at === dir ? 'exact' : under(at, dir) ? 'ancestor' : under(dir, at) ? 'descendant' : undefined;
+        if (relation) hits.push({ root: dir, index, reason: entry.reason, relation });
+      } });
+      if (!hits.length) return spaces.platform === 'darwin' && at !== home && !under(at, home) ? 'mac-home' : undefined;
+      const exact = hits.filter(hit => hit.relation === 'exact').sort((a, b) => a.index - b.index)[0];
+      if (exact) return exact.reason;
+      const containing = hits.filter(hit => hit.relation === 'ancestor');
+      if (containing.length) return containing.sort((a, b) => b.root.length - a.root.length || a.index - b.index)[0].reason;
+      return hits.sort((a, b) => a.root.length - b.root.length || a.index - b.index)[0].reason;
+    };
+    const blockedInsideProtected = path => { const at = normalize(path);
+      return at !== '/' && protectedRoots.some(entry => rootPaths(entry).some(dir => dir !== '/' && at !== dir && under(at, dir))); };
+    const verdict = path => {
+      const at = realPath(path), reason = protectedReason(at);
+      if (reason) return { state: 'protected', reason };
+      const rows = spaces.list.map(item => ({ path: realPath(item.path), name: item.name }));
+      const same = rows.find(row => row.path === at), inside = rows.filter(row => row.path !== at && under(at, row.path)).sort((a, b) => b.path.length - a.path.length)[0];
+      if (same) return { state: 'registered', workspace: { path: same.path, name: same.name } };
+      if (inside) return { state: 'inside-registered', workspace: { path: inside.path, name: inside.name } };
+      const contains = rows.filter(row => row.path !== at && under(row.path, at)).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+      return contains.length ? { state: 'contains-registered', workspaces: contains.map(row => ({ path: row.path, name: row.name })) } : { state: 'ok' };
+    };
+    const known = path => { const at = normalize(path);
+      return at === '/' || at === root || at === home || [...spaces.directories, ...spaces.list.map(item => item.path)].map(normalize).some(item => under(item, at)); };
+    const isDirectoryPath = path => !spaces.files.has(normalize(path)) && known(path);
+    const validBrowsePath = value => typeof value === 'string' && value.length <= 4096 && value.startsWith('/') && value.isWellFormed() && !/[\x00-\x1f\x7f]/.test(value);
+    const validFolderName = value => typeof value === 'string' && value.length > 0 && value.isWellFormed() && Buffer.byteLength(value) <= 255 && !value.includes('/') && !/\p{Cc}/u.test(value) && value !== '.' && value !== '..';
+    function listDirectory(current, hidden) {
+      const names = new Map();
+      for (const item of [...spaces.directories, ...spaces.list.map(row => row.path)].map(normalize)) {
+        if (item === current || !under(item, current)) continue;
+        const first = (current === '/' ? item.slice(1) : item.slice(current.length + 1)).split('/')[0];
+        if (first && !names.has(first)) names.set(first, { name: first, path: childPath(current, first) });
+      }
+      for (const alias of Object.keys(spaces.aliases)) {
+        const at = normalize(alias);
+        if (parentPath(at) !== current) continue;
+        const name = baseName(at), real = realPath(at);
+        if (!spaces.files.has(real) && known(real) && !names.has(name)) names.set(name, { name, path: real });
+      }
+      const rows = [...names.values()].filter(item => hidden || !item.name.startsWith('.')).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      return { truncated: rows.length > 1000, entries: rows.slice(0, 1000).map(item => ({ ...verdict(item.path), name: item.name, path: item.path, enterable: !blockedInsideProtected(item.path) })) };
+    }
+    const registered = path => spaces.list.find(item => item.path === path), refuse = (status, error) => json(response, { error }, status);
     if (pathname === '/api/workspaces' && method === 'GET') return json(response, index());
+    if (pathname === '/api/workspaces/browse' && method === 'GET') {
+      for (const key of searchParams.keys()) if ((key !== 'path' && key !== 'hidden') || searchParams.getAll(key).length !== 1) return refuse(400, '查询参数无效。');
+      const hiddenParam = searchParams.get('hidden');
+      if (hiddenParam !== null && hiddenParam !== '0' && hiddenParam !== '1') return refuse(400, 'hidden 须为 0 或 1。');
+      const requestedInput = searchParams.has('path') ? searchParams.get('path') ?? undefined : undefined;
+      if (requestedInput !== undefined && requestedInput !== '' && !validBrowsePath(requestedInput)) return refuse(400, '查询参数无效。');
+      let requested = requestedInput;
+      if (requested === undefined || requested === '') {
+        const last = spaces.list.at(-1), candidate = last ? parentPath(realPath(last.path)) : undefined;
+        requested = candidate !== undefined && isDirectoryPath(candidate) ? candidate : home;
+        if (!isDirectoryPath(requested)) return refuse(403, '主机无法访问该目录。');
+      }
+      const current = realPath(requested);
+      if (spaces.files.has(current)) return refuse(409, '路径不是目录。');
+      if (!isDirectoryPath(current)) return refuse(404, '目录不存在或无法确认。');
+      if (blockedInsideProtected(current)) return refuse(403, '不能进入受保护的目录内部。');
+      const hidden = hiddenParam === '1', listing = listDirectory(current, hidden);
+      return json(response, { ...verdict(current), path: current, home, parent: current === '/' ? null : parentPath(current), hidden, truncated: listing.truncated, entries: listing.entries });
+    }
+    if (pathname === '/api/workspaces/folder' && method === 'POST') {
+      const origin = `${tls ? 'https' : 'http'}://${request.headers.host}`;
+      if (origin !== request.headers.origin) return refuse(403, '请求来源不被允许。');
+      if (searchParams.size) return refuse(400, '此接口不接受查询参数。');
+      const body = input;
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['parent', 'name', 'hidden'].includes(key))) return refuse(400, '需要 parent、name 与可选的 hidden。');
+      if (body.hidden !== undefined && typeof body.hidden !== 'boolean') return refuse(400, 'hidden 须为 true 或 false。');
+      if (!validBrowsePath(body.parent)) return refuse(400, '需要绝对目录 parent。');
+      if (!validFolderName(body.name)) return refuse(400, '名称不能为空、不能含 / 或控制字符，且不能是 . 或 ..，最多 255 字节。');
+      if (body.name.startsWith('.') && body.hidden !== true) return refuse(400, '名称不能以 . 开头，除非显示隐藏目录。');
+      const parent = realPath(body.parent);
+      if (spaces.files.has(parent)) return refuse(409, '路径不是目录。');
+      if (!isDirectoryPath(parent)) return refuse(404, '目录不存在或无法确认。');
+      if (blockedInsideProtected(parent)) return refuse(403, '不能进入受保护的目录内部。');
+      const target = childPath(parent, body.name), decision = verdict(target);
+      if (decision.state === 'protected') return refuse(403, decision.reason === 'mac-home' ? 'Mac 上只能选家目录下的文件夹。' : '不能在这个位置新建文件夹：这是受保护的目录。');
+      if (decision.state === 'inside-registered') return refuse(409, '不能在已登记的工作空间内新建文件夹。');
+      if (decision.state === 'registered') return refuse(409, '这个目录已经登记为工作空间。');
+      if (decision.state === 'contains-registered') return refuse(409, '这个目录包含已登记的工作空间，不能用作新文件夹。');
+      if (spaces.aliases[target] !== undefined || spaces.files.has(target)) return refuse(409, '已有同名的文件或符号链接。');
+      if (isDirectoryPath(target)) return json(response, { path: target, ...decision });
+      spaces.directories.add(target);
+      return json(response, { path: target, state: 'ok' });
+    }
     if (['/api/workspaces/register', '/api/workspaces/deregister'].includes(pathname) && method === 'POST') {
       const origin = `${tls ? 'https' : 'http'}://${request.headers.host}`;
       if (origin !== request.headers.origin) return json(response, { error: '请求来源不被允许。' }, 403);

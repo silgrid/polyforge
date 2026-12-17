@@ -28,7 +28,7 @@ import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
 import { terminalPreferences } from '@polyforge/ui/kit/state';
 import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
-import { WorkspaceDialog } from './pages/WorkspaceDialog.tsx';
+import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
@@ -380,7 +380,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         void addedWorkspace(workspace.path, closed);
         if (!closed && settings) addedFromSettings.current = workspace.path;
       };
-      return <WorkspaceDialog key={connection.key} transport={transport} connectionKey={connection.key} initialPath={addPath} onClose={onClose}
+      return <WorkspaceAdd key={connection.key} transport={transport} connectionKey={connection.key} initialPath={addPath} onClose={onClose}
         onAdded={onAdded} onUnknown={() => {
           if (currentConnectionKey.current === connection.key) void refresh(connection.key, true);
         }} />;
