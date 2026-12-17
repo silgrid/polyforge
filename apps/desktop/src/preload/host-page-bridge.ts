@@ -11,6 +11,7 @@ import type {
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
 import { LINUX_SANDBOX_IPC } from '../shared/linux-sandbox.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
+import type { NativeCheckProgress } from '../shared/native-remote.ts';
 
 export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBridge {
   // The same rule the main process used for the window's title bar; absent (no key) off macOS.
@@ -54,6 +55,11 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       const forward = (_event: unknown, aihub: string, job: AihubUpgradeJob | null) => listener(aihub, job);
       ipc.on(ssh.aihubUpgradeEvent, forward);
       return () => { ipc.removeListener(ssh.aihubUpgradeEvent, forward); };
+    },
+    onCheckProgress: listener => {
+      const forward = (_event: unknown, event: NativeCheckProgress) => listener(event);
+      ipc.on(NATIVE_REMOTE_IPC.checkProgress, forward);
+      return () => { ipc.removeListener(NATIVE_REMOTE_IPC.checkProgress, forward); };
     },
     close: session => ipc.invoke(ssh.close, session),
   };
@@ -101,6 +107,11 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
       check: (hostId, input) => ipc.invoke(NATIVE_REMOTE_IPC.check, hostId, input),
       update: action => ipc.invoke(NATIVE_REMOTE_IPC.update, action),
+      onCheckProgress: listener => {
+        const forward = (_event: unknown, event: NativeCheckProgress) => listener(event);
+        ipc.on(NATIVE_REMOTE_IPC.checkProgress, forward);
+        return () => { ipc.removeListener(NATIVE_REMOTE_IPC.checkProgress, forward); };
+      },
     },
     onSettingsRequest,
     appUpdate,

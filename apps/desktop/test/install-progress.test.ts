@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
+import { checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -156,4 +156,35 @@ test('installElapsedSeconds only counts this visit and floors at ownSince', () =
   assert.equal(installElapsedSeconds({ progress, ownOpId: 'op_now', ownSince, now: Date.parse('2026-12-16T12:00:45Z') }), 35);
   assert.equal(installElapsedSeconds({ progress, ownOpId: 'op_other', ownSince, now: Date.parse('2026-12-16T12:01:00Z') }), undefined);
   assert.equal(installElapsedSeconds({ progress: { ...progress, status: 'committed' }, ownOpId: 'op_now', ownSince, now: Date.parse('2026-12-16T12:01:00Z') }), undefined);
+});
+
+test('streamed check rows start pending, insert conditional items in fixed order and align with the final checks', () => {
+  const start = checkRowsStart(['linux', 'root', 'owner', 'host-files']);
+  assert.deepEqual(start, [{ id: 'linux', state: 'checking' }, { id: 'root', state: 'checking' },
+    { id: 'owner', state: 'checking' }, { id: 'host-files', state: 'checking' }]);
+  const withRootInstall = checkRowsItem(start, 'connect', { id: 'root-install', status: 'fail', message: 'root 安装' });
+  assert.deepEqual(withRootInstall.map(row => row.id), ['linux', 'root', 'owner', 'host-files', 'root-install']);
+  assert.deepEqual(checkRowsItem(start, 'connect', { id: 'linux', status: 'pass', message: 'Linux 已支持。' })[0],
+    { id: 'linux', state: 'pass', message: 'Linux 已支持。' });
+  const installStart = checkRowsStart(['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk']);
+  const withOtherPf = checkRowsItem(installStart, 'install', { id: 'other-pf-daemon', status: 'warn', message: '另一个 pf' });
+  assert.deepEqual(withOtherPf.map(row => row.id), ['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units',
+    'other-pf-daemon', 'ports', 'disk']);
+  const withChannel = checkRowsItem(withOtherPf, 'install', { id: 'channel', status: 'warn', message: '频道读取失败' });
+  assert.deepEqual(withChannel.map(row => row.id), ['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units',
+    'other-pf-daemon', 'ports', 'disk', 'channel']);
+  assert.deepEqual(checkRowsAlign([{ id: 'linux', status: 'pass', message: 'Linux 已支持。' },
+    { id: 'root-install', status: 'fail', message: 'root 安装' }]), [{ id: 'linux', state: 'pass', message: 'Linux 已支持。' },
+    { id: 'root-install', state: 'fail', message: 'root 安装' }]);
+});
+test('a failed check leaves finished rows and marks only pending rows unfinished', () => {
+  assert.deepEqual(checkRowsUnfinished([{ id: 'linux', state: 'pass', message: 'Linux 已支持。' },
+    { id: 'tools', state: 'warn', message: '建议' }, { id: 'owner', state: 'checking' }]),
+  [{ id: 'linux', state: 'pass', message: 'Linux 已支持。' }, { id: 'tools', state: 'warn', message: '建议' },
+    { id: 'owner', state: 'unfinished' }]);
+});
+test('connect mode streaming starts on the connect-existing screen once its mode is known', () => {
+  assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, checkMode: 'connect' }), 'connect-existing');
+  assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, checkMode: 'install' }), 'checks');
+  assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null }), 'checks');
 });

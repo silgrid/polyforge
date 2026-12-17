@@ -7,6 +7,7 @@ import {
   QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED, WORKSTATIONS_REFRESH,
 } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
+import type { NativeCheckProgress } from '../shared/native-remote.ts';
 
 export function launcherBridge(ipc: IpcRenderer): Launcher {
   return {
@@ -16,6 +17,11 @@ export function launcherBridge(ipc: IpcRenderer): Launcher {
       action: (session, action) => ipc.invoke(NATIVE_SETUP.action, session, action),
       close: id => ipc.invoke(NATIVE_SETUP.close, id),
       check: (hostId, input) => ipc.invoke(NATIVE_SETUP.check, hostId, input),
+      onCheckProgress: listener => {
+        const forward = (_event: unknown, event: NativeCheckProgress) => listener(event);
+        ipc.on(NATIVE_SETUP.checkProgress, forward);
+        return () => { ipc.removeListener(NATIVE_SETUP.checkProgress, forward); };
+      },
     },
     workstations: () => ipc.invoke(WORKSTATIONS),
     refreshWorkstations: () => ipc.invoke(WORKSTATIONS_REFRESH),

@@ -195,6 +195,8 @@ export type RemoteInstall = {
   dismissAihubUpgrade?(aihub: string): Promise<void>;
   /** Calls `listener` with each change of any AIHub's upgrade job (null: dismissed); returns the unsubscribe function. */
   onAihubUpgrade?(listener: (aihub: string, job: AihubUpgradeJob | null) => void): () => void;
+  /** Calls `listener` with each native check progress event; returns the unsubscribe function. */
+  onCheckProgress?(listener: (event: import('./native-remote.ts').NativeCheckProgress) => void): () => void;
   /**
    * Ends the session (also when the page goes away): the request still running on it is abandoned, its SSH connection
    * dropped at once ('cancelled'). A login `attempt` still running is abandoned the same way.
@@ -398,4 +400,4 @@ export const CLIENT_REMOTE_INSTALL = {
   /** Main → every host page that used this bridge: (AIHub address, AihubUpgradeJob | null) on each change of a job. */
   aihubUpgradeEvent: 'client-remote-install:aihub-upgrade',
   close: 'client-remote-install:close',
-} as const satisfies Record<Exclude<keyof RemoteInstall, 'onAihubUpgrade'> | 'aihubUpgradeEvent', string>;
+} as const satisfies Record<Exclude<keyof RemoteInstall, 'onAihubUpgrade' | 'onCheckProgress'> | 'aihubUpgradeEvent', string>;

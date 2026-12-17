@@ -7,6 +7,7 @@ export const NATIVE_SETUP = {
   // Same channel as shared/native-remote-bridge.ts's LAUNCHER_NATIVE_CHECK (not imported: a shared runtime module would
   // join the two preload bundles into a chunk the sandboxed preload cannot load).
   check: 'launcher:native-check',
+  checkProgress: 'launcher:native-check-progress',
 } as const;
 
 export const STATUS = 'launcher:status';
@@ -83,7 +84,7 @@ export type QuitView = { phase: 'stopping' | 'slow'; seconds: number; remote: bo
 /** A row of the launcher's host list: this Mac's host (when it runs) first, then the saved remote hosts. */
 export type LauncherWorkstation = Omit<ClientWorkstation, 'current' | 'install'>;
 export type Launcher = {
-  nativeSetup: NativeSetupSsh & Pick<NativeRemoteBridge, 'action' | 'check'>;
+  nativeSetup: NativeSetupSsh & Pick<NativeRemoteBridge, 'action' | 'check' | 'onCheckProgress'>;
   /** The saved hosts; their statuses update in the background and arrive through onWorkstations. */
   workstations: () => Promise<LauncherWorkstation[]>;
   /** Probes every saved host now and returns the refreshed rows. */

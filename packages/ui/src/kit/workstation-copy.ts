@@ -467,6 +467,8 @@ export const WORKSTATION_COPY = {
   },
   check: {
     copyFix: '复制',
+    checking: '检查中',
+    unfinished: '未完成',
     linuxPass: (arch: string) => `Linux ${arch} 已支持。`,
     /** The warn row of a preflight that found the account already running its own pf beside the host's directories. */
     otherPf: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。',

@@ -36,6 +36,7 @@ export function nativeSetupSsh(remote: RemoteInstall): NativeSetupSsh {
     identity: () => remote.identity(),
     close: id => remote.close(id),
     connect: input => remote.connect({ ...input, user: input.user ?? 'root', auth: input.auth ?? { method: 'key' } }),
+    onCheckProgress: listener => remote.onCheckProgress?.(listener) ?? (() => {}),
   };
 }
 

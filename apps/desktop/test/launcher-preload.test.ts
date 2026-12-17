@@ -69,6 +69,7 @@ test('the launcher\'s list, status, local operation, quit and theme arrive from 
   bridge.onLocalOp(view => heard.push(['op', view]));
   bridge.onQuit(view => heard.push(['quit', view]));
   bridge.onTheme(dark => heard.push(['theme', dark]));
+  const stopProgress = bridge.nativeSetup.onCheckProgress(event => heard.push(['progress', event]));
   const rows: LauncherWorkstation[] = [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'offline', localPhase: 'stopped' },
     { id: 'r-0123456789abcdef', local: false, name: '办公室', origin: 'https://office.example.com:8443', status: 'offline', offlineReason: 'unreachable' }];
   const op: LocalOpView = { kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files' };
@@ -78,6 +79,8 @@ test('the launcher\'s list, status, local operation, quit and theme arrive from 
   ipc.emit('launcher:local-op', {}, null);
   ipc.emit('launcher:quit-status', {}, { phase: 'stopping', seconds: 3, remote: false });
   ipc.emit('launcher:theme', {}, true);
+  const progress = { run: 'fixture-run-01', kind: 'item' as const, id: 'linux', status: 'pass' as const, message: 'Linux amd64 已支持。' };
+  ipc.emit('launcher:native-check-progress', {}, progress);
   assert.deepEqual(heard, [
     ['rows', rows],
     ['status', '正在启动主机…', true],
@@ -85,5 +88,9 @@ test('the launcher\'s list, status, local operation, quit and theme arrive from 
     ['op', null],
     ['quit', { phase: 'stopping', seconds: 3, remote: false }],
     ['theme', true],
+    ['progress', progress],
   ]);
+  stopProgress();
+  ipc.emit('launcher:native-check-progress', {}, progress);
+  assert.equal(heard.length, 7);
 });

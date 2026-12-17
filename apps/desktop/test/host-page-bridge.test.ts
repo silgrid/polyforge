@@ -14,8 +14,8 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   workstations: ['abort', 'add', 'generateKey', 'list', 'onChange', 'open', 'refresh', 'remove', 'reportConnection', 'signInAgain', 'test', 'update'],
   mobileAccess: ['login', 'setEnabled', 'state'],
   remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget',
-    'identity', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
-  nativeRemote: ['action', 'available', 'check', 'update'],
+    'identity', 'onAihubUpgrade', 'onCheckProgress', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
+  nativeRemote: ['action', 'available', 'check', 'onCheckProgress', 'update'],
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],
   updateChannel: ['get', 'set'],
@@ -44,4 +44,18 @@ test('the host page bridge keeps every function a supported host page calls, old
   // everything else is the same.
   assert.deepEqual(calls(hostPageBridge('darwin', ipc)), { windowChrome: PAGE_CALLS.windowChrome, mobileAccess: PAGE_CALLS.mobileAccess, ...rest });
   assert.deepEqual(calls(hostPageBridge('linux', ipc)), { linuxSandbox: PAGE_CALLS.linuxSandbox, ...rest });
+});
+
+test('both host-page native bridges forward check progress and unsubscribe cleanly', () => {
+  const { ipc } = fakeIpc();
+  const bridge = hostPageBridge('darwin', ipc);
+  const event = { run: 'fixture-run-01', kind: 'start' as const, mode: 'install' as const, ids: ['linux', 'root'] };
+  const remote: unknown[] = [], native: unknown[] = [];
+  const stopRemote = bridge.remoteInstall.onCheckProgress?.(value => remote.push(value));
+  const stopNative = bridge.nativeRemote?.onCheckProgress(value => native.push(value));
+  ipc.emit('client-native-remote:check-progress', {}, event);
+  assert.deepEqual([remote, native], [[event], [event]]);
+  stopRemote?.(); stopNative?.();
+  ipc.emit('client-native-remote:check-progress', {}, event);
+  assert.deepEqual([remote, native], [[event], [event]]);
 });
