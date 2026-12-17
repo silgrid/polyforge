@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { access, lstat, link, mkdir, open, opendir, realpath, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join } from 'node:path';
-import { PfError, failure } from '@polyforge/kernel';
+import { PfError, failure, readDirectoryEntries, validDirectoryName } from '@polyforge/kernel';
 import { contains } from './access.ts';
 import { matchesMime, type Mime } from '@polyforge/contract/host';
 import { matchWorkspace } from '@polyforge/contract';
@@ -26,11 +26,6 @@ const imageTypes = new Map<string, Mime>([
 type Route = 'files' | 'file-preview' | 'file-image';
 type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 
-function validName(name: string): boolean {
-  return !!name && name !== '.' && name !== '..' && Buffer.byteLength(name) <= 255 &&
-    !/^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name);
-}
-
 /** The query's one `path` value, decoded once; malformed escapes and UTF-8 and a second `path` are refused. */
 function queryPath(query: string): string {
   let value: string | undefined;
@@ -50,7 +45,7 @@ function queryPath(query: string): string {
 /** Whether `path` is a relative path the file routes take: within their lengths and depth, no empty, `.` or `..` name. */
 export function relativeNames(path: string): boolean {
   const segments = path.split('/');
-  return Buffer.byteLength(path) <= maxPathBytes && segments.length <= maxPathDepth && segments.every(validName);
+  return Buffer.byteLength(path) <= maxPathBytes && segments.length <= maxPathDepth && segments.every(validDirectoryName);
 }
 
 function requestPath(query: string, file: boolean): string {
@@ -67,29 +62,20 @@ async function openRegular(path: string) {
 }
 
 async function listDirectory(directory: string, path: string, depth: number) {
-  const entries: Entry[] = [];
-  let truncated = false;
-  let scanned = 0;
-  // Node accepts raw directory names even though @types/node omits this option for opendir.
-  await using reader = await opendir(directory, { encoding: 'buffer' as BufferEncoding });
-  for (let entry; (entry = await reader.read());) {
-    if (++scanned > maxScannedEntries) {
-      truncated = true;
-      break;
-    }
-    const kind = entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : undefined;
-    if (!kind || !Buffer.isBuffer(entry.name)) continue;
-    let name: string;
-    try { name = utf8.decode(entry.name); }
-    catch { continue; }
-    const childPath = path ? `${path}/${name}` : name;
-    if (!validName(name) || Buffer.byteLength(childPath) > maxPathBytes) continue;
-    if (depth === maxPathDepth || entries.length === maxEntries) {
-      truncated = true;
-      break;
-    }
-    entries.push({ name, path: childPath, kind });
-  }
+  let kept = 0;
+  const { entries: rows, truncated } = await readDirectoryEntries(directory, {
+    maxScanned: maxScannedEntries,
+    accept(entry) {
+      if (!entry.isDirectory && !entry.isFile) return false;
+      const childPath = path ? `${path}/${entry.name}` : entry.name;
+      if (Buffer.byteLength(childPath) > maxPathBytes) return false;
+      if (depth === maxPathDepth || kept === maxEntries) return 'stop';
+      kept++;
+      return true;
+    },
+  });
+  const entries: Entry[] = rows.map(entry => ({ name: entry.name, path: path ? `${path}/${entry.name}` : entry.name,
+    kind: entry.isDirectory ? 'directory' : 'file' }));
   entries.sort((a, b) => a.kind !== b.kind ? (a.kind === 'directory' ? -1 : 1) :
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   return { path, entries, truncated };
@@ -214,7 +200,7 @@ async function folderEntries(root: string, segments: string[], count: () => bool
       let name: string;
       try { name = utf8.decode(entry.name); }
       catch { continue; }
-      if (validName(name)) entries.push({ name, directory: entry.isDirectory() });
+      if (validDirectoryName(name)) entries.push({ name, directory: entry.isDirectory() });
     }
   } catch (error) {
     skipped(error);
@@ -566,7 +552,7 @@ type EntryRequest =
 
 function parseEntryRequest(op: EntryRequest['op'], query: string, body: Record<string, unknown> | undefined): EntryRequest {
   const name = (value: unknown) => {
-    if (typeof value !== 'string' || !validName(value)) throw failure(400, '名称不能为空，也不能含有 / 或控制字符，不能是 . 或 ..。');
+    if (typeof value !== 'string' || !validDirectoryName(value)) throw failure(400, '名称不能为空，也不能含有 / 或控制字符，不能是 . 或 ..。');
     return value;
   };
   const path = (value: unknown, root: boolean) => {

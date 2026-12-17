@@ -1,7 +1,7 @@
 // Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
 // shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
 // whole: the shell then shows a read error instead of a partial workspace list.
-import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceIndex } from '../../index.ts';
+import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason, WorkspaceRef } from '../../index.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceDeregistered } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { isCount, record } from './wire.ts';
@@ -13,7 +13,7 @@ export const validWorkspacePath = (value: unknown): value is string =>
   typeof value === 'string' && value.startsWith('/') && value.length <= 4096 && !value.includes('\0');
 export const validNativeWorkspacePath = (value: unknown): value is string =>
   validWorkspacePath(value) && value.isWellFormed() && !/["\\\x00-\x1f\x7f]/.test(value) &&
-  value.slice(1).split('/').every(part => part && part !== '.' && part !== '..');
+  (value === '/' || value.slice(1).split('/').every(part => part && part !== '.' && part !== '..'));
 /** An AIHub project name as a Cell maps it (`[workspace."<path>"] projects=a,b`). */
 export const validProjectName = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
@@ -87,6 +87,52 @@ export function workspaceDeregistered(value: unknown): WorkspaceDeregistered {
   const row = record(value);
   if (row.deregistered !== true || !isCount(row.sessions)) throw invalid();
   return { deregistered: true, sessions: row.sessions };
+}
+
+const directoryStates = new Set<unknown>(['ok', 'registered', 'protected', 'contains-registered', 'inside-registered']);
+const protectedReasons = new Set<unknown>(['root', 'system', 'home', 'host-install', 'host-state', 'pf-config', 'library', 'mac-home']);
+
+function workspaceRef(value: unknown): WorkspaceRef {
+  const { path, name } = record(value);
+  if (!validNativeWorkspacePath(path) || !validName(name)) throw invalid();
+  return { path, name };
+}
+
+function directoryVerdict(value: unknown): WorkspaceDirectoryVerdict {
+  const row = record(value);
+  if (!directoryStates.has(row.state)) throw invalid();
+  if (row.state === 'ok') return { state: 'ok' };
+  if (row.state === 'protected') {
+    if (!protectedReasons.has(row.reason)) throw invalid();
+    return { state: 'protected', reason: row.reason as WorkspaceProtectedReason };
+  }
+  if (row.state === 'registered') return { state: 'registered', workspace: workspaceRef(row.workspace) };
+  if (row.state === 'inside-registered') return { state: 'inside-registered', workspace: workspaceRef(row.workspace) };
+  const workspaces = list(row.workspaces, workspaceRef);
+  if (!workspaces.length) throw invalid();
+  return { state: 'contains-registered', workspaces };
+}
+
+function browseEntry(value: unknown): WorkspaceBrowseEntry {
+  const row = record(value);
+  if (typeof row.name !== 'string' || !row.name || row.name.length > 255 || /[/\\\x00-\x1f\x7f]/.test(row.name) ||
+      !validNativeWorkspacePath(row.path) || typeof row.enterable !== 'boolean') throw invalid();
+  return { ...directoryVerdict(row), name: row.name, path: row.path, enterable: row.enterable };
+}
+
+export function workspaceBrowse(value: unknown): WorkspaceBrowse {
+  const row = record(value);
+  if (!validNativeWorkspacePath(row.path) || !validNativeWorkspacePath(row.home) ||
+      (row.parent !== null && !validNativeWorkspacePath(row.parent)) ||
+      typeof row.hidden !== 'boolean' || typeof row.truncated !== 'boolean') throw invalid();
+  return { ...directoryVerdict(row), path: row.path, home: row.home, parent: row.parent, hidden: row.hidden,
+    truncated: row.truncated, entries: list(row.entries, browseEntry) };
+}
+
+export function workspaceFolder(value: unknown): WorkspaceFolder {
+  const row = record(value);
+  if (!validNativeWorkspacePath(row.path)) throw invalid();
+  return { ...directoryVerdict(row), path: row.path };
 }
 
 function conflict(value: unknown): BindingConflict {

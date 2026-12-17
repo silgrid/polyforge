@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { ConfigConflict, dataDir, defaultConfigPath, readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import type { ConfigFile, ProjectSettings, WorkspaceSection } from '@polyforge/settings';
 import { createClientState } from '@polyforge/settings/service';
 import { matchWorkspace, object as record } from '@polyforge/contract';
-import type { Binding, BindingConflict, BuiltinState, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceIndex } from '@polyforge/contract';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import type { Binding, BindingConflict, BuiltinState, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason } from '@polyforge/contract';
+import { GoRawJSON, PfError, readDirectoryEntries } from '@polyforge/kernel';
 import { defaultMemoryPolicy, PfRefusal, settled } from '@polyforge/contract/host';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import { init } from './layout/workspace.ts';
@@ -40,9 +42,18 @@ function validPath(value: unknown): value is string {
     resolve(value) === value && value.isWellFormed() && !/["\\\x00-\x1f\x7f]/.test(value);
 }
 
+function validBrowsePath(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 4096 && isAbsolute(value) && value.isWellFormed() &&
+    !/[\x00-\x1f\x7f]/.test(value);
+}
+
+function validFolderName(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.isWellFormed() && Buffer.byteLength(value) <= 255 &&
+    !value.includes('/') && !/\p{Cc}/u.test(value) && value !== '.' && value !== '..';
+}
+
 const writable = (cell?: CellRef) => cell?.state === 'serving' || cell?.state === 'degraded';
 const builtinDown = new Set<BuiltinState>(['starting', 'stopped', 'failed', 'disabled']);
-const nested = (a: string, b: string) => a !== b && !!(matchWorkspace([{ path: a }], b) || matchWorkspace([{ path: b }], a));
 const conflictText = ({ profile, project, path, name }: BindingConflict) => `项目 ${project} 已绑定到工作空间 ${name ?? path}（AIHub ${profile}）。`;
 
 function bindings(projects: Projects = {}): Binding[] {
@@ -107,20 +118,52 @@ function sessionHistory(state: string) {
   };
 }
 
-export function createWorkspaces({ source, root, state, activity, builtin, installRoot, now = Date.now }: {
-  source: WorkspaceSource; root: string; state: string; activity?: WorkspaceActivity; installRoot?: string;
+export function createWorkspaces({ source, root, state, activity, builtin, installRoot, platform = process.platform, home = homedir(), now = Date.now }: {
+  source: WorkspaceSource; root: string; state: string; activity?: WorkspaceActivity; installRoot?: string; platform?: NodeJS.Platform; home?: string;
   builtin?: () => Promise<{ identity?: DefaultHubIdentity; state: BuiltinState | 'unsupported' }>; now?: () => number;
 }) {
   const { file, resolvePath } = source;
   const store = workspaces(file);
   const ui = createClientState(state);
   const history = sessionHistory(state);
-  const protectedRoots = [state, ...installRoot === undefined ? [] : [installRoot], '/proc', '/sys', '/dev', join(root, 'Library'),
-    dirname(defaultConfigPath()), dataDir(root)];
-  const protectedPath = (path: string) => path === '/' || path === root || protectedRoots.some(dir => {
-    const overlaps = (at: string) => at === path || nested(at, path);
-    return overlaps(dir) || overlaps(resolvePath(dir));
-  });
+  const rootDir = resolvePath(root);
+  const homeDir = resolvePath(home);
+  type RootReason = Exclude<WorkspaceProtectedReason, 'root' | 'home' | 'mac-home'>;
+  const protectedRoots: { path: string; reason: RootReason }[] = [
+    { path: state, reason: 'host-state' },
+    ...installRoot === undefined ? [] : [{ path: installRoot, reason: 'host-install' as const }],
+    { path: '/proc', reason: 'system' }, { path: '/sys', reason: 'system' }, { path: '/dev', reason: 'system' },
+    { path: join(root, 'Library'), reason: 'library' },
+    { path: dirname(defaultConfigPath()), reason: 'pf-config' },
+    { path: dataDir(root), reason: 'pf-config' },
+  ];
+  const rootPaths = (entry: { path: string }) => [...new Set([entry.path, resolvePath(entry.path)])].map(path => path === '/' ? '/' : path.replace(/\/+$/, ''));
+  function protectedReason(path: string): WorkspaceProtectedReason | undefined {
+    const at = resolvePath(path);
+    if (at === '/') return 'root';
+    if (at === root || at === rootDir || at === homeDir) return 'home';
+    const hits: { root: string; index: number; reason: RootReason; relation: 'exact' | 'ancestor' | 'descendant' }[] = [];
+    protectedRoots.forEach((entry, index) => {
+      for (const dir of rootPaths(entry)) {
+        const relation = at === dir ? 'exact' : at.startsWith(dir === '/' ? '/' : `${dir}/`) ? 'ancestor' : dir.startsWith(at === '/' ? '/' : `${at}/`) ? 'descendant' : undefined;
+        if (relation) hits.push({ root: dir, index, reason: entry.reason, relation });
+      }
+    });
+    if (!hits.length) {
+      return platform === 'darwin' && at !== homeDir && !at.startsWith(homeDir === '/' ? '/' : `${homeDir}/`) ? 'mac-home' : undefined;
+    }
+    const exact = hits.filter(hit => hit.relation === 'exact').sort((a, b) => a.index - b.index)[0];
+    if (exact) return exact.reason;
+    const containing = hits.filter(hit => hit.relation === 'ancestor');
+    if (containing.length) return containing.sort((a, b) => b.root.length - a.root.length || a.index - b.index)[0]!.reason;
+    return hits.sort((a, b) => a.root.length - b.root.length || a.index - b.index)[0]!.reason;
+  }
+  const protectedPath = (path: string) => protectedReason(path) !== undefined;
+  function blockedInsideProtected(path: string) {
+    const at = resolvePath(path);
+    if (at === '/') return false;
+    return protectedRoots.some(entry => rootPaths(entry).some(dir => dir !== '/' && at !== dir && at.startsWith(`${dir}/`)));
+  }
   let writing = false;
   let cached: { at: number; rows: ReturnType<WorkspaceSource['registry']> } | undefined;
   function invalidate() { cached = undefined; }
@@ -130,6 +173,22 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     catch { throw problem(503, '无法读取 config.toml 中的工作空间配置。'); }
   }
   const sections = () => read(() => file.routing().workspace);
+
+  function verdict(path: string, all: Record<string, WorkspaceSection>): WorkspaceDirectoryVerdict {
+    const at = resolvePath(path);
+    const reason = protectedReason(at);
+    if (reason) return { state: 'protected', reason };
+    const registered = Object.entries(all).map(([workspacePath, section]) => ({ path: resolvePath(workspacePath), name: section.name }));
+    for (const row of registered) if (row.path === at) return { state: 'registered', workspace: { path: row.path, name: row.name } };
+    const inside = registered.filter(row => at !== row.path && at.startsWith(row.path === '/' ? '/' : `${row.path}/`))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+    if (inside) return { state: 'inside-registered', workspace: { path: inside.path, name: inside.name } };
+    const contains = registered.filter(row => row.path !== at && row.path.startsWith(at === '/' ? '/' : `${at}/`))
+      .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    if (contains.length) return { state: 'contains-registered', workspaces: contains.map(row => ({ path: row.path, name: row.name })) };
+    return { state: 'ok' };
+  }
+
   function snapshot(path: unknown) {
     if (typeof path === 'string') {
       const { value, cas } = read(() => store.read(path));
@@ -190,13 +249,10 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
   }
 
   function canonicalDirectory(path: string): string {
-    if (protectedPath(path)) throw problem(403, '不能登记或注销受保护的目录。');
     try {
       const canonical = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(realpathSync.native(path, { encoding: 'buffer' }));
-      if (protectedPath(canonical)) throw problem(403, '不能登记或注销受保护的目录。');
       if (statSync(canonical).isDirectory()) return canonical;
     } catch (error) {
-      if (error instanceof PfError) throw error;
       if (['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw problem(403, '主机无法访问该目录。');
     }
     throw problem(409, '目录不存在或无法确认。');
@@ -209,13 +265,12 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
 
   async function register(input: Change) {
     const path = canonicalDirectory(directory(input));
+    const decision = verdict(path, sections());
+    if (decision.state === 'protected') throw problem(403, '不能登记或注销受保护的目录。');
+    if (decision.state !== 'ok') throw problem(409, '目录已登记或与已登记的工作空间互相嵌套。');
     const name = basename(path);
     if (!validPath(path) || !validName(name)) throw problem(400, '真实路径或目录名不受支持。');
     const list = await index(true);
-    if (list.workspaces.some(entry => {
-      const existing = resolvePath(entry.path);
-      return existing === path || nested(existing, path) || nested(entry.path, path);
-    })) throw problem(409, '目录已登记或与已登记的工作空间互相嵌套。');
     if (list.workspaces.length >= 64) throw problem(409, '最多登记 64 个工作空间。');
     if (list.unavailable || list.cells.some(cell => cell.state !== 'removed' && (!writable(cell) || (cell.unreadable && !cell.placeholder)))) {
       throw problem(503, '无法确认 AIHub 已映射的目录。');
@@ -226,6 +281,104 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     await store.add(path, name);
     const result = initialize(path, null, 'unmapped');
     return { workspace: workspace(path, { name }), ...(!result.ok && { init: result }) };
+  }
+
+  function ioProblem(error: unknown): never {
+    const code = (error as NodeJS.ErrnoException).code ?? '';
+    if (code === 'EACCES' || code === 'EPERM') throw problem(403, '主机无法访问该目录。');
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') throw problem(404, '目录不存在或无法确认。');
+    if (code) throw problem(500, '主机无法读取该目录。');
+    throw error;
+  }
+
+  async function resolveDirectory(path: string) {
+    const dir = await realpath(path).catch(error => ioProblem(error));
+    const info = await stat(dir).catch(error => ioProblem(error));
+    if (!info.isDirectory()) throw problem(409, '路径不是目录。');
+    return dir;
+  }
+
+  async function accessibleDirectory(path: string): Promise<string | undefined> {
+    try {
+      const dir = await realpath(path);
+      if (!(await stat(dir)).isDirectory()) return undefined;
+      await access(dir, constants.R_OK | constants.X_OK);
+      return dir;
+    } catch { return undefined; }
+  }
+
+  async function browse(_p: Principal, input: { path?: string; hidden?: boolean }, _signal: AbortSignal): Promise<WorkspaceBrowse> {
+    const hidden = input.hidden === true;
+    if (input.path !== undefined && input.path !== '' && !validBrowsePath(input.path)) throw problem(400, '查询参数无效。');
+    const all = sections();
+    let requested = input.path;
+    if (requested === undefined || requested === '') {
+      const last = Object.keys(all).at(-1);
+      const candidate = last === undefined ? undefined : await accessibleDirectory(dirname(last));
+      requested = candidate ?? await accessibleDirectory(homeDir);
+      if (requested === undefined) throw problem(403, '主机无法访问该目录。');
+    }
+    const dir = await resolveDirectory(requested);
+    if (blockedInsideProtected(dir)) throw problem(403, '不能进入受保护的目录内部。');
+    await access(dir, constants.R_OK | constants.X_OK).catch(error => ioProblem(error));
+    const listing = await readDirectoryEntries(dir).catch(error => ioProblem(error));
+    const entries: WorkspaceBrowseEntry[] = [];
+    let truncated = false;
+    for (const item of listing.entries) {
+      if (!hidden && item.name.startsWith('.')) continue;
+      let path: string | undefined;
+      if (item.isDirectory) path = join(dir, item.name);
+      else if (item.isSymbolicLink) {
+        try {
+          const child = join(dir, item.name);
+          if ((await stat(child)).isDirectory()) path = await realpath(child);
+        } catch { continue; }
+      }
+      if (path === undefined) continue;
+      if (entries.length === 1000) { truncated = true; break; }
+      entries.push({ ...verdict(path, all), name: item.name, path, enterable: !blockedInsideProtected(path) });
+    }
+    return { ...verdict(dir, all), path: dir, home: homeDir, parent: dir === '/' ? null : dirname(dir), hidden, truncated, entries };
+  }
+
+  async function createFolder(_p: Principal, input: { parent: unknown; name: unknown; hidden?: unknown }, _signal: AbortSignal): Promise<WorkspaceFolder> {
+    if (Object.keys(input).some(key => key !== 'parent' && key !== 'name' && key !== 'hidden')) {
+      throw problem(400, '需要 parent、name 与可选的 hidden。');
+    }
+    if (input.hidden !== undefined && typeof input.hidden !== 'boolean') throw problem(400, 'hidden 须为 true 或 false。');
+    if (!validBrowsePath(input.parent)) throw problem(400, '需要绝对目录 parent。');
+    if (!validFolderName(input.name)) throw problem(400, '名称不能为空、不能含 / 或控制字符，且不能是 . 或 ..，最多 255 字节。');
+    if (input.name.startsWith('.') && input.hidden !== true) throw problem(400, '名称不能以 . 开头，除非显示隐藏目录。');
+    const all = sections();
+    const parent = await realpath(input.parent).catch(error => ioProblem(error));
+    const info = await stat(parent).catch(error => ioProblem(error));
+    if (!info.isDirectory()) throw problem(409, '路径不是目录。');
+    await access(parent, constants.R_OK | constants.X_OK).catch(error => ioProblem(error));
+    if (blockedInsideProtected(parent)) throw problem(403, '不能进入受保护的目录内部。');
+    const target = join(parent, input.name);
+    const decision = verdict(target, all);
+    if (decision.state === 'protected') {
+      if (decision.reason === 'mac-home') throw problem(403, 'Mac 上只能选家目录下的文件夹。');
+      throw problem(403, '不能在这个位置新建文件夹：这是受保护的目录。');
+    }
+    if (decision.state === 'inside-registered') throw problem(409, '不能在已登记的工作空间内新建文件夹。');
+    if (decision.state === 'registered') throw problem(409, '这个目录已经登记为工作空间。');
+    if (decision.state === 'contains-registered') throw problem(409, '这个目录包含已登记的工作空间，不能用作新文件夹。');
+    try {
+      await mkdir(target);
+      return { path: target, state: 'ok' };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'EEXIST') {
+        const stats = await lstat(target).catch(lstatError => ioProblem(lstatError));
+        if (stats.isDirectory()) return { path: target, ...verdict(target, sections()) };
+        throw problem(409, '已有同名的文件或符号链接。');
+      }
+      if (code === 'EACCES' || code === 'EPERM') throw problem(403, '主机没有在这个目录下新建文件夹的权限。');
+      if (code === 'ENOENT' || code === 'ENOTDIR') throw problem(404, '目录不存在或无法确认。');
+      if (code) throw problem(500, '主机无法新建文件夹。');
+      throw error;
+    }
   }
 
   async function reload(section: WorkspaceSection) {
@@ -399,6 +552,11 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
   return {
     list: (_p: Principal, _input: unknown, _signal: AbortSignal) => index(),
     projects: (_p: Principal, input: { profile: string | null }, _signal: AbortSignal) => candidates(input.profile),
+    browse,
+    createFolder,
+    protectedReason,
+    blockedInsideProtected,
+    verdict: (path: string, all: Record<string, WorkspaceSection> = sections()) => verdict(path, all),
     register: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => register(input)),
     deregister: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => deregister(input)),
     patch: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => patch(input)),

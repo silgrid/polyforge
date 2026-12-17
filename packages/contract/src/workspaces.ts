@@ -1,6 +1,47 @@
 // The workspace contract the host service answers (its workspaces.ts, /api/workspaces) and the page reads.
 // Bindings group the projects of one config.toml workspace section by their hub.
 
+export type WorkspaceDirectoryState =
+  | 'ok'
+  | 'registered'
+  | 'protected'
+  | 'contains-registered'
+  | 'inside-registered';
+export type WorkspaceProtectedReason =
+  | 'root'
+  | 'system'
+  | 'home'
+  | 'host-install'
+  | 'host-state'
+  | 'pf-config'
+  | 'library'
+  | 'mac-home';
+export type WorkspaceRef = { path: string; name: string };
+export type WorkspaceDirectoryVerdict =
+  | { state: 'ok' }
+  | { state: 'registered'; workspace: WorkspaceRef }
+  | { state: 'protected'; reason: WorkspaceProtectedReason }
+  | { state: 'contains-registered'; workspaces: WorkspaceRef[] }
+  | { state: 'inside-registered'; workspace: WorkspaceRef };
+export type WorkspaceBrowseEntry = WorkspaceDirectoryVerdict & {
+  /** The entry's name in the listed directory (a symlink shows the link name). */
+  name: string;
+  /** The real path; a symlink resolves to its target, and this is the path a selection registers. */
+  path: string;
+  /** False inside a protected directory: it cannot be entered, only selected to show the reason. */
+  enterable: boolean;
+};
+export type WorkspaceBrowse = WorkspaceDirectoryVerdict & {
+  path: string;
+  home: string;
+  /** The current directory's real parent; null at `/`. */
+  parent: string | null;
+  hidden: boolean;
+  truncated: boolean;
+  /** Subdirectories only (including links to directories), sorted by name, at most 1000. */
+  entries: WorkspaceBrowseEntry[];
+};
+export type WorkspaceFolder = WorkspaceDirectoryVerdict & { path: string };
 export type Binding = { profile: string; projects: string[] };
 /**
  * `disabled` retains the bindings and session history but excludes the directory from active routing.

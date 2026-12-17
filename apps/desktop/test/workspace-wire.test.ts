@@ -191,3 +191,46 @@ test('workspace writes use only the owner page routes and preserve refusal and u
     ...Array.from({ length: 6 }, () => ['/api/workspaces/deregister', { path: workspace.path }])]);
   workstation.close();
 });
+
+test('workspace browse and folder actions send their routes and headers and read valid replies', async () => {
+  const origin = 'https://station.test';
+  const requests: { method: string; url: string; origin: string | null; key: string | null; body?: unknown }[] = [];
+  const replies: [number, unknown][] = [];
+  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    const { pathname, search } = new URL(String(url));
+    if (pathname === '/api/web-auth') return Response.json({ enabled: true, authenticated: true });
+    if (pathname === '/api/sessions') return Response.json({ sessions: [] });
+    if (pathname === '/api/harnesses') return Response.json({ harnesses: [] });
+    requests.push({ method: init?.method ?? 'GET', url: pathname + search, origin: headers.get('origin'),
+      key: headers.get('idempotency-key'), ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    const [status, body] = replies.shift() ?? [200, {}];
+    return Response.json(body, { status });
+  };
+  const workstation = new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {});
+  const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
+  assert.ok(connected.ok);
+  const { key } = connected.value as Connection;
+  const browsed = { state: 'ok' as const, path: '/home/example/project', home: '/home/example', parent: '/home/example', hidden: true,
+    truncated: false, entries: [{ state: 'ok' as const, name: 'child', path: '/home/example/project/child', enterable: true }] };
+  replies.push([200, browsed]);
+  assert.deepEqual(await workstation.call('browseWorkspace', { key, path: '/home/example/project', hidden: true }),
+    { ok: true, value: browsed });
+  assert.deepEqual(requests.at(-1), { method: 'GET', url: '/api/workspaces/browse?path=%2Fhome%2Fexample%2Fproject&hidden=1', origin: null, key: null });
+  replies.push([200, { ...browsed, hidden: false, parent: null, entries: [] }]);
+  assert.equal((await workstation.call('browseWorkspace', { key })).ok, true);
+  assert.equal(requests.at(-1)?.url, '/api/workspaces/browse');
+  replies.push([200, { state: 'ok', path: '/home/example/new' }]);
+  assert.deepEqual(await workstation.call('createWorkspaceFolder', { key, parent: '/home/example', name: 'new', hidden: false }),
+    { ok: true, value: { state: 'ok', path: '/home/example/new' } });
+  assert.deepEqual(requests.at(-1), { method: 'POST', url: '/api/workspaces/folder', origin, key: requests.at(-1)!.key,
+    body: { parent: '/home/example', name: 'new' } });
+  assert.ok(requests.at(-1)?.key);
+  replies.push([409, { error: '已有同名的文件或符号链接。' }]);
+  assert.deepEqual(await workstation.call('createWorkspaceFolder', { key, parent: '/home/example', name: 'file' }),
+    { ok: false, error: '已有同名的文件或符号链接。' });
+  replies.push([200, { ...browsed, path: '/home/example/../bad' }]);
+  const invalid = await workstation.call('browseWorkspace', { key });
+  assert.ok(!invalid.ok && invalid.error.includes('无效的工作空间数据'));
+  workstation.close();
+});
