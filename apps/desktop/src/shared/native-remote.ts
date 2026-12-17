@@ -26,9 +26,16 @@ export function nativeVersionCandidates(minHost: string,
     .map(item => compareHostVersions(clientMinVersion(item.version), clientMinVersion(minHost)) < 0
       ? { ...item, incompatible: WORKSTATION_COPY.check.needNewerHost(minHost) } : item);
 }
+export type NativeHostErrorCode = 'fetch' | 'digest' | 'layout' | 'prepare-exit' | 'launch-exit'
+  | 'ssh-closed' | 'ssh-timeout';
+export type NativePrepareStep = 'recheck' | 'download' | 'verify' | 'unpack';
+export type NativePrepareCode = NativeHostErrorCode | 'preflight-failed';
 export class NativeClientError extends Error {
   reason?: 'not-installed';
-  constructor(message: string, reason?: 'not-installed') { super(message); this.reason = reason; }
+  code?: NativeHostErrorCode;
+  constructor(message: string, reason?: 'not-installed', code?: NativeHostErrorCode) {
+    super(message); this.reason = reason; this.code = code;
+  }
 }
 
 export type NativeCheckStatus = 'pass' | 'warn' | 'fail';
@@ -40,8 +47,13 @@ export type NativeCheckProgress =
   | { run: string; kind: 'start'; mode: NativeCheckMode; ids: readonly string[] }
   | { run: string; kind: 'item'; id: string; status: NativeCheckStatus; message: string };
 
-/** nativeAction 的进度回调：检查项事件，或打开主机时正在启动的通知。 */
-export type NativeRemoteProgress = NativeCheckProgress | { kind: 'starting-host' };
+/** 安装准备的四步：复核预检、下载主机包、校验、解包；经同一进度通道推给发起窗口。 */
+export type NativePrepareProgress = {
+  kind: 'prepare'; step: NativePrepareStep; state: 'running' | 'done' | 'fail'; code?: NativePrepareCode;
+};
+
+/** nativeAction 的进度回调：检查项事件、安装准备步骤，或打开主机时正在启动的通知。 */
+export type NativeRemoteProgress = NativeCheckProgress | { kind: 'starting-host' } | NativePrepareProgress;
 
 /** When a host cannot answer on its recorded origin: what the probe found and the sentence the caller shows. */
 export type NativeRecoverOutcome =
@@ -176,7 +188,8 @@ export type NativeRecovery = { id: string; step: string; attempt: number; attemp
 export type NativeIntent = { op: NativeOp | NativeAdoptedOp; recovery?: NativeRecovery; /** When this intent was saved (ISO). */ savedAt?: string };
 export type NativeDeps = {
   exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
-  prepare(dir: string, artifact: Artifact): Promise<string>;
+  prepare(dir: string, artifact: Artifact,
+    onStage?: (step: Exclude<NativePrepareStep, 'recheck'>, state: 'running' | 'done' | 'fail', code?: NativeHostErrorCode) => void): Promise<string>;
   /** Rejects when the channel cannot be read; null when it has nothing this client can manage. */
   catalogue(platform: NativePlatform): Promise<NativeChannelCandidate | null>;
   start(op: NativeOp): Promise<void>;
@@ -312,7 +325,7 @@ mv -f -- "$1/prepared.json.tmp" "$1/prepared.json"
 case $old in ''|"$4"|*[!A-Za-z0-9.+-]*) exit 0 ;; esac
 [ "$(readlink -- "$3/current" || true)" != "releases/$old" ] || exit 0
 ! grep -qsF "\\"$old\\"" "$1/previous.json" "$1/host-op.json" "$1/host-op.last.json" || exit 0
-rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar"`;
+rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar" "$3/releases/.dl/$old.status" "$3/releases/.dl/$old.lock"`;
 
 const ownerStat = `[ -e "$1" ] || exit 44
 stat -c %u -- "$1"`;
@@ -825,36 +838,52 @@ export class NativeRemote {
   }
 
   /** §4.2 step 1 on the host, then the release's compatibility. */
-  private async fetch(artifact: Artifact) {
-    const releaseDir = await this.deps.prepare(this.releases, artifact);
-    if (releaseDir !== `${this.releases}/${artifact.version}`) throw new NativeClientError('包准备结果与选定版本不符。');
+  private async fetch(artifact: Artifact, onStage?: Parameters<NativeDeps['prepare']>[2]) {
+    const releaseDir = await this.deps.prepare(this.releases, artifact, onStage);
+    if (releaseDir !== `${this.releases}/${artifact.version}`) throw new NativeClientError('包准备结果与选定版本不符。', undefined, 'layout');
     const release = await this.release(artifact.version);
     this.checkCompatibility(release?.meta, artifact.version);
     return { releaseDir, releaseSource: release!.source };
   }
 
-  private async prepareRelease(input: { kind: 'install' | 'upgrade'; version: string; port?: number }) {
+  private async prepareRelease(input: { kind: 'install' | 'upgrade'; version: string; port?: number },
+    onProgress?: (event: NativePrepareProgress) => void) {
     const to = input.version;
-    if (input.kind === 'upgrade') {
-      const from = await this.currentVersion();
-      if (!from) throw new NativeClientError('升级需要一个比当前版本更新的版本。');
-      const devClient = isDevVersion(this.deps.clientVersion);
-      const reinstall = devClient && !isDevVersion(from);
-      if (reinstall ? !isDevVersion(to) : compareHostVersions(to, from) <= 0) {
-        throw new NativeClientError(reinstall ? '需要重新安装开发版主机。' : '升级需要一个比当前版本更新的版本。');
+    const emit = (step: NativePrepareStep, state: 'running' | 'done' | 'fail', code?: NativePrepareCode) =>
+      onProgress?.({ kind: 'prepare', step, state, ...(code !== undefined && { code }) });
+    emit('recheck', 'running');
+    let gathered: Awaited<ReturnType<NativeRemote['gather']>>;
+    try {
+      if (input.kind === 'upgrade') {
+        const from = await this.currentVersion();
+        if (!from) throw new NativeClientError('升级需要一个比当前版本更新的版本。');
+        const devClient = isDevVersion(this.deps.clientVersion);
+        const reinstall = devClient && !isDevVersion(from);
+        if (reinstall ? !isDevVersion(to) : compareHostVersions(to, from) <= 0) {
+          throw new NativeClientError(reinstall ? '需要重新安装开发版主机。' : '升级需要一个比当前版本更新的版本。');
+        }
+        // An upgrade reuses a release already unpacked on the host, such as the one the update card prepared.
+        const found = await this.release(to);
+        if (found) {
+          this.checkCompatibility(found.meta, to);
+          emit('recheck', 'done');
+          for (const step of ['download', 'verify', 'unpack'] as const) emit(step, 'done');
+          return { to, releaseDir: `${this.releases}/${to}`, releaseSource: found.source, ports: undefined };
+        }
       }
-      // An upgrade reuses a release already unpacked on the host, such as the one the update card prepared.
-      const found = await this.release(to);
-      if (found) {
-        this.checkCompatibility(found.meta, to);
-        return { to, releaseDir: `${this.releases}/${to}`, releaseSource: found.source, ports: undefined };
-      }
+      gathered = await this.gather(input.kind === 'install' ? input.port : undefined);
+      if (failed(gathered.checks)) throw new NativeClientError('主机预检未通过，请重新检查。');
+      if (gathered.channel?.version !== to) throw new NativeClientError('找不到选定的版本，请重新检查。');
+    } catch (error) {
+      emit('recheck', 'fail', 'preflight-failed');
+      throw error;
     }
-    const { checks, channel, ports } = await this.gather(input.kind === 'install' ? input.port : undefined);
-    if (failed(checks)) throw new NativeClientError('主机预检未通过，请重新检查。');
-    if (channel?.version !== to) throw new NativeClientError('找不到选定的版本，请重新检查。');
+    emit('recheck', 'done');
+    const channel = gathered.channel!;
     const artifact: Artifact = { version: to, sha256: channel.sha256, source: { type: 'channel', url: channel.url } };
-    return { to, ...await this.fetch(artifact), ports };
+    const stage: Parameters<NativeDeps['prepare']>[2] = (step, state, code) =>
+      onProgress?.({ kind: 'prepare', step, state, ...(code !== undefined && { code }) });
+    return { to, ...await this.fetch(artifact, stage), ports: gathered.ports };
   }
 
   /** The upgrade this host's last finished operation rolled back is not offered again by itself; manual upgrade still is. */
@@ -910,31 +939,38 @@ export class NativeRemote {
     return channel === 'release' || channel === 'rc' || channel === 'dev' ? { version: record.version, source: { type: 'channel', channel } } : null;
   }
 
-  async start(input: NativeStart): Promise<void> {
+  async start(input: NativeStart, onProgress?: (event: NativePrepareProgress) => void): Promise<void> {
     await this.requireIdle();
     let op: NativeOp;
     const identity = { id: this.deps.newId(), client: 'desktop' };
     if (input.kind === 'rollback') {
-      if (this.account ? failed((await this.gather()).checks) : await this.output('id', '-u') !== '0') {
-        throw new NativeClientError(this.account ? '主机预检未通过，请重新检查。' : '需要 root SSH 登录。');
+      onProgress?.({ kind: 'prepare', step: 'recheck', state: 'running' });
+      try {
+        if (this.account ? failed((await this.gather()).checks) : await this.output('id', '-u') !== '0') {
+          throw new NativeClientError(this.account ? '主机预检未通过，请重新检查。' : '需要 root SSH 登录。');
+        }
+        const previous = await this.previous();
+        if (!previous || previous.version !== input.previous.version || previous.current !== input.previous.current || previous.snapshot !== input.previous.snapshot) {
+          throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
+        }
+        const releaseDir = `${this.releases}/${previous.current}`;
+        const [currentMeta, targetMeta] = await Promise.all([previous.current, previous.version].map(async version =>
+          json(await this.output('cat', '--', `${this.releases}/${version}/.release.json`) ?? '')));
+        const currentSource = releaseSource(currentMeta), targetSource = releaseSource(targetMeta);
+        if (!isRecord(currentMeta) || currentMeta.version !== previous.current || !isRecord(targetMeta) ||
+            targetMeta.version !== previous.version || !currentSource || !targetSource) {
+          throw new NativeClientError('当前或回滚版本没有可信的安装记录。');
+        }
+        if (this.account) this.checkCompatibility(targetMeta, previous.version);
+        op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
+          releaseSource: currentSource, targetSource };
+      } catch (error) {
+        onProgress?.({ kind: 'prepare', step: 'recheck', state: 'fail', code: 'preflight-failed' });
+        throw error;
       }
-      const previous = await this.previous();
-      if (!previous || previous.version !== input.previous.version || previous.current !== input.previous.current || previous.snapshot !== input.previous.snapshot) {
-        throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
-      }
-      const releaseDir = `${this.releases}/${previous.current}`;
-      const [currentMeta, targetMeta] = await Promise.all([previous.current, previous.version].map(async version =>
-        json(await this.output('cat', '--', `${this.releases}/${version}/.release.json`) ?? '')));
-      const currentSource = releaseSource(currentMeta), targetSource = releaseSource(targetMeta);
-      if (!isRecord(currentMeta) || currentMeta.version !== previous.current || !isRecord(targetMeta) ||
-          targetMeta.version !== previous.version || !currentSource || !targetSource) {
-        throw new NativeClientError('当前或回滚版本没有可信的安装记录。');
-      }
-      if (this.account) this.checkCompatibility(targetMeta, previous.version);
-      op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
-        releaseSource: currentSource, targetSource };
+      onProgress?.({ kind: 'prepare', step: 'recheck', state: 'done' });
     } else {
-      const { to, releaseDir, releaseSource, ports } = await this.prepareRelease(input);
+      const { to, releaseDir, releaseSource, ports } = await this.prepareRelease(input, onProgress);
       const candidate = { ...identity, to, releaseDir, releaseSource };
       // Unreachable in practice: preflight already fails without a choice; the type needs the pair on every install.
       if (input.kind === 'install' && !ports) throw new NativeClientError('主机预检未通过，请重新检查。');
@@ -954,7 +990,10 @@ export class NativeRemote {
 
   private async launch(op: NativeOp) {
     await this.deps.writeIntent({ op });
-    await this.deps.start(op);
+    try { await this.deps.start(op); } catch (error) {
+      if (error instanceof NativeClientError && error.code === 'launch-exit') throw error;
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { intentWritten: true as const });
+    }
   }
 
   /** §3.2: rewrites the host's external address (optionally signing a fresh certificate pair) and restarts the station. */

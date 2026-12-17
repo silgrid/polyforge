@@ -11,6 +11,7 @@ import { hostKeyCheckCommand } from '../../shared/workstation-install.ts';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { Button, Field } from '@polyforge/ui/kit/components';
 import { installStepRows } from './install-progress.ts';
+import type { PrepareRow } from './install-progress.ts';
 
 const { dialog: dialogCopy, ssh: sshCopy, wizard, check: checkCopy, install: installCopy, busy: busyCopy } = WORKSTATION_COPY;
 
@@ -125,6 +126,18 @@ export function InstallStepBar({ at, error, variant = 'install' }: {
 }
 
 const stepLabel = (step: string) => installCopy.step[step as keyof typeof installCopy.step] ?? step;
+
+/** The install page's preparation rows: 复核预检、下载主机包、校验、解包, ahead of hostop's own steps. */
+export function PrepareStepList({ rows }: { rows: readonly PrepareRow[] }) {
+  return <ol className="workstation-dialog-install-steps native-wizard-prepare-steps" aria-label={installCopy.stepsTitle}>
+    {rows.map(row => <li key={row.step} data-prepare={row.step} data-state={row.state}>
+      <span className="workstation-dialog-mark" aria-hidden="true">{row.state === 'done' ? installCopy.doneMark :
+        row.state === 'fail' ? installCopy.failMark : row.state === 'current' ? '…' : '·'}</span>
+      <span>{installCopy.prepareStep[row.step]}</span>
+      {row.state === 'current' && <span className="desktop-field-hint"> {installCopy.running}</span>}
+    </li>)}
+  </ol>;
+}
 
 /** The Chinese step list of an operation: done steps ticked, the running one timed, a failed one red with its reason.
  * `stalled` freezes it where an interruption left the operation: no timer, no 「进行中」. */

@@ -9,7 +9,7 @@ import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeClientError, NativeRemote, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp } from '../src/shared/native-remote.ts';
+import { NativeClientError, NativeRemote, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp, type NativePrepareProgress } from '../src/shared/native-remote.ts';
 import { RemoteInstaller } from '../src/main/remote-install.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
@@ -225,7 +225,8 @@ test('preflight lists only the signed channel candidate and never scans a target
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
   const f = fixture();
   f.deps.start = async () => { throw new Error('lost reply'); };
-  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, address: installAddress }));
+  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, address: installAddress }),
+    (error: Error & { intentWritten?: true }) => error.intentWritten === true && /lost reply/.test(error.message));
   assert.ok(f.intent);
   const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
   f.deps.poll = async () => ({ status: 'running', events: [{ step: 'migrate', ev: 'start' }], resume: {
@@ -1179,4 +1180,44 @@ test('connect without recover keeps the version sentences and TLS never triggers
   plain.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'tls' }); };
   await assert.rejects(new NativeRemote(plain.deps).connect('fixture', undefined, { recover: true }), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTls);
   assert.equal(hostopCalls, 0);
+});
+
+test('start streams the preparation stages before writing the intent and launching', async () => {
+  const f = fixture();
+  const events: NativePrepareProgress[] = [];
+  f.deps.prepare = async (dir, artifact, onStage) => {
+    assert.equal(dir, releases);
+    f.order.push('prepare');
+    onStage?.('download', 'running'); onStage?.('download', 'done');
+    onStage?.('verify', 'running'); onStage?.('verify', 'done');
+    onStage?.('unpack', 'running'); onStage?.('unpack', 'done');
+    f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });
+    return `${dir}/${artifact.version}`;
+  };
+  await new NativeRemote(f.deps).start({ kind: 'install', version, address: installAddress }, event => events.push(event));
+  assert.deepEqual(events.map(event => `${event.step}:${event.state}`), [
+    'recheck:running', 'recheck:done', 'download:running', 'download:done',
+    'verify:running', 'verify:done', 'unpack:running', 'unpack:done',
+  ]);
+  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
+});
+
+test('an upgrade with an unpacked release skips the download stages but still reports preparation', async () => {
+  const f = fixture();
+  f.staged.set(version, { type: 'channel', sha256: channelSha });
+  const events: NativePrepareProgress[] = [];
+  await new NativeRemote(f.deps).start({ kind: 'upgrade', version }, event => events.push(event));
+  assert.deepEqual(events.map(event => `${event.step}:${event.state}`), [
+    'recheck:running', 'recheck:done', 'download:done', 'verify:done', 'unpack:done',
+  ]);
+  assert.equal(f.order.includes('prepare'), false);
+});
+
+test('a failed preflight reports the recheck stage as failed before throwing', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  f.deps.exec = (argv, stdin) => argv[0] === 'getconf' ? Promise.resolve({ code: 0, stdout: 'glibc 2.27', stderr: '' }) : exec(argv, stdin);
+  const events: NativePrepareProgress[] = [];
+  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version, address: installAddress }, event => events.push(event)), /预检未通过/);
+  assert.deepEqual(events.map(event => `${event.step}:${event.state}:${event.code ?? ''}`), ['recheck:running:', 'recheck:fail:preflight-failed']);
 });

@@ -209,6 +209,7 @@ function lines(emit: (line: string) => void) {
 }
 
 const execCommand = (argv: readonly string[]): string => `exec ${argv.map(shellQuote).join(' ')}`;
+const coded = (message: string, code: 'ssh-closed' | 'ssh-timeout'): Error => Object.assign(new Error(message), { code });
 
 export class SshConnection {
   private open = true;
@@ -245,12 +246,12 @@ export class SshConnection {
   private execute(script: string, stdout: (chunk: Buffer) => void, stderr: (chunk: Buffer) => void,
     flush?: () => void): Promise<Execution & { close(): void }> {
     return new Promise((resolve, reject) => {
-      if (!this.open) return reject(new Error('The SSH connection is closed.'));
+      if (!this.open) return reject(coded('The SSH connection is closed.', 'ssh-closed'));
       this.client.exec(remoteCommand(script), {}, (error, channel) => {
-        if (error) return reject(error);
+        if (error) return reject(Object.assign(error, { code: 'ssh-closed' }));
         if (!this.open) {
           channel.close();
-          return reject(new Error('The SSH connection is closed.'));
+          return reject(coded('The SSH connection is closed.', 'ssh-closed'));
         }
         let end: ExecEnd = { code: null };
         const done = new Promise<ExecEnd>(finish => {
@@ -307,14 +308,14 @@ export class SshConnection {
     let timer: NodeJS.Timeout | undefined;
     try {
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { expired = true; reject(new Error('SSH argv command timed out.')); }, deadline);
+        timer = setTimeout(() => { expired = true; reject(coded('SSH argv command timed out.', 'ssh-timeout')); }, deadline);
       });
       const command = async () => {
         const execution = await this.execute(script, collect(out), collect(err));
         if (!expired && stdin !== null) execution.write(stdin);
         execution.end();
         const result = await execution.done;
-        if (result.code === null) throw new Error('SSH argv command did not report an exit code.');
+        if (result.code === null) throw coded('SSH argv command did not report an exit code.', result.timedOut ? 'ssh-timeout' : 'ssh-closed');
         if (size > limit) throw new Error('SSH argv output exceeded its limit.');
         return { code: result.code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') };
       };

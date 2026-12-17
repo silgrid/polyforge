@@ -30,8 +30,11 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
         { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
         { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }];
       // The host idles until the install starts; then two running polls and the commit.
-      let started = false, polls = 0;
-      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+      let started = false, polls = 0, finishPrepare: (() => void) | undefined;
+      const listeners = new Set<(event: unknown) => void>();
+      const emit = (event: unknown) => { for (const listener of [...listeners]) listener(event); };
+      Object.assign(window, { setupCalls: calls, finishPrepare: () => finishPrepare?.(),
+        polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
         workstations: async () => [], localAvailability: async () => null,
         nativeSetup: {
@@ -43,6 +46,7 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
               : { ok: false, code: 'host-unknown', hostKey, message: '请核对指纹' };
           },
           close: async (id: string) => { calls.push(id); },
+          onCheckProgress: (listener: (event: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
           action: async (id: string, input: { action: string }) => {
             calls.push([id, input]);
             if (input.action === 'check') return { ok: true, check: { checks: passChecks,
@@ -54,7 +58,19 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
               : { ok: true, progress: { status: 'committed', op: { id: 'op_install', kind: 'install', to: version },
                 events: [{ step: 'commit', ev: 'committed' }] } })
               : { ok: true, progress: null };
-            if (input.action === 'start') { started = true; return { ok: true }; }
+            if (input.action === 'start') {
+              emit({ kind: 'prepare', step: 'recheck', state: 'running' });
+              emit({ kind: 'prepare', step: 'recheck', state: 'done' });
+              emit({ kind: 'prepare', step: 'download', state: 'running' });
+              emit({ kind: 'prepare', step: 'download', state: 'done' });
+              emit({ kind: 'prepare', step: 'verify', state: 'running' });
+              emit({ kind: 'prepare', step: 'verify', state: 'done' });
+              emit({ kind: 'prepare', step: 'unpack', state: 'running' });
+              started = true;
+              await new Promise<void>(resolve => { finishPrepare = resolve; });
+              emit({ kind: 'prepare', step: 'unpack', state: 'done' });
+              return { ok: true };
+            }
             if (input.action === 'open') return { ok: true,
               opened: { origin: 'https://fixture.example.invalid:8443', version,
                 cert: { fingerprint256: 'AA:BB:CC', validTo: '2028-02' } } };
@@ -95,7 +111,17 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
       'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
-    // ③ 安装: the running version, the Chinese step list, and the auto-poll's commit into ④.
+    // ③ 安装 opens at once, before preparation finishes: the four preparation rows replace the check list.
+    await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('安装');
+    await expect(dialog.locator('.native-wizard-prepare-steps')).toBeVisible();
+    for (const label of ['复核预检', '下载主机包', '校验', '解包']) await expect(dialog.getByText(label, { exact: true })).toBeVisible();
+    await expect(dialog.locator('[data-prepare="recheck"]')).toHaveAttribute('data-state', 'done');
+    await expect(dialog.locator('[data-prepare="verify"]')).toHaveAttribute('data-state', 'done');
+    await expect(dialog.locator('[data-prepare="unpack"]')).toHaveAttribute('data-state', 'current');
+    await expect(dialog.locator('.native-wizard-checks')).toHaveCount(0);
+    await expect(dialog.getByText('安装工具齐全。')).toHaveCount(0);
+    await page.evaluate(() => (Reflect.get(window, 'finishPrepare') as () => void)());
+    // Then hostop's own step list takes over and the auto-poll commits into ④.
     await expect(dialog.getByText('正在安装 0.3.0-dev.20261211.1')).toBeVisible();
     await expect(dialog.getByText('传输主机文件')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '在后台继续' })).toBeEnabled();
@@ -1188,7 +1214,8 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
     await install.click();
     await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('安装');
     await expect(dialog.getByText('正在启动安装…')).toBeVisible();
-    await expect(install).toHaveAttribute('aria-busy', 'true');
+    await expect(dialog.locator('.native-wizard-prepare-steps')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '安装', exact: true })).toHaveCount(0);
     await page.evaluate(() => (Reflect.get(window, 'releaseStart') as () => void)());
     // An expired saved record returns to ② with its notice.
     await page.evaluate(() => (Reflect.get(window, 'setExpired') as () => void)());
@@ -1379,6 +1406,10 @@ test('a failed upgrade recheck restores the connect screen rows with the restore
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(0));
     await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
     await dialog.getByRole('button', { name: '升级主机', exact: true }).click();
+    // 升级 also enters ③ immediately while the recheck runs, without the check list.
+    await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('安装');
+    await expect(dialog.locator('.native-wizard-prepare-steps')).toBeVisible();
+    await expect(dialog.locator('.native-wizard-checks')).toHaveCount(0);
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(1));
     await expect(dialog.getByText('未发现适用于此机器的原生版本。')).toBeVisible();
     await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
