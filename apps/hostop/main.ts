@@ -118,12 +118,12 @@ async function main(argv: string[]) {
   return await runLifecycle(result.run, p, { rollbackSnapshot: args.rollbackSnapshot }) === 'committed' ? 0 : 1;
 }
 
-function releaseSource(release: string, version: string): { type: 'channel' | 'dev'; sha256: string } {
+function releaseSource(release: string, version: string): { type: 'channel'; sha256: string } {
   const metadata = JSON.parse(readFileSync(join(release, '.release.json'), 'utf8'));
   const source = metadata?.source;
-  if (metadata?.version !== version || (source?.type !== 'channel' && source?.type !== 'dev') ||
+  if (metadata?.version !== version || source?.type !== 'channel' ||
       typeof source.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(source.sha256)) throw new OpError('hostop-release-provenance-invalid');
-  return { type: source.type, sha256: source.sha256 };
+  return { type: 'channel', sha256: source.sha256 };
 }
 
 function lstatOptional(path: string) {

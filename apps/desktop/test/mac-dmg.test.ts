@@ -123,3 +123,16 @@ test('packaging names the DMG beside the zip and refuses to overwrite it', { ski
     assert.match(taken.out, new RegExp(`Refusing to overwrite release/${name.replaceAll('.', '\\.')}`));
   }
 });
+
+
+test('packaging validates PF_APP_RELEASE for channel and development builds', { skip: process.platform !== 'linux' && 'Linux packaging path' }, t => {
+  const tools = fakeTools(t);
+  const okDev = preflight(t, { PF_DMG_TOOLS: tools, PF_CLIENT_DEV: '1', PF_APP_RELEASE: '0.3.0-dev.20261217.1' });
+  assert.equal(okDev.status, 0, okDev.out);
+  const badDev = preflight(t, { PF_DMG_TOOLS: tools, PF_CLIENT_DEV: '1', PF_APP_RELEASE: '0.3.0' });
+  assert.notEqual(badDev.status, 0);
+  assert.match(badDev.out, /PF_APP_RELEASE must be a development version/);
+  const badChannel = preflight(t, { PF_DMG_TOOLS: tools, PF_APP_RELEASE: '0.3.0-beta.1' });
+  assert.notEqual(badChannel.status, 0);
+  assert.match(badChannel.out, /PF_APP_RELEASE must be a release version/);
+});

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { parseHostVersion, parseReleasePayloadVersion } from '@polyforge/contract';
+import { compareHostVersions, parseHostVersion, parseReleasePayloadVersion } from '@polyforge/contract';
 import { buildStation } from './build-station.mjs';
 import { nativeFilename, PTY_ENTRY, requiredFiles } from '@polyforge/host';
 import { bundleInputs, stationEntries } from './package.mjs';
@@ -32,10 +32,11 @@ function publish(tree, names, out, name, pruneDev, os) {
   if (!pruneDev) return;
   const published = readdirSync(out).flatMap(file => {
     const match = /^polyforge-host-(.+)-(linux|darwin)-(amd64|arm64)\.tar$/.exec(file);
-    const time = match?.[2] === os && parseHostVersion(match[1])?.local;
-    return time && existsSync(join(out, `${file}.sha256`)) ? [{ file, time }] : [];
+    const version = match?.[1];
+    const development = match?.[2] === os && version ? parseHostVersion(version)?.dev : undefined;
+    return development && existsSync(join(out, `${file}.sha256`)) ? [{ file, version }] : [];
   });
-  published.sort((a, b) => a.time === b.time ? (a.file < b.file ? 1 : -1) : (a.time < b.time ? 1 : -1));
+  published.sort((a, b) => compareHostVersions(b.version, a.version) || (a.file < b.file ? 1 : -1));
   for (const { file } of published.slice(3)) {
     rmSync(join(out, file));
     rmSync(join(out, `${file}.sha256`), { force: true });
@@ -56,7 +57,7 @@ async function main() {
   const name = nativeFilename(version, arch, os);
   const minClient = o['min-client'];
   if (!parseReleasePayloadVersion(minClient)) throw new Error('Expected --min-client as a Polyforge release version');
-  if (o['prune-dev'] && !parseHostVersion(version).local) throw new Error(usage);
+  if (o['prune-dev'] && !parseHostVersion(version)?.dev) throw new Error(usage);
   const built = mkdtempSync(join(tmpdir(), 'pf-native-build-'));
   try {
     const { artifact, stamp, entries } = await bundleInputs(o, built);

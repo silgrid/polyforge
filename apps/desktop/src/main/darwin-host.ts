@@ -14,7 +14,7 @@ export function darwinHostPaths(home: string) {
   const install = join(home, '.local/lib/polyforge'), state = join(home, '.local/state/polyforge/station');
   const hostDir = join(state, 'host');
   return { home, install, state, hostDir, current: join(install, 'current'), releases: join(install, 'releases'),
-    hold: join(hostDir, 'hold'), hostOp: join(hostDir, 'host-op.json'), devBuilds: join(home, '.polyforge/dev-builds/host') };
+    hold: join(hostDir, 'hold'), hostOp: join(hostDir, 'host-op.json') };
 }
 export type DarwinHostPaths = ReturnType<typeof darwinHostPaths>;
 
@@ -195,6 +195,8 @@ export function powerGuard(busy: () => Promise<boolean>, blocker: { start(type: 
 export type DarwinMenuState = {
   phase: 'absent' | 'running' | 'crashing' | 'operating';
   paused: boolean; openAtLogin: boolean; step?: string; offer?: string; previous?: string;
+  /** A development client with a non-development host installed: the host needs reinstalling. */
+  reinstall?: boolean;
 };
 export type DarwinMenuActions = {
   open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; uninstall(): void; quit(): void;
@@ -211,7 +213,10 @@ export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appNam
     { type: 'separator' },
     ...(idle ? [{ label: s.paused ? '恢复接活' : '暂停接活', click: () => a.pause(!s.paused) }] : []),
     ...(s.phase === 'absent' ? [{ label: '安装本机主机', click: () => a.install() }] :
-      s.offer && idle ? [{ label: `更新本机主机到 ${s.offer}`, click: () => a.install() }] : []),
+      s.offer && idle ? [
+        ...(s.reinstall ? [{ label: '本机主机需要重装', enabled: false }] : []),
+        { label: s.reinstall ? `重新安装本机主机到 ${s.offer}` : `更新本机主机到 ${s.offer}`, click: () => a.install() },
+      ] : []),
     ...(s.previous && idle ? [{ label: `回到上一版本 ${s.previous}`, click: () => a.rollback() }] : []),
     ...(idle ? [{ label: '卸载本机主机…', click: () => a.uninstall() }] : []),
     { label: '开机自启', type: 'checkbox', checked: s.openAtLogin, click: () => a.openAtLogin(!s.openAtLogin) },

@@ -10,7 +10,7 @@ const { channel, envelope } = testChannel('dev');
 const options = { channel: 'rc', platform: 'linux/amd64', clientVersion: '0.3.0-rc.5' } as const;
 type Options = Parameters<typeof readNativeHostCatalogue<'linux/amd64' | 'linux/arm64'>>[1];
 const pin = (name: string): Channel => ({ ...channel, name, root: `/channels/${name}` });
-const payload = (patch: object = {}) => ({ schema: 1, kind: 'native-host', channel: 'rc', version: '0.3.0-rc.10',
+const payload = (channel = 'rc', patch: object = {}) => ({ schema: 1, kind: 'native-host', channel, version: '0.3.0-rc.10',
   published: '2026-12-11T08:00:00Z', platform: options.platform, minClient: options.clientVersion, sha256: 'a1'.repeat(32), ...patch });
 const response = (bytes: Buffer) => new Response(new Uint8Array(bytes));
 const manifest = (name: string, platform = 'linux-amd64') => `${channel.origin}/channels/${name}/bundle/${platform}/manifest.json`;
@@ -28,12 +28,12 @@ function fixture(entries: Record<string, () => Response>, selection: Options = o
 }
 
 const missing = () => new Response('not a manifest', { status: 404 });
-const signed = (patch: object = {}) => () => response(envelope(payload(patch)));
+const signed = (patch: object = {}, channel = 'rc') => () => response(envelope(payload(channel, patch)));
 
 test('selects by release order and builds the archive URL beside the manifest', async () => {
   const version = '0.3.0-rc.10';
   const platform = 'linux/arm64';
-  const p = payload({ platform, version });
+  const p = payload('rc', { platform, version });
   const raw = envelope(Buffer.from(JSON.stringify(p, null, 2) + '\n'));
   const original = Buffer.concat([Buffer.from('\n '), raw, Buffer.from('\n')]);
   const f = fixture({
@@ -78,15 +78,15 @@ test('selects the newest compatible candidate and returns null when none is comp
 
 test('does not return a valid candidate when another channel has invalid or mismatched signed data', async t => {
   const release = { channel: 'release', version: '0.3.0' };
-  const good = envelope(payload(release));
+  const good = envelope(payload('release', release));
   const { signature } = JSON.parse(good.toString());
   const badSignature = Buffer.from(good.toString().replace(signature, Buffer.alloc(64).toString('base64')));
-  const wrongKey = testChannel('dev').envelope(payload(release));
-  const { minClient: _, ...withoutMinimum } = payload(release);
+  const wrongKey = testChannel('dev').envelope(payload('release', release));
+  const { minClient: _, ...withoutMinimum } = payload('release', release);
   const cases = {
     'bad signature': () => response(badSignature),
     'wrong pinned key': () => response(wrongKey),
-    'wrong channel': signed(),
+    'wrong channel': () => response(envelope(payload('dev', { version: '0.3.0' }))),
     'legacy kind': signed({ ...release, kind: 'bundle' }),
     'missing minimum': () => response(envelope(withoutMinimum)),
     'invalid minimum': signed({ ...release, minClient: 'v0.3.0' }),
@@ -117,4 +117,36 @@ test('reads the Mac local host from the darwin-arm64 series', async () => {
   const found = await f.read();
   assert.equal(found?.selection.platform, platform);
   assert.equal(found?.url, `${channel.origin}/channels/rc/bundle/darwin-arm64/${found?.selection.version}/polyforge-host-${found?.selection.version}-darwin-arm64.tar`);
+});
+
+
+test('a development client reads only the dev channel and compares minClient by its base release', async () => {
+  const devOptions = { ...options, channel: 'rc' as const, clientVersion: '0.3.0-dev.20261217.1' };
+  const devPayload = (patch: object = {}) => ({ schema: 1, kind: 'native-host', channel: 'dev', version: '0.3.0-dev.20261217.2',
+    published: '2026-12-17T08:00:00Z', platform: options.platform, minClient: '0.3.0-rc.6', sha256: 'b2'.repeat(32), ...patch });
+  const r = await fixture({ [manifest('dev')]: () => response(envelope(devPayload())) }, devOptions).read();
+  assert.ok(r);
+  assert.deepEqual(r.channel, pin('dev'));
+  assert.equal(r.selection.version, '0.3.0-dev.20261217.2');
+  // A minimum above the development client's base is refused.
+  const tooNew = await fixture({ [manifest('dev')]: () => response(envelope(devPayload({ minClient: '0.3.1-rc.1' }))) }, devOptions).read();
+  assert.equal(tooNew, null);
+  // A non-development client never reads the dev channel, even when named as its selection.
+  const publicRequests: string[] = [];
+  const publicRead = await readNativeHostCatalogue(async url => {
+    publicRequests.push(url);
+    return new Response(new Uint8Array(envelope(payload('dev', { channel: 'dev' }))));
+  }, { ...options, channel: 'dev' }, pin);
+  assert.equal(publicRead, null);
+  assert.deepEqual(publicRequests, []);
+});
+
+test('a development client requests only the dev manifest and ignores rc and release', async () => {
+  const devOptions = { ...options, channel: 'rc' as const, clientVersion: '0.3.0-dev.20261217.1' };
+  const f = fixture({ [manifest('dev')]: () => response(envelope({
+    schema: 1, kind: 'native-host', channel: 'dev', version: '0.3.0-dev.20261217.2',
+    published: '2026-12-17T08:00:00Z', platform: options.platform, minClient: '0.3.0', sha256: 'b2'.repeat(32),
+  })) }, devOptions);
+  assert.equal((await f.read())?.channel.name, 'dev');
+  assert.deepEqual(f.requests, [manifest('dev')]);
 });

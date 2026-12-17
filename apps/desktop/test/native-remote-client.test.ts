@@ -17,8 +17,10 @@ const origin = 'https://box.test-tail.ts.net';
 // The address the remote-install dialog names: a host on its own, the port rides the picked pair.
 const installAddress = '192.0.2.10';
 const sha256 = 'b'.repeat(64);
-const version = '0.3.0-rc.5-local.20261211T0930';
-const archive = `polyforge-host-${version}-linux-amd64.tar`;
+const channelVersion = '0.3.0-rc.6';
+const channelSha = 'c'.repeat(64);
+const channelUrl = `https://dl.example.invalid/channels/rc/bundle/linux-amd64/${channelVersion}/polyforge-host-${channelVersion}-linux-amd64.tar`;
+const version = channelVersion;
 const hostJson = JSON.stringify({ origin, preview: `${origin}:8443` });
 const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '20261211T093210Z-0.3.0-rc.4-to-0.3.0-rc.5' };
 const listening = (...ports: number[]) => ports.map(port => `LISTEN 0      128          *:${port}        *:*`).join('\n');
@@ -33,16 +35,16 @@ const hostCert = (() => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 
-/** The candidate shapes the preflight lists: a dev build of the host's directory, or the channel's signed one. */
-const dev = (v: string) => ({ version: v, source: { type: 'dev' as const } });
-const channel = (v: string) => ({ version: v, source: { type: 'channel' as const, channel: 'rc' as const } });
+/** The candidate shape the preflight lists: the channel's signed one. */
+const channel = (v: string, name: 'release' | 'rc' | 'dev' = 'rc') => ({ version: v, source: { type: 'channel' as const, channel: name } });
+const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
 
 function fixture() {
   let saved: NativeIntent | null = null;
   // The certificate the host serves, as `cat -- <state>/host/tls/server.crt` reads it; undefined: no such file.
   let tlsCrt: string | undefined;
   // Releases unpacked on the fake host, by version: prepare adds them.
-  const staged = new Map<string, { type: 'dev' | 'channel'; sha256: string }>();
+  const staged = new Map<string, { type: 'channel'; sha256: string }>();
   const calls: string[][] = [];
   const order: string[] = [];
   const deps: NativeDeps = {
@@ -60,12 +62,10 @@ function fixture() {
         [`cat -- ${hostDir}/host.json`]: hostJson,
         'df -Pk -- /opt /var/lib': 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 9000000 1 8000000 0% /\n/dev/a 9000000 1 8000000 0% /',
         'getent passwd 0': 'root:x:0:0:root:/root:/bin/bash',
-        [`find /root/.polyforge/dev-builds/host -maxdepth 1 -type f -name polyforge-host-*-linux-amd64.tar -printf %f\\n`]: archive,
-        [`cat -- /root/.polyforge/dev-builds/host/${archive}.sha256`]: `${sha256}  ${archive}\n`,
         [`cat -- ${hostDir}/previous.json`]: JSON.stringify(previous),
         'readlink -- /opt/polyforge/current': `releases/${previous.current}`,
         [`test -f /var/lib/polyforge/station/aihub/snapshots/${previous.snapshot}/manifest.json`]: '',
-        [`cat -- ${releases}/${previous.current}/.release.json`]: JSON.stringify({ version: previous.current, source: { type: 'dev', sha256 } }),
+        [`cat -- ${releases}/${previous.current}/.release.json`]: JSON.stringify({ version: previous.current, source: { type: 'channel', sha256 } }),
         [`cat -- ${releases}/${previous.version}/.release.json`]: JSON.stringify({ version: previous.version, source: { type: 'channel', sha256 } }),
         [`cat -- ${hostDir}/host-key`]: 'a-fixture-value\n',
       } as Record<string, string>)[argv.join(' ')] ?? stagedMeta(argv);
@@ -77,7 +77,7 @@ function fixture() {
       staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });
       return `${dir}/${artifact.version}`;
     },
-    async catalogue() { return null; },
+    async catalogue() { return { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const }; },
     async start(op) { assert.deepEqual(op, saved?.op); order.push('start'); },
     async poll(dir, op) { assert.equal(dir, hostDir); assert.deepEqual(op, saved?.op); return { status: 'committed', events: [{ step: 'install', ev: 'committed' }] }; },
     async readIntent() { return saved; },
@@ -124,7 +124,7 @@ test('a trusted root install prepares before launch and retains its intent acros
   const check = await flow.preflight(undefined, { full: true });
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
   assert.equal(check.checks.find(row => row.id === 'linux')?.message, 'Linux amd64 已支持。');
-  assert.deepEqual(check.versions, [dev(version)]);
+  assert.deepEqual(check.versions, [channel(version)]);
   // The release the host runs rides along: a same-version interruption can resume on it though no candidate lists it.
   assert.equal(check.installed, previous.current);
   assert.equal(check.port, 8443, 'the preflight names the page port it picked, the dialog\'s default');
@@ -132,7 +132,7 @@ test('a trusted root install prepares before launch and retains its intent acros
   assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
   assert.deepEqual(f.intent?.op, {
     id: 'op_20261211T093000Z_ab12', kind: 'install', releaseDir: `${releases}/${version}`, to: version,
-    client: 'desktop', address: '192.0.2.10:8443', port: 8443, aihubPort: 8420, releaseSource: { type: 'dev', sha256 },
+    client: 'desktop', address: '192.0.2.10:8443', port: 8443, aihubPort: 8420, releaseSource: { type: 'channel', sha256: channelSha },
   });
   assert.equal((await new NativeRemote(f.deps).poll())?.status, 'committed');
 });
@@ -213,14 +213,12 @@ test('a host without ss cannot confirm a fresh install\'s ports', async () => {
   assert.deepEqual(row, { id: 'ports', status: 'fail', message: '请安装 iproute2。' });
 });
 
-test('native catalog follows shared release order and filters invalid UTC minute stamps', async () => {
+test('preflight lists only the signed channel candidate and never scans a target host directory', async () => {
   const f = fixture();
-  const exec = f.deps.exec;
-  const versions = ['0.3.0-rc.5-local.20261211T0945', '0.3.0-rc.5-local.20260230T0930',
-    '0.3.0-rc.6-local.20261201T0000', version];
-  f.deps.exec = (argv, stdin) => argv[0] === 'find' ? Promise.resolve({ code: 0, stderr: '',
-    stdout: versions.map(value => `polyforge-host-${value}-linux-amd64.tar`).join('\n') }) : exec(argv, stdin);
-  assert.deepEqual((await new NativeRemote(f.deps).preflight(undefined, { full: true })).versions, [dev(versions[2]), dev(versions[0]), dev(version)]);
+  const check = await new NativeRemote(f.deps).preflight(undefined, { full: true });
+  assert.deepEqual(check.versions, [channel(version)]);
+  const lines = f.calls.map(argv => argv.join(' '));
+  assert.equal(lines.some(line => line.startsWith('find ')), false);
 });
 
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
@@ -244,7 +242,7 @@ test('upgrade selects the prepared candidate; rollback uses current and checks t
   await new NativeRemote(f.deps).start({ kind: 'rollback', previous });
   assert.equal(f.intent?.op.releaseDir, `${releases}/${previous.current}`);
   assert.deepEqual(f.intent?.op, { id: 'op_20261211T093000Z_ab12', kind: 'rollback', releaseDir: `${releases}/${previous.current}`,
-    to: previous.version, client: 'desktop', snapshot: previous.snapshot, releaseSource: { type: 'dev', sha256 }, targetSource: { type: 'channel', sha256 } });
+    to: previous.version, client: 'desktop', snapshot: previous.snapshot, releaseSource: { type: 'channel', sha256 }, targetSource: { type: 'channel', sha256 } });
   assert.equal(f.order.filter(item => item === 'prepare').length, 1);
 });
 
@@ -269,20 +267,20 @@ test('ordinary manual operations reuse account paths and require the selected ar
         snapshotVanished = true;
         snapshot = false;
       }
-      return { code: 0, stdout: JSON.stringify({ version: previous.version, minClient: '0.3.0-rc.4', source: { type: 'dev', sha256 } }), stderr: '' };
+      return { code: 0, stdout: JSON.stringify({ version: previous.version, minClient: '0.3.0-rc.4', source: { type: 'channel', sha256 } }), stderr: '' };
     }
     if (argv[0] === 'test' && !snapshot) return { code: 1, stdout: '', stderr: '' };
     return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace(state, '/var/lib/polyforge/station').replace('/home/fixture/', '/root/')), stdin);
   };
   f.deps.prepare = async (dir, artifact) => {
     assert.equal(dir, `${install}/releases`);
-    assert.deepEqual(artifact, { version, sha256, source: { type: 'dev', path: `${account.home}/.polyforge/dev-builds/host/${archive}` } });
+    assert.deepEqual(artifact, { version, sha256: channelSha, source: { type: 'channel', url: channelUrl } });
     f.order.push('prepare');
     f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });
     return `${dir}/${version}`;
   };
   const flow = new NativeRemote(f.deps, account);
-  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [dev(version)]);
+  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [channel(version)]);
   await assert.rejects(flow.start({ kind: 'upgrade', version: previous.version }), /更新的版本/);
   assert.deepEqual(f.order, []);
   await flow.start({ kind: 'upgrade', version });
@@ -334,7 +332,7 @@ test('an ordinary reinstall after a data-keeping uninstall proceeds with the kep
   };
   f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 }); return `${dir}/${artifact.version}`; };
   await f.deps.writeIntent({ op: { id: 'op_u', kind: 'uninstall', from: previous.current, client: 'desktop',
-    releaseDir: `${install}/releases/${previous.current}`, releaseSource: { type: 'dev', sha256 } } });
+    releaseDir: `${install}/releases/${previous.current}`, releaseSource: { type: 'channel', sha256 } } });
   f.deps.poll = async () => ({ status: 'committed', events: [] });
   f.order.length = 0;
   const flow = new NativeRemote(f.deps, account);
@@ -367,7 +365,7 @@ test('both accounts resume a dead operation automatically', async () => {
     const f = fixture();
     const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
     const op = { id: recovery.id, kind: 'upgrade', to: version, client: 'desktop', releaseDir: `${releases}/${version}`,
-      releaseSource: { type: 'dev', sha256 } } as const;
+      releaseSource: { type: 'channel', sha256 } } as const;
     await f.deps.writeIntent({ op });
     f.deps.poll = async () => ({ status: 'running', events: [], resume: { recovery, async run() { f.order.push('resume'); } } });
     await new NativeRemote(f.deps, account).poll();
@@ -539,24 +537,26 @@ test('ordinary save reads its own host directory, never the root key', async () 
   assert(!f.calls.some(argv => argv.at(-1) === `${hostDir}/host-key`));
 });
 
-const channelVersion = '0.3.0-rc.6';
-const channelSha = 'c'.repeat(64);
-const channelUrl = `https://dl.example.invalid/channels/rc/bundle/linux-amd64/${channelVersion}/polyforge-host-${channelVersion}-linux-amd64.tar`;
-const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
-
-test('the candidate list names each source and grays out versions below the client\'s minimum host', () => {
-  const listed = nativeVersionCandidates('0.3.0-rc.5', ['0.3.0-rc.4-local.20261211T0930', '0.3.0-rc.5'],
-    { version: '0.3.0-rc.6', sha256: 'a'.repeat(64), url: channelUrl, channel: 'rc' });
-  assert.deepEqual(listed, [
-    { version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } },
-    { version: '0.3.0-rc.5', source: { type: 'dev' } },
-    { version: '0.3.0-rc.4-local.20261211T0930', source: { type: 'dev' },
-      incompatible: WORKSTATION_COPY.check.needNewerHost('0.3.0-rc.5') },
+test('the candidate list names the channel source and grays out versions below the client\'s minimum host', () => {
+  const listed = nativeVersionCandidates('0.3.0-rc.5', candidate);
+  assert.deepEqual(listed, [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }]);
+  const devCandidate = { version: '0.3.0-dev.20261217.1', sha256: 'a'.repeat(64), url: channelUrl, channel: 'dev' as const };
+  assert.deepEqual(nativeVersionCandidates('0.3.0-rc.5', devCandidate),
+    [{ version: '0.3.0-dev.20261217.1', source: { type: 'channel', channel: 'dev' } }]);
+  assert.deepEqual(nativeVersionCandidates('0.3.1-rc.1', candidate), [
+    { version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' }, incompatible: WORKSTATION_COPY.check.needNewerHost('0.3.1-rc.1') },
   ]);
-  // A dev build the channel also signs keeps its dev source; the same version never lists twice.
-  const both = nativeVersionCandidates('0.3.0-rc.4', ['0.3.0-rc.6'],
-    { version: '0.3.0-rc.6', sha256: 'a'.repeat(64), url: channelUrl, channel: 'release' });
-  assert.deepEqual(both, [{ version: '0.3.0-rc.6', source: { type: 'dev' } }]);
+  assert.deepEqual(nativeVersionCandidates('0.3.0-rc.5', null), []);
+});
+
+test('a non-development client ignores a dev channel candidate', async () => {
+  const f = fixture();
+  const devCandidate = { version: '0.3.0-dev.20261215.2', sha256: channelSha, url: channelUrl, channel: 'dev' as const };
+  f.deps.catalogue = async () => devCandidate;
+  const flow = new NativeRemote(f.deps);
+  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, []);
+  assert.equal(await flow.prepareUpdate(), null);
+  await assert.rejects(flow.start({ kind: 'install', version: devCandidate.version, address: installAddress }), /找不到/);
 });
 
 test('a channel version is a valid start; root installs it from the signed catalogue', async () => {
@@ -570,7 +570,7 @@ test('a channel version is a valid start; root installs it from the signed catal
   const f = fixture();
   f.deps.catalogue = async () => candidate;
   const flow = new NativeRemote(f.deps);
-  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [channel(channelVersion), dev(version)]);
+  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [channel(channelVersion)]);
   await flow.start({ kind: 'install', version: channelVersion, address: installAddress });
   assert.deepEqual(f.staged.get(channelVersion), { type: 'channel', sha256: channelSha });
   assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
@@ -583,7 +583,7 @@ test('an unreadable channel only warns in preflight; a version no source offers 
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight(undefined, { full: true });
   assert.equal(check.checks.find(row => row.id === 'channel')?.status, 'warn');
-  assert.deepEqual(check.versions, [dev(version)]);
+  assert.deepEqual(check.versions, []);
   await assert.rejects(flow.start({ kind: 'install', version: channelVersion, address: installAddress }), /找不到/);
 });
 
@@ -632,16 +632,15 @@ test('background preparation unpacks the newest newer version and records it in 
   assert.equal(await f.deps.readIntent(), null);
   assert.deepEqual(await flow.prepared(), { version: channelVersion, source: { type: 'channel', channel: 'rc' } });
   f.deps.catalogue = async () => null;
-  assert.deepEqual(await flow.prepareUpdate(), { version, source: { type: 'dev' } });
-  assert.deepEqual(await flow.prepared(), { version, source: { type: 'dev' } });
-  f.staged.set(version, { type: 'dev', sha256: 'd'.repeat(64) });
+  assert.equal(await flow.prepareUpdate(), null);
+  f.staged.set(version, { type: 'channel', sha256: 'd'.repeat(64) });
   assert.equal(await flow.prepared(), null);
 });
 
-test('preparation takes the newer of the newest developer build and the channel\'s; a tie goes to the channel', async () => {
+test('preparation takes only the channel candidate and skips it when not newer than the installed host', async () => {
   const f = updateFixture();
   f.deps.catalogue = async () => ({ ...candidate, version: '0.3.0-rc.5' });
-  assert.deepEqual(await new NativeRemote(f.deps).prepareUpdate(), { version, source: { type: 'dev' } });
+  assert.equal(await new NativeRemote(f.deps).prepareUpdate(), null);
   f.deps.catalogue = async () => ({ ...candidate, version });
   assert.deepEqual(await new NativeRemote(f.deps).prepareUpdate(), { version, source: { type: 'channel', channel: 'rc' } });
 });
@@ -649,7 +648,6 @@ test('preparation takes the newer of the newest developer build and the channel\
 test('preparation skips versions not newer than the current one and an upgrade the host last rolled back', async () => {
   const f = updateFixture();
   f.deps.catalogue = async () => ({ ...candidate, version: '0.3.0-rc.4' });
-  f.deps.exec = (exec => (argv: readonly string[], stdin: string | null) => argv[0] === 'find' ? Promise.resolve({ code: 0, stdout: '', stderr: '' }) : exec(argv, stdin))(f.deps.exec);
   assert.equal(await new NativeRemote(f.deps).prepareUpdate(), null);
   f.deps.catalogue = async () => candidate;
   f.host.last = JSON.stringify({ id: 'op_last', kind: 'upgrade', to: channelVersion, source: { type: 'channel', sha256: channelSha } });
@@ -681,7 +679,7 @@ function busyFixture(status: 'busy' | 'interrupted') {
   f.deps.activeOp = async () => ({ status, state: busyState, events: events as never });
   f.deps.requestActive = async (_hostDir, target, action) => { calls.push(`${target.id}:${target.attempt}:${action}`); return true; };
   f.deps.resumeActive = async () => { calls.push('resume'); return { id: busyState.id, kind: 'upgrade', client: 'desktop',
-    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', cmd: busyState.cmd, releaseSource: { type: 'dev', sha256 },
+    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', cmd: busyState.cmd, releaseSource: { type: 'channel', sha256 },
     to: '0.3.0-rc.6' }; };
   return { f, calls };
 }
@@ -710,14 +708,14 @@ test('a dead owner reads as an interruption, and its 「续跑」 adopts the ope
   assert.deepEqual(calls, ['resume']);
   // The adopted intent carries the recorded command line: its requests run that entry, not a rebuilt launch argv.
   assert.deepEqual(f.intent?.op, { id: busyState.id, kind: 'upgrade', client: 'desktop',
-    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', cmd: busyState.cmd, releaseSource: { type: 'dev', sha256 },
+    releaseDir: '/opt/polyforge/releases/0.3.0-rc.6', cmd: busyState.cmd, releaseSource: { type: 'channel', sha256 },
     to: '0.3.0-rc.6' });
 });
 
 test('a start while the host is held says so, not that this client\'s own last operation is unfinished', async () => {
   const f = fixture();
   await f.deps.writeIntent({ op: { id: 'op_own', kind: 'upgrade', to: version, client: 'desktop',
-    releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 } } });
+    releaseDir: `${releases}/${version}`, releaseSource: { type: 'channel', sha256 } } });
   // The own operation was refused and ended; the host-op record now names the other client's live one.
   f.deps.poll = async () => ({ status: 'blocked', events: [], busy: { kind: 'upgrade', client: 'phone', startedAt: '2026-12-16T02:00:00Z',
     step: 'migrate', phase: 'running', to: version, id: 'op_foreign', attempt: 1, pid: 999, events: [] } });
@@ -734,7 +732,7 @@ test('a finished record still named by host-op.json shows nothing, whichever way
 test('a foreign operation also shows after this client\'s own operation reached its end', async () => {
   const { f } = busyFixture('busy');
   await f.deps.writeIntent({ op: { id: 'op_own', kind: 'upgrade', to: version, client: 'desktop',
-    releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 } } });
+    releaseDir: `${releases}/${version}`, releaseSource: { type: 'channel', sha256 } } });
   f.deps.poll = async () => ({ status: 'committed', events: [{ step: 'commit', ev: 'committed' }] });
   const progress = await new NativeRemote(f.deps).poll();
   assert.equal(progress?.status, 'blocked');
@@ -759,11 +757,20 @@ test('a pf of the account\'s own is one warn row, and none when its socket is de
 
 test('an outdated client is told to rebuild when it is a dev build, else to update', async () => {
   const f = fixture();
-  f.deps.version = async () => ({ version, minClient: '0.3.0-rc.6' });
-  f.deps.clientVersion = '0.3.0-rc.5-local.20261211T1200';
-  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建客户端（需要 0\.3\.0-rc\.6 或更新版本）。/);
+  f.deps.version = async () => ({ version: '0.3.0-dev.20261215.2', minClient: '0.3.1-rc.1' });
+  f.deps.clientVersion = '0.3.0-dev.20261211.1';
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建客户端（需要 0\.3\.1-rc\.1 或更新版本）。/);
   f.deps.clientVersion = '0.3.0-rc.5';
-  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请先更新客户端（需要 0\.3\.0-rc\.6 或更新版本）。/);
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请先更新客户端（需要 0\.3\.1-rc\.1 或更新版本）。/);
+});
+
+test('a development client meets minClient by its base release', async () => {
+  const f = fixture();
+  f.deps.clientVersion = '0.3.0-dev.20261211.1';
+  f.deps.version = async () => ({ version: '0.3.0-dev.20261215.2', minClient: '0.3.0-rc.6' });
+  assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version: '0.3.0-dev.20261215.2' });
+  f.deps.version = async () => ({ version: '0.3.0-dev.20261215.2', minClient: '0.3.1-rc.1' });
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建客户端/);
 });
 
 test('connect preflight reads only connection info and never runs install-only commands', async () => {
@@ -815,26 +822,48 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
 
 test('connect preflight names the required client version and whether this client is a dev build', async () => {
   const f = fixture(); const base = f.deps.exec;
+  const devHost = '0.3.0-dev.20261215.2';
   f.deps.exec = async (argv, stdin) => {
-    if (argv.join(' ') === `cat -- ${releases}/${previous.current}/.release.json`)
-      return { code: 0, stderr: '', stdout: JSON.stringify({ version: previous.current, minClient: '0.3.0-rc.9', source: { type: 'dev', sha256 } }) };
+    const line = argv.join(' ');
+    if (line === 'readlink -- /opt/polyforge/current') return { code: 0, stdout: `releases/${devHost}\n`, stderr: '' };
+    if (line === `cat -- ${releases}/${devHost}/.release.json`)
+      return { code: 0, stderr: '', stdout: JSON.stringify({ version: devHost, minClient: '0.3.1-rc.1', source: { type: 'channel', sha256 } }) };
     return base(argv, stdin);
   };
-  f.deps.clientVersion = '0.3.0-rc.5-local.20261211T0930';
+  f.deps.clientVersion = '0.3.0-dev.20261211.1';
   const dev = await new NativeRemote(f.deps).preflight();
   assert.equal(dev.installedIncompatible, true);
-  assert.deepEqual(dev.connect?.incompatible, { installed: previous.current, minHost: '0.3.0-rc.4', clientNeed: '0.3.0-rc.9', clientDev: true });
+  assert.deepEqual(dev.connect?.incompatible, { installed: devHost, minHost: '0.3.0-rc.4', clientNeed: '0.3.1-rc.1', clientDev: true });
   f.deps.clientVersion = '0.3.0-rc.5';
   const stable = await new NativeRemote(f.deps).preflight();
   assert.equal(stable.connect?.incompatible?.clientDev, false);
 });
+
+test('a development client with a non-development host installed reports that it needs reinstalling', async () => {
+  const f = fixture();
+  f.deps.clientVersion = '0.3.0-dev.20261211.1';
+  const devVersion = '0.3.0-dev.20261215.2';
+  f.deps.catalogue = async () => ({ version: devVersion, sha256: channelSha, url: channelUrl.replace(channelVersion, devVersion), channel: 'dev' });
+  const flow = new NativeRemote(f.deps);
+  const check = await flow.preflight(undefined, { full: true });
+  assert.equal(check.installed, previous.current);
+  assert.equal(check.installedIncompatible, true);
+  assert.equal(check.installedReinstall, true);
+  assert.deepEqual(check.connect?.incompatible, { installed: previous.current, minHost: '0.3.0-rc.4', reinstall: true, clientDev: true });
+  assert.deepEqual(check.versions, [{ version: devVersion, source: { type: 'channel', channel: 'dev' } }]);
+  await flow.start({ kind: 'upgrade', version: devVersion });
+  const started = launched(f.intent);
+  assert.equal(started.kind === 'upgrade' && started.to, devVersion);
+  assert.equal(started.releaseSource.type, 'channel');
+});
+
 test('a full root preflight filters out the version already running on the host', async () => {
   const f = fixture(); const base = f.deps.exec;
   f.deps.exec = async (argv, stdin) => {
     const line = argv.join(' ');
     if (line === 'readlink -- /opt/polyforge/current') return { code: 0, stdout: `releases/${version}\n`, stderr: '' };
     if (line === `cat -- ${releases}/${version}/.release.json`) return { code: 0, stderr: '',
-      stdout: JSON.stringify({ version, minClient: '0.3.0-rc.4', source: { type: 'dev', sha256 } }) };
+      stdout: JSON.stringify({ version, minClient: '0.3.0-rc.4', source: { type: 'channel', sha256 } }) };
     return base(argv, stdin);
   };
   const check = await new NativeRemote(f.deps).preflight(undefined, { full: true });

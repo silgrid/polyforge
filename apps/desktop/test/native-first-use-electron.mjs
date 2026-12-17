@@ -93,14 +93,14 @@ try {
     const { action } = window.polyforgeLauncher.nativeSetup;
     return await Promise.all([
       action(id, { action: 'exec', argv: ['fixture-must-not-execute'] }),
-      action(id, { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.5-local.20261211T1200' } }),
-      action(id, { action: 'start', start: { kind: 'install', version: '0.3.0-rc.5-local.20261211T1200' } }),
+      action(id, { action: 'start', start: { kind: 'upgrade', version: '0.3.0-dev.20261211.1' } }),
+      action(id, { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1' } }),
     ]);
   }, session.session);
   assert.deepEqual(results.map(result => result.code), ['not-found', 'not-found', 'cancelled']);
   const confirmations = await application.evaluate(() => Reflect.get(globalThis, 'fixtureConfirmations'));
   assert.equal(confirmations.length, 1);
-  assert.equal(confirmations[0].message, `在 root@127.0.0.1:${ssh.address().port} 安装到 0.3.0-rc.5-local.20261211T1200？`);
+  assert.equal(confirmations[0].message, `在 root@127.0.0.1:${ssh.address().port} 安装到 0.3.0-dev.20261211.1？`);
   assert.deepEqual([confirmations[0].defaultId, confirmations[0].cancelId], [0, 0]);
 
   const launcherUrl = launcher.url();

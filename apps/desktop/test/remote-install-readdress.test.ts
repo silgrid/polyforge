@@ -13,7 +13,7 @@ import { code, installer, session, sshServer } from './remote-install-fixture.ts
 const hostId = 'r-0123456789abcdef';
 const version = '0.3.0-rc.5';
 const opId = 'op_20261211T093000Z_ab12';
-const source = { type: 'dev', sha256: 'a'.repeat(64) } as const;
+const source = { type: 'channel', sha256: 'a'.repeat(64) } as const;
 const oldOrigin = 'https://old.example:8443';
 const newOrigin = 'https://new.example:8443';
 const desktop: NativeDesktop = {

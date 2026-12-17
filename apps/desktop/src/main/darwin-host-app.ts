@@ -8,13 +8,14 @@ import {
 } from '@polyforge/host';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
+import { isDevVersion } from '@polyforge/contract';
 import {
   darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostPort, hostTailscaleEnabled,
   macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached,
   stationLogExcerpt, startDarwinHost, type DarwinHostPaths, type DarwinMenuState,
 } from './darwin-host.ts';
 import {
-  currentRelease, darwinOp, darwinReaddress, isDevHostBuild, localHostOffer, newestDevBuild, prepareDarwinRelease,
+  currentRelease, darwinOp, darwinReaddress, localHostOffer, prepareDarwinRelease,
   preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact, type OpChild, type OpLaunch,
 } from './darwin-host-release.ts';
 import { parseHostOpState } from './hostop-transport.ts';
@@ -37,7 +38,7 @@ export type DarwinAppDeps = {
   login: LoginItemApp;
   blocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): void };
   fetch(url: string): Promise<Response>;
-  /** The signed channel's darwin/arm64 host, already verified by the caller. */
+  /** The signed channel's darwin/arm64 host (the dev channel for a development client), already verified by the caller. */
   channel(): Promise<DarwinArtifact | undefined>;
   /** Called after each change of the menu state (a phase change, an install step), so the launcher's row follows it. */
   changed?(): void;
@@ -48,7 +49,7 @@ export type DarwinAppDeps = {
   /** Registers the built-in node's IPC handlers; the main process passes Electron's ipcMain (a test has none). */
   ipc?: { handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void };
   platform?: string;
-  /** The app's own version: a `-local.` one is a developer build, which only developer host packages match. */
+  /** The app's own version: one containing the development marker reads only the dev channel. */
   clientVersion?: string;
   start?: typeof startDarwinHost;
   launch?: OpLaunch;
@@ -69,8 +70,6 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   let preparing = false;
   // The operation under way (or just finished): the launcher's local row reads it through op() on each announce.
   let opView: LocalOpView | undefined;
-  // Why the last refresh found no offer, when only a developer package would match this client.
-  let needDevBuild = false;
 
   // The host's own Tailscale node: the phones' way in. Login and Serve run here in the app; the address rewrite is a
   // hostop readdress, which restarts the station through the hold file while the supervisor keeps the services.
@@ -184,20 +183,16 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   async function refreshOffer() {
     const current = await currentRelease(paths);
     const channel = await deps.channel().catch(() => undefined);
-    const dev = await newestDevBuild(paths);
-    const offer = localHostOffer(current, deps.clientVersion ?? '', dev, channel, await preparedRelease(paths));
+    const offer = localHostOffer(current, deps.clientVersion ?? '', channel, await preparedRelease(paths));
     state.offer = offer?.version;
-    // A developer client without a developer build cannot run the channel's package: the row says so when the
-    // user asks for an install — not as a notification on every offer refresh.
-    needDevBuild = !offer && channel !== undefined && dev === undefined
-      && isDevHostBuild(deps.clientVersion ?? '') && !isDevHostBuild(channel.version);
+    state.reinstall = isDevVersion(deps.clientVersion ?? '') && current !== '' && !isDevVersion(current);
     const previous = await readFile(join(paths.hostDir, 'previous.json'), 'utf8').then(JSON.parse, () => undefined);
     state.previous = previous?.current === current ? previous.version : undefined;
     return offer;
   }
 
   /** The package download's own progress: each chunk's arrival moves the row's view, at most once a second (the
-   * operation's own poll rhythm). The dev-build copy reports nothing — the row keeps its 正在准备 line. */
+   * operation's own poll rhythm). */
   function downloadFetch(url: string): Promise<Response> {
     return deps.fetch(url).then(response => {
       const body = response?.body;
@@ -336,9 +331,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
         try {
           const offer = await refreshOffer();
           if (!offer) {
-            // The row's own progress area carries the reason (the retry button runs the same install again once a
-            // matching package is in place); a system notification would repeat on every refresh.
-            const reason = needDevBuild ? WORKSTATION_COPY.launcher.localOp.needDevBuild : '没有可安装的本机主机版本。';
+            // The row's own progress area carries the reason; a system notification would repeat on every refresh.
+            const reason = '没有可安装的本机主机版本。';
             opView = { ...opView!, done: 'failed', code: reason };
             render();
             return;

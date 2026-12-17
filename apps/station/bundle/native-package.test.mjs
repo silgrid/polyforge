@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('./native-package.mjs', import.meta.url));
-const version = '0.3.0-rc.5-local.20261211T0930';
+const version = '0.3.0-dev.20261211.1';
 const commit = 'a'.repeat(40);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -81,8 +81,8 @@ test('Darwin arm64 packages pf-pty, and retention keeps three published dev pair
   const f = fixture(t);
   const { readNativeRelease } = await import('@polyforge/host');
   function older(os) {
-    return ['0910', '0920', '0925'].flatMap(time => {
-      const name = `polyforge-host-${version.replace('0930', time)}-${os}-arm64.tar`;
+    return ['20261208.1', '20261209.1', '20261210.1'].flatMap(stamp => {
+      const name = `polyforge-host-0.3.0-dev.${stamp}-${os}-arm64.tar`;
       return [name, `${name}.sha256`];
     });
   }

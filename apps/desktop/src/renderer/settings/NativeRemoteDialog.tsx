@@ -388,6 +388,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   // The screens: the derivation is a pure function (install-progress.ts), keyed on the install this visit owns.
   const failedChecks = check ? check.checks.some(row => row.status === 'fail') : false;
   const incompatible = check?.installedIncompatible === true || check?.connect?.incompatible !== undefined;
+  const reinstall = check?.installedReinstall === true || check?.connect?.incompatible?.reinstall === true;
   const clientNeed = check?.connect?.incompatible?.clientNeed;
   const clientBlocked = clientNeed !== undefined;
   const clientDev = check?.connect?.incompatible?.clientDev === true;
@@ -460,7 +461,9 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
             <CommandBlock label={row.message} text={checkFixes[row.id]!(ordinary)} />}
         </li>)}
       </ul>}
-      {incompatible && !clientBlocked && <p className="native-wizard-installed off">{wizardCopy.installedIncompatibleLine(check.installed ?? check.connect.version)}</p>}
+      {reinstall && !clientBlocked
+        ? <p className="native-wizard-installed off">{wizardCopy.needsReinstall(check.installed ?? check.connect.version)}</p>
+        : incompatible && !clientBlocked && <p className="native-wizard-installed off">{wizardCopy.installedIncompatibleLine(check.installed ?? check.connect.version)}</p>}
       {check.rootInstall && ordinary && <p role="alert">{wizardCopy.rootInstallBlocked}</p>}
       {error && <p role="alert">{error}</p>}
       <footer className="native-wizard-foot">
@@ -474,7 +477,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
           ? <Button kind="primary" disabled>{wizardCopy.connectExisting}</Button>
           : incompatible
             ? <Button kind="primary" busy={action.isBusy('upgrade')} disabled={pending || failedChecks || rootBlocked || !nameValid || auto}
-              onClick={upgradeHost}>{wizardCopy.upgradeHost}</Button>
+              onClick={upgradeHost}>{reinstall ? wizardCopy.reinstallHost : wizardCopy.upgradeHost}</Button>
             : <Button kind="primary" busy={action.isBusy('open')} disabled={pending || failedChecks || !connectable || rootBlocked || !nameValid || auto}
               onClick={openHost}>{wizardCopy.connectExisting}</Button>}
       </footer>
@@ -492,7 +495,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       </ul>}
       {check && !failedChecks && <>
         {check.installed !== undefined && <p className={incompatible ? 'native-wizard-installed off' : 'native-wizard-installed'}>
-          {incompatible ? wizardCopy.installedIncompatibleLine(check.installed) : wizardCopy.installedLine(check.installed)}</p>}
+          {reinstall ? wizardCopy.needsReinstall(check.installed)
+            : incompatible ? wizardCopy.installedIncompatibleLine(check.installed) : wizardCopy.installedLine(check.installed)}</p>}
         <h4>{wizardCopy.externalTitle}</h4>
         <div className="native-wizard-row2">
           <Field label={wizardCopy.externalAddress} hint={wizardCopy.externalAddressHint} className="native-wizard-grow">
@@ -512,8 +516,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
             <input type="radio" name={`${ids}-version`} checked={item.version === candidate} disabled={pending || item.incompatible !== undefined}
               onChange={() => setCandidate(item.version)} />
             <b>{item.version}</b>
-            <span className="native-wizard-tag">{item.source.type === 'dev' ? checkCopy.devTag : checkCopy.channelTag(item.source.channel)}</span>
-            {item.source.type === 'dev' && <span className="native-wizard-sub">{checkCopy.devSource}</span>}
+            <span className="native-wizard-tag">{item.source.channel === 'dev' ? checkCopy.devTag : checkCopy.channelTag(item.source.channel)}</span>
+            {item.source.channel === 'dev' && <span className="native-wizard-sub">{checkCopy.devSource}</span>}
             {item.incompatible !== undefined && <span className="native-wizard-sub">{item.incompatible}</span>}
           </label>)}
         </div> : <p className="desktop-field-hint">{wizardCopy.noVersions}</p>}

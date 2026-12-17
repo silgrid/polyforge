@@ -3,7 +3,7 @@ import { constants, accessSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync,
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { identityArgs, identityFor, isDevClient } from './client-identity.mjs';
+import { identityArgs, identityFor, isDevClient, validateAppRelease } from './client-identity.mjs';
 
 if (process.platform !== 'linux' || process.arch !== 'x64') {
   throw new Error('Linux client packaging requires Linux amd64.');
@@ -12,6 +12,7 @@ process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const require = createRequire(import.meta.url);
 const { name, version, desktopName, build, devDependencies } = JSON.parse(readFileSync('package.json', 'utf8'));
 const dev = isDevClient(process.env);
+const appRelease = validateAppRelease(process.env.PF_APP_RELEASE, dev);
 const { productName } = identityFor(dev, build);
 const identity = identityArgs(dev);
 // A dev install sits beside the rc one under the same app root: its own version directory and desktop entry.
@@ -42,6 +43,7 @@ try {
   chmodSync(profile, 0o644);
   copyFileSync('assets/linux/launch.sh', join(app, 'launch.sh'));
   chmodSync(join(app, 'launch.sh'), 0o755);
+  if (appRelease) writeFileSync(join(app, 'resources/release.json'), JSON.stringify({ version: appRelease }) + '\n', { flag: 'wx' });
   // The desktop file and Exec parser both unescape backslashes before passing the command to sh.
   writeFileSync(join(app, desktopFile), `[Desktop Entry]
 Type=Application

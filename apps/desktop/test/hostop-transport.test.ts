@@ -371,7 +371,7 @@ test('a real stuck record with a failed event and a dead owner reads as an inter
 
 test('rollback verifies the selected release and the distinct target before executing', async () => {
   const calls: string[] = [];
-  const targetSource = { type: 'dev', sha256: 'cd'.repeat(32) } as const;
+  const targetSource = { type: 'channel', sha256: 'cd'.repeat(32) } as const;
   const rollback = { ...op, kind: 'rollback', to: state.from, snapshot: 'snap-1', targetSource } as const;
   const transport: HostOpTransport = {
     async exec(argv) {

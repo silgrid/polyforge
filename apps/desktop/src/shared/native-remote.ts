@@ -1,4 +1,5 @@
-import { compareHostVersions, parseHostVersion } from '@polyforge/contract';
+import { clientMinVersion, compareHostVersions, isDevVersion, parseHostVersion, releaseVersion } from '@polyforge/contract';
+import type { ChannelName } from '@polyforge/contract';
 import { X509Certificate } from 'node:crypto';
 import { parseHostCert } from '@polyforge/host';
 import type { HostOpEvent, HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
@@ -13,16 +14,14 @@ const stateDir = '/var/lib/polyforge/station';
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
 const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 
-/** The install candidates a preflight lists, newest first: every dev build of the host's directory and the
- * channel's signed one, each marked with the sentence the grayed card shows when it is below the client's
- * minimum host version (the channel catalogue has already dropped what this client's build cannot manage). */
-export function nativeVersionCandidates(minHost: string, dev: readonly string[],
+/** The install candidates a preflight lists, newest first: the channel's signed one, marked with the sentence the
+ * grayed card shows when it is below the client's minimum host version. */
+export function nativeVersionCandidates(minHost: string,
   channel: NativeChannelCandidate | null | undefined): NativeVersionCandidate[] {
-  const candidates: NativeVersionCandidate[] = [...new Set(dev)].map(version => ({ version, source: { type: 'dev' as const } }));
-  if (channel && !candidates.some(item => item.version === channel.version))
-    candidates.push({ version: channel.version, source: { type: 'channel', channel: channel.channel } });
+  const candidates: NativeVersionCandidate[] = channel
+    ? [{ version: channel.version, source: { type: 'channel', channel: channel.channel } }] : [];
   return candidates.sort((a, b) => compareHostVersions(b.version, a.version))
-    .map(item => compareHostVersions(item.version, minHost) < 0
+    .map(item => compareHostVersions(clientMinVersion(item.version), clientMinVersion(minHost)) < 0
       ? { ...item, incompatible: WORKSTATION_COPY.check.needNewerHost(minHost) } : item);
 }
 export class NativeClientError extends Error {}
@@ -32,7 +31,7 @@ export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; messag
  * it, the sentence the grayed card shows. */
 export type NativeVersionCandidate = {
   version: string;
-  source: { type: 'dev' } | { type: 'channel'; channel: 'release' | 'rc' };
+  source: { type: 'channel'; channel: ChannelName };
   /** The reason this one is below the minimum host version this client can manage; absent = installable. */
   incompatible?: string;
 };
@@ -45,14 +44,16 @@ export type NativeConnectInfo = {
   /** Which layout the logged-in account sees. */
   owner: 'root' | 'account' | 'other';
   cert?: { fingerprint256: string; validTo?: string };
-  /** `clientNeed` is the host's minClient when this client is too old for it; `clientDev` says whether this client is a dev build. */
-  incompatible?: { installed: string; minHost: string; clientNeed?: string; clientDev?: boolean };
+  /** `clientNeed` is the host's minClient when this client is too old for it; `clientDev` says whether this client is a dev build; `reinstall` says a dev client must reinstall a non-dev host. */
+  incompatible?: { installed: string; minHost: string; clientNeed?: string; clientDev?: boolean; reinstall?: true };
 };
 export type NativePreflight = { mode: 'install' | 'connect'; checks: NativeCheck[]; versions: NativeVersionCandidate[]; previous?: NativePrevious; port?: number;
   /** The release the host currently runs: the candidates never list it, but a same-version interruption may resume on it. */
   installed?: string;
   /** The installed release is below this client's minimum host version: shown grayed, no 「连接」. */
   installedIncompatible?: true;
+  /** A development client found a non-development host installed: it needs reinstalling. */
+  installedReinstall?: true;
   /** Minimum connection-screen details when mode='connect' (or an installed host was found during a full check). */
   connect?: NativeConnectInfo;
   /** An ordinary account found a root-owned host installation. */
@@ -63,12 +64,12 @@ export type NativeStart =
   | { kind: 'install'; version: string; address: string; port?: number }
   | { kind: 'upgrade'; version: string }
   | { kind: 'rollback'; previous: NativePrevious };
-type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
-/** The newest signed host bundle of the client's channel and the steadier ones that this client can manage. */
-export type NativeChannelCandidate = { version: string; sha256: string; url: string; channel: 'release' | 'rc' };
+type ReleaseSource = { type: 'channel'; sha256: string };
+/** The newest signed host bundle of the client's channel (the dev channel for a development client) it can manage. */
+export type NativeChannelCandidate = { version: string; sha256: string; url: string; channel: ChannelName };
 /** What the card shows: a version unpacked on the host, waiting for the user's click. */
-export type NativePrepared = { version: string; source: { type: 'dev' } | { type: 'channel'; channel: 'release' | 'rc' } };
-type Artifact = { version: string; sha256: string; source: { type: 'dev'; path: string } | { type: 'channel'; url: string } };
+export type NativePrepared = { version: string; source: { type: 'channel'; channel: ChannelName } };
+type Artifact = { version: string; sha256: string; source: { type: 'channel'; url: string } };
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
   { to: string } & ({ kind: 'install'; address: string; port: number; aihubPort: number } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
   { from: string } & ({ kind: 'uninstall'; deleteData?: true } | { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' } |
@@ -246,7 +247,7 @@ const platformOf = (machine: string | undefined): NativePlatform | undefined =>
 function releaseSource(meta: unknown): ReleaseSource | undefined {
   if (!isRecord(meta) || !isRecord(meta.source)) return;
   const { type, sha256 } = meta.source;
-  if ((type === 'dev' || type === 'channel') && typeof sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(sha256)) return { type, sha256 };
+  if (type === 'channel' && typeof sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(sha256)) return { type, sha256 };
 }
 
 // Replaces <state>/host/prepared.json atomically, then removes the previous unclicked release unless it is current,
@@ -316,21 +317,6 @@ export class NativeRemote {
     return { origin, ...(cert !== undefined && { cert }) };
   }
 
-  private async catalog(platform: NativePlatform) {
-    const arch = platform.split('/')[1];
-    const passwd = this.account ? undefined : (await this.output('getent', 'passwd', '0'))?.split(':');
-    const home = this.account?.home ?? passwd?.[5];
-    if ((!this.account && passwd?.[2] !== '0') || !home || !/^\/(?:[\w.-]+\/)*[\w.-]+$/.test(home) || home.split('/').some(part => part === '.' || part === '..')) return [];
-    const dir = `${home}/.polyforge/dev-builds/host`;
-    const suffix = `-linux-${arch}.tar`;
-    const list = await this.output('find', dir, '-maxdepth', '1', '-type', 'f', '-name', `polyforge-host-*${suffix}`, '-printf', '%f\\n');
-    return [...new Set((list ?? '').split('\n'))].flatMap(file => {
-      const version = file.slice('polyforge-host-'.length, -suffix.length);
-      return file.startsWith('polyforge-host-') && file.endsWith(suffix) && parseHostVersion(version)?.local
-        ? [{ version, platform, path: `${dir}/${file}`, file }] : [];
-    }).sort((a, b) => compareHostVersions(b.version, a.version));
-  }
-
   private async previous(): Promise<NativePrevious | undefined> {
     const current = await this.output('readlink', '--', `${this.installDir}/current`);
     if (!current) return;
@@ -388,11 +374,15 @@ export class NativeRemote {
       ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
     const current = (ordinary ? owner : root) ? await this.currentVersion() : undefined;
     const usable = platform && (root || ordinary);
-    const [artifacts, channel] = usable ? await Promise.all([this.catalog(platform), this.deps.catalogue(platform).catch(() => undefined)]) : [[], null];
-    if (usable) check('channel', channel !== undefined, '已读取更新频道。', '暂时连不上频道；仍可安装开发版。', 'warn');
-    const newer = (version: string) => !current || compareHostVersions(version, current) > 0;
-    return { checks, artifacts: artifacts.filter(item => newer(item.version)), channel: channel && newer(channel.version) ? channel : undefined,
-      previous: root || current ? await this.previous() : undefined, ports };
+    const channel = usable ? await this.deps.catalogue(platform).catch(() => undefined) : null;
+    if (usable) check('channel', channel !== undefined, '已读取更新频道。', '暂时连不上更新频道，无法列出可安装版本。', 'warn');
+    const devClient = isDevVersion(this.deps.clientVersion);
+    const reinstall = devClient && current !== undefined && !isDevVersion(current);
+    const parsedCurrent = current !== undefined && parseHostVersion(current) !== undefined;
+    const candidate = channel && isDevVersion(channel.version) === devClient ? channel : undefined;
+    const newer = (version: string) => !current || reinstall || !parsedCurrent || compareHostVersions(version, current) > 0;
+    return { checks, channel: candidate && newer(candidate.version) ? candidate : undefined,
+      previous: root || current ? await this.previous() : undefined, ports, reinstall };
   }
 
   /** An ordinary account sees a root-owned installation only through a resolvable /opt/polyforge/current. */
@@ -403,7 +393,7 @@ export class NativeRemote {
   private async versionAt(installDir: string): Promise<string | undefined> {
     const r = await this.deps.exec(['readlink', '--', `${installDir}/current`], null);
     const current = r.code === 0 && !r.stderr ? /^releases\/([^\r\n]+)\n?(?![\s\S])/.exec(r.stdout)?.[1] : undefined;
-    return current && parseHostVersion(current) ? current : undefined;
+    return current && releaseVersion.test(current) ? current : undefined;
   }
 
   private async releaseMinClient(installDir: string, version: string): Promise<string | undefined> {
@@ -419,11 +409,18 @@ export class NativeRemote {
     try { fallback = new URL(origin ?? 'https://localhost').hostname; } catch { /* empty */ }
     const hostname = hostnameRaw?.replace(/\r?\n$/, '').trim() || fallback;
     const minClient = await this.releaseMinClient(installDir, version);
-    const clientDev = Boolean(parseHostVersion(this.deps.clientVersion)?.local);
-    const incompatible = compareHostVersions(version, this.deps.minHost) < 0
-      ? { installed: version, minHost: this.deps.minHost }
-      : minClient && parseHostVersion(this.deps.clientVersion) && compareHostVersions(this.deps.clientVersion, minClient) < 0
-        ? { installed: version, minHost: this.deps.minHost, clientNeed: minClient, clientDev } : undefined;
+    const devClient = isDevVersion(this.deps.clientVersion);
+    const parsedVersion = parseHostVersion(version);
+    const clientParsed = parseHostVersion(this.deps.clientVersion);
+    const incompatible = devClient && !isDevVersion(version)
+      ? { installed: version, minHost: this.deps.minHost, reinstall: true as const, clientDev: true }
+      : !parsedVersion
+        ? { installed: version, minHost: this.deps.minHost }
+        : compareHostVersions(clientMinVersion(version), clientMinVersion(this.deps.minHost)) < 0
+          ? { installed: version, minHost: this.deps.minHost }
+          : minClient && parseHostVersion(minClient) && clientParsed &&
+            compareHostVersions(clientMinVersion(this.deps.clientVersion), clientMinVersion(minClient)) < 0
+            ? { installed: version, minHost: this.deps.minHost, clientNeed: minClient, clientDev: devClient } : undefined;
     return { version, origin: origin ?? '', hostname, owner, ...(cert !== undefined && { cert }),
       ...(incompatible !== undefined && { incompatible }) } satisfies NativeConnectInfo;
   }
@@ -454,8 +451,9 @@ export class NativeRemote {
     if (ordinary && rootInstall) checks.push({ id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
     const connect = await this.connectInfo(version, installDirUsed, hostDir, owner);
     const incompatible = connect.incompatible !== undefined;
+    const reinstall = connect.incompatible?.reinstall === true;
     return { mode: 'connect', checks, versions: [], installed: version,
-      ...(incompatible && { installedIncompatible: true as const }), connect,
+      ...(incompatible && { installedIncompatible: true as const }), ...(reinstall && { installedReinstall: true as const }), connect,
       ...(ordinary && rootInstall && { rootInstall: true as const }) };
   }
 
@@ -464,24 +462,27 @@ export class NativeRemote {
   async preflight(userPort?: number, options: { full?: boolean } = {}): Promise<NativePreflight> {
     const ordinary = this.account;
     const own = await this.installed();
+    const ownRaw = await this.currentVersion();
     const rootSeen = await this.rootLayoutSeen();
     const rootVersion = rootSeen ? await this.versionAt(installDir) : undefined;
-    const hostVersion = own?.version ?? rootVersion;
+    const hostVersion = ownRaw ?? rootVersion;
     if (hostVersion && options.full !== true) {
-      return this.connectPreflight(hostVersion, own ? this.installDir : installDir, own ? this.hostDir : `${stateDir}/host`,
-        ordinary ? (own ? 'account' : 'root') : 'root', !own && rootSeen);
+      return this.connectPreflight(hostVersion, ownRaw ? this.installDir : installDir, ownRaw ? this.hostDir : `${stateDir}/host`,
+        ordinary ? (ownRaw ? 'account' : 'root') : 'root', !ownRaw && rootSeen);
     }
-    const { checks, artifacts, channel, previous, ports } = await this.gather(userPort);
+    const { checks, channel, previous, ports, reinstall } = await this.gather(userPort);
     if (ordinary && rootSeen) {
       checks.push({ id: 'root-install', status: 'fail', message: WORKSTATION_COPY.wizard.rootInstallBlocked });
     }
-    const versions = nativeVersionCandidates(this.deps.minHost, artifacts.map(item => item.version), channel);
-    const installedVersion = own?.version;
+    const versions = nativeVersionCandidates(this.deps.minHost, channel);
+    const installedVersion = ownRaw ?? own?.version;
     const connect = installedVersion
       ? await this.connectInfo(installedVersion, this.installDir, this.hostDir, ordinary ? 'account' : 'root') : undefined;
     const incompatible = connect?.incompatible !== undefined;
+    const needsReinstall = reinstall || connect?.incompatible?.reinstall === true;
     return { mode: 'install', checks, versions,
-      ...(installedVersion && { installed: installedVersion, ...(incompatible && { installedIncompatible: true as const }) }),
+      ...(installedVersion && { installed: installedVersion, ...(incompatible && { installedIncompatible: true as const }),
+        ...(needsReinstall && { installedReinstall: true as const }) }),
       ...(connect !== undefined && { connect }),
       ...(ordinary && rootSeen && { rootInstall: true as const }),
       ...(previous && { previous }), ...(ports && { port: ports.port }) };
@@ -614,13 +615,6 @@ export class NativeRemote {
     return this.versionAt(this.installDir);
   }
 
-  private async devDigest(artifact: { path: string; file: string }) {
-    const digest = await this.output('cat', '--', `${artifact.path}.sha256`);
-    const match = /^([a-fA-F0-9]{64})(?:[ \t]+\*?([^\r\n]+))?$/.exec(digest ?? '');
-    if (!match || match[2] && match[2] !== artifact.file) throw new NativeClientError('开发版的 SHA-256 文件不存在或格式无效。');
-    return match[1].toLowerCase();
-  }
-
   private async release(version: string) {
     const meta = json(await this.output('cat', '--', `${this.releases}/${version}/.release.json`) ?? '');
     const source = releaseSource(meta);
@@ -640,7 +634,12 @@ export class NativeRemote {
     const to = input.version;
     if (input.kind === 'upgrade') {
       const from = await this.currentVersion();
-      if (!from || compareHostVersions(to, from) <= 0) throw new NativeClientError('升级需要一个比当前版本更新的版本。');
+      if (!from) throw new NativeClientError('升级需要一个比当前版本更新的版本。');
+      const devClient = isDevVersion(this.deps.clientVersion);
+      const reinstall = devClient && !isDevVersion(from);
+      if (reinstall ? !isDevVersion(to) : compareHostVersions(to, from) <= 0) {
+        throw new NativeClientError(reinstall ? '需要重新安装开发版主机。' : '升级需要一个比当前版本更新的版本。');
+      }
       // An upgrade reuses a release already unpacked on the host, such as the one the update card prepared.
       const found = await this.release(to);
       if (found) {
@@ -648,13 +647,10 @@ export class NativeRemote {
         return { to, releaseDir: `${this.releases}/${to}`, releaseSource: found.source, ports: undefined };
       }
     }
-    const { checks, artifacts, channel, ports } = await this.gather(input.kind === 'install' ? input.port : undefined);
+    const { checks, channel, ports } = await this.gather(input.kind === 'install' ? input.port : undefined);
     if (failed(checks)) throw new NativeClientError('主机预检未通过，请重新检查。');
-    const dev = artifacts.find(item => item.version === to);
-    let artifact: Artifact;
-    if (dev) artifact = { version: to, sha256: await this.devDigest(dev), source: { type: 'dev', path: dev.path } };
-    else if (channel?.version === to) artifact = { version: to, sha256: channel.sha256, source: { type: 'channel', url: channel.url } };
-    else throw new NativeClientError('找不到选定的版本，请重新检查。');
+    if (channel?.version !== to) throw new NativeClientError('找不到选定的版本，请重新检查。');
+    const artifact: Artifact = { version: to, sha256: channel.sha256, source: { type: 'channel', url: channel.url } };
     return { to, ...await this.fetch(artifact), ports };
   }
 
@@ -669,22 +665,25 @@ export class NativeRemote {
   }
 
   /**
-   * §5.2 steps 1–3, run in the background: the newest version above the current one from the host's dev directory and
-   * the channels, fetched and unpacked, then recorded in <state>/host/prepared.json for the update card. The record is
-   * not a lock: any operation may start meanwhile, and the next preparation overwrites it.
+   * §5.2 steps 1–3, run in the background: the newest version above the current one from the channel, fetched and
+   * unpacked, then recorded in <state>/host/prepared.json for the update card. The record is not a lock: any operation
+   * may start meanwhile, and the next preparation overwrites it.
    */
   async prepareUpdate(): Promise<NativePrepared | null> {
     const current = await this.currentVersion();
     const platform = platformOf(await this.output('uname', '-sm'));
     if (!current || !platform) return null;
-    const [dev, channel] = await Promise.all([this.catalog(platform), this.deps.catalogue(platform).catch(() => null)]);
-    const newest = pickOffer<NativeChannelCandidate | typeof dev[number]>(current, channel, dev[0]);
+    const devClient = isDevVersion(this.deps.clientVersion);
+    if (current && !parseHostVersion(current)) return null;
+    if (devClient && !isDevVersion(current)) return null;
+    const found = await this.deps.catalogue(platform).catch(() => null);
+    const channel = found && isDevVersion(found.version) === devClient ? found : null;
+    const newest = pickOffer(current, channel);
     if (!newest) return null;
-    const artifact: Artifact = 'url' in newest ? { version: newest.version, sha256: newest.sha256, source: { type: 'channel', url: newest.url } }
-      : { version: newest.version, sha256: await this.devDigest(newest), source: { type: 'dev', path: newest.path } };
+    const artifact: Artifact = { version: newest.version, sha256: newest.sha256, source: { type: 'channel', url: newest.url } };
     if (await this.rolledBack(artifact.version, artifact.sha256)) return null;
     const { releaseDir } = await this.fetch(artifact);
-    const prepared: NativePrepared = { version: artifact.version, source: 'url' in newest ? { type: 'channel', channel: newest.channel } : { type: 'dev' } };
+    const prepared: NativePrepared = { version: artifact.version, source: { type: 'channel', channel: newest.channel } };
     const record = { v: 1, version: prepared.version, source: { ...prepared.source, sha256: artifact.sha256 }, release: releaseDir };
     const written = await this.deps.exec(['sh', '-c', writePrepared, 'native-prepared', this.hostDir, JSON.stringify(record), this.installDir, prepared.version], null);
     if (written.code !== 0) throw new NativeClientError('无法写入主机的准备记录。');
@@ -696,12 +695,16 @@ export class NativeRemote {
     const record = json(await this.output('cat', '--', `${this.hostDir}/prepared.json`) ?? '');
     const current = await this.currentVersion();
     if (!isRecord(record) || typeof record.version !== 'string' || !parseHostVersion(record.version) || !isRecord(record.source) || !current ||
-        compareHostVersions(record.version, current) <= 0) return null;
+        !parseHostVersion(current)) return null;
+    const devClient = isDevVersion(this.deps.clientVersion);
+    if (isDevVersion(record.version) !== devClient || isDevVersion(record.version) !== isDevVersion(current)) return null;
+    if (compareHostVersions(record.version, current) <= 0) return null;
     const { type, channel, sha256 } = record.source;
+    if (type !== 'channel' || typeof sha256 !== 'string') return null;
     const release = await this.release(record.version);
     if (!release || release.source.type !== type || release.source.sha256 !== sha256) return null;
-    if (type === 'dev') return { version: record.version, source: { type } };
-    return channel === 'release' || channel === 'rc' ? { version: record.version, source: { type: 'channel', channel } } : null;
+    if ((channel === 'dev') !== devClient) return null;
+    return channel === 'release' || channel === 'rc' || channel === 'dev' ? { version: record.version, source: { type: 'channel', channel } } : null;
   }
 
   async start(input: NativeStart): Promise<void> {
@@ -813,11 +816,13 @@ export class NativeRemote {
       throw new NativeClientError('无法确认原生主机的版本声明。');
     }
     if (!parseHostVersion(this.deps.clientVersion)) throw new NativeClientError('无法识别客户端的构建版本。');
-    if (compareHostVersions(this.deps.clientVersion, info.minClient) < 0) {
-      const dev = Boolean(parseHostVersion(this.deps.clientVersion)?.local);
+    if (compareHostVersions(clientMinVersion(this.deps.clientVersion), clientMinVersion(info.minClient)) < 0) {
+      const dev = isDevVersion(this.deps.clientVersion);
       throw new NativeClientError(WORKSTATION_COPY.wizard.clientUpdate(info.minClient, dev));
     }
-    if (compareHostVersions(info.version, this.deps.minHost) < 0) throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
+    if (compareHostVersions(clientMinVersion(info.version), clientMinVersion(this.deps.minHost)) < 0) {
+      throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
+    }
     return info.version;
   }
 

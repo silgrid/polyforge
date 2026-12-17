@@ -8,7 +8,7 @@ import { deletedReason, NativeRemote, type NativeDeps, type NativeIntent } from 
 const hostDir = '/var/lib/polyforge/station/host';
 const from = '0.3.0-rc.5';
 const releaseDir = `/opt/polyforge/releases/${from}`;
-const source = { type: 'dev', sha256: 'a'.repeat(64) } as const;
+const source = { type: 'channel', sha256: 'a'.repeat(64) } as const;
 const op = { kind: 'uninstall', id: 'fixture-op', releaseDir, client: 'desktop', from, releaseSource: source } as const;
 const argv = [`${releaseDir}/runtime/bin/node`, `${releaseDir}/hostop/hostop.mjs`, 'uninstall', '--op', op.id, '--from', from, '--client', op.client];
 const state = { v: 1, id: op.id, kind: op.kind, cmd: argv, pid: 7, pidStart: '10', bootId: '10101010-2020-3030-4040-505050505050',

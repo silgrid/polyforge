@@ -3,7 +3,9 @@
 **Host installation.** Choose the instructions for the host you are running:
 
 - **Linux native preview (phase A):** use a desktop build with the remote
-  native-host option and a trusted Linux host development bundle. Follow
+  native-host option and the signed dev channel (or a development client,
+  which reads only the dev channel and installs the newest development host
+  from the wizard). Follow
   [Linux native host operations](#linux-native-host-operations) for setup,
   upgrades and recovery. This is not an in-place update of a container host.
 - **Mac local host and existing container hosts:** start with the Mac app
@@ -32,7 +34,8 @@ workspace) are defined on the [concepts page](concepts.md).
   not a claim of real-host acceptance on both architectures.
 - **The Linux desktop app** is an amd64 archive unpacked to
   `~/.local/lib/polyforge-client/<version>/`
-  ([client README](../apps/desktop/README.md), 「Linux amd64 桌面客户端」). On a
+  ([client README](../apps/desktop/README.md), 「Linux amd64 桌面客户端」). A
+  development client reads only the dev channel for hosts and app updates. On a
   system with `kernel.apparmor_restrict_unprivileged_userns=1` (the Ubuntu
   24.04 default) its Chromium sandbox needs the AppArmor profile shipped in
   the archive: the app's `launch.sh` does not start until
@@ -57,9 +60,11 @@ workspace) are defined on the [concepts page](concepts.md).
 
 This is an opt-in development preview, not a channel install or a
 real-host acceptance result. It requires a desktop build with the native
-remote-host entry and a trusted, manually selected Linux development
-bundle. On a Mac the desktop app manages the remote Linux host and runs the
-local host itself. There is no standalone CLI installer. For existing container hosts, use the
+remote-host entry. A development client reads only the dev channel, so it
+lists and installs the latest development host directly from the wizard;
+other clients read their chosen update channel and the steadier ones. On a
+Mac the desktop app manages the remote Linux host and runs the local host
+itself. There is no standalone CLI installer. For existing container hosts, use the
 [legacy instructions](#install-a-container-host).
 
 The native client–host compatibility window starts at the first native
@@ -102,17 +107,15 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
    the signed catalogue of its update channel and the steadier ones,
    verifies the signature, keeps the newest version whose `minClient` it
    meets, and the target downloads the archive itself and checks its
-   SHA-256. For a development bundle, place your trusted
-   `polyforge-host-<version>-linux-<arch>.tar` and its same-name `.sha256`
-   sidecar in `~/.polyforge/dev-builds/host/` on the target, under the SSH
-   login's home, choosing `amd64` or `arm64` to match the target.
-   Development bundles are unsigned, so the digest does not establish who
-   built the package. Use only a build you trust to run as root.
+   SHA-256. A development client reads only the dev channel; its wizard
+   installs directly from there, with the version automatically the newest
+   development host on the dev channel. No host-side development bundle
+   directory is read.
 4. From an open host page in the desktop app, choose **远程 Linux 原生主机…**
    from the host menu. Use the client's SSH public key, already authorized
    for the install account (root or an ordinary account) on the target. Confirm the server fingerprint against a
    trusted source, then run **预检并列出版本** (preflight and list versions).
-   Select the channel version or the trusted development bundle, fill in
+   Select the channel version, fill in
    the host's **对外地址** (an IPv4 address or a DNS name, not an IPv6
    one) and — optionally — the page port, and choose **安装或修复** (install
    or repair). The install signs the host's own certificate for that
@@ -148,8 +151,8 @@ written. The install account owns the installation and state directories:
 root uses `/opt/polyforge` and `/var/lib/polyforge/station`; an ordinary
 account uses `~/.local/lib/polyforge` and
 `~/.local/state/polyforge/station`. The install downloads or copies the
-chosen bundle (a channel archive into `releases/.dl/`, or the development
-bundle), checks its SHA-256, unpacks it into `releases/<version>/` and runs
+chosen bundle (a channel archive into `releases/.dl/`), checks its
+SHA-256, unpacks it into `releases/<version>/` and runs
 the release's `hostop install`; it starts the supervisor process from
 `<install>/current` with the bundle's own Node. Work is not isolated by a
 container.
@@ -231,8 +234,11 @@ the registration does not stop pf from taking work for an existing mapping.
 
 ### Upgrade and roll back
 
-- **Upgrade:** put a newer trusted bundle and sidecar in the same directory,
-  select it in the native flow and start **upgrade**. The candidate bundle's
+- **Upgrade:** in the desktop app, choose the newer host version offered
+  from the signed channel (on a development client, the latest development
+  host from the dev channel) and start **upgrade**. A development client
+  whose installed host is not a development version reports that it needs
+  reinstalling. The candidate bundle's
   `hostop` pauses new work and waits for the host to be idle. It stops the
   services, snapshots the built-in AIHub, switches `current`, and migrates
   the store if the candidate's AIHub check reports pending schema versions.

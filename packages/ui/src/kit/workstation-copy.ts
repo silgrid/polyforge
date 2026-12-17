@@ -188,8 +188,6 @@ export const WORKSTATION_COPY = {
       installing: (version: string) => `正在安装 ${version}`,
       /** The log excerpt under a failed operation's reason (the engine's verdict line and the tail). */
       logTitle: '主机日志（末尾）：',
-      /** A developer client without a developer host package: where the matching one has to go. */
-      needDevBuild: '本应用是开发版，装不了频道里的主机包；把开发版主机包放进 ~/.polyforge/dev-builds/host/ 再试。',
       /** The host package's own download, before the operation's steps: the bytes so far, out of the total when known. */
       download: (received: string, total?: string) => `正在下载主机包（${total !== undefined ? `${received} / ${total}` : received}）`,
       committed: '已完成。',
@@ -354,9 +352,11 @@ export const WORKSTATION_COPY = {
     /** The grayed install's reason when the external address is not a DNS name or an IPv4 literal. */
     addressBlocked: '对外地址需为合法的域名或 IP。',
     portRange: '端口需为 1024–65534 之间的整数。',
-    noVersions: '未发现适用于此机器的原生版本（频道或开发版）。',
+    noVersions: '未发现适用于此机器的原生版本。',
     installedLine: (version: string) => `服务器上已安装 ${version}，可直接连接。`,
     installedIncompatibleLine: (version: string) => `主机版本 ${version} 与当前 Polyforge 不兼容，请先升级主机。`,
+    needsReinstall: (version: string) => `主机 ${version} 不是开发版本，需要重装开发版主机。`,
+    reinstallHost: '重新安装主机',
     /** ③ 安装。 */
     backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
     background: '在后台继续',
@@ -472,10 +472,10 @@ export const WORKSTATION_COPY = {
     otherPf: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。',
     /** The amber banner under the external address: both ports and what the second one is for. */
     firewall: (port: number) => `请先在云防火墙 / 安全组放行 TCP ${port} 和 ${port + 1}（${port + 1} 是网页预览）。`,
-    /** A version card's source tag: a dev build of the server's own directory, or a channel's signed bundle. */
+    /** A version card's source tag: a development build or a channel's signed bundle. */
     devTag: '开发版',
-    channelTag: (channel: string) => `${channel} 频道`,
-    devSource: '来自服务器 ~/.polyforge/dev-builds/host',
+    channelTag: (channel: string) => channel === 'dev' ? '开发频道' : `${channel} 频道`,
+    devSource: '来自开发频道',
     /** Why a candidate below this client's minimum host version is grayed out. */
     needNewerHost: (need: string) => `低于本应用需要的最低主机版本 ${need}，暂不能安装`,
   },

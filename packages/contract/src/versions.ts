@@ -7,12 +7,20 @@ export { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag };
 
 export const UPDATE_CHANNELS = ['release', 'rc'] as const;
 export type UpdateChannel = typeof UPDATE_CHANNELS[number];
+/** The public channels a user can pick from, plus the internal development channel. */
+export type ChannelName = UpdateChannel | 'dev';
 export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'rc';
 export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDATE_CHANNELS.includes(value as UpdateChannel);
 
-/** Read the selected channel first for ties, then every steadier one. */
-export function channelsFrom(name: UpdateChannel): UpdateChannel[] {
+/** Read the selected channel first for ties, then every steadier one; the development channel stands alone. */
+export function channelsFrom(name: ChannelName): ChannelName[] {
+  if (name === 'dev') return ['dev'];
   return UPDATE_CHANNELS.slice(0, UPDATE_CHANNELS.indexOf(name) + 1).reverse();
+}
+
+/** Whether `version` names a development build: its release string contains the development prerelease marker. */
+export function isDevVersion(version: string): boolean {
+  return version.includes('-dev.');
 }
 
 /** X.Y.Z with an optional pre-release (0.3.0-dev.26): no build metadata, no leading zeros. */
@@ -49,39 +57,60 @@ export function compareVersions(a: string, b: string): number {
 
 /** Whether `candidate` is a Polyforge release newer than `current` in the release order; false when either is not one. */
 export function newerRelease(candidate: string, current: string): boolean {
-  return Boolean(parseReleasePayloadVersion(candidate) && parseReleasePayloadVersion(current)) &&
-    compareReleaseVersions(candidate, current) > 0;
+  const release = (value: string) => Boolean(parseReleasePayloadVersion(value)) || DEV_VERSION.test(value);
+  return release(candidate) && release(current) && compareHostVersions(candidate, current) > 0;
 }
 
+// X.Y.Z-dev.YYYYMMDD.N: a development build's date and sequence number.
+const DEV_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
+
 /**
- * A release version or `<release>-local.<YYYYMMDDTHHMM>` in UTC. undefined for anything else.
+ * A release version or a development version `X.Y.Z-dev.YYYYMMDD.N`: `base` is the comparable release version
+ * (`X.Y.Z` for a development build), `dev` is its `YYYYMMDD.N` stamp or null. undefined for anything else.
  */
-export function parseHostVersion(value: unknown): { base: string; local: string | null } | undefined {
+export function parseHostVersion(value: unknown): { base: string; dev: string | null } | undefined {
   if (typeof value !== 'string') return;
-  const local = /^(.+)-local\.(\d{8}T\d{4})(?![\s\S])/.exec(value);
-  const base = local ? local[1]! : value;
-  if (!parseReleasePayloadVersion(base)) return;
-  if (!local) return { base, local: null };
-  const time = local[2]!;
-  const at = new Date(`${time.slice(0, 4)}-${time.slice(4, 6)}-${time.slice(6, 8)}T${time.slice(9, 11)}:${time.slice(11, 13)}Z`);
-  return Number.isNaN(at.getTime()) || localStamp(at) !== time ? undefined : { base, local: time };
+  const development = DEV_VERSION.exec(value);
+  if (development) {
+    return { base: `${development[1]}.${development[2]}.${development[3]}`, dev: `${development[4]}.${development[5]}` };
+  }
+  if (!parseReleasePayloadVersion(value)) return;
+  return { base: value, dev: null };
 }
 
-const localStamp = (at: Date) => at.toISOString().replace(/[-:]/g, '').slice(0, 13);
+/** The version a client presents to a host's minClient check; a development client compares by its base release. */
+export function clientMinVersion(version: string): string {
+  const parsed = parseHostVersion(version);
+  return parsed && parsed.dev !== null ? parsed.base : version;
+}
+
+const sign = (value: number): -1 | 0 | 1 => value < 0 ? -1 : value > 0 ? 1 : 0;
 
 /**
- * The order of two host package versions: the bases first by the release order; with the same base a local build is
- * newer than the release, and of two local builds the later one. SemVer would rank a local build above the next RC
- * because an alphanumeric identifier sorts above a numeric one.
+ * The order of two host package versions. Ordinary releases follow the release order; development versions order by
+ * their base release, then date and sequence number, and release-order.mjs is used when it recognizes them.
  */
 export function compareHostVersions(left: string, right: string): -1 | 0 | 1 {
   const a = parseHostVersion(left), b = parseHostVersion(right);
   if (!a || !b) throw new TypeError('Expected two host package versions');
-  const base = compareReleaseVersions(a.base, b.base);
-  if (base) return base;
-  if (a.local === b.local) return 0;
-  if (a.local === null || b.local === null) return a.local === null ? -1 : 1;
-  return a.local < b.local ? -1 : 1;
+  if (a.dev === null && b.dev === null) return sign(compareReleaseVersions(a.base, b.base));
+  const leftParsed = parseReleasePayloadVersion(left), rightParsed = parseReleasePayloadVersion(right);
+  const kindOf = (parsed: { kind: string }) => parsed.kind;
+  if (leftParsed && rightParsed && (kindOf(leftParsed) === 'dev' || kindOf(rightParsed) === 'dev')) {
+    return sign(compareReleaseVersions(left, right));
+  }
+  if (a.dev !== null && b.dev !== null) {
+    const base = sign(compareReleaseVersions(a.base, b.base));
+    if (base) return base;
+    const [aDate, aNumber] = a.dev.split('.');
+    const [bDate, bNumber] = b.dev.split('.');
+    if (aDate !== bDate) return aDate! < bDate! ? -1 : 1;
+    return sign(Number(aNumber) - Number(bNumber));
+  }
+  const core = (version: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(version)!.slice(1).map(Number);
+  const leftCore = core(a.base), rightCore = core(b.base);
+  for (let i = 0; i < 3; i++) if (leftCore[i] !== rightCore[i]) return leftCore[i]! < rightCore[i]! ? -1 : 1;
+  return a.dev !== null ? -1 : 1;
 }
 
 /**

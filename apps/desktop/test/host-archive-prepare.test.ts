@@ -16,7 +16,8 @@ import { darwinOp, macAihubPort, prepareDarwinRelease } from '../src/main/darwin
 import { prepareHostOpRelease, type HostOpArtifact } from '../src/main/hostop-artifact.ts';
 import type { HostOpTransport } from '../src/main/hostop-transport.ts';
 
-const version = '0.3.0-rc.5-local.20261211T1730';
+const version = '0.3.0-dev.20261211.1';
+const CURL_SHIM = "#!/bin/sh\nout=''\nurl=''\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    -o) out=$2; shift 2 ;;\n    --retry) shift 2 ;;\n    --) shift ;;\n    -*) shift ;;\n    *) url=$1; shift ;;\n  esac\ndone\ncase \"$url\" in\n  file://*) cp \"${url#file://}\" \"$out\" ;;\n  *) exit 22 ;;\nesac\n";
 type Source = HostOpArtifact['source']['type'];
 
 /** A host archive whose .release.json is `meta`, with the files both preparations read. */
@@ -62,16 +63,20 @@ const paths: { name: string; platform: string; skip?: string; refused: { digest:
     refused: { digest: /digest mismatch/, metadata: /layout or metadata/ },
     setup(dir) {
       const releases = join(dir, 'releases');
+      const bin = join(dir, 'bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, 'curl'), CURL_SHIM, { mode: 0o755 });
+      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
       const transport: HostOpTransport = {
         async exec(argv) {
-          const run = spawnSync(argv[0]!, argv.slice(1), { encoding: 'utf8' });
+          const run = spawnSync(argv[0]!, argv.slice(1), { encoding: 'utf8', env });
           if (run.status === null) throw run.error ?? new Error('fixture command interrupted');
           return { code: run.status, stdout: run.stdout, stderr: run.stderr };
         },
       };
       return {
         releases,
-        partialArchive: source => source === 'channel' ? join(releases, '.dl', `${version}.tar.partial`) : undefined,
+        partialArchive: () => join(releases, '.dl', `${version}.tar.partial`),
         prepare: artifact => prepareHostOpRelease(transport, releases, artifact),
       };
     },
@@ -83,7 +88,7 @@ function fixture(t: TestContext, path: typeof paths[number]) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const meta = { version, platform: path.platform, minClient: '0.3.0-rc.4', commit: 'a'.repeat(40) };
   const artifact = (source: Source, { file, sha256 }: { file: string; sha256: string }): HostOpArtifact =>
-    ({ version, sha256, source: source === 'dev' ? { type: 'dev', path: file } : { type: 'channel', url: pathToFileURL(file).href } });
+    ({ version, sha256, source: { type: source as 'channel', url: pathToFileURL(file).href } });
   return { dir, meta, artifact, ...path.setup(dir) };
 }
 
@@ -94,7 +99,7 @@ function nothingPublished(releases: string) {
 }
 
 for (const path of paths) {
-  for (const source of ['dev', 'channel'] as const) {
+  for (const source of ['channel'] as const) {
     const options = path.skip ? { skip: path.skip } : {};
 
     test(`${path.name}, ${source}: a tampered archive is refused and publishes nothing`, options, async t => {

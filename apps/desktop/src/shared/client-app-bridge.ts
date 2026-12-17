@@ -328,9 +328,9 @@ export const CLIENT_APP_UPDATE = {
  * The distribution channel the Mac app follows for its own update, new hosts' installer, host images and shared AIHubs:
  * its name is the channel's directory (/channels/<name>) and every payload's `channel`.
  */
-import type { UpdateChannel } from '@polyforge/contract';
-export type { UpdateChannel };
-export const UPDATE_CHANNEL_LABELS: Readonly<Record<UpdateChannel, string>> = { release: '正式版', rc: '预览版' };
+import type { ChannelName, UpdateChannel } from '@polyforge/contract';
+export type { ChannelName, UpdateChannel };
+export const UPDATE_CHANNEL_LABELS: Readonly<Record<ChannelName, string>> = { release: '正式版', rc: '预览版', dev: '开发' };
 
 /**
  * polyforgeClient.updateChannel: the channel the app reads and what it may pick, and saving another. A switch only
@@ -338,8 +338,8 @@ export const UPDATE_CHANNEL_LABELS: Readonly<Record<UpdateChannel, string>> = { 
  * downgraded.
  */
 export type ClientUpdateChannel = {
-  get(): Promise<{ channel: UpdateChannel; choices: UpdateChannel[] }>;
-  set(channel: UpdateChannel): Promise<{ ok: true } | { ok: false; message: string }>;
+  get(): Promise<{ channel: ChannelName; choices: ChannelName[] }>;
+  set(channel: ChannelName): Promise<{ ok: true } | { ok: false; message: string }>;
 };
 
 /** polyforgeClient.updateChannel's channels (page → main). Electron IPC of the Mac app: a step agent cannot reach it. */

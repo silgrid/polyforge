@@ -1,7 +1,7 @@
 // Why a saved remote host is offline, from the failure classifications the existing probes and sign-ins already
 // make (remote-auth.ts ask/signIn, /api/version): pure mappings only, so the judgments can be tested without a
 // network. No request shapes are added anywhere: every code here is one a flow already answers with.
-import { compareHostVersions, isRecord, parseHostVersion } from '@polyforge/contract';
+import { clientMinVersion, compareHostVersions, isRecord, parseHostVersion } from '@polyforge/contract';
 import type { WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
 import type { WorkstationFailureCode } from '../shared/client-app-bridge.ts';
 
@@ -49,7 +49,7 @@ export type HostVersionIssue =
 export function hostVersionIssue(info: unknown, clientVersion: string, minHost: string): HostVersionIssue | undefined {
   if (!isRecord(info) || typeof info.version !== 'string' || !parseHostVersion(info.version) ||
       typeof info.minClient !== 'string' || !parseHostVersion(info.minClient)) return { issue: 'invalid' };
-  if (compareHostVersions(clientVersion, info.minClient) < 0) return { issue: 'client-outdated', need: info.minClient };
-  if (compareHostVersions(info.version, minHost) < 0) return { issue: 'host-outdated', need: minHost };
+  if (compareHostVersions(clientMinVersion(clientVersion), clientMinVersion(info.minClient)) < 0) return { issue: 'client-outdated', need: info.minClient };
+  if (compareHostVersions(clientMinVersion(info.version), clientMinVersion(minHost)) < 0) return { issue: 'host-outdated', need: minHost };
   return undefined;
 }

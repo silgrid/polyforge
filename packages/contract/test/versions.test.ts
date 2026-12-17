@@ -1,7 +1,7 @@
 // carries: packages/contract/src/versions.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareHostVersions, compareVersions, newerRelease, parseHostVersion, releaseVersion, satisfiesRange } from '../src/versions.ts';
+import { clientMinVersion, compareHostVersions, compareVersions, isDevVersion, newerRelease, parseHostVersion, releaseVersion, satisfiesRange } from '../src/versions.ts';
 
 test('versions compare as numbers, a release after its pre-releases', { timeout: 10_000 }, () => {
   const order = ['0.2.9', '0.3.0-dev.2', '0.3.0-dev.10', '0.3.0-dev.26', '0.3.0-gmi.1', '0.3.0', '0.3.1-dev.1', '0.10.0', '1.99.9', '1.104.7',
@@ -64,21 +64,48 @@ test('engines ranges: comparators, caret, tilde, x-ranges, hyphen and ||; an unk
   for (const [version, range, want] of cases) assert.equal(satisfiesRange(version, range), want, `${version} ${range}`);
 });
 
-test('host package versions: base first, a local build above its base, two local builds by time', { timeout: 10_000 }, () => {
-  const order = ['0.3.0-rc.4.dev.5', '0.3.0-rc.4.dev.5-local.20261211T0930', '0.3.0-rc.4.dev.5-local.20261211T1000', '0.3.0-rc.5',
-    '0.3.0-rc.5-local.20261201T0000', '0.3.0-rc.5-local.20261211T0930', '0.3.0-rc.6', '0.3.0', '0.3.0-local.20250101T0000', '0.3.1-rc.1'];
+test('development versions are recognized by the -dev. marker alone', { timeout: 10_000 }, () => {
+  for (const version of ['0.3.0-dev.20261217.1', '0.3.0-dev.20261217.12', '0.3.0-dev.26']) assert.equal(isDevVersion(version), true, version);
+  for (const version of ['0.3.0', '0.3.0-rc.5', '0.3.0-rc.4.dev.1', 'v0.3.0']) assert.equal(isDevVersion(version), false, version);
+});
+
+test('host package versions: dev versions order by base, date and sequence; releases by the release order', { timeout: 10_000 }, () => {
+  const releases = ['0.3.0-rc.4.dev.5', '0.3.0-rc.5', '0.3.0-rc.6', '0.3.0', '0.3.1-rc.1'];
+  for (let i = 0; i < releases.length; i++) {
+    for (let j = 0; j < releases.length; j++) assert.equal(compareHostVersions(releases[i]!, releases[j]!), Math.sign(i - j), `${releases[i]} ${releases[j]}`);
+  }
+  const order = ['0.3.0-dev.20261216.1', '0.3.0-dev.20261217.1', '0.3.0-dev.20261217.2',
+    '0.3.0-dev.20261217.10', '0.3.0-dev.20261218.1', '0.3.1-dev.20261217.1'];
   for (let i = 0; i < order.length; i++) {
     for (let j = 0; j < order.length; j++) assert.equal(compareHostVersions(order[i]!, order[j]!), Math.sign(i - j), `${order[i]} ${order[j]}`);
   }
-  // SemVer alone would rank the local build of rc.5 above rc.6.
-  assert.ok(compareVersions('0.3.0-rc.5-local.20261211T0930', '0.3.0-rc.6') > 0);
+  // Development versions and ordinary releases compare deterministically in both directions.
+  for (const [a, b] of [['0.3.0-dev.20261217.1', '0.3.0-rc.5'], ['0.3.0-dev.20261217.1', '0.3.0'], ['0.3.1-dev.20261217.1', '0.3.0-rc.9']]) {
+    const forward = compareHostVersions(a!, b!), backward = compareHostVersions(b!, a!);
+    assert.equal(Math.sign(forward), -Math.sign(backward), `${a} ${b}`);
+    assert.notEqual(forward, 0, `${a} ${b}`);
+  }
+  assert.throws(() => compareHostVersions('0.3.0-rc.5', 'nope'), TypeError);
 });
 
-test('a local build version names its base and a real UTC minute', { timeout: 10_000 }, () => {
-  assert.deepEqual(parseHostVersion('0.3.0-rc.5-local.20261211T0930'), { base: '0.3.0-rc.5', local: '20261211T0930' });
-  assert.deepEqual(parseHostVersion('0.3.0-rc.5'), { base: '0.3.0-rc.5', local: null });
-  for (const bad of ['0.3.0-rc.5-local.20261311T0930', '0.3.0-rc.5-local.20260229T0930', '0.3.0-rc.5-local.20261211T2400',
-    '0.3.0-rc.5-local.20261211T093015', '0.3.0-rc.5-local.20261211T0930-local.20261211T0931',
-    'v0.3.0-rc.5', '0.3.0-beta.1-local.20261211T0930', '0.3.0-rc.5-local.x', '', 5]) assert.equal(parseHostVersion(bad), undefined, String(bad));
-  assert.throws(() => compareHostVersions('0.3.0-rc.5', 'nope'), TypeError);
+test('a development version parses to its base release and date-sequence stamp', { timeout: 10_000 }, () => {
+  assert.deepEqual(parseHostVersion('0.3.0-dev.20261217.1'), { base: '0.3.0', dev: '20261217.1' });
+  assert.deepEqual(parseHostVersion('0.3.0-dev.20261217.12'), { base: '0.3.0', dev: '20261217.12' });
+  assert.deepEqual(parseHostVersion('0.3.0-rc.5'), { base: '0.3.0-rc.5', dev: null });
+  for (const bad of ['v0.3.0-rc.5', '0.3.0-beta.1', '0.3.0-dev.20261217.0',
+    '0.3.0-dev.2026121.1', '01.3.0-dev.20261217.1', '0.3.0-dev.20261217.1.2', '', 5]) assert.equal(parseHostVersion(bad), undefined, String(bad));
+});
+
+test('newerRelease covers development versions in their own order', { timeout: 10_000 }, () => {
+  const order = ['0.3.0-dev.20261216.1', '0.3.0-dev.20261217.1', '0.3.0-dev.20261217.2', '0.3.0-dev.20261218.1'];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = 0; j < order.length; j++) assert.equal(newerRelease(order[i]!, order[j]!), i > j, `${order[i]} ${order[j]}`);
+  }
+  assert.equal(newerRelease('0.3.0-dev.20261217.1', '0.3.0-rc.5') !== newerRelease('0.3.0-rc.5', '0.3.0-dev.20261217.1'), true);
+});
+
+test('the minClient check uses the base release of a development client', { timeout: 10_000 }, () => {
+  assert.equal(clientMinVersion('0.3.0-dev.20261217.4'), '0.3.0');
+  assert.equal(clientMinVersion('0.3.0-rc.5'), '0.3.0-rc.5');
+  assert.equal(clientMinVersion('0.3.0'), '0.3.0');
 });
