@@ -503,7 +503,7 @@ try {
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.updateChannel).sort()), ['get', 'set']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
-    'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget',
+    'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'onAihubUpgrade', 'saveAihubTarget',
     'startAihubUpgrade', 'targets']);
   // A shared AIHub's SSH target and upgrade answer through the main process: none saved, so no job, and a
   // check or start is refused before any login; a session that is not this page's saves nothing.

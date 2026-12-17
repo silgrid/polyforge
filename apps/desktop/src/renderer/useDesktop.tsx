@@ -522,8 +522,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     ? { label: '设置 Polyforge', run: () => openSettings('cells') }
     : { label: signInLabel, run: signIn } : undefined;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
-  // Adding a workspace is a desktop's: a phone's empty state says so instead.
-  const addWorkspaceAction = connection && !phone ? () => openWorkspaceAdd() : undefined;
+  const addWorkspaceAction = connection ? () => openWorkspaceAdd() : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;

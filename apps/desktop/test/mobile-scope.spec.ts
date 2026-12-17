@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/WorkstationMenu.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/session-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/settings/SettingsInterface.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/host/settings/SettingsGitHub.tsx, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/workflow/**, packages/ui/src/host/settings/SettingsHealth.tsx, apps/desktop/test/phone-fixture.ts, packages/ui/src/workitem/WorkItemParts.tsx
 // The phone keeps the main things (the UI audit's scope table): a desktop-only entry is not
-// on a phone at all — the drawer's workspace management, 「下次派发设置」, AIHub's ops view and
+// on a phone at all — the drawer's workspace menu, 「下次派发设置」, AIHub's ops view and
 // its management, and 设置's desktop pages and rows. Sessions open as tabs in one pane (no split), the top bar names
 // none, and a message's time shows only ten minutes or more after the last time shown (session-time.ts quietTimes).
 import { expect, test } from '@playwright/test';
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }, info) => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const settingsNav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 
-test('the top bar: the host, four tools and the theme menu, no session name; tabs open, switch and close; the drawer manages no workspace', async ({ page }) => {
+test('the top bar: the host, four tools and the theme menu, no session name; tabs open, switch and close; the drawer adds a workspace', async ({ page }) => {
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
     .toEqual(['运行态', '团队消息', '文件', '终端', '主题：跟随系统']);
@@ -56,8 +56,7 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await expect(page.locator('#session-navigation')).toHaveClass(/is-open/);
   await expect(drawer(page).locator('summary[aria-label$="工作空间菜单"]')).toHaveCount(0);
-  await expect(drawer(page).getByRole('button', { name: '添加工作空间', exact: true })).toHaveCount(0);
-  await expect(drawer(page).getByRole('button', { name: /添加为工作空间$/ })).toHaveCount(0);
+  await expect(drawer(page).getByRole('button', { name: '添加工作空间', exact: true })).toBeVisible();
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
@@ -121,12 +120,18 @@ test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no de
   await expect(settings(page).getByRole('region', { name: /^gh/ })).toHaveCount(0);
 });
 
-test('no workspace: 记忆 and 工作流 say to add one on a computer or a tablet, with nothing to add it here @phone-390-only', async ({ page }) => {
+test('no workspace: 记忆 and 工作流 offer 添加工作空间 on a phone too @phone-390-only', async ({ page }) => {
   await openPhoneApp(page, { ...phoneReset, workspaces: { list: [], cells: phoneReset.workspaces.cells } });
   for (const name of ['记忆', '工作流']) {
     await fromDrawer(page, name);
-    await expect(page.getByText('请在电脑或平板上添加工作空间。', { exact: true }), name).toBeVisible();
-    await expect(page.getByRole('button', { name: '添加工作空间', exact: true }), name).toHaveCount(0);
+    await expect(page.getByText('请在电脑或平板上添加工作空间。', { exact: true }), name).toHaveCount(0);
+    const button = page.getByRole('main', { name: name === '记忆' ? '记忆' : '工作流', exact: true })
+      .getByRole('button', { name: '添加工作空间', exact: true });
+    await expect(button, name).toBeVisible();
+    await button.click();
+    await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toHaveCount(0);
   }
 });
 

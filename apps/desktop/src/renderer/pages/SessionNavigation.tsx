@@ -46,9 +46,8 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
   const workspaceTools = <>
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
       onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
-    {/* Managing workspaces (add, 「⋯」, 添加为工作空间) is a desktop's: a phone does not render it. */}
-    {!phone && <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="添加工作空间" disabled={!connection}
-      onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>}
+    <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="添加工作空间" disabled={!connection}
+      onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>
   </>;
   const filterField = <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
     value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>;
@@ -170,9 +169,9 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
                   data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === key} title={cwd} onClick={() => toggleGroup(key)}>
                   <span>{directoryLabel(cwd)}</span><small className="shell-group-count">{rows.length}</small>
                 </button>
-                {!phone && <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
+                <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
                   title="添加为工作空间" disabled={!connection} onClick={() => openWorkspaceAdd(cwd)}>
-                  <Icon name="workspace" /></button>}
+                  <Icon name="workspace" /></button>
               </div>
               {expanded && <div className="shell-directory-rows">{renderSessionRows(rows)}</div>}
             </section>;

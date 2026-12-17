@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { WorkflowEditor } from '@polyforge/ui';
-import { usePhone, addWorkspaceElsewhere } from '@polyforge/ui/kit/browser';
+import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, EmptyState, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
 import { pageLanes } from '../lanes.ts';
 import { openingOf } from '../lane-analysis-client.ts';
@@ -23,8 +23,8 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, onImprove, .
     <div className="work-content wf-content">
       {blocked ? <EmptyState actions={actions.configure && <Button onClick={actions.configure.run}>{actions.configure.label}</Button>}>{blocked}</EmptyState>
         : scope.status.kind === 'empty' && scope.status.need === 'workspace'
-          ? <EmptyState actions={!phone && actions.addWorkspace && <Button onClick={actions.addWorkspace}>添加工作空间</Button>}>
-            尚未添加工作空间：工作流按工作空间查看。{phone && <span>{addWorkspaceElsewhere}</span>}
+          ? <EmptyState actions={actions.addWorkspace && <Button onClick={actions.addWorkspace}>添加工作空间</Button>}>
+            尚未添加工作空间：工作流按工作空间查看。
           </EmptyState>
           : !client || scope.status.kind === 'error' ? <ScopeState scope={scope} {...actions} /> : <>
             <header className="work-page-head"><h1>工作流</h1><ScopePicker scope={scope} /></header>

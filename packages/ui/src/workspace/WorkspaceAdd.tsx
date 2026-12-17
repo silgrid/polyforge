@@ -1,15 +1,16 @@
-// 添加工作空间, the sidebar's 「+」 dialog (设置 › 工作空间 opens it too); renaming, 停用, initializing again and removing a
-// workspace are 设置 › 工作空间's rows. Add registers an existing directory of the host by its absolute path; the host
-// checks it and registers its real path. The dialog closes on ×, Esc and 取消 at any time: a register it
-// started goes on, and once the dialog is gone a toast says how it ended.
-import { useEffect, useState } from 'react';
-import type { CellRef, InitResult, Workspace } from '@polyforge/contract';
-import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
-import type { Transport } from '@polyforge/contract';
-import { validNativeWorkspacePath } from '@polyforge/contract';
-import { aihubName } from '@polyforge/ui/kit/browser';
-import { call } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, ErrorDetail, Field, toast, useClosed } from '@polyforge/ui/kit/components';
+// 添加工作空间, the sidebar's 「+」 dialog (设置 › 工作空间 opens it too): lists the host's real directories, shows each
+// verdict and registers the selected real path. Closing on ×, Esc or 取消 lets a register it started finish with a toast.
+import { Fragment, useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import type { CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceFolder, Transport } from '@polyforge/contract';
+import { CommandOutcomeUnknown, errorText, validNativeWorkspacePath } from '@polyforge/contract';
+import { aihubName, call } from '@polyforge/ui/kit/browser';
+import { Button, Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
+import {
+  WORKSPACE_ADD_COPY, breadcrumbs, canAdd, closedFolderCreate, createdFolderSelection, currentSelection, entrySelection, entryTag,
+  folderCreateFailed, folderCreateStarted, folderCreateSucceeded, folderNameProblem, initialBrowseRequest, keepSelection,
+  openedFolderCreate, selectionFromBrowse, verdictNote, verdictTone, type FolderCreateState, type WorkspaceSelection,
+} from './workspace-add-copy.ts';
 import './workspace-add.css';
 
 type Connected = { transport: Transport; connectionKey: string };
@@ -45,90 +46,169 @@ export function InitResults({ results, cells, onRetry }: {
 /** Where a project is mapped already, in the owner's words. */
 export const takenText = (place: { path: string; name: string | null }) => `已绑定到工作空间 ${place.name ?? place.path}`;
 
-/** The directory above `path` ('/' stays '/'), and `name` inside `path`. */
-export const parentDirectory = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), 0)) || '/';
-export const childDirectory = (path: string, name: string) => `${path === '/' ? '' : path}/${name}`;
+type SelectionMode = { kind: 'default' } | { kind: 'name'; name: string } | { kind: 'keep'; previous?: WorkspaceSelection } | { kind: 'folder'; folder: WorkspaceFolder };
+const sameSelection = (selected: WorkspaceSelection | undefined, entry: WorkspaceBrowseEntry) =>
+  selected !== undefined && selected.path === entry.path && (selected.name === undefined || selected.name === entry.name);
 
-type HostDirectories = { path: string; home: string; directories: string[]; truncated: boolean };
-export type ListFolders = (path: string) => Promise<({ ok: true } & HostDirectories) | { ok: false; message: string }>;
-/** 「浏览主机文件夹」: any directory under / of the Linux host except / itself; one SFTP read per step. */
-function HostFolderBrowser({ list, onPick }: { list: ListFolders; onPick: (path: string) => void }) {
-  const [view, setView] = useState<HostDirectories>();
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function open(path: string) {
-    setBusy(true);
-    const result = await list(path);
-    setBusy(false);
-    if (!result.ok) { setError(result.message); return; }
-    setError('');
-    setView(result);
-  }
-  useEffect(() => { void open('.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the home once per opened browser
-  return <div className="workspace-add-folders" role="group" aria-label="主机文件夹" aria-busy={busy || undefined}>
-    {view && <p className="workspace-add-note"><code>{view.path}</code></p>}
-    <div>
-      <Button size="small" disabled={busy || !view || view.path === '/'} onClick={() => view && void open(parentDirectory(view.path))}>上一级</Button>{' '}
-      <Button size="small" disabled={busy || !view} onClick={() => view && void open(view.home)}>家目录</Button>{' '}
-      <Button size="small" kind="primary" disabled={busy || !view || view.path === '/'} onClick={() => view && onPick(view.path)}>选这个目录</Button>
-    </div>
-    {view?.directories.map(name => <button type="button" key={name} className="workspace-add-folder" disabled={busy}
-      onClick={() => void open(childDirectory(view.path, name))}><span>{name}</span></button>)}
-    {view && !view.directories.length && <p className="workspace-add-note">没有子目录。</p>}
-    {view?.truncated && <p className="workspace-add-note">子目录较多，仅列出前 1000 个。</p>}
-    {error && <p className="desktop-form-error" role="alert">{error}</p>}
-  </div>;
-}
-
-export function WorkspaceAdd({ folders, transport, connectionKey, initialPath, onAdded, onUnknown, onClose }: Connected & {
-  folders?: ListFolders;
-  initialPath?: string;
-  onAdded: (workspace: Workspace, closed: boolean) => void;
-  onUnknown: () => void;
-  onClose: () => void;
+export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, onUnknown, onClose }: Connected & {
+  initialPath?: string; onAdded: (workspace: Workspace, closed: boolean) => void; onUnknown: () => void; onClose: () => void;
 }) {
-  const [path, setPath] = useState(initialPath ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [added, setAdded] = useState<Workspace>();
-  const closed = useClosed();
+  const [initial] = useState(() => initialBrowseRequest(initialPath));
+  const [browse, setBrowse] = useState<WorkspaceBrowse>(); const [selected, setSelected] = useState<WorkspaceSelection>();
+  const [pathInput, setPathInput] = useState(initial.path ?? ''); const [hidden, setHidden] = useState(initial.hidden);
+  const [browsing, setBrowsing] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const [folder, setFolder] = useState<FolderCreateState>(closedFolderCreate); const [added, setAdded] = useState<Workspace>();
+  const closed = useClosed(); const alive = useRef(true); const request = useRef(0); const pathEdit = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null); const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const selectionFor = (result: WorkspaceBrowse, mode: SelectionMode): WorkspaceSelection =>
+    mode.kind === 'name' ? selectionFromBrowse(result, { name: mode.name }) : mode.kind === 'keep' ? keepSelection(result, mode.previous)
+      : mode.kind === 'folder' ? createdFolderSelection(result, mode.folder) : currentSelection(result);
 
-  const [browsing, setBrowsing] = useState(false);
-  const ready = validNativeWorkspacePath(path) && !busy;
+  async function browseDirectory(target: string | undefined, nextHidden: boolean, mode: SelectionMode): Promise<boolean> {
+    const ticket = ++request.current, edits = pathEdit.current;
+    setBrowsing(true); setError('');
+    try {
+      const result = await call(transport, 'browseWorkspace', { key: connectionKey, ...(target !== undefined && { path: target }), hidden: nextHidden });
+      if (!alive.current || ticket !== request.current) return false;
+      setBrowse(result); setHidden(result.hidden); if (pathEdit.current === edits) setPathInput(result.path);
+      setSelected(selectionFor(result, mode));
+      return true;
+    } catch (failure) {
+      if (!alive.current || ticket !== request.current) return false;
+      setError(errorText(failure)); return false;
+    } finally { if (alive.current && ticket === request.current) setBrowsing(false); }
+  }
+  useEffect(() => {
+    alive.current = true;
+    void browseDirectory(initial.path, initial.hidden, initial.selectName ? { kind: 'name', name: initial.selectName } : { kind: 'default' });
+    return () => { alive.current = false; request.current++; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the dialog opens once on its initial directory
+
+  function chooseEntry(entry: WorkspaceBrowseEntry, focusList = false) {
+    if (busy) return;
+    setSelected(entrySelection(entry)); setError('');
+    if (focusList) listRef.current?.focus({ preventScroll: true });
+  }
+  const enterEntry = (entry: WorkspaceBrowseEntry) => {
+    if (!busy && !browsing && entry.enterable) void browseDirectory(entry.path, hidden, { kind: 'default' });
+  };
+  function moveListSelection(delta: number) {
+    const entries = browse?.entries ?? [];
+    if (!entries.length) return;
+    const at = selected ? entries.findIndex(entry => sameSelection(selected, entry)) : -1;
+    const next = at < 0 ? (delta > 0 ? 0 : entries.length - 1) : Math.max(0, Math.min(entries.length - 1, at + delta));
+    chooseEntry(entries[next]); itemRefs.current[next]?.scrollIntoView({ block: 'nearest' });
+  }
+  function onListKeyDown(event: KeyboardEvent<HTMLUListElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); moveListSelection(event.key === 'ArrowDown' ? 1 : -1); }
+    else if (event.key === 'Enter' && selected) {
+      const entry = browse?.entries.find(item => sameSelection(selected, item));
+      if (!entry) return;
+      event.preventDefault(); enterEntry(entry);
+    }
+  }
+  async function goPath() {
+    if (busy) return;
+    if (!validNativeWorkspacePath(pathInput)) { setError(WORKSPACE_ADD_COPY.errors.pathInvalid); return; }
+    await browseDirectory(pathInput, hidden, { kind: 'default' });
+  }
+  async function changeHidden(next: boolean) {
+    if (!browse || busy) return;
+    const previous = hidden; setHidden(next);
+    if (!await browseDirectory(browse.path, next, { kind: 'keep', previous: selected }) && alive.current) setHidden(previous);
+  }
+  function cancelFolderCreate() {
+    if (folder.busy) return;
+    setFolder(closedFolderCreate); setError('');
+  }
+  async function createFolder() {
+    if (!browse || folder.busy || busy) return;
+    const problem = folderNameProblem(folder.name, hidden);
+    if (problem) { setError(problem); return; }
+    const name = folder.name.trim(), parent = browse.path;
+    setFolder(folderCreateStarted); setError('');
+    try {
+      const created = await call(transport, 'createWorkspaceFolder', { key: connectionKey, parent, name, ...(hidden && { hidden: true }) });
+      if (!alive.current) return;
+      setFolder(folderCreateSucceeded()); setSelected(createdFolderSelection(undefined, created));
+      await browseDirectory(parent, hidden, { kind: 'folder', folder: created });
+    } catch (failure) {
+      if (!alive.current) return;
+      setFolder(folderCreateFailed); setError(errorText(failure));
+    }
+  }
+  const ready = canAdd(selected?.verdict) && !busy;
   async function submit() {
-    if (!ready) return;
-    setBusy(true);
-    setError('');
+    if (!ready || !selected) return;
+    const path = selected.path; setBusy(true); setError('');
     try {
       const workspace = await call(transport, 'registerWorkspace', { key: connectionKey, path });
-      if (closed.current) toast(`已登记工作空间 ${workspace.name}`);
-      else setAdded(workspace);
+      if (closed.current) toast(WORKSPACE_ADD_COPY.registeredToast(workspace.name)); else setAdded(workspace);
       onAdded(workspace, closed.current);
     } catch (failure) {
-      if (closed.current) toast(errorText(failure), { tone: 'error' });
-      else setError(errorText(failure));
+      if (closed.current) toast(errorText(failure), { tone: 'error' }); else setError(errorText(failure));
       if (failure instanceof CommandOutcomeUnknown) onUnknown();
     } finally { setBusy(false); }
   }
 
-  if (added) return <Dialog title="添加工作空间" onClose={onClose} className="workspace-add"
-    footer={<Button kind="primary" onClick={onClose}>完成</Button>}>
-    <p role="status">已登记工作空间 <strong>{added.name}</strong>。</p>
-    <p className="workspace-add-location">主机位置：<code>{added.path}</code></p>
-  </Dialog>;
-  return <Dialog title="添加工作空间" onClose={onClose} className="workspace-add" onSubmit={() => void submit()} footer={<>
-    <Button onClick={onClose}>取消</Button>
-    <Button kind="primary" type="submit" disabled={!ready}>{busy ? '正在登记…' : '登记'}</Button>
-  </>}>
-    <Field label="主机目录的绝对路径" error={path && !validNativeWorkspacePath(path) ? '请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。' : undefined}>
-      <input value={path} maxLength={4096} spellCheck={false} autoComplete="off" autoCapitalize="off" disabled={busy} data-autofocus=""
-        placeholder="例如 /srv/projects/my-project" onChange={event => { setPath(event.target.value); setError(''); }} />
-    </Field>
-    {folders && !browsing && <Button size="small" disabled={busy} onClick={() => setBrowsing(true)}>浏览主机文件夹…</Button>}
-    {folders && browsing && <HostFolderBrowser list={folders} onPick={picked => { setPath(picked); setError(''); setBrowsing(false); }} />}
-    <p className="workspace-add-note">请{folders ? '选择或' : ''}填写此 Linux 主机上已存在且主机服务有权限访问和写入的目录。连接远程主机时，请勿填写本机路径。</p>
-    <p className="workspace-add-note">不能选 /、服务账户的家目录本身，或与安装、状态、pf 配置和数据、/proc、/sys、/dev、~/Library 等受保护目录重叠的路径。不能重复登记，也不能与现有工作空间或 pf 映射目录互相嵌套。主机核验并登记真实路径。</p>
-    <p className="workspace-add-note">仅登记目录，不创建文件夹、不运行初始化，也不更改项目绑定。</p>
-    {error && <p className="desktop-form-error" role="alert">{error}</p>}
+  if (added) return <Dialog title={WORKSPACE_ADD_COPY.title} onClose={onClose} className="workspace-add workspace-add-done"
+    closeLabel={WORKSPACE_ADD_COPY.close} footer={<Button kind="primary" onClick={onClose}>{WORKSPACE_ADD_COPY.done}</Button>}>
+    <p role="status">{WORKSPACE_ADD_COPY.added(added.name)}</p>
+    <p className="workspace-add-location">{WORKSPACE_ADD_COPY.location}<code>{added.path}</code></p></Dialog>;
+  const noteTone = selected ? verdictTone(selected.verdict) : undefined;
+  return <Dialog title={WORKSPACE_ADD_COPY.title} onClose={onClose} className="workspace-add" size="large" closeLabel={WORKSPACE_ADD_COPY.close}
+    footer={<>
+      {error && <p className="workspace-add-error desktop-form-error" role="alert">{error}</p>}
+      <span className="workspace-add-hint">{WORKSPACE_ADD_COPY.footerHint}</span>
+      <div className="workspace-add-actions"><Button onClick={onClose}>{WORKSPACE_ADD_COPY.cancel}</Button>
+        <Button kind="primary" disabled={!ready} aria-busy={busy || undefined} onClick={() => void submit()}>
+          {busy ? <><span className="workspace-add-spinner" aria-hidden="true" />{WORKSPACE_ADD_COPY.adding}</> : WORKSPACE_ADD_COPY.add}</Button></div>
+    </>}>
+    <div className="workspace-add-picker" aria-busy={browsing || undefined}>
+      <form className="workspace-add-pathbar" onSubmit={event => { event.preventDefault(); void goPath(); }}>
+        <Button className="workspace-add-up" size="small" aria-label={WORKSPACE_ADD_COPY.parent} title={WORKSPACE_ADD_COPY.parent}
+          disabled={busy || browsing || !browse?.parent} onClick={() => { if (browse?.parent) void browseDirectory(browse.parent, hidden, { kind: 'default' }); }}>↑</Button>
+        <input aria-label={WORKSPACE_ADD_COPY.pathLabel} value={pathInput} maxLength={4096} spellCheck={false} autoComplete="off"
+          autoCapitalize="off" disabled={busy} onChange={event => { pathEdit.current++; setPathInput(event.target.value); setError(''); }} />
+        <Button size="small" type="submit" disabled={busy}>{WORKSPACE_ADD_COPY.go}</Button>
+      </form>
+      {browse && <nav className="workspace-add-crumbs" aria-label={WORKSPACE_ADD_COPY.crumbsLabel}>
+        {breadcrumbs(browse.path).map((crumb, index, all) => <Fragment key={crumb.path}>
+          {index > 0 && <span className="workspace-add-crumb-sep" aria-hidden="true">›</span>}
+          <button type="button" className={`workspace-add-crumb${index === all.length - 1 ? ' is-current' : ''}`} aria-current={index === all.length - 1 ? 'location' : undefined}
+            disabled={busy || browsing} onClick={() => void browseDirectory(crumb.path, hidden, { kind: 'default' })}>{crumb.name}</button>
+        </Fragment>)}</nav>}
+      {folder.open && <form className="workspace-add-create" onSubmit={event => { event.preventDefault(); void createFolder(); }}
+        onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancelFolderCreate(); } }}>
+        <input aria-label={WORKSPACE_ADD_COPY.folderLabel} placeholder={WORKSPACE_ADD_COPY.folderLabel} value={folder.name} maxLength={255}
+          spellCheck={false} autoComplete="off" autoCapitalize="off" disabled={folder.busy || busy} autoFocus
+          onChange={event => { setFolder(current => ({ ...current, name: event.target.value })); setError(''); }} />
+        <Button size="small" kind="primary" type="submit" disabled={folder.busy || busy}>{WORKSPACE_ADD_COPY.create}</Button>
+        <Button size="small" disabled={folder.busy} onClick={cancelFolderCreate}>{WORKSPACE_ADD_COPY.cancelCreate}</Button>
+      </form>}
+      {browse ? <ul ref={listRef} className="workspace-add-dirs" role="listbox" aria-label={WORKSPACE_ADD_COPY.listLabel}
+        tabIndex={0} onKeyDown={onListKeyDown} aria-busy={browsing || undefined}>
+        {browse.entries.map((entry, index) => {
+          const tag = entryTag(entry), active = sameSelection(selected, entry);
+          return <li key={entry.name} ref={element => { itemRefs.current[index] = element; }} role="option" aria-selected={active}
+            className={`workspace-add-dir${active ? ' is-selected' : ''}${tag ? ' has-tag' : ''}`} data-state={entry.state}
+            data-enterable={entry.enterable ? undefined : false} onClick={() => chooseEntry(entry, true)} onDoubleClick={() => enterEntry(entry)}>
+            <span className="workspace-add-dir-icon" aria-hidden="true">📁</span><span className="workspace-add-dir-name">{entry.name}</span>
+            {tag ? <span className="workspace-add-dir-tag">{tag}</span> : entry.enterable && <span className="workspace-add-chev" aria-hidden="true">›</span>}</li>;
+        })}
+      </ul> : <p className="workspace-add-loading" role="status">{WORKSPACE_ADD_COPY.loading}</p>}
+      {browse && !browse.entries.length && <p className="workspace-add-empty">{WORKSPACE_ADD_COPY.emptyDirs}</p>}
+      {browse?.truncated && <p className="workspace-add-truncated">{WORKSPACE_ADD_COPY.truncated}</p>}
+      <div className="workspace-add-tools">
+        <Button size="small" disabled={busy || browsing || folder.open} onClick={() => { setFolder(openedFolderCreate); setError(''); }}>{WORKSPACE_ADD_COPY.newFolder}</Button>
+        <label className="workspace-add-check"><input type="checkbox" checked={hidden} disabled={busy || browsing}
+          onChange={event => void changeHidden(event.target.checked)} />{WORKSPACE_ADD_COPY.hidden}</label>
+      </div>
+      <div className={`workspace-add-selected${noteTone ? ` is-${noteTone}` : ''}`} data-tone={noteTone} data-verdict={selected?.verdict.state}>
+        {selected ? <><div className="workspace-add-sel-path"><code>{selected.path}</code></div>
+          <div className="workspace-add-sel-note">{verdictNote(selected.verdict)}</div></>
+          : <div className="workspace-add-sel-note">{WORKSPACE_ADD_COPY.selectPrompt}</div>}
+      </div>
+    </div>
   </Dialog>;
 }
