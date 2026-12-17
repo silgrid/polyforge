@@ -129,6 +129,8 @@ const http = [
     'POST /api/workspaces/init',
     'GET /api/workspaces/projects',
     'PUT /api/workspaces/binding',
+    'GET /api/workspaces/browse',
+    'POST /api/workspaces/folder',
     'GET /api/alerts',
     'GET /api/dashboard',
     'GET /api/dashboard/active',

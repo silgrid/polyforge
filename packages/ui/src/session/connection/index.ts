@@ -509,6 +509,8 @@ export class Workstation {
       case 'initWorkspace': return api.initWorkspace(input.path as string, input.profile as string | null);
       case 'workspaceProjects': return api.workspaceProjects(input.profile as string, signal);
       case 'bindWorkspace': return api.bindWorkspace(input as WorkspaceBinding);
+      case 'browseWorkspace': return api.browseWorkspace(input.path as string | undefined, input.hidden === true, signal);
+      case 'createWorkspaceFolder': return api.createWorkspaceFolder(input.parent as string, input.name as string, input.hidden === true);
       default: return undefined;
     }
   }

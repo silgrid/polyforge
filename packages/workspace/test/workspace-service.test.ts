@@ -21,7 +21,8 @@ async function fixture(t: TestContext) {
   for (const hub of hubs) await file.update({ hub }, { server: 'https://example.invalid' }, file.read({ hub }));
   const reloads: string[] = [];
   const hooks = { reads: 0, busy: [] as string[], check: async (_name: string) => {} };
-  const start = () => createWorkspaces({ root, state, activity: { busy: () => hooks.busy, sessions: () => 2 }, source: {
+  const start = (extra: { platform?: NodeJS.Platform; home?: string } = {}) => createWorkspaces({ root, state,
+    activity: { busy: () => hooks.busy, sessions: () => 2 }, ...extra, source: {
     file, resolvePath: dir => existsSync(dir) ? realpathSync(dir) : dir,
     registry: async () => { hooks.reads++; return hubs.map(profile => ({ profile, state: 'serving' as const })); },
     reload: async profile => { reloads.push(profile); },
@@ -172,4 +173,27 @@ test('config corruption is never treated as an empty registry or overwritten', a
   assert.equal(service.registered(), undefined);
   assert.equal(readFileSync(config, 'utf8'), '[workspace.');
   assert.equal(existsSync(join(path, 'AGENTS.md')), false);
+});
+
+test('shared verdicts report protected roots, registration nesting and mac home', async t => {
+  const { base, path, service, register, file, start } = await fixture(t);
+  await register();
+  const group = join(base, 'group'), child = join(group, 'child');
+  mkdirSync(child, { recursive: true });
+  await register(child);
+  assert.equal(service.protectedReason('/'), 'root');
+  assert.equal(service.protectedReason(join(base, 'state')), 'host-state');
+  assert.deepEqual(service.verdict(path), { state: 'registered', workspace: { path, name: 'repo' } });
+  assert.deepEqual(service.verdict(join(path, 'www')), { state: 'inside-registered', workspace: { path, name: 'repo' } });
+  assert.deepEqual(service.verdict(group), { state: 'contains-registered', workspaces: [{ path: child, name: 'child' }] });
+  await service.patch(user, change({ path: child, disabled: true }), signal);
+  assert.equal(service.verdict(child).state, 'registered');
+  assert.deepEqual([service.blockedInsideProtected('/proc'), service.blockedInsideProtected('/proc/1'),
+    service.blockedInsideProtected(join(base, 'state', 'x'))], [false, true, true]);
+  const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+  t.after(() => rmSync(outside, { recursive: true }));
+  const mac = start({ platform: 'darwin', home: base });
+  assert.equal(mac.protectedReason(outside), 'mac-home');
+  assert.equal(mac.protectedReason(path), undefined);
+  await assert.rejects(mac.register(user, change({ path: outside }), signal), { code: 'HTTP-403' });
 });

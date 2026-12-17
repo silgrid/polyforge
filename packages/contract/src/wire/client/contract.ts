@@ -1,7 +1,7 @@
 import type {
   BackgroundTask, BindingConflict, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SessionCommands, SubagentRun,
   SubagentWorktree,
-  ToolArgs, ToolDiff, Workspace, WorkspaceIndex,
+  ToolArgs, ToolDiff, Workspace, WorkspaceBrowse, WorkspaceFolder, WorkspaceIndex,
 } from '../../index.ts';
 
 export type Harness = 'pi' | 'claude';
@@ -351,6 +351,8 @@ type Operations = {
   initWorkspace: [{ key: string; path: string; profile: string | null }, InitResult];
   workspaceProjects: [{ key: string; profile: string }, ProjectCandidates];
   bindWorkspace: [{ key: string } & WorkspaceBinding, BindingResult];
+  browseWorkspace: [{ key: string; path?: string; hidden?: boolean }, WorkspaceBrowse];
+  createWorkspaceFolder: [{ key: string; parent: string; name: string; hidden?: boolean }, WorkspaceFolder];
 };
 export type Action = keyof Operations;
 export type Input<A extends Action> = Operations[A][0];

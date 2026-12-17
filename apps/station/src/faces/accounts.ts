@@ -171,6 +171,22 @@ export function workspacePages(workspaces: ReturnType<typeof createWorkspaces>):
       json(call.res, 200, result);
     },
     'PUT /api/workspaces/binding': operation(workspaces.bind, 320),
+    'GET /api/workspaces/browse': async call => {
+      const params = call.url.searchParams;
+      for (const key of params.keys()) {
+        if ((key !== 'path' && key !== 'hidden') || params.getAll(key).length !== 1) {
+          throw new HttpError(400, '查询参数无效。');
+        }
+      }
+      const hidden = params.get('hidden');
+      if (hidden !== null && hidden !== '0' && hidden !== '1') throw new HttpError(400, 'hidden 须为 0 或 1。');
+      const path = params.has('path') ? params.get('path') ?? undefined : undefined;
+      const result = await workspaces.browse(call.principal, { path, hidden: hidden === '1' }, requestAborted(call.res));
+      call.verify();
+      json(call.res, 200, result);
+    },
+    'POST /api/workspaces/folder': operation((principal, { body }, signal) =>
+      workspaces.createFolder(principal, body as { parent: unknown; name: unknown; hidden?: unknown }, signal), 16),
   };
 }
 

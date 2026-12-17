@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { matchWorkspace, takenProjects } from '../src/workspaces.ts';
+import { workspaceBrowse, workspaceFolder } from '../src/index.ts';
 
 test('matchWorkspace: the registered path that equals cwd or holds it, the longest winning', { timeout: 10_000 }, () => {
   const list = [{ path: '/w/a' }, { path: '/w/a/b' }, { path: '/w/ab' }, { path: '/r/' }];
@@ -22,4 +23,33 @@ test('takenProjects: what a Cell maps to other directories, registered ones by n
   };
   assert.deepEqual([...takenProjects(index, 'default', '/w/b')], [['p1', { path: '/w/a', name: 'a' }], ['p4', { path: '/w/c', name: null }]]);
   assert.deepEqual([...takenProjects(index, 'other')], [['p2', { path: '/w/a', name: 'a' }]]);
+});
+
+test('browse and folder replies parse strict shapes and reject invalid ones', () => {
+  const ref = { path: '/w/a', name: 'a' };
+  const entries = [
+    { state: 'ok', name: 'a', path: '/w/a', enterable: true },
+    { state: 'registered', workspace: ref, name: 'b', path: '/w/b', enterable: true },
+    { state: 'protected', reason: 'mac-home', name: 'c', path: '/w/c', enterable: false },
+    { state: 'contains-registered', workspaces: [ref], name: 'd', path: '/w/d', enterable: true },
+    { state: 'inside-registered', workspace: ref, name: 'e', path: '/w/e', enterable: true },
+  ];
+  const browse = { state: 'protected', reason: 'root', path: '/', home: '/home/example', parent: null, hidden: false, truncated: false, entries };
+  assert.deepEqual(workspaceBrowse(browse), browse);
+  assert.equal(workspaceBrowse({ ...browse, state: 'ok', entries: [], truncated: true, parent: '/w' }).parent, '/w');
+  assert.deepEqual(workspaceFolder({ state: 'registered', workspace: ref, path: '/w/a' }),
+    { state: 'registered', workspace: ref, path: '/w/a' });
+  for (const broken of [
+    { ...browse, state: 'gone' },
+    { ...browse, state: 'protected', reason: 'other' },
+    { ...browse, home: 'relative' },
+    { ...browse, parent: undefined },
+    { ...browse, hidden: 'no' },
+    { ...browse, entries: [{ ...entries[0], enterable: 'yes' }] },
+    { ...browse, entries: [{ ...entries[1], workspace: { path: '/w/b', name: '' } }] },
+    { ...browse, entries: [{ ...entries[3], workspaces: [] }] },
+    { ...browse, entries: [{ ...entries[0], path: '/w/../x' }] },
+    { ...browse, entries: [{ ...entries[0], name: 'a/b' }] },
+  ]) assert.throws(() => workspaceBrowse(broken), /无效的工作空间数据/, JSON.stringify(broken));
+  assert.throws(() => workspaceFolder({ state: 'ok', path: 'relative' }), /无效的工作空间数据/);
 });

@@ -5,14 +5,14 @@ import type { Operation } from '../../op.ts';
 import { client } from '../../client.ts';
 import { pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces } from '../../ops/http.ts';
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../index.ts';
-import type { InitResult, SessionCommands, WorkspaceIndex } from '../../index.ts';
+import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceIndex } from '../../index.ts';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused } from '../../index.ts';
 import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '../../index.ts';
 import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../index.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../index.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../index.ts';
-import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from '../../index.ts';
+import { bindingResult, initResult, projectCandidates, workspaceBrowse, workspaceDeregistered, workspaceFolder, workspaceIndex, workspaceRegistered } from '../../index.ts';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 /** A page id as the routes take it: the host's own session, stream and task ids. */
@@ -241,6 +241,18 @@ export class PageClient {
     const result = bindingResult(reply.status, reply.payload);
     if (!result) throw new Error('主机返回了无效的项目配置结果。');
     return result;
+  }
+
+  async browseWorkspace(path?: string, hidden = false, signal?: AbortSignal): Promise<WorkspaceBrowse> {
+    const query = new URLSearchParams();
+    if (path !== undefined) query.set('path', path);
+    if (hidden) query.set('hidden', '1');
+    return workspaceBrowse(await this.workspaceJson(pageWorkspaces.browse, { query, timeoutMs: 15_000, signal }));
+  }
+
+  async createWorkspaceFolder(parent: string, name: string, hidden = false): Promise<WorkspaceFolder> {
+    const body = { parent, name, ...(hidden && { hidden: true }) };
+    return workspaceFolder(await this.workspaceJson(pageWorkspaces.folder, { body, timeoutMs: 15_000 }));
   }
 
   async jobs(): Promise<Output<'jobs'>> {

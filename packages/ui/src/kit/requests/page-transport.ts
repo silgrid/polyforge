@@ -75,7 +75,8 @@ export class PageTransport extends PageClient {
     const headers = new Headers({ accept: stream ? 'text/event-stream' : 'application/json' });
     if (this.cookie) headers.set('cookie', this.cookie);
     if (body !== undefined) headers.set('content-type', 'application/json');
-    if (method === 'POST' && (path === '/api/workspaces/register' || path === '/api/workspaces/deregister')) {
+    if (method === 'POST' && (path === '/api/workspaces/register' || path === '/api/workspaces/deregister' ||
+        path === '/api/workspaces/folder')) {
       headers.set('origin', this.origin);
     }
     if (key !== undefined) headers.set('idempotency-key', key);
