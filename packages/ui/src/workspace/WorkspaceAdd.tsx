@@ -51,7 +51,7 @@ export const takenText = (place: { path: string; name: string | null }) => `已�
 type DirectoryRow =
   | { kind: 'current'; key: 'current'; name: string; path: string; verdict: WorkspaceDirectoryVerdict; tag?: string }
   | { kind: 'parent'; key: 'parent'; name: string; parent: string | null }
-  | { kind: 'entry'; key: string; name: string; path: string; verdict: WorkspaceDirectoryVerdict; tag?: string; enterable: boolean };
+  | { kind: 'entry'; key: string; name: string; path: string; verdict: WorkspaceDirectoryVerdict; tag?: string; enterable: boolean; link?: true };
 
 export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, onUnknown, onClose }: Connected & {
   initialPath?: string; onAdded: (workspace: Workspace, closed: boolean) => void; onUnknown: () => void; onClose: () => void;
@@ -61,21 +61,18 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
   const [hidden, setHidden] = useState(initial.hidden); const [browsing, setBrowsing] = useState(false);
   const [busy, setBusy] = useState(false); const [fixing, setFixing] = useState<string>(); const [error, setError] = useState('');
   const [edit, setEdit] = useState<FolderEditState>(); const [remove, setRemove] = useState<FolderDeleteState>();
-  const [added, setAdded] = useState<Workspace>(); const [activeKey, setActiveKey] = useState('current');
+  const [added, setAdded] = useState<Workspace>(); const [activeKey, setActiveKey] = useState('current'); const [menu, setMenu] = useState<string>();
   const closed = useClosed(); const alive = useRef(true); const request = useRef(0); const pathEdit = useRef(0);
-  const pendingName = useRef(initial.selectName);
   const listRef = useRef<HTMLUListElement>(null); const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
 
   async function browseDirectory(target: string | undefined, nextHidden: boolean, fallback?: { hidden: boolean }): Promise<boolean> {
     const ticket = ++request.current, edits = pathEdit.current;
-    setBrowsing(true); setError('');
+    setBrowsing(true); setError(''); setMenu(undefined);
     try {
       const result = await call(transport, 'browseWorkspace', { key: connectionKey, ...(target !== undefined && { path: target }), hidden: nextHidden });
       if (!alive.current || ticket !== request.current) return false;
       setBrowse(result); setHidden(result.hidden); if (pathEdit.current === edits) setPathInput(result.path);
-      const wanted = pendingName.current; pendingName.current = undefined;
-      const match = wanted ? result.entries.find(entry => entry.name === wanted) : undefined;
-      setActiveKey(match ? `entry:${match.name}` : 'current');
+      setActiveKey('current');
       return true;
     } catch (failure) {
       if (!alive.current || ticket !== request.current) return false;
@@ -93,7 +90,7 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
     { kind: 'current', key: 'current', name: WORKSPACE_ADD_COPY.current, path: browse.path, verdict: browse, tag: verdictTag(browse) },
     { kind: 'parent', key: 'parent', name: WORKSPACE_ADD_COPY.parent, parent: browse.parent },
     ...browse.entries.map((entry): DirectoryRow => ({
-      kind: 'entry', key: `entry:${entry.name}`, name: entry.name, path: entry.path, verdict: entry, tag: verdictTag(entry), enterable: entry.enterable,
+      kind: 'entry', key: `entry:${entry.name}`, name: entry.name, path: entry.path, verdict: entry, tag: verdictTag(entry), enterable: entry.enterable, ...(entry.link && { link: true }),
     })),
   ] : [];
   useEffect(() => {
@@ -139,16 +136,16 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
     setEdit(undefined); setRemove(undefined); setError('');
   }
   function startRename(row: DirectoryRow) {
-    if (row.kind === 'parent' || actionsDisabled || !canModifyFolder(row.verdict)) return;
-    setRemove(undefined); setError(''); setEdit(openedFolderRename(row.path, folderBaseName(row.path)));
+    if (row.kind === 'parent' || actionsDisabled || !canModifyFolder(row.verdict) || (row.kind === 'entry' && row.link)) return;
+    setMenu(undefined); setRemove(undefined); setError(''); setEdit(openedFolderRename(row.path, folderBaseName(row.path)));
   }
   function startCreate(row: DirectoryRow) {
     if (row.kind === 'parent' || actionsDisabled || !canCreateInside(row.verdict)) return;
-    setRemove(undefined); setError(''); setEdit(openedFolderCreate(row.path));
+    setMenu(undefined); setRemove(undefined); setError(''); setEdit(openedFolderCreate(row.path));
   }
   function startRemove(row: DirectoryRow) {
-    if (row.kind === 'parent' || actionsDisabled || !canModifyFolder(row.verdict)) return;
-    setEdit(undefined); setError(''); setRemove(openedFolderDelete(row.path));
+    if (row.kind === 'parent' || actionsDisabled || !canModifyFolder(row.verdict) || (row.kind === 'entry' && row.link)) return;
+    setMenu(undefined); setEdit(undefined); setError(''); setRemove(openedFolderDelete(row.path));
   }
   async function submitEdit() {
     if (!edit || edit.busy || busy) return;
@@ -183,7 +180,7 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
       if (!alive.current) return;
       setRemove(folderDeleteSucceeded());
       if (!current) return;
-      if (path === current.path) await browseDirectory(current.parent ?? undefined, current.hidden);
+      if (path === current.path) await browseDirectory(current.parent ?? '/', current.hidden);
       else await browseDirectory(current.path, current.hidden);
     } catch (failure) {
       if (!alive.current) return;
@@ -193,26 +190,24 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
   }
   async function fix(row: DirectoryRow) {
     if (row.kind === 'parent' || actionsDisabled || !canFixFolder(row.verdict)) return;
-    const path = row.path; setBusy(true); setFixing(path); setError('');
+    const path = row.path; setMenu(undefined); setBusy(true); setFixing(path); setError('');
     try {
       const workspace = await call(transport, 'registerWorkspace', { key: connectionKey, path });
       if (closed.current) toast(WORKSPACE_ADD_COPY.registeredToast(workspace.name)); else setAdded(workspace);
       onAdded(workspace, closed.current);
+      if (!closed.current && browse) await browseDirectory(browse.path, hidden);
     } catch (failure) {
       if (closed.current) toast(errorText(failure), { tone: 'error' }); else setError(errorText(failure));
       if (failure instanceof CommandOutcomeUnknown) onUnknown();
     } finally { setBusy(false); setFixing(undefined); }
   }
 
-  if (added) return <Dialog title={WORKSPACE_ADD_COPY.title} onClose={onClose} className="workspace-add workspace-add-done"
-    closeLabel={WORKSPACE_ADD_COPY.close} footer={<Button kind="primary" onClick={onClose}>{WORKSPACE_ADD_COPY.done}</Button>}>
-    <p role="status">{WORKSPACE_ADD_COPY.added(added.name)}</p>
-    <p className="workspace-add-location">{WORKSPACE_ADD_COPY.location}<code>{added.path}</code></p></Dialog>;
   return <Dialog title={WORKSPACE_ADD_COPY.title} onClose={onClose} className="workspace-add" size="large" closeLabel={WORKSPACE_ADD_COPY.close}
     footer={<>
       {error && <p className="workspace-add-error desktop-form-error" role="alert">{error}</p>}
-      <span className="workspace-add-hint">{WORKSPACE_ADD_COPY.footerHint}</span>
-      <div className="workspace-add-actions"><Button onClick={onClose}>{WORKSPACE_ADD_COPY.cancel}</Button></div>
+      {!added && <span className="workspace-add-hint">{WORKSPACE_ADD_COPY.footerHint}</span>}
+      <div className="workspace-add-actions">{added ? <Button kind="primary" onClick={onClose}>{WORKSPACE_ADD_COPY.done}</Button>
+        : <Button onClick={onClose}>{WORKSPACE_ADD_COPY.cancel}</Button>}</div>
     </>}>
     <div className="workspace-add-picker" aria-busy={browsing || undefined}>
       <form className="workspace-add-pathbar" onSubmit={event => { event.preventDefault(); void goPath(); }}>
@@ -254,28 +249,21 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
             <span className="workspace-add-dir-icon" aria-hidden="true">↩</span><span className="workspace-add-dir-name">{row.name}</span>
           </li>;
           const canModify = canModifyFolder(row.verdict), canCreate = canCreateInside(row.verdict), canFix = canFixFolder(row.verdict);
-          const fixed = row.verdict.state === 'registered';
+          const fixed = row.verdict.state === 'registered', link = row.kind === 'entry' && row.link === true, open = menu === row.key;
           return <li key={row.key} ref={element => { itemRefs.current[index] = element; }} role="option" aria-selected={active}
-            className={`workspace-add-dir${active ? ' is-active' : ''}${row.tag ? ' has-tag' : ''}`} data-kind={row.kind}
-            data-state={row.verdict.state} data-enterable={row.kind === 'entry' && !row.enterable ? false : undefined}
+            className={`workspace-add-dir${active ? ' is-active' : ''}${row.tag ? ' has-tag' : ''}${open ? ' is-menu-open' : ''}`} data-kind={row.kind}
+            data-state={row.verdict.state} data-link={link ? true : undefined} data-enterable={row.kind === 'entry' && !row.enterable ? false : undefined}
             onClick={() => openRow(row)}>
             <span className="workspace-add-dir-icon" aria-hidden="true">📁</span><span className="workspace-add-dir-name">{row.name}</span>
             {row.tag && <span className="workspace-add-dir-tag">{row.tag}</span>}
             <span className="workspace-add-row-actions">
-              <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canModify}
-                title={!canModify ? verdictNote(row.verdict) : undefined}
-                onClick={event => { event.stopPropagation(); startRename(row); }}>{WORKSPACE_ADD_COPY.rename}</Button>
-              <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canCreate}
-                title={!canCreate ? verdictNote(row.verdict) : undefined}
-                onClick={event => { event.stopPropagation(); startCreate(row); }}>{WORKSPACE_ADD_COPY.create}</Button>
-              <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canModify}
-                title={!canModify ? verdictNote(row.verdict) : undefined}
-                onClick={event => { event.stopPropagation(); startRemove(row); }}>{WORKSPACE_ADD_COPY.remove}</Button>
-              <Button size="small" className="workspace-add-row-action" kind={canFix ? 'primary' : undefined}
-                disabled={actionsDisabled || !canFix} title={!canFix && !fixed ? verdictNote(row.verdict) : undefined}
-                aria-busy={busy && fixing === row.path || undefined}
-                onClick={event => { event.stopPropagation(); void fix(row); }}>
-                {busy && fixing === row.path ? <><span className="workspace-add-spinner" aria-hidden="true" />{WORKSPACE_ADD_COPY.registering}</> : fixLabel(row.verdict)}</Button>
+              <Button size="small" className="workspace-add-row-action workspace-add-row-more" aria-label={WORKSPACE_ADD_COPY.more} aria-expanded={open} onClick={event => { event.stopPropagation(); setMenu(open ? undefined : row.key); }}>⋯</Button>
+              <span className="workspace-add-row-menu">
+                {!link && <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canModify} title={!canModify ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startRename(row); }}>{WORKSPACE_ADD_COPY.rename}</Button>}
+                <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canCreate} title={!canCreate ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startCreate(row); }}>{WORKSPACE_ADD_COPY.create}</Button>
+                {!link && <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canModify} title={!canModify ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startRemove(row); }}>{WORKSPACE_ADD_COPY.remove}</Button>}
+                <Button size="small" className="workspace-add-row-action" kind={canFix ? 'primary' : undefined} disabled={actionsDisabled || !canFix} title={!canFix && !fixed ? verdictNote(row.verdict) : undefined} aria-busy={busy && fixing === row.path || undefined} onClick={event => { event.stopPropagation(); void fix(row); }}>{busy && fixing === row.path ? <><span className="workspace-add-spinner" aria-hidden="true" />{WORKSPACE_ADD_COPY.registering}</> : fixLabel(row.verdict)}</Button>
+              </span>
             </span>
           </li>;
         })}
@@ -286,6 +274,8 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
         <label className="workspace-add-check"><input type="checkbox" checked={hidden} disabled={busy || browsing || edit !== undefined || remove !== undefined}
           onChange={event => void changeHidden(event.target.checked)} />{WORKSPACE_ADD_COPY.hidden}</label>
       </div>
+      {added && <div className="workspace-add-added"><p role="status">{WORKSPACE_ADD_COPY.added(added.name)}</p>
+        <p className="workspace-add-location">{WORKSPACE_ADD_COPY.location}<code>{added.path}</code></p></div>}
     </div>
   </Dialog>;
 }

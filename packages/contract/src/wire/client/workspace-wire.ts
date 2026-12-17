@@ -120,8 +120,10 @@ function browseEntry(value: unknown): WorkspaceBrowseEntry {
   const row = record(value);
   if (typeof row.name !== 'string' || !row.name || new TextEncoder().encode(row.name).length > 255 ||
       /^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(row.name) ||
-      !validBrowseWorkspacePath(row.path) || typeof row.enterable !== 'boolean') throw invalid();
-  return { ...directoryVerdict(row, validBrowseWorkspacePath), name: row.name, path: row.path, enterable: row.enterable };
+      !validBrowseWorkspacePath(row.path) || typeof row.enterable !== 'boolean' ||
+      (row.link !== undefined && row.link !== true)) throw invalid();
+  return { ...directoryVerdict(row, validBrowseWorkspacePath), name: row.name, path: row.path, enterable: row.enterable,
+    ...(row.link && { link: true }) };
 }
 
 export function workspaceBrowse(value: unknown): WorkspaceBrowse {

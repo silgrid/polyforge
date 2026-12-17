@@ -36,8 +36,10 @@ test('verdict notes and row actions follow the host verdict', () => {
   assert.equal(canModifyFolder(inside), false); assert.equal(canFixFolder(inside), false); assert.equal(canModifyFolder(registered), false);
   assert.equal(canModifyFolder({ state: 'protected', reason: 'home' }), false);
   assert.equal(canCreateInside({ state: 'ok' }), true); assert.equal(canCreateInside({ state: 'contains-registered', workspaces: [{ path: '/a', name: 'a' }] }), true);
-  assert.equal(canCreateInside({ state: 'protected', reason: 'home' }), true); assert.equal(canCreateInside({ state: 'protected', reason: 'root' }), true);
+  assert.equal(canCreateInside({ state: 'protected', reason: 'home' }), false); assert.equal(canCreateInside({ state: 'protected', reason: 'root' }), false);
   assert.equal(canCreateInside({ state: 'protected', reason: 'system' }), false); assert.equal(canCreateInside(inside), false);
+  assert.equal(canCreateInside({ state: 'contains-registered', workspaces: [{ path: '/a', name: 'a' }] }), true);
+  assert.equal(canModifyFolder({ state: 'contains-registered', workspaces: [{ path: '/a', name: 'a' }] }), false);
   assert.equal(fixLabel({ state: 'ok' }), '固定'); assert.equal(fixLabel(registered), '已固定');
   assert.equal(verdictTag({ state: 'ok' }), undefined); assert.equal(verdictTag(registered), '已登记'); assert.equal(verdictTag(inside), '已登记空间内');
   assert.equal(verdictTag({ state: 'protected', reason: 'system' }), '系统目录');
@@ -45,7 +47,7 @@ test('verdict notes and row actions follow the host verdict', () => {
 });
 test('paths, breadcrumbs and initial browse requests keep the picker location', () => {
   assert.deepEqual(initialBrowseRequest(), { hidden: false });
-  assert.deepEqual(initialBrowseRequest('/fixture/.hidden'), { path: '/fixture', hidden: true, selectName: '.hidden' });
+  assert.deepEqual(initialBrowseRequest('/fixture/.hidden'), { path: '/fixture/.hidden', hidden: false });
   assert.deepEqual(initialBrowseRequest('/'), { path: '/', hidden: false });
   assert.equal(folderBaseName('/fixture/alpha'), 'alpha'); assert.equal(folderBaseName('/'), '/');
   assert.deepEqual(breadcrumbs('/fixture/alpha'), [{ name: '/', path: '/' }, { name: 'fixture', path: '/fixture' }, { name: 'alpha', path: '/fixture/alpha' }]);

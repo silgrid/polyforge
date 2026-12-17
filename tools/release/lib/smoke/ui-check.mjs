@@ -215,7 +215,8 @@ try {
     await browsed;
     await dialog.getByText('/workspace/smoke-ws', { exact: true }).first().waitFor({ timeout: 60_000 });
     const added = response('/api/workspaces/register', 'POST');
-    await dialog.getByRole('button', { name: '添加此目录', exact: true }).click();
+    await dialog.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) })
+      .getByRole('button', { name: '固定', exact: true }).click();
     const addedResponse = await added;
     assert.equal(addedResponse.status(), 200, await addedResponse.text());
     await dialog.getByRole('status').filter({ hasText: '已登记工作空间' }).first().waitFor({ timeout: 180_000 });

@@ -28,7 +28,7 @@ test('takenProjects: what a Cell maps to other directories, registered ones by n
 test('browse and folder replies parse strict shapes and reject invalid ones', () => {
   const ref = { path: '/w/a', name: 'a' };
   const entries = [
-    { state: 'ok', name: 'a', path: '/w/a', enterable: true },
+    { state: 'ok', name: 'a', path: '/w/a', enterable: true, link: true },
     { state: 'registered', workspace: ref, name: 'b', path: '/w/b', enterable: true },
     { state: 'protected', reason: 'mac-home', name: 'c', path: '/w/c', enterable: false },
     { state: 'contains-registered', workspaces: [ref], name: 'd', path: '/w/d', enterable: true },
@@ -55,6 +55,7 @@ test('browse and folder replies parse strict shapes and reject invalid ones', ()
     { ...browse, entries: [{ ...entries[0], path: '/w/../x' }] },
     { ...browse, entries: [{ ...entries[0], path: '/w/\0x' }] },
     { ...browse, entries: [{ ...entries[0], path: 'relative' }] },
+    { ...browse, entries: [{ ...entries[0], link: 'yes' }] },
     { ...browse, entries: [{ ...entries[0], name: 'a/b' }] },
     { ...browse, entries: [{ ...entries[0], name: 'x'.repeat(256) }] },
   ]) assert.throws(() => workspaceBrowse(broken), /无效的工作空间数据/, JSON.stringify(broken));

@@ -713,10 +713,10 @@ export function createFixture({ tls, assets } = {}) {
         const at = normalize(alias);
         if (parentPath(at) !== current) continue;
         const name = baseName(at), real = realPath(at);
-        if (!spaces.files.has(real) && known(real) && !names.has(name)) names.set(name, { name, path: real });
+        if (!spaces.files.has(real) && known(real) && !names.has(name)) names.set(name, { name, path: real, link: true });
       }
       const rows = [...names.values()].filter(item => hidden || !item.name.startsWith('.')).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-      return { truncated: rows.length > 1000, entries: rows.slice(0, 1000).map(item => ({ ...verdict(item.path), name: item.name, path: item.path, enterable: !blockedInsideProtected(item.path) })) };
+      return { truncated: rows.length > 1000, entries: rows.slice(0, 1000).map(item => ({ ...verdict(item.path), name: item.name, path: item.path, enterable: !blockedInsideProtected(item.path), ...(item.link && { link: true }) })) };
     }
     const registered = path => spaces.list.find(item => item.path === path), refuse = (status, error) => json(response, { error }, status);
     if (pathname === '/api/workspaces' && method === 'GET') return json(response, index());
@@ -763,26 +763,28 @@ export function createFixture({ tls, assets } = {}) {
       spaces.directories.add(target);
       return json(response, { path: target, state: 'ok' });
     }
-    if (pathname === '/api/workspaces/folder' && (method === 'PATCH' || method === 'DELETE')) {
+    const folderAction = pathname === '/api/workspaces/folder/rename' ? 'rename' : pathname === '/api/workspaces/folder/delete' ? 'delete' : undefined;
+    if (folderAction && method === 'POST') {
       if (searchParams.size) return refuse(400, '此接口不接受查询参数。');
       const folderNameError = '名称不能为空、不能含 /、"、\\ 或控制字符，不能是 . 或 ..，最多 64 个字符。';
+      const rename = folderAction === 'rename';
       const guard = source => {
         const decision = verdict(source);
-        if (decision.state === 'protected') return decision.reason === 'mac-home' ? [403, 'Mac 上只能选家目录下的文件夹。'] : [403, `不能${method === 'PATCH' ? '重命名' : '删除'}受保护的目录。`];
-        if (decision.state === 'registered') return [409, `已登记的工作空间不能${method === 'PATCH' ? '重命名' : '删除'}。`];
-        if (decision.state === 'inside-registered') return [409, `不能在已登记的工作空间内${method === 'PATCH' ? '重命名' : '删除'}文件夹。`];
-        if (decision.state === 'contains-registered') return [409, `目录包含已登记的工作空间，不能${method === 'PATCH' ? '重命名' : '删除'}。`];
+        if (decision.state === 'protected') return decision.reason === 'mac-home' ? [403, 'Mac 上只能选家目录下的文件夹。'] : [403, `不能${rename ? '重命名' : '删除'}受保护的目录。`];
+        if (decision.state === 'registered') return [409, `已登记的工作空间不能${rename ? '重命名' : '删除'}。`];
+        if (decision.state === 'inside-registered') return [409, `不能在已登记的工作空间内${rename ? '重命名' : '删除'}文件夹。`];
+        if (decision.state === 'contains-registered') return [409, `目录包含已登记的工作空间，不能${rename ? '重命名' : '删除'}。`];
         return undefined;
       };
       const sourceOf = path => {
-        if (spaces.aliases[normalize(path)] !== undefined) return refuse(409, method === 'PATCH' ? '不能重命名符号链接。' : '不能删除符号链接。');
+        if (spaces.aliases[normalize(path)] !== undefined) return refuse(409, rename ? '不能重命名符号链接。' : '不能删除符号链接。');
         const source = realPath(path);
         if (spaces.files.has(source)) return refuse(409, '路径不是目录。');
         if (!isDirectoryPath(source)) return refuse(404, '目录不存在或无法确认。');
         const refusal = guard(source);
         return refusal ? refuse(refusal[0], refusal[1]) : source;
       };
-      if (method === 'PATCH') {
+      if (rename) {
         if (Object.keys(input).some(key => !['path', 'name', 'hidden'].includes(key))) return refuse(400, '需要 path、name 与可选的 hidden。');
         if (input.hidden !== undefined && typeof input.hidden !== 'boolean') return refuse(400, 'hidden 须为 true 或 false。');
         if (!validBrowsePath(input.path)) return refuse(400, '需要绝对目录 path。');
@@ -794,7 +796,7 @@ export function createFixture({ tls, assets } = {}) {
           : next.state === 'registered' ? [409, '目标目录已经登记为工作空间。'] : next.state === 'inside-registered' ? [409, '不能在已登记的工作空间内重命名文件夹。']
             : next.state === 'contains-registered' ? [409, '目标目录包含已登记的工作空间，不能重命名。'] : undefined;
         if (blocked) return refuse(blocked[0], blocked[1]);
-        if (spaces.aliases[target] !== undefined || spaces.files.has(target) || isDirectoryPath(target)) return refuse(409, '目标位置已有同名文件或文件夹。');
+        if (spaces.aliases[target] !== undefined || spaces.files.has(target) || isDirectoryPath(target)) return refuse(409, '已有同名文件夹。');
         const moved = path => path === source || under(path, source) ? target + path.slice(source.length) : path;
         spaces.directories = new Set([...spaces.directories].map(moved)); spaces.files = new Set([...spaces.files].map(moved));
         for (const alias of Object.keys(spaces.aliases)) {
@@ -896,7 +898,7 @@ export function createFixture({ tls, assets } = {}) {
     try {
       const { pathname, searchParams, search } = new URL(request.url, 'http://localhost');
       const method = request.method;
-      const input = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
+      const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
       if (pathname === '/__fixture/butler' && method === 'GET') return json(response, butler?.writes() ?? []);

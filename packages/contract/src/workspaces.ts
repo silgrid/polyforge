@@ -31,6 +31,8 @@ export type WorkspaceBrowseEntry = WorkspaceDirectoryVerdict & {
   path: string;
   /** False inside a protected directory: it cannot be entered, only selected to show the reason. */
   enterable: boolean;
+  /** The entry is a symlink to a directory; its path is the target and it cannot be renamed or deleted. */
+  link?: true;
 };
 export type WorkspaceBrowse = WorkspaceDirectoryVerdict & {
   path: string;

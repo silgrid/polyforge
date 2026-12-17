@@ -12,8 +12,8 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const dirRow = (page: Page, name: string) => dialog(page).getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: new RegExp(`^${escape(name)}$`) }) });
 const rowAction = (page: Page, row: string, action: string) => dirRow(page, row).getByRole('button', { name: action, exact: true });
 const registered = (page: Page) => page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/register');
-const folderRequest = (page: Page, method: 'POST' | 'PATCH' | 'DELETE') => page.waitForRequest(request =>
-  new URL(request.url()).pathname === '/api/workspaces/folder' && request.method() === method);
+const folderRequest = (page: Page, action: 'folder' | 'folder/rename' | 'folder/delete') => page.waitForRequest(request =>
+  new URL(request.url()).pathname === `/api/workspaces/${action}` && request.method() === 'POST');
 async function signIn(page: Page) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click(); await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click(); await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
@@ -71,6 +71,9 @@ test('browsing lists only directories with hidden folders, row entry, breadcrumb
   await list.focus(); await list.press('ArrowDown'); await list.press('ArrowDown'); await list.press('Enter');
   await expect(pathField(page)).toHaveValue('/fixture/beta/inner');
   await crumbs.getByRole('button', { name: 'fixture', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture');
+  await expect(rowAction(page, 'alias', '重命名')).toHaveCount(0); await expect(rowAction(page, 'alias', '删除')).toHaveCount(0);
+  const team = dirRow(page, 'team'); await expect(rowAction(page, 'team', '新增')).toBeEnabled();
+  await expect(rowAction(page, 'team', '重命名')).toBeDisabled(); await expect(rowAction(page, 'team', '删除')).toHaveAttribute('title', /含已登记/);
   const sent = registered(page); await rowAction(page, 'alias', '固定').click();
   expect((await sent).postDataJSON()).toEqual({ path: '/fixture/alpha' });
   await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 alpha');
@@ -82,7 +85,8 @@ test('protected directories show their reason and disable rename, create, delete
   const row = dirRow(page, 'system'); await expect(row.locator('.workspace-add-dir-tag')).toHaveText('系统目录');
   for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, 'system', label)).toBeDisabled();
   await expect(rowAction(page, '.', '重命名')).toBeDisabled(); await expect(rowAction(page, '.', '删除')).toBeDisabled();
-  await expect(rowAction(page, '.', '固定')).toBeDisabled(); await expect(rowAction(page, '.', '新增')).toBeEnabled();
+  await expect(rowAction(page, '.', '固定')).toBeDisabled(); await expect(rowAction(page, '.', '新增')).toBeDisabled();
+  await expect(rowAction(page, 'system', '重命名')).toHaveAttribute('title', /系统目录/);
   await row.click(); await expect(pathField(page)).toHaveValue('/fixture/system');
   for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, '.', label)).toBeDisabled();
   const inner = dirRow(page, 'inner'); await expect(inner).toHaveAttribute('data-enterable', 'false'); await inner.click();
@@ -92,7 +96,8 @@ test('protected directories show their reason and disable rename, create, delete
 });
 
 test('新增 validates locally, creates a subfolder and keeps the row open on failure', async ({ page }) => {
-  await openAdd(page); await rowAction(page, '.', '新增').click();
+  await openAdd(page); await dirRow(page, 'beta').click(); await expect(pathField(page)).toHaveValue('/fixture/beta');
+  await rowAction(page, '.', '新增').click();
   const createInput = dialog(page).getByLabel('新文件夹名称'), create = dialog(page).getByRole('button', { name: '新建', exact: true });
   await expect(createInput).toBeFocused(); await create.click(); await expect(alert(page)).toHaveText('请输入文件夹名称。');
   await createInput.fill('.secret-project'); await create.click();
@@ -102,13 +107,13 @@ test('新增 validates locally, creates a subfolder and keeps the row open on fa
   await createInput.fill('new-project'); await create.click();
   await expect(alert(page)).toHaveText('主机没有在这个目录下新建文件夹的权限。');
   await expect(dialog(page)).toBeVisible(); await expect(dialog(page).getByLabel('新文件夹名称')).toHaveValue('new-project');
-  const created = folderRequest(page, 'POST'); await create.click();
-  expect((await created).postDataJSON()).toEqual({ parent: '/fixture', name: 'new-project' });
-  await expect(createInput).toHaveCount(0); await expect(dirRow(page, 'new-project')).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture');
+  const created = folderRequest(page, 'folder'); await create.click();
+  expect((await created).postDataJSON()).toEqual({ parent: '/fixture/beta', name: 'new-project' });
+  await expect(createInput).toHaveCount(0); await expect(dirRow(page, 'new-project')).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture/beta');
   const sent = registered(page); await rowAction(page, 'new-project', '固定').click();
-  expect((await sent).postDataJSON()).toEqual({ path: '/fixture/new-project' });
+  expect((await sent).postDataJSON()).toEqual({ path: '/fixture/beta/new-project' });
   await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 new-project');
-  await done(page).click(); await expect(rail(page).getByTitle('/fixture/new-project', { exact: true })).toBeVisible();
+  await done(page).click(); await expect(rail(page).getByTitle('/fixture/beta/new-project', { exact: true })).toBeVisible();
 });
 
 test('重命名 validates, cancels with Escape, keeps input on failure and renames entries or the current directory', async ({ page }) => {
@@ -122,17 +127,17 @@ test('重命名 validates, cancels with Escape, keeps input on failure and renam
   await expect(alert(page)).toHaveText('名称不能为空，不能含 /、"、\\ 或控制字符，且不超过 64 个字符。');
   await dialog(page).getByLabel('重命名文件夹').fill('.hidden'); await save.click();
   await expect(alert(page)).toHaveText('名称不能以 . 开头，打开「显示隐藏目录」后可以新建隐藏文件夹。');
-  await page.route('**/api/workspaces/folder', route => route.request().method() === 'PATCH'
-    ? route.fulfill({ status: 409, json: { error: '目标位置已有同名文件或文件夹。' } }) : route.fallback(), { times: 1 });
+  await page.route('**/api/workspaces/folder/rename', route =>
+    route.fulfill({ status: 409, json: { error: '已有同名文件夹。' } }), { times: 1 });
   await dialog(page).getByLabel('重命名文件夹').fill('alpha'); await save.click();
-  await expect(alert(page)).toHaveText('目标位置已有同名文件或文件夹。'); await expect(dialog(page).getByLabel('重命名文件夹')).toHaveValue('alpha');
-  const renamed = folderRequest(page, 'PATCH'); await dialog(page).getByLabel('重命名文件夹').fill('renamed'); await save.click();
+  await expect(alert(page)).toHaveText('已有同名文件夹。'); await expect(dialog(page).getByLabel('重命名文件夹')).toHaveValue('alpha');
+  const renamed = folderRequest(page, 'folder/rename'); await dialog(page).getByLabel('重命名文件夹').fill('renamed'); await save.click();
   expect((await renamed).postDataJSON()).toEqual({ path: '/fixture/beta', name: 'renamed' });
   await expect(dialog(page).getByLabel('重命名文件夹')).toHaveCount(0); await expect(dirRow(page, 'beta')).toHaveCount(0); await expect(dirRow(page, 'renamed')).toBeVisible();
   await dirRow(page, 'renamed').click(); await expect(pathField(page)).toHaveValue('/fixture/renamed');
   await rowAction(page, '.', '重命名').click(); const currentInput = dialog(page).getByLabel('重命名文件夹');
   await expect(currentInput).toHaveValue('renamed');
-  const renamedCurrent = folderRequest(page, 'PATCH'); await currentInput.fill('final'); await dialog(page).getByRole('button', { name: '保存', exact: true }).click();
+  const renamedCurrent = folderRequest(page, 'folder/rename'); await currentInput.fill('final'); await dialog(page).getByRole('button', { name: '保存', exact: true }).click();
   expect((await renamedCurrent).postDataJSON()).toEqual({ path: '/fixture/renamed', name: 'final' });
   await expect(pathField(page)).toHaveValue('/fixture/final');
 });
@@ -142,7 +147,7 @@ test('删除 confirms with the full path, deletes only empty directories and rep
   const confirm = dialog(page).getByRole('alertdialog', { name: '删除空目录' });
   await expect(confirm).toContainText('/fixture/alpha');
   await page.keyboard.press('Escape'); await expect(confirm).toHaveCount(0); await expect(dirRow(page, 'alpha')).toBeVisible();
-  await rowAction(page, 'alpha', '删除').click(); const deleted = folderRequest(page, 'DELETE');
+  await rowAction(page, 'alpha', '删除').click(); const deleted = folderRequest(page, 'folder/delete');
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   expect((await deleted).postDataJSON()).toEqual({ path: '/fixture/alpha' });
   await expect(dirRow(page, 'alpha')).toHaveCount(0); await expect(pathField(page)).toHaveValue('/fixture');
@@ -152,17 +157,17 @@ test('删除 confirms with the full path, deletes only empty directories and rep
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await pathField(page).fill('/fixture/gamma'); await go(page).click(); await expect(pathField(page)).toHaveValue('/fixture/gamma');
   await rowAction(page, '.', '删除').click(); await expect(confirm).toContainText('/fixture/gamma');
-  const removedCurrent = folderRequest(page, 'DELETE'); await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  const removedCurrent = folderRequest(page, 'folder/delete'); await confirm.getByRole('button', { name: '删除', exact: true }).click();
   expect((await removedCurrent).postDataJSON()).toEqual({ path: '/fixture/gamma' });
   await expect(pathField(page)).toHaveValue('/fixture'); await expect(dirRow(page, 'gamma')).toHaveCount(0);
 });
 
-test('an uninitialized directory opens the dialog on its parent with that row active', async ({ page }) => {
+test('an uninitialized directory opens the dialog on that directory itself and fixes it from the . row', async ({ page }) => {
   await start(page, { directories: ['/fixture/scratch', '/fixture/alpha'] }, { sessions: [{ id: 'loose-1', name: '临时会话', cwd: '/fixture/scratch' }] });
   const loose = rail(page).getByRole('region', { name: '未初始化目录', exact: true });
   await loose.getByRole('button', { name: '将 /fixture/scratch 添加为工作空间', exact: true }).click();
-  await expect(pathField(page)).toHaveValue('/fixture'); await expect(dirRow(page, 'scratch')).toHaveClass(/is-active/);
-  const sent = registered(page); await rowAction(page, 'scratch', '固定').click();
+  await expect(pathField(page)).toHaveValue('/fixture/scratch'); await expect(dirRow(page, '.')).toHaveClass(/is-active/);
+  const sent = registered(page); await rowAction(page, '.', '固定').click();
   expect((await sent).postDataJSON()).toEqual({ path: '/fixture/scratch' });
   await done(page).click(); await expect(loose).toHaveCount(0);
 });

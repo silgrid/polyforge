@@ -210,7 +210,7 @@ test('folders can be renamed or deleted only when empty, unprotected, unregister
   assert.deepEqual(await remove(join(base, 'renamed', 'empty')), { deleted: true, path: join(base, 'renamed', 'empty') });
   writeFileSync(join(base, 'renamed', 'note.txt'), 'x');
   await refuse(remove(join(base, 'renamed')), 'HTTP-409', '目录不为空。');
-  mkdirSync(beta); await refuse(rename(join(base, 'renamed'), 'beta'), 'HTTP-409', '目标位置已有同名文件或文件夹。');
+  mkdirSync(beta); await refuse(rename(join(base, 'renamed'), 'beta'), 'HTTP-409', '已有同名文件夹。');
   await refuse(rename(join(base, 'renamed'), '.kept'), 'HTTP-400');
   assert.deepEqual(await rename(join(base, 'renamed'), '.kept', true), { path: join(base, '.kept'), state: 'ok' });
   for (const name of ['', '.', '..', 'a/b', 'a"b', 'a\\b', 'a\nb', 'x'.repeat(65)]) await refuse(rename(join(base, '.kept'), name), 'HTTP-400');
@@ -219,8 +219,10 @@ test('folders can be renamed or deleted only when empty, unprotected, unregister
   await refuse(rename(file, 'other'), 'HTTP-409', '路径不是目录。'); await refuse(remove(file), 'HTTP-409', '路径不是目录。');
   const link = join(base, 'link'); symlinkSync(join(base, '.kept'), link);
   await refuse(rename(link, 'other'), 'HTTP-409', '不能重命名符号链接。'); await refuse(remove(link), 'HTTP-409', '不能删除符号链接。');
+  assert.equal((await service.browse(user, { path: base, hidden: true }, signal)).entries.find(entry => entry.name === 'link')?.link, true);
   for (const guarded of ['/', join(base, 'state')]) { await refuse(rename(guarded, 'x'), 'HTTP-403'); await refuse(remove(guarded), 'HTTP-403'); }
   await register();
+  await refuse(rename(join(base, 'beta'), 'repo'), 'HTTP-409', '目标目录已经登记为工作空间。');
   await refuse(rename(path, 'other'), 'HTTP-409', '已登记的工作空间不能重命名。');
   await refuse(remove(path), 'HTTP-409', '已登记的工作空间不能删除。');
   const inside = join(path, 'www'); mkdirSync(inside, { recursive: true });

@@ -18,7 +18,7 @@ export const WORKSPACE_ADD_COPY = {
   title: '添加工作空间', cancel: '取消', close: '关闭', done: '完成', footerHint: '登记后会在目录里建 scratch/ 和 www/，不改动已有文件，也不绑定项目',
   pathLabel: '目录路径', go: '转到', crumbsLabel: '路径', hidden: '显示隐藏目录', listLabel: '目录',
   current: '.', parent: '..', upHint: '上一级', enter: (name: string) => `进入 ${name}`,
-  rename: '重命名', create: '新增', remove: '删除', fix: '固定', fixed: '已固定', registering: '正在登记…',
+  rename: '重命名', create: '新增', remove: '删除', fix: '固定', fixed: '已固定', registering: '正在登记…', more: '更多操作',
   folderLabel: '新文件夹名称', renameLabel: '重命名文件夹', submitCreate: '新建', submitRename: '保存', cancelCreate: '取消',
   emptyDirs: '没有子目录。', truncated: '子目录较多，仅列出前 1000 个。', loading: '正在读取目录…', deleting: '正在删除…', deleteTitle: '删除空目录',
   registeredTag: '已登记', insideTag: '已登记空间内', protectedTags,
@@ -43,8 +43,7 @@ export function verdictNote(verdict: WorkspaceDirectoryVerdict): string {
   return WORKSPACE_ADD_COPY.verdict.ok;
 }
 export const canModifyFolder = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok';
-export const canCreateInside = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok' || verdict.state === 'contains-registered' ||
-  (verdict.state === 'protected' && (verdict.reason === 'home' || verdict.reason === 'root'));
+export const canCreateInside = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok' || verdict.state === 'contains-registered';
 export const canFixFolder = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'ok';
 export const fixLabel = (verdict: WorkspaceDirectoryVerdict) => verdict.state === 'registered' ? WORKSPACE_ADD_COPY.fixed : WORKSPACE_ADD_COPY.fix;
 export const verdictTag = (verdict: WorkspaceDirectoryVerdict): string | undefined => verdict.state === 'registered' ? WORKSPACE_ADD_COPY.registeredTag
@@ -73,11 +72,9 @@ export function breadcrumbs(path: string): { name: string; path: string }[] {
   for (const part of path.split('/').filter(Boolean)) crumbs.push({ name: part, path: at += `/${part}` });
   return crumbs;
 }
-export function initialBrowseRequest(initialPath?: string): { path?: string; hidden: boolean; selectName?: string } {
+export function initialBrowseRequest(initialPath?: string): { path?: string; hidden: boolean } {
   if (!initialPath || !validNativeWorkspacePath(initialPath)) return { hidden: false };
-  if (initialPath === '/') return { path: '/', hidden: false };
-  const name = initialPath.slice(initialPath.lastIndexOf('/') + 1);
-  return { path: parentDirectory(initialPath), hidden: name.startsWith('.'), selectName: name };
+  return { path: initialPath, hidden: false };
 }
 export function folderNameProblem(rawName: string, hidden: boolean): string | undefined {
   const name = rawName.trim();

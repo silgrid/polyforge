@@ -187,9 +187,9 @@ export function workspacePages(workspaces: ReturnType<typeof createWorkspaces>):
     },
     'POST /api/workspaces/folder': operation((principal, { body }, signal) =>
       workspaces.createFolder(principal, body as { parent: unknown; name: unknown; hidden?: unknown }, signal), 16),
-    'PATCH /api/workspaces/folder': operation((principal, { body }, signal) =>
+    'POST /api/workspaces/folder/rename': operation((principal, { body }, signal) =>
       workspaces.renameFolder(principal, body as { path: unknown; name: unknown; hidden?: unknown }, signal), 16),
-    'DELETE /api/workspaces/folder': operation((principal, { body }, signal) =>
+    'POST /api/workspaces/folder/delete': operation((principal, { body }, signal) =>
       workspaces.deleteFolder(principal, body as { path: unknown }, signal), 16),
   };
 }

@@ -1657,7 +1657,7 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await expect(names).toHaveValue('sandbox');
 
   await list.getByRole('button', { name: /^未登记的映射/ }).click();
-  // Any mapped directory, at any depth, offers 「登记此目录」: the add dialog opens on its parent and selects it.
+  // Any mapped directory, at any depth, offers 「登记此目录」: the add dialog opens on that directory itself.
   const deep = settings(page).getByRole('region', { name: '/fixture/team/deep', exact: true });
   await expect(deep).toContainText('manual·docs');
   await expect(deep.getByRole('button', { name: '登记此目录', exact: true })).toBeVisible();
@@ -1665,11 +1665,11 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await expect(legacy).toContainText('default·docs');
   await legacy.getByRole('button', { name: '登记此目录', exact: true }).click();
   const add = page.getByRole('dialog', { name: '添加工作空间' });
-  await expect(add.getByLabel('目录路径')).toHaveValue('/fixture');
-  const legacyRow = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^legacy$/ }) });
-  await expect(legacyRow).toHaveClass(/is-active/);
+  await expect(add.getByLabel('目录路径')).toHaveValue('/fixture/legacy');
+  const currentLegacy = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) });
+  await expect(currentLegacy).toHaveClass(/is-active/);
   const registered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/register');
-  await legacyRow.getByRole('button', { name: '固定', exact: true }).click();
+  await currentLegacy.getByRole('button', { name: '固定', exact: true }).click();
   expect((await registered).postDataJSON()).toEqual({ path: '/fixture/legacy' });
   await add.getByRole('button', { name: '完成', exact: true }).click();
   await expect(list.getByRole('button', { name: /^legacy/ })).toBeVisible();

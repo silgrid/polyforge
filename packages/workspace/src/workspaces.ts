@@ -353,7 +353,8 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       }
       if (path === undefined) continue;
       if (entries.length === 1000) { truncated = true; break; }
-      entries.push({ ...verdictAt(path, context), name: item.name, path, enterable: !blockedInsideProtectedAt(path, context.roots) });
+      entries.push({ ...verdictAt(path, context), name: item.name, path, enterable: !blockedInsideProtectedAt(path, context.roots),
+        ...(item.isSymbolicLink && { link: true }) });
     }
     return { ...verdictAt(dir, context), path: dir, home: homeDir, parent: dir === '/' ? null : dirname(dir), hidden, truncated, entries };
   }
@@ -449,11 +450,11 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       if (code) throw problem(500, '主机无法检查目标位置。');
       throw error;
     });
-    if (exists) throw problem(409, '目标位置已有同名文件或文件夹。');
+    if (exists) throw problem(409, '已有同名文件夹。');
     try { await renamePath(source, target); }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? '';
-      if (code === 'EEXIST' || code === 'ENOTEMPTY') throw problem(409, '目标位置已有同名文件或文件夹。');
+      if (code === 'EEXIST' || code === 'ENOTEMPTY') throw problem(409, '已有同名文件夹。');
       if (code === 'ENOENT' || code === 'ENOTDIR') throw problem(404, '目录不存在或无法确认。');
       if (code === 'EACCES' || code === 'EPERM') throw problem(403, '主机没有重命名该目录的权限。');
       if (code === 'EBUSY') throw problem(409, '目录正在使用中。');

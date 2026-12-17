@@ -233,13 +233,13 @@ test('workspace browse and folder actions send their routes and headers and read
   replies.push([200, { state: 'ok', path: '/home/example/renamed' }]);
   assert.deepEqual(await workstation.call('renameWorkspaceFolder', { key, path: '/home/example/new', name: 'renamed' }),
     { ok: true, value: { state: 'ok', path: '/home/example/renamed' } });
-  assert.deepEqual(requests.at(-1), { method: 'PATCH', url: '/api/workspaces/folder', origin: null, key: requests.at(-1)!.key,
+  assert.deepEqual(requests.at(-1), { method: 'POST', url: '/api/workspaces/folder/rename', origin, key: requests.at(-1)!.key,
     body: { path: '/home/example/new', name: 'renamed' } });
   assert.ok(requests.at(-1)?.key);
   replies.push([409, { error: '目录不为空。' }]);
   assert.deepEqual(await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/full' }),
     { ok: false, error: '目录不为空。' });
-  assert.deepEqual(requests.at(-1), { method: 'DELETE', url: '/api/workspaces/folder', origin: null, key: requests.at(-1)!.key,
+  assert.deepEqual(requests.at(-1), { method: 'POST', url: '/api/workspaces/folder/delete', origin, key: requests.at(-1)!.key,
     body: { path: '/home/example/full' } });
   replies.push([200, { deleted: true, path: '/home/example/empty' }]);
   assert.deepEqual(await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/empty' }),
