@@ -212,7 +212,8 @@ test('workspace browse and folder actions send their routes and headers and read
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
   const browsed = { state: 'ok' as const, path: '/home/example/project', home: '/home/example', parent: '/home/example', hidden: true,
-    truncated: false, entries: [{ state: 'ok' as const, name: 'child', path: '/home/example/project/child', enterable: true }] };
+    truncated: false, entries: [{ state: 'ok' as const, name: 'child', path: '/home/example/project/child', enterable: true },
+      { state: 'protected' as const, reason: 'name-invalid' as const, name: 'bad"dir', path: '/home/example/bad"dir', enterable: true }] };
   replies.push([200, browsed]);
   assert.deepEqual(await workstation.call('browseWorkspace', { key, path: '/home/example/project', hidden: true }),
     { ok: true, value: browsed });
@@ -229,7 +230,7 @@ test('workspace browse and folder actions send their routes and headers and read
   replies.push([409, { error: '已有同名的文件或符号链接。' }]);
   assert.deepEqual(await workstation.call('createWorkspaceFolder', { key, parent: '/home/example', name: 'file' }),
     { ok: false, error: '已有同名的文件或符号链接。' });
-  replies.push([200, { ...browsed, path: '/home/example/../bad' }]);
+  replies.push([200, { ...browsed, path: 'relative' }]);
   const invalid = await workstation.call('browseWorkspace', { key });
   assert.ok(!invalid.ok && invalid.error.includes('无效的工作空间数据'));
   workstation.close();
