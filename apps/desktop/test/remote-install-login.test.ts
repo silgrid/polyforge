@@ -8,6 +8,8 @@ import { createServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
+import { registerRemoteInstall } from '../src/main/remote-install.ts';
+import { NATIVE_SETUP } from '../src/launcher/bridge.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { KNOWN_HOSTS_FILE, SSH_DIR } from '../src/main/ssh-identity.ts';
@@ -200,4 +202,46 @@ test('a connected session stays usable for poll and check on the same session', 
     assert.equal(checked.ok, true);
     assert.equal(checked.ok && checked.check?.checks.some(row => row.id === 'linux' && row.status === 'pass'), true);
   } finally { await server.close(); }
+});
+
+test('the launcher setup channel forwards replace on a changed host key', async () => {
+  const first = await sshServer();
+  const port = first.port;
+  const { userData } = installer();
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+  const contents = { id: 7, isDestroyed: () => false, on: () => {}, once: () => {} };
+  const host = {
+    userData, saved: () => [], addHost: async () => ({ ok: true, id: 'r-00000000000000aa' }),
+    replaceHost: async (input: { id: string }) => ({ ok: true, id: input.id }),
+    login: { readyTimeout: 5000, keepaliveInterval: 0 },
+    ipc: { handle: (name: string, handler: (event: unknown, ...args: unknown[]) => unknown) => { handlers.set(name, handler); } },
+    app: { on: () => {} }, ready: Promise.resolve(), quitting: () => false,
+    sender: () => ({ shown: true }), launcherSender: () => ({ shown: true }),
+  } as unknown as Parameters<typeof registerRemoteInstall>[0];
+  registerRemoteInstall(host);
+  const call = async (channel: string, ...args: unknown[]) =>
+    await (handlers.get(channel)!({ sender: contents }, ...args) as Promise<{ ok: boolean } & Record<string, unknown>>);
+  let attempts = 0;
+  const login = (trust?: string, replace?: boolean) => call(NATIVE_SETUP.connect, {
+    host: '127.0.0.1', port, attempt: `${'a'.repeat(30)}${String(attempts++).padStart(2, '0')}`,
+    ...(trust !== undefined && { trust }), ...(replace === true && { replace: true }), auth: { method: 'key' },
+  });
+  try {
+    mkdirSync(join(first.authorized, '..'), { recursive: true });
+    writeFileSync(first.authorized, `${(await call(NATIVE_SETUP.identity)).publicKey as string}\n`);
+    const trusted = await login(fingerprint(first.blob));
+    assert.equal(trusted.ok, true, JSON.stringify(trusted));
+    const authorized = readFileSync(first.authorized, 'utf8');
+    await first.close();
+    const second = await sshServer({ port });
+    try {
+      mkdirSync(join(second.authorized, '..'), { recursive: true });
+      writeFileSync(second.authorized, authorized);
+      assert.equal(code(await login()), 'host-changed');
+      assert.equal(code(await login(fingerprint(second.blob))), 'host-changed');
+      assert.equal((await login(fingerprint(second.blob), true)).ok, true);
+      assert.equal(readFileSync(join(userData, SSH_DIR, KNOWN_HOSTS_FILE), 'utf8'),
+        `[127.0.0.1]:${port} ssh-ed25519 ${second.blob.toString('base64')}\n`);
+    } finally { await second.close(); }
+  } finally { await first.close().catch(() => {}); }
 });

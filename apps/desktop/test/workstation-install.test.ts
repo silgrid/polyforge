@@ -218,11 +218,11 @@ test('an SSH target: host lowercased without a trailing dot or brackets, port 1â
     { method: 'password', password: 'x'.repeat(4097) }, { method: 'agent' }, null, 'key']) {
     assert.equal(sshAuthIssue(auth)?.field, 'password', JSON.stringify(auth));
   }
-  assert.equal(hostKeyCheckCommand('ssh-ed25519'), 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub');
-  assert.equal(hostKeyCheckCommand('ecdsa-sha2-nistp256'), 'ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub');
-  assert.equal(hostKeyCheckCommand('rsa-sha2-512'), 'ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub');
-  assert.equal(hostKeyCheckCommand('toString'), undefined);
-  assert.equal(hostKeyCheckCommand('ssh-dss'), undefined);
+  assert.equal(hostKeyCheckCommand('ssh-ed25519', 2222), 'ssh-keyscan -p 2222 -t ed25519 localhost 2>/dev/null | ssh-keygen -lf -');
+  assert.equal(hostKeyCheckCommand('ecdsa-sha2-nistp256', 22), 'ssh-keyscan -p 22 -t ecdsa localhost 2>/dev/null | ssh-keygen -lf -');
+  assert.equal(hostKeyCheckCommand('rsa-sha2-512', 2200), 'ssh-keyscan -p 2200 -t rsa localhost 2>/dev/null | ssh-keygen -lf -');
+  assert.equal(hostKeyCheckCommand('toString', 22), undefined);
+  assert.equal(hostKeyCheckCommand('ssh-dss', 22), undefined);
 });
 
 test('marker lines: a known error, exactly three fields; anything else is ordinary output', () => {

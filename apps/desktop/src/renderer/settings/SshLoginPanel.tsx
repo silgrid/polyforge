@@ -19,7 +19,6 @@ export type SshConnected = { session: string; target: SshTarget; hostKey: SshHos
 export type SshLoginPanelProps = {
   ssh?: NativeSetupSsh;
   initial?: { host: string; port: number; user: string };
-  savedHostId?: string;
   chooseAccount: boolean;
   submitLabel: string;
   trustLabel: string;
@@ -39,7 +38,7 @@ export type SshLoginPanelProps = {
   className?: string;
 };
 
-export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submitLabel, trustLabel, cancelLabel, onCancel, backLabel,
+export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustLabel, cancelLabel, onCancel, backLabel,
   onBack, hint, disabled = false, pendingLabel, onConnected, onError, onPending, onSettled, allowPassword = chooseAccount,
   className }: SshLoginPanelProps) {
   const [host, setHost] = useState(initial?.host ?? '');
@@ -68,7 +67,7 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
     if (id) void ssh?.close(id).catch(() => {});
   }, [ssh]);
 
-  async function login(trust?: string) {
+  async function login(trust?: { trust: string; replace?: true }) {
     if (!target.ok || !ssh) { setProblem(manageStyle ? manageCopy.invalidTarget : wizardCopy.connectBlocked); return; }
     setProblem('');
     onPending?.(pendingLabel);
@@ -77,8 +76,8 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
       attempt.current = id;
       const auth = method === 'password' ? { method: 'password' as const, password } : { method: 'key' as const };
       const result = await settleRemote(() => ssh.connect({
-        host: target.host, port: target.port, ...(chooseAccount && { user: target.user }), attempt: id, trust,
-        auth, ...(savedHostId !== undefined && { savedHostId }),
+        host: target.host, port: target.port, ...(chooseAccount && { user: target.user }), attempt: id,
+        ...(trust ?? {}), auth,
       }));
       if (!result.ok) {
         setFingerprint(result.code === 'host-unknown' || result.code === 'host-changed' ? result : undefined);
@@ -170,7 +169,8 @@ export function SshLoginPanel({ ssh, initial, savedHostId, chooseAccount, submit
           ? <Button onClick={() => { clearFingerprint(); onBack(); }} disabled={pending}>{backLabel}</Button>
           : cancelLabel !== undefined && onCancel && <Button onClick={() => { clearFingerprint(); onCancel(); }} disabled={pending}>{backLabel ?? cancelLabel}</Button>)}
       <Button kind="primary" busy={pending} disabled={disabled || !target.ok || (fingerprint !== undefined && !verified)}
-        onClick={() => void login(verified && fingerprint?.hostKey ? fingerprint.hostKey.fingerprint : undefined)}>
+        onClick={() => void login(verified && fingerprint?.hostKey ? { trust: fingerprint.hostKey.fingerprint,
+          ...(fingerprint.code === 'host-changed' && { replace: true as const }) } : undefined)}>
         {fingerprint ? trustLabel : submitLabel}</Button>
     </footer>
   </section>;
@@ -188,7 +188,7 @@ export type RepinHostPanelProps = {
 
 /** 设置 › 主机页的「通过 SSH 重新钉证书」: SSH login then an open action carrying the saved host id. */
 export function RepinHostPanel({ ssh, bridge, row, initial, onDone, onClose, className }: RepinHostPanelProps) {
-  return <SshLoginPanel ssh={ssh} initial={initial} savedHostId={row.id} chooseAccount allowPassword
+  return <SshLoginPanel ssh={ssh} initial={initial} chooseAccount allowPassword
     submitLabel={WORKSTATION_COPY.rowMenu.repinSubmit} trustLabel={manageCopy.trust}
     cancelLabel={wizardCopy.cancel} onCancel={onClose} pendingLabel={WORKSTATION_COPY.settings.repinPending}
     className={className}

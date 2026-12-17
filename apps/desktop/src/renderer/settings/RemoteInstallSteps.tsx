@@ -233,7 +233,7 @@ export function HostKeyCard({ failure, target, verified, onVerified }: {
 }) {
   const ids = useId();
   const changed = failure.code === 'host-changed';
-  const command = hostKeyCheckCommand(failure.hostKey.algorithm);
+  const command = hostKeyCheckCommand(failure.hostKey.algorithm, target.port);
   return <section className="workstation-dialog-card" data-tone={changed ? 'danger' : undefined} aria-labelledby={`${ids}-title`}>
     <h3 id={`${ids}-title`}>{changed ? wizard.hostChanged(target.host, target.port) : sshCopy.hostUnknownTitle(target.host, target.port)}</h3>
     {changed && <p className="workstation-dialog-warning" role="alert">{failure.message}</p>}
@@ -241,7 +241,8 @@ export function HostKeyCard({ failure, target, verified, onVerified }: {
       {changed && failure.knownHostKey && <><dt>{sshCopy.knownKey}</dt><dd><code>{keyText(failure.knownHostKey)}</code></dd></>}
       <dt>{changed ? sshCopy.newKey : sshCopy.fingerprint}</dt><dd><code>{keyText(failure.hostKey)}</code></dd>
     </dl>
-    {command && <><small className="desktop-field-hint">{sshCopy.verifyHint}</small><CommandBlock label={sshCopy.verifyHint} text={command} /></>}
+    {command && <><small className="desktop-field-hint">{sshCopy.verifyHint}</small>
+      <small className="desktop-field-hint">{sshCopy.verifyPortHint}</small><CommandBlock label={sshCopy.verifyHint} text={command} /></>}
     {changed && <label className="workstation-dialog-check">
       <input type="checkbox" checked={verified} onChange={event => onVerified(event.target.checked)} />{sshCopy.verified}
     </label>}

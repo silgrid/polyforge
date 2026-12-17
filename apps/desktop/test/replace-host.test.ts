@@ -115,7 +115,7 @@ test('an SSH login alone does not bind a saved host\'s SSH target', async () => 
     const identity = await core.identity();
     mkdirSync(join(server.authorized, '..'), { recursive: true });
     writeFileSync(server.authorized, `${identity.publicKey}\n`);
-    const connected = await core.connect(1, { ...server.target, auth: { method: 'key' }, trust: fingerprint(server.blob), savedHostId: id });
+    const connected = await core.connect(1, { ...server.target, auth: { method: 'key' }, trust: fingerprint(server.blob) });
     assert.equal(connected.ok, true, JSON.stringify(connected));
     assert.equal((await core.targets())[id], undefined);
   } finally { await server.close(); }

@@ -14,6 +14,7 @@ import './settings-remote.css';
 import './native-wizard.css';
 const copy = WORKSTATION_COPY.hostCheck;
 const checkCopy = WORKSTATION_COPY.check;
+const wizardCopy = WORKSTATION_COPY.wizard;
 const kindCopy = WORKSTATION_COPY.busy.kind;
 const stepCopy = WORKSTATION_COPY.install.step;
 const failedOf = (error: unknown) => error instanceof Error ? error.message : copy.failed;
@@ -62,16 +63,19 @@ function diagnosticText(name: string, status: HostStatus): string {
 export type HostCheckWindowProps = {
   bridge: Pick<NativeRemoteBridge, 'action' | 'check'>;
   ssh?: NativeSetupSsh;
+  /** The saved SSH target to prefill the login panel when the app-key check cannot run without a login. */
+  initial?: { host: string; port: number; user: string };
   /** The saved host row: its app-key target is tried first without a login panel. */
   savedHostId?: string;
   name: string;
   /** The entry that opened this window is still abnormal or disconnected: all running points at firewall or address. */
   entryDown?: boolean;
   onManage?(): void;
-  onStarted?(): void;
+  /** Runs once the host is ready; a returned sentence is shown in the window. */
+  onStarted?(): void | Promise<string | void>;
   onClose(): void;
 };
-export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = false, onManage, onStarted, onClose }: HostCheckWindowProps) {
+export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entryDown = false, onManage, onStarted, onClose }: HostCheckWindowProps) {
   const [session, setSession] = useState<string>();
   const [status, setStatus] = useState<HostStatus>();
   const [error, setError] = useState('');
@@ -80,28 +84,28 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
   const [starting, setStarting] = useState(false);
   const [startProblem, setStartProblem] = useState<StartProblem>();
   const [copied, setCopied] = useState('');
-  const [uninstalled, setUninstalled] = useState(false);
+  const [unavailable, setUnavailable] = useState<'not-installed' | 'root-install'>();
   const active = useRef(true);
   const sessionRef = useRef<string | undefined>(undefined);
   const deadline = useRef(0);
   const notified = useRef(false);
-  const callStatus = useCallback(async (source: StatusSource): Promise<HostStatus | 'uninstalled' | undefined> => {
+  const callStatus = useCallback(async (source: StatusSource): Promise<HostStatus | 'not-installed' | 'root-install' | undefined> => {
     const result = source.kind === 'saved'
       ? await settleRemote(() => bridge.check(source.id, { action: 'status' }))
       : await settleRemote(() => bridge.action(source.id, { action: 'status', ...(source.hostId !== undefined && { hostId: source.hostId }) }));
     if (!result.ok) {
       if (source.kind === 'saved' && result.code === 'not-found') {
-        if (active.current) { setNeedLogin(true); setStatus(undefined); setUninstalled(false); setError(''); }
+        if (active.current) { setNeedLogin(true); setStatus(undefined); setUnavailable(undefined); setError(''); }
         return undefined;
       }
-      if (result.reason === 'not-installed') {
-        if (active.current) { setUninstalled(true); setStatus(undefined); setError(''); setNeedLogin(false); }
-        return 'uninstalled';
+      if (result.reason === 'not-installed' || result.reason === 'root-install') {
+        if (active.current) { setUnavailable(result.reason); setStatus(undefined); setError(''); setNeedLogin(false); }
+        return result.reason;
       }
       throw new Error(result.message);
     }
     if (result.status === undefined) throw new Error(copy.failed);
-    if (active.current) { setStatus(result.status); setUninstalled(false); setError(''); setNeedLogin(false); }
+    if (active.current) { setStatus(result.status); setUnavailable(undefined); setError(''); setNeedLogin(false); }
     return result.status;
   }, [bridge]);
   useEffect(() => {
@@ -193,7 +197,10 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
   useEffect(() => {
     if (!starting || status === undefined || !hostReady(status)) return;
     setStarting(false);
-    if (!notified.current) { notified.current = true; onStarted?.(); }
+    if (notified.current) return;
+    notified.current = true;
+    void Promise.resolve(onStarted?.()).then(problem => { if (problem && active.current) setError(problem); },
+      failed => { if (active.current) setError(failedOf(failed)); });
   }, [starting, status, onStarted]);
   async function copyDiagnostics() {
     if (status === undefined) return;
@@ -212,14 +219,14 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
   const showStart = status !== undefined && status.installed && !status.supervisor.running && !blocked && !starting;
   return <Dialog title={copy.title(name)} onClose={onClose} size="large">
     {status === undefined && loading && <p className="desktop-field-hint" role="status">{copy.checking}</p>}
-    {status === undefined && !loading && (uninstalled ? <>
-      <p role="alert">{checkCopy.notInstalled}</p>
+    {status === undefined && !loading && (unavailable !== undefined ? <>
+      <p role="alert">{unavailable === 'root-install' ? wizardCopy.rootInstallBlocked : checkCopy.notInstalled}</p>
       <footer className="native-wizard-foot">
         <Button busy={loading} onClick={() => void refreshStatus(true)}>{copy.refresh}</Button>
       </footer>
     </> : <>
       {error && <p role="alert">{error}</p>}
-      <SshLoginPanel ssh={ssh} savedHostId={savedHostId} chooseAccount={ssh !== undefined} allowPassword={ssh !== undefined}
+      <SshLoginPanel ssh={ssh} initial={initial} chooseAccount={ssh !== undefined} allowPassword={ssh !== undefined}
         submitLabel={copy.connect} trustLabel={copy.trust} cancelLabel={copy.cancel} onCancel={onClose}
         pendingLabel={copy.connecting} onConnected={connected} />
     </>)}

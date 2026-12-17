@@ -466,7 +466,7 @@ async function manageHost(row: LauncherWorkstation, trigger: HTMLButtonElement) 
     try {
       const initial = await window.polyforgeLauncher.manageWorkstation(row.id);
       const { openNativeManage } = await import('./native-manage.tsx');
-      await openNativeManage(trigger, row.name, initial ?? undefined, row.id);
+      await openNativeManage(trigger, row.name, initial ?? undefined);
     } catch {
       showStatus('无法打开原生主机管理，请重试。');
     }

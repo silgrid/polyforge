@@ -60,6 +60,8 @@ test('a native error without a mapped code keeps its own sentence and not-instal
       '主机预检未通过，请重新检查。');
     assert.deepEqual(nativeFailure(new NativeClientError(WORKSTATION_COPY.check.notInstalled, 'not-installed'), 'nativeAction:status'),
       { ok: false, code: 'remote-failed', message: WORKSTATION_COPY.check.notInstalled, reason: 'not-installed' });
+    assert.deepEqual(nativeFailure(new NativeClientError(WORKSTATION_COPY.wizard.rootInstallBlocked, 'root-install'), 'nativeAction:status'),
+      { ok: false, code: 'remote-failed', message: WORKSTATION_COPY.wizard.rootInstallBlocked, reason: 'root-install' });
   });
 });
 

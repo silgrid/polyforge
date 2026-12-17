@@ -449,6 +449,38 @@ test('host status and start-host run the current hostop over SSH and reject bad 
   }
 });
 
+test('hostStatus separates an ordinary account over a root install from a missing install and leaves root alone', async () => {
+  const f = fixture();
+  const base = f.deps.exec;
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const status = { v: 1, account: 'root', installed: true, current: previous.current, hold: false, hostOp: null,
+    supervisor: { running: false }, services: { aihub: { running: false }, station: { running: false } },
+    ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+    logs: { supervisor: '', station: '', aihub: '' } };
+  let rootCurrent: string | undefined;
+  f.deps.exec = async (argv, stdin) => {
+    const line = argv.join(' ');
+    if (line.endsWith('hostop.mjs status')) {
+      return rootCurrent !== undefined && argv[0]!.startsWith('/opt/polyforge/')
+        ? { code: 0, stdout: JSON.stringify(status), stderr: '' }
+        : { code: 127, stdout: '', stderr: `${argv[0]}: not found\n` };
+    }
+    if (line === 'readlink -- /opt/polyforge/current') return rootCurrent === undefined
+      ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: `releases/${rootCurrent}\n`, stderr: '' };
+    return base(argv, stdin);
+  };
+  const ordinary = new NativeRemote(f.deps, account);
+  await assert.rejects(ordinary.hostStatus(), (error: NativeClientError) =>
+    error.reason === 'not-installed' && error.message === WORKSTATION_COPY.check.notInstalled);
+  rootCurrent = previous.current;
+  await assert.rejects(ordinary.hostStatus(), (error: NativeClientError) =>
+    error.reason === 'root-install' && error.message === WORKSTATION_COPY.wizard.rootInstallBlocked);
+  assert.deepEqual(await new NativeRemote(f.deps).hostStatus(), status);
+  rootCurrent = undefined;
+  await assert.rejects(new NativeRemote(f.deps).hostStatus(), (error: NativeClientError) =>
+    error.reason === 'not-installed' && error.message === WORKSTATION_COPY.check.notInstalled);
+});
+
 test('an unsupported system still fails closed', async () => {
   const f = fixture();
   const exec = f.deps.exec;

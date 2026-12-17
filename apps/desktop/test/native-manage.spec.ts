@@ -13,7 +13,7 @@ import { viteHarness } from './vite-harness.ts';
  * window.nativeActions, and window.setMode / setAfter / setManage driving what poll, the operation starts and the
  * manage reads answer.
  */
-export function pageStub({ manage }: { manage: Record<string, unknown> }) {
+export function pageStub({ manage, checkNotFound = false }: { manage: Record<string, unknown>; checkNotFound?: boolean }) {
   const noop = () => {};
   const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture-host' };
   const calls: unknown[] = [];
@@ -64,11 +64,12 @@ export function pageStub({ manage }: { manage: Record<string, unknown> }) {
       available: async () => true,
       check: async (_hostId: string, input: { action: string }) => {
         actions.push(input);
-        if (input.action === 'status') return { ok: true, status: liveStatus };
+        if (input.action === 'status') return checkNotFound ? { ok: false, code: 'not-found', message: '找不到。' } : { ok: true, status: liveStatus };
         return { ok: true, start: { started: true } };
       },
       action: async (_id: string, input: { action: string }) => {
         actions.push(input);
+        if (input.action === 'status') return { ok: true, status: liveStatus };
         if (input.action === 'poll') return { ok: true, progress: mode === 'busy'
           ? { status: 'blocked', busy, events: [] }
           : mode === 'interrupted'
@@ -279,6 +280,45 @@ test('a host without a current native install says so and keeps every operation 
   await expect(dialog.getByRole('button', { name: '打开安装向导' })).toHaveCount(0);
 });
 
+test('the overview reads the running state from the session status and 刷新 updates it', async ({ page }) => {
+  await page.addInitScript(pageStub, { manage: installedManage });
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.evaluate(() => (window as unknown as { setHostStatus(value: Record<string, unknown>): void })
+    .setHostStatus({ supervisor: { running: false } }));
+  await page.locator('.shell-station-menu > summary').click();
+  await page.getByRole('button', { name: '管理 box…' }).click();
+  const dialog = page.getByRole('dialog', { name: '管理 box' });
+  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+  const overview = dialog.getByRole('region', { name: '概览' });
+  await expect(overview).toContainText('离线');
+  await expect(overview).not.toContainText('运行中');
+  await page.evaluate(() => (window as unknown as { setHostStatus(value: Record<string, unknown>): void })
+    .setHostStatus({ supervisor: { running: true } }));
+  await dialog.getByRole('button', { name: '刷新' }).click();
+  await expect(overview).toContainText('运行中');
+});
+
+test('the host check window prefills the saved SSH target when no saved check session exists', async ({ page }) => {
+  await page.addInitScript(pageStub, { manage: installedManage, checkNotFound: true });
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.locator('.shell-station-menu > summary').click();
+  await page.locator('.shell-station-row').filter({ hasText: 'box' }).getByRole('button', { name: '检查', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '检查 box' });
+  await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.10');
+  await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22022');
+  await expect(dialog.getByLabel('登录账户')).toHaveValue('root');
+  await dialog.getByRole('button', { name: '登录并检查' }).click();
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string; host?: string }[])
+    .find(input => typeof input?.attempt === 'string'))).toMatchObject({ host: '203.0.113.10', port: 22022 });
+  const connect = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string }[])
+    .find(input => typeof input?.attempt === 'string'));
+  expect(connect).not.toHaveProperty('savedHostId');
+});
+
 test('the launcher\'s 管理（SSH） opens the manage window prefilled and hands a bare host to the install wizard', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'native-manage-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
@@ -323,8 +363,12 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
     await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
     await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22');
     await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
-    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'setupCalls') as { savedHostId?: string }[])
-      .some(input => input?.savedHostId === 'r-box'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      { action: 'status' });
+    const connects = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string }[])
+      .filter(input => typeof input?.attempt === 'string'));
+    expect(connects.length).toBeGreaterThan(0);
+    expect(connects.every(input => !('savedHostId' in input))).toBe(true);
     // No current native install: the window says so and its main action hands over to the install wizard.
     await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
     await dialog.getByRole('button', { name: '打开安装向导' }).click();
