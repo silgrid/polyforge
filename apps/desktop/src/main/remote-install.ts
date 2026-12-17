@@ -12,7 +12,7 @@ import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../sha
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { LAUNCHER_NATIVE_CHECK, NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
-import type { NativeCheckProgress, NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRemote } from '../shared/native-remote.ts';
+import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRecoverOutcome, NativeRemote, NativeRemoteProgress } from '../shared/native-remote.ts';
 import type { HostStartResult, HostStatus } from '@polyforge/host';
 import type {
   SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,
@@ -397,8 +397,32 @@ export class RemoteInstaller {
     }, { readOnly: input.action === 'status', valid: () => this.savedChecks.get(key) === slot });
   }
 
+  /** 已保存主机经应用密钥 SSH 走恢复流程：临时槽位，不进 savedChecks，不依赖页面 owner；结束即断连接。 */
+  async recoverSaved(hostId: unknown): Promise<SshResult<{ outcome: NativeRecoverOutcome }>> {
+    const desktop = this.deps.native;
+    const target = typeof hostId === 'string' ? (await this.targets())[hostId as WorkstationId] : undefined;
+    const row = typeof hostId === 'string' ? this.deps.saved().find(item => item.id === hostId) : undefined;
+    if (!desktop || !target || !row) return failure('not-found');
+    const slot: LoginSlot = {};
+    try {
+      return await this.reuse(slot, target, async (connection, hostKey) => {
+        try {
+          const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target, hostKey,
+            open: async () => { throw new NativeClientError('恢复流程不登录主机页面。'); } });
+          return { ok: true as const, outcome: await remote.recoverRemoteHost(row.origin) };
+        } catch (error) {
+          return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : WORKSTATION_COPY.manage.failed,
+            ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
+        }
+      }, { readOnly: false, valid: () => true });
+    } finally {
+      slot.connection?.end();
+      slot.connection = undefined;
+    }
+  }
+
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
-  async nativeAction(owner: number, id: unknown, action: unknown, notify?: (event: NativeCheckProgress) => void): Promise<SshResult<{
+  async nativeAction(owner: number, id: unknown, action: unknown, notify?: (event: NativeRemoteProgress) => void): Promise<SshResult<{
     check?: NativePreflight; progress?: NativeProgress | null;
     opened?: { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }; requested?: boolean;
     manage?: NativeManage; stationLog?: string;
@@ -449,7 +473,10 @@ export class RemoteInstaller {
         }
         if (input.action === 'open' && typeof input.name === 'string') {
           const savedId = typeof input.savedId === 'string' ? input.savedId : undefined;
-          return { ok: true as const, opened: await remote.connect(input.name, savedId) };
+          const recover = input.recover === true;
+          const opened = await remote.connect(input.name, savedId,
+            recover ? { recover: true, onStarting: () => notify?.({ kind: 'starting-host' }) } : { recover: false });
+          return { ok: true as const, opened };
         }
         if (input.action === 'check-uninstall') return { ok: true as const, manage: await remote.manage() };
         if (input.action === 'uninstall') {
@@ -639,6 +666,7 @@ export const REFUSED = '此页面无权管理主机。';
  */
 export function registerRemoteInstall(host: RemoteInstallHost): {
   targets(): Promise<Record<WorkstationId, SshTarget>>; forget(id: WorkstationId): Promise<void>;
+  recoverSaved(hostId: WorkstationId): Promise<SshResult<{ outcome: NativeRecoverOutcome }>>;
 } {
   const pages = new Map<number, WebContents>();
   const owners = new Set<number>();
@@ -678,7 +706,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     };
   const handle = bind(host.sender, true);
   // A separate IPC surface for first install; neither host pages nor step agents can invoke it.
-  const notify = (sender: WebContents, channel: string) => (event: NativeCheckProgress) => {
+  const notify = (sender: WebContents, channel: string) => (event: NativeRemoteProgress) => {
     if (!sender.isDestroyed()) sender.send(channel, event);
   };
   const setup = bind(host.launcherSender, false);
@@ -728,5 +756,6 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   return {
     targets: () => core.targets(),
     forget: id => core.forget(id).catch(error => console.error('Cannot drop the SSH target:', (error as Error).message)),
+    recoverSaved: hostId => core.recoverSaved(hostId),
   };
 }

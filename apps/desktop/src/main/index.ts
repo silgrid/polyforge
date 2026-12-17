@@ -648,7 +648,7 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
   };
   /** This host's page at the front of the app window (a preview window's 「打开主机页面」): shown, else switched to. */
   const showHost = () => {
-    if (currentId !== id) return void openHost(id);
+    if (currentId !== id) return void openHost(id, { recover: false });
     const stage = mainStage();
     stage.window.show();
     stage.window.focus();
@@ -767,7 +767,7 @@ async function hostVersionAnswer(row: RemoteRecord): Promise<{ info: unknown } |
 }
 
 /** Signs in with the saved key, loads a new page hidden and shows it; a failure leaves the shown page. */
-async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
+async function openRemote(row: RemoteRecord, options: { recover?: boolean } = {}): Promise<WorkstationResult> {
   const cached = hosts.get(row.id);
   // A page from before the host's CA changed lives in another partition: a new page replaces it (present).
   if (cached && cached.origin === row.origin && !cached.contents.isDestroyed() && cached.partition === partitionName(row.origin, false, row.cert)) {
@@ -776,8 +776,22 @@ async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   }
   const key = await remotes.readKey(row.id).catch(() => undefined);
   if (key === undefined) return authFailure('key-rejected', row.name);
-  const signedIn = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
+  let signedIn: WorkstationResult = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
   noteResult(row.id, signedIn, row.cert !== undefined);
+  if (!signedIn.ok && options.recover !== false && (signedIn.code === 'unreachable' || signedIn.code === 'timeout')) {
+    const recovery = await remoteInstall.recoverSaved(row.id);
+    if (recovery.ok) {
+      if (recovery.outcome.kind === 'started') {
+        signedIn = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
+        noteResult(row.id, signedIn, row.cert !== undefined);
+      } else if (recovery.outcome.kind !== 'unknown-status') {
+        const failed: WorkstationFailure = { ok: false,
+          code: recovery.outcome.kind === 'not-installed' ? 'not-workstation' : 'unreachable', message: recovery.outcome.message };
+        noteResult(row.id, failed, row.cert !== undefined);
+        return failed;
+      }
+    }
+  }
   if (!signedIn.ok) {
     // The saved key was refused: the row says why the host cannot be opened without a new one.
     if (signedIn.code === 'key-rejected') setStatus(row.id, 'offline', 'auth-expired');
@@ -804,11 +818,11 @@ async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
 }
 
 /** A host is opened from the launcher's list or a page's menu. */
-async function openHost(id: WorkstationId): Promise<WorkstationResult> {
+async function openHost(id: WorkstationId, options: { recover?: boolean } = {}): Promise<WorkstationResult> {
   if (id === LOCAL_ID) return openNativeLocal();
   const row = isRemoteId(id) ? remotes.get(id) : undefined;
   if (!row) return notFound();
-  return withSwitch(() => openRemote(row));
+  return withSwitch(() => openRemote(row, options));
 }
 
 // ---- The local host ----
@@ -906,7 +920,7 @@ async function startUp() {
     tell('');
     return;
   }
-  const result = await openHost(target);
+  const result = await openHost(target, { recover: false });
   done = true;
   clearTimeout(reveal);
   if (!active()) return;
@@ -1322,7 +1336,7 @@ async function applyReaddressed(id: WorkstationId, record: { origin: string; cer
     }
     throw new NativeClientError(updated.message);
   }
-  if (currentId === id) await openRemote(updated.record).catch(error => console.error('Cannot reopen a readdressed host:', error));
+  if (currentId === id) await openRemote(updated.record, { recover: false }).catch(error => console.error('Cannot reopen a readdressed host:', error));
   forget(row);
   announce();
 }

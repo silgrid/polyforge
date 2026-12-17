@@ -1034,7 +1034,7 @@ test('an installed host opens the connect screen with only its four details and 
       window.setTimeout = ((fn: () => void, ms?: number, ...args: unknown[]) => { if (ms === 0) { closers.push(fn); return 0; } return real(fn, ms, ...args); }) as typeof setTimeout; });
     await connectExisting.click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
-      ['fixture-session', { action: 'open', name: 'server-name' }]);
+      ['fixture-session', { action: 'open', name: 'server-name', recover: true }]);
     // 完成标题在自动关闭前渲染为「已连接到主机」；启动页定时关闭回调执行后对话框移除。
     await expect(dialog.getByText('已连接到主机')).toBeVisible();
     await expect(dialog.getByText('主机页面已打开。')).toBeVisible();
@@ -1120,7 +1120,7 @@ test('a repin that starts a fresh install does not send the saved row id on open
     await expect(dialog.getByText('已安装版本')).toBeVisible();
     await dialog.getByRole('button', { name: '连接这台主机' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
-      ['fixture-session', { action: 'open', name: 'box', savedId: 'r-box' }]);
+      ['fixture-session', { action: 'open', name: 'box', savedId: 'r-box', recover: true }]);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -1422,5 +1422,86 @@ test('an installed host streams all checks on the connect screen before showing 
     await expect(dialog.getByText('https://existing.example.invalid:8443')).toBeVisible();
     await expect(dialog.getByLabel('主机名称')).toHaveValue('server-name');
     await expect(rows).toHaveCount(0); await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeEnabled();
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
+});
+
+test('connect-existing offers 管理主机, shows the starting hint while a stopped host starts and reports the local port when healthy', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-recover-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [], listeners = new Set<(event: unknown) => void>(), noop = () => {};
+      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-recover' };
+      const version = '0.3.0-rc.5';
+      const origin = 'https://existing.example.invalid:9543';
+      const makeCheck = () => ({ mode: 'connect', versions: [], installed: version,
+        checks: [{ id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
+          { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
+          { id: 'owner', status: 'pass', message: '主机文件归属正确。' },
+          { id: 'host-files', status: 'pass', message: '主机配置、证书和主机密钥可读取。' }],
+        connect: { version, origin, hostname: 'server-name', owner: 'root' } });
+      const emit = (event: unknown) => { for (const listener of [...listeners]) listener(event); };
+      let mode = 'started';
+      let pendingOpen: (() => void) | undefined;
+      Object.assign(window, { setupCalls: calls, setMode: (value: string) => { mode = value; },
+        releaseOpen: () => pendingOpen?.(), polyforgeLauncher: {
+        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+        workstations: async () => [], localAvailability: async () => null,
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+          connect: async (input: { trust?: string }) => {
+            calls.push(input);
+            return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+              : { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
+          },
+          close: async () => {},
+          onCheckProgress: (listener: (event: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+          action: async (id: string, input: { action: string; recover?: boolean }) => {
+            calls.push([id, input]);
+            switch (input.action) {
+              case 'poll': return { ok: true, progress: null };
+              case 'check': return { ok: true, check: makeCheck() };
+              case 'open':
+                if (mode === 'port') return { ok: false, code: 'remote-failed',
+                  message: `${origin} 连不上：主机在服务器上运行正常。请检查端口映射、防火墙（放行 9543 和 9544）或对外地址。` };
+                emit({ kind: 'starting-host' });
+                await new Promise<void>(resolve => { pendingOpen = resolve; });
+                return { ok: true, opened: { origin, version } };
+              default: return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
+            }
+          },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    const connectExistingHost = async () => {
+      await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
+      await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+      await trustConnection(dialog);
+      await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeEnabled();
+    };
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+    await connectExistingHost();
+    await expect(dialog.getByRole('button', { name: '管理主机' })).toBeVisible();
+    await page.evaluate(() => { const real = window.setTimeout; const closers: (() => void)[] = [];
+      Reflect.set(window, 'zeroTimers', closers);
+      window.setTimeout = ((fn: () => void, ms?: number, ...args: unknown[]) => {
+        if (ms === 0) { closers.push(fn); return 0; } return real(fn, ms, ...args);
+      }) as typeof setTimeout; });
+    await dialog.getByRole('button', { name: '连接这台主机' }).click();
+    await expect(dialog.getByText('主机未运行，正在启动…')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+      ['fixture-session', { action: 'open', name: 'server-name', recover: true }]);
+    await page.evaluate(() => (Reflect.get(window, 'releaseOpen') as () => void)());
+    await expect(dialog.getByText('已连接到主机')).toBeVisible();
+    await page.evaluate(() => (Reflect.get(window, 'zeroTimers') as (() => void)[]).splice(0).forEach(fn => fn()));
+    await expect(dialog).toHaveCount(0);
+    await page.evaluate(() => (Reflect.get(window, 'setMode') as (value: string) => void)('port'));
+    await page.getByRole('button', { name: '添加远程主机（SSH）' }).click({ timeout: 3000 });
+    await connectExistingHost();
+    await dialog.getByRole('button', { name: '连接这台主机' }).click();
+    await expect(dialog.getByText('放行 9543 和 9544')).toBeVisible();
+    await expect(dialog.getByText('https://existing.example.invalid:9543 连不上')).toBeVisible();
   } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
 });

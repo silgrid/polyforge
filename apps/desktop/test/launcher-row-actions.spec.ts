@@ -70,7 +70,7 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
     await expect(dialog.getByText('已安装版本')).toBeVisible();
     await dialog.getByRole('button', { name: '连接这台主机' }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
-      ['action', { action: 'open', name: '203.0.113.10', savedId: 'r-box' }]);
+      ['action', { action: 'open', name: '203.0.113.10', savedId: 'r-box', recover: true }]);
     const connects = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
       .filter(call => call[0] === 'connect').map(call => call[1] as { trust?: string; savedHostId?: string }));
     expect(connects.every(input => input.savedHostId === 'r-box')).toBe(true);

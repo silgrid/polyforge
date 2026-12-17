@@ -198,7 +198,7 @@ export type RemoteInstall = {
   /** Calls `listener` with each change of any AIHub's upgrade job (null: dismissed); returns the unsubscribe function. */
   onAihubUpgrade?(listener: (aihub: string, job: AihubUpgradeJob | null) => void): () => void;
   /** Calls `listener` with each native check progress event; returns the unsubscribe function. */
-  onCheckProgress?(listener: (event: import('./native-remote.ts').NativeCheckProgress) => void): () => void;
+  onCheckProgress?(listener: (event: import('./native-remote.ts').NativeRemoteProgress) => void): () => void;
   /**
    * Ends the session (also when the page goes away): the request still running on it is abandoned, its SSH connection
    * dropped at once ('cancelled'). A login `attempt` still running is abandoned the same way.

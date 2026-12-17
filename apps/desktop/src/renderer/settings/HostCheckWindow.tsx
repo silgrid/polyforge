@@ -2,6 +2,7 @@
 // shows the supervisor, services, ports, hold/host-op state and log tails, and offers 启动 when the supervisor is not running.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostStatus } from '@polyforge/host';
+import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostReady } from '../../shared/host-ready.ts';
 import type { NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { copyText } from '@polyforge/ui/kit/browser';
@@ -58,8 +59,6 @@ function diagnosticText(name: string, status: HostStatus): string {
     `[${copy.logAihub}]`, status.logs.aihub || copy.logEmpty,
   ].join('\n');
 }
-const ready = (status: HostStatus) =>
-  status.services.station.running && status.services.aihub.running && status.ports.page.listening;
 export type HostCheckWindowProps = {
   bridge: Pick<NativeRemoteBridge, 'action' | 'check'>;
   ssh?: NativeSetupSsh;
@@ -158,7 +157,7 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
       const start = result.start;
       if (start === undefined) return;
       if (start.started) {
-        deadline.current = Date.now() + 60_000;
+        deadline.current = Date.now() + HOST_READY_TIMEOUT_MS;
         setStarting(true);
       } else if (start.reason === 'already-running') {
         await refreshStatus();
@@ -185,14 +184,14 @@ export function HostCheckWindow({ bridge, ssh, savedHostId, name, entryDown = fa
       }
       await refreshStatus();
       if (cancelled) return;
-      const wait = Math.min(2_500, Math.max(0, deadline.current - Date.now()));
+      const wait = Math.min(HOST_READY_POLL_MS, Math.max(0, deadline.current - Date.now()));
       timer = setTimeout(() => { void tick(); }, wait);
     };
-    timer = setTimeout(() => { void tick(); }, 2_500);
+    timer = setTimeout(() => { void tick(); }, HOST_READY_POLL_MS);
     return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer); };
   }, [starting, session, savedHostId, bridge]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!starting || status === undefined || !ready(status)) return;
+    if (!starting || status === undefined || !hostReady(status)) return;
     setStarting(false);
     if (!notified.current) { notified.current = true; onStarted?.(); }
   }, [starting, status, onStarted]);

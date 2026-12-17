@@ -1,7 +1,10 @@
 // The saved-host check bridge: status and start-host run through hostop over the saved SSH target with the app key.
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostStatus } from '@polyforge/host';
+import { hostReady } from '../src/shared/host-ready.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -143,4 +146,53 @@ test('an uninstalled host carries the structured reason from both status paths',
     assert.deepEqual(refused.ok === false && { code: refused.code, reason: refused.reason, message: refused.message },
       { code: 'remote-failed', reason: 'not-installed', message: WORKSTATION_COPY.check.notInstalled });
   }
+});
+
+const notRunningStatus: HostStatus = { ...status, hold: false, hostOp: null, supervisor: { running: false } };
+const readyStatus: HostStatus = { ...status, hold: false, hostOp: null, supervisor: { running: true }, services: { aihub: { running: true }, station: { running: true } },
+  ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } } };
+const savedChecksOf = (core: unknown) => (core as { savedChecks: Map<string, unknown> }).savedChecks;
+async function recoverFixture(options: { saved?: boolean; target?: boolean; denyKey?: boolean } = {}) {
+  const savedRows = options.saved === false ? [] : [{ id: hostId, name: 'box', origin: 'https://box.example:9543' }];
+  let statusCalls = 0;
+  const server = await sshServer({ exec: script => {
+    if (script.includes('hostop.mjs') && script.endsWith("'status'")) return { stdout: `${JSON.stringify(statusCalls++ === 0 ? notRunningStatus : readyStatus)}\n` };
+    if (script.includes('hostop.mjs') && script.endsWith("'start-host'")) return { stdout: '{"started":true}\n' };
+    return undefined;
+  } });
+  const rechecked: string[] = [];
+  const { core, userData } = installer({ saved: () => savedRows, recheckHost: id => { rechecked.push(id); }, native: desktop });
+  mkdirSync(join(server.authorized, '..'), { recursive: true });
+  writeFileSync(server.authorized, `${(await core.identity()).publicKey}\n`);
+  if (options.target !== false) await new SshStore(userData).saveTarget(hostId, server.target);
+  await core.close(1, await session(core, server));
+  assert.equal(await until(() => server.open === 0), true);
+  if (options.denyKey) writeFileSync(server.authorized, '');
+  return { server, core, rechecked };
+}
+test('hostReady requires station, AIHub and the listening page port', () => {
+  assert.equal(hostReady(readyStatus), true);
+  assert.equal(hostReady({ ...readyStatus, services: { ...readyStatus.services, aihub: { running: false } } }), false);
+  assert.equal(hostReady({ ...readyStatus, ports: { ...readyStatus.ports, page: { port: 8443, listening: false } } }), false);
+});
+test('recoverSaved starts an offline saved host with the app key and releases its temporary connection', async t => {
+  const f = await recoverFixture(); t.after(() => f.server.close());
+  assert.deepEqual(await f.core.recoverSaved(hostId), { ok: true, outcome: { kind: 'started' } });
+  assert.deepEqual(f.rechecked, []);
+  assert.equal(await until(() => f.server.open === 0), true); assert.equal(savedChecksOf(f.core).size, 0);
+});
+test('recoverSaved without a saved row or saved target answers not-found and opens no SSH connection', async t => {
+  const noRow = await recoverFixture({ saved: false }); t.after(() => noRow.server.close());
+  assert.equal(code(await noRow.core.recoverSaved(hostId)), 'not-found');
+  assert.equal(noRow.server.execs.length, 0);
+  assert.equal(code(await noRow.core.recoverSaved('r-ffffffffffffffff')), 'not-found');
+  const noTarget = await recoverFixture({ target: false }); t.after(() => noTarget.server.close());
+  assert.equal(code(await noTarget.core.recoverSaved(hostId)), 'not-found');
+});
+test('recoverSaved passes an SSH login failure through and leaves no connection open', async t => {
+  const f = await recoverFixture({ denyKey: true }); t.after(() => f.server.close());
+  const result = await f.core.recoverSaved(hostId);
+  assert.equal(result.ok, false); assert.equal(code(result), 'auth-rejected');
+  assert.equal(await until(() => f.server.open === 0), true);
+  assert.equal(savedChecksOf(f.core).size, 0); assert.equal(f.server.execs.length, 0);
 });
