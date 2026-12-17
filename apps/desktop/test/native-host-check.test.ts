@@ -177,9 +177,8 @@ test('hostReady requires station, AIHub and the listening page port', () => {
 });
 test('recoverSaved starts an offline saved host with the app key and releases its temporary connection', async t => {
   const f = await recoverFixture(); t.after(() => f.server.close());
-  let starting = 0;
-  assert.deepEqual(await f.core.recoverSaved(hostId, () => { starting++; }), { ok: true, outcome: { kind: 'started' } });
-  assert.equal(starting, 1); assert.deepEqual(f.rechecked, []);
+  assert.deepEqual(await f.core.recoverSaved(hostId), { ok: true, outcome: { kind: 'started' } });
+  assert.deepEqual(f.rechecked, []);
   assert.equal(await until(() => f.server.open === 0), true); assert.equal(savedChecksOf(f.core).size, 0);
 });
 test('recoverSaved without a saved row or saved target answers not-found and opens no SSH connection', async t => {

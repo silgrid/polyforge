@@ -779,10 +779,7 @@ async function openRemote(row: RemoteRecord, options: { recover?: boolean } = {}
   let signedIn: WorkstationResult = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
   noteResult(row.id, signedIn, row.cert !== undefined);
   if (!signedIn.ok && options.recover !== false && (signedIn.code === 'unreachable' || signedIn.code === 'timeout')) {
-    const recovery = await remoteInstall.recoverSaved(row.id, () => {
-      const contents = launcher?.webContents;
-      if (contents && !contents.isDestroyed()) contents.send(STATUS, WORKSTATION_COPY.check.startingHost, true);
-    });
+    const recovery = await remoteInstall.recoverSaved(row.id);
     if (recovery.ok) {
       if (recovery.outcome.kind === 'started') {
         signedIn = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);

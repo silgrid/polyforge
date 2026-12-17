@@ -398,7 +398,7 @@ export class RemoteInstaller {
   }
 
   /** 已保存主机经应用密钥 SSH 走恢复流程：临时槽位，不进 savedChecks，不依赖页面 owner；结束即断连接。 */
-  async recoverSaved(hostId: unknown, onStarting?: () => void): Promise<SshResult<{ outcome: NativeRecoverOutcome }>> {
+  async recoverSaved(hostId: unknown): Promise<SshResult<{ outcome: NativeRecoverOutcome }>> {
     const desktop = this.deps.native;
     const target = typeof hostId === 'string' ? (await this.targets())[hostId as WorkstationId] : undefined;
     const row = typeof hostId === 'string' ? this.deps.saved().find(item => item.id === hostId) : undefined;
@@ -409,7 +409,7 @@ export class RemoteInstaller {
         try {
           const { remote } = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, target, hostKey,
             open: async () => { throw new NativeClientError('恢复流程不登录主机页面。'); } });
-          return { ok: true as const, outcome: await remote.recoverRemoteHost(row.origin, onStarting) };
+          return { ok: true as const, outcome: await remote.recoverRemoteHost(row.origin) };
         } catch (error) {
           return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : WORKSTATION_COPY.manage.failed,
             ...(error instanceof NativeClientError && error.reason !== undefined && { reason: error.reason }) });
@@ -666,7 +666,7 @@ export const REFUSED = '此页面无权管理主机。';
  */
 export function registerRemoteInstall(host: RemoteInstallHost): {
   targets(): Promise<Record<WorkstationId, SshTarget>>; forget(id: WorkstationId): Promise<void>;
-  recoverSaved(hostId: WorkstationId, onStarting?: () => void): Promise<SshResult<{ outcome: NativeRecoverOutcome }>>;
+  recoverSaved(hostId: WorkstationId): Promise<SshResult<{ outcome: NativeRecoverOutcome }>>;
 } {
   const pages = new Map<number, WebContents>();
   const owners = new Set<number>();
@@ -756,6 +756,6 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   return {
     targets: () => core.targets(),
     forget: id => core.forget(id).catch(error => console.error('Cannot drop the SSH target:', (error as Error).message)),
-    recoverSaved: (hostId, onStarting) => core.recoverSaved(hostId, onStarting),
+    recoverSaved: hostId => core.recoverSaved(hostId),
   };
 }
