@@ -3,10 +3,10 @@
 // package tree (including any app.asar.unpacked) nor the ASAR file table may contain a .node module. One checker for
 // dev-build.sh delivery and dev-publish --from, so a polluted dependency tree cannot reach the dev channel.
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const isNative = name => /\.node$/i.test(name);
@@ -33,6 +33,7 @@ function asarEntries(file) {
     if (size < 16 || size > 64 * 1024 * 1024) throw new Error(`invalid app.asar header size ${size}`);
     const raw = Buffer.alloc(size);
     if (readSync(fd, raw, 0, size, 8) !== size) throw new Error('truncated app.asar header');
+    const dataLength = fstatSync(fd).size - 8 - size;
     const length = raw.readUInt32LE(4);
     if (length < 2 || 8 + length > size) throw new Error(`invalid app.asar JSON header length ${length}`);
     let header;
@@ -47,7 +48,13 @@ function asarEntries(file) {
         if (child.files !== undefined) {
           if (!child.files || typeof child.files !== 'object' || Array.isArray(child.files)) throw new Error(`invalid app.asar directory ${path}`);
           visit(child, `${path}/`);
-        } else out.push(path);
+        } else {
+          out.push(path);
+          if (child.link !== undefined || child.unpacked === true) continue;
+          const offset = Number(child.offset), length = Number(child.size);
+          if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0 ||
+              offset > dataLength || length > dataLength - offset) throw new Error(`invalid app.asar file range ${path}`);
+        }
       }
     };
     visit(header, '');
@@ -125,7 +132,9 @@ export function checkClientPackage(file, { dmgTools = '' } = {}) {
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+let isMain = false;
+try { isMain = !!process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch {}
+if (isMain) {
   let parsed;
   try {
     parsed = parseArgs({ allowPositionals: true, options: { 'dmg-tools': { type: 'string', default: process.env.PF_DMG_TOOLS ?? '' } } });

@@ -18,7 +18,7 @@ blocked() { local n=$1 pattern=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$
   if [[ $rc == 1 ]] && grep -Eq -- "$pattern" "$T/out"; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 rc=1 且匹配 %s（实际 rc=%s）\n' "$n" "$pattern" "$rc"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
 repack_file() {   # repack_file DIR VERSION linux|mac ASAR_ENTRY...
   local dir=$1 v=$2 kind=$3 tmp; shift 3; tmp=$(mktemp -d)
-  node "$HERE/asar-fixture.mjs" "$tmp/app.asar" "$@"
+  node "$HERE/asar-fixture.mjs" ${TRUNCATE:+--truncate} "$tmp/app.asar" "$@"
   if [[ $kind == linux ]]; then
     mkdir -p "$tmp/vol/0.3.0-dev/resources"; cp "$tmp/app.asar" "$tmp/vol/0.3.0-dev/resources/app.asar"
     tar -czf "$dir/Polyforge-$v-linux-amd64.tar.gz" -C "$tmp/vol" 0.3.0-dev
@@ -265,6 +265,8 @@ B=$T/bad-node-mac; make_input "$B" "$v3"; repack_file "$B" "$v3" mac out/main/in
 blocked '客户端检查：Mac ASAR 含 .node → 拒绝并指出路径' 'FAIL mac .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
 B=$T/bad-node-linux; make_input "$B" "$v3"; repack_file "$B" "$v3" linux out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
 blocked '客户端检查：Linux ASAR 含 .node → 拒绝并指出路径' 'FAIL linux .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
+ln -s "$B" "$T/bad-link"
+blocked '客户端检查：经目录软链接调用坏包仍拒绝' 'FAIL linux .*sshcrypto-CA0Cccz8\.node' node "$KITDIR/lib/client-package-check.mjs" "$T/bad-link/Polyforge-$v3-linux-amd64.tar.gz"
 B=$T/bad-unpacked; make_input "$B" "$v3"; TMPU=$(mktemp -d); tar -xzf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU"
 mkdir -p "$TMPU/0.3.0-dev/resources/app.asar.unpacked"; : > "$TMPU/0.3.0-dev/resources/app.asar.unpacked/optional.node"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU" 0.3.0-dev; rm -rf "$TMPU"
@@ -274,6 +276,8 @@ B=$T/bad-asar; make_input "$B" "$v3"; TMPC=$(mktemp -d); mkdir -p "$TMPC/0.3.0-d
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPC" 0.3.0-dev; rm -rf "$TMPC"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
 blocked '客户端检查：app.asar 不可读 → 拒绝' 'FAIL linux .*unreadable app\.asar' dev_release --from "$B"
+B=$T/bad-truncated; make_input "$B" "$v3"; TRUNCATE=1 repack_file "$B" "$v3" linux out/main/index.js out/main/ssh-session-test.js
+blocked '客户端检查：app.asar 正文被截断 → 拒绝' 'FAIL linux .*invalid app\.asar file range out/main/index\.js' dev_release --from "$B"
 B=$T/bad-missing; make_input "$B" "$v3"; TMPM=$(mktemp -d); mkdir -p "$TMPM/0.3.0-dev/resources"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPM" 0.3.0-dev; rm -rf "$TMPM"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
