@@ -47,7 +47,7 @@ const client: LaneClient = {
     return { files: clone(stored.files), header: clone(stored.header), pin: { source: entry.source, name, version: entry.version, hash: entry.hash! },
       hash: entry.hash!, builtin: entry.builtin!, readonly: entry.readonly!, versionLabel: entry.versionLabel! };
   },
-  async write() { throw new Error('unused'); }, async copy() { throw new Error('unused'); }, async reset() { throw new Error('unused'); },
+  async write() { throw new Error('unused'); },
   async publish() { throw new Error('unused'); }, async install() { throw new Error('unused'); }, async seeds() { return []; },
   async catalog() { return []; }, async remove() { throw new Error('unused'); }, async installBuiltin() { throw new Error('unused'); },
   async drafts() { return [...drafts.values()].map(draft => ({ id: draft.id, kind: draft.kind, name: draft.name, summary: draft.summary,

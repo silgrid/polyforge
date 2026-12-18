@@ -69,14 +69,6 @@ export function parseLaneBody(row: Operation, body: unknown, query: URLSearchPar
     const ifHash = text(data, 'ifHash', false);
     return { name: text(data, 'name'), files: filesOf(data), ...(ifHash !== undefined ? { ifHash } : {}) };
   }
-  if (row.method === 'POST' && row.path === '/api/lanes/copy') {
-    allowed(data, ['name', 'target']);
-    return { name: text(data, 'name'), target: text(data, 'target') };
-  }
-  if (row.method === 'POST' && row.path === '/api/lanes/reset') {
-    allowed(data, ['name']);
-    return { name: text(data, 'name') };
-  }
   if (row.method === 'POST' && row.path === '/api/lanes/remove') {
     allowed(data, ['name', 'ifHash']);
     const ifHash = text(data, 'ifHash', false);

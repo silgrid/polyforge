@@ -14,8 +14,6 @@ export const laneOps = {
   list: op('http', 'GET /api/lanes', ['user', 'device']),
   read: op('http', 'GET /api/lanes/read', ['user', 'device']),
   write: op('http', 'POST /api/lanes/write', ['user']),
-  copy: op('http', 'POST /api/lanes/copy', ['user']),
-  reset: op('http', 'POST /api/lanes/reset', ['user']),
   publish: op('http', 'POST /api/lanes/publish', ['user']),
   install: op('http', 'POST /api/lanes/install', ['user']),
   seeds: op('http', 'GET /api/lanes/seeds', ['user']),
@@ -51,8 +49,6 @@ export function laneClient(transport: (request: CallRequest) => Promise<unknown>
         query, body: { name, files, ...(options?.ifHash !== undefined ? { ifHash: options.ifHash } : {}) },
       });
     },
-    async copy(name, target) { await call(laneOps.copy, { query, body: { name, target } }); },
-    async reset(name) { await call(laneOps.reset, { query, body: { name } }); },
     publish: name => call(laneOps.publish, { query, body: { name } }) as Promise<LaneVersion>,
     async install(name, version) {
       return await call(laneOps.install, { query, body: { name, version } }) as { name: string; version: number; registered: boolean };

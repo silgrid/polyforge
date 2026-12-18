@@ -122,8 +122,6 @@ export interface LaneClient {
   list(): Promise<LaneEntry[]>;
   read(name: string): Promise<LaneRead>;
   write(name: string, files: LaneFiles, options?: { ifHash?: string }): Promise<void>;
-  copy(name: string, target: string): Promise<void>;
-  reset(name: string): Promise<void>;
   publish(name: string): Promise<LaneVersion>;
   install(name: string, version: number): Promise<{ name: string; version: number; registered: boolean }>;
   seeds(): Promise<LaneSeedEntry[]>;
