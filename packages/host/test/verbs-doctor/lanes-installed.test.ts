@@ -6,7 +6,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { doctorJSON, fakeStation, find, machine, Temps, writeLane } from './helpers.ts';
+import { doctorJSON, fakeStation, find, initializeLanes, installLane, machine, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 afterEach(() => t.cleanup());
@@ -20,13 +20,13 @@ const queued = JSON.stringify({
   total: 2,
 });
 
-async function station(root: string, seen: string[] = []) {
+async function station(root: string, seen: string[] = [], queuedBody = queued) {
   return fakeStation(t, {
     status: () => JSON.stringify({ machine_id: 'm-l', workflows_dir: root, step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
     hub: ({ path, query }) => {
       seen.push(path);
       if (path.endsWith('/ready-queue')) return { body: '{"items":[],"running":[],"paused":[]}' };
-      return query.get('status') === 'ready' ? { body: queued } : { body: '{"items":[]}' };
+      return query.get('status') === 'ready' ? { body: queuedBody } : { body: '{"items":[]}' };
     },
   });
 }
@@ -39,10 +39,32 @@ test('the workflow lanes row: a lane neither installed nor the workspace\'s is a
   writeLane(join(m.ws.polyforge!, '.polyforge', 'workflows'), 'mine', 'steps:\n  - { id: fix }\n');
   const row = find((await doctorJSON(m.env)).doc, 'workflow lanes');
   assert.equal(row.status, 'warn', row.detail);
+  assert.ok(row.detail.includes('not initialized'), row.detail);
   assert.ok(row.detail.includes('polyforge#7 (lane pub-lane)'), row.detail);
   assert.ok(!row.detail.includes('lane mine)'), `a user lane is in the set: ${row.detail}`);
   assert.ok(!row.detail.includes('shadowed'), row.detail);
   assert.deepEqual(seen.filter((p) => /workflow|lane-install|market/.test(p)), []);
+});
+
+test('uninitialized and empty manifests are diagnosed separately and package seeds are not installed implicitly', T, async () => {
+  const root = t.dir('factory-');
+  writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
+  const m = machine(t, (await station(root, [], '{"items":[],"total":0}')).socket, ['polyforge']);
+  const ws = m.ws.polyforge!;
+  let lanesRow = find((await doctorJSON(m.env)).doc, 'workflow lanes');
+  assert.equal(lanesRow.status, 'warn', lanesRow.detail);
+  assert.ok(lanesRow.detail.includes('not initialized') && lanesRow.detail.includes('_installed/manifest.json'), lanesRow.detail);
+  assert.equal(find((await doctorJSON(m.env)).doc, 'lanes available').status, 'warn');
+  mkdirSync(join(ws, '.polyforge', 'workflows', '_installed'), { recursive: true });
+  writeFileSync(join(ws, '.polyforge', 'workflows', '_installed', 'manifest.json'), JSON.stringify({ format: 1, builtins: {} }));
+  lanesRow = find((await doctorJSON(m.env)).doc, 'workflow lanes');
+  assert.equal(lanesRow.status, 'warn', lanesRow.detail);
+  assert.ok(lanesRow.detail.includes('initialized with no installed lanes'), lanesRow.detail);
+  installLane(ws, root, 'good');
+  lanesRow = find((await doctorJSON(m.env)).doc, 'workflow lanes');
+  assert.equal(lanesRow.status, 'pass', lanesRow.detail);
+  assert.ok(lanesRow.detail.includes('and 1 installed lane(s) across the mapped workspaces'), lanesRow.detail);
+  assert.equal(find((await doctorJSON(m.env)).doc, 'lanes available').status, 'pass');
 });
 
 test('doctor rejects a bad factory root and counts only effective, valid lanes', T, async () => {
@@ -80,6 +102,9 @@ test('the lanes available row: a host with no lane warns naming where one is add
   const shipped = t.dir('shipped-');
   writeLane(shipped, 'good', 'steps:\n  - { id: fix }\n');
   m = machine(t, (await station(shipped)).socket, ['polyforge']);
+  row = find((await doctorJSON(m.env)).doc, 'lanes available');
+  assert.equal(row.status, 'warn', `a package seed alone is not installed: ${row.detail}`);
+  installLane(m.ws.polyforge!, shipped, 'good');
   row = find((await doctorJSON(m.env)).doc, 'lanes available');
   assert.equal(row.status, 'pass', `an installed lane counts: ${row.detail}`);
   assert.match(row.detail, /every mapped project has a lane to run work items on \(1–1 lane\(s\) each\)/);

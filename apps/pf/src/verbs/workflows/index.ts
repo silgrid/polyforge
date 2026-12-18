@@ -5,6 +5,7 @@ import { loadRehearsal } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
 import { inspectLanes, lanesAt, readLaneDirectory } from '@polyforge/workflow';
+import type { LaneRead } from '@polyforge/contract';
 import { readHostFacts } from '@polyforge/execution';
 import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
@@ -18,8 +19,12 @@ function isDirectory(path: string) {
   try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
-function readDir(dir: string) {
+function readDir(dir: string): Promise<LaneRead> {
   return readLaneDirectory(dir);
+}
+
+function shownLane(row: LaneRead) {
+  return { files: row.files, header: row.header, pin: row.pin };
 }
 
 function rehearsalReport(dir: string) {
@@ -91,11 +96,11 @@ export const workflowsVerb: Verb = {
       if (lane.includes('/') || lane.startsWith('.')) {
         const dir = resolve(cli.cwd, lane);
         if (!isDirectory(dir)) throw new Error(`workflows show: ${lane} is not a lane directory`);
-        return emit(await readDir(dir));
+        return emit(shownLane(await readDir(dir)));
       }
       const factory = await rootOf(cli, 'workflows show');
       const { workspace } = await cwdWorkspace(cli, cwd || cli.cwd);
-      return emit(await lanesAt(factory, workspace ?? '').read(paths[0]!));
+      return emit(shownLane(await lanesAt(factory, workspace ?? '').read(paths[0]!)));
     }
     const { reachable, workflowsDir } = await readHostFacts(cli);
     const { workspace, projects, projectCells } = await cwdWorkspace(cli, cwd || cli.cwd);
@@ -105,7 +110,8 @@ export const workflowsVerb: Verb = {
         "the daemon is not reachable, so its installed workflows dir is unknown; start the station (the host's service manager runs it)";
       return emit({ ...listing, lanes: [], daemon_reachable: reachable, reason });
     }
-    emit({ ...listing, lanes: await inspectLanes(workflowsDir, workspace ?? '') });
+    const rows = await inspectLanes(workflowsDir, workspace ?? '');
+    emit({ ...listing, lanes: rows.map(({ name, source, dir, header, errors }) => ({ name, source, dir, header, errors })) });
   },
 };
 

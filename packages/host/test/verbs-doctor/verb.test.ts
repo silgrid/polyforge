@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { healthChecks } from '@polyforge/contract';
 import { reloadCheck, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, setProject, statusDoc, Temps, writeLane } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, initializeLanes, machine, readyQueueHub, runPf, setProject, statusDoc, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -43,8 +43,10 @@ function hostFacts() {
 
 test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   hostFacts();
-  const st = await live(['polyforge'], { workflowsDir: join(repoRoot, 'workflows'), stepPath: stepPathWithPf() });
+  const wf = join(repoRoot, 'workflows');
+  const st = await live(['polyforge'], { workflowsDir: wf, stepPath: stepPathWithPf() });
   const m = machine(t, st.socket, ['polyforge'], 'default_models = ["pi:prov/model-a"]');
+  initializeLanes(m.ws.polyforge!, wf);
   await setProject(m, { models: ['pi:prov/model-a'], memory_policy: { record: ['r'] } });
   writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
   const r = await doctorJSON(m.env);
@@ -181,6 +183,7 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   writeLane(wf, 'autopilot', 'steps:\n  - { id: fix }\n');
   const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: readyQueueHub(new Set(['polyforge'])) });
   const m = machine(t, st.socket, ['polyforge']);
+  initializeLanes(m.ws.polyforge!, wf);
   const fix = { models: ['pi:b'] };
   const yamlRow = async () => find((await doctorJSON(m.env)).doc, 'workspace yaml');
 

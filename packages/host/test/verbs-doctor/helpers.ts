@@ -6,7 +6,8 @@
 // its env); a fake station answers GET /status (per X-PF-Profile) and
 // relays /aihub/<path> to a fake hub handler, on a real unix socket.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { HubHandler } from '../../../../conformance/doctor-station.mts';
 export { fakeStation, type HubHandler, type Seen, type Station, type StationOptions } from '../../../../conformance/doctor-station.mts';
 import { tmpdir } from 'node:os';
@@ -155,4 +156,88 @@ export function writeLane(root: string, name: string, front: string): string {
 /** A dead socket path (nothing listens). */
 export function deadSocket(t: Temps): string {
   return join(t.dir('c8-dead-'), 'dead.sock');
+}
+
+
+/** Read one package lane's files as the workflow service's content library stores them. */
+function laneFiles(factory: string, name: string): Record<string, string> {
+  const dir = join(factory, name);
+  const md = readFileSync(join(dir, 'LANE.md'), 'utf8');
+  const close = md.indexOf('\n---', 3);
+  const header = (close < 0 ? '' : md.slice(0, close)).split('\n').map((line) => line.replace(/#.*$/, '')).join('\n');
+  const files: Record<string, string> = { 'LANE.md': md };
+  for (const m of header.matchAll(/\bbrief:\s*([A-Za-z0-9_./-]+)/g)) {
+    const brief = m[1]!;
+    const base = brief.startsWith('_shared/') ? factory : dir;
+    files[brief] = readFileSync(join(base, brief), 'utf8');
+  }
+  return files;
+}
+
+function laneContentHash(files: Record<string, string>): string {
+  const hash = createHash('sha256');
+  const names = Object.keys(files).map((name) => Buffer.from(name)).sort(Buffer.compare);
+  for (const name of names) {
+    const content = Buffer.from(files[name.toString()]!);
+    hash.update(`${name.length}:`).update(name).update(`\0${content.length}:`).update(content);
+  }
+  return 'sha256:' + hash.digest('hex');
+}
+
+function installedPaths(workspace: string) {
+  const installed = join(workspace, '.polyforge', 'workflows', '_installed');
+  return { installed, manifest: join(installed, 'manifest.json'), content: join(installed, 'content') };
+}
+
+function readManifest(workspace: string): { format: 1; builtins: Record<string, { state: string; hash?: string; versionLabel?: string }> } {
+  const { manifest } = installedPaths(workspace);
+  try {
+    return JSON.parse(readFileSync(manifest, 'utf8'));
+  } catch {
+    return { format: 1, builtins: {} };
+  }
+}
+
+function writeManifest(workspace: string, manifest: { format: 1; builtins: Record<string, { state: string; hash?: string; versionLabel?: string }> }) {
+  const { manifest: path } = installedPaths(workspace);
+  mkdirSync(join(workspace, '.polyforge', 'workflows', '_installed'), { recursive: true });
+  writeFileSync(path, JSON.stringify(manifest));
+}
+
+function storeLane(workspace: string, factory: string, name: string) {
+  const files = laneFiles(factory, name);
+  const hash = laneContentHash(files);
+  const hex = hash.slice(7);
+  const dir = join(installedPaths(workspace).content, hex);
+  if (!existsSync(join(dir, 'LANE.md'))) {
+    for (const [path, body] of Object.entries(files)) {
+      const dest = join(dir, path);
+      mkdirSync(join(dest, '..'), { recursive: true });
+      writeFileSync(dest, body);
+    }
+  }
+  return { hash, versionLabel: `sha256:${hex.slice(0, 12)}` };
+}
+
+/** Mirror station initialization in a test workspace: install every valid package seed once. */
+export function initializeLanes(workspace: string, factory: string) {
+  const { manifest: manifestPath } = installedPaths(workspace);
+  if (existsSync(manifestPath)) return;
+  const builtins: Record<string, { state: string; hash?: string; versionLabel?: string }> = {};
+  for (const entry of readdirSync(factory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name.startsWith('.')) continue;
+    try {
+      const meta = storeLane(workspace, factory, entry.name);
+      builtins[entry.name] = { state: 'installed', ...meta };
+    } catch { /* invalid seed */ }
+  }
+  writeManifest(workspace, { format: 1, builtins });
+}
+
+/** Explicitly install or update one package seed into a test workspace's installed set. */
+export function installLane(workspace: string, factory: string, name: string) {
+  const meta = storeLane(workspace, factory, name);
+  const manifest = readManifest(workspace);
+  manifest.builtins[name] = { state: 'installed', ...meta };
+  writeManifest(workspace, manifest);
 }
