@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { LaneEntry, LaneFiles, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneVersion } from '@polyforge/contract';
+import type { LaneEntry, LaneFiles, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneStep, LaneVersion } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
@@ -337,6 +337,12 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   async function catalog(): Promise<LaneVersion[]> {
     return registryCall('读取注册表列表', () => registry!.list());
   }
+  async function catalogRead(name: string, revision: number): Promise<{ name: string; version: number; summary: string; steps: LaneStep[] }> {
+    laneName(name);
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new LaneError('lane-invalid', 'invalid lane version');
+    const header = await registryCall('读取注册表归档', async () => validateLaneFiles(name, await registry!.archive(name, revision)));
+    return { name, version: revision, summary: header.summary, steps: header.steps };
+  }
   async function write(name: string, files: LaneFiles, options: { ifHash?: string } = {}) {
     laneName(name);
     try { validateLaneFiles(name, files); }
@@ -553,7 +559,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   };
   return {
     lanes: {
-      list, read, readEntry, write, rename, remove, install, installBuiltin, seeds, catalog, publish, snapshot, frozen,
+      list, read, readEntry, write, rename, remove, install, installBuiltin, seeds, catalog, catalogRead, publish, snapshot, frozen,
       initialize: () => initializeWorkspace(factory, workspace),
     },
     handbook,
