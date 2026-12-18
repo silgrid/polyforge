@@ -1,10 +1,12 @@
-import { laneOps, op, ownerInbox, type LaneFiles, type Operation, type Principal } from '@polyforge/contract';
-import { laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
-import { json, readJson, record, requestAborted } from '../http.ts';
+import { laneOps, op, ownerInbox, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation, type Principal } from '@polyforge/contract';
+import { LaneError, laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
+import { createDraftService, type DraftChatPort } from '@polyforge/workflow/drafts';
+import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
+import { LaneRequestError, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
 import { authorize } from '@polyforge/identity';
-import { PfError } from '@polyforge/kernel';
+import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
 import { butlerAddress, localAddress, type Address, type Content, type LocalAddress,
   type MailPrincipal, type Project, type createMailbox } from '@polyforge/messaging';
@@ -12,12 +14,16 @@ import { pollEvents } from '../events.ts';
 
 type Caller = Principal & { session?: string; wi?: string };
 type Data = Record<string, unknown>;
-type Request = { query?: URLSearchParams; body?: Data; signal?: AbortSignal };
-type Handler = (caller: Caller, body: Data, query: URLSearchParams, signal?: AbortSignal) => Promise<unknown>;
+type Request = { query?: URLSearchParams; body?: Data; signal?: AbortSignal; params?: Readonly<Record<string, string>> };
+type Handler = (caller: Caller, body: Data, query: URLSearchParams, signal?: AbortSignal,
+  params?: Readonly<Record<string, string>>) => Promise<unknown>;
 
 export interface ScenarioPorts<Input extends object = Data> {
   bus?: Bus;
-  workflow?: Omit<WorkflowOptions, 'registry'> & { project: string; hub: Parameters<typeof laneRegistry>[0] };
+  workflow?: Omit<WorkflowOptions, 'registry'> & { project: string; hub: Parameters<typeof laneRegistry>[0]; profile?: string };
+  state?: string;
+  chat?: DraftChatPort;
+  drafts?: ReturnType<typeof createDraftService>;
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
     paths: readonly string[];
@@ -27,7 +33,7 @@ export interface ScenarioPorts<Input extends object = Data> {
 }
 
 /** Scenario callers already hold their dispatch identity; the request body cannot supply it. */
-export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [], workflow: selected }: ScenarioPorts<Input>) {
+export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [], workflow: selected, state, chat, drafts }: ScenarioPorts<Input>) {
   const mounted = new Map<string, { operation: Operation; handler: Handler }>();
   function bind(operation: Operation, handler: Handler) {
     const key = `${operation.face} ${operation.method} ${operation.path}`;
@@ -75,32 +81,92 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
     });
   }
   if (selected) {
-    const { workspace, project, hub, factory, version } = selected;
+    const { workspace, project, hub, factory, version, profile: selectedProfile } = selected;
     const { lanes } = workflow({ workspace, factory, version, registry: laneRegistry(hub, project) });
-    function manage(row: Operation, run: (body: Data, query: URLSearchParams) => Promise<unknown>) {
-      bind(row, async (_, body, query) => {
-        if (query.get('workspace') !== workspace || query.get('project') !== project) throw new PfError('HTTP-403', 'Workspace or project out of scope.');
-        return await run(body, query) ?? { ok: true };
-      });
-    }
+    const draftService = drafts ?? (state ? createDraftService({ stateDir: state, factory, version, chat }) : undefined);
     function name(value: unknown) {
       if (typeof value !== 'string' || !value) throw new PfError('HTTP-400', 'Expected lane name.');
       return value;
     }
-    manage(laneOps.list, async () => ({ lanes: await lanes.list() }));
-    manage(laneOps.read, (_, query) => lanes.read(name(query.get('name'))));
-    manage(laneOps.write, body => {
-      const files = record(body.files);
-      if (!files || Object.values(files).some(v => typeof v !== 'string')) throw new PfError('HTTP-400', 'Expected lane files.');
-      return lanes.write(name(body.name), files as LaneFiles);
-    });
-    manage(laneOps.copy, body => lanes.copy(name(body.name), name(body.target)));
-    manage(laneOps.reset, body => lanes.reset(name(body.name)));
-    manage(laneOps.publish, body => lanes.publish(name(body.name)));
-    manage(laneOps.install, body => {
-      if (typeof body.version !== 'number' || !Number.isInteger(body.version)) throw new PfError('HTTP-400', 'Expected lane version.');
-      return lanes.install(name(body.name), body.version);
-    });
+    function requireDrafts() {
+      if (!draftService) throw new LaneError('lane-unavailable', '草稿服务不可用（未配置状态目录）');
+      return draftService;
+    }
+    for (const row of Object.values(laneOps)) {
+      bind(row, async (_, body, query, signal = new AbortController().signal, params = {}) => {
+        let laneQuery: ReturnType<typeof parseLaneQuery>;
+        try { laneQuery = parseLaneQuery(query); } catch (error) {
+          if (error instanceof LaneRequestError) throw failure(400, error.message, row.method !== 'GET' ? { ok: false, outcome: 'refused' } : undefined);
+          throw error;
+        }
+        if (laneQuery.workspace !== workspace || laneQuery.project !== project
+            || (selectedProfile !== undefined && laneQuery.profile !== undefined && laneQuery.profile !== selectedProfile)) {
+          throw new PfError('HTTP-403', 'Workspace or project out of scope.');
+        }
+        const payload = () => {
+          try { return parseLaneBody(row, body, query); } catch (error) {
+            if (error instanceof LaneRequestError) throw failure(400, error.message, row.method !== 'GET' ? { ok: false, outcome: 'refused' } : undefined);
+            throw error;
+          }
+        };
+        const scope = { workspace, project, profile: laneQuery.profile ?? selectedProfile ?? '' };
+        try {
+          switch (row) {
+            case laneOps.list: return { lanes: await lanes.list() };
+            case laneOps.read: return await lanes.read(name(query.get('name')));
+            case laneOps.seeds: return { seeds: await lanes.seeds() };
+            case laneOps.catalog: return { lanes: await lanes.catalog() };
+            case laneOps.write: {
+              const p = payload();
+              await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
+              return { ok: true };
+            }
+            case laneOps.copy: {
+              const p = payload();
+              await lanes.copy(name(p.name), name(p.target));
+              return { ok: true };
+            }
+            case laneOps.reset: {
+              const p = payload();
+              await lanes.reset(name(p.name));
+              return { ok: true };
+            }
+            case laneOps.remove: {
+              const p = payload();
+              await lanes.remove(name(p.name), p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
+              return { ok: true };
+            }
+            case laneOps.publish: return await lanes.publish(name(payload().name));
+            case laneOps.install: {
+              const p = payload();
+              return await lanes.install(name(p.name), p.version as number);
+            }
+            case laneOps.installBuiltin: return await lanes.installBuiltin(name(payload().name));
+            case laneOps.drafts: return { drafts: await requireDrafts().list(scope) };
+            case laneOps.openDraft: return await requireDrafts().open(scope, payload() as unknown as LaneDraftOpen);
+            case laneOps.readDraft: return await requireDrafts().read(scope, params.id ?? '');
+            case laneOps.writeDraft:
+              return await requireDrafts().update(scope, params.id ?? '', payload() as unknown as LaneDraftUpdate & { ifRevision: number });
+            case laneOps.deleteDraft:
+              await requireDrafts().discard(scope, params.id ?? '', payload() as { ifRevision?: number });
+              return { ok: true };
+            case laneOps.saveDraft:
+              return await requireDrafts().save(scope, params.id ?? '', payload() as { ifRevision: number });
+            case laneOps.applyProposal:
+              return await requireDrafts().apply(scope, params.id ?? '', payload() as { ifRevision: number; proposalId: string });
+            case laneOps.chatDraft:
+              return await requireDrafts().chat(scope, params.id ?? '', payload() as unknown as LaneChatInput, signal);
+          }
+        } catch (error) {
+          if (error instanceof LaneError) {
+            const status = laneErrorStatus(error.code, row === laneOps.install ? 502 : 503);
+            throw failure(status, error.message, { code: laneErrorCode(error.code),
+              ...(row.method !== 'GET' ? { ok: false, outcome: 'refused' } : {}) });
+          }
+          throw error;
+        }
+      });
+    }
   }
   if (tools) for (const path of tools.paths) {
     const row = toolOps.find(o => o.face === 'socket' && o.method === 'POST' && o.path === path);
@@ -113,21 +179,27 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
   const pages: PageBindings = {};
   for (const { operation, handler } of mounted.values()) {
     if (operation.face !== 'http') continue;
-    pages[pageKey(operation)] = async ({ req, res, principal, url, verify }) => {
+    pages[pageKey(operation)] = async ({ req, res, principal, url, verify, origin, params }) => {
       const signal = requestAborted(res);
-      const body = operation.method === 'GET' ? {} : await readJson(req);
+      const read = operation.method === 'GET' || operation.method === 'HEAD';
+      const emptyDelete = operation.method === 'DELETE' && req.headers['content-type'] === undefined
+        && !Number(req.headers['content-length'] ?? 0);
+      const body = read || emptyDelete ? {} : await readJson(req);
       verify();
-      const result = await handler(principal, body, url.searchParams, signal);
-      json(res, 200, result as Data);
+      if (!read && req.headers.origin !== origin.origin) {
+        throw failure(403, '需要主机页面发起的请求（Origin）。', { ok: false, outcome: 'refused' });
+      }
+      const result = await handler(principal, body, url.searchParams, signal, params);
+      json(res, 200, (result ?? { ok: true }) as Data);
     };
   }
   return {
     operations, pages,
-    async call(caller: Caller, key: string, { body = {}, query = new URLSearchParams(), signal }: Request = {}) {
+    async call(caller: Caller, key: string, { body = {}, query = new URLSearchParams(), signal, params }: Request = {}) {
       const binding = mounted.get(key);
       if (!binding) throw new PfError('DAEMON-404', key);
       if (!authorize(caller, binding.operation)) throw new PfError('DAEMON-403', key);
-      return binding.handler(caller, body, query, signal);
+      return binding.handler(caller, body, query, signal, params);
     },
   };
 }
