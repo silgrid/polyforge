@@ -120,9 +120,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   function conflictError(name: string) {
     return new LaneError('lane-conflict', `lane ${name} has both an installed built-in and a custom directory; remove or rename the custom directory`);
   }
-  async function recover() {
-    await withWorkspaceWrite(workspace, () => recoverCustomDirs(workspace));
-  }
   async function readUnpinned(name: string, manifest: InstalledManifest | null): Promise<LaneRead> {
     const entry = manifest?.builtins[name];
     const hasCustom = existsSync(customDir(name));
@@ -216,7 +213,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   }
   async function read(name: string, pin?: LanePin): Promise<LaneRead> {
     laneName(name);
-    await recover();
     if (pin) return readPinned(name, pin);
     return readUnpinned(name, await readManifest(workspace));
   }
@@ -242,7 +238,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
     return { header, pin };
   }
   async function list(): Promise<LaneEntry[]> {
-    await recover();
     const manifest = await readManifest(workspace);
     const entries = new Map<string, LaneEntry>();
     const labels = await customLabels(workspace);
@@ -310,7 +305,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
     return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
   async function seeds(): Promise<LaneSeedEntry[]> {
-    await recover();
     const manifest = await readManifest(workspace);
     const rows: LaneSeedEntry[] = [];
     for (const name of await seedNames(factory)) {
@@ -377,6 +371,45 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
         await writeCustomDir(workspace, name, files);
         await setCustomLabel(workspace, name, shortHash(newHash));
       }
+    });
+  }
+  async function rename(from: string, to: string, files: LaneFiles, options: { ifHash: string }): Promise<LaneRead> {
+    return withWorkspaceWrite(workspace, async () => {
+      await recoverCustomDirs(workspace);
+      laneName(from); laneName(to);
+      if (from === to) throw new LaneError('lane-conflict', `lane ${from} is already at that name`);
+      if (!options || typeof options.ifHash !== 'string' || !options.ifHash) {
+        throw new LaneError('lane-conflict', `renaming lane ${from} requires ifHash; refresh and retry`);
+      }
+      try { validateLaneFiles(to, files); }
+      catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
+      const manifest = await readManifest(workspace);
+      if (manifest?.builtins[from]?.state === 'installed') {
+        if (existsSync(customDir(from))) throw conflictError(from);
+        throw new LaneError('lane-readonly', `built-in lane ${from} is read-only; clone it under another name`);
+      }
+      if (!existsSync(customDir(from))) throw new LaneError('lane-not-found', `lane ${from} is not installed`);
+      let oldFiles: LaneFiles;
+      try { oldFiles = await loadLane(customDir(from), from); }
+      catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
+      if (contentHash(oldFiles) !== options.ifHash) throw new LaneError('lane-conflict', `lane ${from} changed since it was read; refresh and retry`);
+      if (existsSync(customDir(to)) || manifest?.builtins[to]?.state === 'installed'
+          || manifest?.builtins[to]?.state === 'conflict' || existsSync(join(factory, to, 'LANE.md'))) {
+        throw new LaneError('lane-conflict', `target lane ${to} already exists or conflicts with a package seed`);
+      }
+      await writeContent(workspace, oldFiles);
+      const newHash = contentHash(files);
+      await writeCustomDir(workspace, to, files);
+      try {
+        await setCustomLabel(workspace, to, shortHash(newHash));
+        await removeCustomDir(workspace, from);
+      } catch (err) {
+        await removeCustomDir(workspace, to).catch(() => {});
+        await setCustomLabel(workspace, to, undefined).catch(() => {});
+        throw err;
+      }
+      await setCustomLabel(workspace, from, undefined);
+      return readUnpinned(to, manifest);
     });
   }
   async function remove(name: string, options: { ifHash: string }) {
@@ -520,7 +553,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   };
   return {
     lanes: {
-      list, read, readEntry, write, remove, install, installBuiltin, seeds, catalog, publish, snapshot, frozen,
+      list, read, readEntry, write, rename, remove, install, installBuiltin, seeds, catalog, publish, snapshot, frozen,
       initialize: () => initializeWorkspace(factory, workspace),
     },
     handbook,

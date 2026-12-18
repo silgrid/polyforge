@@ -213,7 +213,7 @@ async function validLaneDir(dir: string, name: string) {
     return true;
   } catch { return false; }
 }
-/** Finish only this service's interrupted custom replacements; callers hold the workspace write queue. */
+/** Restore only this service's interrupted custom replacements; callers hold the workspace write queue. */
 export async function recoverCustomDirs(workspace: string) {
   const local = localRoot(workspace);
   if (!existsSync(local)) return;
@@ -230,6 +230,7 @@ export async function recoverCustomDirs(workspace: string) {
     pair[kind] = join(local, entry.name);
     bySuffix.set(suffix, pair);
   }
+  const errors: string[] = [];
   for (const [name, bySuffix] of groups) {
     const target = join(local, name);
     const entries = [...bySuffix.entries()].flatMap(([suffix, pair]) => [
@@ -237,19 +238,24 @@ export async function recoverCustomDirs(workspace: string) {
       ...(pair.tmp ? [{ kind: 'tmp' as const, suffix, path: pair.tmp }] : []),
     ]);
     let restored: string | undefined;
-    if (!existsSync(target)) {
-      const candidates = [
-        ...entries.filter(e => e.kind === 'old'),
-        ...entries.filter(e => e.kind === 'tmp'),
-      ].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'old' ? -1 : 1) || b.suffix.localeCompare(a.suffix));
-      for (const candidate of candidates) {
-        if (!await validLaneDir(candidate.path, name)) continue;
-        try { await rename(candidate.path, target); restored = candidate.path; } catch { /* leave cleanup */ }
-        if (restored) break;
-      }
+    const cleanup = async () => { for (const e of entries) if (e.path !== restored) await rm(e.path, { recursive: true, force: true }); };
+    if (existsSync(target)) {
+      if (await validLaneDir(target, name)) await cleanup();
+      else errors.push(`lane ${name}: target is unreadable; pending replacement kept`);
+      continue;
     }
-    for (const entry of entries) if (entry.path !== restored) await rm(entry.path, { recursive: true, force: true });
+    const olds = entries.filter(e => e.kind === 'old').sort((a, b) => b.suffix.localeCompare(a.suffix));
+    const candidates = olds.length ? olds : entries.filter(e => e.kind === 'tmp').sort((a, b) => b.suffix.localeCompare(a.suffix));
+    let failure = '';
+    for (const candidate of candidates) {
+      if (!await validLaneDir(candidate.path, name)) { failure = `${candidate.path}: invalid lane content`; continue; }
+      try { await rename(candidate.path, target); restored = candidate.path; failure = ''; break; }
+      catch (err) { failure = `${candidate.path}: ${errorText(err)}`; break; }
+    }
+    if (restored) await cleanup();
+    else if (candidates.length) errors.push(`lane ${name}: ${candidates[0]!.kind} copy kept for retry (${failure || 'not restored'})`);
   }
+  if (errors.length) throw new LaneError('lane-invalid', `workflow recovery failed: ${errors.join('; ')}`);
 }
 export async function writeCustomDir(workspace: string, name: string, files: LaneFiles) {
   const local = localRoot(workspace);
