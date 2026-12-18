@@ -23,7 +23,7 @@ import {
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { isRecord, record } from '@polyforge/contract';
 import { AihubUpgrader } from './aihub-upgrade.ts';
-import { nativeUIFlow } from './remote-install-native.ts';
+import { nativeIntentKey, nativeUIFlow } from './remote-install-native.ts';
 import type { NativeDesktop } from './remote-install-native.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
@@ -153,6 +153,7 @@ export class RemoteInstaller {
   private readonly sessions = new Map<string, Session>();
   private readonly savedChecks = new Map<string, SavedCheck>();
   private readonly hostStarts = new Map<string, Promise<HostStartResult>>();
+  private readonly upgradeResults = new Map<string, NativeProgress>();
   /** Logins still running, by the page's attempt id. */
   private readonly attempts = new Map<string, { owner: number; abort: AbortController }>();
   private store?: Promise<SshStore>;
@@ -167,6 +168,12 @@ export class RemoteInstaller {
       source: async arch => deps.aihubSource ? deps.aihubSource(arch) : null,
       notify: (aihub, job) => deps.notifyAihubUpgrade?.(aihub, job),
     });
+  }
+
+  private keepUpgrade(key: string, progress: NativeProgress | null): void {
+    if (!progress) return;
+    if (progress.op?.kind === 'upgrade' && ['committed', 'rolled-back', 'failed'].includes(progress.status)) this.upgradeResults.set(key, progress);
+    else if (this.upgradeResults.get(key)?.op?.id !== progress.op?.id) this.upgradeResults.delete(key);
   }
 
   private ssh() {
@@ -465,6 +472,7 @@ export class RemoteInstaller {
         }
         if (input.action === 'poll') {
           const progress = await remote.poll();
+          this.keepUpgrade(nativeIntentKey(session.target, session.hostKey), progress);
           await this.readdressApplied(session.target, remote, progress);
           return { ok: true as const, progress };
         }
@@ -524,6 +532,7 @@ export class RemoteInstaller {
         const start = nativeStart(input.start);
         if (input.action !== 'start' || !start) return failure('remote-failed');
         if (!await desktop.confirm(session.target, start) || !this.live(session)) return failure('cancelled');
+        this.upgradeResults.delete(nativeIntentKey(session.target, session.hostKey));
         await remote.start(start, notify ? event => notify(event) : undefined);
         return { ok: true as const };
       } catch (error) {
@@ -564,8 +573,11 @@ export class RemoteInstaller {
       const { remote } = await nativeUIFlow({ desktop, connection: login.connection, userData: this.deps.userData, target, hostKey: login.hostKey,
         open: async () => { throw new NativeClientError('更新卡片不登录主机页面。'); } });
       if (action === 'check') return { ok: true as const, prepared: await remote.prepareUpdate() };
+      const key = nativeIntentKey(target, login.hostKey);
       if (action === 'poll') {
-        const progress = await remote.poll();
+        let progress = await remote.poll();
+        this.keepUpgrade(key, progress);
+        if (!progress) { progress = this.upgradeResults.get(key) ?? null; if (progress) this.upgradeResults.delete(key); }
         await this.readdressApplied(target, remote, progress);
         return { ok: true as const, progress };
       }
@@ -573,6 +585,7 @@ export class RemoteInstaller {
       if (!prepared) return failure('not-found');
       const start = { kind: 'upgrade', version: prepared.version } as const;
       if (!await desktop.confirm(target, start)) return failure('cancelled');
+      this.upgradeResults.delete(key);
       await remote.start(start);
       return { ok: true as const };
     } catch (error) {

@@ -68,7 +68,7 @@ test.beforeEach(async ({ context }) => {
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
 });
 const prepared = { version: '0.3.0-rc.6', source: { type: 'channel' as const, channel: 'rc' as const } };
-type Reply = { ok: boolean; prepared?: typeof prepared | null; progress?: { status: string; events: { step: string; ev: string; detail?: string }[] } | null; code?: string; message?: string };
+type Reply = { ok: boolean; prepared?: typeof prepared | null; progress?: { status: string; events: { step: string; ev: string; detail?: string }[]; op?: { id: string; kind: string } } | null; code?: string; message?: string };
 const running: Reply = { ok: true, progress: { status: 'running', events: [] } };
 const committed: Reply = { ok: true, progress: { status: 'committed', events: [] } };
 const card = (page: Page, name: string) => page.getByRole('region', { name });
@@ -76,12 +76,14 @@ const polls = (calls: string[]) => calls.filter(action => action === 'poll').len
 async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply; start?: Reply; polls?: (Reply | Promise<Reply>)[] } = {}) {
   const calls: string[] = [], queue = [...(options.polls ?? [])];
   let polled = false;
+  const withOp = (reply: Reply) => reply.progress && !reply.progress.op && ['running', 'waiting', 'committed', 'rolled-back', 'failed'].includes(reply.progress.status)
+    ? { ...reply, progress: { ...reply.progress, op: { id: 'op_upgrade', kind: 'upgrade' } } } : reply;
   await page.exposeFunction('__update', async (action: string) => {
     calls.push(action);
     if (action === 'poll') {
-      if (!polled) { polled = true; return options.initialPoll ?? { ok: true, progress: null }; }
+      if (!polled) { polled = true; return withOp(await (options.initialPoll ?? { ok: true, progress: null })); }
       const next = queue.shift();
-      return next === undefined ? { ok: true, progress: null } : await next;
+      return next === undefined ? { ok: true, progress: null } : withOp(await next);
     }
     if (action === 'check') return options.check ?? { ok: true, prepared: null };
     if (action === 'start') return options.start ?? { ok: true };
@@ -257,4 +259,15 @@ test('slow 2s polls never overlap and a late running reply after host switch is 
   await expect.poll(() => polls(calls)).toBe(2);
   await control(page, 'setHostKey', 'host-b'); release(running);
   await page.clock.fastForward(2000); expect(await reloads(page)).toBe(0);
+});
+test('non-upgrade and no-op blocked/expired operations are ignored without staying updating or reloading', async ({ page }) => {
+  const { calls } = await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [], op: { id: 'op_addr', kind: 'readdress' } } }, check: { ok: true, prepared },
+    polls: [{ ok: true, progress: { status: 'committed', events: [], op: { id: 'op_addr', kind: 'readdress' } } }, { ok: true, progress: { status: 'blocked', events: [] } }, { ok: true, progress: { status: 'expired', events: [] } }] });
+  await expect.poll(() => calls.includes('check')).toBe(true);
+  await expect(card(page, '主机有新版本')).toBeVisible(); await expect(card(page, '主机更新')).toHaveCount(0);
+  for (let n = 0; n < 3; n++) {
+    await page.getByRole('button', { name: '更新' }).click(); await expect(card(page, '主机更新')).toBeVisible();
+    await page.clock.fastForward(2000); await expect(card(page, '主机更新')).toHaveCount(0);
+    expect(await reloads(page)).toBe(0);
+  }
 });
