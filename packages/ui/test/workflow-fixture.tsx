@@ -18,7 +18,7 @@ const builtins = new Set(['develop']);
 const drafts = new Map<string, LaneDraft>();
 const calls: Array<{ method: string; [key: string]: unknown }> = [];
 const events: Array<{ kind: string; [key: string]: unknown }> = [];
-const control = { failWrite: 0, writeDelayMs: 0, conflictNext: false, failSave: 0, failDelete: 0, applyFail: 0,
+const control = { failWrite: 0, writeDelayMs: 0, conflictNext: false, failSave: 0, failDelete: 0, applyFail: 0, failReadDraft: 0,
   takenNames: [] as string[], chatQueue: [] as Array<Record<string, any>>, chatDelayMs: 0 };
 let nextDraft = 1, nextMessage = 1;
 let refreshParticipant: { id: string; dirty(): boolean; flush?(): Promise<boolean> } | null = null;
@@ -67,6 +67,7 @@ const client: LaneClient = {
   },
   async readDraft(id) {
     calls.push({ method: 'readDraft', id });
+    if (control.failReadDraft > 0) { control.failReadDraft--; throw fail(503, 'lane-unavailable', '读取草稿失败'); }
     const draft = drafts.get(id);
     if (!draft) throw fail(404, 'lane-not-found', `未找到草稿 ${id}`);
     return clone(draft);
@@ -76,13 +77,14 @@ const client: LaneClient = {
     if (control.writeDelayMs) await new Promise(resolve => setTimeout(resolve, control.writeDelayMs));
     const draft = drafts.get(id);
     if (!draft) throw fail(404, 'lane-not-found', `未找到草稿 ${id}`);
-    const wanted = update.name ?? update.header?.lane;
-    if (wanted && control.takenNames.includes(wanted)) throw fail(409, 'lane-name-conflict', `草稿名称 ${wanted} 已存在`);
+    if (update.name !== undefined && update.name !== draft.name && control.takenNames.includes(update.name)) throw fail(409, 'lane-name-conflict', `草稿名称 ${update.name} 已存在`);
     if (control.conflictNext) { control.conflictNext = false; draft.revision++; throw fail(409, 'lane-conflict', '草稿修订冲突'); }
     if (control.failWrite > 0) { control.failWrite--; throw fail(503, 'lane-unavailable', '服务暂时不可用'); }
     if (update.ifRevision !== draft.revision) throw fail(409, 'lane-conflict', '草稿修订冲突');
     const { ifRevision: _ifRevision, ...patch } = update;
     Object.assign(draft, patch, { revision: draft.revision + 1, updatedAt: now() });
+    if (patch.header && patch.summary === undefined && typeof patch.header.summary === 'string') draft.summary = patch.header.summary;
+    draft.header = { ...draft.header, lane: draft.name, summary: draft.summary };
     return clone(draft);
   },
   async deleteDraft(id, options) {
@@ -141,7 +143,7 @@ const client: LaneClient = {
         else snapshot.conversation.push({ id: `m${nextMessage++}`, role: 'assistant', text: behavior.text ?? '收到。', at: now() });
         const lastUser = [...snapshot.conversation].reverse().find(item => item.role === 'user');
         if (lastUser && 'text' in lastUser && snapshot.input === lastUser.text) snapshot.input = '';
-        snapshot.revision = baseRevision + 1; snapshot.updatedAt = now();
+        snapshot.revision = draft.revision + 1; snapshot.updatedAt = now();
         drafts.set(id, snapshot); resolve(clone(snapshot));
       };
       const delay = behavior.delayMs ?? control.chatDelayMs;
@@ -176,6 +178,8 @@ const wf = {
     const draft = makeDraft(input.kind ?? 'edit', input.name, input.summary ?? header.summary ?? '', header, input.body ?? '', input.files ?? {}, input.base);
     if (input.conversation) draft.conversation = clone(input.conversation);
     if (input.input !== undefined) draft.input = input.input;
+    if (input.baseline) draft.baseline = clone(input.baseline);
+    if (input.previous) draft.previous = clone(input.previous);
     return draft.id;
   },
   bump(id: string) { const draft = drafts.get(id); if (draft) draft.revision++; },

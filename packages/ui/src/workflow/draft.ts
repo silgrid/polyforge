@@ -3,7 +3,8 @@ import { errorText, type LaneClient, type LaneDraft, type LaneDraftUpdate } from
 const DEBOUNCE_MS = 350;
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 type Session = { client: LaneClient; id: string; active: boolean; draft?: LaneDraft; revision: number; pending: LaneDraftUpdate;
-  timer?: ReturnType<typeof setTimeout>; saving?: Promise<boolean>; hold: boolean; saveError?: string; conflict: boolean; conflictLatest?: LaneDraft };
+  timer?: ReturnType<typeof setTimeout>; saving?: Promise<boolean>; hold: boolean; saveError?: string; conflict: boolean; conflictLatest?: LaneDraft; conflictError?: string };
+const CONTENT_KEYS = ['name', 'summary', 'header', 'body', 'files'] as const; export const contentKey = (draft: Pick<LaneDraft, 'name' | 'summary' | 'header' | 'body' | 'files'>) => JSON.stringify([draft.name, draft.summary, draft.header, draft.body, draft.files]);
 export function nameConflict(error: unknown) {
   const value = error as { status?: number; code?: string } | null, text = errorText(error);
   if (value?.code === 'lane-name-conflict') return true;
@@ -25,6 +26,8 @@ export function useDraftSession(client: LaneClient, draftId: string) {
   const [saveError, setSaveError] = useState('');
   const [nameError, setNameError] = useState('');
   const [conflictLatest, setConflictLatest] = useState<LaneDraft>();
+  const [conflictOpen, setConflictOpen] = useState(false);
+  const [conflictError, setConflictError] = useState('');
   const sessionRef = useRef<Session | undefined>(undefined);
   const reloadRef = useRef<() => void>(() => {});
   function runSave(s: Session): Promise<boolean> {
@@ -42,22 +45,29 @@ export function useDraftSession(client: LaneClient, draftId: string) {
             if (!Object.keys(s.pending).length) { setSaveState('saved'); setSaveError(''); setNameError(''); }
           }
         } catch (error) {
-          s.pending = { ...patch, ...s.pending };
-          let message = errorText(error);
+          s.pending = { ...patch, ...s.pending }; let failure: unknown = error;
           if (nameConflict(error)) {
-            s.saveError = message;
-            if (s.active && sessionRef.current === s) { setNameError(message); setSaveState('error'); setSaveError(message); }
-            return false;
+            const localName = s.draft?.name, rest = { ...s.pending } as Record<string, unknown>; delete rest.name;
+            if (Object.keys(rest).length) try {
+              const updated = await s.client.writeDraft(s.id, { ...(rest as LaneDraftUpdate), ifRevision });
+              s.revision = updated.revision; const remaining: Record<string, unknown> = {};
+              for (const [key, value] of Object.entries(s.pending)) { if (key === 'name') continue; if (key in rest && JSON.stringify(rest[key]) === JSON.stringify(value)) continue; remaining[key] = value; }
+              if (localName !== undefined) remaining.name = localName; s.pending = remaining as LaneDraftUpdate;
+              const local = merge(updated, s.pending); if (localName !== undefined) local.name = localName; if (local.name) local.header = { ...local.header, lane: local.name };
+              s.draft = local; s.saveError = errorText(error); if (s.active && sessionRef.current === s) { setDraft(local); setNameError(errorText(error)); setSaveState('error'); setSaveError(errorText(error)); } return false;
+            } catch (next) { failure = next; }
           }
-          if (revisionConflict(error)) {
-            s.conflict = true;
-            try { const latest = await s.client.readDraft(s.id); s.conflictLatest = latest;
+          let message = errorText(failure);
+          if (nameConflict(failure)) { s.saveError = message; if (s.active && sessionRef.current === s) { setNameError(message); setSaveState('error'); setSaveError(message); } return false; }
+          if (revisionConflict(failure)) {
+            s.conflict = true; s.conflictError = undefined; s.conflictLatest = undefined; if (s.active && sessionRef.current === s) { setConflictOpen(true); setConflictError(''); }
+            try {
+              const latest = await s.client.readDraft(s.id); s.conflictLatest = latest;
               message = `草稿已在其他窗口更新（最新修订 ${latest.revision}），本地修改尚未保存。请选择载入最新草稿，或用本地修改覆盖最新。`;
-              if (s.active && sessionRef.current === s) setConflictLatest(latest);
-            } catch { message = `草稿修订冲突（${errorText(error)}）；本地修改保留未覆盖。`; }
+              if (s.active && sessionRef.current === s) { setConflictLatest(latest); setConflictError(''); }
+            } catch (readError) { s.conflictError = errorText(readError); message = `草稿修订冲突，读取最新草稿失败：${s.conflictError}；本地修改保留未覆盖，请重试读取最新草稿。`; if (s.active && sessionRef.current === s) setConflictError(s.conflictError); }
           }
-          s.saveError = message;
-          if (s.active && sessionRef.current === s) { setSaveState('error'); setSaveError(message); }
+          s.saveError = message; if (s.active && sessionRef.current === s) { setSaveState('error'); setSaveError(message); }
           return false;
         }
       }
@@ -109,26 +119,35 @@ export function useDraftSession(client: LaneClient, draftId: string) {
     if (Object.keys(s.pending).length) { if (!s.hold) schedule(s); }
     else if (s.active) { setSaveState('saved'); setSaveError(''); }
   }
-  async function retrySave() {
-    const s = sessionRef.current;
-    if (!s || s.conflict) return false;
-    s.saveError = undefined;
-    if (s.active) { setNameError(''); setSaveError(''); setSaveState('idle'); }
-    return flush(s);
+  async function retrySave() { const s = sessionRef.current; if (!s || s.conflict) return false; s.saveError = undefined; if (s.active) { setNameError(''); setSaveError(''); setSaveState('idle'); } return flush(s); }
+  async function retryConflict() {
+    const s = sessionRef.current; if (!s?.conflict) return false;
+    try { const latest = await s.client.readDraft(s.id); s.conflictLatest = latest; s.conflictError = undefined;
+      const message = `草稿已在其他窗口更新（最新修订 ${latest.revision}），本地修改尚未保存。请选择载入最新草稿，或用本地修改覆盖最新。`; s.saveError = message;
+      if (s.active && sessionRef.current === s) { setConflictLatest(latest); setConflictError(''); setSaveError(message); setSaveState('error'); } return true;
+    } catch (error) { const text = errorText(error), message = `草稿修订冲突，读取最新草稿失败：${text}；本地修改保留未覆盖，请重试读取最新草稿。`; s.saveError = message; s.conflictError = text; if (s.active && sessionRef.current === s) { setConflictError(text); setSaveError(message); setSaveState('error'); } return false; }
+  }
+  function adoptChat(server: LaneDraft, requestKey: string) {
+    const s = sessionRef.current; if (!s) return true;
+    const remoteChanged = contentKey(server) !== requestKey, localChanged = !!s.draft && contentKey(s.draft) !== requestKey;
+    if (remoteChanged && localChanged && s.draft) {
+      const local = s.draft, merged = { ...local, conversation: server.conversation, input: 'input' in s.pending ? local.input : server.input };
+      s.draft = merged; s.conflict = true; s.conflictLatest = server; s.conflictError = undefined;
+      const message = `AI 回复期间草稿内容已在其他窗口更新（最新修订 ${server.revision}），本地修改尚未保存。请选择载入最新草稿，或用本地修改覆盖最新。`; s.saveError = message;
+      if (s.active && sessionRef.current === s) { setDraft(merged); setConflictOpen(true); setConflictLatest(server); setConflictError(''); setSaveError(message); setSaveState('error'); } return false;
+    }
+    if (remoteChanged) for (const key of CONTENT_KEYS) delete s.pending[key]; adopt(server); return true;
   }
   function loadLatest() {
-    const s = sessionRef.current, latest = s?.conflictLatest;
-    if (!s || !latest) return;
-    s.conflict = false; s.conflictLatest = undefined; s.pending = {}; s.revision = latest.revision; s.draft = latest; s.saveError = undefined;
-    if (s.active && sessionRef.current === s) { setDraft(latest); setConflictLatest(undefined); setSaveError(''); setNameError(''); setSaveState('saved'); }
+    const s = sessionRef.current, latest = s?.conflictLatest; if (!s || !latest) return;
+    s.conflict = false; s.conflictLatest = undefined; s.conflictError = undefined; s.pending = {}; s.revision = latest.revision; s.draft = latest; s.saveError = undefined;
+    if (s.active && sessionRef.current === s) { setDraft(latest); setConflictOpen(false); setConflictLatest(undefined); setConflictError(''); setSaveError(''); setNameError(''); setSaveState('saved'); }
   }
   async function overwriteLatest() {
-    const s = sessionRef.current, latest = s?.conflictLatest;
-    if (!s || !latest || !s.draft) return false;
-    const local = s.draft;
-    s.conflict = false; s.conflictLatest = undefined; s.revision = latest.revision; s.saveError = undefined;
+    const s = sessionRef.current, latest = s?.conflictLatest; if (!s || !latest || !s.draft) return false;
+    const local = s.draft; s.conflict = false; s.conflictLatest = undefined; s.conflictError = undefined; s.revision = latest.revision; s.saveError = undefined;
     s.pending = { name: local.name, summary: local.summary, header: local.header, body: local.body, files: local.files, conversation: local.conversation, input: local.input };
-    if (s.active && sessionRef.current === s) { setConflictLatest(undefined); setSaveError(''); setNameError(''); setSaveState('idle'); }
+    if (s.active && sessionRef.current === s) { setConflictOpen(false); setConflictLatest(undefined); setConflictError(''); setSaveError(''); setNameError(''); setSaveState('idle'); }
     return runSave(s);
   }
   function pause() {
@@ -141,7 +160,7 @@ export function useDraftSession(client: LaneClient, draftId: string) {
   useEffect(() => {
     const s: Session = { client, id: draftId, active: true, revision: 0, pending: {}, hold: false, conflict: false };
     sessionRef.current = s;
-    setDraft(undefined); setLoad('loading'); setLoadError(''); setSaveState('idle'); setSaveError(''); setNameError(''); setConflictLatest(undefined);
+    setDraft(undefined); setLoad('loading'); setLoadError(''); setSaveState('idle'); setSaveError(''); setNameError(''); setConflictLatest(undefined); setConflictOpen(false); setConflictError('');
     let cancelled = false;
     const start = () => {
       setLoad('loading'); setLoadError('');
@@ -151,16 +170,18 @@ export function useDraftSession(client: LaneClient, draftId: string) {
       }, error => { if (cancelled) return; setLoadError(errorText(error)); setLoad('error'); });
     };
     reloadRef.current = start; start();
+    const guard = (event: BeforeUnloadEvent) => { const current = sessionRef.current; if (!current || (!Object.keys(current.pending).length && !current.saving && !current.conflict && !current.saveError)) return; event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', guard);
     return () => {
-      cancelled = true; s.active = false;
+      window.removeEventListener('beforeunload', guard); cancelled = true; s.active = false;
       if (s.timer) { clearTimeout(s.timer); s.timer = undefined; }
       if (Object.keys(s.pending).length && !s.conflict) void runSave(s);
       if (sessionRef.current === s) sessionRef.current = undefined;
     };
   }, [client, draftId]);
   return {
-    draft, load, loadError, retryLoad: () => reloadRef.current(), saveState, saveError, nameError, conflict: conflictLatest ? { latest: conflictLatest } : undefined,
-    change, flush: () => flush(), adopt, hold, retrySave, loadLatest, overwriteLatest, pause, snapshot: () => sessionRef.current?.draft,
+    draft, load, loadError, retryLoad: () => reloadRef.current(), saveState, saveError, nameError, conflict: conflictOpen ? { latest: conflictLatest, latestError: conflictError || undefined } : undefined,
+    change, flush: () => flush(), adopt, adoptChat, hold, retrySave, retryConflict, loadLatest, overwriteLatest, pause, snapshot: () => sessionRef.current?.draft,
     dirty: () => { const s = sessionRef.current; return !!s && (Object.keys(s.pending).length > 0 || !!s.saving); },
   };
 }

@@ -91,7 +91,7 @@ test('temporary name collision keeps autosaving body edits and recovers after re
   await loadWorkflow(page); const draftId = await page.evaluate(() => { const wf = (window as any).__wf; return wf.seed({ name: 'names', summary: '原名', body: '原正文', files: { 'steps/build.md': '构建' }, header: { format: 1, lane: 'names', summary: '原名', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } }); });
   await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id }); }, draftId); await page.evaluate(() => { (window as any).__wf.control.takenNames = ['taken']; });
   await page.getByLabel('工作流名称').fill('taken'); await expect(page.getByRole('alert').filter({ hasText: '草稿名称 taken 已存在' }).first()).toBeVisible();
-  await page.getByLabel('正文 Markdown').fill('冲突期间正文'); await expect(page.locator('.wf-foot-status')).toContainText('已存在'); expect(await page.evaluate(id => (window as any).__wf.draft(id).body, draftId)).toBe('原正文');
+  await page.getByLabel('正文 Markdown').fill('冲突期间正文'); await expect(page.getByRole('alert').filter({ hasText: '草稿名称 taken 已存在' }).first()).toBeVisible(); await expect.poll(() => page.evaluate(id => (window as any).__wf.draft(id).body, draftId)).toBe('冲突期间正文'); expect(await page.evaluate(id => (window as any).__wf.draft(id).name, draftId)).toBe('names'); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(false); await expect(page.getByLabel('正文 Markdown')).toHaveValue('冲突期间正文');
   await page.getByLabel('工作流名称').fill('names-free'); await expect(page.locator('.wf-foot-status [role=status]')).toContainText('草稿已保存');
   const saved = await page.evaluate(id => (window as any).__wf.draft(id), draftId); expect(saved.name).toBe('names-free'); expect(saved.header.lane).toBe('names-free'); expect(saved.body).toBe('冲突期间正文');
   expect(await page.evaluate(() => (window as any).__wf.calls.filter((c: any) => c.method === 'writeDraft' && c.update.name === 'taken').length)).toBeGreaterThan(0);
@@ -111,4 +111,38 @@ test('cross-window conflict waits for an explicit load-latest or overwrite choic
   await expect(page.locator('.wf-foot-status')).toContainText('已在其他窗口更新'); await page.getByRole('button', { name: '载入最新草稿' }).click();
   await expect(page.getByLabel('说明', { exact: true })).toHaveValue('第三窗口说明'); await expect(page.getByLabel('正文 Markdown')).toHaveValue('第三窗口正文');
   expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('第三窗口说明'); expect(await page.evaluate(() => (window as any).__wf.refreshDirty())).toBe(false);
+});
+
+test('a conflict whose latest fetch fails can retry and then choose explicitly', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await page.evaluate(() => { const wf = (window as any).__wf; return wf.seed({ name: 'latest', summary: '初始说明', body: '正文', files: { 'steps/build.md': '构建' }, header: { format: 1, lane: 'latest', summary: '初始说明', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } }); });
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id }); }, draftId); await expect(page.getByRole('heading', { name: '编辑工作流 · latest' })).toBeVisible(); await page.evaluate(() => { (window as any).__wf.control.failReadDraft = 1; }); await page.evaluate(id => { (window as any).__wf.externalWrite(id, { summary: '远端说明' }); }, draftId); await page.getByLabel('说明', { exact: true }).fill('本地修改');
+  await expect(page.locator('.wf-foot-status')).toContainText('读取最新草稿失败'); await expect(page.getByRole('button', { name: '重试读取最新草稿' })).toBeVisible(); await expect(page.getByRole('button', { name: '载入最新草稿' })).toHaveCount(0);
+  await page.getByRole('button', { name: '重试读取最新草稿' }).click(); await expect(page.getByRole('button', { name: '载入最新草稿' })).toBeVisible(); await expect(page.getByRole('button', { name: '用本地修改覆盖最新' })).toBeVisible();
+  await page.getByRole('button', { name: '载入最新草稿' }).click(); await expect(page.getByLabel('说明', { exact: true })).toHaveValue('远端说明'); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('远端说明');
+});
+test('content diffs compare actual baseline, previous and manual content changes', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await page.evaluate(() => {
+    const wf = (window as any).__wf, steps = (budget: string, owes: string[]) => [{ id: 'build', run: 'session', brief: 'steps/build.md', budget, owes }];
+    const baseHeader = { format: 1, lane: 'diff', summary: '基线说明', max_rework: 2, params: { team: 'old' }, steps: steps('30m', ['file:old']) }, prevHeader = { format: 1, lane: 'diff', summary: '上一说明', max_rework: 3, params: { team: 'mid' }, steps: steps('40m', ['file:mid']) }, curHeader = { format: 1, lane: 'diff', summary: '当前说明', max_rework: 4, params: { team: 'new' }, steps: steps('45m', ['handoff:new']) };
+    return wf.seed({ name: 'diff', summary: '当前说明', body: '新正文', files: { 'steps/build.md': '新说明' }, header: curHeader, baseline: { name: 'diff', summary: '基线说明', header: baseHeader, body: '旧正文', files: { 'steps/build.md': '旧说明' } }, previous: { name: 'diff', summary: '上一说明', header: prevHeader, body: '上一正文', files: { 'steps/build.md': '上一说明' } } });
+  });
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id }); }, draftId); await page.getByText('内容变更对比').click();
+  const base = page.getByRole('region', { name: '与基线对比' }), prev = page.getByRole('region', { name: '与上一修订对比' });
+  await expect(base).toContainText('说明：基线说明 → 当前说明'); await expect(base).toContainText('修改步骤 build：时限 30m → 45m；owes ["file:old"] → ["handoff:new"]'); await expect(base).toContainText('高级参数 max_rework：2 → 4'); await expect(base).toContainText('高级参数 params：{"team":"old"} → {"team":"new"}'); await expect(base).toContainText('正文 第 1 行：旧正文 → 新正文'); await expect(base).toContainText('说明 steps/build.md 第 1 行：旧说明 → 新说明');
+  await expect(prev).toContainText('说明：上一说明 → 当前说明'); await expect(prev).toContainText('修改步骤 build：时限 40m → 45m；owes ["file:mid"] → ["handoff:new"]');
+  await page.getByLabel('说明', { exact: true }).fill('手改说明'); await expect(base).toContainText('说明：基线说明 → 手改说明'); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id }); }, draftId); await page.getByText('内容变更对比').click(); await expect(page.getByRole('region', { name: '与基线对比' })).toContainText('说明：基线说明 → 手改说明');
+});
+test('renaming a step through a colliding prefix leaves other back references intact', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await page.evaluate(() => { const wf = (window as any).__wf; return wf.seed({ name: 'prefix', summary: '前缀', body: '', files: { 'steps/build.md': '构建', 'steps/b.md': 'b', 'steps/use.md': '使用' }, header: { format: 1, lane: 'prefix', summary: '前缀', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }, { id: 'b', run: 'session', brief: 'steps/b.md' }, { id: 'use', run: 'session', brief: 'steps/use.md', back: ['b', 'build'] }] } }); });
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id }); }, draftId); await expect(page.getByRole('heading', { name: '编辑工作流 · prefix' })).toBeVisible();
+  await page.getByRole('button', { name: '1. build' }).click(); await page.getByLabel('步骤名').fill('b'); await page.getByRole('button', { name: '3. use' }).click(); await expect(page.getByLabel('返工到')).toHaveValue('b, build');
+  await page.getByRole('button', { name: '1. b' }).click(); await page.getByLabel('步骤名').fill('bu'); await page.getByRole('button', { name: '3. use' }).click(); await expect(page.getByLabel('返工到')).toHaveValue('b, bu');
+  await page.getByRole('button', { name: '1. bu' }).click(); await page.getByLabel('步骤名').fill('build-new'); await page.getByRole('button', { name: '3. use' }).click(); await expect(page.getByLabel('返工到')).toHaveValue('b, build-new');
+  expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); const draft = await page.evaluate(id => (window as any).__wf.draft(id), draftId); expect(draft.header.steps.map((step: any) => step.id)).toEqual(['build-new', 'b', 'use']); expect(draft.header.steps[2].back).toEqual(['b', 'build-new']);
+});
+test('beforeunload warns only while draft changes are unsaved', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await page.evaluate(() => (window as any).__wf.seed({ name: 'leave', summary: '离开', body: '', header: { format: 1, lane: 'leave', summary: '离开', steps: [{ id: 'a', run: 'tool:merge' }] } }));
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id }); }, draftId); await expect(page.getByRole('heading', { name: '编辑工作流 · leave' })).toBeVisible();
+  const fire = () => page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; });
+  expect(await fire()).toBe(false); await page.getByLabel('说明', { exact: true }).fill('未保存'); expect(await fire()).toBe(true); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); expect(await fire()).toBe(false);
 });
