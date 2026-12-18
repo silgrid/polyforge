@@ -2666,7 +2666,10 @@ test('the lane list and the editor need a host login, which a step agent never h
     '/api/workflow-confirmations?profile=cell-a&wi=wi_1', '/api/workflow-market']) {
     assert.equal((await raw(path, { headers: { cookie } })).status, 404, path);
   }
-  assert.equal((await raw(`/api/lanes/reset?${ws}&project=`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'develop' }) })).status, 403);
+  for (const path of [`/api/lanes/reset?${ws}&project=`, `/api/lanes/copy?${ws}&project=`]) {
+    assert.equal((await raw(path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'develop', target: 'copy' }) })).status, 404, path);
+  }
 });
 
 test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {

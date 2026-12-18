@@ -91,8 +91,6 @@ hub = "default"
     const laneBody = (method: string, path: string): Record<string, unknown> => {
       if (method === 'GET') return {};
       if (path === '/api/lanes/write') return { name: 'reach-write', files };
-      if (path === '/api/lanes/copy') return { name: 'sample', target: 'reach-copy' };
-      if (path === '/api/lanes/reset') return { name: 'reach-copy' };
       if (path === '/api/lanes/remove') return { name: 'reach-write' };
       if (path === '/api/lanes/publish') return { name: 'sample' };
       if (path === '/api/lanes/install') return { name: 'sample', version: 1 };

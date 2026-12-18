@@ -117,16 +117,6 @@ export function executionPages(services: StationServices, factory: string, regis
           await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
           return { ok: true };
         }
-        case laneOps.copy: {
-          const p = payload();
-          await lanes.copy(name(p.name), name(p.target));
-          return { ok: true };
-        }
-        case laneOps.reset: {
-          const p = payload();
-          await lanes.reset(name(p.name));
-          return { ok: true };
-        }
         case laneOps.remove: {
           const p = payload();
           await lanes.remove(name(p.name), p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});

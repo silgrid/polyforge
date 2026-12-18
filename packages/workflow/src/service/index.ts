@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { LaneEntry, LaneFiles, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneVersion } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
-import { formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
+import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
 import {
   archiveCustom, contentHash, contentPath, customDirNames, customLabels, initializeWorkspace, loadLane, localRoot,
@@ -422,17 +422,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
       };
     });
   }
-  async function copy(name: string, target: string) {
-    const { files, header } = await read(name);
-    files['LANE.md'] = formatLane({ ...header, lane: target }, splitLane(files['LANE.md']).body);
-    await write(target, files);
-  }
-  async function reset(name: string) {
-    try { await remove(name); } catch (err) {
-      if (err instanceof LaneError && err.code === 'lane-not-found') return;
-      throw err;
-    }
-  }
   async function install(name: string, revision: number) {
     laneName(name);
     const hub = registry;
@@ -487,7 +476,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
   };
   return {
     lanes: {
-      list, read, readEntry, write, copy, reset, remove, install, installBuiltin, seeds, catalog, publish, snapshot, frozen,
+      list, read, readEntry, write, remove, install, installBuiltin, seeds, catalog, publish, snapshot, frozen,
       initialize: () => initializeWorkspace(factory, workspace),
     },
     handbook,

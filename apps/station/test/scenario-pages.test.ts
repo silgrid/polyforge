@@ -130,8 +130,7 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   const forbidden: [string, string, unknown?][] = [
     ['GET', '/api/lanes/seeds'], ['GET', '/api/lanes/catalog'], ['GET', '/api/lanes/drafts'],
     ['GET', '/api/lanes/drafts/dr_0000000000000000'],
-    ['POST', '/api/lanes/write', { name: 'demo', files }], ['POST', '/api/lanes/copy', { name: 'demo', target: 'copy' }],
-    ['POST', '/api/lanes/reset', { name: 'demo' }], ['POST', '/api/lanes/remove', { name: 'demo' }],
+    ['POST', '/api/lanes/write', { name: 'demo', files }], ['POST', '/api/lanes/remove', { name: 'demo' }],
     ['POST', '/api/lanes/publish', { name: 'demo' }], ['POST', '/api/lanes/install', { name: 'demo', version: 1 }],
     ['POST', '/api/lanes/builtin', { name: 'seed' }], ['POST', '/api/lanes/drafts', { kind: 'new', name: 'draft' }],
     ['PUT', '/api/lanes/drafts/dr_0000000000000000', { ifRevision: 1 }],
@@ -141,6 +140,9 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   ];
   for (const [method, path, data] of forbidden) {
     assert.equal((await mobile(method, path, data)).status, 403, `${method} ${path}`);
+  }
+  for (const path of ['/api/lanes/copy', '/api/lanes/reset']) {
+    assert.equal((await request('POST', `${path}?${selectionQs}`, { name: 'demo', target: 'copy' }, cookie)).status, 404, path);
   }
 
   const lanes = laneClient(transport, selection);
