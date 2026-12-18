@@ -142,6 +142,7 @@ test('valid proposal is stored without applying, then apply succeeds and stale p
   const fake = fakeChat({
     replies: [
       { text: '```json\n' + JSON.stringify({ reply: 'suggested', draft: validCandidate('ai-lane') }) + '\n```', candidate: 'model-a' },
+      { text: '{"reply":"plain follow-up","draft":null}', candidate: 'model-a' },
       { text: JSON.stringify({ reply: 'second', draft: validCandidate('ai-lane-2') }), candidate: 'model-a' },
     ],
   });
@@ -156,9 +157,11 @@ test('valid proposal is stored without applying, then apply succeeds and stale p
   assert.match(proposal.id, /^pr_[0-9a-f]{16}$/);
   assert.equal(proposal.baseRevision, seeded.revision);
   assert.deepEqual([proposal.name, proposal.header.lane, proposal.files['steps/work.md']], ['ai-lane', 'ai-lane', 'ai step\n']);
-  const applied = await service.apply(scope, draft.id, { ifRevision: chatted.revision, proposalId: proposal.id });
+  const withInput = await service.update(scope, draft.id, { ifRevision: chatted.revision, input: 'unsent note' });
+  const plain = await service.chat(scope, draft.id, { ifRevision: withInput.revision, message: 'just talking' }, new AbortController().signal);
+  const applied = await service.apply(scope, draft.id, { ifRevision: plain.revision, proposalId: proposal.id });
   assert.deepEqual([applied.name, applied.summary, applied.header.lane, applied.body, applied.revision, applied.conversation.length],
-    ['ai-lane', 'ai summary', 'ai-lane', 'ai body\n', chatted.revision + 1, chatted.conversation.length]);
+    ['ai-lane', 'ai summary', 'ai-lane', 'ai body\n', plain.revision + 1, plain.conversation.length]);
   await assert.rejects(service.apply(scope, draft.id, { ifRevision: applied.revision, proposalId: proposal.id }), isLaneError('lane-stale'));
   const second = await service.chat(scope, draft.id, { ifRevision: applied.revision, message: 'again' }, new AbortController().signal);
   const secondAssistant = second.conversation[second.conversation.length - 1]!;
@@ -169,6 +172,23 @@ test('valid proposal is stored without applying, then apply succeeds and stale p
   await assert.rejects(service.apply(scope, draft.id, { ifRevision: manual.revision, proposalId: secondProposal.id }), isLaneError('lane-stale'));
   assert.equal((await service.read(scope, draft.id)).body, 'manual newer');
   await assert.rejects(service.apply(scope, draft.id, { ifRevision: manual.revision, proposalId: 'pr_0000000000000000' }), isLaneError('lane-stale'));
+});
+test('AI candidate summary and header summary are normalized consistently through apply and save', async t => {
+  const { factory, stateDir, scope } = await setup(t);
+  const base = validCandidate('sum-lane');
+  const candidate = { ...base, summary: 'confirmed summary', header: { ...base.header, summary: 'different header summary' } };
+  const fake = fakeChat({ replies: [{ text: JSON.stringify({ reply: 'ok', draft: candidate }), candidate: 'model-a' }] });
+  const service = createDraftService({ stateDir, factory, version: 1, chat: fake.port });
+  const draft = await service.open(scope, { kind: 'new', name: 'sum-base', summary: 'base' });
+  const chatted = await service.chat(scope, draft.id, { ifRevision: 1, message: 'suggest' }, new AbortController().signal);
+  const assistant = chatted.conversation[chatted.conversation.length - 1]!;
+  assert.ok(assistant.role === 'assistant' && assistant.proposal);
+  assert.deepEqual([assistant.proposal.summary, assistant.proposal.header.summary], ['confirmed summary', 'confirmed summary']);
+  const applied = await service.apply(scope, draft.id, { ifRevision: chatted.revision, proposalId: assistant.proposal.id });
+  assert.deepEqual([applied.summary, applied.header.summary], ['confirmed summary', 'confirmed summary']);
+  const saved = await service.save(scope, draft.id, { ifRevision: applied.revision });
+  assert.equal(saved.header.summary, 'confirmed summary');
+  assert.ok(saved.files['LANE.md']!.includes('summary: confirmed summary'));
 });
 test('manual edit during model wait is preserved and its proposal becomes stale', async t => {
   const { factory, stateDir, scope } = await setup(t);
