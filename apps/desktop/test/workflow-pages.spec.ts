@@ -144,6 +144,40 @@ test('leaving the workflow page from the main sidebar flushes the draft and keep
   await rail.getByRole('button', { name: '工作流', exact: true }).click(); await page.getByRole('button', { name: '继续编辑 · team-review' }).click();
   await expect(page.getByLabel('正文 Markdown')).toHaveValue('离开前保存的正文');
 });
+test('AIHub candidate detail loads on demand per version, retries locally and keeps install working', async ({ page }) => {
+  await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`
+    import { WorkflowInstallDialog } from './src/renderer/workflow-install.tsx';
+    const calls = [], state = { betaFails: 1 };
+    window.__calls = calls;
+    const client = {
+      seeds: async () => [],
+      catalog: async () => [{ name: 'alpha', version: 2 }, { name: 'beta', version: 1 }],
+      catalogRead: async (name, version) => {
+        calls.push(['read', name, version]);
+        if (name === 'beta' && state.betaFails-- > 0) throw new Error('registry archive unavailable');
+        return name === 'beta'
+          ? { name, version, summary: 'Beta 简介', steps: [{ id: 'check', run: 'session', budget: '5m' }] }
+          : { name, version, summary: '整理并核对文档', steps: [{ id: 'collect', run: 'session', budget: '15m' }, { id: 'review', run: 'tool:sync', back: ['collect'] }] };
+      },
+      install: async (name, version) => { calls.push(['install', name, version]); return { name, version, registered: true }; },
+    };
+    root.render(<WorkflowInstallDialog client={client} project="lib" installed={[]} onInstalled={() => {}} onClose={() => {}}/>);
+  `) });
+  const calls = () => page.evaluate(() => (window as unknown as { __calls: unknown[][] }).__calls);
+  await page.getByRole('button', { name: '从 AIHub 安装…' }).click();
+  const alpha = page.locator('[data-catalog="alpha@2"]'), beta = page.locator('[data-catalog="beta@1"]');
+  await expect(alpha).toBeVisible(); expect(await calls()).toEqual([]);
+  await alpha.getByRole('button', { name: '查看' }).click();
+  await expect(alpha).toContainText('整理并核对文档'); await expect(alpha).toContainText('collect'); await expect(alpha).toContainText('会话');
+  await expect(alpha).toContainText('15m'); await expect(alpha).toContainText('返工到 collect'); expect(await calls()).toEqual([['read', 'alpha', 2]]);
+  await beta.getByRole('button', { name: '查看' }).click();
+  await expect(beta.getByRole('alert')).toContainText('读取详情失败：registry archive unavailable');
+  await alpha.getByRole('button', { name: /安装 alpha/ }).click();
+  await expect.poll(calls).toEqual([['read', 'alpha', 2], ['read', 'beta', 1], ['install', 'alpha', 2]]);
+  await beta.getByRole('button', { name: '重试' }).click();
+  await expect(beta).toContainText('Beta 简介'); await expect(beta).toContainText('check');
+  expect((await calls()).filter(item => item[0] === 'read')).toEqual([['read', 'alpha', 2], ['read', 'beta', 1], ['read', 'beta', 1]]);
+});
 test('run panes refresh from the shared topic source', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`
     import { TopicContext } from '@polyforge/ui';
