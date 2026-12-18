@@ -111,7 +111,7 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
 
 export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLabels, panelIcons, directoryLabel, workspaceTags };
 
-export function useDesktop({ transport }: { transport: BrowserTransport }) {
+export function useDesktop({ transport, beforeLeave }: { transport: BrowserTransport; beforeLeave?: () => Promise<boolean> }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
@@ -208,7 +208,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
     workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel,
   };
-  const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
+  const [centerPage, setCenterPageState] = useState<CenterPage>('conversation');
+  async function setCenterPage(next: CenterPage) { if (centerPage === 'workflows' && next !== 'workflows' && beforeLeave && !(await beforeLeave())) return false; setCenterPageState(next); return true; }
   const conversations = useRef<HTMLDivElement>(null);
   const focusNewSession = useRef<string>(undefined);
   const stationMenu = useRef<HTMLDetailsElement>(null);
@@ -638,7 +639,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     else closeMobileNav();
   });
   useBackLayer('panel', panelOpen && viewport <= 1000, closePanel);
-  useBackLayer('page', !onConversationPage, () => setCenterPage('conversation'));
+  useBackLayer('page', !onConversationPage, () => { void setCenterPage('conversation'); return true; });
   useBackLayer('session', onConversationPage && viewport <= 760 && Boolean(session) && !mobileNav, () => {
     navFromBack.current = true;
     setMobileNav(true);
@@ -820,11 +821,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
    * 端口 (desktop only): a dev server's page in a 网页 tab (WebTab.tsx) — the port's open tab, else
    * a new one in the selected pane. A path (a reply's link) moves that tab's page there; none keeps where it is.
    */
-  function openWebTab(port: number, path?: string) {
-    if (!webTabs) return;
+  async function openWebTab(port: number, path?: string) {
+    if (!webTabs || !(await setCenterPage('conversation'))) return;
     dispatchPanes({ type: 'open', row: webTab(port, path) });
     if (path !== undefined) dispatchPanes({ type: 'web-page', id: webTabId(port), path });
-    setCenterPage('conversation');
   }
 
   function resizeSidebar(side: SidebarSide, width: number) {
@@ -845,10 +845,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
 
-  function openSession(row: Session, pane = layout.selected) {
+  async function openSession(row: Session, pane = layout.selected) {
+    if (!(await setCenterPage('conversation'))) return;
     revealInNavigation(row);
     dispatchPanes({ type: 'open', row, pane });
-    setCenterPage('conversation');
     setMobileNav(false);
   }
 
@@ -943,9 +943,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   /** 「另起新会话继续」 of a read-only session: a general conversation in the same pane, its draft carrying the gist. */
-  function continueSession(pane: number, draft: string) {
-    if (!connection || !startHarness) return;
-    setCenterPage('conversation');
+  async function continueSession(pane: number, draft: string) {
+    if (!connection || !startHarness || !(await setCenterPage('conversation'))) return;
     void startSession(root, startHarness, (row, key) => {
       setGeneralExpanded(true);
       focusNewSession.current = row.id;
@@ -955,10 +954,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   /** Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message. */
-  function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string) {
-    if (!connection || harnessSetup.loading) return;
+  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string) {
+    if (!connection || harnessSetup.loading || !(await setCenterPage('conversation'))) return;
     setDialog(undefined);
-    setCenterPage('conversation');
     setMobileNav(false);
     if (viewport <= 1000 && drawers.conversation && drawers.conversation !== 'closed') setPanel('closed', 'conversation');
     if (!startHarness) {

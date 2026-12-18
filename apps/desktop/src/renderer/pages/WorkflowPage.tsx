@@ -19,8 +19,8 @@ function useNarrow(limit = 900) {
 const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>
   entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
 type CreateRequest = { mode: 'new' | 'clone'; source?: LaneEntry; initialName?: string; initialInput?: string };
-export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }: ScopeActions & {
-  initialWorkspace?: string; revision?: number; blocked?: string;
+export function WorkflowPage({ initialWorkspace, revision, blocked, onLeaveGuard, ...actions }: ScopeActions & {
+  initialWorkspace?: string; revision?: number; blocked?: string; onLeaveGuard?: (guard: (() => Promise<boolean>) | undefined) => void;
 }) {
   const scope = useScope({ workspace: initialWorkspace }, 'pair', !blocked, revision); const workspace = scope.workspace?.path ?? '';
   const project = scope.option?.project ?? ''; const profile = scope.option?.profile;
@@ -47,6 +47,20 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
     const off = registerRefreshParticipant(registered);
     return () => { if (editorParticipantRef.current === registered) editorParticipantRef.current = undefined; off(); };
   }, []);
+  useEffect(() => {
+    if (!onLeaveGuard) return;
+    onLeaveGuard(async () => { const participant = editorParticipantRef.current;
+      if (!editorRef.current || !participant || !participant.dirty()) return true;
+      if (!participant.flush) return false;
+      try { const saved = await participant.flush(); if (!saved) setPageError('草稿尚未保存，未离开工作流页；请重试保存或先处理名称/修订冲突。'); return saved; }
+      catch (error) { setPageError(`草稿尚未保存，未离开工作流页：${errorText(error)}`); return false; }
+    }); return () => onLeaveGuard(undefined);
+  }, [onLeaveGuard]);
+  useEffect(() => {
+    if (!editor) return;
+    const ask = (event: BeforeUnloadEvent) => { if (!editorParticipantRef.current?.dirty()) return; event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', ask); return () => window.removeEventListener('beforeunload', ask);
+  }, [editor]);
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
   useEffect(() => {
@@ -65,12 +79,12 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
     }, error => {
       if (active) setList(previous => ({ ...previous, loading: false, error: errorText(error) }));
     });
-    client.drafts().then(rows => {
+    if (readOnly) { setDrafts([]); setDraftsError(''); } else client.drafts().then(rows => {
       if (active) setDrafts(Array.isArray(rows) ? rows : []);
     }, error => {
       if (active) setDraftsError(errorText(error));
     }); return () => { active = false; };
-  }, [client, scope.key, reloadTick]);
+  }, [client, scope.key, reloadTick, readOnly]);
   useEffect(() => {
     if (lastScopeRef.current === scope.key) return;
     const nextKey = scope.key;
@@ -234,7 +248,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
           </>}
     </div>
     {client && <>
-      {installOpen && <WorkflowInstallDialog client={client} project={project} installedNames={list.entries.map(entry => entry.name)}
+      {installOpen && <WorkflowInstallDialog client={client} project={project} installed={list.entries}
         onInstalled={name => setSelectedName(name)} onRefresh={() => setReloadTick(value => value + 1)}
         onClose={() => { setInstallOpen(false); setReloadTick(value => value + 1); }}/>}
       {create && <WorkflowCreateDialog client={client} mode={create.mode} source={create.source}

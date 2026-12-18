@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { errorText, type LaneClient, type LaneSeedEntry, type LaneVersion } from '@polyforge/contract';
+import { errorText, type LaneClient, type LaneEntry, type LaneSeedEntry, type LaneVersion } from '@polyforge/contract';
 import { Button, Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
 import { versionText } from './workflow-detail.tsx';
 /** Local built-in seeds and, on request, the AIHub catalog; nothing is overwritten and half-success is not shown as done. */
-export function WorkflowInstallDialog({ client, project, installedNames, onInstalled, onRefresh, onClose }: {
-  client: LaneClient; project: string; installedNames: readonly string[]; onInstalled: (name: string) => void; onRefresh?: () => void; onClose: () => void;
+export function WorkflowInstallDialog({ client, project, installed, onInstalled, onRefresh, onClose }: {
+  client: LaneClient; project: string; installed: readonly Pick<LaneEntry, 'name' | 'source' | 'builtin' | 'versionLabel'>[];
+  onInstalled: (name: string) => void; onRefresh?: () => void; onClose: () => void;
 }) {
   const alive = useRef(true); useEffect(() => () => { alive.current = false; }, []);
   const [tick, setTick] = useState(0); const [seeds, setSeeds] = useState<LaneSeedEntry[]>([]);
@@ -57,7 +58,8 @@ export function WorkflowInstallDialog({ client, project, installedNames, onInsta
     } catch (error) {
       if (!alive.current) return; const text = errorText(error);
       setCatalogError(/project registration failed|项目登记|登记失败/i.test(text)
-        ? `本地已安装 ${lane.name}@${lane.version}，但项目登记失败：${text}；可重试安装。` : text);
+        ? `本地已安装 ${lane.name}@${lane.version}，但项目登记失败：${text}；可重试登记。` : text);
+      onRefresh?.();
     } finally { if (alive.current) setBusy(''); }
   }
   return <Dialog title="安装工作流" size="large" onClose={onClose} footer={<Button onClick={onClose}>关闭</Button>}>
@@ -95,11 +97,14 @@ export function WorkflowInstallDialog({ client, project, installedNames, onInsta
         </div>}
         {catalog && !catalog.length && <p className="wf-muted">AIHub 暂无其他可安装的工作流。</p>}
         {catalog?.map(lane => {
-          const taken = installedNames.includes(lane.name); const key = `${lane.name}@${lane.version}`;
+          const local = installed.find(entry => entry.name === lane.name), key = `${lane.name}@${lane.version}`;
+          const retry = !!local && local.source === 'workspace' && !local.builtin && local.versionLabel === String(lane.version);
           return <div key={key} className="wf-install-row" data-catalog={key}>
             <div><strong>{lane.name}</strong> <span className="wf-pill">{versionText(String(lane.version))}</span>
-              {taken && <small className="wf-error">该名称已存在本地工作流，不提供覆盖。</small>}</div>
-            {!taken && <Button disabled={!!busy} busy={busy === key} onClick={() => void installCatalog(lane)}>安装 {lane.name} {versionText(String(lane.version))}</Button>}
+              {retry && <small className="wf-muted">本地已有同版本，可重试项目登记。</small>}
+              {local && !retry && <small className="wf-error">该名称已存在本地工作流，不提供覆盖。</small>}</div>
+            {!local && <Button disabled={!!busy} busy={busy === key} onClick={() => void installCatalog(lane)}>安装 {lane.name} {versionText(String(lane.version))}</Button>}
+            {retry && <Button disabled={!!busy} busy={busy === key} onClick={() => void installCatalog(lane)}>重试登记</Button>}
           </div>;
         })}
         {!catalogLoading && catalog && <div><Button size="small" onClick={() => void readCatalog()}>刷新 AIHub 列表</Button></div>}
