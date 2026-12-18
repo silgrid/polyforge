@@ -12,6 +12,7 @@ import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import { X509Certificate } from 'node:crypto';
 import { netCall } from '../src/main/remote-auth.ts';
+import { classifyVersionAnswer } from '../src/main/offline-reason.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { NativeClientError, NativeRemote, type NativeDeps } from '../src/shared/native-remote.ts';
 
@@ -50,8 +51,15 @@ function versionMethod(): ts.MethodDeclaration {
   }
   throw new Error('registered native version probe not found');
 }
+function probeFunction(): string {
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.getText(source) === 'versionProbe') return statement.getText(source);
+  }
+  throw new Error('registered version probe helper not found');
+}
 const versionFactory = new Function('netCall', 'net', 'session', 'NativeClientError', 'partitions', 'workstationSession',
-  `${stripTypeScriptTypes(`const version = ({ ${versionMethod().getText(source)} }).version;`)}\nreturn version;`);
+  'classifyVersionAnswer',
+  `${stripTypeScriptTypes(`${probeFunction()}\nconst version = ({ ${versionMethod().getText(source)} }).version;`)}\nreturn version;`);
 
 type Reply = { status: number; body?: string } | Error;
 function fixture(reply: Reply, options: { cert?: boolean } = {}) {
@@ -88,6 +96,7 @@ function fixture(reply: Reply, options: { cert?: boolean } = {}) {
     { prepare: async () => {} },
     (withOrigin: string, _owned: boolean, withCert?: string) =>
       session0.fromPartition(`workstation-${createHash('sha256').update(withOrigin).digest('hex')}${withCert ? `-${createHash('sha256').update(new X509Certificate(withCert).raw).digest('hex')}` : ''}`),
+    classifyVersionAnswer,
   );
   const unexpected = (): never => assert.fail('version refusal must not access keys, state or the install flow');
   const deps: NativeDeps = {

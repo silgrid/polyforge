@@ -16,10 +16,11 @@ class Channel extends EventEmitter {
 class Session extends EventEmitter {
   channel = new Channel();
   command = '';
-  exec(command: string, options: object, cb: (error: undefined, channel: Channel) => void) {
+  fail?: Error;
+  exec(command: string, options: object, cb: (error: Error | undefined, channel: Channel) => void) {
     this.command = command;
     assert.deepEqual(options, {});
-    cb(undefined, this.channel);
+    cb(this.fail, this.channel);
     return true;
   }
   connect() { assert.fail('already connected'); }
@@ -46,6 +47,17 @@ test('SSH argv quotes data literally and preserves exact output and separate std
   session.channel.emit('exit', shell.status);
   session.channel.close();
   assert.deepEqual(await result, { code: 7, stdout: `${JSON.stringify(args)}\n`, stderr: 'é' });
+});
+
+test('an ssh2 exec error keeps its own code and falls back to ssh-closed only when it has none', async () => {
+  const reset = new Session();
+  reset.fail = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+  await assert.rejects(new SshConnection(reset).exec('true'),
+    (error: Error & { code?: string }) => error.code === 'ECONNRESET');
+  const bare = new Session();
+  bare.fail = new Error('channel closed');
+  await assert.rejects(new SshConnection(bare).exec('true'),
+    (error: Error & { code?: string }) => error.code === 'ssh-closed');
 });
 
 test('SSH argv does not fabricate an exit code after disconnect, and refuses NUL', async () => {

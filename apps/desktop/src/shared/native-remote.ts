@@ -7,6 +7,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from '@polyforge/contract';
 import { otherPfProbe, otherPfRunning } from '../main/other-pf.ts';
+import { hostVersionIssue } from '../main/offline-reason.ts';
 import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostBusyMessage, hostReady } from './host-ready.ts';
 import { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
 
@@ -334,6 +335,17 @@ const toolsScript = 'for tool in curl tar sha256sum setsid nohup flock openssl; 
 const ownerCopy = { pass: '主机文件归属正确。', fail: '主机由其他账户安装，无法确认归属。' };
 type Probe = Awaited<ReturnType<NativeDeps['exec']>>;
 const isRoot = (reply: Probe) => reply.code === 0 && !reply.stderr && reply.stdout.trim() === '0';
+/** The account/login row shared by the full install preflight and the connect-only preflight. */
+export function accountCheck(reply: Probe, ordinary: OrdinaryNativeAccount | undefined): { root: boolean; check: NativeCheck } {
+  const root = isRoot(reply);
+  if (ordinary) {
+    const ok = !root && reply.code === 0 && !reply.stderr && reply.stdout.trim() === ordinary.uid;
+    return { root, check: { id: 'account', status: ok ? 'pass' : 'fail',
+      message: ok ? `SSH 已以 ${ordinary.user} 登录。` : '无法确认普通账户。' } };
+  }
+  return { root, check: { id: 'root', status: root ? 'pass' : 'fail',
+    message: root ? 'SSH 已以 root 登录。' : '此入口暂只支持 root；不会从普通账户提权。' } };
+}
 const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fail');
 export const deletedReason = '已卸载并删除数据；工作空间和主机列表条目保留。';
 
@@ -405,16 +417,10 @@ export class NativeRemote {
       sink.resolve(id, { id, status: ok ? 'pass' : severity, message: ok ? yes : no });
     const none = (id: string) => sink.resolve(id, null);
     const applyAccount = (reply: Probe): boolean => {
-      const root = isRoot(reply);
-      if (ordinary) {
-        check('account', !root && reply.code === 0 && !reply.stderr && reply.stdout.trim() === ordinary.uid,
-          `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
-        none('root');
-      } else {
-        none('account');
-        check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
-      }
-      return root;
+      const verdict = accountCheck(reply, ordinary);
+      sink.resolve(verdict.check.id, verdict.check);
+      none(ordinary ? 'root' : 'account');
+      return verdict.root;
     };
     const on = async <T>(promise: Promise<T>, apply: (value: T) => void): Promise<T> => {
       const value = await promise;
@@ -557,15 +563,9 @@ export class NativeRemote {
         check('linux', platform, WORKSTATION_COPY.check.linuxPass(platform === 'linux/amd64' ? 'amd64' : 'arm64'), '仅支持 Linux amd64 或 arm64。');
       }),
       this.deps.exec(['id', '-u'], null).then(account => {
-        const root = isRoot(account);
-        if (ordinary) {
-          check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
-            `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
-          progress.resolve('root', null);
-        } else {
-          progress.resolve('account', null);
-          check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
-        }
+        const verdict = accountCheck(account, ordinary);
+        progress.resolve(verdict.check.id, verdict.check);
+        progress.resolve(ordinary ? 'root' : 'account', null);
       }),
       this.output('cat', '--', `${hostDir}/host.json`).then(hostJson => {
         const record = json(hostJson ?? '');
@@ -965,6 +965,12 @@ export class NativeRemote {
         if (this.account) this.checkCompatibility(targetMeta, previous.version);
         op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
           releaseSource: currentSource, targetSource };
+        if (this.account) {
+          const fresh = await this.previous();
+          if (!fresh || fresh.snapshot !== input.previous.snapshot || fresh.version !== input.previous.version || fresh.current !== input.previous.current) {
+            throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
+          }
+        }
       } catch (error) {
         onProgress?.({ kind: 'prepare', step: 'recheck', state: 'fail', code: 'preflight-failed' });
         throw error;
@@ -979,12 +985,6 @@ export class NativeRemote {
       op = input.kind === 'install'
         ? { ...candidate, kind: 'install', address: `${input.address}:${ports!.port}`, port: ports!.port, aihubPort: ports!.aihubPort }
         : { ...candidate, kind: 'upgrade' };
-    }
-    if (input.kind === 'rollback' && this.account) {
-      const fresh = await this.previous();
-      if (!fresh || fresh.snapshot !== input.previous.snapshot || fresh.version !== input.previous.version || fresh.current !== input.previous.current) {
-        throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
-      }
     }
     await this.launch(op);
   }
@@ -1059,13 +1059,13 @@ export class NativeRemote {
       throw new NativeClientError('无法确认原生主机的版本声明。');
     }
     if (!parseHostVersion(this.deps.clientVersion)) throw new NativeClientError('无法识别客户端的构建版本。');
-    if (compareHostVersions(clientMinVersion(this.deps.clientVersion), clientMinVersion(info.minClient)) < 0) {
+    const issue = hostVersionIssue(info, this.deps.clientVersion, this.deps.minHost);
+    if (issue?.issue === 'client-outdated') {
       const dev = isDevVersion(this.deps.clientVersion);
-      throw new NativeClientError(WORKSTATION_COPY.wizard.clientUpdate(info.minClient, dev));
+      throw new NativeClientError(WORKSTATION_COPY.wizard.clientUpdate(issue.need, dev));
     }
-    if (compareHostVersions(clientMinVersion(info.version), clientMinVersion(this.deps.minHost)) < 0) {
-      throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
-    }
+    if (issue?.issue === 'host-outdated') throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
+    if (issue !== undefined) throw new NativeClientError('无法确认原生主机的版本声明。');
     return info.version;
   }
 

@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/main/offline-reason.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connectionReportAfterProbe, hostVersionIssue, offlineReasonOf, versionAnswerOf } from '../src/main/offline-reason.ts';
+import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue, offlineReasonOf, versionAnswerOf } from '../src/main/offline-reason.ts';
 
 test('a probe\'s failure code says why the row is offline: unreachable, untrusted or changed pinned certificate, https-required', () => {
   for (const code of ['unreachable', 'timeout', 'not-workstation'] as const) {
@@ -25,6 +25,14 @@ test('a /api/version answer\'s status carries a verdict only when the declaratio
   assert.equal(versionAnswerOf(404), 'invalid');
   // A restarting host\'s passing 502, or any other status, is no answer: the open goes on and fails in its own words.
   for (const status of [301, 400, 401, 500, 502, 503]) assert.equal(versionAnswerOf(status), 'none', String(status));
+});
+
+test('a /api/version answer is classified once for both open and connect, keeping caller policies apart', () => {
+  assert.deepEqual(classifyVersionAnswer(200, '{"version":"1"}'), { kind: 'declaration', info: { version: '1' } });
+  assert.deepEqual(classifyVersionAnswer(200, '<html>'), { kind: 'unparsed' });
+  assert.deepEqual(classifyVersionAnswer(401, 'x'), { kind: 'unauthorized' });
+  assert.deepEqual(classifyVersionAnswer(404, 'x'), { kind: 'missing-endpoint' });
+  assert.deepEqual(classifyVersionAnswer(503, 'x'), { kind: 'unavailable', status: 503 });
 });
 
 test('the version declaration is judged by the native connect\'s rules', () => {

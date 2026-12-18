@@ -48,7 +48,7 @@ import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { DEV_CLIENT_NAME, importFromPolyforge, importOffer, skipImport } from './import-polyforge.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
-import { connectionReportAfterProbe, hostVersionIssue, offlineReasonOf, versionAnswerOf } from './offline-reason.ts';
+import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
 import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
 import { LAUNCHER_WORKSTATIONS_REFRESH } from '../shared/native-remote-bridge.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -682,11 +682,11 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
       Menu.buildFromTemplate([{ role: 'copy', label: '复制' }]).popup({ window: current.window, ...(params.frame && { frame: params.frame }) });
     }
   });
-  // A host page asks before it goes only while the files panel holds unsaved edits (renderer/file-edit.ts): Electron
-  // shows no question of its own, so the app asks, and the page goes only when the owner chooses 离开.
+  // A host page asks before it goes while the page holds unsaved changes (files panel, workflow drafts, ordinary
+  // composers): Electron shows no question of its own, so the app asks, and the page goes only on 离开.
   contents.on('will-prevent-unload', event => {
     const options = { type: 'warning' as const, buttons: ['离开', '留下'], defaultId: 1, cancelId: 1,
-      message: '文件栏有未保存的改动', detail: '离开或刷新此页会丢掉这些改动。' };
+      message: '此页有未保存的改动', detail: '离开或刷新此页会丢掉这些改动。' };
     const choice = alive(current.window) ? dialog.showMessageBoxSync(current.window, options) : dialog.showMessageBoxSync(options);
     if (choice === 0) event.preventDefault();
   });
@@ -745,6 +745,16 @@ async function withSwitch<T extends object>(task: () => Promise<WorkstationResul
   finally { switching = false; }
 }
 
+/** The /api/version answer in the host's own partition: its pinned certificate and its proxy rules. */
+async function versionProbe(origin: string, cert: string | undefined) {
+  const profile = workstationSession(origin, false, cert);
+  await partitions.prepare(profile, origin, cert);
+  const answer = await netCall(net, profile, origin, '/api/version', {
+    method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
+  });
+  return classifyVersionAnswer(answer.status, answer.body.toString('utf8'));
+}
+
 /**
  * The host's /api/version declaration in its own partition (its pinned certificate, its proxy): the same probe the
  * native connect runs (below, native.version). `null`: no answer, not a verdict — the open goes on; a bad answer
@@ -752,17 +762,9 @@ async function withSwitch<T extends object>(task: () => Promise<WorkstationResul
  */
 async function hostVersionAnswer(row: RemoteRecord): Promise<{ info: unknown } | null> {
   try {
-    const profile = workstationSession(row.origin, false, row.cert);
-    await partitions.prepare(profile, row.origin, row.cert);
-    const answer = await netCall(net, profile, row.origin, '/api/version', {
-      method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
-    });
-    // Only the declaration itself, or a host without the endpoint, is a verdict: a restarting host's passing
-    // 502 is no answer, and the open goes on to fail in its own words.
-    const means = versionAnswerOf(answer.status);
-    if (means === 'none') return null;
-    if (means === 'invalid') return { info: undefined };
-    try { return { info: JSON.parse(answer.body.toString('utf8')) as unknown }; } catch { return { info: undefined }; }
+    const answer = await versionProbe(row.origin, row.cert);
+    if (answer.kind === 'unavailable' || answer.kind === 'unauthorized') return null;
+    return answer.kind === 'declaration' ? { info: answer.info } : { info: undefined };
   } catch { return null; }
 }
 
@@ -1364,16 +1366,12 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     channel: currentChannelName(), platform, clientVersion }),
   async version(origin, cert) {
     // The probe runs in the host's own partition — its pinned certificate and its proxy rules — and asks for nothing private.
-    const profile = workstationSession(origin, false, cert);
-    await partitions.prepare(profile, origin, cert);
-    const answer = await netCall(net, profile, origin, '/api/version', {
-      method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
-    });
-    if (answer.status === 401) throw new NativeClientError('主机版本接口要求认证，无法确认这是原生主机。');
-    if (answer.status === 404) throw new NativeClientError('此 HTTPS 地址没有原生主机版本接口。');
-    if (answer.status !== 200) throw new NativeClientError('HTTPS 已响应，但主机版本接口不可用。');
-    try { return JSON.parse(answer.body.toString('utf8')) as unknown; }
-    catch { throw new NativeClientError('主机版本接口没有返回有效的声明。'); }
+    const answer = await versionProbe(origin, cert);
+    if (answer.kind === 'unauthorized') throw new NativeClientError('主机版本接口要求认证，无法确认这是原生主机。');
+    if (answer.kind === 'missing-endpoint') throw new NativeClientError('此 HTTPS 地址没有原生主机版本接口。');
+    if (answer.kind === 'unavailable') throw new NativeClientError('HTTPS 已响应，但主机版本接口不可用。');
+    if (answer.kind === 'declaration') return answer.info;
+    throw new NativeClientError('主机版本接口没有返回有效的声明。');
   },
   async confirm(target, input) {
     const where = `${target.user}@${target.host}:${target.port}`;
