@@ -27,6 +27,7 @@ export function laneErrorStatus(code: LaneErrorCode, unavailable = 503): number 
     case 'lane-invalid': return 422;
     case 'lane-unavailable': return unavailable;
     case 'lane-conflict':
+    case 'lane-name-conflict':
     case 'lane-stale': return 409;
   }
 }
