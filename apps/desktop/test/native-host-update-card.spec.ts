@@ -73,7 +73,7 @@ const running: Reply = { ok: true, progress: { status: 'running', events: [] } }
 const committed: Reply = { ok: true, progress: { status: 'committed', events: [] } };
 const card = (page: Page, name: string) => page.getByRole('region', { name });
 const polls = (calls: string[]) => calls.filter(action => action === 'poll').length;
-async function setup(page: Page, options: { initialPoll?: Reply; check?: Reply; start?: Reply; polls?: (Reply | Promise<Reply>)[] } = {}) {
+async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply; start?: Reply; polls?: (Reply | Promise<Reply>)[] } = {}) {
   const calls: string[] = [], queue = [...(options.polls ?? [])];
   let polled = false;
   await page.exposeFunction('__update', async (action: string) => {
@@ -174,10 +174,10 @@ test('unsaved work blocks auto refresh, shows the reason and manual refresh work
   await setup(page, { initialPoll: running, polls: [committed] });
   await control(page, 'addParticipant', 'files', { dirty: true });
   await page.clock.fastForward(2000);
-  await expect(page.getByText(/files.*手动刷新/)).toBeVisible();
+  await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
   expect(await reloads(page)).toBe(0);
   await page.getByRole('button', { name: '手动刷新' }).click();
-  await expect(page.getByText(/files.*手动刷新/)).toBeVisible();
+  await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
   expect(await reloads(page)).toBe(0);
   await control(page, 'setDirty', 'files', false);
   await page.getByRole('button', { name: '手动刷新' }).click();
@@ -187,8 +187,9 @@ test('a failed flush blocks auto refresh and manual refresh retries the check', 
   await setup(page, { initialPoll: running, polls: [committed] });
   await control(page, 'addParticipant', 'workflow-draft', { dirty: true, flush: 'fail' });
   await page.clock.fastForward(2000);
-  await expect(page.getByText(/无法保存.*workflow-draft.*手动刷新/)).toBeVisible();
+  await expect(page.getByText(/无法保存工作流草稿.*手动刷新/)).toBeVisible();
   expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual(['workflow-draft']);
+  expect(await page.getByText(/workflow-draft|dr_|files/).count()).toBe(0);
   await page.getByRole('button', { name: '手动刷新' }).click();
   await expect.poll(() => flushCalls(page)).toHaveLength(2);
   expect(await reloads(page)).toBe(0);
@@ -232,4 +233,28 @@ test('remounting after reload reads an old committed terminal without reloading 
   await expect.poll(() => calls.includes('check')).toBe(true);
   expect(await reloads(page)).toBe(1);
   await expect(card(page, '主机更新')).toHaveCount(0);
+});
+test('a slow initial poll returning running after blocked committed keeps terminal and manual refresh works', async ({ page }) => {
+  let release!: (reply: Reply) => void;
+  const delayed = new Promise<Reply>(resolve => { release = resolve; });
+  await setup(page, { initialPoll: delayed, check: { ok: true, prepared }, polls: [committed] });
+  await page.clock.fastForward(5 * 60_000);
+  await expect(card(page, '主机有新版本')).toBeVisible(); await control(page, 'addParticipant', 'files', { dirty: true });
+  await page.getByRole('button', { name: '更新' }).click(); await expect(card(page, '主机更新')).toBeVisible();
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('主机已更新。')).toBeVisible(); await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
+  release(running);
+  await expect(page.getByText('主机正在更新')).toHaveCount(0);
+  await expect(page.getByText('主机已更新。')).toBeVisible(); await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
+  expect(await reloads(page)).toBe(0); await control(page, 'setDirty', 'files', false);
+  await page.getByRole('button', { name: '手动刷新' }).click(); await expect.poll(() => reloads(page)).toBe(1);
+});
+test('slow 2s polls never overlap and a late running reply after host switch is ignored', async ({ page }) => {
+  let release!: (reply: Reply) => void;
+  const delayed = new Promise<Reply>(resolve => { release = resolve; });
+  const { calls } = await setup(page, { initialPoll: running, polls: [delayed] });
+  await expect(card(page, '主机更新')).toBeVisible(); await page.clock.fastForward(4000);
+  await expect.poll(() => polls(calls)).toBe(2);
+  await control(page, 'setHostKey', 'host-b'); release(running);
+  await page.clock.fastForward(2000); expect(await reloads(page)).toBe(0);
 });

@@ -12,17 +12,17 @@ test('flushes dirty participants in order and reports ready', async () => {
 });
 test('flush false or exception blocks without throwing and still flushes the rest', async () => {
   const seen: string[] = [];
-  register({ id: 'fail', dirty: () => true, flush: async () => { seen.push('fail'); return false; } });
-  register({ id: 'boom', dirty: () => true, flush: async () => { seen.push('boom'); throw new Error('broken'); } });
+  register({ id: 'workflow-draft:dr_1', dirty: () => true, flush: async () => { seen.push('fail'); return false; } });
+  register({ id: 'composer:win_1', dirty: () => true, flush: async () => { seen.push('boom'); throw new Error('broken'); } });
   register({ id: 'last', dirty: () => true, flush: async () => { seen.push('last'); return true; } });
   const result = await prepareRefresh(); assert.equal(result.ok, false);
-  if (!result.ok) { assert.match(result.reason, /fail/); assert.match(result.reason, /boom/); assert.match(result.reason, /手动刷新/); }
+  if (!result.ok) { assert.match(result.reason, /工作流草稿/); assert.match(result.reason, /会话输入/); assert.match(result.reason, /手动刷新/); assert.doesNotMatch(result.reason, /workflow-draft:|dr_1|composer:|win_1/); }
   assert.deepEqual(seen, ['fail', 'boom', 'last']);
 });
 test('a dirty participant without flush blocks until cleaned', async () => {
-  let dirty = true; register({ id: 'files', dirty: () => dirty });
+  let dirty = true; register({ id: 'workflow-draft:dr_2', dirty: () => dirty });
   const blocked = await prepareRefresh(); assert.equal(blocked.ok, false);
-  if (!blocked.ok) assert.match(blocked.reason, /files/);
+  if (!blocked.ok) { assert.match(blocked.reason, /工作流草稿/); assert.doesNotMatch(blocked.reason, /workflow-draft|dr_2/); }
   dirty = false; assert.deepEqual(await prepareRefresh(), { ok: true });
 });
 test('duplicate registration shares one slot and unregister is idempotent', async () => {

@@ -19,6 +19,7 @@ export function registerRefreshParticipant(p: RefreshParticipant): () => void {
 function dirtyOf(p: RefreshParticipant): boolean {
   try { return p.dirty(); } catch { return true; }
 }
+const labelOf = (id: string) => id.startsWith('workflow-draft') ? '工作流草稿' : id.startsWith('files') ? '文件栏' : id.startsWith('composer') || id.startsWith('session') ? '会话输入' : '页面内容';
 
 async function runPrepare(): Promise<{ ok: true } | { ok: false; reason: string }> {
   const attempted = new Map<string, RefreshParticipant>();
@@ -34,11 +35,11 @@ async function runPrepare(): Promise<{ ok: true } | { ok: false; reason: string 
   }
   const failed = failures.filter(p => participants.get(p.id) === p);
   if (failed.length) {
-    return { ok: false, reason: `无法保存${failed.map(p => `「${p.id}」`).join('')}的内容，未刷新，请手动刷新。` };
+    return { ok: false, reason: `无法保存${[...new Set(failed.map(p => labelOf(p.id)))].join('、')}，未刷新，请手动刷新。` };
   }
   const dirty = [...participants.values()].filter(dirtyOf);
   if (dirty.length) {
-    return { ok: false, reason: `以下内容有未保存的改动：${dirty.map(p => p.id).join('、')}；未刷新，请手动刷新。` };
+    return { ok: false, reason: `以下内容有未保存的改动：${[...new Set(dirty.map(p => labelOf(p.id)))].join('、')}，未刷新，请手动刷新。` };
   }
   return { ok: true };
 }
