@@ -326,6 +326,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   async function catalogue() {
     const failed = new Set<string>();
     for (const ws of c.plan().workspaces()) {
+      if (!existsSync(ws) || station.disabled(ws)) { failed.add(ws); continue; }
       try { await initializeWorkspace(cfg.workflowsDir, ws); }
       catch (error) { failed.add(ws); log(`workflow init ${ws}: ${errorText(error)}`); }
     }

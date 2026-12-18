@@ -13,7 +13,8 @@ test('a broken workspace refuses new submissions without staging and can be repa
   const root = mkdtempSync(join(tmpdir(), 'admission-'));
   const config = join(root, 'config.toml');
   const bad = join(root, 'a'), good = join(root, 'b'), corrupt = join(root, 'c'), factory = join(root, 'lanes');
-  for (const dir of [bad, good, corrupt, join(factory, 'demo')]) mkdirSync(dir, { recursive: true });
+  const disabled = join(root, 'disabled');
+  for (const dir of [bad, good, corrupt, disabled, join(factory, 'demo')]) mkdirSync(dir, { recursive: true });
   mkdirSync(join(corrupt, '.polyforge/workflows/_installed'), { recursive: true });
   writeFileSync(join(corrupt, '.polyforge/workflows/_installed/manifest.json'), '{broken');
   writeFileSync(join(factory, 'demo', 'LANE.md'), formatLane({ format: 1, lane: 'demo', summary: 'fixture', acceptance: 'none',
@@ -35,6 +36,10 @@ project.b.task.models = ["pi:task"]
 [workspace."${corrupt}"]
 name = "c"
 project.c.hub = "default"
+[workspace."${disabled}"]
+name = "d"
+disabled = true
+project.d.hub = "default"
 `, { mode: 0o600 });
   }
   let claims = 0;
@@ -78,6 +83,8 @@ project.c.hub = "default"
   assert.deepEqual(b.settings.models, ['pi:host']);
   assert.deepEqual(c.settings('b').task?.models, ['pi:task']);
   assert.equal(c.analysis.ports.laneOf('c', 'demo'), null);
+  assert.equal(existsSync(join(disabled, '.polyforge')), false);
+  assert.equal(c.analysis.ports.laneOf('d', 'demo'), null);
   rmSync(join(corrupt, '.polyforge'), { recursive: true, force: true });
   await initializeWorkspace(factory, corrupt);
   await c.reconcile();
