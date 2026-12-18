@@ -175,7 +175,15 @@ answering and the lane's own finish — with
 the command shapes are [commands](reference/commands.md), and the lanes
 and their steps are [concepts](concepts.md).
 
-## 6. Optional extras
+## 6. Workflows
+
+The **Workflows** page in the top bar lists the workflows installed in the current workspace with a search field, beside the selected workflow's details on a desktop; a phone shows one read-only column with a back button. The install dialog at the bottom explicitly installs, updates or reinstalls the host's bundled built-in seeds without overwriting a custom workflow of the same name; **Install from AIHub** loads the registry catalog only when asked and reports offline or registration errors locally.
+
+**New** and **Clone** open a dialog for a name and description, then a separate draft editor with a step graph, manual step and Markdown editing, and a restricted AI chat that uses the host's configured default models. Drafts stay on the host until you explicitly save or discard them; saving is the only step that changes an installed workflow. Built-in workflows are read-only and can be cloned or updated explicitly; delete confirms and a host upgrade does not reinstall it. Analysis suggestions prefill the draft's chat input without sending it.
+
+A tracked host upgrade refreshes this host's own page automatically once drafts can be saved; unsaved file-panel edits or unsent ordinary-conversation input stop automatic refresh and offer a manual refresh instead. The host update card stays at the lower left, and the app's **Check for Updates...** item still updates the client.
+
+## 7. Optional extras
 
 - **A team AIHub.** Settings › AIHub › **Add AIHub** connects
   the host to a team's AIHub with a name, the server address and your
@@ -205,7 +213,8 @@ and their steps are [concepts](concepts.md).
   changes, rotate the certificate too and install the new one on the
   iPhone again.
 - **Updates.** The Mac app updates through **Check for Updates…** (or the
-  install line again); a host's updates show on Settings › Host › This host. The per-version history is
+  install line again); a host's updates show on Settings › Host › This host
+  and the lower-left host update card. The per-version history is
   [upgrade](upgrade.md).
 
 ## Where to read next
