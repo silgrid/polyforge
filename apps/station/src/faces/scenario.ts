@@ -123,7 +123,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
             }
             case laneOps.remove: {
               const p = payload();
-              await lanes.remove(name(p.name), p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
+              await lanes.remove(name(p.name), { ifHash: name(p.ifHash) });
               return { ok: true };
             }
             case laneOps.publish: return await lanes.publish(name(payload().name));
@@ -131,7 +131,13 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
               const p = payload();
               return await lanes.install(name(p.name), p.version as number);
             }
-            case laneOps.installBuiltin: return await lanes.installBuiltin(name(payload().name));
+            case laneOps.installBuiltin: {
+              const p = payload();
+              return await lanes.installBuiltin(name(p.name), {
+                seedHash: name(p.seedHash), expect: p.expect as 'installed' | 'absent',
+                ...(p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {}),
+              });
+            }
             case laneOps.drafts: return { drafts: await requireDrafts().list(scope) };
             case laneOps.openDraft: return await requireDrafts().open(scope, payload() as unknown as LaneDraftOpen);
             case laneOps.readDraft: return await requireDrafts().read(scope, params.id ?? '');

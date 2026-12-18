@@ -158,6 +158,12 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   const demo = await lanes.read('demo');
   const conflict = await request('POST', writePath, { name: 'demo', files, ifHash: 'sha256:bad' }, cookie);
   assert.deepEqual([conflict.status, conflict.body.code, conflict.body.ok], [409, 'lane-conflict', false]);
+  assert.equal((await request('POST', `/api/lanes/remove?${selectionQs}`, { name: 'demo' }, cookie)).status, 400);
+  assert.equal((await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed' }, cookie)).status, 400);
+  assert.equal((await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed', seedHash: seed.hash, expect: 'maybe' }, cookie)).status, 400);
+  const staleBuiltin = await request('POST', `/api/lanes/builtin?${selectionQs}`,
+    { name: 'seed', seedHash: seed.hash, expect: 'installed', ifHash: 'sha256:bad' }, cookie);
+  assert.deepEqual([staleBuiltin.status, staleBuiltin.body.code], [409, 'lane-conflict']);
   const invalid = await request('POST', writePath, { name: 'bad', files: { 'LANE.md': 'broken' } }, cookie);
   assert.deepEqual([invalid.status, invalid.body.code], [422, 'lane-invalid']);
   assert.equal((await request('POST', writePath, { name: 'demo', files, extra: true }, cookie)).status, 400);
@@ -192,7 +198,7 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   await lanes.remove('demo', { ifHash: demo.hash });
   await lanes.remove('seed', { ifHash: seed.hash });
   assert.deepEqual((await lanes.list()).map(row => row.name), ['demo-clone']);
-  const reinstalled = await lanes.installBuiltin('seed');
+  const reinstalled = await lanes.installBuiltin('seed', { seedHash: seed.hash, expect: 'absent' });
   assert.equal(reinstalled.name, 'seed');
   assert.deepEqual((await lanes.seeds()).map(row => [row.name, row.status]), [['seed', 'installed']]);
   assert.deepEqual(await lanes.catalog(), []);

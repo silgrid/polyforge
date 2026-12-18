@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane, initializeWorkspace } from '@polyforge/workflow';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import type { Connection } from '@polyforge/execution';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
@@ -12,8 +12,10 @@ import { headless } from '../../src/headless.ts';
 test('a broken workspace refuses new submissions without staging and can be repaired while serving', async t => {
   const root = mkdtempSync(join(tmpdir(), 'admission-'));
   const config = join(root, 'config.toml');
-  const bad = join(root, 'a'), good = join(root, 'b'), factory = join(root, 'lanes');
-  for (const dir of [bad, good, join(factory, 'demo')]) mkdirSync(dir, { recursive: true });
+  const bad = join(root, 'a'), good = join(root, 'b'), corrupt = join(root, 'c'), factory = join(root, 'lanes');
+  for (const dir of [bad, good, corrupt, join(factory, 'demo')]) mkdirSync(dir, { recursive: true });
+  mkdirSync(join(corrupt, '.polyforge/workflows/_installed'), { recursive: true });
+  writeFileSync(join(corrupt, '.polyforge/workflows/_installed/manifest.json'), '{broken');
   writeFileSync(join(factory, 'demo', 'LANE.md'), formatLane({ format: 1, lane: 'demo', summary: 'fixture', acceptance: 'none',
     steps: [{ id: 'sync', run: 'tool:sync' }] }, 'body'));
   function configure(model: string) {
@@ -30,11 +32,14 @@ project.a.step.sync.params = { mode = "strict" }
 name = "b"
 project.b.hub = "default"
 project.b.task.models = ["pi:task"]
+[workspace."${corrupt}"]
+name = "c"
+project.c.hub = "default"
 `, { mode: 0o600 });
   }
   let claims = 0;
   const hub = await recordingHub(t, ({ uri, body }) => {
-    const id = ['wi_a', 'wi_b'].find(wi => uri.includes(wi));
+    const id = ['wi_a', 'wi_b', 'wi_c'].find(wi => uri.includes(wi));
     const reply = id ? { id, status: 'ready', project: id.slice(3), bundle_name: 'demo', goal: 'test' } : { items: [], machines: [] };
     if (uri.endsWith('/claim')) {
       claims++;
@@ -72,6 +77,13 @@ project.b.task.models = ["pi:task"]
   assert.equal(b.project, 'b');
   assert.deepEqual(b.settings.models, ['pi:host']);
   assert.deepEqual(c.settings('b').task?.models, ['pi:task']);
+  assert.equal(c.analysis.ports.laneOf('c', 'demo'), null);
+  rmSync(join(corrupt, '.polyforge'), { recursive: true, force: true });
+  await initializeWorkspace(factory, corrupt);
+  await c.reconcile();
+  assert.equal(c.analysis.ports.laneOf('c', 'demo')?.lane, 'demo');
+  assert.equal((await c.submit('wi_c')).accepted, true);
+  assert.equal((await c.claims.claim('wi_c')).project, 'c');
   await reload('pi:fixed');
   assert.equal((await c.submit('wi_a')).accepted, true);
   assert.deepEqual((await c.claims.claim('wi_a')).settings.models, ['pi:fixed']);
@@ -85,5 +97,5 @@ project.b.task.models = ["pi:task"]
   await reload('pi:next');
   assert.deepEqual(c.settings('a').models, ['pi:next']);
   assert.deepEqual((await c.claims.claim('wi_a')).settings.models, ['pi:fixed']);
-  assert.equal(submitted.mock.callCount(), 2);
+  assert.equal(submitted.mock.callCount(), 3);
 });
