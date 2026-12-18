@@ -47,17 +47,20 @@ export function useDraftSession(client: LaneClient, draftId: string) {
         } catch (error) {
           s.pending = { ...patch, ...s.pending }; let failure: unknown = error;
           if (nameConflict(error)) {
-            const failedName = s.draft?.name, rest = { ...s.pending } as Record<string, unknown>; delete rest.name;
+            const failedName = patch.name, rest = { ...s.pending } as Record<string, unknown>; delete rest.name;
+            let local = s.draft;
             if (Object.keys(rest).length) try {
               const updated = await s.client.writeDraft(s.id, { ...(rest as LaneDraftUpdate), ifRevision });
               s.revision = updated.revision; const remaining: Record<string, unknown> = {};
               for (const [key, value] of Object.entries(s.pending)) { if (key in rest && JSON.stringify(rest[key]) === JSON.stringify(value)) continue; remaining[key] = value; }
-              s.pending = remaining as LaneDraftUpdate; const local = merge(updated, s.pending); if (local.name) local.header = { ...local.header, lane: local.name }; s.draft = local;
-              const changed = local.name !== failedName && /^[a-z][a-z0-9-]*$/.test(local.name);
+              s.pending = remaining as LaneDraftUpdate; local = merge(updated, s.pending); if (local?.name) local.header = { ...local.header, lane: local.name }; s.draft = local;
+            } catch (next) { failure = next; local = undefined; }
+            if (local && failure === error) {
+              const changed = local.name !== failedName && !!local.name && /^[a-z][a-z0-9-]*$/.test(local.name);
               if (changed) { s.saveError = undefined; if (s.active && sessionRef.current === s) { setDraft(local); setNameError(''); setSaveError(''); setSaveState('idle'); } schedule(s); }
               else { s.saveError = errorText(error); if (s.active && sessionRef.current === s) { setDraft(local); setNameError(errorText(error)); setSaveState('error'); setSaveError(errorText(error)); } }
               return false;
-            } catch (next) { failure = next; }
+            }
           }
           let message = errorText(failure);
           if (nameConflict(failure)) { s.saveError = message; if (s.active && sessionRef.current === s) { setNameError(message); setSaveState('error'); setSaveError(message); } return false; }

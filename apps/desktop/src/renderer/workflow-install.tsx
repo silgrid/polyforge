@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { errorText, type LaneClient, type LaneEntry, type LaneSeedEntry, type LaneVersion } from '@polyforge/contract';
+import { errorText, type LaneCatalogDetail, type LaneClient, type LaneEntry, type LaneSeedEntry, type LaneVersion } from '@polyforge/contract';
 import { Button, Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
 import { versionText } from './workflow-detail.tsx';
-type CatalogDetail = { name: string; version: number; summary: string; steps: readonly { id: string; run: string; budget?: string; back?: readonly string[] }[] };
 const runText: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 /** Local built-in seeds and, on request, the AIHub catalog; nothing is overwritten and half-success is not shown as done. */
 export function WorkflowInstallDialog({ client, project, installed, onInstalled, onRefresh, onClose }: {
@@ -15,7 +14,7 @@ export function WorkflowInstallDialog({ client, project, installed, onInstalled,
   const [busy, setBusy] = useState(''); const [seedError, setSeedError] = useState('');
   const [catalogRequested, setCatalogRequested] = useState(false); const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalog, setCatalog] = useState<LaneVersion[]>(); const [catalogError, setCatalogError] = useState('');
-  const [details, setDetails] = useState<Record<string, { loading?: boolean; detail?: CatalogDetail; error?: string }>>({});
+  const [details, setDetails] = useState<Record<string, { loading?: boolean; detail?: LaneCatalogDetail; error?: string }>>({});
   useEffect(() => {
     let active = true; setSeedsLoading(true); setSeedsError('');
     client.seeds().then(rows => {
@@ -55,10 +54,8 @@ export function WorkflowInstallDialog({ client, project, installed, onInstalled,
   }
   async function loadDetail(lane: LaneVersion) {
     const key = `${lane.name}@${lane.version}`;
-    const catalogRead = (client as unknown as { catalogRead?: (name: string, version: number) => Promise<CatalogDetail> }).catalogRead;
-    if (!catalogRead) { setDetails(current => ({ ...current, [key]: { error: '当前主机不支持读取工作流详情' } })); return; }
     setDetails(current => ({ ...current, [key]: { loading: true } }));
-    try { const detail = await catalogRead(lane.name, lane.version); if (alive.current) setDetails(current => ({ ...current, [key]: { detail } })); }
+    try { const detail = await client.catalogRead(lane.name, lane.version); if (alive.current) setDetails(current => ({ ...current, [key]: { detail } })); }
     catch (error) { if (alive.current) setDetails(current => ({ ...current, [key]: { error: errorText(error) } })); }
   }
   async function installCatalog(lane: LaneVersion) {

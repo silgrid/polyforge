@@ -248,13 +248,7 @@ export function createDraftService(options: DraftServiceOptions) {
       if (current.builtin || current.readonly) throw new LaneError('lane-readonly', `内置工作流 ${base.name} 只读`);
       if (current.hash !== base.hash) throw new LaneError('lane-conflict', `原工作流 ${base.name} 内容已变化`);
       if (draft.name === base.name) await lanes.write(draft.name, files, { ifHash: base.hash });
-      else {
-        const rename = (lanes as unknown as {
-          rename?: (name: string, target: string, files: LaneFiles, options: { ifHash: string }) => Promise<unknown>;
-        }).rename;
-        if (typeof rename !== 'function') throw new LaneError('lane-unavailable', '当前工作流服务不支持原子改名');
-        await rename.call(lanes, base.name, draft.name, files, { ifHash: base.hash });
-      }
+      else await lanes.rename(base.name, draft.name, files, { ifHash: base.hash });
     } else {
       await lanes.write(draft.name, files);
     }
