@@ -363,6 +363,32 @@ process.stdout.write(JSON.stringify({ type: 'assistant', message: { role: 'assis
   assert.equal(result.text, 'assistant only');
 });
 
+test('pi terminal event sequences yield one reply for plain text and JSON proposals', T, async t => {
+  const cwd = await tempDir(t, 'draft-chat-cwd-');
+  const state = await tempDir(t, 'draft-chat-state-');
+  const proposal = JSON.stringify({ reply: '可应用', draft: { name: 'sample', body: 'text' } });
+  const cases: Array<{ types: string[]; text: string; error?: string }> = [
+    { types: ['message_end', 'turn_end', 'agent_end'], text: 'one reply' },
+    { types: ['message_end', 'turn_end', 'agent_end'], text: proposal },
+    { types: ['turn_end'], text: 'turn only' },
+    { types: ['message_end'], text: 'message only' },
+    { types: ['agent_end'], text: 'agent only' },
+    { types: ['message_end', 'turn_end', 'agent_end'], text: '', error: 'turn failed' },
+  ];
+  for (const item of cases) {
+    const message = { role: 'assistant', content: item.text ? [{ type: 'text', text: item.text }] : [], ...(item.error ? { stopReason: 'error', errorMessage: item.error } : {}) };
+    const events = item.types.map(type => type === 'agent_end' ? { type, messages: [message], willRetry: false } : { type, message, toolResults: [] });
+    const bin = await fakeHarness(t, `for (const event of ${JSON.stringify(events)}) process.stdout.write(JSON.stringify(event) + '\\n');`);
+    const request = makeRequest(cwd, state, bin);
+    if (item.error) await assert.rejects(draftChat(request), new RegExp(item.error));
+    else {
+      const result = await draftChat(request);
+      assert.equal(result.text, item.text);
+      if (item.text === proposal) assert.deepEqual(JSON.parse(result.text), JSON.parse(proposal));
+    }
+  }
+});
+
 test('parser rejects nonzero exits, empty output, provider errors, malformed JSON and overlong lines', T, async t => {
   const cwd = await tempDir(t, 'draft-chat-cwd-');
   const state = await tempDir(t, 'draft-chat-state-');
