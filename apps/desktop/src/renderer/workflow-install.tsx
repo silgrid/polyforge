@@ -3,8 +3,8 @@ import { errorText, type LaneClient, type LaneSeedEntry, type LaneVersion } from
 import { Button, Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
 import { versionText } from './workflow-detail.tsx';
 /** Local built-in seeds and, on request, the AIHub catalog; nothing is overwritten and half-success is not shown as done. */
-export function WorkflowInstallDialog({ client, project, installedNames, onInstalled, onClose }: {
-  client: LaneClient; project: string; installedNames: readonly string[]; onInstalled: (name: string) => void; onClose: () => void;
+export function WorkflowInstallDialog({ client, project, installedNames, onInstalled, onRefresh, onClose }: {
+  client: LaneClient; project: string; installedNames: readonly string[]; onInstalled: (name: string) => void; onRefresh?: () => void; onClose: () => void;
 }) {
   const alive = useRef(true); useEffect(() => () => { alive.current = false; }, []);
   const [tick, setTick] = useState(0); const [seeds, setSeeds] = useState<LaneSeedEntry[]>([]);
@@ -21,12 +21,20 @@ export function WorkflowInstallDialog({ client, project, installedNames, onInsta
     }); return () => { active = false; };
   }, [client, tick]);
   async function installSeed(seed: LaneSeedEntry) {
-    if (busy) return; setBusy(seed.name); setSeedError('');
+    if (busy) return;
+    const expected = seed.status === 'available'
+      ? { seedHash: seed.hash, expect: 'absent' as const }
+      : { seedHash: seed.hash, expect: 'installed' as const, ifHash: seed.installedHash };
+    if (!seed.hash || (seed.status !== 'available' && !expected.ifHash)) {
+      setSeedError(`${seed.name}：缺少种子或已安装内容标识，请刷新后重试`); setTick(value => value + 1); onRefresh?.(); return;
+    }
+    setBusy(seed.name); setSeedError('');
     try {
-      const entry = await client.installBuiltin(seed.name); onInstalled(entry.name);
+      const entry = await client.installBuiltin(seed.name, expected); onInstalled(entry.name);
       if (alive.current) onClose();
     } catch (error) {
       if (alive.current) { setSeedError(`${seed.name}：${errorText(error)}`); setTick(value => value + 1); }
+      onRefresh?.();
     } finally { if (alive.current) setBusy(''); }
   }
   async function readCatalog() {

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { errorText, type LaneDraftSummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { errorText, type LaneClient, type LaneDraftSummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
 import { WorkflowCreateDialog, WorkflowDraftEditor } from '@polyforge/ui';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, EmptyState, ErrorDetail, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
@@ -34,18 +34,28 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: false, entries: [] });
   const [drafts, setDrafts] = useState<LaneDraftSummary[]>([]); const [draftsError, setDraftsError] = useState('');
   const [selectedName, setSelectedName] = useState<string>(); const [detail, setDetail] = useState<DetailState>({ loading: false });
-  const [readTick, setReadTick] = useState(0); const [editorDraftId, setEditorDraftId] = useState<string>();
+  const [readTick, setReadTick] = useState(0); const [editor, setEditor] = useState<{ client: LaneClient; draftId: string }>();
   const [create, setCreate] = useState<CreateRequest>(); const [installOpen, setInstallOpen] = useState(false);
   const [analysisName, setAnalysisName] = useState<string>(); const [pageError, setPageError] = useState('');
   const [improveBusy, setImproveBusy] = useState(false); const loadedKey = useRef('');
+  const editorRef = useRef(editor); editorRef.current = editor;
+  const editorParticipantRef = useRef<Parameters<typeof registerRefreshParticipant>[0] | undefined>(undefined);
+  const lastScopeRef = useRef(scope.key);
+  const registerEditorRefresh = useCallback((participant: Parameters<typeof registerRefreshParticipant>[0]) => {
+    const registered = { ...participant, id: participant.id.startsWith('workflow-draft') ? participant.id : `workflow-draft:${participant.id}` };
+    editorParticipantRef.current = registered;
+    const off = registerRefreshParticipant(registered);
+    return () => { if (editorParticipantRef.current === registered) editorParticipantRef.current = undefined; off(); };
+  }, []);
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
   useEffect(() => {
     if (!client) { setList({ loading: false, entries: [] }); setDrafts([]); setDraftsError(''); return; }
+    if (editorRef.current && loadedKey.current !== scope.key) return;
     const changed = loadedKey.current !== scope.key; if (changed) {
       loadedKey.current = scope.key; setList({ loading: true, entries: [] }); setDrafts([]); setDraftsError('');
       setSelectedName(undefined); setDetail({ loading: false }); setReadTick(0);
-      setEditorDraftId(undefined); setCreate(undefined); setInstallOpen(false); setAnalysisName(undefined); setPageError('');
+      setEditor(undefined); setCreate(undefined); setInstallOpen(false); setAnalysisName(undefined); setPageError('');
     }
     let active = true; setList(previous => ({ ...previous, loading: true, error: undefined }));
     client.list().then(entries => {
@@ -60,7 +70,31 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
     }, error => {
       if (active) setDraftsError(errorText(error));
     }); return () => { active = false; };
-  }, [client, scope.key, reloadTick]); useEffect(() => {
+  }, [client, scope.key, reloadTick]);
+  useEffect(() => {
+    if (lastScopeRef.current === scope.key) return;
+    const nextKey = scope.key;
+    if (!editorRef.current) { lastScopeRef.current = nextKey; return; }
+    let cancelled = false;
+    const participant = editorParticipantRef.current;
+    const finish = (saved: boolean) => {
+      if (cancelled) return;
+      if (!saved) { setPageError('草稿尚未保存，未切换数据范围；请重试保存或先返回列表。'); return; }
+      lastScopeRef.current = nextKey; editorParticipantRef.current = undefined;
+      setEditor(undefined); setCreate(undefined); setInstallOpen(false); setAnalysisName(undefined); setPageError('');
+      setReloadTick(value => value + 1);
+    };
+    void (async () => {
+      let saved = false;
+      if (participant) {
+        if (!participant.dirty()) saved = true;
+        else if (participant.flush) { try { saved = !!(await participant.flush()); } catch { saved = false; } }
+      }
+      finish(saved);
+    })();
+    return () => { cancelled = true; };
+  }, [scope.key]);
+  useEffect(() => {
     if (!client || !selectedName) { setDetail({ loading: false }); return; }
     let active = true; setDetail({ loading: true });
     client.read(selectedName).then(read => {
@@ -69,7 +103,8 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
       if (active) setDetail({ loading: false, error: errorText(error) });
     }); return () => { active = false; };
   }, [client, selectedName, reloadTick, readTick]); function openEditor(id: string) {
-    setCreate(undefined); setInstallOpen(false); setAnalysisName(undefined); setPageError(''); setEditorDraftId(id);
+    if (!client) return;
+    setCreate(undefined); setInstallOpen(false); setAnalysisName(undefined); setPageError(''); setEditor({ client, draftId: id });
   }
   function freshName(base: string) {
     const taken = new Set([...list.entries.map(entry => entry.name), ...drafts.map(draft => draft.name)]); if (!taken.has(base)) return base;
@@ -97,7 +132,9 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
     try {
       const existing = drafts.find(draft => draft.kind === 'edit' && draft.name === entry.name && (draft.source ?? draft.name) === entry.name); let draftId: string;
       if (existing) {
-        const full = await client.readDraft(existing.id); await client.writeDraft(existing.id, { ifRevision: full.revision, input: opening });
+        const full = await client.readDraft(existing.id);
+        const input = full.input ? `${full.input}\n\n${opening}` : opening;
+        await client.writeDraft(existing.id, { ifRevision: full.revision, input });
         draftId = existing.id;
       } else {
         const opened = await client.openDraft({ kind: 'edit', name: entry.name, source: entry.name });
@@ -110,30 +147,39 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
     } finally { setImproveBusy(false); }
   }
   async function updateEntry() {
-    if (!client || !selectedEntry) return; await client.installBuiltin(selectedEntry.name);
+    if (!client || !selectedEntry) return;
+    const seedHash = selectedEntry.update?.hash ?? detail.read?.update?.hash;
+    const ifHash = selectedEntry.hash ?? detail.read?.hash;
+    if (!seedHash || !ifHash) { setReadTick(value => value + 1); throw new Error('工作流内容标识缺失或已变化，请重新加载后再更新'); }
+    await client.installBuiltin(selectedEntry.name, { seedHash, expect: 'installed', ifHash });
     setSelectedName(selectedEntry.name); setReloadTick(value => value + 1);
   }
   async function deleteEntry() {
-    if (!client || !selectedEntry) return; const index = list.entries.findIndex(entry => entry.name === selectedEntry.name);
-    const neighbor = list.entries[index + 1]?.name ?? list.entries[index - 1]?.name; await client.remove(selectedEntry.name, { ifHash: selectedEntry.hash });
+    if (!client || !selectedEntry) return;
+    const ifHash = selectedEntry.hash ?? detail.read?.hash;
+    if (!ifHash) { setReadTick(value => value + 1); throw new Error('工作流内容标识缺失或已变化，请重新加载后再删除'); }
+    const index = list.entries.findIndex(entry => entry.name === selectedEntry.name);
+    const neighbor = list.entries[index + 1]?.name ?? list.entries[index - 1]?.name;
+    await client.remove(selectedEntry.name, { ifHash });
     setSelectedName(neighbor); setReloadTick(value => value + 1);
   }
   const page = <main className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
     <div className="work-content wf-content">
+      {pageError && <p className="wf-error wf-page-error" role="alert">{pageError}</p>}
       {blocked ? <EmptyState actions={actions.configure && <Button onClick={actions.configure.run}>{actions.configure.label}</Button>}>{blocked}</EmptyState>
         : scope.status.kind === 'empty' && scope.status.need === 'workspace'
           ? <EmptyState actions={actions.addWorkspace && <Button onClick={actions.addWorkspace}>添加工作空间</Button>}>
             尚未添加工作空间：工作流按工作空间查看。
           </EmptyState>
           : !workspace || scope.status.kind === 'error' || !client ? <ScopeState scope={scope} {...actions} />
-          : editorDraftId ? <WorkflowDraftEditor client={client} draftId={editorDraftId} models={models}
-              registerRefresh={registerRefreshParticipant}
-              onBack={() => { setEditorDraftId(undefined); setReloadTick(value => value + 1); }}
+          : editor ? <WorkflowDraftEditor client={editor.client} draftId={editor.draftId} models={models}
+              registerRefresh={registerEditorRefresh}
+              onBack={() => { lastScopeRef.current = scope.key; setEditor(undefined); setReloadTick(value => value + 1); }}
               onSaved={(entry: LaneRead) => {
-                setEditorDraftId(undefined); const name = entry?.header?.lane ?? entry?.pin?.name;
+                lastScopeRef.current = scope.key; setEditor(undefined); const name = entry?.header?.lane ?? entry?.pin?.name;
                 if (name) setSelectedName(name); setReloadTick(value => value + 1);
               }}
-              onDiscarded={() => { setEditorDraftId(undefined); setReloadTick(value => value + 1); }}/>
+              onDiscarded={() => { lastScopeRef.current = scope.key; setEditor(undefined); setReloadTick(value => value + 1); }}/>
           : <>
             <header className="work-page-head wf-head">
               <h1>工作流</h1>
@@ -141,7 +187,6 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
               <ScopePicker scope={scope}/>
               {!readOnly && <Button kind="primary" className="wf-new" onClick={() => setCreate({ mode: 'new' })}>新建</Button>}
             </header>
-            {pageError && <p className="wf-error wf-page-error" role="alert">{pageError}</p>}
             {improveBusy && <p className="wf-muted" role="status">正在把改进意见带入草稿…</p>}
             <div className={`wf-layout${selectedName ? ' has-selection' : ''}`}>
               <nav className="wf-list" aria-label="工作流列表">
@@ -190,11 +235,11 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
     </div>
     {client && <>
       {installOpen && <WorkflowInstallDialog client={client} project={project} installedNames={list.entries.map(entry => entry.name)}
-        onInstalled={name => setSelectedName(name)}
+        onInstalled={name => setSelectedName(name)} onRefresh={() => setReloadTick(value => value + 1)}
         onClose={() => { setInstallOpen(false); setReloadTick(value => value + 1); }}/>}
       {create && <WorkflowCreateDialog client={client} mode={create.mode} source={create.source}
         initialName={create.initialName} initialInput={create.initialInput}
-        onOpened={draft => { setCreate(undefined); setEditorDraftId(draft.id); setReloadTick(value => value + 1); }}
+        onOpened={draft => { setCreate(undefined); if (client) setEditor({ client, draftId: draft.id }); setReloadTick(value => value + 1); }}
         onClose={() => setCreate(undefined)}/>}
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly}
         onClose={() => setAnalysisName(undefined)}
