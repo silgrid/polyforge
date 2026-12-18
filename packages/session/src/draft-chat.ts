@@ -17,6 +17,7 @@ export type DraftChatRequest = {
   executable(harness: 'pi' | 'claude'): string | undefined;
   baseEnv: NodeJS.ProcessEnv;
   state: string;
+  variables?: Readonly<Record<string, string>>;
   timeoutMs?: number;
 };
 
@@ -38,8 +39,9 @@ function buildArgs(candidate: Candidate, system: string): string[] {
     ...model, ...effort, '--system-prompt', system];
 }
 
-function buildEnv(harness: 'pi' | 'claude', baseEnv: NodeJS.ProcessEnv, additions: Record<string, string>): Record<string, string> {
-  const env = launchEnvironment(harness, { kind: 'task', env: additions, secrets: [] }, baseEnv);
+function buildEnv(harness: 'pi' | 'claude', baseEnv: NodeJS.ProcessEnv, additions: Record<string, string>,
+  variables?: Readonly<Record<string, string>>): Record<string, string> {
+  const env = launchEnvironment(harness, { kind: 'task', env: additions, secrets: [] }, baseEnv, variables);
   return harness === 'claude' ? withEnv(env, claudeIsolationEnv()) : env;
 }
 
@@ -48,19 +50,12 @@ type IsolatedState = { additions: Record<string, string>; cleanup(): Promise<voi
 async function isolatedState(state: string, cwd: string): Promise<IsolatedState> {
   await mkdir(state, { recursive: true, mode: 0o700 });
   const root = await mkdtemp(join(state, 'draft-chat-'));
-  const home = join(root, 'home');
   const tmp = join(root, 'tmp');
-  const xdg = {
-    XDG_CONFIG_HOME: join(home, '.config'),
-    XDG_DATA_HOME: join(home, '.local', 'share'),
-    XDG_STATE_HOME: join(home, '.local', 'state'),
-    XDG_CACHE_HOME: join(home, '.cache'),
-  };
-  for (const dir of [home, tmp, ...Object.values(xdg)]) await mkdir(dir, { recursive: true, mode: 0o700 });
+  await mkdir(tmp, { recursive: true, mode: 0o700 });
   const cache = nodeCompileCacheDir(state);
   await mkdir(cache, { recursive: true, mode: 0o700 });
   return {
-    additions: { HOME: home, TMPDIR: tmp, PWD: cwd, ...xdg, NODE_COMPILE_CACHE: cache },
+    additions: { TMPDIR: tmp, PWD: cwd, NODE_COMPILE_CACHE: cache },
     cleanup: () => rm(root, { recursive: true, force: true }),
   };
 }
@@ -215,7 +210,7 @@ function startFailure(bin: string, err: unknown): PfError {
 async function runCandidate(request: DraftChatRequest, candidate: Candidate, bin: string,
   additions: Record<string, string>, timeoutMs: number): Promise<string> {
   const args = buildArgs(candidate, request.system);
-  const env = buildEnv(candidate.harness, request.baseEnv, additions);
+  const env = buildEnv(candidate.harness, request.baseEnv, additions, request.variables);
   const parser = new OutputParser(candidate.harness);
   let overlong = false;
   let timedOut = false;

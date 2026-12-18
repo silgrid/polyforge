@@ -19,6 +19,14 @@ function baseEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
     PATH: `${dirname(process.execPath)}:${process.env.PATH ?? '/usr/bin:/bin'}`,
     HOME: '/base/home-sentinel',
+    USER: 'base-user',
+    LOGNAME: 'base-login',
+    SHELL: '/bin/base-shell',
+    TMPDIR: '/base/tmp-sentinel',
+    XDG_CONFIG_HOME: '/base/xdg-config',
+    XDG_DATA_HOME: '/base/xdg-data',
+    XDG_STATE_HOME: '/base/xdg-state',
+    XDG_CACHE_HOME: '/base/xdg-cache',
     LANG: 'C.UTF-8',
     TZ: 'zone-sentinel',
     LC_DRAFT_SENTINEL: 'lc-ok',
@@ -54,8 +62,14 @@ function assertIsolatedEnv(env: Record<string, string>, base: NodeJS.ProcessEnv,
   assert.equal(env.PATH, base.PATH);
   assert.equal(env.TZ, 'zone-sentinel');
   assert.equal(env.LC_DRAFT_SENTINEL, 'lc-ok');
-  assert.ok(env.HOME && env.HOME.startsWith(state + '/') && env.HOME !== base.HOME, 'HOME must be isolated under state');
-  assert.ok(env.TMPDIR && env.TMPDIR.startsWith(state + '/'), 'TMPDIR must be isolated under state');
+  assert.equal(env.HOME, base.HOME);
+  assert.equal(env.USER, base.USER);
+  assert.equal(env.LOGNAME, base.LOGNAME);
+  assert.equal(env.SHELL, base.SHELL);
+  for (const name of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'] as const) {
+    assert.equal(env[name], base[name], name);
+  }
+  assert.ok(env.TMPDIR && env.TMPDIR.startsWith(state + '/') && env.TMPDIR !== base.TMPDIR, 'TMPDIR must be isolated under state');
   assert.ok(env.NODE_COMPILE_CACHE && env.NODE_COMPILE_CACHE.startsWith(state + '/'));
   assert.equal(env.PWD, cwd);
   for (const value of Object.values(env)) {
@@ -188,6 +202,43 @@ process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', result
   assert.equal(launch!.cwd, cwd);
   assertIsolatedEnv(launch!.env, base, state, cwd);
   for (const [name, value] of Object.entries(claudeIsolationEnv())) assert.equal(launch!.env[name], value, name);
+});
+
+test('owner variables pass only to pi and remain subject to the task environment whitelist', T, async t => {
+  const cwd = await tempDir(t, 'draft-chat-cwd-');
+  const state = await tempDir(t, 'draft-chat-state-');
+  const log = join(await tempDir(t, 'draft-chat-log-'), 'launch.jsonl');
+  const ok = JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } });
+  const piBin = await fakeHarness(t, `process.stdout.write(${JSON.stringify(ok)} + '\\n');`, log);
+  const claudeBin = await fakeHarness(t, `process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', result: 'ok' }) + '\\n');`, log);
+  const variables = {
+    OWN_PI_FLAG: 'owner-pi-on',
+    'BAD-NAME': 'x',
+    PF_TASK_TOKEN: 'spoofed-owner-token',
+    POLYFORGE_CONFIG_DIR: '/spoofed/config',
+  };
+  const base = baseEnv();
+  const piResult = await draftChat(makeRequest(cwd, state, piBin, { baseEnv: base, variables }));
+  assert.equal(piResult.candidate, 'pi:m');
+  const claudeResult = await draftChat(makeRequest(cwd, state, undefined, {
+    baseEnv: base, variables, candidates: ['claude:m'], executable: h => h === 'claude' ? claudeBin : undefined,
+  }));
+  assert.equal(claudeResult.candidate, 'claude:m');
+  const [piLaunch, claudeLaunch] = await launches(log);
+  assert.equal(piLaunch!.env.OWN_PI_FLAG, 'owner-pi-on');
+  assert.equal(Object.hasOwn(piLaunch!.env, 'BAD-NAME'), false);
+  assert.equal(Object.hasOwn(piLaunch!.env, 'PF_TASK_TOKEN'), false);
+  assert.equal(Object.hasOwn(piLaunch!.env, 'POLYFORGE_CONFIG_DIR'), false);
+  assert.equal(Object.hasOwn(claudeLaunch!.env, 'OWN_PI_FLAG'), false);
+  assert.equal(Object.hasOwn(claudeLaunch!.env, 'PF_TASK_TOKEN'), false);
+  assert.equal(Object.hasOwn(claudeLaunch!.env, 'POLYFORGE_CONFIG_DIR'), false);
+  for (const launch of [piLaunch!, claudeLaunch!]) {
+    for (const value of Object.values(launch.env)) {
+      for (const secret of [...secretValues, 'spoofed-owner-token', '/spoofed/config']) {
+        assert.ok(!value.includes(secret), `leaked ${secret}`);
+      }
+    }
+  }
 });
 
 test('candidate chain skips invalid and unavailable entries and falls back after failure', T, async t => {
