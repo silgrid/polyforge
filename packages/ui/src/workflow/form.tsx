@@ -58,8 +58,8 @@ function withBack(step: LaneStep, back: string[]): LaneStep {
   if (back.length) next.back = back; else delete next.back;
   return next;
 }
-export function LaneForm({ draft, models, existingNames, change }: {
-  draft: LaneDraft; models?: WorkflowModels; existingNames: readonly string[]; change: (patch: LaneDraftUpdate) => void;
+export function LaneForm({ draft, models, existingNames, change, nameError }: {
+  draft: LaneDraft; models?: WorkflowModels; existingNames: readonly string[]; change: (patch: LaneDraftUpdate) => void; nameError?: string;
 }) {
   const { header, files, body } = draft, steps = header.steps, issues = validateDraft(draft, existingNames);
   const [selected, setSelected] = useState(0);
@@ -113,7 +113,7 @@ export function LaneForm({ draft, models, existingNames, change }: {
   }
   return <>
     <div className="wf-basic">
-      <Field label="工作流名称" error={issues.name}><input aria-label="工作流名称" value={draft.name} placeholder="例如 docs-review"
+      <Field label="工作流名称" error={issues.name ?? nameError}><input aria-label="工作流名称" value={draft.name} placeholder="例如 docs-review"
         onChange={event => change({ name: event.target.value, header: { ...header, lane: event.target.value } })}/></Field>
       <Field label="说明" error={issues.summary}><textarea aria-label="说明" rows={3} value={draft.summary} placeholder="这个工作流要完成什么？"
         onChange={event => change({ summary: event.target.value, header: { ...header, summary: event.target.value } })}/></Field>

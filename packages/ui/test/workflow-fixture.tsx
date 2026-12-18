@@ -19,7 +19,7 @@ const drafts = new Map<string, LaneDraft>();
 const calls: Array<{ method: string; [key: string]: unknown }> = [];
 const events: Array<{ kind: string; [key: string]: unknown }> = [];
 const control = { failWrite: 0, writeDelayMs: 0, conflictNext: false, failSave: 0, failDelete: 0, applyFail: 0,
-  chatQueue: [] as Array<Record<string, any>>, chatDelayMs: 0 };
+  takenNames: [] as string[], chatQueue: [] as Array<Record<string, any>>, chatDelayMs: 0 };
 let nextDraft = 1, nextMessage = 1;
 let refreshParticipant: { id: string; dirty(): boolean; flush?(): Promise<boolean> } | null = null;
 let root: Root | null = null;
@@ -76,6 +76,8 @@ const client: LaneClient = {
     if (control.writeDelayMs) await new Promise(resolve => setTimeout(resolve, control.writeDelayMs));
     const draft = drafts.get(id);
     if (!draft) throw fail(404, 'lane-not-found', `未找到草稿 ${id}`);
+    const wanted = update.name ?? update.header?.lane;
+    if (wanted && control.takenNames.includes(wanted)) throw fail(409, 'lane-name-conflict', `草稿名称 ${wanted} 已存在`);
     if (control.conflictNext) { control.conflictNext = false; draft.revision++; throw fail(409, 'lane-conflict', '草稿修订冲突'); }
     if (control.failWrite > 0) { control.failWrite--; throw fail(503, 'lane-unavailable', '服务暂时不可用'); }
     if (update.ifRevision !== draft.revision) throw fail(409, 'lane-conflict', '草稿修订冲突');
@@ -130,14 +132,16 @@ const client: LaneClient = {
       const finish = () => {
         if (signal) signal.removeEventListener('abort', onAbort);
         if (behavior.kind === 'error') { reject(fail(503, 'lane-unavailable', behavior.message ?? '模型不可用')); return; }
-        const snapshot = clone(draft), message = input.message ?? '';
-        snapshot.conversation.push({ id: `m${nextMessage++}`, role: 'user', text: message, at: now() } satisfies LaneChatMessage);
+        const snapshot = clone(draft), message = input.message ?? '', retry = input.retryLast === true;
+        if (!retry) snapshot.conversation.push({ id: `m${nextMessage++}`, role: 'user', text: message, at: now() } satisfies LaneChatMessage);
         if (behavior.kind === 'serverError') snapshot.conversation.push({ id: `m${nextMessage++}`, role: 'error', text: behavior.message ?? 'AI 输出无效', at: now() });
         else if (behavior.kind === 'proposal') snapshot.conversation.push({ id: `m${nextMessage++}`, role: 'assistant', text: behavior.text ?? '建议修改草稿。', at: now(),
           proposal: { id: behavior.proposalId ?? `p${nextMessage}`, baseRevision: behavior.baseRevision ?? baseRevision + 1, name: behavior.name ?? draft.name,
             summary: behavior.summary ?? draft.summary, header: behavior.header ?? clone(draft.header), body: behavior.body ?? draft.body, files: behavior.files ?? clone(draft.files) } });
         else snapshot.conversation.push({ id: `m${nextMessage++}`, role: 'assistant', text: behavior.text ?? '收到。', at: now() });
-        snapshot.input = ''; snapshot.revision = baseRevision + 1; snapshot.updatedAt = now();
+        const lastUser = [...snapshot.conversation].reverse().find(item => item.role === 'user');
+        if (lastUser && 'text' in lastUser && snapshot.input === lastUser.text) snapshot.input = '';
+        snapshot.revision = baseRevision + 1; snapshot.updatedAt = now();
         drafts.set(id, snapshot); resolve(clone(snapshot));
       };
       const delay = behavior.delayMs ?? control.chatDelayMs;
@@ -175,8 +179,10 @@ const wf = {
     return draft.id;
   },
   bump(id: string) { const draft = drafts.get(id); if (draft) draft.revision++; },
+  externalWrite(id: string, patch: Partial<LaneDraft>) { const draft = drafts.get(id); if (!draft) return; Object.assign(draft, patch, { revision: draft.revision + 1, updatedAt: now() }); return clone(draft); },
   installed() { return { names: [...installed.keys()], entries: [...installed.keys()].map(name => entryOf(name)!) }; },
   refreshDirty() { return refreshParticipant?.dirty() ?? false; },
   refreshFlush() { return refreshParticipant?.flush?.() ?? Promise.resolve(false); },
+  refreshId() { return refreshParticipant?.id ?? null; },
 };
 (window as any).__wf = wf;

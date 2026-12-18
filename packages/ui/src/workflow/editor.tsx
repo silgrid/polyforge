@@ -61,11 +61,12 @@ export function WorkflowDraftEditor(props: WorkflowDraftEditorProps) {
   const { client, draftId, models, onBack, onSaved, onDiscarded, registerRefresh } = props;
   const session = useDraftSession(client, draftId);
   const chat = useDraftChat(client, models, { change: session.change, flush: session.flush, adopt: session.adopt, hold: session.hold, snapshot: session.snapshot });
-  const { draft, load, loadError, retryLoad, saveState, saveError } = session;
+  const { draft, load, loadError, retryLoad, saveState, saveError, nameError, conflict } = session;
   const [folded, setFolded] = useState(false);
-  const [busy, setBusy] = useState<'save' | 'discard' | 'back' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'discard' | 'back' | 'overwrite' | null>(null);
   const [actionError, setActionError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [existing, setExisting] = useState<string[]>([]);
   const [done, setDone] = useState<'saved' | 'discarded' | null>(null);
   useEffect(() => {
@@ -81,7 +82,8 @@ export function WorkflowDraftEditor(props: WorkflowDraftEditorProps) {
   }, [client, draftId]);
   useEffect(() => {
     if (!registerRefresh) return;
-    return registerRefresh({ id: `workflow-draft:${draftId}`, dirty: () => session.dirty(), flush: () => session.flush() });
+    return registerRefresh({ id: '工作流草稿', dirty: () => session.dirty() || chat.inFlight(),
+      flush: async () => { await chat.abortAndWait(); return session.flush(); } });
   }, [registerRefresh, client, draftId]);
   async function save() {
     if (!draft || busy) return;
@@ -136,24 +138,29 @@ export function WorkflowDraftEditor(props: WorkflowDraftEditorProps) {
     <div className={`wf-editor-workspace${folded ? ' folded' : ''}`}>
       <ChatPanel draft={draft} models={models} chat={chat} folded={folded} disabled={busy !== null} onInput={value => session.change({ input: value })}/>
       <article className="wf-editor-main"><fieldset className="wf-fieldset" disabled={busy !== null}>
-        <LaneForm draft={draft} models={models} existingNames={existing} change={session.change}/>
+        <LaneForm draft={draft} models={models} existingNames={existing} change={session.change} nameError={nameError}/>
       </fieldset></article>
     </div>
     <footer className="wf-editor-foot">
       <div className="wf-foot-status">
         {status && <span role="status">{status}</span>}
-        {saveState === 'error' && <Button size="small" onClick={() => void session.retrySave()}>重试保存</Button>}
+        {saveState === 'error' && !conflict && <Button size="small" onClick={() => void session.retrySave()}>重试保存</Button>}
+        {conflict && <><Button size="small" onClick={() => session.loadLatest()}>载入最新草稿</Button>
+          <Button size="small" kind="danger" disabled={busy !== null} onClick={() => setConfirmOverwrite(true)}>用本地修改覆盖最新</Button></>}
         {chat.notice && <span className="wf-applied-note">{chat.notice}</span>}
         {actionError && <p className="wf-error" role="alert">{actionError}</p>}
       </div>
       <div className="wf-foot-actions">
         <Button onClick={() => void back()} busy={busy === 'back'}>返回</Button>
         <Button kind="danger" disabled={busy !== null} onClick={() => setConfirmDiscard(true)}>放弃草稿</Button>
-        <Button kind="primary" busy={busy === 'save'} disabled={busy === 'discard' || busy === 'back'} onClick={() => void save()}>保存到本地</Button>
+        <Button kind="primary" busy={busy === 'save'} disabled={busy === 'discard' || busy === 'back' || busy === 'overwrite'} onClick={() => void save()}>保存到本地</Button>
       </div>
     </footer>
     {confirmDiscard && <ConfirmDialog title="放弃草稿？" message="放弃这份草稿和对话？已安装的工作流不受影响。"
       confirmLabel="确认放弃" danger busy={busy === 'discard'} onConfirm={() => void discard()} onCancel={() => { if (busy !== 'discard') setConfirmDiscard(false); }}/>}
+    {confirmOverwrite && <ConfirmDialog title="用本地修改覆盖最新？" message="最新草稿的改动将被本地内容替换，已安装的工作流不受影响。"
+      confirmLabel="确认覆盖" danger busy={busy === 'overwrite'} onCancel={() => setConfirmOverwrite(false)}
+      onConfirm={() => { setConfirmOverwrite(false); setActionError(''); setBusy('overwrite'); void session.overwriteLatest().then(() => setBusy(null)); }}/>}
   </section>;
 }
 export const WorkflowEditor = WorkflowDraftEditor;

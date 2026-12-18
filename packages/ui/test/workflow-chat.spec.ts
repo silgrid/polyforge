@@ -85,3 +85,23 @@ test('saving aborts a running chat and settles without leaving busy; unavailable
   const other = await seedChatDraft(page, 'model-error');
   await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id, models: { host: ['pi:x'], error: '读取失败' } }); }, other); await expect(page.locator('.wf-model-hint')).toContainText('模型配置读取失败（读取失败）'); await page.getByLabel('说明', { exact: true }).fill('继续手编'); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, other)).toBe('继续手编');
 });
+
+test('retrying a persisted user and error uses retryLast without duplicating the user turn', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await seedChatDraft(page, 'chat-retry');
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id, models: { host: ['pi:model-a'] } }); }, draftId);
+  await page.evaluate(() => { (window as any).__wf.control.chatQueue = [{ kind: 'serverError', message: 'AI 输出无效' }]; });
+  await page.getByLabel('对话内容').fill('坏输出'); await page.getByRole('button', { name: '发送' }).click(); await expect(page.locator('.wf-thread')).toContainText('AI 输出无效');
+  await page.getByLabel('对话内容').fill('新的未发输入'); await page.evaluate(() => { (window as any).__wf.control.chatQueue = [{ kind: 'plain', text: '修正后回答' }]; }); await page.getByRole('button', { name: '重试' }).click();
+  await expect(page.locator('.wf-thread')).toContainText('修正后回答'); const after = await page.evaluate(id => { const wf = (window as any).__wf; return { draft: wf.draft(id), calls: wf.calls.filter((c: any) => c.method === 'chatDraft') }; }, draftId);
+  expect(after.draft.conversation.map((m: any) => m.role)).toEqual(['user', 'error', 'assistant']); expect(after.calls.length).toBe(2); expect(after.calls[1].input.retryLast).toBe(true); expect(after.calls[1].input.message).toBeUndefined(); await expect(page.getByLabel('对话内容')).toHaveValue('新的未发输入');
+});
+test('refresh participant counts in-flight chat as dirty, aborts it and blocks on failed draft save', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await seedChatDraft(page, 'chat-refresh');
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id, models: { host: ['pi:model-a'] } }); }, draftId); await expect.poll(() => page.evaluate(() => (window as any).__wf.refreshId())).toBe('工作流草稿');
+  await page.evaluate(() => { (window as any).__wf.control.chatQueue = [{ kind: 'plain', text: '迟到', delayMs: 4000 }]; }); await page.getByLabel('对话内容').fill('在途输入'); await page.getByRole('button', { name: '发送' }).click(); await expect(page.getByRole('button', { name: '取消' })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__wf.refreshDirty())).toBe(true); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); expect(await page.evaluate(() => (window as any).__wf.calls.filter((c: any) => c.method === 'chatAborted').length)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__wf.refreshDirty())).toBe(false); expect(await page.evaluate(id => (window as any).__wf.draft(id).input, draftId)).toBe('在途输入');
+  await page.evaluate(() => { (window as any).__wf.control.failWrite = 1; }); await page.getByLabel('说明', { exact: true }).fill('刷新保存失败'); expect(await page.evaluate(() => (window as any).__wf.refreshDirty())).toBe(true); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(false);
+  await expect(page.getByLabel('说明', { exact: true })).toHaveValue('刷新保存失败'); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('原始说明'); await expect(page.locator('.wf-foot-status')).toContainText('服务暂时不可用');
+  expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('刷新保存失败'); expect(await page.evaluate(() => (window as any).__wf.refreshDirty())).toBe(false);
+});
