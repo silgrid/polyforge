@@ -1,34 +1,34 @@
 .native-host-update-card {
   position: fixed;
   z-index: 20;
-  --update-card-bottom: max(13px, var(--pf-safe-bottom));
-  inset: auto auto var(--update-card-bottom) 10px;
-  width: min(430px, calc(100% - 16px));
+  --update-card-bottom: max(10px, var(--pf-safe-bottom));
+  inset: auto auto var(--update-card-bottom) max(10px, env(safe-area-inset-left, 0px));
+  width: min(340px, calc(100% - 20px));
   max-height: calc(100dvh - 10px - var(--update-card-bottom));
   overflow: auto;
   overflow-wrap: anywhere;
-  padding: clamp(12px, 6vw, 24px);
-  padding-bottom: 15px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow);
-  font-size: clamp(calc(16px * var(--pf-ui-scale, 1)), calc(6vw * var(--pf-ui-scale, 1)), calc(24px * var(--pf-ui-scale, 1)));
-  line-height: 1.25;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  line-height: 1.35;
 }
 .native-host-update-card h2 {
-  font-size: clamp(calc(22px * var(--pf-ui-scale, 1)), calc(7vw * var(--pf-ui-scale, 1)), calc(28px * var(--pf-ui-scale, 1)));
+  font-size: calc(14px * var(--pf-ui-scale, 1));
   font-weight: 700;
 }
-.native-host-update-summary { margin-top: 12px; max-width: 14em; color: var(--muted); }
-.native-host-update-source, .native-host-update-status {
-  margin-top: 6px;
-  font-size: calc(13px * var(--pf-ui-scale, 1));
+.native-host-update-summary { margin-top: 3px; color: var(--muted); }
+.native-host-update-status {
+  margin-top: 4px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   color: var(--muted);
 }
-.native-host-update-status:empty { margin: 0; }
-.native-host-update-progress { display: block; height: 4px; margin-top: 14px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.native-host-update-status:empty { display: none; }
+.native-host-update-blocked { color: var(--amber); }
+.native-host-update-progress { display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .native-host-update-progress::after {
   display: block;
   width: calc(var(--progress, 0) * 100%);
@@ -42,15 +42,16 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: clamp(24px, 7vw, 30px);
+  gap: 6px;
+  margin-top: 10px;
 }
 .native-host-update-actions button {
   max-width: 100%;
-  min-height: clamp(40px, 13vw, 56px);
-  padding: 8px clamp(14px, 5.5vw, 24px);
+  min-height: 30px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: clamp(10px, 3.6vw, 16px);
+  border-radius: 7px;
+  font-size: inherit;
   line-height: inherit;
 }
 .native-host-update-actions .native-host-update-later { background: transparent; color: var(--muted); }
