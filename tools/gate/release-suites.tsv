@@ -27,6 +27,7 @@ apps/desktop/test/desktop-smoke.mjs	nested	run-desktop-smoke.sh → test:desktop
 apps/desktop/test/workstation-e2e.mjs	nested	npm run test:e2e:workstation	G8：e2e	—
 tools/release/lib/smoke/ui-literals.py	step	precheck（第 2 项）	Q.ui-literals；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 tools/release/lib/smoke/verify-mac.py	step	precheck（第 1 项 --static），mac	G8.precheck（第 1 项，快照里的客户端构建）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	mac 步的完整检查要本次发版签好的 Mac ZIP 和 app.asar：只在发版跑
+tools/release/lib/client-package-check.mjs	step	stage（dev-publish）	G8.release-selftest（tools/release/test/run-tests.sh 的 dev-channel-test 正反例）；Q.kit-scripts（node --check）	—
 tools/release/lib/knob-audit.py	step	precheck（第 3 项 inventory），knob-audit	Q.knob-audit；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	knob-audit 步对镜像、Bundle、APK 的检查要本次发版的产物：只在发版跑
 tools/release/lib/gates/secret-scan.py	step	precheck（第 4 项 --self-test），gates（门 1）	Q.kit-scripts；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	门 1 的真扫描要签名私钥（只经 stdin）和本次上传的文件：只在发版跑
 tools/release/lib/smoke/ui-check.mjs	step	precheck（第 5 项，--ui-host）	Q.ui-literals 查它找的字样	运行它要一台跑着本次发版的主机（precheck --ui-host）：只在发版跑
