@@ -2,13 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type {
-  LaneChatInput, LaneChatMessage, LaneDraft, LaneDraftBase, LaneDraftHeader, LaneDraftOpen,
+  LaneChatInput, LaneChatMessage, LaneDraft, LaneDraftBase, LaneDraftContent, LaneDraftHeader, LaneDraftOpen,
   LaneDraftProposal, LaneDraftSummary, LaneDraftUpdate, LaneFiles, LaneRead,
 } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { formatLane, laneName, relativeFile, splitLane, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
-import { contentHash } from './installed.ts';
 import { workflow } from './index.ts';
 export type DraftScope = { workspace: string; project: string; profile: string };
 export type DraftChatArgs = { candidates: readonly string[]; system: string; prompt: string; signal: AbortSignal };
@@ -33,6 +32,7 @@ function publicDraft(stored: StoredDraft): LaneDraft {
   const { proposalSignatures: _signatures, ...draft } = stored;
   return draft;
 }
+const contentOf = (draft: LaneDraft): LaneDraftContent => clone({ name: draft.name, summary: draft.summary, header: draft.header, body: draft.body, files: draft.files });
 const contentSignature = (draft: LaneDraft) => JSON.stringify([draft.name, draft.summary, draft.header, draft.body, draft.files]);
 const normalizeScope = (scope: DraftScope) => {
   if (!scope || typeof scope.workspace !== 'string' || !scope.workspace.trim()) throw invalid('workspace is required');
@@ -235,7 +235,6 @@ export function createDraftService(options: DraftServiceOptions) {
     await assertNameFree(ws, draft.name, {
       id: draft.id, base, allowBase: draft.kind === 'edit' && base?.name === draft.name,
     });
-    let renamedFrom: string | undefined;
     if (draft.kind === 'edit') {
       if (!base) throw invalid('编辑草稿缺少来源基线');
       let current: LaneRead;
@@ -250,19 +249,14 @@ export function createDraftService(options: DraftServiceOptions) {
       if (current.hash !== base.hash) throw new LaneError('lane-conflict', `原工作流 ${base.name} 内容已变化`);
       if (draft.name === base.name) await lanes.write(draft.name, files, { ifHash: base.hash });
       else {
-        await lanes.write(draft.name, files);
-        renamedFrom = base.name;
+        const rename = (lanes as unknown as {
+          rename?: (name: string, target: string, files: LaneFiles, options: { ifHash: string }) => Promise<unknown>;
+        }).rename;
+        if (typeof rename !== 'function') throw new LaneError('lane-unavailable', '当前工作流服务不支持原子改名');
+        await rename.call(lanes, base.name, draft.name, files, { ifHash: base.hash });
       }
     } else {
       await lanes.write(draft.name, files);
-    }
-    if (renamedFrom) {
-      try { await lanes.remove(renamedFrom, { ifHash: base!.hash }); }
-      catch (err) {
-        await lanes.remove(draft.name, { ifHash: contentHash(files) }).catch(() => {});
-        if (err instanceof LaneError) throw err;
-        throw new LaneError('lane-conflict', `旧工作流 ${renamedFrom} 移除失败：${errorText(err)}`, { cause: err });
-      }
     }
     const result = await lanes.read(draft.name);
     abortFlight(ws, draft.id);
@@ -324,6 +318,7 @@ export function createDraftService(options: DraftServiceOptions) {
           id: `dr_${hex16()}`, workspace: ws, project: scope.project, profile: scope.profile,
           kind: input.kind, name, summary, header, body, files,
           conversation: [], input: '', revision: 1,
+          baseline: { name, summary, header: clone(header), body, files: clone(files) },
           ...(base ? { base } : {}), createdAt: now, updatedAt: now,
         };
         await writeStored(ws, stored);
@@ -375,6 +370,7 @@ export function createDraftService(options: DraftServiceOptions) {
         next.header = validateHeaderValue(next.header);
         next.header.lane = next.name;
         next.header.summary = next.summary;
+        if (contentSignature(next) !== contentSignature(stored)) next.previous = contentOf(stored);
         next.revision = stored.revision + 1;
         next.updatedAt = nowISO();
         await writeStored(ws, next);
@@ -433,6 +429,7 @@ export function createDraftService(options: DraftServiceOptions) {
         next.header = { ...proposal.header, lane: proposal.name };
         next.body = proposal.body;
         next.files = proposal.files;
+        if (contentSignature(next) !== contentSignature(stored)) next.previous = contentOf(stored);
         if (next.proposalSignatures) delete next.proposalSignatures[input.proposalId];
         next.revision = stored.revision + 1;
         next.updatedAt = nowISO();

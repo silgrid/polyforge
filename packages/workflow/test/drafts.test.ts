@@ -91,6 +91,26 @@ test('draft open, restart recovery, workspace enumeration and same-workspace pro
   await assert.rejects(restarted.open(scope, { kind: 'edit', name: 'alpha' }), isLaneError('lane-readonly'));
   assert.equal((await lanes.list()).some(row => row.name === 'fresh'), false);
 });
+test('draft baseline and previous track only content revisions and survive restart', async t => {
+  const { factory, stateDir, scope, lanes } = await setup(t);
+  await lanes.write('custom', laneFiles('custom'));
+  const service = draftService(stateDir, factory);
+  const draft = await service.open(scope, { kind: 'new', name: 'hist', summary: 'initial' });
+  assert.deepEqual(draft.baseline, { name: 'hist', summary: 'initial', header: { format: 1, lane: 'hist', summary: 'initial', steps: [] }, body: '', files: {} });
+  assert.equal(draft.previous, undefined);
+  const v2 = await service.update(scope, draft.id, { ifRevision: 1, body: 'one' });
+  assert.deepEqual([v2.baseline, v2.previous], [draft.baseline, draft.baseline]);
+  const v3 = await service.update(scope, draft.id, { ifRevision: 2, input: 'unsent', conversation: [{ id: 'm1', role: 'user', text: 'hi', at: new Date().toISOString() }] });
+  assert.deepEqual(v3.previous, v2.previous);
+  const v4 = await service.update(scope, draft.id, { ifRevision: 3, body: 'two' });
+  assert.deepEqual([v4.baseline?.body, v4.previous?.body, v4.body], ['', 'one', 'two']);
+  const reopened = await draftService(stateDir, factory).read(scope, draft.id);
+  assert.deepEqual([reopened.baseline, reopened.previous, reopened.body], [draft.baseline, v4.previous, 'two']);
+  const edit = await service.open(scope, { kind: 'edit', name: 'custom' });
+  assert.equal(edit.baseline?.name, 'custom');
+  assert.match(edit.baseline?.body ?? '', /work custom/);
+  await assert.rejects(service.update(scope, draft.id, { ifRevision: 4, baseline: {} } as never), isLaneError('lane-invalid'));
+});
 test('open/update name conflicts, revision CAS and concurrent updates serialize', async t => {
   const { factory, stateDir, scope, lanes } = await setup(t);
   await lanes.write('custom', laneFiles('custom'));

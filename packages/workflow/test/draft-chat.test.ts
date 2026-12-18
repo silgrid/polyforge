@@ -162,6 +162,7 @@ test('valid proposal is stored without applying, then apply succeeds and stale p
   const applied = await service.apply(scope, draft.id, { ifRevision: plain.revision, proposalId: proposal.id });
   assert.deepEqual([applied.name, applied.summary, applied.header.lane, applied.body, applied.revision, applied.conversation.length],
     ['ai-lane', 'ai summary', 'ai-lane', 'ai body\n', plain.revision + 1, plain.conversation.length]);
+  assert.deepEqual([applied.baseline?.body, applied.previous?.name, applied.previous?.body], ['', 'base', 'original']);
   await assert.rejects(service.apply(scope, draft.id, { ifRevision: applied.revision, proposalId: proposal.id }), isLaneError('lane-stale'));
   const second = await service.chat(scope, draft.id, { ifRevision: applied.revision, message: 'again' }, new AbortController().signal);
   const secondAssistant = second.conversation[second.conversation.length - 1]!;
