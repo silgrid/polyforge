@@ -11,6 +11,7 @@ type FakeLane = { name: string; builtin: boolean; versionLabel: string; hash: st
   update?: { hash: string; versionLabel: string } };
 type FakeOptions = { noLanes?: boolean; projects?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
   catalog?: Json[] | 'offline'; install?: 'half-once' | 'offline'; removeConflictOnce?: boolean; chatError?: boolean;
+  builtinConflictOnce?: boolean; saveFail?: boolean; saveGate?: Promise<void>;
   analyses?: { starts: Json[]; existing?: Json[]; then?: Json } };
 async function fakeHost(page: Page, options: FakeOptions = {}) {
   const bodies: { path: string; method: string; body: Json }[] = [];
@@ -42,7 +43,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
     hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, ...(lane.update ? { update: lane.update } : {}) });
   const drafts = new Map<string, any>();
-  let nextDraft = 0, nextHash = 0, halfDone = false, conflictDone = false, proposalSeq = 0;
+  let nextDraft = 0, nextHash = 0, halfDone = false, conflictDone = false, builtinConflictDone = false, proposalSeq = 0;
   const draftOut = (draft: any) => ({ workspace: home, project: 'polyforge', profile: 'public', createdAt: '2026-12-08T00:00:00Z', updatedAt: '2026-12-08T00:00:00Z', ...draft });
   const summaryOf = (draft: any) => ({ id: draft.id, kind: draft.kind, name: draft.name, summary: draft.summary,
     ...(draft.base ? { source: draft.base.name } : {}), revision: draft.revision, updatedAt: '2026-12-08T00:00:00Z', inputPending: !!draft.input });
@@ -70,19 +71,31 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       const lane = lanes.get(searchParams.get('name') ?? '');
       return lane ? send(readOf(lane)) : send({ error: 'lane not found' }, 404);
     }
-    if (pathname === '/api/lanes/seeds') return send({ seeds: [
-      { name: 'develop', hash: lanes.get('develop')?.hash ?? 'sha256:' + 'a'.repeat(64), versionLabel: 'sha256:aaaaaaaaaaaa', summary: '开发流程',
-        status: !lanes.has('develop') ? 'available' : lanes.get('develop')!.builtin ? 'installed' : 'conflict' },
-      { name: 'newseed', hash: 'sha256:' + 'd'.repeat(64), versionLabel: 'sha256:dddddddddddd', summary: '新种子',
-        status: lanes.has('newseed') ? 'installed' : 'available' },
-      { name: 'conflict', hash: 'sha256:' + 'e'.repeat(64), versionLabel: 'sha256:eeeeeeeeeeee', summary: '冲突种子', status: 'conflict' } ] });
+    if (pathname === '/api/lanes/seeds') {
+      const dev = lanes.get('develop'), fresh = lanes.get('newseed');
+      return send({ seeds: [
+        { name: 'develop', hash: dev?.hash ?? 'sha256:' + 'a'.repeat(64), versionLabel: 'sha256:aaaaaaaaaaaa', summary: '开发流程',
+          status: !dev ? 'available' : dev.builtin ? 'installed' : 'conflict', ...(dev ? { installedHash: dev.hash } : {}) },
+        { name: 'newseed', hash: fresh?.hash ?? 'sha256:' + 'd'.repeat(64), versionLabel: 'sha256:dddddddddddd', summary: '新种子',
+          status: fresh ? 'installed' : 'available', ...(fresh ? { installedHash: fresh.hash } : {}) },
+        { name: 'conflict', hash: 'sha256:' + 'e'.repeat(64), versionLabel: 'sha256:eeeeeeeeeeee', summary: '冲突种子', status: 'conflict' } ] });
+    }
     if (pathname === '/api/lanes/catalog') return options.catalog === 'offline' ? send({ error: 'AIHub registry offline' }, 503)
       : send({ lanes: options.catalog ?? [{ name: 'team-review', version: 2 }, { name: 'hubnew', version: 5 }] });
     if (pathname === '/api/lanes/builtin') {
-      const name = String(body.name);
-      if (name === 'conflict' || (lanes.has(name) && !lanes.get(name)!.builtin)) return send({ error: `a custom lane named ${name} exists; built-in ${name} was not installed` }, 409);
+      const name = String(body.name), seedHash = String(body.seedHash ?? ''), expect = body.expect;
+      if (!seedHash || (expect !== 'installed' && expect !== 'absent')) return send({ error: 'invalid built-in install expectation' }, 422);
+      if (options.builtinConflictOnce && !builtinConflictDone) {
+        builtinConflictDone = true; return send({ error: `built-in lane ${name} changed since it was opened; refresh and retry` }, 409);
+      }
+      const current = lanes.get(name);
+      if (expect === 'installed' && (!current || !body.ifHash || body.ifHash !== current.hash))
+        return send({ error: `built-in lane ${name} changed since it was opened; refresh and retry` }, 409);
+      if (expect === 'absent' && current) return send({ error: `built-in lane ${name} is no longer absent; refresh and retry` }, 409);
+      if (name === 'conflict' || (current && !current.builtin)) return send({ error: `a custom lane named ${name} exists; built-in ${name} was not installed` }, 409);
       const lane = seedLane(name, true, name === 'newseed' ? '新种子' : name,
         [{ id: 'build', run: 'session', brief: 'steps/build.md' }], `sha256:${'f'.repeat(12)}`, 'f');
+      if (/^sha256:[0-9a-f]{64}$/.test(seedHash)) lane.hash = seedHash;
       lanes.set(name, lane); return send(entryOf(lane));
     }
     if (pathname === '/api/lanes/install') {
@@ -96,9 +109,10 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     }
     if (pathname === '/api/lanes/remove') {
       const name = String(body.name), lane = lanes.get(name);
+      if (typeof body.ifHash !== 'string' || !body.ifHash) return send({ error: `lane ${name} removal requires ifHash; refresh and retry` }, 409);
       if (options.removeConflictOnce && !conflictDone) { conflictDone = true; return send({ error: `lane ${name} changed since it was read` }, 409); }
       if (!lane) return send({ error: `lane ${name} is not installed` }, 404);
-      if (body.ifHash !== undefined && body.ifHash !== lane.hash) return send({ error: `lane ${name} changed since it was read` }, 409);
+      if (body.ifHash !== lane.hash) return send({ error: `lane ${name} changed since it was read` }, 409);
       lanes.delete(name); return send({ ok: true });
     }
     if (pathname === '/api/lanes/drafts' && method === 'GET') return send({ drafts: [...drafts.values()].map(summaryOf) });
@@ -126,6 +140,8 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       if (method === 'GET') return send(draftOut(draft));
       if (method === 'DELETE') { drafts.delete(draft.id); return send({ ok: true }); }
       if (method === 'PUT') {
+        if (options.saveGate) await options.saveGate;
+        if (options.saveFail) return send({ error: '草稿保存失败，请重试' }, 500);
         if (body.ifRevision !== draft.revision) return send({ error: `草稿 revision 不匹配（current ${draft.revision}）` }, 409);
         for (const key of ['name', 'summary', 'header', 'body', 'files', 'conversation', 'input']) if (key in body) draft[key] = body[key];
         draft.header = { ...draft.header, lane: draft.name, summary: draft.summary };
@@ -200,6 +216,8 @@ test.afterAll(async () => { await vite?.close(); });
 const list = (page: Page) => page.getByRole('navigation', { name: '工作流列表' });
 const group = (page: Page, _name: string) => list(page).getByRole('region', { name: '已安装', exact: true });
 const detail = (page: Page) => page.getByRole('region', { name: '工作流详情' });
+const webLane = { name: 'web-only', source: 'workspace', version: 0, builtin: false, versionLabel: '1', hash: `sha256:${'3'.repeat(64)}`,
+  header: { format: 1, lane: 'web-only', summary: 'web', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } };
 test('a host with no installed lane: the empty list guides to new or installing built-in seeds', async ({ page }) => {
   await fakeHost(page, { noLanes: true });
   await page.goto(url);
@@ -208,7 +226,7 @@ test('a host with no installed lane: the empty list guides to new or installing 
 });
 
 test('search, in-place detail with real model chain, explicit update and ifHash delete confirmation', async ({ page }) => {
-  const { bodies } = await fakeHost(page, { removeConflictOnce: true });
+  const { bodies } = await fakeHost(page, { removeConflictOnce: true, builtinConflictOnce: true });
   await page.goto(url);
   const search = page.getByRole('searchbox', { name: '搜索工作流' });
   await search.fill('team');
@@ -228,11 +246,17 @@ test('search, in-place detail with real model chain, explicit update and ifHash 
   await expect(detail(page).getByText('_shared/guide.md')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
   await detail(page).getByRole('button', { name: '更新到 sha256:bbbbbbbbbbbb' }).click();
-  const update = page.getByRole('dialog');
+  let update = page.getByRole('dialog');
   await expect(update).toContainText('只有在这里确认');
   await update.getByRole('button', { name: '确认更新' }).click();
+  await expect(update.getByRole('alert')).toContainText('changed since it was opened');
+  await update.getByRole('button', { name: '重新加载' }).click();
+  await detail(page).getByRole('button', { name: '更新到 sha256:bbbbbbbbbbbb' }).click();
+  update = page.getByRole('dialog');
+  await update.getByRole('button', { name: '确认更新' }).click();
   await expect(update).toHaveCount(0);
-  expect(bodies.filter(item => item.path === '/api/lanes/builtin').map(item => item.body.name)).toEqual(['develop']);
+  const expectedUpdate = { name: 'develop', seedHash: `sha256:${'b'.repeat(64)}`, expect: 'installed', ifHash: `sha256:${'a'.repeat(64)}` };
+  expect(bodies.filter(item => item.path === '/api/lanes/builtin').map(item => item.body)).toEqual([expectedUpdate, expectedUpdate]);
   await detail(page).getByRole('button', { name: '删除' }).click();
   let confirm = page.getByRole('dialog');
   await expect(confirm).toContainText('升级主机也不会将它重新安装');
@@ -493,9 +517,7 @@ test('draft AI conversation: diff, apply, explicit save; offline model error sti
 
 test('switching scope discards a late list response from the previous workspace', async ({ page }) => {
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
-  await fakeHost(page, { holdLanes: { workspace: home, release: gate },
-    webLanes: [{ name: 'web-only', source: 'workspace', version: 0, builtin: false, versionLabel: '1',
-      header: { format: 1, lane: 'web-only', summary: 'web', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } }] });
+  await fakeHost(page, { holdLanes: { workspace: home, release: gate }, webLanes: [webLane] });
   const started = page.waitForRequest(request => request.url().includes('/api/lanes?') && request.url().includes(encodeURIComponent(home))); await page.goto(url);
   await started; await page.getByRole('group', { name: '数据范围' }).getByRole('button').click();
   await page.getByText('未配置 AIHub · 项目').last().click(); await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
@@ -512,4 +534,42 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
     await detail(page).getByRole('button', { name: '‹ 列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
   });
+});
+
+test('analysis 改进 appends to existing unsent draft input without sending or overwriting', async ({ page }) => {
+  const { bodies } = await fakeHost(page, { analyses: { starts: [analysisOf({ lane: 'team-review' })] } }); await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
+  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByLabel('对话内容').fill('我先写下的未发输入');
+  await page.getByRole('button', { name: '返回' }).click(); await expect(list(page).getByRole('button', { name: '继续编辑 · team-review' })).toBeVisible();
+  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '分析' }).click();
+  const dialog = analysisDialog(page, 'team-review'); await dialog.getByRole('button', { name: '开始分析' }).click();
+  await dialog.getByRole('button', { name: '改进（2 条）' }).click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
+  await expect(page.getByLabel('对话内容')).toHaveValue(/^我先写下的未发输入\n\n请基于当前草稿处理下面 2 条改进意见/);
+  expect(bodies.filter(item => item.path.endsWith('/chat'))).toHaveLength(0);
+});
+
+test('scope switch flushes dirty draft before leaving old client; failed flush keeps editor text', async ({ page }) => {
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  const state = { saveGate: gate, webLanes: [webLane] };
+  await fakeHost(page, state); await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
+  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
+  await page.getByLabel('对话内容').fill('切换前的未保存草稿');
+  const saving = page.waitForRequest(req => req.method() === 'PUT' && req.url().includes('/api/lanes/drafts/dr_') && (req.postData() ?? '').includes('切换前的未保存草稿'));
+  await page.evaluate(() => (window as unknown as { __wfSetWorkspace: (path: string) => void }).__wfSetWorkspace('/workspace/web'));
+  await saving; await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
+  release(); await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
+
+  await page.unroute('**/api/**');
+  const failing = { saveFail: true, webLanes: [webLane] }; await fakeHost(page, failing); await page.reload();
+  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
+  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
+  await page.getByLabel('对话内容').fill('失败也要保留的未保存草稿');
+  await page.evaluate(() => (window as unknown as { __wfSetWorkspace: (path: string) => void }).__wfSetWorkspace('/workspace/web'));
+  await expect(page.getByRole('alert').filter({ hasText: '草稿尚未保存' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
+  await expect(page.getByLabel('对话内容')).toHaveValue('失败也要保留的未保存草稿');
+  failing.saveFail = false; await page.getByRole('button', { name: '返回' }).click();
+  await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
 });
