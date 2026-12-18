@@ -1,10 +1,10 @@
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { readFileSync, statSync } from 'node:fs';
 import { LANE_FORMAT } from '@polyforge/contract';
 import { loadRehearsal } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
-import { inspectLanes, lanesAt } from '@polyforge/workflow';
+import { inspectLanes, lanesAt, readLaneDirectory } from '@polyforge/workflow';
 import { readHostFacts } from '@polyforge/execution';
 import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
@@ -19,9 +19,7 @@ function isDirectory(path: string) {
 }
 
 function readDir(dir: string) {
-  const root = dirname(dir);
-  const workspace = basename(root) === 'workflows' && basename(dirname(root)) === '.polyforge' ? dirname(dirname(root)) : '';
-  return lanesAt(root, workspace).read(basename(dir));
+  return readLaneDirectory(dir);
 }
 
 function rehearsalReport(dir: string) {
@@ -42,8 +40,13 @@ async function validate(cli: CliContext, paths: string[], workspace: string) {
     }
     const root = await rootOf(cli, 'workflows validate');
     const ws = workspace ? resolve(cli.cwd, workspace) : (await cwdWorkspace(cli, cli.cwd)).workspace;
-    for (const { name, dir, errors } of await inspectLanes(root, ws ?? '')) lanes.push({ name, dir, errors, ok: !errors.length });
-    if (!lanes.length) throw new Error(`workflows validate: no lanes in ${root}`);
+    const inspected = await inspectLanes(root, ws ?? '');
+    for (const { name, dir, errors } of inspected) lanes.push({ name, dir, errors, ok: !errors.length });
+    if (!lanes.length) {
+      if (inspected.state === 'uninitialized') throw new Error(`workflows validate: workspace ${ws ?? '(current)'} has no initialized workflow manifest in ${root}`);
+      if (inspected.state === 'empty') throw new Error(`workflows validate: no installed lanes in ${ws ?? '(current)'}`);
+      throw new Error(`workflows validate: no lanes in ${root}`);
+    }
   }
   for (const path of paths) {
     const dir = resolve(cli.cwd, path);

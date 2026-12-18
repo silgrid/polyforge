@@ -141,8 +141,10 @@ What each group covers:
   is the human close operation. `pf override` changes one ticket. `pf run`
   directs execution; `pf step` is the step agent's interface. `pf task`
   handles one-shot tasks. `pf ops` covers environments and forced recovery.
-- **Workflows:** `pf workflows` lists, inspects and validates lanes. Use the
-  Workflows page to edit, copy, publish or install one.
+- **Workflows:** `pf workflows` lists the installed local lanes, inspects and
+  validates them (read-only; never calls the registry). Use the Workflows page
+  to draft, clone, edit, install, and explicitly update, reinstall or delete a
+  lane; built-ins are read-only in place and there is no share button.
 - **Diagnostics:** `pf doctor` examines every Cell and reports configuration,
   workspace, connection and harness health. Every Cell of the machine may be unbound. See [the doctor checks](../../skills/polyforge/verbs/doctor.md#the-checks)
   for the individual probes and explicit prune options. `pf version` reports
@@ -1578,21 +1580,25 @@ below describe old results only; format 1 lanes do not ship these programs.
 ## `pf workflows` — list, inspect and validate lanes
 
 `pf workflows [list] [--cwd <dir>]` prints JSON with `format`, `workspace`,
-`projects`, `cells` and `lanes`. The station supplies the factory root.
-A [workspace copy](workflow-contract.md#user-lanes) takes precedence over
-a factory lane of the same name. Each entry includes `name`, `source`,
-`dir`, `header` and `errors`. A broken lane has a null header; other lanes
-still appear. The header's `params` are lane defaults, not a table of
-`params.<project>.<name>` values. Use `pf override <wi>` for the values and
-sources on one ticket.
+`projects`, `cells` and `lanes`. The station supplies the package root; the
+workspace's installed set (initialized built-ins plus custom lanes) is what is
+listed, never the registry and never a silent fallback to package files. Each
+entry includes `name`, `source`, `dir`, `header` and `errors`; `dir` is the
+real installed content directory (the content library for a built-in, or
+`.polyforge/workflows/<lane>/` for a custom lane). A broken lane has a null
+header; other lanes still appear. The header's `params` are lane defaults, not
+a table of `params.<project>.<name>` values. Use `pf override <wi>` for the
+values and sources on one ticket.
 
 ### `pf workflows validate` — judge lanes against the workflow contract
 
 `pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` checks
 the format 1 header in `LANE.md` and reads the referenced briefs. Pass
 explicit directories to check them without a station. With no directories,
-it checks the effective lane set for `--workspace` or the mapped workspace
-containing the working directory. This needs the station's factory root.
+it checks the installed lane set of `--workspace` or the mapped workspace
+containing the working directory. This needs the station's package root and
+does not initialize or write the workspace; an uninitialized workspace or an
+initialized empty manifest is reported distinctly.
 
 `pf --json workflows validate ./demo` prints `format`, `lanes`, `rehearsals`
 and `ok`. Each lane has `name`, `dir`, `errors` (strings) and `ok`.
@@ -1612,10 +1618,12 @@ errors` when every lane is clean).
 ### `pf workflows show` — one lane as the loader read it
 
 `pf workflows show <lane|lane-dir> [--cwd <dir>]` prints `header`, `files`
-and `pin` as JSON. Use a name to inspect the lane selected for the
-workspace, or a path like `./demo` to inspect a directory offline. `files`
-maps `LANE.md` and each referenced brief to its text. The pin identifies
-the source, name, version and content hash. An unreadable or invalid lane
+and `pin` as JSON. Use a name to inspect an installed lane in the workspace,
+or a path like `./demo` to inspect a directory offline without initializing
+anything. `files` maps `LANE.md` and each referenced brief to its text. The
+pin identifies the source, name, version and full content hash (installed
+built-ins are `factory` version 1, custom lanes `workspace` version 0, kept
+legacy `registry` pins their exact archive). An unreadable or invalid lane
 exits 1; use `validate` for a report covering several directories.
 
 See [Checking a custom lane](../bundles.md#checking-a-custom-lane).

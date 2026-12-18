@@ -5,24 +5,34 @@ the project butler in `LANE.md`. Write the work for each session in a
 brief such as `steps/check.md`. A tool step needs no agent unless you want
 a session to handle a case such as a sync conflict.
 
-## Start with a copy
+## Install and edit locally
 
-Open **Workflows** in the workspace. Pick a factory lane and copy it under
-a new name, install a published version from AIHub, or start empty. For a
-small example, save the three files in [A user lane, end to
+Open **Workflows** in the workspace. Installed workflows include the host's
+built-in lanes and your own lanes; built-ins live in the same local set and
+are read-only. Clone a built-in or start a new lane in a draft, or install a
+published version from AIHub as an independent editable copy. For a small
+example, save the three files in [A user lane, end to
 end](reference/workflow-contract.md#a-user-lane-end-to-end). They make a
-working `notes` lane with two independent sessions. In Claude or Pi you
-can also ask the agent to use the [lane-authoring skill](../skills/lane-authoring/SKILL.md).
+working `notes` lane with two independent sessions. In Claude or Pi you can
+also ask the agent to use the [lane-authoring skill](../skills/lane-authoring/SKILL.md).
 
-The editor writes `.polyforge/workflows/<lane>/` under the workspace.
-The name in the header must match the directory. A local lane shadows a
-factory lane of the same name; the Bundle's factory files stay read-only.
-A factory brief under `_shared/steps/` is relative to the factory root;
-when copied, its file travels with the lane and is relative to the copy.
-Keep every brief you reference in the files you save.
+Your lanes are written under `.polyforge/workflows/<lane>/` in the workspace.
+The name in the header must match the directory. The station manages
+underscore entries under `.polyforge/workflows/` (`_installed/manifest.json`
+and the immutable content library); do not edit them by hand, and keep
+`_butler/handbook.md` separate. A changed built-in is installed explicitly:
+upgrading the host preserves the installed content, your edits and your
+deletions until you update, reinstall or delete that lane. There is no
+upstream merge for custom lanes.
+
+Edit a draft in the editor before saving: drafts live outside the installed
+set, are not claimed by work items, and autosave only the draft. Only an
+explicit save or install writes the installed lane. A brief under
+`_shared/steps/` referenced by a built-in is materialized with that lane when
+it is installed. Keep every brief you reference in the files you save.
 
 The common handbook is separate. A local `_butler/handbook.md` under the
-same workflows directory overrides the factory handbook. Put project
+same workflows directory overrides the shipped handbook. Put project
 workflow decisions in the lane, not the handbook: changing **when to
 publish** in one lane should not change any other lane.
 
@@ -109,12 +119,17 @@ and inspect its handoffs, evidence, decisions and final artifact.
   batch's pinned commits, never a moving branch. A custom delivery lane
   should state its own evidence and owner requirements just as explicitly.
 
-## Sharing and restoring
+## Sharing and recovery
 
-Publish when another workspace should be able to install this version.
-AIHub records versions and project installations. Installing writes files,
-not a subscription: edits are yours, with no upstream merge. Copy changes
-you want to keep before reinstalling or resetting. Reset deletes the local
-copy; a factory lane underneath becomes visible again. New claims use the
-result. Editing the workspace cannot change a running item's snapshot or
-substitute a different version on recovery.
+Publishing stores a versioned archive in the AIHub registry when available.
+AIHub records versions and project installations; installing writes an
+independent local copy, not a subscription. Edits are yours, with no upstream
+merge, and a same-name install does not overwrite an existing installed lane.
+Built-in updates, reinstalls and deletions are explicit in the workspace:
+deleting a built-in keeps its content in the library and a host upgrade does
+not resurrect it. Work items already claimed keep their pinned snapshot.
+Pinned recovery reads the exact source, name, version and content hash from
+the local content library or the registry archive; if the content is absent
+the claim fails instead of substituting a newer lane of the same name. Drafts
+never enter the installed set and are not eligible for a claim until saved or
+installed explicitly.

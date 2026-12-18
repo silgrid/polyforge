@@ -229,10 +229,19 @@ the next integration batch. Merge or parking releases the landing lock.
 
 ## User lanes
 
-A workspace copy in `.polyforge/workflows/<lane>/` wins over a factory lane
-of the same name. The [authoring guide](../bundles.md) covers copying,
-editing and restoring it. The same lookup applies to the shared butler
-handbook at `.polyforge/workflows/_butler/handbook.md`.
+Workflows are installed locally in `.polyforge/workflows/`: built-in lanes
+from the host package are initialized into the installed set and are read-only
+there; custom lanes live in `.polyforge/workflows/<lane>/`. Underscore entries
+under `.polyforge/workflows/` (`_installed/manifest.json` and its immutable
+content library) are station-managed. A custom lane does not shadow a built-in
+of the same name: a pre-existing custom lane keeps its files and is reported
+as a conflict until explicitly removed or handled by name. Built-ins update,
+reinstall and delete only on explicit action; a host upgrade preserves
+installed content, user edits and deletions. Drafts live outside this
+directory, are never claimed by a work item, and only an explicit save or
+install writes the installed set. The [authoring guide](../bundles.md) covers
+editing and recovery. The same lookup applies to the shared butler handbook
+at `.polyforge/workflows/_butler/handbook.md`.
 
 ### A user lane, end to end
 
@@ -299,12 +308,22 @@ records on the normal path and a checked note in the work item.
 
 ## Installed lanes
 
-Publishing stores a versioned archive in the AIHub registry. Installation
-records the selected version and writes a workspace copy. There is no
-upstream merge. New claims see edits; running items use the snapshot.
-`lane_pin` contains `{source, name, version, hash}`. To recover a pinned
-lane, use the pinned factory or registry version, or matching workspace
-content. A hash mismatch is an error, not a request for the latest version.
+Publishing stores a versioned archive in the AIHub registry when available.
+Installing writes an independent local copy; there is no upstream merge.
+New claims resolve only the installed set; a deleted or uninstalled lane is
+refused. `lane_pin` contains `{source, name, version, hash}` with the full
+content hash including `_shared` briefs: an installed built-in is pinned as
+`factory` version 1, a custom or AIHub copy as `workspace` version 0, and an
+existing `registry` pin keeps its exact archive version. To recover a pinned
+lane, read the exact content hash from the local content library (or the
+registry archive for a `registry` pin); editing or deleting a custom lane
+first archives its old content so existing claims can still be restored. A
+missing original or hash mismatch is an error, never a request for the latest
+lane of the same name. Cross-machine adoption without the content fails
+explicitly. Drafts and their AI/autosave edits are not installations and are
+not claimable until explicitly saved; execution always uses the frozen claim
+snapshot, and changing or deleting the installed lane cannot change a running
+item.
 
 ## Release rehearsal
 

@@ -6,6 +6,7 @@ import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError, writeAsync } from '@polyforge/kernel';
 import type { freezeSettings } from '@polyforge/workspace';
+import { LaneError } from '@polyforge/workflow';
 import { adoption } from './adopt.ts';
 
 interface Frozen { header: LaneHeader; pin: LanePin }
@@ -68,14 +69,23 @@ export function laneClaims(options: LaneClaimOptions) {
     const bound = lanePin(item.lane_pin);
     if (bound && adopted) match(bound, adopted.pin);
     const requested = bound ?? adopted?.pin;
+    const missingLane = () => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
+      `WFC-123 the work item's lane ${name} is not in this daemon's lane set; nothing is claimed — ` +
+      (requested ? 'restore the pinned lane' : 're-bind the queued work item to an installed lane (pf file edit <wi> --bundle <lane>)'));
     const { header, pin } = await lanes(item.project).read(name, requested).catch((err: NodeJS.ErrnoException) => {
-      if (requested?.source === 'registry' || err.code !== 'ENOENT' || !err.path || basename(err.path) !== 'LANE.md') throw err;
+      if (requested?.source === 'registry') throw err;
+      if (err instanceof LaneError && err.code === 'lane-not-found') {
+        if (requested) {
+          throw new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
+            `lane_pin ${requested.source}/${requested.name}@${requested.version} (${requested.hash}) cannot be restored on this host: ${err.message}; nothing is claimed`);
+        }
+        throw missingLane();
+      }
+      if (err.code !== 'ENOENT' || !err.path || basename(err.path) !== 'LANE.md') throw err;
       const dir = dirname(err.path);
       // A present lane with a broken header or missing brief is not an uninstalled lane.
       if (basename(dir) !== name || lstatSync(dir, { throwIfNoEntry: false })) throw err;
-      throw new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
-        `WFC-123 the work item's lane ${name} is not in this daemon's lane set; nothing is claimed — ` +
-        (requested ? 'restore the pinned lane' : 're-bind the queued work item to an installed lane (pf file edit <wi> --bundle <lane>)'));
+      throw missingLane();
     });
     if (!adopted && header.acceptance !== 'none') {
       const facts = options.contentFactsOf(item.content ?? '');

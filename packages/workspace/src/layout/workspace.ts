@@ -9,7 +9,8 @@
 //	  .repo/<repo>/     clones for humans and interactive agents
 //	  capsules/<wi>/    work item workspaces (daemon-managed)
 //	  .polyforge/       polyforge-generated files only (no documents) —
-//	                    and workflows/<lane>/, the workspace's user lanes
+//	                    workflows/<lane>/ user lanes; underscore entries
+//	                    under workflows/ are station-managed
 //	  scratch/          disposable output in fixed categories:
 //	                    raw/ (raw data, 3 days), tasks/ (background
 //	                    tasks, 14 days), sessions/ (sessions, 14 days);
@@ -202,7 +203,8 @@ const LAYOUT_BLOCK = [
   '  `www/<folder>/` at `/files/<workspace>/<folder>/` (`<workspace>` is',
   '  this folder\'s name); nothing cleans it;',
   '- `.polyforge/` — polyforge-generated files only, and',
-  '  `.polyforge/workflows/<lane>/` — this workspace\'s own workflow lanes (user lanes).',
+  '  `.polyforge/workflows/<lane>/` — this workspace\'s own workflow lanes (user lanes);',
+  '  underscore entries under `.polyforge/workflows/` are station-managed.',
   '',
   'Never write documents into the workspace root or `.polyforge/`;',
   '`pf doctor` warns about anything else found there.',
