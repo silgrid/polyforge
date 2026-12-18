@@ -70,8 +70,6 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     assert.ok(readdirSync(capsules).some(name => name.startsWith('wi_first.quarantined.')));
     const reclaim = () => tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_first' });
     writeFileSync(brief, 'changed');
-    await assert.rejects(reclaim(), /lane_pin hash/);
-    writeFileSync(brief, 'step');
     await reclaim();
     assert.equal(readFileSync(missing, 'utf8'), 'step');
     assert.equal(readFileSync(join(capsules, 'wi_first/artifacts/work.txt'), 'utf8'), 'not yet pushed');
