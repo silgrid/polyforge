@@ -1353,13 +1353,6 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   },
   aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, replaceHost,
   readdressed: applyReaddressed,
-  recheckHost(id) {
-    setTimeout(() => {
-      const row = remotes.get(id);
-      if (!row || quitting) return;
-      void probeHost(row).then(announce);
-    }, 3_000);
-  },
   native: {
   clientVersion,
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {

@@ -66,8 +66,6 @@ export type RemoteInstallDeps = {
   aihubSource?(arch: AihubArch): Promise<AihubSource | null>;
   /** A shared AIHub's upgrade job changed (null: dismissed); for every host page. */
   notifyAihubUpgrade?(aihub: string, job: AihubUpgradeJob | null): void;
-  /** After a check window starts the saved host: main probes that row again after a short delay. */
-  recheckHost?(id: WorkstationId): void;
   login?: LoginOptions;
   native?: NativeDesktop;
 };
@@ -373,12 +371,6 @@ export class RemoteInstaller {
     return this.deps.native !== undefined;
   }
 
-  /** After a check window started the saved host: probe its row once more after a short delay. */
-  private scheduleRecheck(hostId: WorkstationId | undefined) {
-    if (!hostId || !this.deps.saved().some(row => row.id === hostId)) return;
-    this.deps.recheckHost?.(hostId);
-  }
-
   private async withNativeRemote<T extends object>(desktop: NativeDesktop, connection: SshConnection, target: SshTarget,
     hostKey: SshHostKey, openError: string, task: (remote: NativeRemote) => Promise<T>): Promise<SshResult<T>> {
     try {
@@ -409,8 +401,7 @@ export class RemoteInstaller {
     }
     return this.reuse(slot, target, (connection, hostKey) => this.withNativeRemote(desktop, connection, target, hostKey, '检查窗口不登录主机页面。', async remote => {
         if (input.action === 'status') return { status: await remote.hostStatus() };
-        const start = await remote.startHost(); this.scheduleRecheck(hostId as WorkstationId);
-        return { start };
+        return { start: await remote.startHost() };
       }), { readOnly: input.action === 'status', valid: () => this.savedChecks.get(key) === slot });
   }
 
@@ -476,9 +467,7 @@ export class RemoteInstaller {
         if (input.action === 'status' || input.action === 'start-host') {
           if (input.hostId !== undefined && typeof input.hostId !== 'string') return failure('remote-failed');
           if (input.action === 'status') return { ok: true as const, status: await remote.hostStatus() };
-          const start = await remote.startHost();
-          this.scheduleRecheck(input.hostId as WorkstationId | undefined);
-          return { ok: true as const, start };
+          return { ok: true as const, start: await remote.startHost() };
         }
         if (input.action === 'open' && typeof input.name === 'string') {
           const savedId = typeof input.savedId === 'string' ? input.savedId : undefined;

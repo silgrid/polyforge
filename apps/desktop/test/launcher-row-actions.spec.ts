@@ -548,6 +548,9 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
       .toContainEqual(['refresh-workstations']);
     await expect(dialog).toHaveCount(0, { timeout: 12_000 });
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['open', 'r-box']);
+    const refreshed = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
+      .filter(call => call[0] === 'refresh-workstations').length);
+    expect(refreshed).toBe(1);
     const metrics = await page.evaluate(() => Reflect.get(window, 'checkMetrics') as { times: number[]; maxConcurrent: number });
     expect(metrics.maxConcurrent).toBe(1);
     expect(metrics.times.length).toBeGreaterThanOrEqual(3);
