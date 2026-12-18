@@ -47,14 +47,16 @@ export function useDraftSession(client: LaneClient, draftId: string) {
         } catch (error) {
           s.pending = { ...patch, ...s.pending }; let failure: unknown = error;
           if (nameConflict(error)) {
-            const localName = s.draft?.name, rest = { ...s.pending } as Record<string, unknown>; delete rest.name;
+            const failedName = s.draft?.name, rest = { ...s.pending } as Record<string, unknown>; delete rest.name;
             if (Object.keys(rest).length) try {
               const updated = await s.client.writeDraft(s.id, { ...(rest as LaneDraftUpdate), ifRevision });
               s.revision = updated.revision; const remaining: Record<string, unknown> = {};
-              for (const [key, value] of Object.entries(s.pending)) { if (key === 'name') continue; if (key in rest && JSON.stringify(rest[key]) === JSON.stringify(value)) continue; remaining[key] = value; }
-              if (localName !== undefined) remaining.name = localName; s.pending = remaining as LaneDraftUpdate;
-              const local = merge(updated, s.pending); if (localName !== undefined) local.name = localName; if (local.name) local.header = { ...local.header, lane: local.name };
-              s.draft = local; s.saveError = errorText(error); if (s.active && sessionRef.current === s) { setDraft(local); setNameError(errorText(error)); setSaveState('error'); setSaveError(errorText(error)); } return false;
+              for (const [key, value] of Object.entries(s.pending)) { if (key in rest && JSON.stringify(rest[key]) === JSON.stringify(value)) continue; remaining[key] = value; }
+              s.pending = remaining as LaneDraftUpdate; const local = merge(updated, s.pending); if (local.name) local.header = { ...local.header, lane: local.name }; s.draft = local;
+              const changed = local.name !== failedName && /^[a-z][a-z0-9-]*$/.test(local.name);
+              if (changed) { s.saveError = undefined; if (s.active && sessionRef.current === s) { setDraft(local); setNameError(''); setSaveError(''); setSaveState('idle'); } schedule(s); }
+              else { s.saveError = errorText(error); if (s.active && sessionRef.current === s) { setDraft(local); setNameError(errorText(error)); setSaveState('error'); setSaveError(errorText(error)); } }
+              return false;
             } catch (next) { failure = next; }
           }
           let message = errorText(failure);
