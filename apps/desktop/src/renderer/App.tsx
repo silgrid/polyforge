@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { WorkRow, Workspace } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
@@ -102,7 +102,9 @@ const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartb
 
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 export function App({ transport }: { transport: BrowserTransport }) {
-  const state = useDesktop({ transport });
+  const workflowLeaveRef = useRef<(() => Promise<boolean>) | undefined>(undefined);
+  const beforeLeave = useCallback(() => workflowLeaveRef.current ? workflowLeaveRef.current() : Promise.resolve(true), []), setWorkflowLeave = useCallback((guard: (() => Promise<boolean>) | undefined) => { workflowLeaveRef.current = guard; }, []);
+  const state = useDesktop({ transport, beforeLeave });
   const composerRef = useRef(state.composers);
   composerRef.current = state.composers;
   useEffect(() => {
@@ -281,7 +283,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>}
         {workflowsOpen && <div className="shell-center-page">
           <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
-            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction} />
+            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction} onLeaveGuard={setWorkflowLeave} />
         </div>}
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}

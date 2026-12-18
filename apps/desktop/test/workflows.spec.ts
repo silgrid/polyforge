@@ -101,9 +101,15 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     if (pathname === '/api/lanes/install') {
       const name = String(body.name), version = Number(body.version);
       if (options.install === 'offline') return send({ error: 'AIHub registry offline' }, 503);
-      if (options.install === 'half-once' && !halfDone) { halfDone = true;
-        return send({ error: `local install of ${name}@${version} succeeded; project registration failed (retryable): offline` }, 502); }
-      if (lanes.has(name)) return send({ error: `a lane named ${name} already exists in this workspace` }, 409);
+      if (options.install === 'half-once' && !halfDone) {
+        halfDone = true; lanes.set(name, seedLane(name, false, '来自 AIHub', teamSteps, String(version), '9'));
+        return send({ error: `local install of ${name}@${version} succeeded; project registration failed (retryable): offline` }, 502);
+      }
+      if (lanes.has(name)) {
+        const local = lanes.get(name)!;
+        if (!local.builtin && local.versionLabel === String(version)) return send({ name, version, registered: true });
+        return send({ error: `a lane named ${name} already exists in this workspace` }, 409);
+      }
       const lane = seedLane(name, false, '来自 AIHub', teamSteps, String(version), '9');
       lanes.set(name, lane); return send({ name, version, registered: true });
     }
@@ -455,7 +461,12 @@ test('AIHub install: installed names conflict, half-success is not done and can 
   await dialog.getByRole('button', { name: '从 AIHub 安装…' }).click(); await expect(dialog.locator('[data-catalog="team-review@2"]')).toContainText('不提供覆盖');
   const row = dialog.locator('[data-catalog="hubnew@5"]'); await row.getByRole('button', { name: /安装 hubnew/ }).click();
   await expect(dialog.getByRole('alert')).toContainText('本地已安装 hubnew@5，但项目登记失败'); await expect(dialog).toBeVisible();
-  await row.getByRole('button', { name: /安装 hubnew/ }).click(); await expect(dialog).toHaveCount(0);
+  await dialog.locator('footer').getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: '安装工作流…' }).click(); const reopened = page.getByRole('dialog', { name: '安装工作流' });
+  await reopened.getByRole('button', { name: '从 AIHub 安装…' }).click();
+  await expect(reopened.locator('[data-catalog="team-review@2"]')).toContainText('不提供覆盖');
+  const retry = reopened.locator('[data-catalog="hubnew@5"]'); await expect(retry).toContainText('本地已有同版本');
+  await retry.getByRole('button', { name: '重试登记' }).click(); await expect(reopened).toHaveCount(0);
   await expect(detail(page).getByRole('heading', { name: 'hubnew' })).toBeVisible(); expect(bodies.filter(item => item.path === '/api/lanes/install')).toHaveLength(2);
 });
 
@@ -528,10 +539,10 @@ test('switching scope discards a late list response from the previous workspace'
 test.describe('on a phone, workflows are read-only single column with back', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
   test('list, detail graph, analysis only, back; no write actions', async ({ page }, info) => {
-    await fakeHost(page); await page.goto(url);
+    const { bodies } = await fakeHost(page); await page.goto(url);
     await expect(page.getByRole('button', { name: /^(新建|安装工作流…)$/ })).toHaveCount(0); await list(page).getByRole('button', { name: /^develop/ }).click();
     await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
-    await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
+    await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); expect(bodies.filter(item => item.path === '/api/lanes/drafts')).toHaveLength(0); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
     await detail(page).getByRole('button', { name: '‹ 列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
   });
 });

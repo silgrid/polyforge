@@ -120,6 +120,30 @@ test('workflow page selects the bound workspace and project and opens the create
   await dialog.getByLabel('工作流名称').fill('check'); await expect(dialog.getByLabel('说明')).toBeVisible();
   await dialog.getByRole('button', { name: '取消' }).click(); await expect(page.getByRole('group', { name: '数据范围' })).toBeVisible();
 });
+test('leaving the workflow page from the main sidebar flushes the draft and keeps failures open', async ({ page }) => {
+  await page.request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'demo', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } }); let fail = false, revision = 1, body = '正文';
+  const hash = `sha256:${'c'.repeat(64)}`, header = { format: 1, lane: 'team-review', summary: '检查', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] };
+  const files = () => ({ 'LANE.md': '---\nformat: 1\n---\n' + body, 'steps/build.md': '说明' }), draft = () => ({ id: 'dr_0000000000000001', workspace: '/fixture/work', project: 'lib', profile: 'default', kind: 'edit', name: 'team-review', summary: '检查', header, body, files: files(), conversation: [], input: '', revision });
+  await page.route(/\/api\/lanes(\/|\?|$)/, route => {
+    const req = route.request(), { pathname } = new URL(req.url()), method = req.method(), send = (json: unknown, status = 200) => route.fulfill({ json, status });
+    if (pathname === '/api/lanes') return send({ lanes: [{ name: 'team-review', source: 'workspace', version: 0, builtin: false, versionLabel: '1', hash, header }] });
+    if (pathname === '/api/lanes/read') return send({ files: files(), header, pin: { source: 'workspace', name: 'team-review', version: 0, hash }, hash, builtin: false, readonly: false, versionLabel: '1' });
+    if (pathname === '/api/lanes/drafts' && method === 'GET') return send({ drafts: [{ id: 'dr_0000000000000001', kind: 'edit', name: 'team-review', summary: '检查', source: 'team-review', revision, updatedAt: '', inputPending: false }] });
+    if (pathname === '/api/lanes/drafts/dr_0000000000000001' && method === 'GET') return send(draft());
+    if (pathname === '/api/lanes/drafts/dr_0000000000000001' && method === 'PUT') { if (fail) return send({ error: '草稿保存失败，请重试' }, 500); const patch = req.postDataJSON() as { body?: string; ifRevision: number }; body = patch.body ?? body; revision += 1; return send(draft()); }
+    return send({ error: pathname }, 404);
+  });
+  await page.goto('/'); await page.getByRole('button', { name: '设置主机', exact: true }).click(); await page.getByLabel('主机密钥').fill('fixture-secret'); await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible(); const rail = page.getByRole('complementary', { name: '会话导航' });
+  await rail.getByRole('button', { name: '工作流', exact: true }).click(); await page.getByRole('button', { name: '继续编辑 · team-review' }).click();
+  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByLabel('正文 Markdown').fill('离开前保存的正文');
+  expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
+  fail = true; await rail.getByRole('button', { name: '工单入口', exact: true }).click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
+  await expect(page.getByLabel('正文 Markdown')).toHaveValue('离开前保存的正文'); await expect(page.getByRole('alert').filter({ hasText: '草稿尚未保存，未离开工作流页' })).toBeVisible();
+  fail = false; await rail.getByRole('button', { name: /Pi 历史/ }).first().click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
+  await rail.getByRole('button', { name: '工作流', exact: true }).click(); await page.getByRole('button', { name: '继续编辑 · team-review' }).click();
+  await expect(page.getByLabel('正文 Markdown')).toHaveValue('离开前保存的正文');
+});
 test('run panes refresh from the shared topic source', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`
     import { TopicContext } from '@polyforge/ui';
