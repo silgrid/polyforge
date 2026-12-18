@@ -66,7 +66,8 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
   </section>;
 }
 
-const active = (progress: NativeProgress | null | undefined) => !!progress && !done[progress.status];
+const upgradeOp = (progress: NativeProgress | null | undefined) => progress?.op?.kind === 'upgrade';
+const active = (progress: NativeProgress | null | undefined) => !!progress && upgradeOp(progress) && (progress.status === 'running' || progress.status === 'waiting');
 
 type UpdateProps = { bridge: Pick<NativeRemoteBridge, 'update'>; hostKey?: string; reloadPage?: () => void };
 
@@ -81,7 +82,7 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
   const refreshRequestedRef = useRef(false);
   const refreshBusyRef = useRef(false);
   const autoStoppedRef = useRef(false);
-  const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkBusyRef = useRef(false);
+  const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkBusyRef = useRef(false); const opIdRef = useRef('');
   const reloadRef = useRef(reloadPage);
   reloadRef.current = reloadPage;
   const running = active(progress);
@@ -110,16 +111,16 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
     }
   }
 
-  function applyProgress(next: NativeProgress, scope: number) {
-    if (scope !== scopeRef.current || refreshRequestedRef.current || terminalRef.current) return;
-    if (next.status === 'running') trackingRef.current = true;
+  function applyProgress(next: NativeProgress, scope: number): boolean {
+    if (scope !== scopeRef.current || refreshRequestedRef.current || terminalRef.current || !upgradeOp(next)) return false;
+    if (opIdRef.current && next.op?.id && next.op.id !== opIdRef.current) return false;
+    if (next.op?.id) opIdRef.current = next.op.id;
     const tracked = trackingRef.current;
+    if (!done[next.status] && !active(next)) return false;
+    if (active(next)) trackingRef.current = true;
     setProgress(next);
-    if (done[next.status]) {
-      terminalRef.current = true;
-      trackingRef.current = false;
-      if (next.status === 'committed' && tracked) void requestRefresh(scope);
-    }
+    if (done[next.status]) { terminalRef.current = true; trackingRef.current = false; if (next.status === 'committed' && tracked) void requestRefresh(scope); }
+    return true;
   }
 
   useEffect(() => {
@@ -129,7 +130,7 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
     refreshRequestedRef.current = false;
     refreshBusyRef.current = false;
     autoStoppedRef.current = false;
-    terminalRef.current = false; pollBusyRef.current = false; checkBusyRef.current = false;
+    terminalRef.current = false; pollBusyRef.current = false; checkBusyRef.current = false; opIdRef.current = '';
     setCandidate(null); setProgress(null); setHidden(undefined); setRefreshBlocked(undefined);
     const current = () => live && scope === scopeRef.current;
     const check = () => {
@@ -154,14 +155,15 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
   useEffect(() => {
     if (!running) return;
     const scope = scopeRef.current;
+    const drop = () => { if (scope === scopeRef.current && !terminalRef.current && !refreshRequestedRef.current) { trackingRef.current = false; setProgress(null); } };
     const timer = setInterval(() => {
       if (scope !== scopeRef.current || pollBusyRef.current || refreshRequestedRef.current || autoStoppedRef.current) return;
       pollBusyRef.current = true;
       void bridge.update('poll').then(reply => {
         if (scope !== scopeRef.current) return;
         pollBusyRef.current = false;
-        if (!reply.ok || !reply.progress) return;
-        applyProgress(reply.progress, scope);
+        if (!reply.ok) return;
+        if (!reply.progress || !applyProgress(reply.progress, scope)) drop();
       }, () => { if (scope === scopeRef.current) pollBusyRef.current = false; });
     }, 2_000);
     return () => clearInterval(timer);
@@ -180,9 +182,9 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
         if (reply.code === 'cancelled') return;
         throw new Error(reply.message ?? '未能启动更新。');
       }
-      trackingRef.current = true; terminalRef.current = false;
+      trackingRef.current = true; terminalRef.current = false; opIdRef.current = '';
       autoStoppedRef.current = false;
       setRefreshBlocked(undefined);
-      setProgress({ status: 'running', events: [] });
+      setProgress({ status: 'running', events: [], op: { id: '', kind: 'upgrade' } });
     }} />;
 }
