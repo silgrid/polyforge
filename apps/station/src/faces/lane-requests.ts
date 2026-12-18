@@ -71,8 +71,7 @@ export function parseLaneBody(row: Operation, body: unknown, query: URLSearchPar
   }
   if (row.method === 'POST' && row.path === '/api/lanes/remove') {
     allowed(data, ['name', 'ifHash']);
-    const ifHash = text(data, 'ifHash', false);
-    return { name: text(data, 'name'), ...(ifHash !== undefined ? { ifHash } : {}) };
+    return { name: text(data, 'name'), ifHash: text(data, 'ifHash') };
   }
   if (row.method === 'POST' && row.path === '/api/lanes/publish') {
     allowed(data, ['name']);
@@ -83,8 +82,12 @@ export function parseLaneBody(row: Operation, body: unknown, query: URLSearchPar
     return { name: text(data, 'name'), version: integer(data.version, 'version', 1) };
   }
   if (row.method === 'POST' && row.path === '/api/lanes/builtin') {
-    allowed(data, ['name']);
-    return { name: text(data, 'name') };
+    allowed(data, ['name', 'seedHash', 'expect', 'ifHash']);
+    const expect = data.expect;
+    if (expect !== 'installed' && expect !== 'absent') throw new LaneRequestError('Expected expect');
+    const ifHash = text(data, 'ifHash', false);
+    return { name: text(data, 'name'), seedHash: text(data, 'seedHash'), expect,
+      ...(ifHash !== undefined ? { ifHash } : {}) };
   }
   if (row.method === 'POST' && row.path === '/api/lanes/drafts') {
     allowed(data, ['kind', 'name', 'summary', 'source']);

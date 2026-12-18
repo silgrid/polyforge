@@ -299,7 +299,11 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 		import { workflow } from '@polyforge/workflow';
 		const [factory, workspace, ...names] = process.argv.slice(1);
 		const { lanes } = workflow({ factory, workspace, version: 1 });
-		for (const name of names) await lanes.installBuiltin(name);
+		for (const name of names) {
+			const seed = (await lanes.seeds()).find(s => s.name === name);
+			if (!seed?.installedHash) throw new Error('no installed ' + name);
+			await lanes.installBuiltin(name, { seedHash: seed.hash, expect: 'installed', ifHash: seed.installedHash });
+		}
 	`, factory, d.workspace, vehicleLane, "develop")
 	updated := showInstalled(t, d, vehicleLane)
 	if updated.Pin == original.Pin {
@@ -363,7 +367,9 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 		import { workflow } from '@polyforge/workflow';
 		const [factory, workspace, name] = process.argv.slice(1);
 		const { lanes } = workflow({ factory, workspace, version: 1 });
-		await lanes.installBuiltin(name);
+		const seed = (await lanes.seeds()).find(s => s.name === name);
+		if (!seed) throw new Error('no seed ' + name);
+		await lanes.installBuiltin(name, { seedHash: seed.hash, expect: 'absent' });
 	`, factory, d.workspace, vehicleLane)
 	reinstalled := showInstalled(t, d, vehicleLane)
 	if !strings.Contains(reinstalled.Files["LANE.md"], "release c") {
@@ -393,8 +399,11 @@ func TestKill9FactorySyncMidway(t *testing.T) {
 		import { workflow } from '@polyforge/workflow';
 		const [factory, workspace, a, b] = process.argv.slice(1);
 		const { lanes } = workflow({ factory, workspace, version: 1 });
-		await lanes.installBuiltin(a);
-		await lanes.installBuiltin(b);
+		for (const name of [a, b]) {
+			const seed = (await lanes.seeds()).find(s => s.name === name);
+			if (!seed?.installedHash) throw new Error('no installed ' + name);
+			await lanes.installBuiltin(name, { seedHash: seed.hash, expect: 'installed', ifHash: seed.installedHash });
+		}
 	`, factory, d.workspace, vehicleLane, "develop")
 	want := showInstalled(t, d, vehicleLane).Pin
 	if want == beforeMicro.Pin {

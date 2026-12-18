@@ -126,8 +126,8 @@ export interface LaneClient {
   install(name: string, version: number): Promise<{ name: string; version: number; registered: boolean }>;
   seeds(): Promise<LaneSeedEntry[]>;
   catalog(): Promise<LaneVersion[]>;
-  remove(name: string, options?: { ifHash?: string }): Promise<void>;
-  installBuiltin(name: string): Promise<LaneEntry>;
+  remove(name: string, options: { ifHash: string }): Promise<void>;
+  installBuiltin(name: string, expected: { seedHash: string; expect: 'installed' | 'absent'; ifHash?: string }): Promise<LaneEntry>;
   drafts(): Promise<LaneDraftSummary[]>;
   openDraft(open: LaneDraftOpen): Promise<LaneDraft>;
   readDraft(id: string): Promise<LaneDraft>;

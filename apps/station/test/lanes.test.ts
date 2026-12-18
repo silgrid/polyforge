@@ -32,10 +32,13 @@ test('station startup initializes registered enabled workspaces without a workfl
   const wsA = join(root, 'ws-a');
   const wsB = join(root, 'ws-b');
   const wsEmpty = join(root, 'ws-empty');
+  const wsBad = join(root, 'ws-bad');
   const factory = join(root, 'factory');
   await mkdir(workspaceRoot);
   await mkdir(wsA);
   await mkdir(wsB);
+  await mkdir(join(wsBad, '.polyforge/workflows/_installed'), { recursive: true });
+  await writeFile(join(wsBad, '.polyforge/workflows/_installed/manifest.json'), '{broken');
   await mkdir(join(wsEmpty, '.polyforge/workflows/_installed'), { recursive: true });
   await writeFile(join(wsEmpty, '.polyforge/workflows/_installed/manifest.json'), JSON.stringify({ format: 1, builtins: {} }));
   await mkdir(join(factory, 'alpha'), { recursive: true });
@@ -46,7 +49,7 @@ test('station startup initializes registered enabled workspaces without a workfl
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspaceRoot, PF_STATION_PF: join(root, 'missing') });
   config.factoryWorkflows = factory;
-  config.pfCalls = await registeredFolders(state, [wsA, wsB, wsEmpty]);
+  config.pfCalls = await registeredFolders(state, [wsA, wsB, wsEmpty, wsBad]);
   const adapter = { available: async () => false, start: async () => { throw new Error('unexpected session'); } };
   const station = createStation(config, { pi: adapter, claude: adapter });
   t.after(async () => { await station.close(); await rm(root, { recursive: true, force: true }); });
@@ -72,6 +75,12 @@ test('station startup initializes registered enabled workspaces without a workfl
   const list = await request('GET', `/api/lanes?${qs(wsA)}`);
   assert.equal(list.status, 200);
   assert.deepEqual(list.body.lanes.map((row: { name: string }) => row.name), ['alpha']);
+  const badRow = await request('GET', `/api/lanes?${qs(wsBad)}`);
+  assert.deepEqual([badRow.status, badRow.body.code], [422, 'lane-invalid']);
+  await rm(join(wsBad, '.polyforge/workflows/_installed'), { recursive: true, force: true });
+  const recovered = await request('GET', `/api/lanes?${qs(wsBad)}`);
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(recovered.body.lanes.map((row: { name: string }) => row.name), ['alpha']);
   const open = await request('POST', `/api/lanes/drafts?${qs(wsA)}`, { kind: 'new', name: 'draft-a' });
   assert.equal(open.status, 200);
   const cross = await request('GET', `/api/lanes/drafts/${open.body.id}?${qs(wsB)}`);

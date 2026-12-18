@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LaneFiles, LaneHeader } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
-import { parseHeader, relativeFile, validateHeader } from '../model/header.ts';
+import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
 import { withWorkspaceWrite } from './queue.ts';
 
@@ -205,6 +205,52 @@ export async function customDirNames(workspace: string) {
   return entries.filter(e => e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('_')).map(e => e.name).sort();
 }
 
+const PENDING_DIR = /^\.(.+)\.(\d+\.[0-9a-f]{8})\.(tmp|old)$/;
+async function validLaneDir(dir: string, name: string) {
+  try {
+    const files = await loadLane(dir, name);
+    validateHeader(files['LANE.md'], Object.keys(files), name);
+    return true;
+  } catch { return false; }
+}
+/** Finish only this service's interrupted custom replacements; callers hold the workspace write queue. */
+export async function recoverCustomDirs(workspace: string) {
+  const local = localRoot(workspace);
+  if (!existsSync(local)) return;
+  const groups = new Map<string, Map<string, { tmp?: string; old?: string }>>();
+  for (const entry of await readdir(local, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('_')) continue;
+    const match = PENDING_DIR.exec(entry.name);
+    if (!match) continue;
+    const name = match[1]!, suffix = match[2]!, kind = match[3] as 'tmp' | 'old';
+    try { laneName(name); } catch { continue; }
+    let bySuffix = groups.get(name);
+    if (!bySuffix) { bySuffix = new Map(); groups.set(name, bySuffix); }
+    const pair = bySuffix.get(suffix) ?? {};
+    pair[kind] = join(local, entry.name);
+    bySuffix.set(suffix, pair);
+  }
+  for (const [name, bySuffix] of groups) {
+    const target = join(local, name);
+    const entries = [...bySuffix.entries()].flatMap(([suffix, pair]) => [
+      ...(pair.old ? [{ kind: 'old' as const, suffix, path: pair.old }] : []),
+      ...(pair.tmp ? [{ kind: 'tmp' as const, suffix, path: pair.tmp }] : []),
+    ]);
+    let restored: string | undefined;
+    if (!existsSync(target)) {
+      const candidates = [
+        ...entries.filter(e => e.kind === 'old'),
+        ...entries.filter(e => e.kind === 'tmp'),
+      ].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'old' ? -1 : 1) || b.suffix.localeCompare(a.suffix));
+      for (const candidate of candidates) {
+        if (!await validLaneDir(candidate.path, name)) continue;
+        try { await rename(candidate.path, target); restored = candidate.path; } catch { /* leave cleanup */ }
+        if (restored) break;
+      }
+    }
+    for (const entry of entries) if (entry.path !== restored) await rm(entry.path, { recursive: true, force: true });
+  }
+}
 export async function writeCustomDir(workspace: string, name: string, files: LaneFiles) {
   const local = localRoot(workspace);
   await mkdir(local, { recursive: true, mode: 0o755 });
@@ -237,7 +283,14 @@ export async function writeCustomDir(workspace: string, name: string, files: Lan
 }
 
 export async function removeCustomDir(workspace: string, name: string) {
-  await rm(join(localRoot(workspace), name), { recursive: true, force: true });
+  const local = localRoot(workspace);
+  await rm(join(local, name), { recursive: true, force: true });
+  if (!existsSync(local)) return;
+  const suffix = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^\\.${suffix}\\.\\d+\\.[0-9a-f]{8}\\.(tmp|old)$`);
+  for (const entry of await readdir(local, { withFileTypes: true })) {
+    if (entry.isDirectory() && pattern.test(entry.name)) await rm(join(local, entry.name), { recursive: true, force: true });
+  }
 }
 
 export async function archiveCustom(workspace: string, name: string): Promise<string | null> {
@@ -253,6 +306,7 @@ export async function archiveCustom(workspace: string, name: string): Promise<st
 export async function initializeWorkspace(factory: string, workspace: string): Promise<InstalledManifest> {
   if (!workspace) throw new LaneError('lane-invalid', 'workspace is required');
   return withWorkspaceWrite(workspace, async () => {
+    await recoverCustomDirs(workspace);
     const existing = await readManifest(workspace);
     if (existing) return existing;
     const builtins: Record<string, ManifestBuiltin> = {};

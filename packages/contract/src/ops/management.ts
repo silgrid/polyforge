@@ -56,11 +56,12 @@ export function laneClient(transport: (request: CallRequest) => Promise<unknown>
     seeds: async () => (await call(laneOps.seeds, { query }) as { seeds: LaneSeedEntry[] }).seeds,
     catalog: async () => (await call(laneOps.catalog, { query }) as { lanes: LaneVersion[] }).lanes,
     async remove(name, options) {
-      await call(laneOps.remove, {
-        query, body: { name, ...(options?.ifHash !== undefined ? { ifHash: options.ifHash } : {}) },
-      });
+      await call(laneOps.remove, { query, body: { name, ifHash: options.ifHash } });
     },
-    installBuiltin: name => call(laneOps.installBuiltin, { query, body: { name } }) as Promise<LaneEntry>,
+    installBuiltin: (name, expected) => call(laneOps.installBuiltin, {
+      query, body: { name, seedHash: expected.seedHash, expect: expected.expect,
+        ...(expected.ifHash !== undefined ? { ifHash: expected.ifHash } : {}) },
+    }) as Promise<LaneEntry>,
     drafts: async () => (await call(laneOps.drafts, { query }) as { drafts: LaneDraftSummary[] }).drafts,
     openDraft: (open: LaneDraftOpen) => call(laneOps.openDraft, { query, body: open }) as Promise<LaneDraft>,
     readDraft: id => call(laneOps.readDraft, { params: { id }, query }) as Promise<LaneDraft>,

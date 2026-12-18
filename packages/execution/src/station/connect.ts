@@ -324,14 +324,26 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
   async function catalogue() {
-    for (const ws of c.plan().workspaces()) await initializeWorkspace(cfg.workflowsDir, ws);
+    const failed = new Set<string>();
+    for (const ws of c.plan().workspaces()) {
+      try { await initializeWorkspace(cfg.workflowsDir, ws); }
+      catch (error) { failed.add(ws); log(`workflow init ${ws}: ${errorText(error)}`); }
+    }
     for (const project of c.plan().projects()) {
-      const source = lanes(project, false).lanes;
-      const valid: LaneHeader[] = [];
-      for (const { name } of await source.list()) {
-        try { valid.push((await source.read(name)).header); } catch (err) { log(errorText(err)); }
+      let ws = '';
+      try { ws = workspace(project); } catch { /* unmapped project */ }
+      if (failed.has(ws)) { headers.delete(project); continue; }
+      try {
+        const source = lanes(project, false).lanes;
+        const valid: LaneHeader[] = [];
+        for (const { name } of await source.list()) {
+          try { valid.push((await source.read(name)).header); } catch (err) { log(errorText(err)); }
+        }
+        headers.set(project, valid);
+      } catch (error) {
+        headers.delete(project);
+        log(`workflow list ${project}: ${errorText(error)}`);
       }
-      headers.set(project, valid);
     }
   }
   let poll: NodeJS.Timeout | undefined;

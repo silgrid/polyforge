@@ -93,7 +93,9 @@ test('submit checks acceptance and analysis against the current header before re
   assert.match((await submit()).stderr, /no analysis section/);
   assert.ok(!st.seen.some(r => r.method === 'POST'));
   header('none');
-  await workflow({ factory, workspace: factory, version: 1 }).lanes.installBuiltin('demo');
+  const lanes = workflow({ factory, workspace: factory, version: 1 }).lanes;
+  const seed = (await lanes.seeds()).find(s => s.name === 'demo')!;
+  await lanes.installBuiltin('demo', { seedHash: seed.hash, expect: 'installed', ifHash: seed.installedHash! });
   const result = await submit();
   assert.equal(result.code, 0, result.stderr);
   assert.equal(st.seen.at(-1)!.url, '/jobs/w/claim');
