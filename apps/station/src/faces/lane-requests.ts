@@ -32,6 +32,13 @@ export function laneErrorStatus(code: LaneErrorCode, unavailable = 503): number 
   }
 }
 
+export function catalogQuery(q: URLSearchParams): { name: string; version: number } | undefined {
+  if (!q.has('version')) return undefined;
+  const name = q.get('name') ?? '', raw = q.get('version') ?? '';
+  if (!name || !/^[1-9]\d*$/.test(raw)) throw new LaneRequestError('Expected lane name and positive version');
+  return { name, version: Number(raw) };
+}
+
 export const laneErrorCode = (code: LaneErrorCode) => code === 'lane-readonly' ? 'lane-builtin-readonly' : code;
 
 const allowed = (data: LaneBody, keys: readonly string[]) => {

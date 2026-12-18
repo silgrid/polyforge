@@ -49,7 +49,8 @@ const client: LaneClient = {
   },
   async write() { throw new Error('unused'); },
   async publish() { throw new Error('unused'); }, async install() { throw new Error('unused'); }, async seeds() { return []; },
-  async catalog() { return []; }, async remove() { throw new Error('unused'); }, async installBuiltin() { throw new Error('unused'); },
+  async catalog() { return []; }, async catalogRead() { throw new Error('unused'); },
+  async remove() { throw new Error('unused'); }, async installBuiltin() { throw new Error('unused'); },
   async drafts() { return [...drafts.values()].map(draft => ({ id: draft.id, kind: draft.kind, name: draft.name, summary: draft.summary,
     revision: draft.revision, updatedAt: draft.updatedAt, inputPending: draft.input.length > 0 })); },
   async openDraft(open: LaneDraftOpen) {
