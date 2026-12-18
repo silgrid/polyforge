@@ -65,6 +65,7 @@ export type LaneSeedEntry = {
 export type LaneDraftKind = 'new' | 'edit' | 'clone';
 export type LaneDraftBase = { name: string; source: LaneSource; version: number; hash: string; builtin: boolean };
 export type LaneDraftHeader = LaneHeader & { steps: LaneStep[] };
+export type LaneDraftContent = { name: string; summary: string; header: LaneDraftHeader; body: string; files: LaneFiles };
 export type LaneDraftProposal = {
   id: string;
   baseRevision: number;
@@ -93,6 +94,8 @@ export type LaneDraft = {
   input: string;
   revision: number;
   base?: LaneDraftBase;
+  baseline?: LaneDraftContent;
+  previous?: LaneDraftContent;
   createdAt: string;
   updatedAt: string;
 };
