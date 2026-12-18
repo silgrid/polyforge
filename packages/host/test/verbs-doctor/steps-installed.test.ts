@@ -3,7 +3,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { doctorJSON, fakeStation, find, machine, setProject, Temps, writeLane } from './helpers.ts';
+import { doctorJSON, fakeStation, find, initializeLanes, machine, setProject, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 afterEach(() => t.cleanup());
@@ -21,7 +21,9 @@ async function setup() {
       return { body: '{"items":[]}' };
     },
   });
-  return { m: machine(t, st.socket, ['polyforge']), seen };
+  const m = machine(t, st.socket, ['polyforge']);
+  initializeLanes(m.ws.polyforge!, root);
+  return { m, seen };
 }
 
 test('the doctor\'s workspace yaml row: a step no installed or user lane declares is a stale key', T, async () => {

@@ -53,7 +53,11 @@ export function laneRegistry(hub: { doRaw(method: string, path: string, body?: u
 export function readLaneDirectory(dir: string): Promise<LaneRead> {
   return (async () => {
     const name = laneName(basename(dir));
-    const files = await loadLane(dir, name, join(dir, '..'));
+    const parent = join(dir, '..');
+    const workspace = basename(parent) === 'workflows' && basename(join(parent, '..')) === '.polyforge'
+      ? join(parent, '..', '..') : '';
+    if (workspace && existsSync(dir)) return workflow({ factory: parent, workspace, version: 1 }).lanes.read(name);
+    const files = await loadLane(dir, name, parent);
     const header = validateLaneFiles(name, files);
     const hash = contentHash(files);
     return {
@@ -128,7 +132,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
     if (hasCustom) {
       let files: LaneFiles;
       try { files = await loadLane(customDir(name), name); }
-      catch (err) { throw new LaneError('lane-invalid', `lane ${name}: ${errorText(err)}`, { cause: err }); }
+      catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const hash = contentHash(files);
       const labels = await customLabels(workspace);
       return makeRead(files, { name, source: 'workspace', version: 0 }, undefined, {
@@ -164,7 +168,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry }: W
       if (existsSync(customDir(name))) {
         let current: LaneFiles;
         try { current = await loadLane(customDir(name), name); }
-        catch (err) { throw new LaneError('lane-invalid', `lane ${name}: ${errorText(err)}`, { cause: err }); }
+        catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
         return makeRead(current, { name, source: 'workspace', version: 0 }, pin, {
           builtin: false, readonly: false, versionLabel: labels[name] ?? shortHash(pin.hash),
         });

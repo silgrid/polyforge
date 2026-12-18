@@ -13,7 +13,8 @@ test('the pinned workspace snapshot supplies the frozen header, brief and obliga
   const { lanes } = w;
   const original: LaneHeader = { ...header, steps: [{ id: 'work', run: 'session', brief: 'steps/a.md',
     owes: [{ file: 'artifacts/one' }, 'handoff:answer'], access: { files: 'read-only', network: 'off', deny: ['push'] } }] };
-  await lanes.write('demo', { 'LANE.md': formatLane(original, 'first body'), 'steps/a.md': 'first brief' });
+  const current = await lanes.read('demo');
+  await lanes.write('demo', { 'LANE.md': formatLane(original, 'first body'), 'steps/a.md': 'first brief' }, { ifHash: current.hash });
   const { pin } = await lanes.read('demo');
   const claim = w.options.claim!;
   w.options.claim = async wi => ({ ...await claim(wi), pin });
@@ -23,8 +24,9 @@ test('the pinned workspace snapshot supplies the frozen header, brief and obliga
   assert.deepEqual(frozen, original);
   assert.deepEqual(recorded, pin);
   assert.equal(w.calls.at(-1), `pin ${w.wi} ${pin.hash}`);
-  await lanes.write('demo', { 'LANE.md': formatLane(header, 'second body'), 'step.md': 'second brief' });
-  await assert.rejects(w.tools.call(w.owner, '/run/start', { wi: 'another' }), /lane_pin hash/);
+  await lanes.write('demo', { 'LANE.md': formatLane(header, 'second body'), 'step.md': 'second brief' }, { ifHash: pin.hash });
+  const another = await w.tools.call(w.owner, '/run/start', { wi: 'another' });
+  assert.deepEqual(another.lane.header, original);
   assert.deepEqual((await w.start()).lane.header, frozen);
   const start = w.options.sessions!.start;
   w.options.sessions!.start = (p, input, signal) => {

@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LANE_FORMAT } from '@polyforge/contract';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { doctorJSON, fakeStation, find, machine, readyQueueHub, setProject, Temps, writeLane } from './helpers.ts';
+import { doctorJSON, fakeStation, find, initializeLanes, installLane, machine, readyQueueHub, setProject, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -20,6 +20,7 @@ async function settingsEnv(host: string, project: string, lanes: string) {
   const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: readyQueueHub(new Set(['polyforge'])) });
   const m = machine(t, st.socket, ['polyforge'], host);
   if (project) writeFileSync(m.cfgPath, project + '\n', { flag: 'a' });
+  initializeLanes(m.ws.polyforge!, wf);
   return { ...m, wf };
 }
 
@@ -99,6 +100,7 @@ test('TestW433DoctorWorkflowLanesRowUserLanes', T, async () => {
   });
   const m = machine(t, st.socket, ['polyforge']);
   const ws = m.ws.polyforge!;
+  initializeLanes(ws, root);
   const user = join(ws, '.polyforge', 'workflows');
   const ff = join(user, 'feature-full');
   mkdirSync(join(ff, 'steps'), { recursive: true });
@@ -107,7 +109,8 @@ test('TestW433DoctorWorkflowLanesRowUserLanes', T, async () => {
   writeLane(user, 'broken', 'steps:\n  - { id: fix, run: invalid }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workflow lanes');
   assert.equal(status, 'warn');
-  assert.ok(detail.includes('and 1 user lane(s) of the mapped workspaces'), detail);
+  assert.ok(detail.includes('and 2 installed lane(s) across the mapped workspaces'), detail);
+  assert.ok(!detail.includes('not initialized'), detail);
   assert.ok(detail.includes(join(user, 'broken', 'LANE.md')) && detail.includes('fix.run'), detail);
   assert.ok(!detail.includes('WFC-123'), detail);
 });
@@ -164,12 +167,14 @@ test('TestDoctorWorkflowLanesRow', T, async () => {
   assert.ok(row.detail.includes(join(root, 'broken', 'LANE.md')) && row.detail.includes('fix.run'), row.detail);
   root = t.dir('c8-lanes-');
   writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
-  const env = machine(t, (await lanesStation(root)).socket, ['polyforge']).env;
-  row = find((await doctorJSON(env)).doc, 'workflow lanes');
+  const m = machine(t, (await lanesStation(root)).socket, ['polyforge']);
+  initializeLanes(m.ws.polyforge!, root);
+  row = find((await doctorJSON(m.env)).doc, 'workflow lanes');
   assert.equal(row.status, 'warn', row.detail);
   assert.ok(row.detail.includes(`1 lane(s) in ${root} load under workflow contract ${LANE_FORMAT}`) && row.detail.includes('WFC-123') && row.detail.includes('polyforge#7 (lane feature-full)'), row.detail);
   writeLane(root, 'feature-full', 'steps:\n  - { id: fix }\n');
-  row = find((await doctorJSON(env)).doc, 'workflow lanes');
+  installLane(m.ws.polyforge!, root, 'feature-full');
+  row = find((await doctorJSON(m.env)).doc, 'workflow lanes');
   assert.equal(row.status, 'pass', row.detail);
   assert.ok(row.detail.includes('no work item in preparation is bound to a missing lane'));
   const { deadSocket } = await import('./helpers.ts');

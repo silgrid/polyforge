@@ -26,7 +26,7 @@ test('the scoped session gets the current handbook, frozen lane and unread mail 
     steps: [{ id: 'probe', run: 'session', brief: 'probe.md' }] }, '## 硬底线\nfrozen instruction');
   await lanes.write('tiny', { 'LANE.md': md, 'probe.md': 'test' });
   const lane = await lanes.snapshot('tiny', join(root, wi, 'lane'));
-  await lanes.write('tiny', { 'LANE.md': md.replace('frozen', 'edited'), 'probe.md': 'test' });
+  await lanes.write('tiny', { 'LANE.md': md.replace('frozen', 'edited'), 'probe.md': 'test' }, { ifHash: lane.pin.hash });
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const bus = createBus();
   const principal = { kind: 'user' } as const;

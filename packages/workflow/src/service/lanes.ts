@@ -69,7 +69,10 @@ export function lanesAt(factory: string, workspace = '') {
  * listed with its errors, not skipped.
  */
 export async function inspectLanes(factory: string, workspace = ''): Promise<InspectLanes> {
-  statSync(factory);
+  const rootStat = statSync(factory);
+  if (!rootStat.isDirectory()) {
+    throw Object.assign(new Error(`${factory}: not a directory`), { code: 'ENOTDIR', path: factory });
+  }
   if (!workspace) {
     const lanes = workflow({ factory, workspace: factory, version: 1 }).lanes;
     const rows: InspectedLane[] = [];
