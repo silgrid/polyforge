@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { WorkflowPage } from '../src/renderer/pages/WorkflowPage.tsx';
@@ -7,14 +6,12 @@ import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 const query = new URLSearchParams(location.search);
 function Fixture() {
-  const [prompt, show] = useState('');
   return <div className="app-shell" data-theme={query.get('theme') ?? 'light'} style={{ '--shell-rail-width': '224px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
       <WorkflowPage initialWorkspace="/workspace/polyforge" blocked={query.get('blocked') ?? undefined}
-        addWorkspace={() => undefined} onImprove={(_, draft) => show(draft)} />
-      {prompt && <textarea aria-label="对话输入框" value={prompt} readOnly />}
+        addWorkspace={() => undefined} />
     </div></div></div>
     <ToastHost />
   </div>;
