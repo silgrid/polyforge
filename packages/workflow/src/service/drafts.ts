@@ -18,7 +18,7 @@ export type DraftChatPort = {
 };
 export type DraftServiceOptions = { stateDir: string; factory: string; version?: number; chat?: DraftChatPort };
 export { LaneError };
-type StoredDraft = LaneDraft & { proposalAnchors?: Record<string, number> };
+type StoredDraft = LaneDraft & { proposalSignatures?: Record<string, string> };
 const draftIdPattern = /^dr_[0-9a-f]{16}$/;
 const proposalIdPattern = /^pr_[0-9a-f]{16}$/;
 const updateKeys = new Set(['ifRevision', 'name', 'summary', 'header', 'body', 'files', 'conversation', 'input']);
@@ -30,9 +30,10 @@ const hex16 = () => randomBytes(8).toString('hex');
 const nowISO = () => new Date().toISOString();
 const invalid = (message: string, cause?: unknown) => new LaneError('lane-invalid', message, cause === undefined ? undefined : { cause });
 function publicDraft(stored: StoredDraft): LaneDraft {
-  const { proposalAnchors: _anchors, ...draft } = stored;
+  const { proposalSignatures: _signatures, ...draft } = stored;
   return draft;
 }
+const contentSignature = (draft: LaneDraft) => JSON.stringify([draft.name, draft.summary, draft.header, draft.body, draft.files]);
 const normalizeScope = (scope: DraftScope) => {
   if (!scope || typeof scope.workspace !== 'string' || !scope.workspace.trim()) throw invalid('workspace is required');
   return resolve(scope.workspace);
@@ -83,12 +84,14 @@ function validateCandidate(value: unknown): Pick<LaneDraftProposal, 'name' | 'su
   if (typeof value.body !== 'string') throw invalid('候选草稿 body 必须是字符串');
   const header = validateHeaderValue(value.header);
   if (header.lane !== value.name) throw invalid(`目标 header.lane ${String(header.lane)} 与 name ${value.name} 不一致`);
+  header.lane = value.name;
+  header.summary = value.summary;
   const files = validateFiles(value.files);
   let parsed: LaneDraftHeader;
   try {
-    parsed = validateHeader(formatLane({ ...header, lane: value.name }, value.body), Object.keys(files), value.name) as LaneDraftHeader;
+    parsed = validateHeader(formatLane(header, value.body), Object.keys(files), value.name) as LaneDraftHeader;
   } catch (err) { throw invalid(errorText(err), err); }
-  return { name: value.name, summary: value.summary, header: parsed, body: value.body, files };
+  return { name: value.name, summary: value.summary, header: { ...parsed, lane: value.name, summary: value.summary }, body: value.body, files };
 }
 function validateProposalShape(value: unknown): LaneDraftProposal {
   if (!isRecord(value)) throw invalid('建议格式错误');
@@ -220,9 +223,9 @@ export function createDraftService(options: DraftServiceOptions) {
     id?: string; base?: LaneDraftBase; allowBase?: boolean;
   } = {}) {
     const drafts = await listStored(ws);
-    if (drafts.some(draft => draft.id !== opts.id && draft.name === name)) throw new LaneError('lane-conflict', `草稿名称 ${name} 已存在`);
+    if (drafts.some(draft => draft.id !== opts.id && draft.name === name)) throw new LaneError('lane-name-conflict', `草稿名称 ${name} 已存在`);
     if (opts.allowBase && opts.base?.name === name) return;
-    if ((await lanesFor(ws).list()).some(entry => entry.name === name)) throw new LaneError('lane-conflict', `工作流 ${name} 已安装`);
+    if ((await lanesFor(ws).list()).some(entry => entry.name === name)) throw new LaneError('lane-name-conflict', `工作流 ${name} 已安装`);
   }
   async function runSave(ws: string, stored: StoredDraft): Promise<LaneRead> {
     const lanes = lanesFor(ws);
@@ -417,9 +420,9 @@ export function createDraftService(options: DraftServiceOptions) {
         }
         if (!found) throw new LaneError('lane-stale', `建议 ${input.proposalId} 不存在或已过期`);
         const proposal = validateProposalShape(found);
-        const anchor = stored.proposalAnchors?.[input.proposalId];
-        const fresh = anchor === undefined ? proposal.baseRevision === stored.revision : anchor === stored.revision;
-        if (!fresh) throw new LaneError('lane-stale', `建议 ${input.proposalId} 基于旧修订，已过期`);
+        const signature = stored.proposalSignatures?.[input.proposalId];
+        const fresh = signature === undefined ? proposal.baseRevision === stored.revision : signature === contentSignature(stored);
+        if (!fresh) throw new LaneError('lane-stale', `建议 ${input.proposalId} 的工作流内容已变化，已过期`);
         const base = stored.base;
         await assertNameFree(ws, proposal.name, {
           id: stored.id, base, allowBase: stored.kind === 'edit' && base?.name === proposal.name,
@@ -430,6 +433,7 @@ export function createDraftService(options: DraftServiceOptions) {
         next.header = { ...proposal.header, lane: proposal.name };
         next.body = proposal.body;
         next.files = proposal.files;
+        if (next.proposalSignatures) delete next.proposalSignatures[input.proposalId];
         next.revision = stored.revision + 1;
         next.updatedAt = nowISO();
         await writeStored(ws, next);
@@ -443,7 +447,6 @@ export function createDraftService(options: DraftServiceOptions) {
       const message = typeof input.message === 'string' && input.message.trim().length > 0 ? input.message : undefined;
       if (!message && input.retryLast !== true) throw invalid('消息不能为空');
       if (signal.aborted) throw abortError(signal);
-      const contentSignature = (draft: LaneDraft) => JSON.stringify([draft.name, draft.summary, draft.header, draft.body, draft.files]);
       const start = await withLock(ws, async () => {
         const stored = await readStored(ws, id);
         if (stored.revision !== input.ifRevision) {
@@ -517,8 +520,8 @@ export function createDraftService(options: DraftServiceOptions) {
             if (candidate) {
               const proposalId = `pr_${hex16()}`;
               item.proposal = { id: proposalId, baseRevision: start.requestRevision, ...candidate };
-              if (!next.proposalAnchors) next.proposalAnchors = {};
-              next.proposalAnchors[proposalId] = contentSignature(current) === start.contentSignature ? current.revision + 1 : -1;
+              if (!next.proposalSignatures) next.proposalSignatures = {};
+              next.proposalSignatures[proposalId] = start.contentSignature;
             }
             next.conversation.push(item);
           }

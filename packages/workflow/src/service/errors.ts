@@ -1,4 +1,4 @@
-export type LaneErrorCode = 'lane-conflict' | 'lane-invalid' | 'lane-not-found' | 'lane-readonly' | 'lane-stale' | 'lane-unavailable';
+export type LaneErrorCode = 'lane-conflict' | 'lane-name-conflict' | 'lane-invalid' | 'lane-not-found' | 'lane-readonly' | 'lane-stale' | 'lane-unavailable';
 
 export class LaneError extends Error {
   readonly code: LaneErrorCode;

@@ -95,20 +95,24 @@ test('open/update name conflicts, revision CAS and concurrent updates serialize'
   const { factory, stateDir, scope, lanes } = await setup(t);
   await lanes.write('custom', laneFiles('custom'));
   const service = draftService(stateDir, factory);
-  await assert.rejects(service.open(scope, { kind: 'new', name: 'alpha' }), isLaneError('lane-conflict'));
-  await assert.rejects(service.open(scope, { kind: 'new', name: 'custom' }), isLaneError('lane-conflict'));
+  await assert.rejects(service.open(scope, { kind: 'new', name: 'alpha' }), isLaneError('lane-name-conflict'));
+  await assert.rejects(service.open(scope, { kind: 'new', name: 'custom' }), isLaneError('lane-name-conflict'));
   await assert.rejects(service.open(scope, { kind: 'new', name: '../bad' }), isLaneError('lane-invalid'));
   const first = await service.open(scope, { kind: 'new', name: 'one' });
-  await assert.rejects(service.open(scope, { kind: 'new', name: 'one' }), isLaneError('lane-conflict'));
-  await assert.rejects(service.open(scope, { kind: 'clone', name: 'alpha', source: 'beta' }), isLaneError('lane-conflict'));
-  await assert.rejects(service.open(scope, { kind: 'clone', name: 'one', source: 'beta' }), isLaneError('lane-conflict'));
+  await assert.rejects(service.open(scope, { kind: 'new', name: 'one' }), isLaneError('lane-name-conflict'));
+  await assert.rejects(service.open(scope, { kind: 'clone', name: 'alpha', source: 'beta' }), isLaneError('lane-name-conflict'));
+  await assert.rejects(service.open(scope, { kind: 'clone', name: 'one', source: 'beta' }), isLaneError('lane-name-conflict'));
   const edit = await service.open(scope, { kind: 'edit', name: 'custom' });
-  await assert.rejects(service.update(scope, edit.id, { ifRevision: 1, name: 'alpha' }), isLaneError('lane-conflict'));
-  await assert.rejects(service.update(scope, edit.id, { ifRevision: 1, name: 'one' }), isLaneError('lane-conflict'));
+  await assert.rejects(service.update(scope, edit.id, { ifRevision: 1, name: 'alpha', body: 'must not stick' }), isLaneError('lane-name-conflict'));
+  await assert.rejects(service.update(scope, edit.id, { ifRevision: 1, name: 'one' }), isLaneError('lane-name-conflict'));
+  const unchanged = await service.read(scope, edit.id);
+  assert.deepEqual([unchanged.name, unchanged.body, unchanged.revision], ['custom', 'work custom\n', 1]);
   const sameName = await service.update(scope, edit.id, { ifRevision: 1, body: 'edited' });
   assert.equal(sameName.name, 'custom');
   const renamed = await service.update(scope, edit.id, { ifRevision: 2, name: 'custom-renamed' });
   assert.deepEqual([renamed.header.lane, renamed.revision], ['custom-renamed', 3]);
+  const synced = await service.update(scope, edit.id, { ifRevision: renamed.revision, summary: 'synced summary' });
+  assert.deepEqual([synced.name, synced.header.lane, synced.summary, synced.header.summary], ['custom-renamed', 'custom-renamed', 'synced summary', 'synced summary']);
   await assert.rejects(service.update(scope, first.id, { ifRevision: 1, bogus: 1 } as never), isLaneError('lane-invalid'));
   await assert.rejects(service.update(scope, first.id, { ifRevision: 1, body: 42 } as never), isLaneError('lane-invalid'));
   await assert.rejects(service.update(scope, first.id, { ifRevision: 1, files: { '../x.md': 'x' } }), isLaneError('lane-invalid'));
@@ -170,6 +174,11 @@ test('save validates header, briefs and names; preserves drafts on failure', asy
   assert.deepEqual([saved.files['steps/work.md'], saved.files['unused.txt']], ['do work\n', undefined]);
   assert.equal((await service.list(scope)).some(row => row.id === draft.id), false);
   assert.equal((await lanes.read('save-me')).header.lane, 'save-me');
+  const colliding = await service.open(scope, { kind: 'new', name: 'collide', summary: 'c' });
+  const collidingReady = await service.update(scope, colliding.id, { ifRevision: 1, header: { format: 1, lane: 'collide', summary: 'c', steps: [step] }, files: { 'steps/work.md': 'x' } });
+  await lanes.write('collide', laneFiles('collide'));
+  await assert.rejects(service.save(scope, colliding.id, { ifRevision: collidingReady.revision }), isLaneError('lane-name-conflict'));
+  assert.ok(await service.read(scope, colliding.id));
   const badHeader = await service.open(scope, { kind: 'new', name: 'bad-header', summary: 'bad' });
   const updated = await service.update(scope, badHeader.id, {
     ifRevision: 1,
