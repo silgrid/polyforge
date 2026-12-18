@@ -265,8 +265,8 @@ B=$T/bad-node-mac; make_input "$B" "$v3"; repack_file "$B" "$v3" mac out/main/in
 blocked '客户端检查：Mac ASAR 含 .node → 拒绝并指出路径' 'FAIL mac .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
 B=$T/bad-node-linux; make_input "$B" "$v3"; repack_file "$B" "$v3" linux out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
 blocked '客户端检查：Linux ASAR 含 .node → 拒绝并指出路径' 'FAIL linux .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
-ln -s "$B" "$T/bad-link"
-blocked '客户端检查：经目录软链接调用坏包仍拒绝' 'FAIL linux .*sshcrypto-CA0Cccz8\.node' node "$KITDIR/lib/client-package-check.mjs" "$T/bad-link/Polyforge-$v3-linux-amd64.tar.gz"
+ln -s "$KITDIR" "$T/kit-link"
+blocked '客户端检查：经目录软链接调用坏包仍拒绝' 'FAIL linux .*sshcrypto-CA0Cccz8\.node' node "$T/kit-link/lib/client-package-check.mjs" "$B/Polyforge-$v3-linux-amd64.tar.gz"
 B=$T/bad-unpacked; make_input "$B" "$v3"; TMPU=$(mktemp -d); tar -xzf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU"
 mkdir -p "$TMPU/0.3.0-dev/resources/app.asar.unpacked"; : > "$TMPU/0.3.0-dev/resources/app.asar.unpacked/optional.node"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU" 0.3.0-dev; rm -rf "$TMPU"
