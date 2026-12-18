@@ -172,6 +172,10 @@ if [[ ${MODE:-} == dev-publish ]]; then
   check "签名器 $ENVELOPE_MJS 存在" test -f "$ENVELOPE_MJS"
   check "install-mac-dev.sh 模板与 segfetch 存在" test -f "$SITE_TEMPLATE" -a -f "$SEGFETCH"
   dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
+  mac=$FROM/Polyforge-$VERSION-arm64.dmg
+  linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
+  node "$LIB/client-package-check.mjs" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" "$mac" "$linux_client" ||
+    die "dev-publish 客户端包检查失败（见上；$FROM）"
   rm -rf "$CW" "$W/channel-input" "$W/bundle"
   mkdir -p "$W/channel-input" "$W/bundle"
   items=()
@@ -191,8 +195,6 @@ if [[ ${MODE:-} == dev-publish ]]; then
     items+=("$(jq -cn --arg p "${platform/-//}" --arg m "$minc" --arg f "$tar" --arg e "$manifest" \
       '{kind: "native-host", platform: $p, minClient: $m, file: $f, envelope: $e}')")
   done
-  mac=$FROM/Polyforge-$VERSION-arm64.dmg
-  linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
   min_macos=$(dev_mac_min_macos "$mac") || die "读不出 Mac 应用的 minMacOS（$mac）"
   rendered=$W/channel-input/install-mac-dev.sh
   node "$LIB/render-dev-installer.mjs" --template "$SITE_TEMPLATE" --segfetch "$SEGFETCH" --out "$rendered" \

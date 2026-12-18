@@ -14,6 +14,24 @@ pass=0 fail=0
 ok() { local n=$1; shift; if ( "$@" ) > "$T/out" 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL（应成功）%s\n' "$n"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
 rc_is() { local n=$1 want=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$?
   if [[ $rc == "$want" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 rc=%s 得 %s\n' "$n" "$want" "$rc"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
+blocked() { local n=$1 pattern=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$?
+  if [[ $rc == 1 ]] && grep -Eq -- "$pattern" "$T/out"; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 rc=1 且匹配 %s（实际 rc=%s）\n' "$n" "$pattern" "$rc"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
+repack_file() {   # repack_file DIR VERSION linux|mac ASAR_ENTRY...
+  local dir=$1 v=$2 kind=$3 tmp; shift 3; tmp=$(mktemp -d)
+  node "$HERE/asar-fixture.mjs" "$tmp/app.asar" "$@"
+  if [[ $kind == linux ]]; then
+    mkdir -p "$tmp/vol/0.3.0-dev/resources"; cp "$tmp/app.asar" "$tmp/vol/0.3.0-dev/resources/app.asar"
+    tar -czf "$dir/Polyforge-$v-linux-amd64.tar.gz" -C "$tmp/vol" 0.3.0-dev
+    (cd "$dir" && sha256sum "Polyforge-$v-linux-amd64.tar.gz") > "$dir/Polyforge-$v-linux-amd64.tar.gz.sha256"
+  else
+    mkdir -p "$tmp/vol/Polyforge Dev.app/Contents/Resources"
+    info_plist > "$tmp/vol/Polyforge Dev.app/Contents/Info.plist"
+    cp "$tmp/app.asar" "$tmp/vol/Polyforge Dev.app/Contents/Resources/app.asar"
+    tar -cf "$dir/Polyforge-$v-arm64.dmg" -C "$tmp/vol" "Polyforge Dev.app"
+    (cd "$dir" && sha256sum "Polyforge-$v-arm64.dmg") > "$dir/Polyforge-$v-arm64.dmg.sha256"
+  fi
+  rm -rf "$tmp"
+}
 
 mkdir -p "$T/bin" "$T/target" "$T/dmgtools" "$T/home"
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
@@ -88,22 +106,24 @@ export PATH=$T/bin:$PATH
 
 cat > "$T/dmgtools/dmg" <<'DF'
 #!/bin/sh
-touch "$3"
+cp "$2" "$3"
 DF
 cat > "$T/dmgtools/hfsplus" <<'DF'
 #!/bin/sh
-for last; do :; done
-mkdir -p "$last/Polyforge Dev.app/Contents"
-cat > "$last/Polyforge Dev.app/Contents/Info.plist" <<'PLIST'
+image=$2; for last; do :; done
+tar -xf "$image" -C "$last"
+DF
+chmod +x "$T/dmgtools"/*
+export PF_DMG_TOOLS=$T/dmgtools
+info_plist() {
+  cat <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>dev.polyforge.client.dev</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict></plist>
 PLIST
-DF
-chmod +x "$T/dmgtools"/*
-export PF_DMG_TOOLS=$T/dmgtools
+}
 
 make_input() {   # make_input DIR VERSION
   local dir=$1 v=$2 p os arch tmp
@@ -117,10 +137,26 @@ make_input() {   # make_input DIR VERSION
     rm -rf "$tmp"
     (cd "$dir" && sha256sum "polyforge-host-$v-$p.tar") > "$dir/polyforge-host-$v-$p.tar.sha256"
   done
-  head -c 5000 /dev/urandom > "$dir/Polyforge-$v-arm64.dmg"
-  (cd "$dir" && sha256sum "Polyforge-$v-arm64.dmg") > "$dir/Polyforge-$v-arm64.dmg.sha256"
-  head -c 4000 /dev/urandom > "$dir/Polyforge-$v-linux-amd64.tar.gz"
-  (cd "$dir" && sha256sum "Polyforge-$v-linux-amd64.tar.gz") > "$dir/Polyforge-$v-linux-amd64.tar.gz.sha256"
+  write_client_archives "$dir" "$v"
+}
+write_client_archives() {   # write_client_archives DIR VERSION [ASAR_ENTRY...]
+  local dir=$1 v=$2 tmp
+  shift 2
+  local entries=("$@"); [[ ${#entries[@]} -gt 0 ]] || entries=(out/main/index.js out/main/ssh-session-test.js)
+  node "$HERE/asar-fixture.mjs" "$dir/app.asar" "${entries[@]}"
+  tmp=$(mktemp -d); mkdir -p "$tmp/0.3.0-dev/resources"
+  cp "$dir/app.asar" "$tmp/0.3.0-dev/resources/app.asar"
+  tar -czf "$dir/Polyforge-$v-linux-amd64.tar.gz" -C "$tmp" 0.3.0-dev
+  rm -rf "$tmp"
+  tmp=$(mktemp -d); mkdir -p "$tmp/Polyforge Dev.app/Contents/Resources"
+  info_plist > "$tmp/Polyforge Dev.app/Contents/Info.plist"
+  cp "$dir/app.asar" "$tmp/Polyforge Dev.app/Contents/Resources/app.asar"
+  tar -cf "$dir/Polyforge-$v-arm64.dmg" -C "$tmp" "Polyforge Dev.app"
+  rm -rf "$tmp"
+  for f in "Polyforge-$v-arm64.dmg" "Polyforge-$v-linux-amd64.tar.gz"; do
+    (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
+  done
+  rm -f "$dir/app.asar"
 }
 dev_release() {   # dev_release ARGS...
   env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
@@ -159,7 +195,7 @@ ok 'dev-publish dry-run：列出签名/build，不建运行目录' bash -c '
   (( $(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l) == before ))' _ "$KITDIR" "$T" "$v1"
 
 ok 'dev-publish v1：stage → rehearse → publish-vm → prune-vm' dev_release --from "$T/in1"
-R1=$(find "$T/sessions" -mindepth 1 -maxdepth 1 -name "*-286-dev-$today-1-*" | sort | tail -n 1)
+R1=$(for d in "$T/sessions"/*-286-dev-$today-1-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
 ok 'v1：运行目录名、计划四步全 0、无 handoff、无发布状态' bash -c '
   [[ -n $1 && $(awk -F "\t" "!/^#/ { print \$1 }" "$1/steps.tsv" | paste -sd " ") == "stage rehearse publish-vm prune-vm" ]] &&
   [[ $(awk -F "\t" "!/^#/ && \$2 != 0" "$1/steps.tsv" | wc -l) == 0 ]] &&
@@ -221,6 +257,28 @@ rc_is 'dev-publish：v1 不比频道现有的 v2 新 → 失败' 1 dev_release -
 B=$T/bad-in4; v3=0.3.0-dev.$today.3; make_input "$B" "$v3"; rm "$B/polyforge-host-$v3-darwin-arm64.tar"
 rc_is 'dev-publish：输入缺一件 → 失败' 1 dev_release --from "$B"
 ok '失败后 VM 的 dev 指针仍是 v2，发布状态仍未写' bash -c '
+  python3 -I -c "import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"version\"]==sys.argv[2]" "$1/dl/channels/dev/mac/manifest.json" "$2" &&
+  [[ ! -e $3/state/last-release.env && ! -e $3/state/releases.tsv ]]' _ "$VMROOT" "$v2" "$T"
+
+# Client package checks run before signing: ASAR entries, outer/unpacked entries, and missing/unreadable app.asar.
+B=$T/bad-node-mac; make_input "$B" "$v3"; repack_file "$B" "$v3" mac out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
+blocked '客户端检查：Mac ASAR 含 .node → 拒绝并指出路径' 'FAIL mac .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
+B=$T/bad-node-linux; make_input "$B" "$v3"; repack_file "$B" "$v3" linux out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
+blocked '客户端检查：Linux ASAR 含 .node → 拒绝并指出路径' 'FAIL linux .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
+B=$T/bad-unpacked; make_input "$B" "$v3"; TMPU=$(mktemp -d); tar -xzf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU"
+mkdir -p "$TMPU/0.3.0-dev/resources/app.asar.unpacked"; : > "$TMPU/0.3.0-dev/resources/app.asar.unpacked/optional.node"
+tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU" 0.3.0-dev; rm -rf "$TMPU"
+(cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
+blocked '客户端检查：外层 unpacked 含 .node → 拒绝并指出路径' 'FAIL linux .*resources/app\.asar\.unpacked/optional\.node' dev_release --from "$B"
+B=$T/bad-asar; make_input "$B" "$v3"; TMPC=$(mktemp -d); mkdir -p "$TMPC/0.3.0-dev/resources"; printf 'not an asar\n' > "$TMPC/0.3.0-dev/resources/app.asar"
+tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPC" 0.3.0-dev; rm -rf "$TMPC"
+(cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
+blocked '客户端检查：app.asar 不可读 → 拒绝' 'FAIL linux .*unreadable app\.asar' dev_release --from "$B"
+B=$T/bad-missing; make_input "$B" "$v3"; TMPM=$(mktemp -d); mkdir -p "$TMPM/0.3.0-dev/resources"
+tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPM" 0.3.0-dev; rm -rf "$TMPM"
+(cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
+blocked '客户端检查：缺 app.asar → 拒绝' 'FAIL linux .*missing app\.asar' dev_release --from "$B"
+ok '被拒的客户端包没有上线（dev 指针仍是 v2）' bash -c '
   python3 -I -c "import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"version\"]==sys.argv[2]" "$1/dl/channels/dev/mac/manifest.json" "$2" &&
   [[ ! -e $3/state/last-release.env && ! -e $3/state/releases.tsv ]]' _ "$VMROOT" "$v2" "$T"
 

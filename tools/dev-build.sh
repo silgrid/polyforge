@@ -58,11 +58,28 @@ if [[ $mode == client ]]; then
   fi
   [[ -z $rcodesign ]] || pkg_env+=("RCODESIGN=$rcodesign")
   [[ -z $dmg_tools ]] || pkg_env+=("PF_DMG_TOOLS=$dmg_tools")
+  # Build in a throwaway tree: the developer's node_modules may carry native .node builds from install scripts, which
+  # electron-vite would bundle into the app; clean deps as snapshot_deps does, leaving the source tree untouched.
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  tree=$work/tree
+  mkdir -p "$tree"
+  tar -C "$repo" --exclude='./.git' --exclude='node_modules' --exclude='./apps/desktop/release' \
+    --exclude='./apps/desktop/.cache' --exclude='./apps/desktop/out' --exclude='./test-results' -cf - . | tar -xf - -C "$tree"
+  (cd "$tree" && npm ci --include=dev --ignore-scripts --no-audit --no-fund)
+  if [[ ! -e $tree/apps/desktop/node_modules/electron ]]; then
+    mkdir -p "$tree/apps/desktop/node_modules"
+    ln -s ../../../node_modules/electron "$tree/apps/desktop/node_modules/electron"
+  fi
+  (cd "$tree/apps/desktop" && node node_modules/electron/install.js)
+  check=(node "$tree/tools/release/lib/client-package-check.mjs")
+  [[ -z $dmg_tools ]] || check+=(--dmg-tools "$dmg_tools")
   case $os in
     darwin)
-      (cd apps/desktop && "${pkg_env[@]}" npm run package:mac)
-      built=apps/desktop/release/polyforge-client_${client_version}_mac_arm64-adhoc
+      (cd "$tree/apps/desktop" && "${pkg_env[@]}" npm run package:mac)
+      built=$tree/apps/desktop/release/polyforge-client_${client_version}_mac_arm64-adhoc
       delivered=Polyforge-$app_release-arm64
+      "${check[@]}" "$built.dmg"
       mkdir -p -- "$out"
       cp -- "$built.dmg" "$out/$delivered.dmg"
       (cd "$out" && sha256sum "$delivered.dmg") > "$out/$delivered.dmg.sha256"
@@ -70,9 +87,10 @@ if [[ $mode == client ]]; then
       ;;
     linux)
       [[ $(uname -s) == Linux ]] || usage
-      (cd apps/desktop && "${pkg_env[@]}" npm run package:linux)
-      built=apps/desktop/release/polyforge-client_${client_version}_amd64.tar.gz
+      (cd "$tree/apps/desktop" && "${pkg_env[@]}" npm run package:linux)
+      built=$tree/apps/desktop/release/polyforge-client_${client_version}_amd64.tar.gz
       delivered=Polyforge-$app_release-linux-amd64.tar.gz
+      "${check[@]}" "$built"
       mkdir -p -- "$out"
       cp -- "$built" "$out/$delivered"
       (cd "$out" && sha256sum "$delivered") > "$out/$delivered.sha256"

@@ -122,6 +122,36 @@ DBH=$T/dev-build-home
 mkdir -p "$DBH"
 no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
 no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
+DB=$T/devbuild-clean; mkdir -p "$DB/tools/release/lib" "$DB/packages/contract/src" "$DB/apps/desktop" "$DB/node_modules/ssh2/build"
+cp "$KIT/../dev-build.sh" "$DB/tools/"; cp "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$DB/tools/release/lib/"
+cp "$REPO/packages/contract/src/release-order.mjs" "$DB/packages/contract/src/"
+printf '{"name":"polyforge-client","version":"0.3.0"}' > "$DB/apps/desktop/package.json"
+printf 'sentinel\n' > "$DB/node_modules/ssh2/build/sshcrypto.node"
+mkdir -p "$T/db-bin"
+cat > "$T/db-bin/npm" <<'SH'
+#!/bin/sh
+echo "$PWD $*" >> "$LOGFILE"
+if [ "$1" = ci ]; then mkdir -p node_modules/electron; printf 'console.log("electron-install")\n' > node_modules/electron/install.js; exit 0; fi
+if [ "$1" = run ] && [ "$2" = package:linux ]; then
+  mkdir -p release .asar/0.3.0-dev/resources
+  if [ -n "${BAD_NATIVE:-}" ]; then node "$ASAR_HELPER" .asar/app.asar out/main/chunks/x.node; else node "$ASAR_HELPER" .asar/app.asar out/main/index.js; fi
+  cp .asar/app.asar .asar/0.3.0-dev/resources/app.asar
+  tar -czf release/polyforge-client_0.3.0_amd64.tar.gz -C .asar 0.3.0-dev; rm -rf .asar; exit 0
+fi
+exit 1
+SH
+chmod +x "$T/db-bin/npm"
+SHGT=$T/db-home; mkdir -p "$SHGT"
+ok 'dev-build.sh client：在临时树以 --ignore-scripts 清理依赖并装 Electron，交付前检查无 .node' bash -c '
+  out=$(env HOME="$1" PATH="$2:$PATH" LOGFILE="$3" ASAR_HELPER="$4" bash "$5/tools/dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.9 2>&1) || { echo "$out"; exit 1; }
+  [[ $out == *"OK linux "*"0 .node"* ]] && test -f "$1/.polyforge/dev-builds/client/Polyforge-0.3.0-dev.20261217.9-linux-amd64.tar.gz" &&
+  test -f "$6/node_modules/ssh2/build/sshcrypto.node" &&
+  grep -q "ci --include=dev --ignore-scripts --no-audit --no-fund" "$3" &&
+  grep -q "run package:linux" "$3" && ! grep -q "$6" "$3"' _ "$SHGT" "$T/db-bin" "$T/db-npm.log" "$HERE/channel/asar-fixture.mjs" "$DB" "$DB"
+ok 'dev-build.sh client：成品含 .node 时在交付前失败，不写产物' bash -c '
+  ! env HOME="$1" PATH="$2:$PATH" LOGFILE="$3" ASAR_HELPER="$4" BAD_NATIVE=1 bash "$5/tools/dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.10 > "$3.bad" 2>&1 &&
+  [[ ! -e "$1/.polyforge/dev-builds/client/Polyforge-0.3.0-dev.20261217.10-linux-amd64.tar.gz" ]] &&
+  grep -qF "out/main/chunks/x.node" "$3.bad"' _ "$SHGT" "$T/db-bin" "$T/db-npm.log" "$HERE/channel/asar-fixture.mjs" "$DB"
 ok '开发频道版本选择：读 index/manifest 当天最大 N 加 1，读不到从 1 起' node --test "$HERE/dev-channel-version.test.mjs"
 
 # ---------------------------------------------------------------- a throwaway signing key
