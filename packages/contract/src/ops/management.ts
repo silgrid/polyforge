@@ -1,7 +1,7 @@
 import { op } from '../op.ts';
 import { client, type CallRequest } from '../client.ts';
 import type {
-  LaneChatInput, LaneClient, LaneDraft, LaneDraftOpen, LaneDraftSummary, LaneDraftUpdate,
+  LaneCatalogDetail, LaneChatInput, LaneClient, LaneDraft, LaneDraftOpen, LaneDraftSummary, LaneDraftUpdate,
   LaneEntry, LaneRead, LaneSeedEntry, LaneVersion,
 } from '../lane.ts';
 
@@ -55,6 +55,12 @@ export function laneClient(transport: (request: CallRequest) => Promise<unknown>
     },
     seeds: async () => (await call(laneOps.seeds, { query }) as { seeds: LaneSeedEntry[] }).seeds,
     catalog: async () => (await call(laneOps.catalog, { query }) as { lanes: LaneVersion[] }).lanes,
+    catalogRead: async (name, version) => {
+      const params = scope(); params.set('name', name); params.set('version', String(version));
+      const answer = await call(laneOps.catalog, { query: params }) as { detail?: LaneCatalogDetail };
+      if (!answer?.detail) throw new Error('Lane catalog detail missing');
+      return answer.detail;
+    },
     async remove(name, options) {
       await call(laneOps.remove, { query, body: { name, ifHash: options.ifHash } });
     },

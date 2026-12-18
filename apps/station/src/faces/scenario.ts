@@ -4,7 +4,7 @@ import { createDraftService, type DraftChatPort } from '@polyforge/workflow';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
-import { LaneRequestError, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
+import { LaneRequestError, catalogQuery, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
 import { authorize } from '@polyforge/identity';
 import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
@@ -115,7 +115,12 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
             case laneOps.list: return { lanes: await lanes.list() };
             case laneOps.read: return await lanes.read(name(query.get('name')));
             case laneOps.seeds: return { seeds: await lanes.seeds() };
-            case laneOps.catalog: return { lanes: await lanes.catalog() };
+            case laneOps.catalog: {
+              const detail = catalogQuery(query);
+              if (!detail) return { lanes: await lanes.catalog() };
+              const catalog = lanes as typeof lanes & { catalogRead(name: string, version: number): Promise<unknown> };
+              return { detail: await catalog.catalogRead(detail.name, detail.version) };
+            }
             case laneOps.write: {
               const p = payload();
               await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
@@ -154,6 +159,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
               return await requireDrafts().chat(scope, params.id ?? '', payload() as unknown as LaneChatInput, signal);
           }
         } catch (error) {
+          if (error instanceof LaneRequestError) throw failure(400, error.message);
           if (error instanceof LaneError) {
             const status = laneErrorStatus(error.code, row === laneOps.install ? 502 : 503);
             throw failure(status, error.message, { code: laneErrorCode(error.code),
