@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { WorkRow, Workspace } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
@@ -8,6 +8,8 @@ import { WorkstationMenu } from './WorkstationMenu.tsx';
 import { ConnectionBar } from './ConnectionBar.tsx';
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
+import { fileEdits } from '@polyforge/ui/files/model';
+import { registerRefreshParticipant } from './refresh-check.ts';
 import { PrepDecision, ReleaseDecision, RunPane } from '@polyforge/ui/execution';
 import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
@@ -101,6 +103,20 @@ const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartb
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 export function App({ transport }: { transport: BrowserTransport }) {
   const state = useDesktop({ transport });
+  const composerRef = useRef(state.composers);
+  composerRef.current = state.composers;
+  useEffect(() => {
+    const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
+    const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => {
+      const current = composerRef.current;
+      if (!current) return false;
+      for (const composer of current.sessions.values()) {
+        if (composer.draft.trim() || composer.attachments.length || composer.references.length) return true;
+      }
+      return false;
+    } });
+    return () => { offFiles(); offComposer(); };
+  }, []);
   // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   // The 运行态 panel offers the shell's own workstation's models (its settings scope).
@@ -265,8 +281,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>}
         {workflowsOpen && <div className="shell-center-page">
           <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
-            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
-            onImprove={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined} />
+            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction} />
         </div>}
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
@@ -362,7 +377,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       entryDown={liveCheckRow.status !== 'online' || link.down}
       onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
       onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
-    {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate bridge={nativeRemote} />}
+    {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate key={connection?.key ?? origin} bridge={nativeRemote} hostKey={connection?.key ?? origin} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}
