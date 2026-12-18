@@ -1,133 +1,160 @@
-import { useEffect, useState } from 'react';
-import { LANE_FORMAT, type LaneClient, type LaneEntry, type LaneFiles } from '@polyforge/contract';
-import { formatLane, laneName, splitLane, validateHeader } from '@polyforge/workflow/model';
-import { LaneGraph } from './graph.tsx';
-import { LaneForm, type Draft } from './form.tsx';
-
-export type WorkflowEditorProps = { client: LaneClient; readOnly?: boolean; registry?: boolean; onAnalyze?: (lane: string) => void };
-
-function template(lane: string): Draft {
-  return {
-    header: {
-      format: LANE_FORMAT, lane, summary: lane,
-      steps: [{ id: 'start', run: 'session', brief: 'steps/start.md' }],
-    },
-    files: {},
-    body: ['目标', '正常路径', '步骤', '何时问人', '硬底线', '返工与停票'].map(title => `## ${title}\n\n`).join(''),
-  };
-}
-
-const labels = { factory: '工厂', workspace: '本工作空间', registry: 'AIHub 可安装' };
-
-export function WorkflowEditor({ client, readOnly, registry = true, onAnalyze }: WorkflowEditorProps) {
-  const [query, filter] = useState('');
-  const [entries, setEntries] = useState<LaneEntry[]>([]);
-  const [draft, setDraft] = useState<Draft>();
-  const [name, setName] = useState('');
+import { useEffect, useRef, useState } from 'react';
+import { errorText, type LaneDraft, type LaneRead } from '@polyforge/contract';
+import { Button, ConfirmDialog, Dialog, Field } from '../kit/components/index.ts';
+import { ChatPanel, useDraftChat } from './chat.tsx';
+import { useDraftSession } from './draft.ts';
+import { LaneForm, issueList, validateDraft } from './form.tsx';
+import { laneName } from '@polyforge/workflow/model';
+import type { WorkflowCreateDialogProps, WorkflowDraftEditorProps } from './types.ts';
+import './workflow.css';
+const nameErrorOf = (value: string) => {
+  const target = value.trim();
+  if (!target) return '请填写工作流名称';
+  if (!/^[a-z][a-z0-9-]*$/.test(target)) return '名称需以小写字母开头，只含小写字母、数字和连字符';
+  try { laneName(target); } catch { return '名称需以小写字母开头，只含小写字母、数字和连字符'; }
+  return '';
+};
+export function WorkflowCreateDialog({ client, mode, source, initialName, initialInput, onOpened, onClose }: WorkflowCreateDialogProps) {
+  const [name, setName] = useState(mode === 'clone' ? (initialName ?? (source ? `${source.name}-copy` : '')) : '');
+  const [summary, setSummary] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [nameError, setNameError] = useState('');
   const [error, setError] = useState('');
-  const lane = draft?.header.lane;
-  const local = (id: string) => entries.some(e => e.name === id && e.source === 'workspace');
-  const exists = (id: string) => entries.some(e => e.name === id && e.source !== 'registry');
-  useEffect(() => {
-    setDraft(undefined);
-    client.list().then(setEntries, err => setError(String(err)));
-  }, [client]);
-
-  async function act(operation: () => Promise<string>) {
-    setBusy(true);
-    setError('');
-    setMessage('');
+  const openedRef = useRef<LaneDraft | undefined>(undefined);
+  async function create() {
+    if (busy) return;
+    const target = name.trim(), invalid = nameErrorOf(target);
+    if (invalid) { setNameError(invalid); return; }
+    if (mode === 'clone' && !source) { setError('缺少克隆来源'); return; }
+    setBusy(true); setError(''); setNameError('');
     try {
-      setMessage(await operation());
-    } catch (err) {
-      setError(String(err));
+      let draft = openedRef.current;
+      if (!draft) {
+        draft = await client.openDraft(mode === 'clone' ? { kind: 'clone', name: target, source: source!.name }
+          : { kind: 'new', name: target, summary: summary.trim() });
+        openedRef.current = draft;
+      }
+      if (initialInput) draft = await client.writeDraft(draft.id, { ifRevision: draft.revision, input: initialInput });
+      onOpened(draft);
+    } catch (caught) {
+      const text = errorText(caught);
+      if (/冲突|重名|已存在|同名|conflict|exists/i.test(text)) setNameError(text); else setError(text);
     } finally { setBusy(false); }
   }
-  async function open(id: string) {
-    const { header, files } = await client.read(id);
-    setDraft({ header, files, body: splitLane(files['LANE.md']).body });
-    return '';
-  }
-  async function create(copy: boolean) {
-    const id = laneName(name.trim());
-    if (exists(id)) throw new Error('该名称已存在');
-    if (copy && lane) {
-      await client.copy(lane, id);
-      setEntries(await client.list());
-      await open(id);
-    } else setDraft(template(id));
-    setName('');
-    return copy ? '已复制' : '新建后请保存';
-  }
-  async function save({ header, body, files }: Draft) {
-    const md = formatLane(header, body);
-    validateHeader(md, Object.keys(files), header.lane);
-    const selected: LaneFiles = { 'LANE.md': md };
-    for (const step of header.steps) if (step.brief) selected[step.brief] = files[step.brief];
-    await client.write(header.lane, selected);
-    setEntries(await client.list());
-    return '已保存到本工作空间';
-  }
-  async function install({ name: id, version }: LaneEntry) {
-    if (local(id) && !confirm(`覆盖本工作空间的 ${id}？`)) return '';
-    await client.install(id, version);
-    setEntries(await client.list());
-    await open(id);
-    return `已安装 ${id} v${version}`;
-  }
-  return <fieldset disabled={busy} style={{ border: 0, minWidth: 0 }} className="lane-editor">
-    <style>{`.lane-editor textarea{display:block;box-sizing:border-box;width:100%;font:inherit;font-family:monospace}
-      .lane-editor :is(button,label,details){margin:4px;display:inline-block}
-      .lane-editor details,.lane-editor label:has(textarea){display:block}
-      .lane-editor :is(input,select){margin-inline-start:6px;max-width:100%}
-      .lane-editor fieldset{min-width:0;margin-block:8px;border:1px solid currentColor;border-radius:6px}`}</style>
-    {(!readOnly || !lane) && <nav className="wf-list" aria-label="工作流列表">
-      <input aria-label="搜索工作流" type="search" placeholder="搜索工作流" value={query} onChange={e => filter(e.target.value)} />
-      <section aria-label="已安装">
-      {!entries.length && !error && <p>还没有工作流：新建一条，或在工作空间的 .polyforge/workflows/ 里加一条。</p>}
-    {(['factory', 'workspace', 'registry'] as const).filter(source => source !== 'registry' || registry && !readOnly).map(source => <div key={source}>
-      <strong>{labels[source]}</strong>
-      {entries.filter(row => row.source === source && row.name.toLowerCase().includes(query.trim().toLowerCase())).map(row => source === 'registry'
-        ? <button key={row.name} onClick={() => act(() => install(row))}>安装 {row.name} v{row.version}</button>
-        : <button key={row.name} aria-pressed={lane === row.name} onClick={() => act(() => open(row.name))}>{row.name}{readOnly && source === 'workspace' && ' · 本地'}</button>)}
-    </div>)}
-    </section></nav>}
-    {!readOnly && <><label>新车道名<input value={name} onChange={e => setName(e.target.value)}/></label>
-    <button onClick={() => act(() => create(false))}>新建</button>
-    <button disabled={!lane || !exists(lane)} onClick={() => act(() => create(true))}>复制</button></>}
-    <div role="status">{message}</div>
-    {error && <p role="alert">{error} <button onClick={() => act(async () => { setEntries(await client.list()); return ''; })}>重试</button></p>}
-    {draft && lane && <>
-      <section aria-label="工作流详情">
-      <h3>{lane}</h3>
-      {exists(lane) && onAnalyze && <button onClick={() => onAnalyze(lane)}>分析</button>}
-      {readOnly ? <>
-        <button data-back-action onClick={() => setDraft(undefined)}>返回列表</button>
-        <section aria-label={`${lane} 步骤图`}><LaneGraph steps={draft.header.steps}/></section>
-        <p>{draft.header.summary}</p><pre>{draft.body}</pre>
-        {draft.header.steps.map(step => <details key={step.id}><summary>{step.id}</summary>
-          {step.access && <pre>{JSON.stringify(step.access, null, 2)}</pre>}
-          {step.brief && <pre>{draft.files[step.brief]}</pre>}
-        </details>)}
-      </> : <>
-      <button onClick={() => act(() => save(draft))}>保存</button>
-      {registry && <button disabled={!exists(lane)} onClick={() => act(async () => {
-        const result = await client.publish(lane);
-        setEntries(await client.list());
-        return `已发布 ${result.name} v${result.version}`;
-      })}>发布</button>}
-      <button disabled={!local(lane)} onClick={() => act(async () => {
-        if (!confirm(`删除 ${lane} 的工作空间副本？`)) return '';
-        await client.reset(lane);
-        setDraft(undefined);
-        setEntries(await client.list());
-        return '已恢复';
-      })}>恢复</button>
-      <LaneForm key={lane} draft={draft} update={next => { setDraft(next); setMessage(''); }}/>
-      </>}
-      </section>
-    </>}
-  </fieldset>;
+  return <Dialog title={mode === 'clone' ? '克隆工作流' : '新建工作流'} onClose={() => { if (!busy) onClose(); }}
+    onSubmit={() => void create()} footer={<>
+      <Button onClick={onClose} disabled={busy}>取消</Button>
+      <Button kind="primary" type="submit" busy={busy}>{busy ? '正在创建…' : '创建'}</Button>
+    </>}>
+    {mode === 'clone' && <p className="wf-source-note">{source
+      ? `来源：${source.name}${source.builtin ? '（内置）' : ''}。克隆保留正文、说明和高级字段，保存前不改原件。` : '缺少克隆来源'}</p>}
+    <Field label="工作流名称" hint={mode === 'clone' ? '为新工作流取一个名称。' : '以小写字母开头，可使用小写字母、数字和连字符。'} error={nameError}>
+      <input aria-label="工作流名称" autoFocus value={name} disabled={busy} placeholder="例如 docs-review"
+        onChange={event => { setName(event.target.value); setNameError(''); setError(''); }}/>
+    </Field>
+    {mode === 'new' && <Field label="说明"><textarea aria-label="说明" rows={3} value={summary} disabled={busy} placeholder="这个工作流要完成什么？"
+      onChange={event => { setSummary(event.target.value); setError(''); }}/></Field>}
+    {error && <div className="wf-error" role="alert"><p>{error}</p><Button size="small" onClick={() => void create()} disabled={busy}>重试</Button></div>}
+  </Dialog>;
 }
+export function WorkflowDraftEditor(props: WorkflowDraftEditorProps) {
+  const { client, draftId, models, onBack, onSaved, onDiscarded, registerRefresh } = props;
+  const session = useDraftSession(client, draftId);
+  const chat = useDraftChat(client, models, { change: session.change, flush: session.flush, adopt: session.adopt, hold: session.hold, snapshot: session.snapshot });
+  const { draft, load, loadError, retryLoad, saveState, saveError } = session;
+  const [folded, setFolded] = useState(false);
+  const [busy, setBusy] = useState<'save' | 'discard' | 'back' | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [existing, setExisting] = useState<string[]>([]);
+  const [done, setDone] = useState<'saved' | 'discarded' | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.allSettled([client.list(), client.drafts()]).then(([lanes, drafts]) => {
+      if (cancelled) return;
+      const names = new Set<string>();
+      if (lanes.status === 'fulfilled') for (const entry of lanes.value) names.add(entry.name);
+      if (drafts.status === 'fulfilled') for (const item of drafts.value) if (item.id !== draftId) names.add(item.name);
+      setExisting([...names]);
+    });
+    return () => { cancelled = true; };
+  }, [client, draftId]);
+  useEffect(() => {
+    if (!registerRefresh) return;
+    return registerRefresh({ id: `workflow-draft:${draftId}`, dirty: () => session.dirty(), flush: () => session.flush() });
+  }, [registerRefresh, client, draftId]);
+  async function save() {
+    if (!draft || busy) return;
+    const list = issueList(validateDraft(draft, existing), draft.header.steps);
+    if (list.length) { setActionError(`请先修正：${list.join('；')}`); return; }
+    setActionError(''); setBusy('save');
+    await chat.abortAndWait();
+    const saved = await session.flush(), current = session.snapshot();
+    if (!saved || !current) { setActionError(saveError || '草稿未能保存，请重试。'); setBusy(null); return; }
+    try {
+      const entry = await client.saveDraft(draftId, { ifRevision: current.revision });
+      setDone('saved'); onSaved(entry as unknown as LaneRead);
+    } catch (caught) { setActionError(errorText(caught)); }
+    finally { setBusy(null); }
+  }
+  async function discard() {
+    if (!draft || busy) return;
+    setBusy('discard'); setActionError('');
+    await chat.abortAndWait(); await session.pause();
+    try {
+      const current = session.snapshot();
+      await client.deleteDraft(draftId, current ? { ifRevision: current.revision } : undefined);
+      setConfirmDiscard(false); setDone('discarded'); onDiscarded();
+    } catch (caught) { setConfirmDiscard(false); session.hold(false); setActionError(errorText(caught)); }
+    finally { setBusy(null); }
+  }
+  async function back() {
+    if (busy || !draft) return;
+    setBusy('back'); setActionError('');
+    await chat.abortAndWait();
+    const saved = await session.flush(); setBusy(null);
+    if (!saved) { setActionError(saveError || '草稿尚未保存，请重试后再返回。'); return; }
+    onBack();
+  }
+  if (done) return <section className="wf-editor" aria-label="工作流编辑页"><p role="status">{done === 'saved' ? '保存成功，草稿已删除。' : '草稿已放弃。'}</p></section>;
+  if (load === 'loading') return <section className="wf-editor" aria-label="工作流编辑页"><p role="status">正在读取草稿…</p></section>;
+  if (load === 'error' || !draft) return <section className="wf-editor" aria-label="工作流编辑页">
+    <p role="alert" className="wf-error">{loadError || '无法读取草稿'}</p>
+    <div className="wf-detail-actions"><Button onClick={retryLoad}>重试</Button><Button onClick={onBack}>返回</Button></div>
+  </section>;
+  const kind = { new: '新建', edit: '编辑', clone: '克隆' }[draft.kind], sourceName = draft.base?.name;
+  const heading = draft.kind === 'clone' && sourceName ? `${kind}工作流 · ${sourceName} → ${draft.name || '未命名'}`
+    : draft.kind === 'edit' && sourceName ? `${kind}工作流 · ${sourceName}${draft.name !== sourceName ? ` → ${draft.name || '未命名'}` : ''}`
+      : `${kind}工作流 · ${draft.name || '未命名'}`;
+  const status = saveState === 'saving' ? '草稿保存中…' : saveState === 'error' ? saveError : saveState === 'saved' ? '草稿已保存' : '';
+  return <section className="wf-editor" aria-label="工作流编辑页">
+    <header className="wf-editor-head">
+      <Button kind="plain" onClick={() => void back()} busy={busy === 'back'}>‹ 工作流</Button>
+      <h1>{heading}</h1><span className="wf-pill">草稿</span>
+      <Button className="wf-push" onClick={() => setFolded(value => !value)}>{folded ? '展开 AI 对话' : '收起 AI 对话'}</Button>
+    </header>
+    <div className={`wf-editor-workspace${folded ? ' folded' : ''}`}>
+      <ChatPanel draft={draft} models={models} chat={chat} folded={folded} disabled={busy !== null} onInput={value => session.change({ input: value })}/>
+      <article className="wf-editor-main"><fieldset className="wf-fieldset" disabled={busy !== null}>
+        <LaneForm draft={draft} models={models} existingNames={existing} change={session.change}/>
+      </fieldset></article>
+    </div>
+    <footer className="wf-editor-foot">
+      <div className="wf-foot-status">
+        {status && <span role="status">{status}</span>}
+        {saveState === 'error' && <Button size="small" onClick={() => void session.retrySave()}>重试保存</Button>}
+        {chat.notice && <span className="wf-applied-note">{chat.notice}</span>}
+        {actionError && <p className="wf-error" role="alert">{actionError}</p>}
+      </div>
+      <div className="wf-foot-actions">
+        <Button onClick={() => void back()} busy={busy === 'back'}>返回</Button>
+        <Button kind="danger" disabled={busy !== null} onClick={() => setConfirmDiscard(true)}>放弃草稿</Button>
+        <Button kind="primary" busy={busy === 'save'} disabled={busy === 'discard' || busy === 'back'} onClick={() => void save()}>保存到本地</Button>
+      </div>
+    </footer>
+    {confirmDiscard && <ConfirmDialog title="放弃草稿？" message="放弃这份草稿和对话？已安装的工作流不受影响。"
+      confirmLabel="确认放弃" danger busy={busy === 'discard'} onConfirm={() => void discard()} onCancel={() => { if (busy !== 'discard') setConfirmDiscard(false); }}/>}
+  </section>;
+}
+export const WorkflowEditor = WorkflowDraftEditor;
+export type WorkflowEditorProps = WorkflowDraftEditorProps;
