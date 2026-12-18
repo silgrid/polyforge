@@ -180,4 +180,3 @@ export function missingLanesText(rows: readonly LaneMissing[]): string {
   const parts = rows.map((m) => `${m.slug || m.id} (lane ${m.bundle})`);
   return `WFC-123: ${rows.length} queued work item(s) bound to a lane outside their workspace's lane set — a claim refuses them and they stay queued: ${parts.join(', ')}; re-bind each to a lane of the set (pf file edit <wi> --bundle <lane>) or cancel it`;
 }
-
