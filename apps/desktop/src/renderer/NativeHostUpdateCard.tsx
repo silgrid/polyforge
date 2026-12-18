@@ -81,6 +81,7 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
   const refreshRequestedRef = useRef(false);
   const refreshBusyRef = useRef(false);
   const autoStoppedRef = useRef(false);
+  const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkBusyRef = useRef(false);
   const reloadRef = useRef(reloadPage);
   reloadRef.current = reloadPage;
   const running = active(progress);
@@ -110,11 +111,12 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
   }
 
   function applyProgress(next: NativeProgress, scope: number) {
-    if (scope !== scopeRef.current || refreshRequestedRef.current) return;
+    if (scope !== scopeRef.current || refreshRequestedRef.current || terminalRef.current) return;
     if (next.status === 'running') trackingRef.current = true;
     const tracked = trackingRef.current;
     setProgress(next);
     if (done[next.status]) {
+      terminalRef.current = true;
       trackingRef.current = false;
       if (next.status === 'committed' && tracked) void requestRefresh(scope);
     }
@@ -127,11 +129,15 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
     refreshRequestedRef.current = false;
     refreshBusyRef.current = false;
     autoStoppedRef.current = false;
+    terminalRef.current = false; pollBusyRef.current = false; checkBusyRef.current = false;
     setCandidate(null); setProgress(null); setHidden(undefined); setRefreshBlocked(undefined);
     const current = () => live && scope === scopeRef.current;
-    const check = () => void bridge.update('check').then(reply => {
-      if (current() && reply.ok) setCandidate(reply.prepared ?? null);
-    }, () => {});
+    const check = () => {
+      if (!current() || checkBusyRef.current) return;
+      checkBusyRef.current = true;
+      void bridge.update('check').then(reply => { if (current() && reply.ok) setCandidate(reply.prepared ?? null); }, () => {})
+        .finally(() => { if (scope === scopeRef.current) checkBusyRef.current = false; });
+    };
     void bridge.update('poll').then(reply => {
       if (!current()) return;
       if (reply.ok && active(reply.progress)) applyProgress(reply.progress!, scope);
@@ -149,11 +155,14 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
     if (!running) return;
     const scope = scopeRef.current;
     const timer = setInterval(() => {
-      if (scope !== scopeRef.current || refreshRequestedRef.current || autoStoppedRef.current) return;
+      if (scope !== scopeRef.current || pollBusyRef.current || refreshRequestedRef.current || autoStoppedRef.current) return;
+      pollBusyRef.current = true;
       void bridge.update('poll').then(reply => {
-        if (scope !== scopeRef.current || !reply.ok || !reply.progress) return;
+        if (scope !== scopeRef.current) return;
+        pollBusyRef.current = false;
+        if (!reply.ok || !reply.progress) return;
         applyProgress(reply.progress, scope);
-      }, () => {});
+      }, () => { if (scope === scopeRef.current) pollBusyRef.current = false; });
     }, 2_000);
     return () => clearInterval(timer);
   }, [bridge, hostKey, running]);
@@ -171,7 +180,7 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
         if (reply.code === 'cancelled') return;
         throw new Error(reply.message ?? '未能启动更新。');
       }
-      trackingRef.current = true;
+      trackingRef.current = true; terminalRef.current = false;
       autoStoppedRef.current = false;
       setRefreshBlocked(undefined);
       setProgress({ status: 'running', events: [] });
