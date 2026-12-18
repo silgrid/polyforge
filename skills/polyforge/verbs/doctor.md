@@ -85,10 +85,13 @@ does not print the object.
 
 `pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` checks
 format 1 headers and referenced briefs, not the reasoning in a workflow.
-Pass lane directories to check them offline. Without them, the station supplies
-the factory root for the specified workspace or the one containing the current
-directory. `pf workflows show` reads one lane. See `verbs/workflow.md` for
-editing and installing copies.
+Pass lane directories to check them offline without initializing or writing a
+workspace. Without them, the station supplies the package root and the check
+reads the installed lane set of the specified workspace or the one containing
+the current directory; an uninitialized workspace and an initialized empty
+manifest are reported distinctly, never silently replaced by package files.
+`pf workflows show` reads one installed lane or an offline directory. See
+`verbs/workflow.md` for editing and installing copies.
 
 ## The checks
 
@@ -99,8 +102,8 @@ editing and installing copies.
 | `workspace mapping` | Each hub has usable enabled mappings. An unbound hub still serves reads. | Map the project in Settings › Workspaces. Check nested roots and duplicate hub/project mappings. |
 | `workspace dirs` | every mapped workspace pre-exists as a directory | the missing path(s), named |
 | `workspace yaml` | This report name identifies the project step settings check in `config.toml`. | Review stale step IDs, undeclared parameters and placeholder models against the effective `LANE.md`. |
-| `workflow lanes` | the installed lanes the daemon runs work items on (its workflows dir) and every mapped workspace's user lanes (`.polyforge/workflows/<lane>/`) load through the one lane loader under the workflow contract — the same judgement as `pf workflows validate` — and no work item in preparation of a mapped project is bound to a lane its lane set does not carry (the installed lanes, the workspace's user lanes); `skip` while the daemon does not answer | `fail` naming every `WFC-*` defect of an installed lane with its file:line and YAML path (a claim on such a lane is refused); `warn` naming every defect of a user lane (`WFC-122` included: only that lane is unavailable) and listing each queued work item bound to a missing lane (`WFC-123`: a claim refuses it and it stays queued) — fix the user lane, re-bind the work item (`pf file edit <wi> --bundle <lane>`) or cancel it |
-| `lanes available` | every mapped project has a lane to run work items on — one of the host's installed lanes or a user lane of its workspace; `skip` while the daemon does not answer | `warn` naming each project with no lane — add one in the workspace (`.polyforge/workflows/`) or on the host page (工作流) |
+| `workflow lanes` | the daemon's package lane seeds (its workflows dir) and every mapped workspace's installed lane set (built-in content library plus custom `.polyforge/workflows/<lane>/`) load through the one lane loader under the workflow contract — the same judgement as `pf workflows validate` — and no work item in preparation of a mapped project is bound to a lane its installed set does not carry; the same row separately validates package seeds and each mapped workspace's installed set, diagnosing an uninitialized workspace or an initialized empty manifest rather than falling back to package files; `skip` while the daemon does not answer | `fail` naming every `WFC-*` defect of a package seed with its file:line and YAML path (a claim on such a lane is refused); `warn` naming every defect of an installed lane (`WFC-122` included: only that lane is unavailable), any uninitialized/empty workspace diagnosis, and listing each queued work item bound to a missing lane (`WFC-123`: a claim refuses it and it stays queued) — fix the installed lane, re-bind the work item (`pf file edit <wi> --bundle <lane>`) or cancel it |
+| `lanes available` | every mapped project has a lane to run work items on — one of its mapped workspace's installed lanes (built-ins or custom); `skip` while the daemon does not answer | `warn` naming each project with no lane — add one in the workspace (`.polyforge/workflows/`) or on the host page (工作流), or reinstall a built-in lane |
 | `aihub projects` | every mapped project is known to aihub and readable with the api key (its ready-queue read — the project-member face the daemon uses; no admin role needed) | the project AND its workspace, named (an ambiguous inverse or duplicate surfaces through the config check, both workspaces named) |
 | `workspace repo clones` | no uncovered uncommitted change or unpushed local commit in the `.repo/` git clones of every existing mapped workspace and their linked worktrees (see below); `warn` at most — never `fail`, never moves the exit code; `skip` naming the unit and its reason when the covering WI state could not be read | the clone AND its owning workspace, named, with the remediation (see below) |
 | `light verification fallbacks` | Reports when a light verification needed full checks. | Review the plan diagnostics and repository declarations. |
@@ -140,8 +143,9 @@ An unknown step, undeclared parameter or placeholder first candidate is a
 warning. Correct the ID, declare the parameter in the lane header or remove
 its project value in Settings. A parameter value must be one line of at
 most 256 bytes. If the station reports no workflows directory, configured
-step keys are unchecked, not validated. An unreadable factory root fails
-the check; an unreadable workspace lane set warns for that workspace.
+step keys are unchecked, not validated. An unreadable package root fails
+the check; an unreadable workspace installed set warns for that workspace,
+and an uninitialized or initialized-empty workspace is diagnosed there.
 A missing project `memory_policy` warns and uses the built-in default.
 Use Settings › Workspaces to supply it; the check does not write it.
 

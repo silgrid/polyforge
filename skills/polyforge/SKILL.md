@@ -13,7 +13,7 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — `pf workflows`, this host's installed lanes and their state (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — `pf workflows`, this host's locally installed lanes and their state (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -119,9 +119,9 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈在哪 | `verbs/feedback.md` (preview → the user reviews and agrees → `pf feedback issue` prints the GitHub link the user opens and submits) | GitHub (the user's browser) |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
-| write or edit a workflow / 编写或修改车道 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | workspace |
-| restore the factory lane / keep my version / delete my workflow / publish or install a workflow / 换成出厂版本 / 保留我的 / 删掉我的工作流 / 发布工作流 / 安装工作流 | `verbs/workflow.md` (工作流 view; confirm before replacing a workspace copy) | host page |
-| what workflows are there / what's installed / which lanes did I change / is there a new factory version / 有哪些工作流 / 装了哪些工作流 / 出厂版本有没有更新 | `verbs/workflow.md` (`pf workflows`) | CLI |
+| write or edit a workflow / clone a workflow / work in a draft / 编写或修改车道 / 克隆车道 / 编辑草稿 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | workspace (drafts on host page) |
+| delete or reinstall a workflow / update a built-in workflow / install from AIHub / 删掉我的工作流 / 重装工作流 / 更新内置工作流 / 从 AIHub 安装工作流 | `verbs/workflow.md` (工作流 page; built-ins are read-only in place, update/reinstall/delete are explicit, no share button) | host page |
+| what workflows are installed / is there a built-in update / 有哪些工作流 / 装了哪些工作流 / 内置工作流有没有更新 | `verbs/workflow.md` (`pf workflows`) | CLI |
 | install or upgrade / 装机或升级 | See docs/getting-started.md and docs/install.md | host page |
 | register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces; see docs/reference/config.md | host page |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
@@ -254,7 +254,8 @@ Nine standing rules, binding on every polyforge session:
    `experience.*` / `fact.*`. Locally a workspace holds only `.repo/`
    (clones), `capsules/` (daemon-managed), `.polyforge/`
    (polyforge-generated only, plus `.polyforge/workflows/<lane>/`: the
-   workspace's own workflow lanes) and `scratch/` — disposable output in
+   workspace's installed/custom workflow lanes; underscore entries under
+   `.polyforge/workflows/` are station-managed) and `scratch/` — disposable output in
    fixed categories (polyforge#121), no loose file at its top level:
    `scratch/raw/` for raw data (batch JSON, logs, downloaded archives,
    history exports), whoever writes it — one directory per run, named

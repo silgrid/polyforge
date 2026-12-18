@@ -11,13 +11,31 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
-import { errorText } from '@polyforge/kernel';
 import { wistatus } from '@polyforge/contract/host';
 import type { cli as wire } from '@polyforge/contract/host';
 import { laneRegistry, workflow } from './index.ts';
+import { contentDir, contentPath, localRoot, manifestFile, readManifest } from './installed.ts';
 
 /** One lane set's reads (the lanes face of `workflow()`). */
 export type LaneSet = ReturnType<typeof workflow>['lanes'];
+
+export type InspectedLane = {
+  name: string;
+  source: string;
+  dir: string;
+  header: LaneHeader | null;
+  errors: string[];
+  hash?: string;
+  builtin?: boolean;
+};
+
+export type InspectState = 'package' | 'uninitialized' | 'empty' | 'initialized';
+
+export type InspectLanes = InspectedLane[] & {
+  state: InspectState;
+  manifest?: string;
+  content?: string;
+};
 
 /**
  * The Cell mapping's project→workspace view the lane reads resolve
@@ -45,26 +63,56 @@ export function lanesAt(factory: string, workspace = '') {
 
 /**
  * inspectLanes: one lane set's entries with each lane's header or its
- * contract errors (a lane that does not load is listed with its errors,
- * not skipped).
+ * contract errors. Without a workspace it judges the package seeds; with
+ * one it reports the true installed content directories and the workspace
+ * state (uninitialized, empty or initialized). A lane that does not load is
+ * listed with its errors, not skipped.
  */
-export async function inspectLanes(factory: string, workspace = '') {
+export async function inspectLanes(factory: string, workspace = ''): Promise<InspectLanes> {
   statSync(factory);
-  const lanes = lanesAt(factory, workspace);
-  const entries = await lanes.list();
-  return Promise.all(entries.map(async ({ name, source }) => {
-    const dir = source === 'workspace' ? join(workspace, '.polyforge', 'workflows', name) : join(factory, name);
-    try {
-      return { name, source, dir, header: (await lanes.read(name)).header, errors: [] as string[] };
-    } catch (e) {
-      return { name, source, dir, header: null, errors: [`${join(dir, 'LANE.md')}: ${errorText(e)}`] };
+  if (!workspace) {
+    const lanes = workflow({ factory, workspace: factory, version: 1 }).lanes;
+    const rows: InspectedLane[] = [];
+    for (const seed of await lanes.seeds()) {
+      const dir = join(factory, seed.name);
+      if (seed.error) {
+        rows.push({ name: seed.name, source: 'factory', dir, header: null, errors: [`${join(dir, 'LANE.md')}: ${seed.error}`], builtin: true });
+      } else {
+        rows.push({
+          name: seed.name, source: 'factory', dir, header: seed.header ?? null, errors: [],
+          hash: seed.hash, builtin: true,
+        });
+      }
     }
-  }));
+    return Object.assign(rows, { state: 'package' as const });
+  }
+  const manifest = await readManifest(workspace);
+  const lanes = workflow({ factory, workspace, version: 1 }).lanes;
+  const rows: InspectedLane[] = [];
+  for (const entry of await lanes.list()) {
+    const dir = entry.builtin
+      ? (entry.hash ? contentPath(workspace, entry.hash) : manifestFile(workspace))
+      : join(localRoot(workspace), entry.name);
+    if (entry.error) {
+      rows.push({
+        name: entry.name, source: entry.source, dir, header: null,
+        errors: [`${join(dir, 'LANE.md')}: ${entry.error}`],
+        ...(entry.hash ? { hash: entry.hash } : {}), ...(entry.builtin ? { builtin: true } : {}),
+      });
+    } else {
+      rows.push({
+        name: entry.name, source: entry.source, dir, header: entry.header ?? null, errors: [],
+        ...(entry.hash ? { hash: entry.hash } : {}), ...(entry.builtin ? { builtin: true } : {}),
+      });
+    }
+  }
+  const state: InspectState = manifest === null ? 'uninitialized' : rows.length === 0 ? 'empty' : 'initialized';
+  return Object.assign(rows, { state, manifest: manifestFile(workspace), content: contentDir(workspace) });
 }
 
 /** The headers of every lane of one set that loads (contract errors skip the lane). */
-export async function laneHeaders(factory: string, workspace: string) {
-  return (await inspectLanes(factory, workspace)).flatMap(l => l.header ?? []);
+export function laneHeaders(factory: string, workspace: string) {
+  return inspectLanes(factory, workspace).then(rows => rows.flatMap(l => l.header ?? []));
 }
 
 /** The mapping's workspace of one project ('' when it maps none). */
@@ -80,14 +128,9 @@ export function projectLaneSets(root: string, plan: ProjectMap) {
 // Missing or unreadable lanes never exempt a work item from preparation.
 export function requiresAcceptance(lane: LaneHeader | null) { return lane?.acceptance !== 'none'; }
 
-/** The lane of one bound ticket, cached per project/bundle: null when it is off the set or unreadable. */
+/** The lane of one bound ticket: null when it is off the set or unreadable. */
 export function laneResolver(f: { workflowsDir: string }, plan: ProjectMap) {
-  const cache = new Map<string, Promise<LaneHeader | null>>();
-  return (project: string, bundle: string) => {
-    const key = `${project}/${bundle}`;
-    if (!cache.has(key)) cache.set(key, laneFor(f.workflowsDir, plan, project, bundle));
-    return cache.get(key)!;
-  };
+  return (project: string, bundle: string) => laneFor(f.workflowsDir, plan, project, bundle);
 }
 
 /** One bundle's header on the set the mapping resolves for its project (null when it is off the set or unreadable). */

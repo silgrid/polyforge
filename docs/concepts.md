@@ -127,7 +127,9 @@ on each action, not just the identity of the host running the ticket.
 
 A directory on a work machine, registered in Settings. The layout convention
 applies at registration: workspace notes, `.repo/` clones for humans,
-`capsules/` for work items and `scratch/` for disposable output in fixed categories
+`capsules/` for work items, `.polyforge/workflows/` installed workflows
+(user lanes under `<lane>/`; underscore entries are station-managed) and
+`scratch/` for disposable output in fixed categories
 (`raw/` kept 3 days, `tasks/` and `sessions/` kept 14 days, one directory
 per run, no loose file at its top level).
 `pf doctor` reports stray entries and stale batches; `--prune-scratch`
@@ -178,12 +180,14 @@ a small documentation change; and **epic** — one work item per epic,
 following verify-children → sync → build → review → verify → publish →
 merge → wrap. Integration, rehearsal and release are separate lanes.
 
-A **host
-Bundle** is the software distribution, including read-only factory lanes.
-Install a published lane from AIHub or copy a factory lane into the
-workspace to customize it. Your copy wins by name. There is no upstream
-merge. Reset removes that copy; reinstalling takes a chosen version again.
-See [authoring a bundle](bundles.md).
+All workflows are installed locally in the workspace: the host Bundle's
+built-in lanes are seeded into the local installed set on first initialization
+and are read-only there, while custom lanes and AIHub installs are independent
+editable copies. There is no factory group, shadowing override or reset: clone
+or edit under a new name, update or reinstall a built-in explicitly, and
+deleting one survives a host upgrade. Drafts stay outside the installed set
+and are not claimed until explicitly saved or installed. See [authoring a
+bundle](bundles.md).
 
 ### Gate
 
@@ -282,8 +286,13 @@ that Bundle. See [release](reference/release.md).
 `pf submit` requests work on this host. Claim is the act of taking a ready
 item for execution. `pf run start` freezes the lane and project settings,
 including step parameters, skips and model choices. `pf override` changes
-only the ticket's copy. Recovery uses the pinned version or matching local
-content; a different lane of the same name is not an acceptable replacement.
+only the ticket's copy. The pin names the source, name, version and full
+content hash (including shared briefs): installed built-ins use `factory`
+version 1, custom and AIHub copies use `workspace` version 0, and old
+`registry` pins keep their exact archive version. Recovery uses that exact
+content from the local content library or registry; a missing original fails
+explicitly and a different lane of the same name is not an acceptable
+replacement.
 
 ### Machine identity and conversations (cross-machine face)
 

@@ -1,79 +1,381 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { contentHash, workflow, type LaneFiles } from '../index.ts';
+import {
+  contentHash, initializeWorkspace, inspectLanes, readLaneDirectory, shortHash, workflow, LaneError, type LaneFiles, type LaneRegistry,
+} from '../index.ts';
 
-const factory = join(import.meta.dirname, '../../../workflows');
+const realFactory = join(import.meta.dirname, '../../../workflows');
 
-test('all factory definitions freeze with real briefs at their declared paths', async t => {
-  const workspace = await mkdtemp(join(tmpdir(), 'factory-'));
-  t.after(() => rm(workspace, { recursive: true, force: true }));
-  const { lanes } = workflow({ workspace, factory, version: 1 });
-  const names = (await readdir(factory, { withFileTypes: true })).filter(d => d.isDirectory() && !d.name.startsWith('_'));
-  assert.equal(names.length, 6);
-  assert.equal((await lanes.list()).length, names.length);
-  for (const { name } of names) {
-    const dest = join(workspace, name);
-    const { header } = await lanes.snapshot(name, dest);
-    assert.equal(header.lane, name);
-    for (const { brief } of header.steps) {
-      if (brief) assert.ok((await readFile(join(dest, brief), 'utf8')).trim());
+async function temp(t: { after(fn: () => unknown): void }, prefix: string) {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function laneFiles(name: string, shared = true, extra = ''): LaneFiles {
+  const steps = [
+    { id: 'work', run: 'session', brief: 'steps/work.md' },
+    ...(shared ? [{ id: 'sync', run: 'tool:sync', brief: '_shared/steps/sync.md' }] : []),
+  ];
+  return {
+    'LANE.md': `---\nformat: 1\nlane: ${name}\nsummary: lane ${name}\nsteps: ${JSON.stringify(steps)}\n---\nwork ${name}${extra}\n`,
+    'steps/work.md': `do ${name}${extra}\n`,
+    ...(shared ? { '_shared/steps/sync.md': `sync shared${extra}\n` } : {}),
+  };
+}
+
+async function makeFactory(t: { after(fn: () => unknown): void }, names = ['alpha', 'beta']) {
+  const factory = await temp(t, 'factory-');
+  for (const name of names) {
+    const files = laneFiles(name);
+    for (const [path, body] of Object.entries(files)) {
+      const dest = join(factory, path.startsWith('_shared/') ? path : join(name, path));
+      await mkdir(join(dest, '..'), { recursive: true });
+      await writeFile(dest, body);
     }
   }
+  return factory;
+}
+
+async function writeFactoryLane(factory: string, name: string, shared = true, extra = '') {
+  const files = laneFiles(name, shared, extra);
+  for (const [path, body] of Object.entries(files)) {
+    const dest = join(factory, path.startsWith('_shared/') ? path : join(name, path));
+    await mkdir(join(dest, '..'), { recursive: true });
+    await writeFile(dest, body);
+  }
+  return files;
+}
+
+function memoryRegistry(files: Record<string, LaneFiles[]>) {
+  const calls: { list: number; archive: string[]; publish: string[]; install: string[] } = { list: 0, archive: [], publish: [], install: [] };
+  let failInstall = false;
+  const registry: LaneRegistry = {
+    async list() { calls.list++; return Object.entries(files).flatMap(([name, versions]) => versions.map((_, i) => ({ name, version: i + 1 }))); },
+    async archive(name, version) {
+      calls.archive.push(`${name}@${version}`);
+      const row = files[name]?.[version - 1];
+      if (!row) throw new Error(`missing archive ${name}@${version}`);
+      return { ...row };
+    },
+    async publish(name, copy) { calls.publish.push(name); (files[name] ??= []).push({ ...copy }); return { name, version: files[name].length }; },
+    async install(name, version) {
+      calls.install.push(`${name}@${version}`);
+      if (failInstall) { failInstall = false; throw new Error('project registry offline'); }
+    },
+  };
+  return { registry, calls, failInstall: (value: boolean) => { failInstall = value; } };
+}
+
+test('all factory definitions materialize on initialize with shared briefs and an atomic manifest', async t => {
+  const workspace = await temp(t, 'factory-');
+  const manifest = await initializeWorkspace(realFactory, workspace);
+  const names = (await readdir(realFactory, { withFileTypes: true })).filter(d => d.isDirectory() && !d.name.startsWith('_')).map(d => d.name).sort();
+  assert.equal(names.length, 6);
+  assert.deepEqual(Object.keys(manifest.builtins).sort(), names);
+  for (const name of names) assert.equal(manifest.builtins[name]!.state, 'installed');
+  const { lanes } = workflow({ workspace, factory: realFactory, version: 1 });
+  const list = await lanes.list();
+  assert.deepEqual(list.map(l => l.name), names);
+  for (const row of list) {
+    assert.equal(row.builtin, true);
+    assert.equal(row.readonly, true);
+    assert.equal(row.source, 'factory');
+    assert.equal(row.version, 1);
+    assert.ok(row.hash && row.versionLabel && row.header);
+  }
+  for (const name of names) {
+    const dest = join(workspace, 'snapshot', name);
+    const { header } = await lanes.snapshot(name, dest);
+    assert.equal(header.lane, name);
+    for (const { brief } of header.steps) if (brief) assert.ok((await readFile(join(dest, brief), 'utf8')).trim());
+  }
+  const dev = await lanes.read('develop');
+  assert.ok(dev.files['_shared/steps/review.md']);
+  const raw = JSON.parse(await readFile(join(workspace, '.polyforge/workflows/_installed/manifest.json'), 'utf8'));
+  assert.equal(raw.format, 1);
+  const entries = await readdir(join(workspace, '.polyforge/workflows/_installed/content'));
+  assert.equal(entries.filter(n => !n.startsWith('.')).length, names.length);
+  assert.deepEqual((await readdir(join(workspace, '.polyforge/workflows/_installed'))).filter(n => n.includes('.tmp')), []);
 });
 
-test('handbook and lane edits shadow factory files until reset', async t => {
-  const workspace = await mkdtemp(join(tmpdir(), 'workspace-'));
-  t.after(() => rm(workspace, { recursive: true, force: true }));
-  const root = join(workspace, 'factory');
+test('handbook stays editable locally; initialization is idempotent and never republishes over an existing manifest', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'workspace-');
+  const root = await temp(t, 'handbook-');
   await mkdir(join(root, '_butler'), { recursive: true });
   await writeFile(join(root, '_butler/handbook.md'), 'factory');
-  const { handbook } = workflow({ workspace, factory: root, version: 1 });
+  const { handbook } = workflow({ workspace: root, factory: root, version: 1 });
   assert.equal(await handbook.read(), 'factory');
   await handbook.write('custom');
   assert.equal(await handbook.read(), 'custom');
   await handbook.reset();
   assert.equal(await handbook.read(), 'factory');
+
+  await initializeWorkspace(factory, workspace);
+  const before = await readFile(join(workspace, '.polyforge/workflows/_installed/manifest.json'), 'utf8');
+  await writeFile(join(factory, 'alpha', 'LANE.md'), laneFiles('alpha', true, ' v2')['LANE.md']!);
+  await initializeWorkspace(factory, workspace);
+  assert.equal(await readFile(join(workspace, '.polyforge/workflows/_installed/manifest.json'), 'utf8'), before);
   const { lanes } = workflow({ workspace, factory, version: 1 });
-  const original = await lanes.read('develop');
-  const files = { ...original.files, 'LANE.md': original.files['LANE.md'] + '\nedit' };
-  await lanes.write('develop', files);
-  assert.equal((await lanes.read('develop')).pin.source, 'workspace');
-  await lanes.copy('develop', 'mine');
-  const copy = await lanes.read('mine');
-  assert.match(copy.files['LANE.md'], /edit/);
-  assert.equal(copy.header.lane, 'mine');
-  await assert.rejects(lanes.write('mine', { 'LANE.md': copy.files['LANE.md'] }), /brief/);
-  await assert.rejects(lanes.reset('..'));
-  await lanes.reset('develop');
-  assert.deepEqual(await lanes.read('develop'), original);
+  const alphaMd = (await lanes.read('alpha')).files['LANE.md']!;
+  assert.doesNotMatch(alphaMd, /v2/);
+  assert.match(alphaMd, /work alpha/);
 });
 
-test('install records the selected version and gives the workspace an independent editable copy', async t => {
-  const workspace = await mkdtemp(join(tmpdir(), 'registry-'));
-  t.after(() => rm(workspace, { recursive: true, force: true }));
-  const files: LaneFiles = {
-    'LANE.md': '---\nlane: tiny\nformat: 1\nsummary: tiny\nsteps: [{id: test, run: session, brief: test.md}]\n---\n',
-    'test.md': 'run',
-  };
-  let installed = 0;
-  const registry = {
-    async list() { return [{ name: 'tiny', version: 2 }]; },
-    async archive() { return { ...files }; },
-    async install(name: string, version: number) { assert.equal(name, 'tiny'); installed = version; },
-    async publish(name: string, copy: LaneFiles) { assert.equal(copy['test.md'], 'edit'); return { name, version: 3 }; },
-  };
-  const { lanes } = workflow({ workspace, factory, version: 1, registry });
-  assert.ok((await lanes.list()).some(row => row.source === 'registry' && row.version === 2));
-  await lanes.install('tiny', 2);
-  assert.equal(installed, 2);
-  await lanes.write('tiny', { ...files, 'test.md': 'edit' });
-  assert.equal((await lanes.publish('tiny')).version, 3);
-  const pin = { name: 'tiny', source: 'registry', version: 2, hash: contentHash(files) } as const;
-  assert.deepEqual((await lanes.snapshot('tiny', join(workspace, 'frozen'), pin)).pin, pin);
-  assert.equal((await lanes.read('tiny')).files['test.md'], 'edit');
-  await lanes.reset('tiny');
-  await assert.rejects(lanes.read('tiny'));
+test('uninitialized workspaces: pure reads and directory validation never write or fall back to package files', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'uninit-');
+  const { lanes } = workflow({ workspace, factory, version: 1 });
+  const inspected = await inspectLanes(factory, workspace);
+  assert.equal(inspected.state, 'uninitialized');
+  assert.deepEqual([...inspected], []);
+  const seeds = await lanes.seeds();
+  assert.deepEqual(seeds.map(s => [s.name, s.status]), [['alpha', 'available'], ['beta', 'available']]);
+  assert.deepEqual(await lanes.list(), []);
+  await assert.rejects(lanes.read('alpha'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+  assert.equal(existsSync(join(workspace, '.polyforge')), false);
+  // Package directory validation and explicit directory reads do not initialize the workspace.
+  const packageRead = await readLaneDirectory(join(factory, 'alpha'));
+  assert.equal(packageRead.header.lane, 'alpha');
+  assert.equal(packageRead.pin.source, 'factory');
+  assert.equal(packageRead.pin.version, 1);
+  assert.equal(existsSync(join(workspace, '.polyforge')), false);
+  assert.equal(existsSync(join(factory, '.polyforge')), false);
+  // An empty manifest is initialized and is distinct from uninitialized.
+  const empty = await temp(t, 'empty-');
+  await mkdir(join(empty, '.polyforge/workflows/_installed'), { recursive: true });
+  await writeFile(join(empty, '.polyforge/workflows/_installed/manifest.json'), JSON.stringify({ format: 1, builtins: {} }));
+  assert.equal((await inspectLanes(factory, empty)).state, 'empty');
+  assert.equal((await inspectLanes(factory, workspace)).state, 'uninitialized');
+});
+
+test('an interrupted initialization retries to completion and preserves the complete old set', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'retry-');
+  const seed = laneFiles('alpha');
+  const hash = contentHash(seed);
+  // Simulate a crash after one content object landed but before the manifest was published.
+  const partial = join(workspace, '.polyforge/workflows/_installed/content', hash.slice(7));
+  await mkdir(partial, { recursive: true });
+  await writeFile(join(partial, 'LANE.md'), seed['LANE.md']!);
+  const manifest = await initializeWorkspace(factory, workspace);
+  assert.equal(manifest.builtins.alpha?.state, 'installed');
+  assert.equal(manifest.builtins.beta?.state, 'installed');
+  const content = await readdir(join(workspace, '.polyforge/workflows/_installed/content'));
+  assert.equal(content.filter(n => !n.startsWith('.')).length, 2);
+  const { lanes } = workflow({ workspace, factory, version: 1 });
+  assert.equal((await lanes.read('alpha')).files['steps/work.md'], 'do alpha\n');
+  assert.equal((await lanes.read('beta')).files['LANE.md'], laneFiles('beta')['LANE.md']!);
+  // Two concurrent initializations serialize to one valid manifest.
+  const second = await temp(t, 'retry2-');
+  const manifestPath = join(second, '.polyforge/workflows/_installed/manifest.json');
+  const [a, b] = await Promise.all([initializeWorkspace(factory, second), initializeWorkspace(factory, join(second, '.'))]);
+  assert.deepEqual(a, b);
+  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).format, 1);
+});
+
+test('upgrade keeps old built-ins and custom copies; explicit update changes only the named lane; deletion never resurrects', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'upgrade-');
+  await initializeWorkspace(factory, workspace);
+  const { lanes } = workflow({ workspace, factory, version: 1 });
+  const oldAlpha = await lanes.read('alpha');
+  const oldBeta = await lanes.read('beta');
+  await lanes.remove('beta', { ifHash: oldBeta.hash });
+  await assert.rejects(lanes.read('beta'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+
+  // A release changes both the header and the shared brief.
+  await writeFactoryLane(factory, 'alpha', true, ' release-b');
+  await writeFactoryLane(factory, 'beta', true, ' release-b');
+  await initializeWorkspace(factory, workspace);
+  assert.deepEqual((await lanes.read('alpha')).files, oldAlpha.files);
+  assert.deepEqual((await lanes.seeds()).map(s => [s.name, s.status]), [['alpha', 'update'], ['beta', 'available']]);
+  assert.equal((await lanes.read('alpha')).update?.hash, contentHash(laneFiles('alpha', true, ' release-b')));
+  await assert.rejects(lanes.read('beta'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+
+  const updated = await lanes.installBuiltin('alpha');
+  assert.equal(updated.hash, contentHash(laneFiles('alpha', true, ' release-b')));
+  assert.match((await lanes.read('alpha')).files['_shared/steps/sync.md']!, /release-b/);
+  await assert.rejects(lanes.read('beta'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+  const restored = await lanes.snapshot('alpha', join(workspace, 'old-pin'), { ...oldAlpha.pin });
+  assert.equal(restored.pin.hash, oldAlpha.hash);
+  assert.equal(await readFile(join(workspace, 'old-pin/_shared/steps/sync.md'), 'utf8'), 'sync shared\n');
+  const reinstalled = await lanes.installBuiltin('beta');
+  assert.equal(reinstalled.hash, contentHash(laneFiles('beta', true, ' release-b')));
+  assert.equal((await lanes.seeds()).every(s => s.status === 'installed'), true);
+});
+
+test('same-name custom lanes are preserved as conflict, built-ins are read-only, and edits check ifHash', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'conflict-');
+  const custom = join(workspace, '.polyforge/workflows/alpha');
+  const files = laneFiles('alpha', true, ' my-custom');
+  await mkdir(join(custom, 'steps'), { recursive: true });
+  await mkdir(join(custom, '_shared/steps'), { recursive: true });
+  for (const [path, body] of Object.entries(files)) await writeFile(join(custom, path), body);
+  const manifest = await initializeWorkspace(factory, workspace);
+  assert.equal(manifest.builtins.alpha?.state, 'conflict');
+  assert.equal(manifest.builtins.beta?.state, 'installed');
+  const { lanes } = workflow({ workspace, factory, version: 1 });
+  const row = await lanes.read('alpha');
+  assert.equal(row.builtin, false);
+  assert.equal(row.pin.source, 'workspace');
+  assert.match(row.files['LANE.md']!, /my-custom/);
+  assert.equal((await lanes.read('beta')).builtin, true);
+  const seeds = await lanes.seeds();
+  assert.equal(seeds.find(s => s.name === 'alpha')?.status, 'conflict');
+  await assert.rejects(lanes.installBuiltin('alpha'), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict');
+  await assert.rejects(lanes.write('beta', laneFiles('beta')), (err: unknown) => err instanceof LaneError && err.code === 'lane-readonly');
+  const alphaHash = row.hash;
+  const edited = { ...row.files, 'steps/work.md': 'edited\n' };
+  await assert.rejects(lanes.write('alpha', edited), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict');
+  await assert.rejects(lanes.write('alpha', edited, { ifHash: 'sha256:' + '0'.repeat(64) }), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict');
+  await lanes.write('alpha', edited, { ifHash: alphaHash });
+  assert.equal((await lanes.write('alpha', edited, { ifHash: alphaHash }).then(() => 'ok', (e: LaneError) => e.code)), 'lane-conflict');
+  assert.equal((await lanes.read('alpha')).files['steps/work.md'], 'edited\n');
+  // The custom stays editable even after removing the conflict marker.
+  await assert.rejects(lanes.remove('beta', { ifHash: 'wrong' }), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict');
+  await lanes.remove('alpha', { ifHash: contentHash(edited) });
+  assert.equal((await lanes.seeds()).find(s => s.name === 'alpha')?.status, 'available');
+});
+
+test('registry installs are independent editable copies, recover old pins, distinguish local vs registration failure, and retry', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'registry-');
+  await initializeWorkspace(factory, workspace);
+  const tiny = laneFiles('tiny', false);
+  const registry = memoryRegistry({ tiny: [tiny], alpha: [laneFiles('alpha')] });
+  const { lanes } = workflow({ workspace, factory, version: 1, registry: registry.registry });
+  await assert.rejects(lanes.install('alpha', 1), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict');
+  registry.failInstall(true);
+  await assert.rejects(lanes.install('tiny', 1), (err: unknown) => err instanceof LaneError && err.code === 'lane-unavailable' && /project registration failed/.test(err.message));
+  assert.ok(existsSync(join(workspace, '.polyforge/workflows/tiny/LANE.md')));
+  const installed = await lanes.install('tiny', 1);
+  assert.deepEqual(installed, { name: 'tiny', version: 1, registered: true });
+  assert.deepEqual(registry.calls.install, ['tiny@1', 'tiny@1']);
+  const row = await lanes.read('tiny');
+  assert.equal(row.pin.source, 'workspace');
+  assert.equal(row.pin.version, 0);
+  assert.equal(row.builtin, false);
+  assert.equal(row.versionLabel, '1');
+  const originalPin = { ...row.pin };
+  const edited = { ...row.files, 'steps/work.md': 'edit\n' };
+  await lanes.write('tiny', edited, { ifHash: row.hash });
+  assert.equal((await lanes.publish('tiny')).version, 2);
+  assert.equal(registry.calls.publish.at(-1), 'tiny');
+  const old = await lanes.snapshot('tiny', join(workspace, 'old-tiny'), originalPin);
+  assert.equal(old.pin.hash, originalPin.hash);
+  assert.equal(await readFile(join(workspace, 'old-tiny/steps/work.md'), 'utf8'), 'do tiny\n');
+  const registryPin = { source: 'registry' as const, name: 'tiny', version: 1, hash: contentHash(tiny) };
+  const pinnedArchive = await lanes.snapshot('tiny', join(workspace, 'registry-pin'), registryPin);
+  assert.deepEqual(pinnedArchive.pin, registryPin);
+  assert.equal(await readFile(join(workspace, 'registry-pin/steps/work.md'), 'utf8'), 'do tiny\n');
+  await assert.rejects(lanes.snapshot('tiny', join(workspace, 'bad-reg'), { ...registryPin, hash: 'sha256:' + '2'.repeat(64) }), /hash/);
+  await assert.rejects(lanes.snapshot('tiny', join(workspace, 'bad-reg-v'), { ...registryPin, version: 9 }), (err: unknown) => err instanceof LaneError && err.code === 'lane-unavailable');
+  await assert.rejects(lanes.snapshot('tiny', join(workspace, 'bad'), { ...originalPin, hash: 'sha256:' + '1'.repeat(64) }), /hash/);
+  await lanes.remove('tiny', { ifHash: contentHash(edited) });
+  assert.equal((await lanes.snapshot('tiny', join(workspace, 'after-delete'), originalPin)).pin.hash, originalPin.hash);
+  await assert.rejects(lanes.read('tiny'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+});
+
+test('list never calls the registry; catalog is the only registry listing; broken entries carry errors', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'offline-');
+  await initializeWorkspace(factory, workspace);
+  const broken = join(workspace, '.polyforge/workflows/broken');
+  await mkdir(broken, { recursive: true });
+  await writeFile(join(broken, 'LANE.md'), 'not yaml');
+  for (const mode of ['throw', 'never'] as const) {
+    let listed = 0;
+    const registry: LaneRegistry = {
+      list: () => {
+        listed++;
+        if (mode === 'throw') return Promise.reject(new Error('offline'));
+        return new Promise(() => {});
+      },
+      async archive() { throw new Error('offline'); },
+      async publish() { throw new Error('offline'); },
+      async install() { throw new Error('offline'); },
+    };
+    const { lanes } = workflow({ workspace, factory, version: 1, registry });
+    const rows = await lanes.list();
+    assert.equal(listed, 0);
+    assert.ok(rows.some(r => r.name === 'alpha' && r.builtin === true));
+    const bad = rows.find(r => r.name === 'broken');
+    assert.ok(bad?.error);
+    const row = await lanes.read('alpha');
+    assert.equal(row.header.lane, 'alpha');
+    if (mode === 'throw') {
+      await assert.rejects(lanes.catalog(), (err: unknown) => err instanceof LaneError && err.code === 'lane-unavailable');
+    } else {
+      const race = await Promise.race([lanes.catalog().then(() => 'listed'), new Promise(r => setTimeout(() => r('pending'), 20))]);
+      assert.equal(race, 'pending');
+    }
+  }
+});
+
+test('two workspaces are independent; two projects in one workspace share the set and the write queue', async t => {
+  const factory = await makeFactory(t);
+  const wsA = await temp(t, 'space-a-');
+  const wsB = await temp(t, 'space-b-');
+  await initializeWorkspace(factory, wsA);
+  await initializeWorkspace(factory, wsB);
+  const a = workflow({ workspace: wsA, factory, version: 1 }).lanes;
+  const b = workflow({ workspace: wsB, factory, version: 1 }).lanes;
+  const rowA = await a.read('alpha');
+  await a.remove('alpha', { ifHash: rowA.hash });
+  assert.equal((await b.read('alpha')).builtin, true);
+  await assert.rejects(a.read('alpha'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+  // Two project-facing service instances resolve the same workspace path; one concurrent write wins its CAS.
+  const projectA = workflow({ workspace: wsA, factory, version: 1 }).lanes;
+  const projectB = workflow({ workspace: join(wsA, '.'), factory, version: 1 }).lanes;
+  const noteFiles = laneFiles('note', false);
+  await projectA.write('note', noteFiles);
+  const note = await projectA.read('note');
+  const edit = (text: string): LaneFiles => ({ ...note.files, 'steps/work.md': text });
+  const outcomes = await Promise.all([
+    projectA.write('note', edit('one\n'), { ifHash: note.hash }).then(() => 'ok', (e: LaneError) => e.code),
+    projectB.write('note', edit('two\n'), { ifHash: note.hash }).then(() => 'ok', (e: LaneError) => e.code),
+  ]);
+  // One CAS wins and one conflicts on the shared normalized-path queue; no partial directory is visible.
+  assert.deepEqual(outcomes.sort(), ['lane-conflict', 'ok']);
+  const after = await projectB.read('note');
+  assert.ok(after.files['steps/work.md'] === 'one\n' || after.files['steps/work.md'] === 'two\n');
+  assert.equal((await readdir(join(wsA, '.polyforge/workflows'))).some(n => n.endsWith('.tmp')), false);
+});
+
+test('factory pins are exact-content and missing content fails explicitly instead of using the latest lane', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'pins-');
+  await initializeWorkspace(factory, workspace);
+  const { lanes } = workflow({ workspace, factory, version: 1 });
+  const alpha = await lanes.read('alpha');
+  await writeFactoryLane(factory, 'alpha', true, ' newer');
+  await lanes.installBuiltin('alpha');
+  const missing = 'sha256:' + 'a'.repeat(64);
+  await assert.rejects(lanes.read('alpha', { source: 'factory', name: 'alpha', version: 1, hash: missing }),
+    (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+  await assert.rejects(lanes.read('alpha', { source: 'workspace', name: 'alpha', version: 0, hash: missing }),
+    (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
+  assert.equal((await lanes.read('alpha', alpha.pin)).header.lane, 'alpha');
+  // Delete removes the local custom but the archived old content still serves the old workspace pin.
+  const customFiles = laneFiles('alpha', true, ' custom');
+  await lanes.write('custom', { ...customFiles, 'LANE.md': customFiles['LANE.md']!.replace('alpha', 'custom') }, {});
+  const customRow = await lanes.read('custom');
+  await lanes.remove('custom', { ifHash: customRow.hash });
+  const restored = await lanes.snapshot('custom', join(workspace, 'custom-restore'), customRow.pin);
+  assert.equal(restored.pin.hash, customRow.hash);
+  assert.equal(restored.header.lane, 'custom');
+  const beta = await lanes.read('beta');
+  await lanes.write('beta2', { ...laneFiles('beta', true), 'LANE.md': laneFiles('beta', true)['LANE.md']!.replace('lane: beta', 'lane: beta2') }, {});
+  const beta2 = await lanes.read('beta2');
+  const body = beta2.files['LANE.md']!.replace('lane: beta2', 'lane: beta');
+  await assert.rejects(lanes.write('beta', { ...beta.files, 'LANE.md': body }, { ifHash: beta.hash }),
+    (err: unknown) => err instanceof LaneError && err.code === 'lane-readonly');
+  assert.equal(shortHash(beta.hash), beta.versionLabel);
 });

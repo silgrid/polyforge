@@ -12,7 +12,7 @@ import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox } from '@polyforge/messaging';
 import { configFile, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Sessions, type TaskSlots } from '@polyforge/session/service';
-import { laneRegistry, workflow } from '@polyforge/workflow';
+import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
@@ -324,6 +324,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
   async function catalogue() {
+    for (const ws of c.plan().workspaces()) await initializeWorkspace(cfg.workflowsDir, ws);
     for (const project of c.plan().projects()) {
       const source = lanes(project, false).lanes;
       const valid: LaneHeader[] = [];
