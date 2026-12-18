@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneDraft, type LaneRead } from '@polyforge/contract';
 import { Button, ConfirmDialog, Dialog, Field } from '../kit/components/index.ts';
-import { ChatPanel, useDraftChat } from './chat.tsx';
+import { ChatPanel, diffContent, useDraftChat } from './chat.tsx';
 import { useDraftSession } from './draft.ts';
 import { LaneForm, issueList, validateDraft } from './form.tsx';
 import { laneName } from '@polyforge/workflow/model';
@@ -60,7 +60,7 @@ export function WorkflowCreateDialog({ client, mode, source, initialName, initia
 export function WorkflowDraftEditor(props: WorkflowDraftEditorProps) {
   const { client, draftId, models, onBack, onSaved, onDiscarded, registerRefresh } = props;
   const session = useDraftSession(client, draftId);
-  const chat = useDraftChat(client, models, { change: session.change, flush: session.flush, adopt: session.adopt, hold: session.hold, snapshot: session.snapshot });
+  const chat = useDraftChat(client, models, { change: session.change, flush: session.flush, adopt: session.adopt, adoptChat: session.adoptChat, hold: session.hold, snapshot: session.snapshot });
   const { draft, load, loadError, retryLoad, saveState, saveError, nameError, conflict } = session;
   const [folded, setFolded] = useState(false);
   const [busy, setBusy] = useState<'save' | 'discard' | 'back' | 'overwrite' | null>(null);
@@ -139,14 +139,19 @@ export function WorkflowDraftEditor(props: WorkflowDraftEditorProps) {
       <ChatPanel draft={draft} models={models} chat={chat} folded={folded} disabled={busy !== null} onInput={value => session.change({ input: value })}/>
       <article className="wf-editor-main"><fieldset className="wf-fieldset" disabled={busy !== null}>
         <LaneForm draft={draft} models={models} existingNames={existing} change={session.change} nameError={nameError}/>
-      </fieldset></article>
+      </fieldset>
+        <details className="wf-content-diff"><summary>内容变更对比</summary>
+          {draft.baseline && <section aria-label="与基线对比"><h3>与打开基线对比</h3><ul>{diffContent(draft.baseline, draft).map((line, index) => <li key={index}>{line}</li>)}</ul></section>}{draft.previous && <section aria-label="与上一修订对比"><h3>与上一修订对比</h3><ul>{diffContent(draft.previous, draft).map((line, index) => <li key={index}>{line}</li>)}</ul></section>}
+          {!draft.baseline && !draft.previous && <p>暂无基线或上一修订可对比。</p>}</details>
+      </article>
     </div>
     <footer className="wf-editor-foot">
       <div className="wf-foot-status">
         {status && <span role="status">{status}</span>}
         {saveState === 'error' && !conflict && <Button size="small" onClick={() => void session.retrySave()}>重试保存</Button>}
-        {conflict && <><Button size="small" onClick={() => session.loadLatest()}>载入最新草稿</Button>
-          <Button size="small" kind="danger" disabled={busy !== null} onClick={() => setConfirmOverwrite(true)}>用本地修改覆盖最新</Button></>}
+        {conflict && (conflict.latest ? <><Button size="small" onClick={() => session.loadLatest()}>载入最新草稿</Button>
+          <Button size="small" kind="danger" disabled={busy !== null} onClick={() => setConfirmOverwrite(true)}>用本地修改覆盖最新</Button></>
+          : <Button size="small" onClick={() => void session.retryConflict()}>重试读取最新草稿</Button>)}
         {chat.notice && <span className="wf-applied-note">{chat.notice}</span>}
         {actionError && <p className="wf-error" role="alert">{actionError}</p>}
       </div>

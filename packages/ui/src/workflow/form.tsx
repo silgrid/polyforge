@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LaneDraft, LaneDraftHeader, LaneDraftUpdate, LaneFiles, LaneStep } from '@polyforge/contract';
 import { formatLane, laneName, parseHeader, relativeFile, splitLane } from '@polyforge/workflow/model';
 import { Button, Field } from '../kit/components/index.ts';
@@ -66,6 +66,7 @@ export function LaneForm({ draft, models, existingNames, change, nameError }: {
   const [note, setNote] = useState('');
   const [yaml, setYaml] = useState<string>();
   const [yamlError, setYamlError] = useState('');
+  const renameRef = useRef<{ index: number; applied: string; current: string } | undefined>(undefined);
   useEffect(() => { if (selected >= steps.length) setSelected(Math.max(0, steps.length - 1)); }, [steps.length, selected]);
   const step = steps[selected], stepIssue = issues.step[selected] ?? {};
   const setSteps = (next: LaneStep[], extra?: LaneDraftUpdate) => change({ header: { ...header, steps: next }, ...extra });
@@ -74,14 +75,17 @@ export function LaneForm({ draft, models, existingNames, change, nameError }: {
   }
   function addStep() { const next = [...steps, { id: '', run: 'session' as const }]; setSteps(next); setSelected(next.length - 1); setNote(''); }
   function renameStep(index: number, value: string) {
-    const old = steps[index].id; let fixed = false;
+    const prev = steps[index].id; let ctx = renameRef.current;
+    if (!ctx || ctx.index !== index || ctx.current !== prev) ctx = { index, applied: prev, current: prev };
+    const valid = !!value && value !== 'session' && idPattern.test(value) && !steps.some((item, at) => at !== index && item.id === value);
+    const source = ctx.applied; let fixed = false;
     const next = steps.map((item, at) => {
       if (at === index) return { ...item, id: value };
-      if (!item.back?.length || !item.back.includes(old)) return item;
-      fixed = true; return withBack(item, item.back.map(target => target === old ? value : target));
+      if (!valid || source === value || !item.back?.includes(source)) return item;
+      fixed = true; return withBack(item, item.back.map(target => target === source ? value : target));
     });
-    setSteps(next);
-    if (fixed) setNote(`已修正返工引用：${old || '未命名'} → ${value || '未命名'}`);
+    ctx.current = value; if (valid && value !== source) ctx.applied = value; renameRef.current = ctx; setSteps(next);
+    if (fixed) setNote(`已修正返工引用：${source || '未命名'} → ${value || '未命名'}`);
   }
   function removeStep(index: number) {
     const removed = steps[index].id; let fixed = false;

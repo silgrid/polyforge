@@ -40,12 +40,12 @@ test('proposal shows a diff, applies only after confirmation, and stale or inval
   await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id, models: { host: ['pi:model-a'] } }); }, draftId);
   await page.evaluate(() => {
     const wf = (window as any).__wf;
-    const header = { format: 1, lane: 'prop-flow', summary: '建议摘要', steps: [
+    const header = { format: 1, lane: 'prop-flow', summary: '建议摘要', params: { team: 'next' }, steps: [
       { id: 'build', run: 'session', brief: 'steps/build.md', budget: '45m' },
       { id: 'review', run: 'session', brief: 'steps/review.md', budget: '20m', back: ['build'] },
       { id: 'verify', run: 'session', brief: 'steps/verify.md', budget: '15m', back: ['review'] },
     ] };
-    const files = { 'steps/build.md': '构建', 'steps/review.md': '审查', 'steps/verify.md': '验证说明' };
+    const files = { 'steps/build.md': '构建', 'steps/review.md': '审查二', 'steps/verify.md': '验证说明' };
     wf.control.chatQueue = [
       { kind: 'proposal', proposalId: 'p1', text: '建议增加 verify 并延长 build 时限。', name: 'prop-flow',
         summary: '建议摘要', header, body: '# 新正文', files },
@@ -55,7 +55,7 @@ test('proposal shows a diff, applies only after confirmation, and stale or inval
   });
   await page.getByLabel('对话内容').fill('增加验证步骤'); await page.getByRole('button', { name: '发送' }).click();
   const first = page.locator('.wf-proposal').first();
-  await expect(first).toContainText('修改步骤 build：时限 30m → 45m'); await expect(first).toContainText('新增步骤 verify'); await expect(first).toContainText('新增说明 steps/verify.md'); await expect(first).toContainText('说明：原始说明 → 建议摘要');
+  await expect(first).toContainText('修改步骤 build：时限 30m → 45m'); await expect(first).toContainText('新增步骤 verify'); await expect(first).toContainText('新增说明 steps/verify.md'); await expect(first).toContainText('说明：原始说明 → 建议摘要'); await expect(first).toContainText('高级参数 params：未设置 → {"team":"next"}'); await expect(first).toContainText('正文 第 1 行：# 正文 → # 新正文'); await expect(first).toContainText('说明 steps/review.md 第 1 行：审查 → 审查二'); await expect(first).toContainText('说明 steps/verify.md 新增第 1 行：验证说明');
   const beforeApply = await page.evaluate(id => (window as any).__wf.draft(id), draftId);
   expect(beforeApply.header.steps).toHaveLength(2); expect(beforeApply.summary).toBe('原始说明'); expect(await page.evaluate(() => (window as any).__wf.calls.filter((call: any) => call.method === 'applyProposal').length)).toBe(0); await first.getByRole('button', { name: '应用到草稿' }).click(); await expect(page.getByText('已应用 AI 建议，尚未保存到本地。')).toBeVisible(); await expect(page.getByLabel('说明', { exact: true })).toHaveValue('建议摘要'); await expect(page.locator('.wf-chip')).toHaveCount(3); await expect(page.locator('.wf-chip').filter({ hasText: 'verify' })).toBeVisible();
   const applied = await page.evaluate(id => {
@@ -104,4 +104,12 @@ test('refresh participant counts in-flight chat as dirty, aborts it and blocks o
   await page.evaluate(() => { (window as any).__wf.control.failWrite = 1; }); await page.getByLabel('说明', { exact: true }).fill('刷新保存失败'); expect(await page.evaluate(() => (window as any).__wf.refreshDirty())).toBe(true); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(false);
   await expect(page.getByLabel('说明', { exact: true })).toHaveValue('刷新保存失败'); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('原始说明'); await expect(page.locator('.wf-foot-status')).toContainText('服务暂时不可用');
   expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('刷新保存失败'); expect(await page.evaluate(() => (window as any).__wf.refreshDirty())).toBe(false);
+});
+
+test('a delayed AI reply with local content edits and a remote write becomes an explicit conflict', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await seedChatDraft(page, 'chat-window');
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id, models: { host: ['pi:model-a'] } }); }, draftId); await expect(page.getByRole('heading', { name: '编辑工作流 · chat-window' })).toBeVisible(); await page.evaluate(() => { (window as any).__wf.control.chatQueue = [{ kind: 'plain', text: '延迟回复', delayMs: 500 }]; });
+  await page.getByLabel('对话内容').fill('帮我改'); await page.getByRole('button', { name: '发送' }).click(); await expect(page.getByRole('button', { name: '取消' })).toBeVisible(); await page.getByLabel('说明', { exact: true }).fill('本地等待修改'); await page.evaluate(id => { (window as any).__wf.externalWrite(id, { summary: '远端说明', body: '远端正文' }); }, draftId);
+  await expect(page.locator('.wf-foot-status')).toContainText('其他窗口更新'); await expect(page.getByRole('button', { name: '载入最新草稿' })).toBeVisible(); await expect(page.getByRole('button', { name: '用本地修改覆盖最新' })).toBeVisible(); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('远端说明'); await expect(page.getByLabel('说明', { exact: true })).toHaveValue('本地等待修改'); await expect(page.locator('.wf-thread')).toContainText('延迟回复');
+  await page.getByRole('button', { name: '用本地修改覆盖最新' }).click(); await page.getByRole('dialog').getByRole('button', { name: '确认覆盖' }).click(); await expect(page.locator('.wf-foot-status [role=status]')).toContainText('草稿已保存'); expect(await page.evaluate(id => (window as any).__wf.draft(id).summary, draftId)).toBe('本地等待修改'); await expect(page.locator('.wf-thread')).toContainText('延迟回复');
 });

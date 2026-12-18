@@ -1,47 +1,50 @@
 import { useRef, useState } from 'react';
-import { errorText, type LaneChatMessage, type LaneClient, type LaneDraft, type LaneDraftProposal, type LaneDraftUpdate } from '@polyforge/contract';
+import { errorText, type LaneChatMessage, type LaneClient, type LaneDraft, type LaneDraftContent, type LaneDraftProposal, type LaneDraftUpdate } from '@polyforge/contract';
 import { Button, Field } from '../kit/components/index.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
+import { contentKey } from './draft.ts';
 import { runText } from './model.ts';
 import type { WorkflowModels } from './types.ts';
-type SessionApi = { change: (patch: LaneDraftUpdate) => void; flush: () => Promise<boolean>; adopt: (draft: LaneDraft) => void;
+type SessionApi = { change: (patch: LaneDraftUpdate) => void; flush: () => Promise<boolean>; adopt: (draft: LaneDraft) => void; adoptChat: (draft: LaneDraft, requestKey: string) => boolean;
   hold: (value: boolean) => void; snapshot: () => LaneDraft | undefined };
-function stepChanges(step: LaneDraft['header']['steps'][number], next: LaneDraft['header']['steps'][number]) {
-  const parts: string[] = [];
-  if (step.run !== next.run) parts.push(`执行 ${runText[step.run]} → ${runText[next.run]}`);
-  if ((step.budget ?? '') !== (next.budget ?? '')) parts.push(`时限 ${step.budget || '主机默认'} → ${next.budget || '主机默认'}`);
-  if ((step.back ?? []).join(',') !== (next.back ?? []).join(',')) parts.push(`返工 ${step.back?.join('、') || '无'} → ${next.back?.join('、') || '无'}`);
-  if ((step.brief ?? '') !== (next.brief ?? '')) parts.push(`说明路径 ${step.brief || '无'} → ${next.brief || '无'}`);
-  const shape = (current: typeof step) => { const copy: Record<string, unknown> = { ...current }; delete copy.run; delete copy.budget; delete copy.back; delete copy.brief; return JSON.stringify(copy); };
-  if (shape(step) !== shape(next)) parts.push('高级字段');
-  return parts;
+const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
+function lineDiff(label: string, before: string, after: string) {
+  if (before === after) return [];
+  const left = before.split('\n'), right = after.split('\n'), lines: string[] = [];
+  for (let i = 0; i < Math.max(left.length, right.length) && lines.length < 20; i++) {
+    if (left[i] === right[i]) continue;
+    if (left[i] !== undefined && left[i] !== '' && right[i] !== undefined && right[i] !== '') lines.push(`${label} 第 ${i + 1} 行：${left[i]} → ${right[i]}`);
+    else if (right[i] !== undefined && right[i] !== '') lines.push(`${label} 新增第 ${i + 1} 行：${right[i]}`);
+    else if (left[i] !== undefined && left[i] !== '') lines.push(`${label} 删除第 ${i + 1} 行：${left[i]}`);
+  }
+  return lines;
 }
-function proposalDiff(current: LaneDraft, proposal: LaneDraftProposal) {
+export function diffContent(before: LaneDraftContent, after: LaneDraftContent): string[] {
   const lines: string[] = [];
-  if (current.name !== proposal.name) lines.push(`名称：${current.name || '未命名'} → ${proposal.name || '未命名'}`);
-  if (current.summary !== proposal.summary) lines.push(`说明：${current.summary || '（空）'} → ${proposal.summary || '（空）'}`);
-  const oldSteps = new Map(current.header.steps.map(step => [step.id, step])), newSteps = new Map(proposal.header.steps.map(step => [step.id, step]));
+  if (before.name !== after.name) lines.push(`名称：${before.name || '未命名'} → ${after.name || '未命名'}`); if (before.summary !== after.summary) lines.push(`说明：${before.summary || '（空）'} → ${after.summary || '（空）'}`);
+  const oldSteps = new Map(before.header.steps.map(step => [step.id, step])), newSteps = new Map(after.header.steps.map(step => [step.id, step]));
   for (const [id, step] of newSteps) {
-    const before = oldSteps.get(id);
-    if (!before) { lines.push(`新增步骤 ${id || '未命名'}`); continue; }
-    const parts = stepChanges(before, step);
+    const prev = oldSteps.get(id);
+    if (!prev) { lines.push(`新增步骤 ${id || '未命名'}`); continue; }
+    const parts: string[] = [], left: Record<string, unknown> = { ...prev }, right: Record<string, unknown> = { ...step };
+    if (prev.run !== step.run) parts.push(`执行 ${runText[prev.run]} → ${runText[step.run]}`);
+    if ((prev.budget ?? '') !== (step.budget ?? '')) parts.push(`时限 ${prev.budget || '主机默认'} → ${step.budget || '主机默认'}`);
+    if ((prev.back ?? []).join(',') !== (step.back ?? []).join(',')) parts.push(`返工 ${prev.back?.join('、') || '无'} → ${step.back?.join('、') || '无'}`);
+    if ((prev.brief ?? '') !== (step.brief ?? '')) parts.push(`说明路径 ${prev.brief || '无'} → ${step.brief || '无'}`);
+    for (const key of ['id', 'run', 'budget', 'back', 'brief']) { delete left[key]; delete right[key]; }
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) parts.push(`${key} ${text(left[key])} → ${text(right[key])}`);
     if (parts.length) lines.push(`修改步骤 ${id || '未命名'}：${parts.join('；')}`);
   }
   for (const id of oldSteps.keys()) if (!newSteps.has(id)) lines.push(`移除步骤 ${id || '未命名'}`);
-  if (current.header.steps.map(step => step.id).join('\n') !== proposal.header.steps.map(step => step.id).join('\n')
+  if (before.header.steps.map(step => step.id).join('\n') !== after.header.steps.map(step => step.id).join('\n')
     && oldSteps.size === newSteps.size && !lines.some(line => line.startsWith('新增步骤') || line.startsWith('移除步骤'))) lines.push('调整步骤顺序');
-  const oldRest: Record<string, unknown> = { ...current.header } as Record<string, unknown>;
-  const newRest: Record<string, unknown> = { ...proposal.header } as Record<string, unknown>;
+  const oldRest: Record<string, unknown> = { ...before.header }, newRest: Record<string, unknown> = { ...after.header };
   for (const key of ['steps', 'lane', 'format', 'summary']) { delete oldRest[key]; delete newRest[key]; }
-  for (const key of new Set([...Object.keys(oldRest), ...Object.keys(newRest)])) {
-    if (JSON.stringify(oldRest[key]) !== JSON.stringify(newRest[key])) lines.push(`高级参数 ${key} 变更`);
+  for (const key of new Set([...Object.keys(oldRest), ...Object.keys(newRest)])) if (JSON.stringify(oldRest[key]) !== JSON.stringify(newRest[key])) lines.push(`高级参数 ${key}：${text(oldRest[key])} → ${text(newRest[key])}`);
+  for (const path of new Set([...Object.keys(before.files), ...Object.keys(after.files)])) {
+    if (!(path in before.files)) { lines.push(`新增说明 ${path}`); lines.push(...lineDiff(`说明 ${path}`, '', after.files[path])); } else if (!(path in after.files)) lines.push(`移除说明 ${path}`); else lines.push(...lineDiff(`说明 ${path}`, before.files[path], after.files[path]));
   }
-  for (const path of new Set([...Object.keys(current.files), ...Object.keys(proposal.files)])) {
-    if (!(path in current.files)) lines.push(`新增说明 ${path}`);
-    else if (!(path in proposal.files)) lines.push(`移除说明 ${path}`);
-    else if (current.files[path] !== proposal.files[path]) lines.push(`修改说明 ${path}`);
-  }
-  if (current.body !== proposal.body) lines.push('修改正文 Markdown');
+  lines.push(...lineDiff('正文', before.body, after.body));
   return lines.length ? lines : ['与当前草稿没有内容差异'];
 }
 function modelNotice(models?: WorkflowModels) {
@@ -71,10 +74,12 @@ export function useDraftChat(client: LaneClient, models: WorkflowModels | undefi
         if (controller.signal.aborted) { setChatError('已取消发送，可重试。'); if (!retry && message !== undefined) setFailedText(message); return; }
         const base = session.snapshot();
         if (!base) return;
+        const requestKey = contentKey(base);
         const result = await client.chatDraft(base.id, retry ? { ifRevision: base.revision, retryLast: true }
           : { ifRevision: base.revision, message: message ?? '' }, controller.signal);
         if (controller.signal.aborted) throw new Error('已取消发送');
-        session.adopt(result); setChatError(''); setFailedText(undefined);
+        if (session.adoptChat(result, requestKey)) { setChatError(''); setFailedText(undefined); }
+        else setChatError('AI 回复期间草稿内容已在其他窗口更新，请选择载入最新草稿或用本地修改覆盖最新。');
       } catch (error) {
         if (controller.signal.aborted) setChatError('已取消发送，可重试。');
         else {
@@ -169,7 +174,7 @@ function Message({ message, draft, chat }: { message: LaneChatMessage; draft: La
   </article>;
 }
 function ProposalCard({ proposal, draft, chat }: { proposal: LaneDraftProposal; draft: LaneDraft; chat: DraftChat }) {
-  const changes = proposalDiff(draft, proposal), error = chat.applyErrors[proposal.id];
+  const changes = diffContent(draft, proposal), error = chat.applyErrors[proposal.id];
   return <section className="wf-proposal" aria-label="AI 建议">
     <p className="wf-proposal-title">建议：{proposal.name || '未命名'} · 基于修订 {proposal.baseRevision}</p>
     <ul className="wf-diff">{changes.map((line, index) => <li key={index}>{line}</li>)}</ul>
