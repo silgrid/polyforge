@@ -512,7 +512,10 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
             check: async (hostId: string, input: { action: string }) => {
               calls.push([hostId, input]);
               if (input.action === 'close') return { ok: true };
-              if (input.action === 'start-host') { started = true; return { ok: true, start: { started: true } }; }
+              if (input.action === 'start-host') {
+                started = true;
+                return { ok: true, start: { started: true } };
+              }
               metrics.times.push(Date.now());
               metrics.current++;
               metrics.maxConcurrent = Math.max(metrics.maxConcurrent, metrics.current);
@@ -542,8 +545,11 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
     await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? ''))
       .toContain('pf daemon: engine down');
     expect(await page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toContain('aihub tail line');
-    await dialog.getByRole('button', { name: '启动', exact: true }).click();
+    await dialog.getByRole('button', { name: '启动', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
+    const starts = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
+      .filter(call => call[1] && (call[1] as { action?: string }).action === 'start-host').length);
+    expect(starts).toBe(1);
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls')), { timeout: 12_000 })
       .toContainEqual(['refresh-workstations']);
     await expect(dialog).toHaveCount(0, { timeout: 12_000 });

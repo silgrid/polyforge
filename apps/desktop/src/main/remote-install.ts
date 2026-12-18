@@ -152,6 +152,7 @@ function dropOnAbort(signal: AbortSignal, connection: SshConnection) {
 export class RemoteInstaller {
   private readonly sessions = new Map<string, Session>();
   private readonly savedChecks = new Map<string, SavedCheck>();
+  private readonly hostStarts = new Map<string, Promise<HostStartResult>>();
   /** Logins still running, by the page's attempt id. */
   private readonly attempts = new Map<string, { owner: number; abort: AbortController }>();
   private store?: Promise<SshStore>;
@@ -371,6 +372,15 @@ export class RemoteInstaller {
     return this.deps.native !== undefined;
   }
 
+  /** One start-host per host at a time; a failure deletes the slot so the next click retries. */
+  private startHostOnce(key: string, start: () => Promise<HostStartResult>): Promise<HostStartResult> {
+    const running = this.hostStarts.get(key);
+    if (running) return running;
+    const pending = start().finally(() => { if (this.hostStarts.get(key) === pending) this.hostStarts.delete(key); });
+    this.hostStarts.set(key, pending);
+    return pending;
+  }
+
   private async withNativeRemote<T extends object>(desktop: NativeDesktop, connection: SshConnection, target: SshTarget,
     hostKey: SshHostKey, openError: string, task: (remote: NativeRemote) => Promise<T>): Promise<SshResult<T>> {
     try {
@@ -401,7 +411,7 @@ export class RemoteInstaller {
     }
     return this.reuse(slot, target, (connection, hostKey) => this.withNativeRemote(desktop, connection, target, hostKey, '检查窗口不登录主机页面。', async remote => {
         if (input.action === 'status') return { status: await remote.hostStatus() };
-        return { start: await remote.startHost() };
+        return { start: await this.startHostOnce(`host:${hostId}`, () => remote.startHost()) };
       }), { readOnly: input.action === 'status', valid: () => this.savedChecks.get(key) === slot });
   }
 
@@ -467,7 +477,9 @@ export class RemoteInstaller {
         if (input.action === 'status' || input.action === 'start-host') {
           if (input.hostId !== undefined && typeof input.hostId !== 'string') return failure('remote-failed');
           if (input.action === 'status') return { ok: true as const, status: await remote.hostStatus() };
-          return { ok: true as const, start: await remote.startHost() };
+          const startKey = typeof input.hostId === 'string' ? `host:${input.hostId}`
+            : `target:${session.target.user}@${session.target.host}:${session.target.port}`;
+          return { ok: true as const, start: await this.startHostOnce(startKey, () => remote.startHost()) };
         }
         if (input.action === 'open' && typeof input.name === 'string') {
           const savedId = typeof input.savedId === 'string' ? input.savedId : undefined;

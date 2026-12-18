@@ -55,6 +55,30 @@ test('savedHostCheck runs status and start-host on the saved target without an e
   assert.equal(code(await f.core.savedHostCheck(1, hostId, { action: 'install' })), 'not-found');
 });
 
+test('concurrent start-host requests for one saved host run once and a failure allows retry', async t => {
+  let calls = 0, fail = true;
+  const server = await sshServer({ exec: script => {
+    if (script.includes('hostop.mjs') && script.endsWith("'start-host'")) {
+      calls++;
+      return fail ? { code: 127, stderr: 'missing' } : { stdout: '{"started":true}\n' };
+    }
+    return undefined;
+  } });
+  t.after(() => server.close());
+  const savedRows = [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }];
+  const { core, userData } = installer({ saved: () => savedRows, native: desktop });
+  await new SshStore(userData).saveTarget(hostId, server.target);
+  await session(core, server);
+  const [first, second] = await Promise.all([
+    core.savedHostCheck(1, hostId, { action: 'start-host' }),
+    core.savedHostCheck(1, hostId, { action: 'start-host' }),
+  ]);
+  assert.equal(first.ok, false); assert.equal(second.ok, false); assert.equal(calls, 1);
+  fail = false;
+  assert.deepEqual(await core.savedHostCheck(1, hostId, { action: 'start-host' }), { ok: true, start: { started: true } });
+  assert.equal(calls, 2);
+});
+
 test('savedHostCheck without a saved target answers not-found', async t => {
   const f = await fixture(false);
   t.after(() => f.server.close());

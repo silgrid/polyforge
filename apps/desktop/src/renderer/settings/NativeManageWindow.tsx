@@ -52,7 +52,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
   onInstall?(): void;
   /** The wizard's own connected SSH session, handed over from its completion or failure page: the window starts
-   * inside it and never closes it (the wizard's dialog still owns the session). */
+   * inside it and owns it, closing the session when this window closes. */
   attached?: { session: string };
   onClose(): void;
 }) {
@@ -78,17 +78,19 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
   const [publicKey, setPublicKey] = useState('');
-  const active = useRef<string>(undefined);
+  const active = useRef<string>(attached?.session);
   // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
   // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
   const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
-  // A session handed over by the wizard stays the wizard's: closing this window leaves it open.
-  const ownsSession = attached === undefined;
-  useEffect(() => () => {
-    if (!ownsSession) return;
-    const id = active.current;
-    if (id) void ssh?.close(id).catch(() => {});
-  }, [ssh, ownsSession]);
+  // A handed-over session belongs to this window now: closing it ends the session once.
+  useEffect(() => {
+    if (attached?.session !== undefined) active.current = attached.session;
+    return () => {
+      const id = active.current;
+      active.current = undefined;
+      if (id) void ssh?.close(id).catch(() => {});
+    };
+  }, [ssh, attached?.session]);
 
   async function run(task: () => Promise<void>, slow?: string, key = 'manage') {
     await feedback.run(async () => {

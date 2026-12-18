@@ -165,6 +165,17 @@ export function applyPrepareEvent(rows: readonly PrepareRow[], event: NativePrep
     : index === at + 1 && row.state === 'pending' ? { step: row.step, state: 'current' as const } : row);
 }
 
+/** Marks the current preparation step failed when a request ends without a fail event of its own. */
+export function failPrepareRow(rows: readonly PrepareRow[], code?: string): PrepareRow[] {
+  const base = rows.length ? [...rows] : prepareRowsStart();
+  if (base.some(row => row.state === 'fail')) return base;
+  const at = base.findIndex(row => row.state === 'current');
+  const index = at >= 0 ? at : base.findIndex(row => row.state === 'pending');
+  if (index < 0) return base;
+  return base.map((row, i) => i < index ? row.state === 'done' ? row : { step: row.step, state: 'done' as const }
+    : i === index ? { step: row.step, state: 'fail' as const, ...(code !== undefined && { code }) } : row);
+}
+
 export type InstallStepRow = { step: string; state: 'done' | 'current' | 'fail'; code?: string; at?: string };
 
 /** The step list's rows, finalized by the last attempt only: an earlier attempt's failure must not outlive a resume.

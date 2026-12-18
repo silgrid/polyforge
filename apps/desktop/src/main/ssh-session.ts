@@ -248,7 +248,7 @@ export class SshConnection {
     return new Promise((resolve, reject) => {
       if (!this.open) return reject(coded('The SSH connection is closed.', 'ssh-closed'));
       this.client.exec(remoteCommand(script), {}, (error, channel) => {
-        if (error) return reject(error.code !== undefined ? error : Object.assign(error, { code: 'ssh-closed' }));
+        if (error) return reject((error as Error & { code?: unknown }).code !== undefined ? error : Object.assign(error, { code: 'ssh-closed' }));
         if (!this.open) {
           channel.close();
           return reject(coded('The SSH connection is closed.', 'ssh-closed'));

@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, prepareRowsStart, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
+import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, failPrepareRow, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, prepareRowsStart, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -16,6 +16,14 @@ test('the stage walks ①–④: offline, preflight, the operation, and its comp
   assert.equal(installStageOf({ connected: true, events: [ev('verify', 'start')], done: 'failed' }), 2);
   assert.equal(installStageOf({ connected: true, events: [ev('commit', 'done')], done: 'rolled-back' }), 2);
   assert.equal(installStageOf({ connected: true, events: [ev('commit', 'done')], done: 'committed' }), 3);
+});
+
+test('a preparation request that ends without a fail event still marks its current step failed', () => {
+  const running = applyPrepareEvent(prepareRowsStart(), { kind: 'prepare', step: 'download', state: 'running' });
+  assert.deepEqual(failPrepareRow(running).map(row => `${row.step}:${row.state}`),
+    ['recheck:done', 'download:fail', 'verify:pending', 'unpack:pending']);
+  const failed = applyPrepareEvent(running, { kind: 'prepare', step: 'download', state: 'fail', code: 'fetch' });
+  assert.deepEqual(failPrepareRow(failed), failed);
 });
 
 test('the step list keeps each step once, marks the ones before the last done and a failed one with its code', () => {
