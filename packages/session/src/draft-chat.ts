@@ -91,6 +91,9 @@ class OutputParser {
   mode: 'unknown' | 'json' | 'text' = 'unknown';
   textLines: string[] = [];
   turns: string[] = [];
+  piMessageEnd: string | null = null;
+  piTurnEnd: string | null = null;
+  piAgentEnd: string | null = null;
   deltas = '';
   resultText = '';
   turnError: string | null = null;
@@ -138,10 +141,13 @@ class OutputParser {
         this.turnError ??= str(message.errorMessage).trim() || 'harness reported stopReason=error';
       }
       const text = contentText(message.content);
-      if (text !== undefined) this.turns.push(text);
+      if (text !== undefined) {
+        if (type === 'turn_end') this.piTurnEnd = text;
+        else this.piMessageEnd = text;
+      }
       return;
     }
-    if (type === 'agent_end' && this.turns.length === 0 && Array.isArray(value.messages)) {
+    if (type === 'agent_end' && Array.isArray(value.messages)) {
       for (const raw of value.messages) {
         const message = obj(raw);
         if (str(message.role) !== 'assistant') continue;
@@ -149,7 +155,7 @@ class OutputParser {
           this.turnError ??= str(message.errorMessage).trim() || 'harness reported stopReason=error';
         }
         const text = contentText(message.content);
-        if (text !== undefined) this.turns.push(text);
+        if (text !== undefined) this.piAgentEnd = text;
       }
     }
   }
@@ -186,6 +192,11 @@ class OutputParser {
   text(): string {
     if (this.mode === 'text') return this.textLines.join('\n').trim();
     if (this.harness === 'claude' && this.resultText.trim() !== '') return this.resultText.trim();
+    if (this.harness === 'pi') {
+      const text = this.piTurnEnd ?? this.piMessageEnd ?? this.piAgentEnd;
+      if (text !== null && text.trim() !== '') return text.trim();
+      return this.deltas.trim();
+    }
     if (this.turns.length > 0) return this.turns.join('\n\n').trim();
     return this.deltas.trim();
   }
