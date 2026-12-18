@@ -1,49 +1,235 @@
-// carries: apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/native-host-update-card.css
+// carries: apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/refresh-check.ts
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test } from '@playwright/test';
+import { resolve } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 
-const entry = 'test/native-host-update-card-fixture.html';
+const root = process.cwd();
+const entry = resolve(root, 'test/native-host-update-card-runtime-fixture.tsx');
+const fixture = `
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { NativeHostUpdate } from '../src/renderer/NativeHostUpdateCard.tsx';
+import { registerRefreshParticipant } from '../src/renderer/refresh-check.ts';
+import '../src/renderer/style.css';
+const bridge = { update: action => window.__update(action) };
+let reloads = 0, control;
+const flushCalls = [], parts = new Map();
+function Fixture() {
+  const [hostKey, setHostKey] = useState('host-a');
+  const [mounted, setMounted] = useState(true);
+  control = { setHostKey, setMounted };
+  return mounted ? <NativeHostUpdate hostKey={hostKey} bridge={bridge} reloadPage={() => { reloads++; }} /> : null;
+}
+createRoot(document.getElementById('root')).render(<Fixture />);
+window.__fixture = {
+  get reloads() { return reloads; }, get flushCalls() { return flushCalls; },
+  setHostKey: key => control?.setHostKey(key), setMounted: value => control?.setMounted(value),
+  addParticipant(id, spec = {}) {
+    const item = { dirty: spec.dirty ?? true, off: () => {} };
+    item.off = registerRefreshParticipant({ id, dirty: () => item.dirty, ...(spec.flush ? { flush: async () => {
+      flushCalls.push(id);
+      if (spec.flush === 'ok') { item.dirty = false; return true; }
+      if (spec.flush === 'throw') throw new Error('flush failed');
+      return false;
+    } } : {}) });
+    parts.set(id, item);
+  },
+  setDirty(id, value) { const item = parts.get(id); if (item) item.dirty = value; },
+};
+`;
 let url: string;
 let server: Server;
-
 test.beforeAll(async () => {
-  const result = await build({ configFile: false, logLevel: 'warn', build: {
-    write: false, rollupOptions: { input: entry },
-  } });
+  const result = await build({ configFile: false, root, logLevel: 'warn',
+    plugins: [{ name: 'runtime-fixture', resolveId: s => s === entry ? entry : null, load: id => id === entry ? fixture : null }],
+    build: { write: false, rollupOptions: { input: entry } } });
   if (Array.isArray(result) || !('output' in result)) throw new Error('Expected a single fixture build');
-  const files = new Map(result.output.map(file => [`/${file.fileName}`, file.type === 'chunk' ? file.code : file.source]));
+  const files = new Map(result.output.map(f => [`/${f.fileName}`, f.type === 'chunk' ? f.code : f.source]));
+  const js = result.output.find(f => f.type === 'chunk' && f.isEntry)!;
+  const css = result.output.filter(f => f.type === 'asset' && f.fileName.endsWith('.css'));
+  files.set('/', `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `${css.map(f => `<link rel="stylesheet" href="/${f.fileName}">`).join('')}</head><body><div id="root"></div>` +
+    `<script type="module" src="/${js.fileName}"></script></body></html>`);
   const mime: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' };
   server = createServer((req, res) => {
-    const path = (req.url ?? '').split('?')[0];
-    const file = files.get(path);
-    res.writeHead(file === undefined ? 404 : 200, { 'Content-Type': mime[path.split('.').at(-1)!] ?? 'application/octet-stream' });
+    const path = (req.url ?? '').split('?')[0], file = files.get(path);
+    const ext = path === '/' ? 'html' : path.split('.').at(-1)!;
+    res.writeHead(file === undefined ? 404 : 200, { 'Content-Type': mime[ext] ?? 'application/octet-stream' });
     res.end(file);
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${entry}`;
+  await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 });
-test.afterAll(async () => {
-  if (!server?.listening) return;
-  await new Promise<void>(resolve => server.close(() => resolve()));
-});
-
+test.afterAll(async () => { if (server?.listening) await new Promise<void>(resolve => server.close(() => resolve())); });
 test.beforeEach(async ({ context }) => {
   const origin = new URL(url).origin;
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
 });
-
-test('the card offers the prepared version, and a click shows the upgrade progress with the verification countdown', async ({ page }) => {
+const prepared = { version: '0.3.0-rc.6', source: { type: 'channel' as const, channel: 'rc' as const } };
+type Reply = { ok: boolean; prepared?: typeof prepared | null; progress?: { status: string; events: { step: string; ev: string; detail?: string }[] } | null; code?: string; message?: string };
+const running: Reply = { ok: true, progress: { status: 'running', events: [] } };
+const committed: Reply = { ok: true, progress: { status: 'committed', events: [] } };
+const card = (page: Page, name: string) => page.getByRole('region', { name });
+const polls = (calls: string[]) => calls.filter(action => action === 'poll').length;
+async function setup(page: Page, options: { initialPoll?: Reply; check?: Reply; start?: Reply; polls?: (Reply | Promise<Reply>)[] } = {}) {
+  const calls: string[] = [], queue = [...(options.polls ?? [])];
+  let polled = false;
+  await page.exposeFunction('__update', async (action: string) => {
+    calls.push(action);
+    if (action === 'poll') {
+      if (!polled) { polled = true; return options.initialPoll ?? { ok: true, progress: null }; }
+      const next = queue.shift();
+      return next === undefined ? { ok: true, progress: null } : await next;
+    }
+    if (action === 'check') return options.check ?? { ok: true, prepared: null };
+    if (action === 'start') return options.start ?? { ok: true };
+    return { ok: false, message: 'unexpected action' };
+  });
+  await page.clock.install();
   await page.goto(url);
-  const card = page.getByRole('region', { name: '主机有新版本' });
-  await expect(card.getByText('主机有新版本 0.3.0-rc.6（rc 频道），点击更新。', { exact: true })).toBeVisible();
-  await card.getByRole('button', { name: '更新' }).click();
-  await expect(page.getByLabel('升级调用次数')).toHaveText('1');
-  const running = page.getByRole('region', { name: '主机更新' });
-  await expect(running.getByRole('status')).toHaveText('验证中，还剩 3 秒');
-  await expect(running.getByRole('progressbar', { name: '主机更新进度' })).toHaveAttribute('aria-valuenow', String(10 / 11));
+  return { calls, queue };
+}
+const reloads = (page: Page) => page.evaluate(() => (window as unknown as { __fixture: { reloads: number } }).__fixture.reloads);
+const flushCalls = (page: Page) => page.evaluate(() => (window as unknown as { __fixture: { flushCalls: string[] } }).__fixture.flushCalls);
+const control = (page: Page, method: string, ...args: unknown[]) => page.evaluate(([name, params]) => {
+  const f = (window as unknown as { __fixture: Record<string, (...p: unknown[]) => unknown> }).__fixture;
+  return f[name as string]!(...(params as unknown[]));
+}, [method, args] as const);
+
+test('the candidate card is compact, shows version and channel, and leaves no empty status line', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await setup(page, { check: { ok: true, prepared } });
+  const view = card(page, '主机有新版本');
+  await expect(view).toBeVisible();
+  await expect(view.locator('h2')).toHaveText('主机有新版本');
+  await expect(view.locator('.native-host-update-summary')).toHaveText('可更新至 0.3.0-rc.6（rc 频道）');
+  await expect(view.locator('.native-host-update-status')).toHaveCount(0);
+  await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
+  await expect(view.getByRole('button', { name: '更新' })).toBeVisible();
+  const box = (await view.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(300);
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(320);
+  expect(await view.evaluate(el => getComputedStyle(el).paddingTop)).toBe('10px');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await view.getByRole('button', { name: '稍后' }).click();
+  await expect(view).toHaveCount(0);
+});
+test('the running card shows step, countdown and bar, then the committed card closes', async ({ page }) => {
+  await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [{ step: 'verify', ev: 'wait', detail: 'stable-ms-remaining=2500' }] } }, polls: [committed] });
+  const view = card(page, '主机更新');
+  await expect(view).toBeVisible();
+  await expect(view.locator('h2')).toHaveText('主机正在更新');
+  await expect(view.locator('.native-host-update-summary')).toHaveText('验证中，还剩 3 秒');
+  await expect(view.getByRole('progressbar', { name: '主机更新进度' })).toHaveAttribute('aria-valuenow', String(10 / 11));
+  await expect(view.locator('.native-host-update-status')).toHaveCount(0);
+  await page.clock.fastForward(2000);
+  await expect(view.locator('h2')).toHaveText('主机更新');
+  await expect(view.locator('.native-host-update-summary')).toHaveText('主机已更新。');
+  await expect(view.getByRole('progressbar')).toHaveCount(0);
+  await view.getByRole('button', { name: '关闭' }).click();
+  await expect(view).toHaveCount(0);
+});
+test('a page-started upgrade flushes its workflow participant and reloads once on committed', async ({ page }) => {
+  await setup(page, { check: { ok: true, prepared }, polls: [committed] });
+  await expect(card(page, '主机有新版本')).toBeVisible();
+  await control(page, 'addParticipant', 'workflow-draft', { dirty: true, flush: 'ok' });
+  await page.getByRole('button', { name: '更新' }).click();
+  await expect(card(page, '主机更新')).toBeVisible();
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('主机已更新。')).toBeVisible();
+  await expect.poll(() => reloads(page)).toBe(1);
+  expect(await flushCalls(page)).toEqual(['workflow-draft']);
+});
+test('resuming a running upgrade reloads once even when committed polls repeat', async ({ page }) => {
+  const { calls } = await setup(page, { initialPoll: running, polls: [committed, committed] });
+  await expect(card(page, '主机更新')).toBeVisible();
+  await page.clock.fastForward(4000);
+  await expect(page.getByText('主机已更新。')).toBeVisible();
+  await expect.poll(() => reloads(page)).toBe(1);
+  await page.clock.fastForward(4000);
+  expect(await reloads(page)).toBe(1); expect(polls(calls)).toBeGreaterThanOrEqual(2);
+});
+for (const status of ['committed', 'rolled-back', 'failed']) {
+  test(`an old ${status} terminal read on open does not reload`, async ({ page }) => {
+    const { calls } = await setup(page, { initialPoll: { ok: true, progress: { status, events: [] } }, check: { ok: true, prepared: null } });
+    await expect.poll(() => calls.includes('check')).toBe(true);
+    await expect(card(page, '主机更新')).toHaveCount(0);
+    expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
+  });
+}
+for (const [status, text] of [['rolled-back', '更新未完成，主机已回到原版本。'], ['failed', '更新失败，请在主机管理里查看步骤。']] as const) {
+  test(`a tracked upgrade ending ${status} shows its terminal text and does not reload`, async ({ page }) => {
+    await setup(page, { initialPoll: running, polls: [{ ok: true, progress: { status, events: [] } }] });
+    await expect(card(page, '主机更新')).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(page.getByText(text)).toBeVisible();
+    expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
+    await page.getByRole('button', { name: '关闭' }).click();
+    await expect(card(page, '主机更新')).toHaveCount(0);
+  });
+}
+test('unsaved work blocks auto refresh, shows the reason and manual refresh works once clean', async ({ page }) => {
+  await setup(page, { initialPoll: running, polls: [committed] });
+  await control(page, 'addParticipant', 'files', { dirty: true });
+  await page.clock.fastForward(2000);
+  await expect(page.getByText(/files.*手动刷新/)).toBeVisible();
+  expect(await reloads(page)).toBe(0);
+  await page.getByRole('button', { name: '手动刷新' }).click();
+  await expect(page.getByText(/files.*手动刷新/)).toBeVisible();
+  expect(await reloads(page)).toBe(0);
+  await control(page, 'setDirty', 'files', false);
+  await page.getByRole('button', { name: '手动刷新' }).click();
+  await expect.poll(() => reloads(page)).toBe(1);
+});
+test('a failed flush blocks auto refresh and manual refresh retries the check', async ({ page }) => {
+  await setup(page, { initialPoll: running, polls: [committed] });
+  await control(page, 'addParticipant', 'workflow-draft', { dirty: true, flush: 'fail' });
+  await page.clock.fastForward(2000);
+  await expect(page.getByText(/无法保存.*workflow-draft.*手动刷新/)).toBeVisible();
+  expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual(['workflow-draft']);
+  await page.getByRole('button', { name: '手动刷新' }).click();
+  await expect.poll(() => flushCalls(page)).toHaveLength(2);
+  expect(await reloads(page)).toBe(0);
+});
+for (const cut of ['hostKey', 'unmount'] as const) {
+  test(`a late committed reply after ${cut} does not reload`, async ({ page }) => {
+    let release!: (reply: Reply) => void;
+    const delayed = new Promise<Reply>(resolve => { release = resolve; });
+    const { calls } = await setup(page, { initialPoll: running, polls: [delayed] });
+    await expect(card(page, '主机更新')).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect.poll(() => polls(calls)).toBe(2);
+    if (cut === 'hostKey') await control(page, 'setHostKey', 'host-b');
+    else await control(page, 'setMounted', false);
+    await expect(card(page, '主机更新')).toHaveCount(0);
+    release(committed);
+    await page.clock.fastForward(2000);
+    expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
+  });
+}
+test('switching hostKey drops the old host tracking and reloads only the new page once', async ({ page }) => {
+  const { calls } = await setup(page, { initialPoll: running, polls: [running, committed] });
+  await expect(card(page, '主机更新')).toBeVisible();
+  await control(page, 'setHostKey', 'host-b');
+  await expect.poll(() => polls(calls)).toBe(2);
+  await expect(card(page, '主机更新')).toBeVisible();
+  expect(await reloads(page)).toBe(0);
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('主机已更新。')).toBeVisible();
+  await expect.poll(() => reloads(page)).toBe(1);
+});
+test('remounting after reload reads an old committed terminal without reloading again', async ({ page }) => {
+  const { calls, queue } = await setup(page, { initialPoll: running, polls: [committed] });
+  await expect(card(page, '主机更新')).toBeVisible();
+  await page.clock.fastForward(2000);
+  await expect.poll(() => reloads(page)).toBe(1);
+  await control(page, 'setMounted', false);
+  await expect(card(page, '主机更新')).toHaveCount(0);
+  queue.push(committed);
+  await control(page, 'setMounted', true);
+  await expect.poll(() => calls.includes('check')).toBe(true);
+  expect(await reloads(page)).toBe(1);
+  await expect(card(page, '主机更新')).toHaveCount(0);
 });
