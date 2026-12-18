@@ -60,18 +60,19 @@ export function useDraftChat(client: LaneClient, models: WorkflowModels | undefi
   const [notice, setNotice] = useState('');
   const controllerRef = useRef<AbortController | undefined>(undefined);
   const activeRef = useRef<Promise<void> | null>(null);
-  async function runChat(message: string) {
+  async function runChat(message?: string, retry = false) {
     setChatError(''); setFailedText(undefined); setNotice('');
     const controller = new AbortController();
     controllerRef.current = controller; session.hold(true);
-    setSending(true); setPendingText(message);
+    setSending(true); setPendingText(retry ? undefined : message);
     const work = (async () => {
       try {
-        if (!(await session.flush())) { setChatError('草稿尚未保存，无法发送；请先重试保存。'); setFailedText(message); return; }
-        if (controller.signal.aborted) { setChatError('已取消发送，可重试。'); setFailedText(message); return; }
+        if (!(await session.flush())) { setChatError('草稿尚未保存，无法发送；请先重试保存。'); if (!retry && message !== undefined) setFailedText(message); return; }
+        if (controller.signal.aborted) { setChatError('已取消发送，可重试。'); if (!retry && message !== undefined) setFailedText(message); return; }
         const base = session.snapshot();
         if (!base) return;
-        const result = await client.chatDraft(base.id, { ifRevision: base.revision, message }, controller.signal);
+        const result = await client.chatDraft(base.id, retry ? { ifRevision: base.revision, retryLast: true }
+          : { ifRevision: base.revision, message: message ?? '' }, controller.signal);
         if (controller.signal.aborted) throw new Error('已取消发送');
         session.adopt(result); setChatError(''); setFailedText(undefined);
       } catch (error) {
@@ -81,7 +82,7 @@ export function useDraftChat(client: LaneClient, models: WorkflowModels | undefi
           setChatError(/不可用|unavailable|模型|配置/i.test(text)
             ? `${text}；请检查主机模型配置或服务是否可用，仍可手动编辑。` : `${text}；仍可手动编辑。`);
         }
-        setFailedText(message);
+        if (!retry && message !== undefined) setFailedText(message);
       } finally {
         if (controllerRef.current === controller) controllerRef.current = undefined;
         session.hold(false); setSending(false); setPendingText(undefined);
@@ -99,6 +100,7 @@ export function useDraftChat(client: LaneClient, models: WorkflowModels | undefi
     if (sending || applying || activeRef.current) return Promise.resolve();
     if (failedText) return runChat(failedText);
     const current = session.snapshot();
+    if (current?.conversation.at(-1)?.role === 'error') return runChat(undefined, true);
     const lastUser = [...(current?.conversation ?? [])].reverse().find(message => message.role === 'user');
     const text = lastUser && 'text' in lastUser ? lastUser.text : (current?.input ?? '').trim();
     return text ? runChat(text) : Promise.resolve();
@@ -130,7 +132,7 @@ export function useDraftChat(client: LaneClient, models: WorkflowModels | undefi
     activeRef.current = work; await work;
     if (activeRef.current === work) activeRef.current = null;
   }
-  return { sending, pendingText, chatError, failedText, applying, applyErrors, notice, send, retryLast, abortAndWait, cancel: () => controllerRef.current?.abort(), apply };
+  return { sending, pendingText, chatError, failedText, applying, applyErrors, notice, send, retryLast, abortAndWait, inFlight: () => !!controllerRef.current || !!activeRef.current, cancel: () => controllerRef.current?.abort(), apply };
 }
 export type DraftChat = ReturnType<typeof useDraftChat>;
 export function ChatPanel({ draft, models, chat, folded, disabled, onInput }: {
