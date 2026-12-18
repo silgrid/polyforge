@@ -407,6 +407,14 @@ test('initialization recovers only recognized interrupted custom replacements', 
   await writeFile(join(tmp, 'LANE.md'), newFiles['LANE.md']!);
   await writeFile(join(tmp, 'steps/work.md'), newFiles['steps/work.md']!);
   await mkdir(join(local, '.keep-user-dir'), { recursive: true });
+  const { lanes: probe } = workflow({ workspace, factory, version: 1 });
+  await assert.rejects(probe.read('note'), laneCode('lane-not-found'));
+  assert.ok(!(await probe.list()).some(r => r.name === 'note'));
+  await probe.seeds();
+  await inspectLanes(factory, workspace);
+  await assert.rejects(readLaneDirectory(join(local, 'note')));
+  assert.equal(existsSync(join(local, `.note.${suffix}.old`)), true);
+  assert.equal(existsSync(join(local, `.note.${suffix}.tmp`)), true);
   await initializeWorkspace(factory, workspace);
   const { lanes } = workflow({ workspace, factory, version: 1 });
   assert.equal((await lanes.read('note')).files['steps/work.md'], oldFiles['steps/work.md']);
@@ -427,6 +435,18 @@ test('initialization recovers only recognized interrupted custom replacements', 
   await lanes.remove('note', { ifHash: contentHash(newFiles) });
   await initializeWorkspace(factory, workspace);
   await assert.rejects(lanes.read('note'), laneCode('lane-not-found'));
+  // A failed recovery keeps the only old copy; fixing it lets a retry restore it.
+  const bad = laneFiles('bad', false);
+  await lanes.write('bad', bad);
+  const badOld = join(local, `.bad.${suffix}.old`);
+  await rename(join(local, 'bad'), badOld);
+  await writeFile(join(badOld, 'LANE.md'), 'broken');
+  await assert.rejects(initializeWorkspace(factory, workspace), laneCode('lane-invalid'));
+  assert.equal(existsSync(join(badOld, 'LANE.md')), true);
+  await writeFile(join(badOld, 'LANE.md'), bad['LANE.md']!);
+  await initializeWorkspace(factory, workspace);
+  assert.equal((await lanes.read('bad')).hash, contentHash(bad));
+  assert.equal(existsSync(badOld), false);
 });
 test('initialization and custom writes do not trigger the claim crash point', async t => {
   const factory = await makeFactory(t);
@@ -490,4 +510,59 @@ test('update, delete and write check the opened content and reject stale or miss
   await assert.rejects(lanes.write('gamma', laneFiles('gamma', false), { ifHash: 'sha256:' + '0'.repeat(64) }), laneCode('lane-conflict'));
   await lanes.remove('gamma', { ifHash: contentHash(laneFiles('gamma', false)) });
   await assert.rejects(lanes.write('gamma', laneFiles('gamma', false), { ifHash: contentHash(laneFiles('gamma', false)) }), laneCode('lane-conflict'));
+});
+
+test('rename publishes target and removes source inside one workspace write', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'rename-');
+  await initializeWorkspace(factory, workspace);
+  const { lanes } = workflow({ workspace, factory, version: 1 });
+  const srcFiles = laneFiles('source', false);
+  await lanes.write('source', srcFiles);
+  const src = await lanes.read('source');
+  const targetFiles = laneFiles('target', false, ' renamed');
+  const moved = await lanes.rename('source', 'target', targetFiles, { ifHash: src.hash });
+  assert.equal(moved.header.lane, 'target');
+  assert.equal(moved.hash, contentHash(targetFiles));
+  await assert.rejects(lanes.read('source'), laneCode('lane-not-found'));
+  assert.equal((await lanes.snapshot('source', join(workspace, 'old-source'), src.pin)).pin.hash, src.hash);
+  await lanes.write('other', laneFiles('other', false));
+  const other = await lanes.read('other');
+  await assert.rejects(lanes.rename('other', 'target', targetFiles, { ifHash: other.hash }), laneCode('lane-conflict'));
+  await assert.rejects(lanes.rename('other', 'other2', laneFiles('other2', false), { ifHash: 'sha256:' + '0'.repeat(64) }), laneCode('lane-conflict'));
+  await assert.rejects(lanes.rename('other', 'alpha', laneFiles('alpha', false), { ifHash: other.hash }), laneCode('lane-conflict'));
+  await lanes.remove('other', { ifHash: other.hash });
+  await lanes.write('left', laneFiles('left', false));
+  const left = await lanes.read('left');
+  const [r1, r2] = await Promise.allSettled([
+    lanes.rename('left', 'right', laneFiles('right', false, ' right'), { ifHash: left.hash }),
+    lanes.write('right', laneFiles('right', false, ' other')),
+  ]);
+  assert.equal(r1.status, 'fulfilled');
+  assert.equal((r2 as PromiseRejectedResult).status, 'rejected');
+  assert.equal(((r2 as PromiseRejectedResult).reason as LaneError).code, 'lane-conflict');
+  assert.equal((await lanes.read('right')).files['steps/work.md'], 'do right right\n');
+  await lanes.write('old2', laneFiles('old2', false));
+  await lanes.write('new2', laneFiles('new2', false));
+  const o2 = await lanes.read('old2'), n2 = await lanes.read('new2');
+  await Promise.allSettled([
+    lanes.rename('old2', 'new2', laneFiles('new2', false), { ifHash: o2.hash }),
+    lanes.remove('new2', { ifHash: n2.hash }),
+  ]);
+  const names = (await lanes.list()).map(r => r.name);
+  assert.equal(names.includes('old2') || names.includes('new2'), true);
+});
+test('registry retry keeps identical content and rejects changed content or version', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'retry-identity-');
+  await initializeWorkspace(factory, workspace);
+  const tiny = laneFiles('tiny', false);
+  const registry = memoryRegistry({ tiny: [tiny, { ...tiny, 'steps/work.md': 'v2\n' }] });
+  const { lanes } = workflow({ workspace, factory, version: 1, registry: registry.registry });
+  registry.failInstall(true);
+  await assert.rejects(lanes.install('tiny', 1), laneCode('lane-unavailable'));
+  await lanes.install('tiny', 1);
+  await assert.rejects(lanes.install('tiny', 2), laneCode('lane-conflict'));
+  await lanes.write('tiny', { ...tiny, 'steps/work.md': 'local\n' }, { ifHash: contentHash(tiny) });
+  await assert.rejects(lanes.install('tiny', 1), laneCode('lane-conflict'));
 });
