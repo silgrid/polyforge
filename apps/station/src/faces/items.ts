@@ -68,7 +68,8 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
       const factory = await cli.workflowsDir();
       if (!factory) return;
       const { workspace } = await cwdWorkspace(cli, at.cwd);
-      const { header } = await lanesAt(factory, workspace ?? '').read(lane);
+      if (!workspace) return;
+      const { header } = await lanesAt(factory, workspace).read(lane);
       return { name: header.lane, max_rewinds: header.max_rework, steps: header.steps };
     }),
     transcript: (at, input) => call('watch transcript', at, async ctx => jsonOf(await watchTranscript(ctx, input))),

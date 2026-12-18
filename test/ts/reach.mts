@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { socketOperation } from '@polyforge/contract';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane, initializeWorkspace } from '@polyforge/workflow';
 import { reachTools } from './reach-tools.mts';
 import { authorize, identify } from '@polyforge/identity';
 import { createBus } from '@polyforge/events';
@@ -15,6 +15,7 @@ import { selectPage } from '../../apps/station/src/faces/http.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'station-reach-'));
 const workspace = join(root, 'workspace');
+const scenarioWorkspace = join(root, 'scenario-workspace');
 const config = join(root, 'config.toml');
 const workflows = fileURLToPath(new URL('../../workflows', import.meta.url));
 const adapter = { available: async () => false, start: async () => { throw new Error('unexpected start'); } };
@@ -22,6 +23,7 @@ const principals = ['none', 'host', 'device', 'step', 'task', 'butler'] as const
 
 async function inventory() {
   await mkdir(workspace);
+  await mkdir(scenarioWorkspace);
   await writeFile(config, `[hub.default]
 server = "http://127.0.0.1:9"
 api_key = "fixture"
@@ -36,8 +38,10 @@ hub = "default"
     '--workflows-dir', workflows,
     '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]), { home: root, cwd: root, env, log: () => {} });
   const bus = createBus();
-  const station = createStation(readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://fixture.test',
-    PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: join(root, 'pf') }),
+  const stationConfig = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://fixture.test',
+    PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: join(root, 'pf') });
+  stationConfig.factoryWorkflows = workflows;
+  const station = createStation(stationConfig,
     { pi: adapter, claude: adapter }, undefined, bus, { cgroup: root, proc: root });
   try {
     const socket = engine.router.routes().map(row => socketOperation(row.method, row.path));
@@ -64,12 +68,43 @@ hub = "default"
     const factory = join(root, 'factory');
     await mkdir(join(factory, 'sample'), { recursive: true });
     for (const [file, data] of Object.entries(files)) await writeFile(join(factory, 'sample', file), data);
+    await initializeWorkspace(factory, scenarioWorkspace);
+    const fakeChat = {
+      async modelChain() { return ['pi:fixture/model:off']; },
+      async ask() { return { text: JSON.stringify({ reply: 'ok', draft: null }), candidate: 'pi:fixture/model:off' }; },
+    };
     const hub = { async doRaw(method: string, path: string) {
       if (method === 'GET') return Buffer.from(JSON.stringify(path.endsWith('/workflows') ? [] : files));
       return Buffer.from(JSON.stringify({ name: 'sample', version: 1 }));
     } };
-    const { fixture, measured } = await reachTools({ bus, mailbox: { service, scope },
-      workflow: { workspace, factory, project: scope.project, version: 1, hub } });
+    const scenarioPorts = { bus, mailbox: { service, scope }, state: join(root, 'scenario-state'), chat: fakeChat,
+      workflow: { workspace: scenarioWorkspace, factory, project: scope.project, version: 1, hub, profile: 'default' } };
+    const { fixture, measured } = await reachTools(scenarioPorts);
+    const draftQuery = new URLSearchParams({ workspace: scenarioWorkspace, project: scope.project, profile: 'default' });
+    const makeDraft = async (name: string) => (await fixture.call({ kind: 'user' }, 'http POST /api/lanes/drafts',
+      { query: draftQuery, body: { kind: 'new', name } })) as { id: string };
+    const draftIds = {
+      read: (await makeDraft('reach-read')).id, write: (await makeDraft('reach-write-draft')).id,
+      delete: (await makeDraft('reach-delete')).id, save: (await makeDraft('reach-save')).id,
+      apply: (await makeDraft('reach-apply')).id, chat: (await makeDraft('reach-chat')).id,
+    };
+    const laneBody = (method: string, path: string): Record<string, unknown> => {
+      if (method === 'GET') return {};
+      if (path === '/api/lanes/write') return { name: 'reach-write', files };
+      if (path === '/api/lanes/copy') return { name: 'sample', target: 'reach-copy' };
+      if (path === '/api/lanes/reset') return { name: 'reach-copy' };
+      if (path === '/api/lanes/remove') return { name: 'reach-write' };
+      if (path === '/api/lanes/publish') return { name: 'sample' };
+      if (path === '/api/lanes/install') return { name: 'sample', version: 1 };
+      if (path === '/api/lanes/builtin') return { name: 'sample' };
+      if (path === '/api/lanes/drafts') return { kind: 'new', name: 'reach-open' };
+      if (path === '/api/lanes/drafts/{id}') return method === 'DELETE' ? { ifRevision: 1 }
+        : method === 'PUT' ? { ifRevision: 1, summary: 'reach update' } : {};
+      if (path.endsWith('/save')) return { ifRevision: 1 };
+      if (path.endsWith('/apply')) return { ifRevision: 1, proposalId: 'pr_0000000000000000' };
+      if (path.endsWith('/chat')) return { ifRevision: 1, message: 'hi' };
+      return {};
+    };
     const scenarios = [];
     for (const row of fixture.operations) {
       const toolReach = measured.get(row);
@@ -81,16 +116,35 @@ hub = "default"
       for (const kind of principals) {
         try {
           const address = kind === 'butler' ? to : 'owner';
-          const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s', workspace, project: scope.project, name: 'sample' });
-          const body: Record<string, unknown> = { to, text: 'fixture', name: 'sample', target: 'copy', files, version: 1 };
+          const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s',
+            workspace: scenarioWorkspace, project: scope.project, profile: 'default', name: 'sample' });
+          let body: Record<string, unknown>;
+          let params: Record<string, string> | undefined;
+          if (row.path.startsWith('/api/lanes')) {
+            body = laneBody(row.method, row.path);
+            if (row.path.includes('{id}')) {
+              const id = row.path === '/api/lanes/drafts/{id}'
+                ? (row.method === 'GET' ? draftIds.read : row.method === 'PUT' ? draftIds.write : draftIds.delete)
+                : row.path.endsWith('/save') ? draftIds.save : row.path.endsWith('/apply') ? draftIds.apply : draftIds.chat;
+              params = { id };
+            }
+          } else {
+            body = { to, text: 'fixture', name: 'sample', target: 'copy', files, version: 1 };
+          }
           if ((row.path === '/msg/ack' && (kind === 'host' || kind === 'butler')) ||
               (row.path === '/api/inbox/ack' && (kind === 'host' || kind === 'device'))) {
             const box = service.for({ kind: 'user' }, scope);
             body.id = (await box.send('owner', address, { text: 'ack fixture' })).id;
           }
-          await fixture.call({ kind: kind === 'host' ? 'user' : kind, session: 'fixture' }, `${row.face} ${row.method} ${row.path}`, { query, body });
+          await fixture.call({ kind: kind === 'host' ? 'user' : kind, session: 'fixture' },
+            `${row.face} ${row.method} ${row.path}`, { query, body, ...(params ? { params } : {}) });
           allow.push(kind);
-        } catch (error) { if ((error as { code?: string }).code !== 'DAEMON-403') throw error; }
+        } catch (error) {
+          const code = (error as { code?: string }).code;
+          if (code === 'DAEMON-403') continue;
+          if (!code?.startsWith('HTTP-')) throw error;
+          allow.push(kind);
+        }
       }
       scenarios.push({ ...row, allow });
     }

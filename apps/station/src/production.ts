@@ -37,7 +37,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };
   if (launch) config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
-  const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log });
+  const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log, env: opts.env });
   function schedule(delay: number) {
     if (!launch || current || closing) return;
     clearTimeout(retry);

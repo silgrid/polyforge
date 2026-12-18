@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { X509Certificate } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -18,7 +19,7 @@ import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
 } from '@polyforge/settings/service';
 import { createSettingsService } from './settings/settings-service.ts';
-import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, minimumHarnessVersions } from '@polyforge/session/service';
+import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, draftChat, minimumHarnessVersions } from '@polyforge/session/service';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   hostPorts, isPreviewTarget, isFilesPath,
@@ -29,10 +30,13 @@ import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile } from '@polyforge/settings';
+import { piVariables } from '@polyforge/settings/service';
+import { initializeWorkspace } from '@polyforge/workflow';
+import { createDraftService, type DraftChatPort } from '@polyforge/workflow/drafts';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
-import { PfError } from '@polyforge/kernel';
+import { errorText, PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from '@polyforge/session/service';
@@ -104,16 +108,41 @@ export function workspaceRootsOf(file: ReturnType<typeof configFile>): () => rea
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, providedHarnesses?: ReturnType<typeof createHarnesses>,
   bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
-  runtime?: { launch?: EngineLaunch; log: EngineOptions['log'] }) {
+  runtime?: { launch?: EngineLaunch; log: EngineOptions['log']; env?: NodeJS.ProcessEnv }) {
   const rows = pageRows;
   const startedAt = Date.now();
   const { state, workspace, web } = config;
+  const factory = config.factoryWorkflows ?? 'workflows';
   // The station's pf (assemble.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? withRegistry(offlinePf());
   const file = configFile(pf.configPath);
   const roots = workspaceRootsOf(file);
   const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const { executable } = harnesses;
+  const chatRoot = join(state, 'lanes', 'chat');
+  const draftChatPort: DraftChatPort = {
+    async modelChain() {
+      try {
+        const models = file.read('host').value.default_models ?? [];
+        return models.filter((model): model is string => typeof model === 'string');
+      } catch { return []; }
+    },
+    async ask({ candidates, system, prompt, signal }) {
+      await mkdir(chatRoot, { recursive: true, mode: 0o700 });
+      const cwd = await mkdtemp(join(chatRoot, 'cwd-'));
+      try {
+        return await draftChat({
+          candidates, system, prompt, cwd, signal,
+          executable: harness => harnesses.executable(harness),
+          baseEnv: runtime?.env ?? process.env,
+          state,
+          variables: piVariables(state),
+          timeoutMs: 120_000,
+        });
+      } finally { await rm(cwd, { recursive: true, force: true }).catch(() => undefined); }
+    },
+  };
+  const draftService = createDraftService({ stateDir: state, factory, version: 1, chat: draftChatPort });
   // Each request is answered on the origin its Host names (origins.ts).
   const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
   const auth = new Auth(config.password, state);
@@ -127,6 +156,23 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     busy: path => services.sessions.busyHolds(path),
     sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path)).length,
   } });
+  const initPromises = new Map<string, Promise<unknown>>();
+  function ensureWorkspace(path: string): Promise<unknown> {
+    let pending = initPromises.get(path);
+    if (!pending) {
+      const task = initializeWorkspace(factory, path).finally(() => {
+        if (initPromises.get(path) === pending) initPromises.delete(path);
+      });
+      pending = task;
+      task.catch(() => undefined);
+      initPromises.set(path, pending);
+    }
+    return pending;
+  }
+  for (const row of workspaces.registered() ?? []) {
+    if (workspaces.disabledAt(row.path) || !existsSync(row.path)) continue;
+    ensureWorkspace(row.path).catch(error => runtime?.log?.(`workflow init ${row.path}: ${errorText(error)}`));
+  }
   function directoryRoot(cwd: string, history = false): string {
     if (cwd === workspace) return workspace;
     const root = workspaces.workspaceOf(cwd) ?? (history ? workspaces.removedWorkspace(cwd)?.path : undefined);
@@ -431,7 +477,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     '* /preview/{path...}': previewOrigin,
   };
   const pages: PageBindings = {
-    ...executionPages(services, config.factoryWorkflows ?? 'workflows', path => !!workspaces.registered()?.some(w => w.path === path && !workspaces.disabledAt(path))), ...extra?.pages,
+    ...executionPages(services, factory, path => !!workspaces.registered()?.some(w => w.path === path && !workspaces.disabledAt(path)),
+      { drafts: draftService, ensure: ensureWorkspace }), ...extra?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -1034,6 +1081,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   async function close(): Promise<void> {
     if (closing) return;
     closing = true;
+    draftService.close();
+    const pendingInit = [...initPromises.values()];
     const harnessesClosed = harnesses.close();
     const accountClosed = claudeAccount.close();
     const githubClosed = github.close();
@@ -1051,7 +1100,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, ...pendingInit]);
   }
 
   void services.reconcile();

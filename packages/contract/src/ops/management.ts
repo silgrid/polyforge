@@ -76,7 +76,7 @@ export function laneClient(transport: (request: CallRequest) => Promise<unknown>
       await call(laneOps.deleteDraft, { params: { id }, query: params });
     },
     saveDraft: (id, input: { ifRevision: number }) =>
-      call(laneOps.saveDraft, { params: { id }, query, body: input }) as Promise<LaneEntry>,
+      call(laneOps.saveDraft, { params: { id }, query, body: input }) as Promise<LaneRead>,
     applyProposal: (id, input: { ifRevision: number; proposalId: string }) =>
       call(laneOps.applyProposal, { params: { id }, query, body: input }) as Promise<LaneDraft>,
     chatDraft: (id, input: LaneChatInput, signal?: AbortSignal) =>

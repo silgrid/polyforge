@@ -135,7 +135,7 @@ export interface LaneClient {
   readDraft(id: string): Promise<LaneDraft>;
   writeDraft(id: string, update: LaneDraftUpdate & { ifRevision: number }): Promise<LaneDraft>;
   deleteDraft(id: string, options?: { ifRevision?: number }): Promise<void>;
-  saveDraft(id: string, input: { ifRevision: number }): Promise<LaneEntry>;
+  saveDraft(id: string, input: { ifRevision: number }): Promise<LaneRead>;
   applyProposal(id: string, input: { ifRevision: number; proposalId: string }): Promise<LaneDraft>;
   chatDraft(id: string, input: LaneChatInput, signal?: AbortSignal): Promise<LaneDraft>;
 }

@@ -238,7 +238,6 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, piConn
         if (!factory) return;
         const ws = spaces.resolve(cwd);
         const lanes = await inspectLanes(factory, ws?.path ?? '');
-        if (lanes.some(row => !row.header)) return;
         const chain = file.read('host').value.default_models;
         return new Map(ids.map(id => {
           const names = (list?: string[]) => list?.some(candidate => {
@@ -247,8 +246,11 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, piConn
           });
           const references = new Set<string>();
           if (names(chain)) references.add('主机默认回退链');
-          for (const { name, header } of lanes) for (const step of header!.steps) {
-            if (Object.values(ws?.projects ?? {}).some(p => names(p.step?.[step.id]?.models ?? p.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
+          for (const { name, header } of lanes) {
+            if (!header) continue;
+            for (const step of header.steps) {
+              if (Object.values(ws?.projects ?? {}).some(p => names(p.step?.[step.id]?.models ?? p.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
+            }
           }
           return [id, [...references]] as const;
         }));

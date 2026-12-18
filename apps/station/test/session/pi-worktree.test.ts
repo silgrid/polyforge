@@ -25,7 +25,7 @@ async function stubPi(dir: string): Promise<string> {
 test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method, body, a Pi session', { timeout: 20_000 }, async t => {
   const { root, info } = await workstation(t).then(async ({ root, repo }) => ({ root, info: await createWorktree({ cwd: repo, agentId: randomUUID(), root }) }));
   const dir = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-route-'));
-  const old = new Map(['HOME', 'PF_STATION_PASSWORD', 'PI_WEB_PASSWORD'].map(key => [key, process.env[key]]));
+  const old = new Map(['HOME', 'XDG_CONFIG_HOME', 'PF_STATION_PASSWORD', 'PI_WEB_PASSWORD'].map(key => [key, process.env[key]]));
   later(t, async () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
@@ -36,7 +36,9 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   const home = join(dir, 'home');
   const state = join(dir, 'state');
   await mkdir(state);
-  Object.assign(process.env, { HOME: home, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
+  await mkdir(join(home, '.config/polyforge'), { recursive: true });
+  await writeFile(join(home, '.config/polyforge/config.toml'), `[workspace."${root}"]\nname = "ws"\n`, { mode: 0o600 });
+  Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
   const noExtensions: NonNullable<Parameters<typeof createPiAdapter>[1]> = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
   const pi = await stubPi(dir);
   const origin = new URL('http://127.0.0.1');
@@ -73,7 +75,7 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
     worktree: { ...info, state: 'kept' } }));
 
   const got = await send(route(sessionId, id));
-  assert.equal(got.status, 200);
+  assert.equal(got.status, 200, await got.clone().text());
   assert.deepEqual(await got.json(), { agentId: id, path: info.path, branch: info.branch, base: info.base, state: 'kept',
     changes: { commits: 0, dirty: 0, untracked: 0, files: 0, insertions: 0, deletions: 0, stat: '' } });
   for (const [path, body, method, status] of [
@@ -103,7 +105,7 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
 test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?worktrees=remove removes them first', { timeout: 30_000 }, async t => {
   const { root, repo } = await workstation(t);
   const dir = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-delete-'));
-  const old = new Map(['HOME', 'PF_STATION_PASSWORD', 'PI_WEB_PASSWORD'].map(key => [key, process.env[key]]));
+  const old = new Map(['HOME', 'XDG_CONFIG_HOME', 'PF_STATION_PASSWORD', 'PI_WEB_PASSWORD'].map(key => [key, process.env[key]]));
   later(t, async () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
@@ -114,7 +116,9 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   const home = join(dir, 'home');
   const state = join(dir, 'state');
   await mkdir(state);
-  Object.assign(process.env, { HOME: home, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
+  await mkdir(join(home, '.config/polyforge'), { recursive: true });
+  await writeFile(join(home, '.config/polyforge/config.toml'), `[workspace."${root}"]\nname = "ws"\n`, { mode: 0o600 });
+  Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
   const noExtensions: NonNullable<Parameters<typeof createPiAdapter>[1]> = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
   const pi = await stubPi(dir);
   const origin = new URL('http://127.0.0.1');
@@ -158,7 +162,7 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   await agent(first, 'gone');
   await agent(first, 'none');
   const listed = await list(first);
-  assert.equal(listed.status, 200);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
   assert.deepEqual(listed.body.worktrees?.map(({ agentId, path, branch, state }) => ({ agentId, path, branch, state })),
     [{ agentId: kept.agentId, path: kept.info!.path, branch: kept.info!.branch, state: 'kept' }]);
   assert.deepEqual((await list(await session('claude'))).body, { worktrees: [] });

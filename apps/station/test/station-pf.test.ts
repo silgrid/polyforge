@@ -15,7 +15,7 @@ import { createSettingsService } from '../src/settings/settings-service.ts';
 import { readRegistry } from '@polyforge/hub/host';
 import { answer, override } from '@polyforge/execution';
 import { readHostFacts } from '@polyforge/execution';
-import { inspectLanes } from '@polyforge/workflow';
+import { initializeWorkspace, inspectLanes } from '@polyforge/workflow';
 import { cwdWorkspace } from '@polyforge/workspace';
 import { answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
@@ -231,9 +231,14 @@ test('a directory several Cells map: the lane listing reads the station facts in
   const doc = await pf.local('workflows', { cwd: shared }, async cli => {
     const facts = await readHostFacts(cli);
     const { workspace, projectCells } = await cwdWorkspace(cli, shared);
-    return { ...facts, cells: Object.fromEntries(projectCells ?? []), lanes: await inspectLanes(facts.workflowsDir, workspace ?? '') };
+    if (!workspace) throw new Error('no workspace');
+    const before = await inspectLanes(facts.workflowsDir, workspace);
+    await initializeWorkspace(facts.workflowsDir, workspace);
+    return { ...facts, cells: Object.fromEntries(projectCells ?? []), state: before.state, lanes: await inspectLanes(facts.workflowsDir, workspace) };
   });
   assert.deepEqual(doc.cells, { alpha: 'default', beta: 'lab' }, 'the directory is the shared one');
+  assert.equal(doc.state, 'uninitialized');
+  assert.equal(doc.lanes.state, 'initialized');
   assert.ok(doc.lanes.some(lane => lane.name === 'develop'));
   assert.deepEqual(overSocket, [], 'no request leaves the process');
   assert.ok(s.seen.includes('|GET /status'), s.seen.join('\n'));

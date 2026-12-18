@@ -430,7 +430,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, onClose, 
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
     {noLanes && <div className="work-create-no-lanes" role="note">
-      <p>这个项目还没有可用的工作流：在「工作流」页新建一条，或在工作空间的 .polyforge/workflows/ 里加一条。</p>
+      <p>这个项目还没有可用的工作流：在「工作流」页新建一条，或从内置安装入口重装一条。</p>
     </div>}
     {suggest && <p className="desktop-field-hint">分析会按每个工作流声明的适用范围建议一个，你一键确认后才绑定并加入队列。</p>}
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}

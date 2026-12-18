@@ -217,8 +217,12 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
     ...rows('http', login, ['GET /api/lanes', 'GET /api/lanes/read']),
     ...rows('http', host, [
-      'POST /api/lanes/write', 'POST /api/lanes/copy',
+      'GET /api/lanes/seeds', 'GET /api/lanes/catalog', 'GET /api/lanes/drafts',
+      'POST /api/lanes/write', 'POST /api/lanes/copy', 'POST /api/lanes/remove',
       'POST /api/lanes/reset', 'POST /api/lanes/publish', 'POST /api/lanes/install',
+      'POST /api/lanes/builtin', 'POST /api/lanes/drafts',
+      'GET|PUT|DELETE /api/lanes/drafts/{id}',
+      'POST /api/lanes/drafts/{id}/save', 'POST /api/lanes/drafts/{id}/apply', 'POST /api/lanes/drafts/{id}/chat',
     ]),
   ],
   scenario: [
@@ -233,8 +237,12 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
     ...rows('http', login, ['GET /api/inbox', 'POST /api/inbox/ack', 'GET /api/lanes', 'GET /api/lanes/read']),
     ...rows('http', host, [
-      'POST /api/lanes/write', 'POST /api/lanes/copy',
+      'GET /api/lanes/seeds', 'GET /api/lanes/catalog', 'GET /api/lanes/drafts',
+      'POST /api/lanes/write', 'POST /api/lanes/copy', 'POST /api/lanes/remove',
       'POST /api/lanes/reset', 'POST /api/lanes/publish', 'POST /api/lanes/install',
+      'POST /api/lanes/builtin', 'POST /api/lanes/drafts',
+      'GET|PUT|DELETE /api/lanes/drafts/{id}',
+      'POST /api/lanes/drafts/{id}/save', 'POST /api/lanes/drafts/{id}/apply', 'POST /api/lanes/drafts/{id}/chat',
     ]),
   ],
 };

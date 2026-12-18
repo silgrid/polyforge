@@ -1,12 +1,16 @@
-import { laneOps, ownerInbox, type LaneFiles, type Operation } from '@polyforge/contract';
+import { laneOps, ownerInbox, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation } from '@polyforge/contract';
 import { ownerReply } from '@polyforge/execution';
-import { workflow } from '@polyforge/workflow';
+import { LaneError, workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
-import { HttpError, json, readJson, record, type Data } from '../http.ts';
+import { HttpError, json, readJson, refused, requestAborted, writeError, type Data } from '../http.ts';
 import { owner, type StationServices } from '../services.ts';
+import { LaneRequestError, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export function executionPages(services: StationServices, factory: string, registered: (workspace: string) => boolean): PageBindings {
+type DraftService = ReturnType<typeof import('@polyforge/workflow/drafts').createDraftService>;
+
+export function executionPages(services: StationServices, factory: string, registered: (workspace: string) => boolean,
+  options: { drafts?: DraftService; ensure?: (workspace: string) => Promise<unknown> } = {}): PageBindings {
   // The one run the read names, or the guard's own not-open refusal as the page's 404.
   function runOf(hub: ReturnType<StationServices['hub']>, wi: string) {
     try { return hub.guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
@@ -34,12 +38,19 @@ export function executionPages(services: StationServices, factory: string, regis
   };
   function bind(row: Operation, run: (call: PageCall, body: Data) => Promise<unknown>) {
     pages[pageKey(row)] = async call => {
-      const body = row.method === 'GET' ? {} : await readJson(call.req, 8 << 20);
-      call.verify();
-      if (row.method !== 'GET' && call.req.headers.origin !== call.origin.origin) throw new HttpError(403, '需要主机页面发起的请求（Origin）。');
-      const answer = await run(call, body);
-      call.verify();
-      json(call.res, 200, (answer ?? { ok: true }) as Data);
+      const read = row.method === 'GET' || row.method === 'HEAD';
+      try {
+        const emptyDelete = row.method === 'DELETE' && call.req.headers['content-type'] === undefined
+          && !Number(call.req.headers['content-length'] ?? 0);
+        const body = read || emptyDelete ? {} : await readJson(call.req, 8 << 20);
+        call.verify();
+        if (!read && call.req.headers.origin !== call.origin.origin) throw refused(403, '需要主机页面发起的请求（Origin）。');
+        const answer = await run(call, body);
+        call.verify();
+        json(call.res, 200, (answer ?? { ok: true }) as Data);
+      } catch (error) {
+        throw read ? error : writeError(error);
+      }
     };
   }
   const all = () => [...services.hubs.values()].flatMap(h => [...h.projects.rows.values()]);
@@ -65,26 +76,90 @@ export function executionPages(services: StationServices, factory: string, regis
     if (typeof value !== 'string' || !value) throw new HttpError(400, 'Expected lane name');
     return value;
   }
-  for (const row of Object.values(laneOps)) bind(row, async ({ url }, body) => {
-    const project = url.searchParams.get('project'), workspace = url.searchParams.get('workspace');
-    const match = all().find(({ pair }) => pair.project === project && pair.workspace === workspace);
-    const source = match?.source ?? (project === '' && workspace && registered(workspace) ? workflow({ factory, workspace, version: 1 }) : undefined);
-    if (!source) throw new HttpError(403, 'Workspace or project out of scope');
-    const { lanes } = source;
-    switch (row) {
-      case laneOps.list: return { lanes: await lanes.list() };
-      case laneOps.read: return lanes.read(name(url.searchParams.get('name')));
-      case laneOps.write: {
-        const files = record(body.files);
-        if (!files || Object.values(files).some(v => typeof v !== 'string')) throw new HttpError(400, 'Expected lane files');
-        return lanes.write(name(body.name), files as LaneFiles);
+  const allRows = () => all();
+  for (const row of Object.values(laneOps)) bind(row, async (call, body) => {
+    const q = call.url.searchParams;
+    let laneQuery: ReturnType<typeof parseLaneQuery>;
+    try { laneQuery = parseLaneQuery(q); } catch (error) {
+      if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    const { workspace, project, profile: requestedProfile } = laneQuery;
+    if (!registered(workspace)) throw new HttpError(403, 'Workspace or project out of scope');
+    let match: ReturnType<typeof all>[number] | undefined;
+    if (project !== '') {
+      match = allRows().find(({ pair }) => pair.workspace === workspace && pair.project === project
+        && (requestedProfile === undefined || pair.profile === requestedProfile));
+      if (!match) throw new HttpError(403, 'Workspace or project out of scope');
+    }
+    try {
+      await options.ensure?.(workspace);
+      const source = match?.source ?? workflow({ factory, workspace, version: 1 });
+      const { lanes } = source;
+      const scope = { workspace, project, profile: requestedProfile ?? match?.pair.profile ?? '' };
+      const draftService = () => {
+        if (!options.drafts) throw new LaneError('lane-unavailable', '草稿服务不可用（未配置状态目录）');
+        return options.drafts;
+      };
+      const payload = () => {
+        try { return parseLaneBody(row, body, q); } catch (error) {
+          if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
+          throw error;
+        }
+      };
+      switch (row) {
+        case laneOps.list: return { lanes: await lanes.list() };
+        case laneOps.read: return await lanes.read(name(q.get('name')));
+        case laneOps.seeds: return { seeds: await lanes.seeds() };
+        case laneOps.catalog: return { lanes: await lanes.catalog() };
+        case laneOps.write: {
+          const p = payload();
+          await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
+          return { ok: true };
+        }
+        case laneOps.copy: {
+          const p = payload();
+          await lanes.copy(name(p.name), name(p.target));
+          return { ok: true };
+        }
+        case laneOps.reset: {
+          const p = payload();
+          await lanes.reset(name(p.name));
+          return { ok: true };
+        }
+        case laneOps.remove: {
+          const p = payload();
+          await lanes.remove(name(p.name), p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
+          return { ok: true };
+        }
+        case laneOps.publish: return await lanes.publish(name(payload().name));
+        case laneOps.install: {
+          const p = payload();
+          return await lanes.install(name(p.name), p.version as number);
+        }
+        case laneOps.installBuiltin: return await lanes.installBuiltin(name(payload().name));
+        case laneOps.drafts: return { drafts: await draftService().list(scope) };
+        case laneOps.openDraft: return await draftService().open(scope, payload() as unknown as LaneDraftOpen);
+        case laneOps.readDraft: return await draftService().read(scope, call.params.id);
+        case laneOps.writeDraft:
+          return await draftService().update(scope, call.params.id, payload() as unknown as LaneDraftUpdate & { ifRevision: number });
+        case laneOps.deleteDraft:
+          await draftService().discard(scope, call.params.id, payload() as { ifRevision?: number });
+          return { ok: true };
+        case laneOps.saveDraft:
+          return await draftService().save(scope, call.params.id, payload() as { ifRevision: number });
+        case laneOps.applyProposal:
+          return await draftService().apply(scope, call.params.id, payload() as { ifRevision: number; proposalId: string });
+        case laneOps.chatDraft:
+          return await draftService().chat(scope, call.params.id, payload() as unknown as LaneChatInput, requestAborted(call.res));
       }
-      case laneOps.copy: return lanes.copy(name(body.name), name(body.target));
-      case laneOps.reset: return lanes.reset(name(body.name));
-      case laneOps.publish: return lanes.publish(name(body.name));
-      case laneOps.install:
-        if (typeof body.version !== 'number' || !Number.isInteger(body.version)) throw new HttpError(400, 'Expected version');
-        return lanes.install(name(body.name), body.version);
+    } catch (error) {
+      if (error instanceof LaneError) {
+        const status = laneErrorStatus(error.code, row === laneOps.install ? 502 : 503);
+        throw new HttpError(status, error.message, { code: laneErrorCode(error.code),
+          ...(row.method !== 'GET' ? { ok: false, outcome: 'refused' } : {}) });
+      }
+      throw error;
     }
   });
   return pages;

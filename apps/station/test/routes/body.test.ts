@@ -4,7 +4,7 @@ import { PfError } from '@polyforge/kernel';
 import { addProfileRoute } from '@polyforge/hub/host';
 import type { HubsDeps } from '@polyforge/hub/host';
 import type { RouteRequest } from '@polyforge/contract/host';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
@@ -33,10 +33,12 @@ test('a hub route refuses a wrong-kind body with the contract decoder detail', T
 
 test('an analysis route: a wrong-kind body is DAEMON-400 with Go\'s text, a JSON null the zero body', T, async () => {
   const home = await mkdtemp(join(tmpdir(), 'analysis-body-'));
+  await mkdir(join(home, 'workflows'));
   const config = join(home, 'config.toml');
   await writeFile(config, `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${home}"]\nname = "demo"\n[workspace."${home}".project.demo]\nhub = "default"\n`, { mode: 0o600 });
-  const launch = parseEngineArgs(['--config', config, '--data-dir', join(home, 'data'), '--socket', join(home, 'station.sock'),
-    '--machine-id', 'fixture', '--server', 'http://127.0.0.1:9', '--api-key', 'fixture', '--heartbeat-every', '0']);
+  const launch = parseEngineArgs(['--config', config, '--workflows-dir', join(home, 'workflows'), '--data-dir', join(home, 'data'),
+    '--socket', join(home, 'station.sock'), '--machine-id', 'fixture', '--server', 'http://127.0.0.1:9', '--api-key', 'fixture',
+    '--heartbeat-every', '0']);
   const engine = await createEngine(launch, { home, cwd: home, env: { HOME: home, PATH: process.env.PATH }, log() {} });
   try {
     await engine.start();

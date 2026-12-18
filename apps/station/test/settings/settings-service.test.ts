@@ -9,6 +9,7 @@ import type { TestContext } from 'node:test';
 import { versionJSON } from '@polyforge/host';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
 import { createSettingsService } from '../../src/settings/settings-service.ts';
+import { initializeWorkspace } from '@polyforge/workflow';
 import { pfConcurrency } from '@polyforge/contract/host';
 import { offlinePf as disconnected } from '../../src/assemble.ts';
 import { withRegistry } from '../../src/assemble.ts';
@@ -199,6 +200,9 @@ test('finds the host default chain and lane steps that name each Pi model, by pr
   const { cwd, service, trace, station, configDir } = await setup(context);
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
   await appendFile(join(configDir, 'config.toml'), 'step.collect.models = ["pi:fixture/swift:high"]\n');
+  await initializeWorkspace(join(import.meta.dirname, '../../../../workflows'), cwd);
+  await mkdir(join(cwd, '.polyforge/workflows/broken'), { recursive: true });
+  await writeFile(join(cwd, '.polyforge/workflows/broken/LANE.md'), 'not a lane');
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
     ['swift', ['主机默认回退链', 'Workflow integrate · 步骤 collect']], ['swift:high', []], ['other', []]]));
   assert.deepEqual([...trace()].sort(), ['|GET /status']);
