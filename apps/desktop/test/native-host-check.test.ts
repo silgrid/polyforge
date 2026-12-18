@@ -39,33 +39,50 @@ async function fixture(saved = true, missing = false) {
       ...Array.from({ length: 25 }, (_, i) => `line ${i}`), 'pf daemon: new verdict', ''].join('\n') };
     return undefined;
   } });
-  const rechecked: string[] = [];
-  const { core, userData } = installer({
-    saved: () => savedRows,
-    recheckHost: id => { rechecked.push(id); },
-    native: desktop,
-  });
+  const { core, userData } = installer({ saved: () => savedRows, native: desktop });
   await new SshStore(userData).saveTarget(hostId, server.target);
   const id = await session(core, server);
-  return { server, core, id, rechecked, savedRows };
+  return { server, core, id, savedRows };
 }
 
-test('savedHostCheck runs status and start-host on the saved target and schedules a recheck after starting', async t => {
+test('savedHostCheck runs status and start-host on the saved target without an extra recheck probe', async t => {
   const f = await fixture();
   t.after(() => f.server.close());
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
-  assert.deepEqual(f.rechecked, []);
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'start-host' }), { ok: true, start: { started: true } });
-  assert.deepEqual(f.rechecked, [hostId]);
+  assert.equal(f.server.execs.filter(exec => exec.script.includes('hostop.mjs')).length, 2);
   assert.equal(code(await f.core.savedHostCheck(1, 'r-ffffffffffffffff', { action: 'status' })), 'not-found');
   assert.equal(code(await f.core.savedHostCheck(1, hostId, { action: 'install' })), 'not-found');
+});
+
+test('concurrent start-host requests for one saved host run once and a failure allows retry', async t => {
+  let calls = 0, fail = true;
+  const server = await sshServer({ exec: script => {
+    if (script.includes('hostop.mjs') && script.endsWith("'start-host'")) {
+      calls++;
+      return fail ? { code: 127, stderr: 'missing' } : { stdout: '{"started":true}\n' };
+    }
+    return undefined;
+  } });
+  t.after(() => server.close());
+  const savedRows = [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }];
+  const { core, userData } = installer({ saved: () => savedRows, native: desktop });
+  await new SshStore(userData).saveTarget(hostId, server.target);
+  await session(core, server);
+  const [first, second] = await Promise.all([
+    core.savedHostCheck(1, hostId, { action: 'start-host' }),
+    core.savedHostCheck(1, hostId, { action: 'start-host' }),
+  ]);
+  assert.equal(first.ok, false); assert.equal(second.ok, false); assert.equal(calls, 1);
+  fail = false;
+  assert.deepEqual(await core.savedHostCheck(1, hostId, { action: 'start-host' }), { ok: true, start: { started: true } });
+  assert.equal(calls, 2);
 });
 
 test('savedHostCheck without a saved target answers not-found', async t => {
   const f = await fixture(false);
   t.after(() => f.server.close());
   assert.equal(code(await f.core.savedHostCheck(1, hostId, { action: 'status' })), 'not-found');
-  assert.deepEqual(f.rechecked, []);
 });
 
 test('nativeAction status, start-host and station-log reuse the session flow', async t => {
@@ -75,7 +92,6 @@ test('nativeAction status, start-host and station-log reuse the session flow', a
   assert.deepEqual(check, { ok: true, status });
   const started = await f.core.nativeAction(1, f.id, { action: 'start-host', hostId });
   assert.deepEqual(started, { ok: true, start: { started: true } });
-  assert.deepEqual(f.rechecked, [hostId]);
   const log = await f.core.nativeAction(1, f.id, { action: 'station-log' });
   assert.equal(log.ok && log.stationLog?.includes('pf daemon: new verdict'), true);
   assert.equal(log.ok && log.stationLog?.includes('old verdict'), false);
@@ -185,15 +201,14 @@ async function recoverFixture(options: { saved?: boolean; target?: boolean; deny
     if (script.includes('hostop.mjs') && script.endsWith("'start-host'")) return { stdout: '{"started":true}\n' };
     return undefined;
   } });
-  const rechecked: string[] = [];
-  const { core, userData } = installer({ saved: () => savedRows, recheckHost: id => { rechecked.push(id); }, native: desktop });
+  const { core, userData } = installer({ saved: () => savedRows, native: desktop });
   mkdirSync(join(server.authorized, '..'), { recursive: true });
   writeFileSync(server.authorized, `${(await core.identity()).publicKey}\n`);
   if (options.target !== false) await new SshStore(userData).saveTarget(hostId, server.target);
   await core.close(1, await session(core, server));
   assert.equal(await until(() => server.open === 0), true);
   if (options.denyKey) writeFileSync(server.authorized, '');
-  return { server, core, rechecked };
+  return { server, core };
 }
 test('hostReady requires station, AIHub and the listening page port', () => {
   assert.equal(hostReady(readyStatus), true);
@@ -206,7 +221,6 @@ test('hostBusyMessage names a held host', () => {
 test('recoverSaved starts an offline saved host with the app key and releases its temporary connection', async t => {
   const f = await recoverFixture(); t.after(() => f.server.close());
   assert.deepEqual(await f.core.recoverSaved(hostId), { ok: true, outcome: { kind: 'started' } });
-  assert.deepEqual(f.rechecked, []);
   assert.equal(await until(() => f.server.open === 0), true); assert.equal(savedChecksOf(f.core).size, 0);
 });
 test('recoverSaved without a saved row or saved target answers not-found and opens no SSH connection', async t => {

@@ -9,7 +9,7 @@ import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeClientError, NativeRemote, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp, type NativePrepareProgress } from '../src/shared/native-remote.ts';
+import { NativeClientError, NativeRemote, accountCheck, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp, type NativePrepareProgress } from '../src/shared/native-remote.ts';
 import { RemoteInstaller } from '../src/main/remote-install.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
@@ -117,6 +117,20 @@ test('the full preflight keeps concurrent SSH exec channels within sshd default 
   };
   await new NativeRemote(f.deps).preflight(undefined, { full: true });
   assert.ok(peak <= 10, `gather opened ${peak} exec channels at once`);
+});
+
+test('the shared account check keeps root and ordinary verdicts and their hidden rows apart', () => {
+  const ordinary = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const reply = (code: number, stdout: string, stderr = '') => ({ code, stdout, stderr });
+  assert.deepEqual(accountCheck(reply(0, '0\n'), undefined), { root: true,
+    check: { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' } });
+  assert.deepEqual(accountCheck(reply(1, '1000\n'), undefined).check,
+    { id: 'root', status: 'fail', message: '此入口暂只支持 root；不会从普通账户提权。' });
+  assert.deepEqual(accountCheck(reply(0, '1000\n'), ordinary), { root: false,
+    check: { id: 'account', status: 'pass', message: 'SSH 已以 fixture 登录。' } });
+  assert.deepEqual(accountCheck(reply(0, '0\n'), ordinary).check,
+    { id: 'account', status: 'fail', message: '无法确认普通账户。' });
+  assert.deepEqual(accountCheck(reply(0, '1000\n', 'x'), ordinary).check.status, 'fail');
 });
 
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
@@ -292,7 +306,11 @@ test('ordinary manual operations reuse account paths and require the selected ar
   await assert.rejects(flow.start({ kind: 'rollback', previous }), /快照/);
   snapshot = true;
   // The rollback above is the one whose snapshot vanishes mid-flight (the cat hook above): its last check refuses it.
-  await assert.rejects(flow.start({ kind: 'rollback', previous }), /快照/);
+  const secondEvents: NativePrepareProgress[] = [];
+  await assert.rejects(flow.start({ kind: 'rollback', previous }, event => secondEvents.push(event)),
+    (error: Error) => error instanceof NativeClientError && /快照/.test(error.message));
+  assert.deepEqual(secondEvents.map(event => `${event.step}:${event.state}:${event.code ?? ''}`),
+    ['recheck:running:', 'recheck:fail:preflight-failed']);
   snapshot = true;
   await flow.start({ kind: 'rollback', previous });
   assert.equal(f.intent?.op.releaseDir, `${install}/releases/${previous.current}`);
@@ -1246,6 +1264,16 @@ test('an upgrade with an unpacked release skips the download stages but still re
     'recheck:running', 'recheck:done', 'download:done', 'verify:done', 'unpack:done',
   ]);
   assert.equal(f.order.includes('prepare'), false);
+});
+
+test('a failed rollback snapshot check reports the recheck stage once before throwing', async () => {
+  const f = fixture();
+  const events: NativePrepareProgress[] = [];
+  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'rollback', previous: { ...previous, snapshot: 'wrong' } },
+    event => events.push(event)), /快照/);
+  assert.deepEqual(events.map(event => `${event.step}:${event.state}:${event.code ?? ''}`),
+    ['recheck:running:', 'recheck:fail:preflight-failed']);
+  assert.equal(f.intent, null);
 });
 
 test('a failed preflight reports the recheck stage as failed before throwing', async () => {

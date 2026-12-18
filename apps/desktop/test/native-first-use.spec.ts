@@ -153,22 +153,22 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
     await expect(dialog.getByLabel('名称')).toHaveValue('fixture.example.invalid');
     await expect(dialog.getByRole('button', { name: '打开主机' })).toBeEnabled();
     await dialog.getByLabel('名称').fill('Fixture Linux');
-    // 管理主机 hands the wizard's own session over: the manage window opens attached, reads the host through it,
-    // and closing it leaves the wizard's dialog open.
+    // 管理主机 hands the wizard's session over: the manage window owns it and closes it once on close.
     await dialog.getByRole('button', { name: '管理主机' }).click();
     const manage = page.getByRole('dialog', { name: '管理 Fixture Linux' });
     await expect(manage).toBeVisible();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
       ['fixture-session', { action: 'check-uninstall' }]);
+    const closes = () => page.evaluate(() => (Reflect.get(window, 'setupCalls') as unknown[])
+      .filter(call => call === 'fixture-session').length);
+    expect(await closes()).toBe(0);
     await manage.getByLabel('关闭').click();
     await expect(manage).toHaveCount(0);
-    await expect(dialog).toBeVisible();
-    // The launcher dialog closes itself after open succeeds (main has presented the host page).
-    await dialog.getByRole('button', { name: '打开主机' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual([
-      'fixture-session', { action: 'open', name: 'Fixture Linux' },
-    ]);
+    await expect.poll(closes).toBe(1);
+    await expect(dialog.getByRole('button', { name: '登录服务器', exact: true })).toBeVisible();
+    await dialog.getByLabel('关闭').click();
     await expect(dialog).toHaveCount(0);
+    expect(await closes()).toBe(1);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -335,12 +335,6 @@ test('a failed install shows the engine line above the auto-opened log, and offe
       'fixture-session', { action: 'start', start: { kind: 'install', version: '0.3.0-dev.20261211.1',
         address: 'fixture.example.invalid', port: 8443 } },
     ]);
-    // The failure card hands the session to the manage window too.
-    await dialog.getByRole('button', { name: '管理主机' }).click();
-    const manage = page.getByRole('dialog', { name: '管理 fixture.example.invalid' });
-    await expect(manage).toBeVisible();
-    await manage.getByLabel('关闭').click();
-    await expect(manage).toHaveCount(0);
     await dialog.getByRole('button', { name: '返回检查' }).click();
     await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string; port?: number; run?: string }][])
       .some(entry => Array.isArray(entry) && entry[1]?.action === 'check' && entry[1]?.port === 8443
@@ -348,6 +342,18 @@ test('a failed install shows the engine line above the auto-opened log, and offe
     // The failed record is dropped: ② with its fresh preflight, no retry card left.
     await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '重试' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: '安装', exact: true }).click();
+    await expect(dialog.getByText('主机引擎没有启动，安装已回退')).toBeVisible({ timeout: 10000 });
+    // The failure card hands the session to the manage window; closing manage ends it and returns to ①.
+    await dialog.getByRole('button', { name: '管理主机' }).click();
+    const manage = page.getByRole('dialog', { name: '管理 fixture.example.invalid' });
+    await expect(manage).toBeVisible();
+    await manage.getByLabel('关闭').click();
+    await expect(manage).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '登录服务器', exact: true })).toBeVisible();
+    const closes = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as unknown[])
+      .filter(call => call === 'fixture-session').length);
+    expect(closes).toBe(1);
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
@@ -1265,7 +1271,7 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
 });
 
 type StreamCheck = { id: string; status: string; message: string };
-type StreamSetup = { mode: 'install' | 'connect'; ids: string[]; checks: StreamCheck[]; failFirst?: string;
+type StreamSetup = { mode: 'install' | 'connect'; ids: string[]; checks: StreamCheck[]; failFirst?: string; startFailure?: string;
   incompatible?: boolean; full?: { checks: StreamCheck[]; versions?: unknown[] } };
 const streamInstallIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'];
 const streamInstallChecks: StreamCheck[] = [
@@ -1285,12 +1291,13 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
   await page.addInitScript((options) => {
     const calls: unknown[] = [], listeners = new Set<(event: unknown) => void>(), releases: (() => void)[] = [];
     const noop = () => {}, hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-stream' };
-    let currentRun = '', checks = 0, liveSession = '';
+    let currentRun = '', checks = 0, liveSession = '', failedStart = false;
     const emit = (event: unknown) => { for (const listener of [...listeners]) listener(event); };
     Object.assign(window, {
       setupCalls: calls,
       emitItem: (id: string, status: string, message: string) => emit({ run: currentRun, kind: 'item', id, status, message }),
       emitStale: (run: string, id: string, status: string, message: string) => emit({ run, kind: 'item', id, status, message }),
+      emitPrepare: (step: string, state: string, code?: string) => emit({ kind: 'prepare', step, state, ...(code !== undefined && { code }) }),
       releaseCheck: (index = 0) => { releases[index]?.(); },
       polyforgeLauncher: {
         dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
@@ -1310,7 +1317,15 @@ async function openStreamWizard(page: Page, launcher: { origin: string }, option
             if (!liveSession || id !== liveSession) return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
             if (input.action === 'poll') return { ok: true, progress: null };
             if (input.action !== 'check') {
-              if (input.action === 'start') emit({ kind: 'prepare', step: 'recheck', state: 'running' });
+              if (input.action === 'start') {
+                emit({ kind: 'prepare', step: 'recheck', state: 'running' });
+                if (options.startFailure && !failedStart) {
+                  failedStart = true;
+                  emit({ kind: 'prepare', step: 'download', state: 'running' });
+                  emit({ kind: 'prepare', step: 'download', state: 'fail', code: 'fetch' });
+                  return { ok: false, code: 'remote-failed', message: options.startFailure };
+                }
+              }
               return { ok: true };
             }
             const index = checks++;
@@ -1394,6 +1409,9 @@ test('login enters the checks screen at once and streams each item as it arrives
     await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
     await expect(dialog.getByText('对外访问')).toBeVisible(); await expect(rows).toHaveCount(10);
     await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'pass');
+    // A line from the finished run arriving after its reply does not update the check rows.
+    await emitCheck(page, 'tools', 'fail', '迟到的失败');
+    await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'pass');
   } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
 });
 test('a failed check keeps finished rows, marks pending rows unfinished, and rechecks with a new run', async ({ page }) => {
@@ -1458,6 +1476,26 @@ test('a stale run event is ignored after a recheck starts a new run', async ({ p
     await expect(rows.first()).toHaveAttribute('data-status', 'checking');
     await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(1));
     await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
+  } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
+});
+test('a preparation failure keeps its failed step and retry entry, and late prepare events are ignored', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'native-first-use-prepare-fail-')), launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    const checks = streamInstallChecks.filter(row => row.id !== 'other-pf-daemon');
+    const dialog = await openStreamWizard(page, launcher, { mode: 'install', ids: streamInstallIds, checks, startFailure: '下载主机包失败' });
+    await page.evaluate(() => (Reflect.get(window, 'releaseCheck') as (index: number) => void)(0));
+    await dialog.getByRole('button', { name: '安装', exact: true }).click();
+    await expect(dialog.locator('[data-prepare="download"]')).toHaveAttribute('data-state', 'fail');
+    await expect(dialog.getByText('下载主机包失败').first()).toBeVisible();
+    await page.evaluate(() => (Reflect.get(window, 'emitPrepare') as (step: string, state: string) => void)('verify', 'running'));
+    await expect(dialog.locator('[data-prepare="verify"]')).toHaveAttribute('data-state', 'pending');
+    await expect(dialog.locator('[data-prepare="download"]')).toHaveAttribute('data-state', 'fail');
+    await dialog.getByRole('button', { name: '重试', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string; start?: unknown }][])
+      .filter(entry => Array.isArray(entry) && entry[1]?.action === 'start').length)).toBe(2);
+    const starts = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as [string, { action?: string; start?: unknown }][])
+      .filter(entry => Array.isArray(entry) && entry[1]?.action === 'start').map(entry => entry[1]?.start));
+    expect(starts[1]).toEqual(starts[0]);
   } finally { await launcher.close(); await rm(cache, { recursive: true, force: true }); }
 });
 test('an installed host streams all checks on the connect screen before showing its four details', async ({ page }) => {

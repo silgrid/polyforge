@@ -86,26 +86,31 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
   const [copied, setCopied] = useState('');
   const [unavailable, setUnavailable] = useState<'not-installed' | 'root-install'>();
   const active = useRef(true);
+  const statusSeq = useRef(0);
+  const startingRef = useRef(false);
   const sessionRef = useRef<string | undefined>(undefined);
   const deadline = useRef(0);
   const notified = useRef(false);
   const callStatus = useCallback(async (source: StatusSource): Promise<HostStatus | 'not-installed' | 'root-install' | undefined> => {
+    const seq = ++statusSeq.current;
+    const live = () => active.current && statusSeq.current === seq;
     const result = source.kind === 'saved'
       ? await settleRemote(() => bridge.check(source.id, { action: 'status' }))
       : await settleRemote(() => bridge.action(source.id, { action: 'status', ...(source.hostId !== undefined && { hostId: source.hostId }) }));
+    if (!live()) return undefined;
     if (!result.ok) {
       if (source.kind === 'saved' && result.code === 'not-found') {
-        if (active.current) { setNeedLogin(true); setStatus(undefined); setUnavailable(undefined); setError(''); }
+        setNeedLogin(true); setStatus(undefined); setUnavailable(undefined); setError('');
         return undefined;
       }
       if (result.reason === 'not-installed' || result.reason === 'root-install') {
-        if (active.current) { setUnavailable(result.reason); setStatus(undefined); setError(''); setNeedLogin(false); }
+        setUnavailable(result.reason); setStatus(undefined); setError(''); setNeedLogin(false);
         return result.reason;
       }
       throw new Error(result.message);
     }
     if (result.status === undefined) throw new Error(copy.failed);
-    if (active.current) { setStatus(result.status); setUnavailable(undefined); setError(''); setNeedLogin(false); }
+    setStatus(result.status); setUnavailable(undefined); setError(''); setNeedLogin(false);
     return result.status;
   }, [bridge]);
   useEffect(() => {
@@ -117,7 +122,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
       catch (failed) { if (active.current) { setError(failedOf(failed)); setNeedLogin(true); } }
       finally { if (active.current) setLoading(false); }
     })();
-    return () => { active.current = false; };
+    return () => { active.current = false; statusSeq.current++; startingRef.current = false; };
   }, [callStatus, savedHostId]);
   useEffect(() => () => {
     const id = sessionRef.current;
@@ -144,7 +149,9 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     if (active.current) setSession(result.session);
   }
   async function startHost() {
-    if (status === undefined || !status.installed || status.hold || status.hostOp !== null || starting) return;
+    if (status === undefined || !status.installed || status.hold || status.hostOp !== null || starting || startingRef.current) return;
+    startingRef.current = true;
+    let polling = false;
     setLoading(true);
     setStartProblem(undefined);
     setError('');
@@ -156,11 +163,13 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
         : savedHostId !== undefined
           ? await settleRemote(() => bridge.check(savedHostId, { action: 'start-host' }))
           : undefined;
+      if (!active.current) return;
       if (result === undefined) { setNeedLogin(true); return; }
       if (!result.ok) { setError(result.message); return; }
       const start = result.start;
       if (start === undefined) return;
       if (start.started) {
+        polling = true;
         deadline.current = Date.now() + HOST_READY_TIMEOUT_MS;
         setStarting(true);
       } else if (start.reason === 'already-running') {
@@ -172,6 +181,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     } catch (failed) {
       if (active.current) setError(failedOf(failed));
     } finally {
+      if (!polling) startingRef.current = false;
       if (active.current) setLoading(false);
     }
   }
@@ -182,6 +192,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     const tick = async () => {
       if (cancelled) return;
       if (Date.now() >= deadline.current) {
+        startingRef.current = false;
         setStarting(false);
         setStartProblem('timeout');
         return;
@@ -196,6 +207,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
   }, [starting, session, savedHostId, bridge]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!starting || status === undefined || !hostReady(status)) return;
+    startingRef.current = false;
     setStarting(false);
     if (notified.current) return;
     notified.current = true;

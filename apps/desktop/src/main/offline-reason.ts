@@ -35,6 +35,21 @@ export function versionAnswerOf(status: number): 'body' | 'invalid' | 'none' {
   return 'none';
 }
 
+/** The parsed /api/version answer before each caller maps it to its own policy (open warns, connect refuses). */
+export type VersionAnswer =
+  | { kind: 'declaration'; info: unknown }
+  | { kind: 'unparsed' }
+  | { kind: 'missing-endpoint' }
+  | { kind: 'unauthorized' }
+  | { kind: 'unavailable'; status: number };
+
+export function classifyVersionAnswer(status: number, body: string): VersionAnswer {
+  const means = versionAnswerOf(status);
+  if (means === 'invalid') return { kind: 'missing-endpoint' };
+  if (means === 'none') return status === 401 ? { kind: 'unauthorized' } : { kind: 'unavailable', status };
+  try { return { kind: 'declaration', info: JSON.parse(body) as unknown }; } catch { return { kind: 'unparsed' }; }
+}
+
 /** What of a host's /api/version declaration this client cannot work with; undefined when the host opens. */
 export type HostVersionIssue =
   | { issue: 'invalid' }
