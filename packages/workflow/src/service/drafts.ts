@@ -33,10 +33,10 @@ function publicDraft(stored: StoredDraft): LaneDraft {
   const { proposalAnchors: _anchors, ...draft } = stored;
   return draft;
 }
-function normalizeScope(scope: DraftScope) {
+const normalizeScope = (scope: DraftScope) => {
   if (!scope || typeof scope.workspace !== 'string' || !scope.workspace.trim()) throw invalid('workspace is required');
   return resolve(scope.workspace);
-}
+};
 const locks = new Map<string, Promise<void>>();
 async function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
   const previous = locks.get(key) ?? Promise.resolve();
@@ -45,21 +45,19 @@ async function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
   const tail = previous.then(() => current);
   locks.set(key, tail);
   await previous;
-  try { return await task(); }
-  finally {
+  try { return await task(); } finally {
     release();
     if (locks.get(key) === tail) locks.delete(key);
   }
 }
 function validateHeaderValue(value: unknown): LaneDraftHeader {
   if (!isRecord(value)) throw invalid('header 必须是对象');
-  if ('format' in value && typeof value.format !== 'number') throw invalid('header.format 必须是数字');
-  if ('lane' in value && typeof value.lane !== 'string') throw invalid('header.lane 必须是字符串');
-  if ('summary' in value && typeof value.summary !== 'string') throw invalid('header.summary 必须是字符串');
+  for (const key of ['format', 'lane', 'summary'] as const) {
+    if (key in value && typeof value[key] !== (key === 'format' ? 'number' : 'string')) throw invalid(`header.${key} 类型错误`);
+  }
   if ('steps' in value && (!Array.isArray(value.steps) || value.steps.some(step => !isRecord(step)))) throw invalid('header.steps 必须是对象数组');
   let copy: LaneDraftHeader;
-  try { copy = clone(value) as LaneDraftHeader; }
-  catch (err) { throw invalid('header 无法序列化', err); }
+  try { copy = clone(value) as LaneDraftHeader; } catch (err) { throw invalid('header 无法序列化', err); }
   if (!Array.isArray(copy.steps)) copy.steps = [];
   return copy;
 }
@@ -104,13 +102,10 @@ function validateConversation(value: unknown): LaneChatMessage[] {
   if (!Array.isArray(value)) throw invalid('conversation 必须是数组');
   for (const message of value) {
     if (!isRecord(message) || !['user', 'assistant', 'error'].includes(String(message.role))
-      || typeof message.id !== 'string' || typeof message.text !== 'string' || typeof message.at !== 'string') {
-      throw invalid('conversation 消息格式错误');
-    }
+      || typeof message.id !== 'string' || typeof message.text !== 'string' || typeof message.at !== 'string') throw invalid('conversation 消息格式错误');
     if ('proposal' in message && message.proposal !== undefined) validateProposalShape(message.proposal);
   }
-  try { return clone(value) as LaneChatMessage[]; }
-  catch (err) { throw invalid('conversation 无法序列化', err); }
+  try { return clone(value) as LaneChatMessage[]; } catch (err) { throw invalid('conversation 无法序列化', err); }
 }
 function parseModelOutput(text: string): { reply: string; draft: unknown } {
   let raw = text.trim();
@@ -150,7 +145,7 @@ function selectedFiles(draft: LaneDraft): LaneFiles {
   try { validateHeader(md, Object.keys(selected), draft.name); } catch (err) { throw invalid(errorText(err), err); }
   return selected;
 }
-function promptText(draft: LaneDraft, conversation: readonly LaneChatMessage[]) {
+function promptText(draft: LaneDraft, conversation: readonly LaneChatMessage[], userText: string) {
   const content = { name: draft.name, summary: draft.summary, header: draft.header, body: draft.body, files: draft.files, revision: draft.revision };
   const history = conversation.map(message => ({
     role: message.role, text: message.text,
@@ -165,7 +160,8 @@ function promptText(draft: LaneDraft, conversation: readonly LaneChatMessage[]) 
   const prompt = [
     `当前草稿（revision ${draft.revision}）：\n${JSON.stringify(content, null, 2)}`,
     `历史对话：\n${JSON.stringify(history, null, 2)}`,
-    '请按输出格式回答用户最后一条消息。',
+    `本轮用户输入：\n${userText}`,
+    '请按输出格式回答用户本轮输入。',
   ].join('\n\n');
   return { system, prompt };
 }
@@ -189,16 +185,13 @@ export function createDraftService(options: DraftServiceOptions) {
   async function readStored(ws: string, id: string): Promise<StoredDraft> {
     if (!draftIdPattern.test(id)) throw new LaneError('lane-not-found', `draft ${id} not found`);
     let raw: string;
-    try { raw = await readFile(draftPath(ws, id), 'utf8'); }
-    catch (err) {
+    try { raw = await readFile(draftPath(ws, id), 'utf8'); } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new LaneError('lane-not-found', `draft ${id} not found`);
       throw err;
     }
     let parsed: StoredDraft;
     try { parsed = JSON.parse(raw) as StoredDraft; } catch (err) { throw invalid(`草稿文件损坏：${id}`, err); }
-    if (!isRecord(parsed) || parsed.id !== id || typeof parsed.workspace !== 'string' || resolve(parsed.workspace) !== ws) {
-      throw new LaneError('lane-not-found', `draft ${id} not found`);
-    }
+    if (!isRecord(parsed) || parsed.id !== id || typeof parsed.workspace !== 'string' || resolve(parsed.workspace) !== ws) throw new LaneError('lane-not-found', `draft ${id} not found`);
     return parsed;
   }
   async function writeStored(ws: string, stored: StoredDraft) {
@@ -207,8 +200,7 @@ export function createDraftService(options: DraftServiceOptions) {
   }
   async function listStored(ws: string): Promise<StoredDraft[]> {
     let entries: string[];
-    try { entries = await readdir(workspaceDir(ws)); }
-    catch (err) {
+    try { entries = await readdir(workspaceDir(ws)); } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw err;
     }
@@ -217,8 +209,7 @@ export function createDraftService(options: DraftServiceOptions) {
       if (!entry.endsWith('.json') || entry.startsWith('.')) continue;
       const id = entry.slice(0, -5);
       if (!draftIdPattern.test(id)) continue;
-      try { out.push(await readStored(ws, id)); }
-      catch (err) {
+      try { out.push(await readStored(ws, id)); } catch (err) {
         if (err instanceof LaneError && err.code === 'lane-not-found') continue;
         throw err;
       }
@@ -229,12 +220,9 @@ export function createDraftService(options: DraftServiceOptions) {
     id?: string; base?: LaneDraftBase; allowBase?: boolean;
   } = {}) {
     const drafts = await listStored(ws);
-    if (drafts.some(draft => draft.id !== opts.id && draft.name === name)) {
-      throw new LaneError('lane-conflict', `草稿名称 ${name} 已存在`);
-    }
+    if (drafts.some(draft => draft.id !== opts.id && draft.name === name)) throw new LaneError('lane-conflict', `草稿名称 ${name} 已存在`);
     if (opts.allowBase && opts.base?.name === name) return;
-    const installed = await lanesFor(ws).list();
-    if (installed.some(entry => entry.name === name)) throw new LaneError('lane-conflict', `工作流 ${name} 已安装`);
+    if ((await lanesFor(ws).list()).some(entry => entry.name === name)) throw new LaneError('lane-conflict', `工作流 ${name} 已安装`);
   }
   async function runSave(ws: string, stored: StoredDraft): Promise<LaneRead> {
     const lanes = lanesFor(ws);
@@ -455,25 +443,22 @@ export function createDraftService(options: DraftServiceOptions) {
       const message = typeof input.message === 'string' && input.message.trim().length > 0 ? input.message : undefined;
       if (!message && input.retryLast !== true) throw invalid('消息不能为空');
       if (signal.aborted) throw abortError(signal);
+      const contentSignature = (draft: LaneDraft) => JSON.stringify([draft.name, draft.summary, draft.header, draft.body, draft.files]);
       const start = await withLock(ws, async () => {
         const stored = await readStored(ws, id);
         if (stored.revision !== input.ifRevision) {
           throw new LaneError('lane-conflict', `草稿 revision 不匹配（expected ${input.ifRevision}, current ${stored.revision}）`);
         }
-        const requestRevision = stored.revision;
-        const next = clone(stored) as StoredDraft;
-        if (message) {
-          next.conversation.push({ id: `m_${hex16()}`, role: 'user', text: message, at: nowISO() });
-          next.input = '';
-        } else {
-          const lastUser = [...next.conversation].reverse().find(item => item.role === 'user');
+        let userText = message;
+        if (!userText) {
+          const lastUser = [...stored.conversation].reverse().find(item => item.role === 'user');
           if (!lastUser) throw invalid('没有可重试的用户消息');
-          if (next.input === lastUser.text) next.input = '';
+          userText = lastUser.text;
         }
-        next.revision = stored.revision + 1;
-        next.updatedAt = nowISO();
-        await writeStored(ws, next);
-        return { requestRevision, preSaveRevision: next.revision, draft: publicDraft(next) };
+        return {
+          requestRevision: stored.revision, appendUser: !!message, userText,
+          draft: publicDraft(stored), contentSignature: contentSignature(stored),
+        };
       });
       const key = flightKey(ws, id);
       inFlight.get(key)?.abort();
@@ -491,7 +476,10 @@ export function createDraftService(options: DraftServiceOptions) {
         catch (err) { throw new LaneError('lane-unavailable', `读取模型配置失败：${errorText(err)}`, { cause: err }); }
         const candidates = [...(chain ?? [])];
         if (!candidates.length) throw new LaneError('lane-unavailable', '未配置默认模型链，无法使用 AI 对话；仍可手动编辑');
-        const prompt = promptText(start.draft, start.draft.conversation);
+        const pending: LaneChatMessage[] = message
+          ? [...start.draft.conversation, { id: 'pending', role: 'user', text: start.userText, at: nowISO() }]
+          : start.draft.conversation;
+        const prompt = promptText(start.draft, pending, start.userText);
         let answer: { text: string; candidate: string };
         try { answer = await chat.ask({ candidates, system: prompt.system, prompt: prompt.prompt, signal: combined }); }
         catch (err) {
@@ -519,6 +507,7 @@ export function createDraftService(options: DraftServiceOptions) {
           const current = await readStored(ws, id);
           const next = clone(current) as StoredDraft;
           const at = nowISO();
+          if (start.appendUser) next.conversation.push({ id: `m_${hex16()}`, role: 'user', text: start.userText, at });
           if (failure !== undefined || !parsed) {
             next.conversation.push({ id: `m_${hex16()}`, role: 'error', text: `AI 输出无效：${failure ?? '未知错误'}`, at });
           } else {
@@ -529,10 +518,11 @@ export function createDraftService(options: DraftServiceOptions) {
               const proposalId = `pr_${hex16()}`;
               item.proposal = { id: proposalId, baseRevision: start.requestRevision, ...candidate };
               if (!next.proposalAnchors) next.proposalAnchors = {};
-              next.proposalAnchors[proposalId] = current.revision === start.preSaveRevision ? current.revision + 1 : -1;
+              next.proposalAnchors[proposalId] = contentSignature(current) === start.contentSignature ? current.revision + 1 : -1;
             }
             next.conversation.push(item);
           }
+          if (next.input === start.userText) next.input = '';
           next.revision = current.revision + 1;
           next.updatedAt = at;
           await writeStored(ws, next);
