@@ -40,7 +40,7 @@ export const healthChecks = {
       fail: '无法读取已安装的工作流，无法核对项目的步骤设置，见原文。' } },
     { name: 'workflow lanes', scope: 'cell', need: 1, title: '工作流', group: 'workspace', fix: { warn: '有工作流定义需要注意，见原文。', fail: '有内置工作流定义有错，见原文。' } },
     { name: 'lanes available', scope: 'cell', need: 1, title: '可用的工作流', group: 'workspace',
-      fix: { warn: '有项目还没有可用的工作流：在「工作流」页新建一条，或在工作空间的 .polyforge/workflows/ 里加一条。' } },
+      fix: { warn: '有项目还没有可用的工作流：在「工作流」页新建一条，或从内置安装入口重装一条。' } },
     { name: 'aihub projects', scope: 'cell', need: 2, title: '映射的项目', group: 'workspace', fix: { fail: '有映射的项目在 AIHub 上读不到。' }, action: 'workspaces' },
     { name: 'auth', scope: 'cell', need: 2, title: 'AIHub 密钥', group: 'host', fix: { fail: 'AIHub 不接受这个连接的密钥。' }, action: 'connections' },
   ] satisfies HealthCheck[],
