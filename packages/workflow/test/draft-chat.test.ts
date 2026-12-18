@@ -1,0 +1,264 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { initializeWorkspace, LaneError, type LaneFiles } from '../index.ts';
+import { createDraftService, type DraftChatPort, type DraftScope } from '../drafts.ts';
+async function temp(t: { after(fn: () => unknown): void }, prefix: string) {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+function laneFiles(name: string): LaneFiles {
+  const steps = [{ id: 'work', run: 'session', brief: 'steps/work.md' }];
+  return {
+    'LANE.md': `---\nformat: 1\nlane: ${name}\nsummary: lane ${name}\nsteps: ${JSON.stringify(steps)}\n---\nwork ${name}\n`,
+    'steps/work.md': `do ${name}\n`,
+  };
+}
+async function setup(t: { after(fn: () => unknown): void }) {
+  const factory = await temp(t, 'chat-factory-');
+  for (const [path, body] of Object.entries(laneFiles('alpha'))) {
+    await mkdir(join(factory, 'alpha', path, '..'), { recursive: true });
+    await writeFile(join(factory, 'alpha', path), body);
+  }
+  const workspace = await temp(t, 'chat-workspace-');
+  await initializeWorkspace(factory, workspace);
+  const stateDir = await temp(t, 'chat-state-');
+  const scope: DraftScope = { workspace, project: 'p1', profile: 'default' };
+  return { factory, workspace, stateDir, scope };
+}
+function validCandidate(name = 'ai-lane') {
+  return {
+    name, summary: 'ai summary',
+    header: { format: 1, lane: name, summary: 'ai summary', steps: [{ id: 'work', run: 'session', brief: 'steps/work.md' }] },
+    body: 'ai body\n', files: { 'steps/work.md': 'ai step\n' },
+  };
+}
+type AskCall = Parameters<DraftChatPort['ask']>[0];
+type Reply = { text: string; candidate: string } | ((call: AskCall) => Promise<{ text: string; candidate: string }> | { text: string; candidate: string });
+function fakeChat(options: { replies?: Reply[]; chain?: string[] } = {}) {
+  const calls: AskCall[] = [];
+  const replies = [...(options.replies ?? [])];
+  const state = { chain: options.chain ?? ['model-a', 'model-b'] };
+  const port: DraftChatPort = {
+    async modelChain() { return state.chain; },
+    async ask(input) {
+      calls.push(input);
+      const next = replies.shift();
+      if (!next) return { text: '{"reply":"ok","draft":null}', candidate: state.chain[0] ?? '' };
+      return typeof next === 'function' ? await next(input) : next;
+    },
+  };
+  return { port, calls, state };
+}
+const isLaneError = (code: string) => (err: unknown) => err instanceof LaneError && err.code === code;
+const isCanceled = (err: unknown) => err instanceof LaneError && (err.code === 'lane-not-found' || err.code === 'lane-unavailable');
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+test('chat requires a model chain, preserves user message/input clear on unavailable, and passes chain order', async t => {
+  const { factory, stateDir, scope } = await setup(t);
+  const noChat = createDraftService({ stateDir, factory, version: 1 });
+  const draft = await noChat.open(scope, { kind: 'new', name: 'talk', summary: 'talk' });
+  await assert.rejects(noChat.chat(scope, draft.id, { ifRevision: 1, message: 'hello' }, new AbortController().signal), isLaneError('lane-unavailable'));
+  const afterFail = await noChat.read(scope, draft.id);
+  assert.deepEqual([afterFail.input, afterFail.conversation.length, afterFail.conversation[0]!.role, afterFail.conversation[0]!.text],
+    ['', 1, 'user', 'hello']);
+  const fake = fakeChat({ chain: [] });
+  const service = createDraftService({ stateDir, factory, version: 1, chat: fake.port });
+  await assert.rejects(service.chat(scope, draft.id, { ifRevision: afterFail.revision, message: 'again' }, new AbortController().signal), isLaneError('lane-unavailable'));
+  assert.equal(fake.calls.length, 0);
+  const kept = await service.read(scope, draft.id);
+  assert.equal(kept.conversation.length, 2);
+  assert.equal(kept.conversation[1]!.role, 'user');
+});
+test('multi-turn plain replies never modify draft content and prompt contains draft/history but not locations', async t => {
+  const { factory, workspace, stateDir, scope } = await setup(t);
+  const fake = fakeChat({
+    chain: ['first-model', 'second-model'],
+    replies: [
+      { text: '{"reply":"plain reply","draft":null}', candidate: 'first-model' },
+      { text: '```json\n{"reply":"second","draft":null}\n```', candidate: 'second-model' },
+    ],
+  });
+  const service = createDraftService({ stateDir, factory, version: 1, chat: fake.port });
+  const draft = await service.open(scope, { kind: 'new', name: 'base-draft', summary: 'base' });
+  const v2 = await service.update(scope, draft.id, { ifRevision: 1, body: 'manual body', input: 'first question' });
+  const first = await service.chat(scope, draft.id, { ifRevision: v2.revision, message: 'first question' }, new AbortController().signal);
+  assert.deepEqual([first.name, first.summary, first.body, first.input], ['base-draft', 'base', 'manual body', '']);
+  assert.deepEqual(first.header, v2.header);
+  assert.deepEqual(first.files, v2.files);
+  assert.equal(first.conversation.length, 2);
+  assert.equal(first.conversation[1]!.role, 'assistant');
+  assert.equal('proposal' in first.conversation[1]! && first.conversation[1]!.proposal, false);
+  assert.deepEqual(fake.calls[0]!.candidates, ['first-model', 'second-model']);
+  assert.ok(fake.calls[0]!.prompt.includes('manual body'));
+  assert.ok(fake.calls[0]!.prompt.includes('first question'));
+  assert.equal(fake.calls[0]!.prompt.includes(workspace), false);
+  assert.equal(fake.calls[0]!.prompt.includes(stateDir), false);
+  assert.equal(fake.calls[0]!.prompt.includes(draft.id), false);
+  const second = await service.chat(scope, draft.id, { ifRevision: first.revision, message: 'second question' }, new AbortController().signal);
+  assert.equal(second.conversation.length, 4);
+  assert.equal(second.body, 'manual body');
+  assert.ok(fake.calls[1]!.prompt.includes('plain reply'));
+  assert.ok(fake.calls[1]!.prompt.includes('second question'));
+});
+test('invalid model output appends an error message without changing draft content', async t => {
+  const { factory, stateDir, scope } = await setup(t);
+  const base = validCandidate();
+  const invalidOutputs = [
+    'not json at all',
+    JSON.stringify({ reply: 'hi', draft: null, extra: true }),
+    JSON.stringify({ reply: 'hi', draft: { ...base, workspace: '/tmp/x' } }),
+    JSON.stringify({ reply: 'hi', draft: { ...base, header: { ...base.header, lane: 'wrong' } } }),
+    JSON.stringify({ reply: 'hi', draft: { ...base, files: { '../x.md': 'x' } } }),
+    JSON.stringify({ reply: 'hi', draft: { ...base, files: {} } }),
+    JSON.stringify({ reply: 'hi', draft: { ...base, header: { ...base.header, steps: [] } } }),
+  ];
+  const fake = fakeChat({ replies: invalidOutputs.map(text => ({ text, candidate: 'model-a' })) });
+  const service = createDraftService({ stateDir, factory, version: 1, chat: fake.port });
+  const draft = await service.open(scope, { kind: 'new', name: 'bad-ai', summary: 's' });
+  let current = await service.update(scope, draft.id, { ifRevision: 1, body: 'keep me', input: 'send' });
+  for (let i = 0; i < invalidOutputs.length; i++) {
+    current = await service.chat(scope, draft.id, { ifRevision: current.revision, message: `question ${i}` }, new AbortController().signal);
+    assert.equal(current.body, 'keep me');
+    assert.equal(current.files['steps/work.md'], undefined);
+    assert.equal(current.input, '');
+    assert.equal(current.conversation[current.conversation.length - 1]!.role, 'error');
+    assert.equal(current.conversation.some(m => m.role === 'assistant'), false);
+  }
+});
+test('valid proposal is stored without applying, then apply succeeds and stale proposals are rejected', async t => {
+  const { factory, stateDir, scope } = await setup(t);
+  const fake = fakeChat({
+    replies: [
+      { text: '```json\n' + JSON.stringify({ reply: 'suggested', draft: validCandidate('ai-lane') }) + '\n```', candidate: 'model-a' },
+      { text: JSON.stringify({ reply: 'second', draft: validCandidate('ai-lane-2') }), candidate: 'model-a' },
+    ],
+  });
+  const service = createDraftService({ stateDir, factory, version: 1, chat: fake.port });
+  const draft = await service.open(scope, { kind: 'new', name: 'base', summary: 'base' });
+  const seeded = await service.update(scope, draft.id, { ifRevision: 1, body: 'original' });
+  const chatted = await service.chat(scope, draft.id, { ifRevision: seeded.revision, message: 'suggest' }, new AbortController().signal);
+  assert.deepEqual([chatted.body, chatted.name], ['original', 'base']);
+  const assistant = chatted.conversation[chatted.conversation.length - 1]!;
+  assert.ok(assistant.role === 'assistant' && assistant.proposal);
+  const proposal = assistant.proposal!;
+  assert.match(proposal.id, /^pr_[0-9a-f]{16}$/);
+  assert.equal(proposal.baseRevision, seeded.revision);
+  assert.deepEqual([proposal.name, proposal.header.lane, proposal.files['steps/work.md']], ['ai-lane', 'ai-lane', 'ai step\n']);
+  const applied = await service.apply(scope, draft.id, { ifRevision: chatted.revision, proposalId: proposal.id });
+  assert.deepEqual([applied.name, applied.summary, applied.header.lane, applied.body, applied.revision, applied.conversation.length],
+    ['ai-lane', 'ai summary', 'ai-lane', 'ai body\n', chatted.revision + 1, chatted.conversation.length]);
+  await assert.rejects(service.apply(scope, draft.id, { ifRevision: applied.revision, proposalId: proposal.id }), isLaneError('lane-stale'));
+  const second = await service.chat(scope, draft.id, { ifRevision: applied.revision, message: 'again' }, new AbortController().signal);
+  const secondAssistant = second.conversation[second.conversation.length - 1]!;
+  assert.ok(secondAssistant.role === 'assistant' && secondAssistant.proposal);
+  const secondProposal = secondAssistant.proposal!;
+  await assert.rejects(service.apply(scope, draft.id, { ifRevision: applied.revision, proposalId: secondProposal.id }), isLaneError('lane-conflict'));
+  const manual = await service.update(scope, draft.id, { ifRevision: second.revision, body: 'manual newer' });
+  await assert.rejects(service.apply(scope, draft.id, { ifRevision: manual.revision, proposalId: secondProposal.id }), isLaneError('lane-stale'));
+  assert.equal((await service.read(scope, draft.id)).body, 'manual newer');
+  await assert.rejects(service.apply(scope, draft.id, { ifRevision: manual.revision, proposalId: 'pr_0000000000000000' }), isLaneError('lane-stale'));
+});
+test('manual edit during model wait is preserved and its proposal becomes stale', async t => {
+  const { factory, stateDir, scope } = await setup(t);
+  let releaseAsk!: () => void;
+  let askStarted!: () => void;
+  const started = new Promise<void>(resolve => { askStarted = resolve; });
+  const wait = new Promise<void>(resolve => { releaseAsk = resolve; });
+  const fake = fakeChat({
+    replies: [async () => {
+      askStarted();
+      await wait;
+      return { text: JSON.stringify({ reply: 'late suggestion', draft: validCandidate('late-lane') }), candidate: 'model-a' };
+    }],
+  });
+  const service = createDraftService({ stateDir, factory, version: 1, chat: fake.port });
+  const draft = await service.open(scope, { kind: 'new', name: 'race', summary: 's' });
+  const seeded = await service.update(scope, draft.id, { ifRevision: 1, body: 'before' });
+  const chatting = service.chat(scope, draft.id, { ifRevision: seeded.revision, message: 'go' }, new AbortController().signal);
+  await started;
+  const during = await service.read(scope, draft.id);
+  const manual = await service.update(scope, draft.id, { ifRevision: during.revision, body: 'manual during wait' });
+  releaseAsk();
+  const result = await chatting;
+  assert.deepEqual([result.body, result.revision], ['manual during wait', manual.revision + 1]);
+  const last = result.conversation[result.conversation.length - 1]!;
+  assert.ok(last.role === 'assistant' && last.proposal);
+  await assert.rejects(service.apply(scope, draft.id, { ifRevision: result.revision, proposalId: last.proposal.id }), isLaneError('lane-stale'));
+  assert.equal((await service.read(scope, draft.id)).body, 'manual during wait');
+});
+test('failure and abort do not leave busy; retryLast reuses the last user message', async t => {
+  const { factory, stateDir, scope } = await setup(t);
+  const fake = fakeChat({
+    replies: [
+      () => { throw new Error('model crashed'); },
+      async (call) => {
+        await new Promise((_, reject) => call.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+        return { text: '{}', candidate: 'model-a' };
+      },
+      { text: '{"reply":"recovered","draft":null}', candidate: 'model-a' },
+    ],
+  });
+  const service = createDraftService({ stateDir, factory, version: 1, chat: fake.port });
+  const draft = await service.open(scope, { kind: 'new', name: 'retry', summary: 's' });
+  const seeded = await service.update(scope, draft.id, { ifRevision: 1, input: 'please retry' });
+  await assert.rejects(service.chat(scope, draft.id, { ifRevision: seeded.revision, message: 'please retry' }, new AbortController().signal), isLaneError('lane-unavailable'));
+  const failed = await service.read(scope, draft.id);
+  assert.deepEqual([failed.input, failed.conversation.filter(m => m.role === 'user').length], ['', 1]);
+  const controller = new AbortController();
+  const abortedChat = service.chat(scope, draft.id, { ifRevision: failed.revision, retryLast: true }, controller.signal);
+  while (fake.calls.length < 2) await sleep(5);
+  controller.abort();
+  await assert.rejects(abortedChat, (err: unknown) => err instanceof Error || err instanceof LaneError);
+  const aborted = await service.read(scope, draft.id);
+  assert.equal(aborted.conversation.filter(m => m.role === 'user').length, 1);
+  const retried = await service.chat(scope, draft.id, { ifRevision: aborted.revision, retryLast: true }, new AbortController().signal);
+  assert.equal(retried.conversation.filter(m => m.role === 'user').length, 1);
+  assert.equal(retried.conversation[retried.conversation.length - 1]!.text, 'recovered');
+  const failingChat = await service.chat(scope, draft.id, { ifRevision: retried.revision }, new AbortController().signal)
+    .then(() => assert.fail('empty input should fail'), err => err as LaneError);
+  assert.equal(failingChat.code, 'lane-invalid');
+});
+test('discard and save abort an in-flight chat without leaving the service busy', async t => {
+  const { factory, stateDir, scope } = await setup(t);
+  const aborted: AbortSignal[] = [];
+  const makePort = () => fakeChat({
+    replies: [async (call) => {
+      aborted.push(call.signal);
+      await new Promise<never>((_, reject) => {
+        if (call.signal.aborted) reject(new Error('aborted'));
+        call.signal.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+      return { text: '{}', candidate: '' };
+    }],
+  });
+  const discardPort = makePort();
+  const service = createDraftService({ stateDir, factory, version: 1, chat: discardPort.port });
+  const draft = await service.open(scope, { kind: 'new', name: 'discard-busy', summary: 's' });
+  const chat1 = service.chat(scope, draft.id, { ifRevision: 1, message: 'hi' }, new AbortController().signal);
+  const chat1Rejected = assert.rejects(chat1, isCanceled);
+  while (discardPort.calls.length === 0) await sleep(5);
+  await service.discard(scope, draft.id);
+  assert.equal(aborted[0]!.aborted, true);
+  await chat1Rejected;
+  await assert.rejects(service.read(scope, draft.id), isLaneError('lane-not-found'));
+  const savePort = makePort();
+  const saveService = createDraftService({ stateDir, factory, version: 1, chat: savePort.port });
+  const draft2 = await saveService.open(scope, { kind: 'new', name: 'save-busy', summary: 's' });
+  const ready = await saveService.update(scope, draft2.id, {
+    ifRevision: 1,
+    header: { format: 1, lane: 'save-busy', summary: 's', steps: [{ id: 'work', run: 'session' as const, brief: 'steps/work.md' }] },
+    files: { 'steps/work.md': 'do\n' },
+  });
+  const chat2 = saveService.chat(scope, draft2.id, { ifRevision: ready.revision, message: 'hi' }, new AbortController().signal);
+  const chat2Rejected = assert.rejects(chat2, isCanceled);
+  while (savePort.calls.length === 0) await sleep(5);
+  const during = await saveService.read(scope, draft2.id);
+  const saved = await saveService.save(scope, draft2.id, { ifRevision: during.revision });
+  assert.equal(saved.header.lane, 'save-busy');
+  assert.equal(aborted[1]!.aborted, true);
+  await chat2Rejected;
+  await assert.rejects(saveService.read(scope, draft2.id), isLaneError('lane-not-found'));
+});
