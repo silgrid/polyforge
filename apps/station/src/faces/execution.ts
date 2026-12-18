@@ -7,7 +7,7 @@ import { owner, type StationServices } from '../services.ts';
 import { LaneRequestError, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-type DraftService = ReturnType<typeof import('@polyforge/workflow/drafts').createDraftService>;
+type DraftService = ReturnType<typeof import('@polyforge/workflow').createDraftService>;
 
 export function executionPages(services: StationServices, factory: string, registered: (workspace: string) => boolean,
   options: { drafts?: DraftService; ensure?: (workspace: string) => Promise<unknown> } = {}): PageBindings {

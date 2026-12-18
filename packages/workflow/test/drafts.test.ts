@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { initializeWorkspace, LaneError, workflow, type LaneFiles } from '../index.ts';
-import { createDraftService, type DraftScope } from '../drafts.ts';
+import { createDraftService, initializeWorkspace, LaneError, workflow, type DraftScope, type LaneFiles } from '../index.ts';
 async function temp(t: { after(fn: () => unknown): void }, prefix: string) {
   const dir = await mkdtemp(join(tmpdir(), prefix));
   t.after(() => rm(dir, { recursive: true, force: true }));

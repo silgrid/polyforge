@@ -32,7 +32,7 @@ import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile } from '@polyforge/settings';
 import { piVariables } from '@polyforge/settings/service';
 import { initializeWorkspace } from '@polyforge/workflow';
-import { createDraftService, type DraftChatPort } from '@polyforge/workflow/drafts';
+import { createDraftService, type DraftChatPort } from '@polyforge/workflow';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';

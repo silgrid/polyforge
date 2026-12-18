@@ -1,6 +1,6 @@
 import { laneOps, op, ownerInbox, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation, type Principal } from '@polyforge/contract';
 import { LaneError, laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
-import { createDraftService, type DraftChatPort } from '@polyforge/workflow/drafts';
+import { createDraftService, type DraftChatPort } from '@polyforge/workflow';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
