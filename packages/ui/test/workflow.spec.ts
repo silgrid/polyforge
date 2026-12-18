@@ -146,3 +146,11 @@ test('beforeunload warns only while draft changes are unsaved', async ({ page })
   const fire = () => page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; });
   expect(await fire()).toBe(false); await page.getByLabel('说明', { exact: true }).fill('未保存'); expect(await fire()).toBe(true); expect(await page.evaluate(() => (window as any).__wf.refreshFlush())).toBe(true); expect(await fire()).toBe(false);
 });
+
+test('renaming while a name-conflict fallback write is pending keeps the latest name and saves', async ({ page }) => {
+  await loadWorkflow(page); const draftId = await page.evaluate(() => { const wf = (window as any).__wf; return wf.seed({ name: 'race', summary: '说明', body: '原正文', files: { 'steps/build.md': '构建' }, header: { format: 1, lane: 'race', summary: '说明', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } }); });
+  await page.evaluate(id => { (window as any).__wf.mount({ mode: 'editor', draftId: id }); }, draftId); await expect(page.getByRole('heading', { name: '编辑工作流 · race' })).toBeVisible(); await page.evaluate(() => { const wf = (window as any).__wf; wf.control.takenNames = ['taken']; wf.control.writeDelayMs = 400; });
+  await page.getByLabel('工作流名称').fill('taken'); await expect.poll(() => page.evaluate(() => (window as any).__wf.calls.filter((call: any) => call.method === 'writeDraft').length)).toBeGreaterThanOrEqual(2);
+  await page.getByLabel('工作流名称').fill('race-fixed'); await expect(page.locator('.wf-foot-status [role=status]')).toContainText('草稿已保存'); expect(await page.evaluate(id => (window as any).__wf.draft(id).name, draftId)).toBe('race-fixed');
+  await expect(page.getByLabel('工作流名称')).toHaveValue('race-fixed'); await expect(page.getByRole('alert').filter({ hasText: '草稿名称 taken 已存在' })).toHaveCount(0); expect(await page.evaluate(() => (window as any).__wf.calls.filter((call: any) => call.method === 'writeDraft' && call.update.name === 'race-fixed').length)).toBeGreaterThan(0);
+});

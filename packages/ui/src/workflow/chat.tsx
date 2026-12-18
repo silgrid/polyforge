@@ -11,7 +11,7 @@ const text = (value: unknown) => value === undefined ? '未设置' : typeof valu
 function lineDiff(label: string, before: string, after: string) {
   if (before === after) return [];
   const left = before.split('\n'), right = after.split('\n'), lines: string[] = [];
-  for (let i = 0; i < Math.max(left.length, right.length) && lines.length < 20; i++) {
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
     if (left[i] === right[i]) continue;
     if (left[i] !== undefined && left[i] !== '' && right[i] !== undefined && right[i] !== '') lines.push(`${label} 第 ${i + 1} 行：${left[i]} → ${right[i]}`);
     else if (right[i] !== undefined && right[i] !== '') lines.push(`${label} 新增第 ${i + 1} 行：${right[i]}`);
@@ -19,13 +19,17 @@ function lineDiff(label: string, before: string, after: string) {
   }
   return lines;
 }
+const stepInfo = (step: LaneDraftContent['header']['steps'][number]) => {
+  const parts = [`执行 ${runText[step.run]}`]; if (step.budget) parts.push(`时限 ${step.budget}`); if (step.back?.length) parts.push(`返工 ${step.back.join('、')}`); if (step.brief) parts.push(`说明路径 ${step.brief}`);
+  const extra: Record<string, unknown> = { ...step }; for (const key of ['id', 'run', 'budget', 'back', 'brief']) delete extra[key]; for (const [key, value] of Object.entries(extra)) parts.push(`${key} ${text(value)}`); return parts.join('；');
+};
 export function diffContent(before: LaneDraftContent, after: LaneDraftContent): string[] {
   const lines: string[] = [];
   if (before.name !== after.name) lines.push(`名称：${before.name || '未命名'} → ${after.name || '未命名'}`); if (before.summary !== after.summary) lines.push(`说明：${before.summary || '（空）'} → ${after.summary || '（空）'}`);
   const oldSteps = new Map(before.header.steps.map(step => [step.id, step])), newSteps = new Map(after.header.steps.map(step => [step.id, step]));
   for (const [id, step] of newSteps) {
     const prev = oldSteps.get(id);
-    if (!prev) { lines.push(`新增步骤 ${id || '未命名'}`); continue; }
+    if (!prev) { lines.push(`新增步骤 ${id || '未命名'}：${stepInfo(step)}`); continue; }
     const parts: string[] = [], left: Record<string, unknown> = { ...prev }, right: Record<string, unknown> = { ...step };
     if (prev.run !== step.run) parts.push(`执行 ${runText[prev.run]} → ${runText[step.run]}`);
     if ((prev.budget ?? '') !== (step.budget ?? '')) parts.push(`时限 ${prev.budget || '主机默认'} → ${step.budget || '主机默认'}`);
@@ -35,7 +39,7 @@ export function diffContent(before: LaneDraftContent, after: LaneDraftContent): 
     for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) parts.push(`${key} ${text(left[key])} → ${text(right[key])}`);
     if (parts.length) lines.push(`修改步骤 ${id || '未命名'}：${parts.join('；')}`);
   }
-  for (const id of oldSteps.keys()) if (!newSteps.has(id)) lines.push(`移除步骤 ${id || '未命名'}`);
+  for (const [id, prev] of oldSteps) if (!newSteps.has(id)) lines.push(`移除步骤 ${id || '未命名'}：${stepInfo(prev)}`);
   if (before.header.steps.map(step => step.id).join('\n') !== after.header.steps.map(step => step.id).join('\n')
     && oldSteps.size === newSteps.size && !lines.some(line => line.startsWith('新增步骤') || line.startsWith('移除步骤'))) lines.push('调整步骤顺序');
   const oldRest: Record<string, unknown> = { ...before.header }, newRest: Record<string, unknown> = { ...after.header };
