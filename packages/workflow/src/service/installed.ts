@@ -245,15 +245,22 @@ export async function recoverCustomDirs(workspace: string) {
       continue;
     }
     const olds = entries.filter(e => e.kind === 'old').sort((a, b) => b.suffix.localeCompare(a.suffix));
-    const candidates = olds.length ? olds : entries.filter(e => e.kind === 'tmp').sort((a, b) => b.suffix.localeCompare(a.suffix));
+    if (!olds.length) {
+      for (const tmpEntry of entries.filter(e => e.kind === 'tmp')) {
+        if (!await validLaneDir(tmpEntry.path, name)) continue;
+        try { await rename(tmpEntry.path, target); restored = tmpEntry.path; break; } catch { /* pure new tmp */ }
+      }
+      await cleanup();
+      continue;
+    }
     let failure = '';
-    for (const candidate of candidates) {
+    for (const candidate of olds) {
       if (!await validLaneDir(candidate.path, name)) { failure = `${candidate.path}: invalid lane content`; continue; }
       try { await rename(candidate.path, target); restored = candidate.path; failure = ''; break; }
       catch (err) { failure = `${candidate.path}: ${errorText(err)}`; break; }
     }
     if (restored) await cleanup();
-    else if (candidates.length) errors.push(`lane ${name}: ${candidates[0]!.kind} copy kept for retry (${failure || 'not restored'})`);
+    else errors.push(`lane ${name}: old copy kept for retry (${failure || 'not restored'})`);
   }
   if (errors.length) throw new LaneError('lane-invalid', `workflow recovery failed: ${errors.join('; ')}`);
 }

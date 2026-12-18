@@ -447,6 +447,16 @@ test('initialization recovers only recognized interrupted custom replacements', 
   await initializeWorkspace(factory, workspace);
   assert.equal((await lanes.read('bad')).hash, contentHash(bad));
   assert.equal(existsSync(badOld), false);
+  // A pure new custom write interrupted before LANE.md does not block initialization.
+  const orphan = join(local, '.note.123.abcdef00.tmp');
+  await mkdir(join(orphan, 'steps'), { recursive: true });
+  await writeFile(join(orphan, 'steps/work.md'), 'partial');
+  await initializeWorkspace(factory, workspace);
+  await initializeWorkspace(factory, workspace);
+  assert.ok((await lanes.list()).some(r => r.name === 'alpha'));
+  assert.equal(existsSync(orphan), false);
+  await lanes.write('note', laneFiles('note', false));
+  assert.equal((await lanes.read('note')).header.lane, 'note');
 });
 test('initialization and custom writes do not trigger the claim crash point', async t => {
   const factory = await makeFactory(t);
@@ -565,4 +575,25 @@ test('registry retry keeps identical content and rejects changed content or vers
   await assert.rejects(lanes.install('tiny', 2), laneCode('lane-conflict'));
   await lanes.write('tiny', { ...tiny, 'steps/work.md': 'local\n' }, { ifHash: contentHash(tiny) });
   await assert.rejects(lanes.install('tiny', 1), laneCode('lane-conflict'));
+});
+
+test('catalogRead fetches one archive summary and steps on demand', async t => {
+  const factory = await makeFactory(t);
+  const workspace = await temp(t, 'catalog-read-');
+  await initializeWorkspace(factory, workspace);
+  const tiny = laneFiles('tiny', false);
+  const registry = memoryRegistry({ tiny: [tiny] });
+  const { lanes } = workflow({ workspace, factory, version: 1, registry: registry.registry });
+  const meta = await lanes.catalogRead('tiny', 1);
+  assert.equal(meta.name, 'tiny');
+  assert.equal(meta.version, 1);
+  assert.equal(meta.summary, 'lane tiny');
+  assert.equal(meta.steps[0]?.id, 'work');
+  assert.deepEqual(registry.calls.archive, ['tiny@1']);
+  await lanes.list();
+  assert.equal(registry.calls.archive.length, 1);
+  assert.equal(registry.calls.list, 0);
+  await assert.rejects(lanes.catalogRead('tiny', 0), laneCode('lane-invalid'));
+  await assert.rejects(lanes.catalogRead('missing', 1), laneCode('lane-unavailable'));
+  await assert.rejects(workflow({ workspace, factory, version: 1 }).lanes.catalogRead('tiny', 1), laneCode('lane-unavailable'));
 });
