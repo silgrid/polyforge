@@ -126,6 +126,24 @@ test('a stop while the palette\'s start is in progress ends the waiting message 
   assert.equal(h.host.status().running, false);
 });
 
+test('a stop before the waiting prompt is written rejects its submission without a prompt and settles aborted once', { timeout: 10_000 }, async t => {
+  const h = await heldStart(t);
+  const reservation = h.host.reserve({ text: 'unsent' });
+  assert.equal(reservation.outcome, 'accepted');
+  if (reservation.outcome !== 'accepted') return;
+  const started = reservation.start();
+  const gate = await h.started(1);
+  await h.host.abort();
+  gate.resolve();
+  await assert.rejects(started, (error: unknown) => error instanceof PfError && error.httpStatus === 409 &&
+    (error.extra?.text ?? '').includes('"accepted":false') && (error.extra?.text ?? '').includes('cancelled-before-write'));
+  await setImmediate();
+  assert.deepEqual(h.events.filter(event => event.type === 'prompt_done'), [{ type: 'prompt_done', aborted: true }]);
+  assert.equal(h.events.some(event => event.type === 'prompt_error'), false);
+  assert.deepEqual(h.prompts, []);
+  assert.equal(h.host.status().running, false);
+});
+
 test('a model change while the palette\'s start is in progress waits for it; a permission change is still refused', { timeout: 10_000 }, async t => {
   const h = await heldStart(t);
   const answer = h.host.commands(() => {});

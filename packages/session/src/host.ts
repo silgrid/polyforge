@@ -761,9 +761,11 @@ export class SessionHost {
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       if (this.slot !== slot || this.turn !== turn) return;
       if (turn.abortRequested) {
+        turn.writePending = false;
+        turn.buffered = [];
         this.finish(wasInterrupted);
         this.publish({ type: 'prompt_done', aborted: true });
-        return;
+        return Promise.reject(failure(409, 'Prompt was cancelled before it was written.', { accepted: false, reason: 'cancelled-before-write' }));
       }
       turn.started = true;
       turn.since = Date.now();

@@ -190,6 +190,57 @@ test('the message route sends an interactive Agent summary through the Station t
 });
 
 
+test('cancelling a slow start fails ordinary mail once without prompting and recovery does not redeliver', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-cancel-start-'));
+  const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let target: string | undefined, prompts = 0;
+  const adapter: Adapter = { available: async () => true, async start({ id, onEvent }) {
+    if (id === target) { ready.resolve(); await release.promise; }
+    return {
+      async prompt(text) {
+        prompts++;
+        onEvent({ type: 'agent_start' });
+        onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+        onEvent({ type: 'agent_settled' });
+      },
+      async abort() {}, close() {},
+    };
+  } };
+  const opts = { state, workspace: state, adapters: { pi: adapter, claude: adapter } };
+  const station = stationServices(opts);
+  const sender = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  const targetSession = station.sessions.store.create('pi', state);
+  target = targetSession.id;
+  const host = station.sessions.hostFor(targetSession);
+  t.after(async () => {
+    await Promise.all([sender, targetSession].map(session => station.sessions.stop(owner, { id: session.id })));
+    await rm(state, { recursive: true, force: true });
+  });
+  const box = station.mailbox.local({ kind: 'agent', address: `session:${sender.id}` });
+  const sending = box.send({ to: `agent:${targetSession.id}@localhost`, text: 'cancel while starting' });
+  await ready.promise;
+  await host.abort();
+  release.resolve();
+  const sent = await sending;
+  assert.equal(prompts, 0);
+  assert.equal(sent.state, 'failed');
+  const status = await box.status(sent.id);
+  assert.deepEqual([status.state, /cancelled/.test(status.reason ?? '')], ['failed', true]);
+  const notices = () => box.inbox().then(rows => rows.filter(row => row.notice === true && row.id === `failure:${sent.id}`));
+  assert.equal((await notices()).length, 1);
+  await station.mailbox.recover();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(prompts, 0);
+  assert.equal((await box.status(sent.id)).state, 'failed');
+  assert.equal((await notices()).length, 1);
+  const reboot = stationServices(opts);
+  await reboot.mailbox.recover();
+  const rebooted = reboot.mailbox.local({ kind: 'agent', address: `session:${sender.id}` });
+  assert.equal((await rebooted.inbox()).filter(row => row.notice === true && row.id === `failure:${sent.id}`).length, 1);
+  assert.equal((await rebooted.status(sent.id)).state, 'failed');
+  assert.equal(prompts, 0);
+});
+
 test('station local mail keeps a missing logical butler pending, targets an explicit local Machine and refuses an archived restart', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-recover-'));
   const prompts: string[] = [];

@@ -274,6 +274,9 @@ test('accepted mail stays claimed until echo, missing butlers stay pending and r
   const stepBox = f.service.local(stepA);
   const sent = await stepBox.send({ to: agentA, text: 'held' });
   assert.equal(sent.state, 'pending');
+  const admitted = f.calls.length;
+  await f.service.recover();
+  assert.equal(f.calls.length, admitted, 'accepted mail awaiting echo is not re-admitted by same-process recovery');
   assert.equal(await f.service.takeForDispatch(idA, dispatch), undefined);
   f.service.sessionRow(idA, { type: 'message_end', message: { role: 'user', requestId: sent.id } });
   assert.equal((await stepBox.status(sent.id)).state, 'delivered');

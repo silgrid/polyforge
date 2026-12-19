@@ -290,7 +290,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         const source = message.source === 'user' ? 'user' : 'agent';
         const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source });
         if (result.outcome === 'accepted') {
-          try { await result.turn.submitted; } catch (error) { return { outcome: 'failed', reason: errorText(error) }; }
+          try { await result.turn.submitted; } catch (error) {
+            return { outcome: 'failed', reason: error instanceof PfError ? error.detail : errorText(error) };
+          }
           return { outcome: 'accepted' };
         }
         if (result.outcome === 'deferred') {
