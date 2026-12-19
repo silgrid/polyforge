@@ -506,11 +506,13 @@ Pi (`@earendil-works/pi-coding-agent`) and Claude Code (the native `@anthropic-a
 
 Antigravity's internal installer (`packages/host/src/agy-install.ts`, exported through
 `packages/host/index.ts` and injected into `createHarnesses`) serves the command `agy` with
-harness id `antigravity`, without a public candidate or route. Its controlled manifest selects
-the platform/architecture package, refuses versions below 1.5.31, checks the tarball's SHA512,
-unpacks and verifies the command's version before atomically switching the managed directory
-`~/.local/share/pf-antigravity` and the `~/.local/bin/agy` link; failures keep the previous
-version and remove scratch files. An external `agy` is reported with its version and source and
+harness id `antigravity`, without a public candidate or route. Its official per-platform flat
+manifest supplies `version`/`url`/`sha512` (the controlled package-keyed shape remains
+compatible), the tarball root binary is `antigravity`, and the host platform/architecture
+mapping selects supported targets. It refuses versions below 1.5.31, checks the tarball's
+SHA512, unpacks and verifies the command's version before atomically switching the managed
+directory `~/.local/share/pf-antigravity` and the `~/.local/bin/agy` link; failures keep the
+previous version and remove scratch files. An external `agy` is reported with its version and source and
 is not overwritten. This path requires no Node, npm or npm registry choice; exposing it in
 settings, the harness list, doctor or the page belongs to the later public enablement.
 
@@ -539,12 +541,17 @@ wired to any route, settings page, public candidate or agent directory entry. Th
 `network: off` at admission and start (including resume and a default Step declaration), evaluates
 actual permission tool calls with the command action table and file paths, requires human approval
 only where an interactive surface exists, and refuses unattended approvals; explicit `network: open`
-Step launches stay in isolated tests. The task parser sums `step_update.usage` input+output, uses
-the accumulated result snapshot only as a fallback and ignores a repeated final frame; task usage,
-cancellation, over-limit and no-usage behavior remain controlled-fixture checks until the 0c device
-probe confirms real agy behavior. Antigravity facts keep task and draft off; draft chat filters
-the harness out and keeps a manual-edit hint. Real agy permission, network-off and task behavior
-remain to be verified on a device.
+Step launches stay in isolated tests. ACP prompt usage also reads `cachedReadTokens`/`cachedWriteTokens`, and model config updates
+preserve the selected strength model id from `availableModels` instead of downgrading to the base
+name. The task path uses `--input-format stream-json --output-format stream-json --model <id>
+--no-server --disable-slash-commands` without `-p`, sends one JSON-line
+`{event:'user',message:{content}}` with EOF, and parses real `event`/`init`/`step_update`/`result`
+frames (keeping the controlled `type` shape compatible). It sums `step_update.usage`
+`input_tokens + output_tokens` increments, uses the accumulated result usage only as a fallback,
+ignores a repeated final frame, and accepts a `SUCCESS` result with `response` and
+`denied_actions`. Task usage, cancellation, over-limit and no-usage behavior remain controlled
+checks; Antigravity facts keep task and draft off because tool restriction enforcement is not yet
+verified, draft chat filters the harness out and keeps a manual-edit hint, and 5d remains disabled.
 
 Every start links the Bundle's polyforge skill (`station/skills/polyforge`: pf's routing skill from the commit that built `bin/pf`) to `~/.claude/skills/polyforge` and to Pi's default agent directory, `~/.pi/agent/skills/polyforge`, where the entry is missing or still links into another Bundle release, so a Bundle switch moves the links with it; the output-format and lane-authoring skills (`station/skills/output-format` and `station/skills/lane-authoring`, from the same commit) are linked the same way under their own names. An operator's own entry (a directory, a file, or a link elsewhere) is kept, and `GET /api/settings` names it in `issues.skill`; a skill the running release does not ship loses the links the workstation made for it, never the operator's; a service run from source has no bundled skill and links nothing. Claude sessions, Pi sessions without a permission profile and `pi`/`claude` in the browser terminal read these directories. Work-item steps never do: pf starts Claude steps with `--safe-mode --disable-slash-commands` and Pi steps with `--no-skills` in a daemon-owned agent directory.
 

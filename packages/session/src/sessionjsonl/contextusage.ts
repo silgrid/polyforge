@@ -11,7 +11,7 @@
 
 import { type protocol } from '@polyforge/contract/host';
 import { goTrimSpace } from '../parse/gojson.ts';
-import { agyUsageTotal } from '../parse/agy-task.ts';
+import { agyEventPayload, agyEventType, agyUsageTotal } from '../parse/agy-task.ts';
 import { instantNanos } from '../record-time.ts';
 
 type GoInt = number | bigint;
@@ -263,16 +263,25 @@ class AgyFold {
   known = false;
   model = '';
   at = '';
+  stepUsage = false;
+  resultSeen = false;
 
   add(rec: Obj, at: string): void {
-    const step = isObj(own(rec, 'step_update')) ? own(rec, 'step_update') as Obj : rec;
+    const type = agyEventType(rec);
+    const step = agyEventPayload(rec, type);
     const model = modelID(str(own(step, 'model')) || str(own(rec, 'model')));
     if (model !== '') this.model = model;
+    if (type === 'result') {
+      if (this.resultSeen) return;
+      this.resultSeen = true;
+      if (this.stepUsage) return;
+    } else if (type !== 'step_update') return;
     const total = agyUsageTotal(step);
     if (total <= 0) return;
-    this.tokens = int64OfFloat(total);
+    this.tokens = int64(this.tokens + int64OfFloat(total));
     this.known = true;
     this.at = at;
+    this.stepUsage = true;
   }
 
   context(): Context {
@@ -419,7 +428,7 @@ export class ContextReader {
     if (!isObj(value)) return null;
     const rec = value;
     if (this.#agy) {
-      const type = str(own(rec, 'type'));
+      const type = agyEventType(rec);
       if (type !== 'step_update' && type !== 'result' && type !== 'init') return null;
       const stamp = str(own(rec, 'timestamp'));
       (this.#fold as AgyFold).add(rec, stamp !== '' ? stamp : rfc3339Nano(this.#now()));

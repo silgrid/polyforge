@@ -137,7 +137,11 @@ test('agy permission reads real tool fields and limits read-only Step writes to 
 });
 
 test('agy task supervision: init and usage-only updates wait for the model and silence becomes model_hung', () => {
-  for (const frame of [{ type: 'init' }, { type: 'step_update', usage: { input: 12, output: 2 } }]) {
+  for (const frame of [
+    { type: 'init' }, { type: 'step_update', usage: { input: 12, output: 2 } },
+    { event: 'init', init: { model: 'm', cwd: '/w', tools: [] } },
+    { event: 'step_update', step_update: { step_type: 'agent_response', usage: { input_tokens: 12, output_tokens: 2 } } },
+  ]) {
     const now = new Date(100000);
     const tr = new Tracker(1, () => now);
     tr.begin({ kind: 'step_started', step: 'test', spawnN: 1, harness: 'antigravity', thresholds: { silenceMs: 100, toolMs: 1000 } });
@@ -248,6 +252,57 @@ test('agy ACP permission picks only once-options and cancels persistent-only off
   assert.equal(log.some(entry => entry.kind === 'recv' && entry.message?.result?.outcome?.optionId === 'reject_always'), false);
 });
 
+test('agy ACP cached usage aliases accumulate across processes without double counting a turn', async t => {
+  const fx = await acpFixture(t);
+  const saved = Object.fromEntries(['S4_ACP_FIXTURE_LOG', 'S4_ACP_FIXTURE_CACHED_USAGE']
+    .map(key => [key, process.env[key]]));
+  Object.assign(process.env, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CACHED_USAGE: '1' });
+  t.after(() => { for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  } });
+  const adapter = createAntigravityAdapter(() => fx.bin);
+  const run = async (state: string) => {
+    const events: Record<string, any>[] = [];
+    const runtime = await adapter.start({ id: `agy-usage-${state}`, cwd: fx.cwd, stateDir: join(fx.root, state),
+      access: presets['allow-all'], onEvent: e => events.push(e as Record<string, any>), onExit() {} });
+    await runtime.prompt('rich');
+    for (let i = 0; i < 300 && runtime.options!().busy; i++) await new Promise(r => setTimeout(r, 10));
+    await runtime.close();
+    return events.filter(e => e.type === 'context_usage').at(-1)!.stats.totals;
+  };
+  assert.deepEqual(await run('state'), { input: 12, output: 4, cacheRead: 10191, cacheWrite: 2 });
+  assert.deepEqual(await run('state'), { input: 24, output: 8, cacheRead: 20382, cacheWrite: 4 });
+});
+
+test('agy ACP config option projection keeps strength model IDs', async t => {
+  const fx = await acpFixture(t);
+  const keys = ['S4_ACP_FIXTURE_LOG', 'S4_ACP_FIXTURE_STRENGTH_MODELS', 'S4_ACP_FIXTURE_MODEL_RESULT'];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  Object.assign(process.env, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_STRENGTH_MODELS: '1',
+    S4_ACP_FIXTURE_MODEL_RESULT: 'empty' });
+  t.after(() => { for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  } });
+  const adapter = createAntigravityAdapter(() => fx.bin);
+  const start = (state: string, requested?: { model: { id: string } }) => adapter.start({
+    id: `agy-model-${state}`, cwd: fx.cwd, stateDir: join(fx.root, state), access: presets['allow-all'],
+    ...(requested ? { requested } : {}), onEvent() {}, onExit() {},
+  });
+  const wait = async (runtime: { options?(): { busy?: boolean } }) => {
+    for (let i = 0; i < 300 && runtime.options?.().busy; i++) await new Promise(r => setTimeout(r, 10));
+  };
+  const selected = await start('selected', { model: { id: 'acp-fixture-model-low' } });
+  assert.equal(selected.options!().model?.id, 'acp-fixture-model-low');
+  await selected.prompt('model-config'); await wait(selected);
+  assert.equal(selected.options!().model?.id, 'acp-fixture-model-low');
+  await selected.close();
+  const defaulted = await start('default');
+  assert.equal(defaulted.options!().model?.id, 'acp-fixture-model-high');
+  await defaulted.prompt('model-config'); await wait(defaulted);
+  assert.equal(defaulted.options!().model?.id, 'acp-fixture-model-high');
+  await defaulted.close();
+});
+
 test('agy ACP spawn environment filters station secrets, keeps the Step whitelist and forces managed switches', async t => {
   const fx = await acpFixture(t);
   const keys = ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR',
@@ -308,6 +363,43 @@ test('ACP catalog projects availableModels into a Catalog and returns null witho
   assert.equal(await none.catalog!(fx.cwd), null);
 });
 
+test('agy task parser: real event frames, snake_case usage, response and denied_actions SUCCESS', () => {
+  const frames = [
+    { event: 'init', conversation_id: 'c1', init: { model: 'gemini-4-neon-low', cwd: '/w', tools: ['read_file'], permission_mode: 'request-review' } },
+    { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 1, state: 'done', step_type: 'user_input' } },
+    { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 2, state: 'done', step_type: 'agent_response',
+      duration_seconds: 1, usage: { input_tokens: 12401, output_tokens: 202, thinking_tokens: 146, cache_read_tokens: 0, total_tokens: 12603 } } },
+    { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 3, state: 'done', step_type: 'tool',
+      tool_name: 'read_file', tool_info: { name: 'read_file', parameters: {} } } },
+    { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 4, state: 'done', step_type: 'agent_response', text_delta: 'working' } },
+    { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 5, state: 'done', step_type: 'agent_response',
+      text_delta: '', duration_seconds: 1, usage: { input_tokens: 2476, output_tokens: 24, thinking_tokens: 17, cache_read_tokens: 10163, total_tokens: 2500 } } },
+    { event: 'result', result: { conversation_id: 'c1', status: 'SUCCESS', response: 'real report', duration_seconds: 2, num_turns: 2,
+      usage: { input_tokens: 14877, output_tokens: 226, thinking_tokens: 163, cache_read_tokens: 10163, total_tokens: 15103 },
+      denied_actions: [{ tool: 'write_file' }] } },
+    { event: 'result', result: { status: 'SUCCESS', response: 'ignored', usage: { input_tokens: 999, output_tokens: 999 } } },
+  ];
+  const p = new AgyTaskParser();
+  for (const frame of frames) p.feed(JSON.stringify(frame));
+  assert.equal(p.tokens(), 15103);
+  assert.equal(p.text(), 'real report');
+  assert.equal(p.error(), '');
+  const fallback = new AgyTaskParser();
+  fallback.feed(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'fallback',
+    usage: { input_tokens: 14877, output_tokens: 226, cache_read_tokens: 10163, total_tokens: 15103 }, denied_actions: [] } }));
+  assert.equal(fallback.tokens(), 15103);
+  assert.equal(fallback.error(), '');
+  const sp = new StreamParser('antigravity');
+  for (const frame of frames) sp.feed(JSON.stringify(frame));
+  assert.equal(sp.tokens(), 15103);
+  assert.equal(sp.text(), 'real report');
+  const cr = new ContextReader('antigravity', () => new Date('2026-01-01T00:00:00Z'));
+  let folded = null;
+  for (const frame of frames.slice(0, 7)) folded = cr.feed(JSON.stringify(frame));
+  assert.equal(folded?.tokens, 15103);
+  assert.equal(folded?.model, 'gemini-4-neon-low');
+});
+
 test('agy task parser: two incremental updates, cumulative result once, repeated final ignored, invalid/zero usage and errors', () => {
   const p = new AgyTaskParser();
   p.feed(JSON.stringify({ type: 'step_update', text_delta: 'Hel' }));
@@ -355,7 +447,8 @@ echo '{"type":"result","status":"success","result":"all done","usage":{"input":4
   const r = agyRunner(ok, facts);
   const args = await r.innerArgv({ harness: 'antigravity' as never, model: 'gemini-test', effort: '' });
   assert.equal(args[0], ok);
-  assert.deepEqual(args.slice(1), ['-p', '--output-format', 'stream-json', '--model', 'gemini-test']);
+  assert.deepEqual(args.slice(1), ['--input-format', 'stream-json', '--output-format', 'stream-json',
+    '--model', 'gemini-test', '--no-server', '--disable-slash-commands']);
   const cmd = await r.command(spec(work), 'pftk_x');
   assert.equal(cmd.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, '1');
   assert.equal(cmd.env.AGY_CLI_DISABLE_AUTO_UPDATE, '1');
@@ -415,6 +508,24 @@ echo '{"type":"result","status":"failed","errors":["upstream down"]}'
     if (i === 199) assert.fail(`task stayed ${got.state}`);
     await new Promise(r => setTimeout(r, 10));
   }
+});
+
+test('agy task run uses the real stream-json input and event frames without failing denied_actions', async t => {
+  const work = await tmp(t);
+  const stdin = join(work, 'stdin.txt');
+  const bin = await fakeAgy(t, `cat > '${stdin}'
+cat <<'EOF'
+{"event":"init","conversation_id":"c1","init":{"model":"gemini-4-neon-low","cwd":"/w","tools":["read_file"],"permission_mode":"request-review"}}
+{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"done","step_type":"agent_response","text_delta":"real done","usage":{"input_tokens":12401,"output_tokens":202,"thinking_tokens":146,"cache_read_tokens":0,"total_tokens":12603}}}
+{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"done","step_type":"agent_response","usage":{"input_tokens":2476,"output_tokens":24,"thinking_tokens":17,"cache_read_tokens":10163,"total_tokens":2500}}}
+{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"real report","usage":{"input_tokens":14877,"output_tokens":226,"thinking_tokens":163,"cache_read_tokens":10163,"total_tokens":15103},"denied_actions":[{"tool":"write_file"}]}}
+EOF
+`);
+  const facts = { ...harnessFacts, antigravity: { ...antigravityFacts, uses: { ...antigravityFacts.uses, task: true } } };
+  const run = await agyRunner(bin, facts).run(new AbortController().signal, { ...spec(work, 20_000), prompt: 'real prompt' });
+  assert.equal(run.err, null);
+  assert.deepEqual(run.result, { report: 'real report', tokens: 15103, tokenCapped: false });
+  assert.equal(await readFile(stdin, 'utf8'), `${JSON.stringify({ event: 'user', message: { content: 'real prompt' } })}\n`);
 });
 
 test('draft skips agy by draft capability and keeps the manual-edit hint without spawning', async t => {

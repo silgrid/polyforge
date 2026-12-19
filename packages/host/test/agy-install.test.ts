@@ -161,3 +161,19 @@ test('refuses a matching version probe that exits non-zero and keeps the previou
   assert.equal((await readdir(versions)).length, countBefore);
   assert.equal((await readdir(join(home, '.local'))).filter(name => name.startsWith('.pf-agy-')).length, 0);
 });
+
+test('installs the official flat manifest with the antigravity root binary', async t => {
+  const { root, home, workspace } = await scratch(t);
+  const bytes = await packageBytes(root, '1.6.1', { binary: 'antigravity' });
+  const manifest: AgyManifest = {
+    version: '1.6.1',
+    url: 'https://downloads.example.test/cli_linux_x64.tar.gz',
+    sha512: digest(bytes),
+  };
+  const installer = createAgyInstaller({ workspace, home, manifest, request: fakeFetch(bytes).request });
+  assert.deepEqual(await installer.install({ home, workspace, signal: new AbortController().signal }),
+    { version: '1.6.1', changed: true });
+  assert.equal((await run(join(home, '.local/bin/agy'), ['--version'])).stdout.trim(), '1.6.1');
+  const current = await readlink(join(home, '.local/share/pf-antigravity/current'));
+  assert.match(current, /^versions\/1\.6\.1-/);
+});

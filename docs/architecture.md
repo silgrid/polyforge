@@ -135,11 +135,12 @@ sessions and are not read by steps or tasks.
 
 The command `agy` has an internal host installer (`packages/host/src/agy-install.ts`),
 exported through `packages/host/index.ts` and injected into `createHarnesses`; it serves the
-harness id `antigravity` without adding it to the public candidate set. A controlled manifest
-selects the package for the host's platform and architecture, versions below 1.5.31 are
-refused, the tarball's SHA512 is checked after the shared download, and the unpacked command
-must answer the selected version before the managed directory (`~/.local/share/pf-antigravity`)
-and `~/.local/bin/agy` switch atomically. A failed attempt keeps the previous version and
+harness id `antigravity` without adding it to the public candidate set. Its official per-platform
+manifest (`linux_amd64.json`, `darwin_arm64.json`) is flat `{version, url, sha512}` and the
+tarball root binary is `antigravity`; the controlled package-keyed shape stays compatible for
+tests. The host's platform/architecture mapping, versions below 1.5.31, the tarball's SHA512
+after the shared download, and the unpacked command's version probe are checked before the
+managed directory (`~/.local/share/pf-antigravity`) and `~/.local/bin/agy` switch atomically. A failed attempt keeps the previous version and
 cleans its scratch directory. An existing `agy` that is not the managed link is reported with
 its actual version and source and is never replaced. This path requires neither Node, npm nor
 the npm registry and has no public candidate, settings, doctor, page or reach entry while the
@@ -175,14 +176,22 @@ requests that need approval go to the human; Step, task and butler surfaces neve
 invent a human answer and refuse requests they cannot decide. Because `search_web` sends no
 permission request, `network: off` is refused both at candidate admission and actual start,
 including resume; an undeclared Step defaults to `network: off` and is refused, while explicit
-`network: open` is the isolated test lane. The task path uses `agy -p --output-format stream-json`
-with its own parser (`packages/session/src/parse/agy-task.ts`): `step_update.usage` input+output
-increments are summed, the accumulated `result` usage is used only as a fallback and a repeated
-final frame is ignored; token limits, stuck/cancel handling and context folding stay separate, and
-tasks never use the ACP session decoder. Antigravity facts keep task and draft disabled until the
-0c device probe confirms tool restrictions, cancellation and usage stability; draft chat filters
-the harness out by the `draft` capability and keeps a manual-edit hint. Real protocol, permission
-and task usage behavior remain to be verified on a device.
+`network: open` is the isolated test lane. ACP prompt usage accepts the observed
+`cachedReadTokens`/`cachedWriteTokens` aliases alongside the earlier names, and model config
+updates project strength variants from `availableModels` so a selected strength id (for example
+`-low`/`-high`) is not downgraded to its base name. The task path uses
+`--input-format stream-json --output-format stream-json --model <id> --no-server
+--disable-slash-commands` (not `-p`) with one JSON-line stdin `{event:'user',message:{content}}`
+followed by EOF, and its own parser (`packages/session/src/parse/agy-task.ts`) reads the `event`
+frames with nested `init`/`step_update`/`result` payloads as well as the controlled `type` shape:
+`step_update.usage` `input_tokens + output_tokens` increments are summed, the accumulated
+`result.usage` is used only as a fallback and a repeated final frame is ignored; `result.status`
+`SUCCESS` with `response` and `denied_actions` is accepted, while token limits, stuck/cancel
+handling and context folding stay separate and tasks never use the ACP session decoder.
+Antigravity facts keep task and draft disabled because tool restriction enforcement is not yet
+verified, and draft chat filters the harness out by the `draft` capability and keeps a
+manual-edit hint; 5d remains disabled and real permission/tool-restriction behavior remains a
+device gap.
 
 ## Session input
 

@@ -84,10 +84,12 @@ and Claude Code steps receive it once in the step brief while keeping their
 isolation flags. Repository rules remain in each repository's `AGENTS.md`.
 The internal Antigravity installer (`packages/host/src/agy-install.ts`) is
 injected into `createHarnesses` by explicit tests for the command `agy` and
-id `antigravity`: it uses a controlled platform/architecture manifest, requires
-release 1.5.31 or newer, checks SHA512, atomically switches the managed
-directory and `~/.local/bin/agy`, preserves the previous version on failure
-and never replaces an external binary. It does not use Node, npm or the npm
+id `antigravity`: it reads the official flat per-platform manifest
+(`version`/`url`/`sha512`, with the controlled package-keyed shape kept
+compatible), unpacks the `antigravity` root binary, requires release 1.5.31 or
+newer, checks SHA512, atomically switches the managed directory and
+`~/.local/bin/agy`, preserves the previous version on failure and never
+replaces an external binary. It does not use Node, npm or the npm
 registry and has no public candidate, settings, doctor, page or reach entry
 until that option is enabled. The internal account path
 (`packages/session/src/agy-account.ts`) keeps owner-scoped status, login and
@@ -107,9 +109,11 @@ start (a default Step declaration is `network: off`; explicit open is isolated t
 real tool arguments and paths with `matchCommand` for deny/confirm, sends only interactive
 requests that need approval to a human, and refuses approvals on unattended surfaces. The internal
 task path (`packages/session/src/parse/agy-task.ts`, `packages/session/src/task/dispatch.ts`)
-parses the controlled `step_update`/`result` stream with separate token and context folds; task
-and draft stay off in the facts until the 0c device probe passes, and draft chat skips the harness
-with a manual-edit hint.
+sends one JSON-line user input with EOF and parses the real `event`/`init`/`step_update`/`result`
+stream (keeping the controlled `type` shape compatible) with separate token and context folds;
+ACP usage also accepts `cachedReadTokens`/`cachedWriteTokens`, and model config updates preserve
+selected strength model ids. Task and draft stay off in the facts because tool restriction
+enforcement is not yet verified, and draft chat skips the harness with a manual-edit hint.
 
 ### Custom workflow bundles
 

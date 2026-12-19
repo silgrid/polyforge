@@ -1,7 +1,7 @@
-// agy-task.ts — the controlled headless stream-json fold for an Antigravity task (`agy -p --output-format stream-json`).
-// A step_update's usage is a fresh step count (input + output); a result frame's usage is the accumulated snapshot, used
-// only when no step usage was reported so it is never added twice. The final result is consumed once (a repeated frame
-// is ignored). Real increment/cumulative semantics remain a 0c device gap.
+// agy-task.ts — the headless stream-json fold for an Antigravity task. Both the controlled `type` frames and agy 1.6's
+// `event` frames with nested init/step_update/result payloads are folded. A step_update's usage is a fresh step count
+// (input + output); a result frame's usage is the accumulated snapshot, used only when no step usage was reported so it
+// is never added twice. The final result is consumed once (a repeated frame is ignored).
 
 import type { Frame } from './claude.ts';
 import { goTrimSpace } from './gojson.ts';
@@ -17,13 +17,19 @@ export function agyUsageTotal(holder: unknown): number {
   if (!isObject(holder)) return 0;
   const usage = isObject(holder.usage) ? holder.usage : undefined;
   if (!usage) return 0;
-  const input = count(usage.input);
-  const output = count(usage.output);
-  return input + output > 0 ? input + output : 0;
+  const input = typeof usage.input_tokens === 'number' ? count(usage.input_tokens) : count(usage.input);
+  const output = typeof usage.output_tokens === 'number' ? count(usage.output_tokens) : count(usage.output);
+  if (input + output > 0) return input + output;
+  return typeof usage.total_tokens === 'number' ? count(usage.total_tokens) : 0;
 }
 
-function stepView(record: Frame): Frame {
-  return isObject(record.step_update) ? record.step_update : record;
+export function agyEventType(record: Frame): string {
+  return str(record.event) || str(record.type);
+}
+
+export function agyEventPayload(record: Frame, type: string): Frame {
+  const nested = record[type];
+  return isObject(nested) ? nested : record;
 }
 
 function stepText(step: Frame): string {
@@ -63,9 +69,9 @@ export class AgyTaskParser {
     let value: unknown;
     try { value = JSON.parse(text); } catch { return; }
     if (!isObject(value)) return;
-    const type = str(value.type);
+    const type = agyEventType(value);
     if (type === 'step_update') {
-      const step = stepView(value);
+      const step = agyEventPayload(value, type);
       this.#chunks += stepText(step);
       const total = agyUsageTotal(step);
       if (total > 0) { this.#tokens += total; this.#stepUsage = true; }
@@ -74,15 +80,18 @@ export class AgyTaskParser {
     if (type === 'result') {
       if (this.#resultSeen) return;
       this.#resultSeen = true;
-      const result = str(value.result);
-      if (result !== '') this.#resultText = result;
-      const status = str(value.status) || str(value.subtype);
-      if (value.is_error === true || (status !== '' && !['success', 'ok', 'completed', 'done'].includes(status))) {
-        const errors = Array.isArray(value.errors) ? value.errors.filter((e): e is string => typeof e === 'string') : [];
-        this.#error = goTrimSpace(result) || goTrimSpace(errors.join('\n')) || status || 'harness reported a failed result';
+      const result = agyEventPayload(value, type);
+      const response = str(result.response) || (typeof result.result === 'string' ? result.result : '');
+      if (response !== '') this.#resultText = response;
+      const status = str(result.status) || str(result.subtype);
+      const ok = status === '' || ['success', 'ok', 'completed', 'done'].includes(status.toLowerCase());
+      if (result.is_error === true || value.is_error === true || !ok) {
+        const errors = Array.isArray(result.errors) ? result.errors.filter((e): e is string => typeof e === 'string') : [];
+        this.#error = goTrimSpace(str(result.error) || str(value.error)) || goTrimSpace(response)
+          || goTrimSpace(errors.join('\n')) || status || 'harness reported a failed result';
       }
       if (!this.#stepUsage) {
-        const total = agyUsageTotal(value);
+        const total = agyUsageTotal(result);
         if (total > 0) { this.#tokens += total; this.#stepUsage = true; }
       }
     }
@@ -105,14 +114,15 @@ export class AgyTaskTranslator implements Translator {
     let value: unknown;
     try { value = JSON.parse(text); } catch { return; }
     if (!isObject(value)) return;
-    switch (str(value.type)) {
+    const type = agyEventType(value);
+    switch (type) {
       case 'init': {
         this.#sink.alive();
         this.#sink.waitingModel();
         return;
       }
       case 'step_update': {
-        const step = stepView(value);
+        const step = agyEventPayload(value, type);
         const chunk = stepText(step);
         if (chunk !== '') this.#sink.modelOutput(OutputText);
         else {
@@ -122,10 +132,15 @@ export class AgyTaskTranslator implements Translator {
         return;
       }
       case 'result': {
-        const status = str(value.status) || str(value.subtype);
-        const failed = value.is_error === true || (status !== '' && !['success', 'ok', 'completed', 'done'].includes(status));
-        if (failed) this.#sink.turnEnded(false, str(value.error) || str(value.result) || status || 'harness reported a failed result');
-        else this.#sink.turnEnded(true, '');
+        const result = agyEventPayload(value, type);
+        const status = str(result.status) || str(result.subtype);
+        const ok = status === '' || ['success', 'ok', 'completed', 'done'].includes(status.toLowerCase());
+        const failed = result.is_error === true || value.is_error === true || !ok;
+        if (failed) {
+          const errors = Array.isArray(result.errors) ? result.errors.filter((e): e is string => typeof e === 'string') : [];
+          this.#sink.turnEnded(false, str(result.error) || str(result.response) || str(result.result)
+            || errors.join('\n') || status || 'harness reported a failed result');
+        } else this.#sink.turnEnded(true, '');
         return;
       }
       default:

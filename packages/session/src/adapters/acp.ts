@@ -201,6 +201,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   let failureText: Error | undefined;
   let sessionId = '';
   let modelId: string | undefined;
+  let availableModelIds: string[] = [];
   let modeId: string | undefined;
   let modelsSupported = false;
   let modesSupported = false;
@@ -230,12 +231,24 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     killTimer = undefined;
   }
 
+  function applyModelOption(value: string): void {
+    if (modelId && modelId !== value && modelId.startsWith(`${value}-`)) return;
+    if (availableModelIds.includes(value)) { modelId = value; return; }
+    const variants = availableModelIds.filter(id => id.startsWith(`${value}-`));
+    if (variants.length) {
+      modelId = modelId && variants.includes(modelId) ? modelId
+        : variants.find(id => id.endsWith('-high')) ?? variants[0]!;
+      return;
+    }
+    modelId = value;
+  }
+
   function applyConfigOptionsList(value: unknown): void {
     if (!Array.isArray(value)) return;
     for (const raw of value) {
       if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.currentValue !== 'string' || !raw.currentValue) continue;
       if (raw.id === 'mode') modeId = raw.currentValue;
-      else if (raw.id === 'model') modelId = raw.currentValue;
+      else if (raw.id === 'model') applyModelOption(raw.currentValue);
     }
   }
 
@@ -260,7 +273,10 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     const models = isRecord(reply.models) ? reply.models : null;
     if (models) {
       modelsSupported = typeof models.currentModelId === 'string' || Array.isArray(models.availableModels);
+      availableModelIds = Array.isArray(models.availableModels) ? models.availableModels.flatMap(raw =>
+        isRecord(raw) && typeof raw.modelId === 'string' && raw.modelId.trim() ? [raw.modelId] : []) : [];
       if (typeof models.currentModelId === 'string' && models.currentModelId) modelId = models.currentModelId;
+      else if (availableModelIds.length) modelId = availableModelIds[0];
     }
     const modes = isRecord(reply.modes) ? reply.modes : null;
     if (modes) {

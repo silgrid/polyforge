@@ -108,6 +108,9 @@ test('ACP record helpers parse update shapes, tools, commands, usage and prompt 
   assert.equal(acpUsageUpdate({ used: -1, size: 0 }), null);
   assert.deepEqual(acpResultUsage({ _meta: { usage: { inputTokens: 12, outputTokens: 4, cacheReadTokens: 3 } } }),
     { input: 12, output: 4, cacheRead: 3, cacheWrite: 0 });
+  assert.deepEqual(acpResultUsage({ _meta: { usage: {
+    inputTokens: 2472, outputTokens: 40, cachedReadTokens: 10191, cachedWriteTokens: 2,
+  } } }), { input: 2472, output: 40, cacheRead: 10191, cacheWrite: 2 });
   assert.equal(acpResultUsage({ _meta: { usage: {} } }), null);
   assert.deepEqual(acpCommands({ availableCommands: [{ name: 'review', description: ' Review ', source: 'command' }, { name: 'qa' }] }),
     [{ name: 'review', description: 'Review', source: 'command' }, { name: 'qa', source: 'command' }]);

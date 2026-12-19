@@ -77,8 +77,12 @@ export function acpResultUsage(result: unknown): AcpTotals | null {
   if (!usage) return null;
   const input = count(usage.inputTokens) ? usage.inputTokens : 0;
   const output = count(usage.outputTokens) ? usage.outputTokens : 0;
-  const cacheRead = count(usage.cacheReadTokens) ? usage.cacheReadTokens : count(usage.cachedInputTokens) ? usage.cachedInputTokens : 0;
-  const cacheWrite = count(usage.cacheWriteTokens) ? usage.cacheWriteTokens : count(usage.cacheCreationInputTokens) ? usage.cacheCreationInputTokens : 0;
+  const cacheRead = count(usage.cacheReadTokens) ? usage.cacheReadTokens
+    : count(usage.cachedReadTokens) ? usage.cachedReadTokens
+    : count(usage.cachedInputTokens) ? usage.cachedInputTokens : 0;
+  const cacheWrite = count(usage.cacheWriteTokens) ? usage.cacheWriteTokens
+    : count(usage.cachedWriteTokens) ? usage.cachedWriteTokens
+    : count(usage.cacheCreationInputTokens) ? usage.cacheCreationInputTokens : 0;
   if (!input && !output && !cacheRead && !cacheWrite) return null;
   return { input, output, cacheRead, cacheWrite };
 }

@@ -315,9 +315,8 @@ export function taskArgs(c: Candidate): string[] {
     case harnessPi:
       return ['-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, ...model, ...effort];
     case harnessAntigravity:
-      // 0c device gap: task tool restriction and usage stability are not verified, so antigravity facts keep task off
-      // until the probe passes; this argv is the controlled internal path only.
-      return ['-p', '--output-format', 'stream-json', ...model];
+      // 0c task tool restriction remains unverified, so antigravity facts keep task off; this argv is the internal path.
+      return ['--input-format', 'stream-json', '--output-format', 'stream-json', ...model, '--no-server', '--disable-slash-commands'];
     default: {
       const unhandled: never = id;
       throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
@@ -391,8 +390,10 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
         kill();
       }
     };
+    const input = h === harnessAntigravity
+      ? `${JSON.stringify({ event: 'user', message: { content: spec.prompt } })}\n` : spec.prompt;
     try {
-      d = await startHarness(cmd, child => attachOnce(child, spec.prompt, onLine));
+      d = await startHarness(cmd, child => attachOnce(child, input, onLine));
     } catch (err) {
       return { result: noResult(), err: startError(cmd.bin, err) };
     }

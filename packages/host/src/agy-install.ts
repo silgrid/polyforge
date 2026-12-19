@@ -18,7 +18,6 @@ function fail(message: string, detail?: string): never {
 // architecture, its SHA512 is checked, the tarball is unpacked and its command answers the selected version before
 // the managed directory and ~/.local/bin/agy switch atomically. A failure leaves the previous installation in place.
 // The command is agy; antigravity is the harness id this installer serves internally until the public option exists.
-// The manifest's platform keys are a controlled contract until a real manifest is verified.
 export const agyCommandName = 'agy';
 export const agyManagedLink = '../share/pf-antigravity/current/agy';
 const scratchPrefix = '.pf-agy-';
@@ -26,10 +25,13 @@ const maxManifestBytes = 1024 * 1024;
 const maxTarballBytes = 512 * 1024 * 1024;
 const managedRootName = 'pf-antigravity';
 
-/** A controlled manifest: one release version and one package per `<platform>-<arch>` key. */
+/** A release manifest: the official flat per-platform shape or the controlled package-keyed shape. */
 export type AgyManifest = {
   version: string;
-  packages: Record<string, { url: string; sha512: string; binary?: string }>;
+  url?: string;
+  sha512?: string;
+  binary?: string;
+  packages?: Record<string, { url: string; sha512: string; binary?: string }>;
 };
 export type AgyTimeouts = { manifestMs: number; downloadMs: number; stallMs: number; extractMs: number; probeMs: number };
 const defaultTimeouts: AgyTimeouts = {
@@ -68,8 +70,8 @@ const sha512Bytes = (value: string): Buffer | undefined => {
   return undefined;
 };
 
-function binaryPath(value: unknown): string {
-  if (value === undefined) return 'agy';
+function binaryPath(value: unknown, fallback = 'agy'): string {
+  if (value === undefined) return fallback;
   if (typeof value !== 'string' || !value || value.startsWith('/') || value.includes('\\')) {
     fail('Antigravity 的软件包清单里的可执行文件路径无效。');
   }
@@ -83,7 +85,7 @@ function binaryPath(value: unknown): string {
 const reportedVersion = (stdout: string): string | undefined => {
   let found: string | undefined;
   for (const line of stdout.split('\n')) {
-    const match = /^(?:agy\s+)?(\d+\.\d+\.\d+)(?:\s|$)/.exec(line.trim());
+    const match = /^(?:(?:agy|antigravity)\s+)?(\d+\.\d+\.\d+)(?:\s|$)/.exec(line.trim());
     if (match) { found = match[1]; break; }
   }
   return found;
@@ -121,16 +123,17 @@ export function createAgyInstaller(options: AgyInstallerOptions): AgyInstaller {
     if (compareVersions(version, minimumAgyVersion) < 0) {
       fail(`Antigravity 的软件包版本 ${version} 低于最低支持版本 ${minimumAgyVersion}，已拒绝安装。`);
     }
+    const official = typeof doc?.url === 'string' || typeof doc?.sha512 === 'string';
     const packages = record(doc?.packages);
-    const entry = record(packages?.[key]);
-    if (!entry) fail(`Antigravity 的软件包清单里没有 ${key} 的安装包。`);
-    const rawUrl = typeof entry.url === 'string' ? entry.url : '';
+    const entry = official ? doc : record(packages?.[key]);
+    if (!official && !entry) fail(`Antigravity 的软件包清单里没有 ${key} 的安装包。`);
+    const rawUrl = typeof entry?.url === 'string' ? entry.url : '';
     let url: URL;
     try { url = new URL(rawUrl); } catch { fail(`Antigravity 的软件包清单里 ${key} 的地址无效。`); }
     if (url.protocol !== 'https:') fail(`Antigravity 的软件包清单里 ${key} 的地址必须是 https。`);
-    const sha512 = typeof entry.sha512 === 'string' ? sha512Bytes(entry.sha512.trim()) : undefined;
+    const sha512 = typeof entry?.sha512 === 'string' ? sha512Bytes(entry.sha512.trim()) : undefined;
     if (!sha512) fail(`Antigravity 的软件包清单里 ${key} 的 SHA512 无效。`);
-    return { version, url, sha512, binary: binaryPath(entry.binary) };
+    return { version, url, sha512, binary: binaryPath(entry?.binary, official ? 'antigravity' : 'agy') };
   }
 
   async function install(input: AgyInstallInput): Promise<AgyInstallResult> {

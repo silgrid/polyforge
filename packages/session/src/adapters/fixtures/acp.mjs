@@ -21,6 +21,8 @@ export function acpConfig(argv = process.argv.slice(2), env = process.env) {
     imageCap: !['0', 'false', 'no'].includes(String(flags.has('no-image-cap') ? '0' : env.S4_ACP_FIXTURE_NO_IMAGE_CAP ?? '1')),
     delayMs: Number(flag('delay-ms') ?? env.S4_ACP_FIXTURE_DELAY_MS ?? '0'),
     modelResult: flag('model-result') ?? env.S4_ACP_FIXTURE_MODEL_RESULT ?? '',
+    strengthModels: env.S4_ACP_FIXTURE_STRENGTH_MODELS === '1',
+    cachedUsage: env.S4_ACP_FIXTURE_CACHED_USAGE === '1',
   };
 }
 
@@ -47,16 +49,21 @@ function main() {
   const error = (id, code, message) => send({ id, error: { code, message } });
   const update = (sessionId, value) => ({ method: 'session/update', params: { sessionId, update: value } });
 
-  const models = [
-    { modelId: 'acp-fixture-model', name: 'ACP Fixture Model' },
-    { modelId: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
-  ];
+  const models = config.strengthModels
+    ? [
+        { modelId: 'acp-fixture-model-low', name: 'ACP Fixture Low' },
+        { modelId: 'acp-fixture-model-high', name: 'ACP Fixture High' },
+      ]
+    : [
+        { modelId: 'acp-fixture-model', name: 'ACP Fixture Model' },
+        { modelId: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
+      ];
   const modes = [
     { id: 'default', name: 'Default' },
     { id: 'accept-edits', name: 'Accept edits' },
     { id: 'plan', name: 'Plan' },
   ];
-  let currentModelId = models[0].modelId;
+  let currentModelId = config.strengthModels ? models[1].modelId : models[0].modelId;
   let currentModeId = modes[0].id;
   let sessionId = '';
   let created = 0;
@@ -70,7 +77,11 @@ function main() {
     sessionId: id,
     ...(config.models ? { models: { currentModelId, availableModels: models } } : {}),
     modes: { currentModeId, availableModes: modes },
-    configOptions: [{ id: 'mode', name: 'Mode', type: 'select', currentValue: currentModeId, options: modes }],
+    configOptions: [
+      ...(config.strengthModels ? [{ id: 'model', name: 'Model', type: 'select',
+        currentValue: currentModelId.replace(/-(?:low|high)$/, '') }] : []),
+      { id: 'mode', name: 'Mode', type: 'select', currentValue: currentModeId, options: modes },
+    ],
   });
 
   function finishPrompt(result) {
@@ -86,7 +97,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (['rich', 'cancel', 'cancel-late', 'ignore-cancel', 'permission', 'permission-allow', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'cancel-late', 'ignore-cancel', 'permission', 'permission-allow', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -247,6 +258,13 @@ function main() {
       activePrompt = undefined;
       return;
     }
+    if (scenario === 'model-config') {
+      send(update(sessionId, { sessionUpdate: 'config_option_update',
+        configOptions: [{ id: 'model', currentValue: currentModelId.replace(/-(?:low|high)$/, '') }, { id: 'mode', currentValue: currentModeId }] }));
+      send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'model config' } }));
+      finishPrompt({ stopReason: 'end_turn' });
+      return;
+    }
     if (scenario === 'rich') {
       sendChunked(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'rich text' } }));
       setTimeout(() => {
@@ -267,7 +285,9 @@ function main() {
         send(update(sessionId, { sessionUpdate: 'current_mode_update', currentModeId }));
         send(update(sessionId, { sessionUpdate: 'config_option_update', configOptions: [{ id: 'mode', currentValue: currentModeId }] }));
         send(update(sessionId, { sessionUpdate: 'session_info_update', title: 'Fixture session' }));
-        send({ id, result: { stopReason: 'end_turn', _meta: { usage: { inputTokens: 12, outputTokens: 4 } } } });
+        send({ id, result: { stopReason: 'end_turn', _meta: { usage: config.cachedUsage
+          ? { inputTokens: 12, outputTokens: 4, cachedReadTokens: 10191, cachedWriteTokens: 2 }
+          : { inputTokens: 12, outputTokens: 4 } } } });
         activePrompt = undefined;
       }, 20);
       return;
