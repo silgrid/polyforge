@@ -113,7 +113,7 @@ fields and some health reports. It means an AIHub connection, not a host.
 | `server` | Required HTTP or HTTPS origin, without a path, query or fragment. |
 | `api_key` | Private connection credential. Write only through the authenticated settings surface; never returned by a public config read. |
 | `user_id` | User identity on this server. |
-| `machine_id` | Bootstrap identity when the machine ID file does not exist. A config edit does not rename an established machine. |
+| `machine_id` | Bootstrap identity when the machine ID file does not exist. When omitted and no file exists, a default `m-` plus 12 lowercase letters or digits is generated once and persisted. A config edit does not rename an established machine, and the display name/hostname stays separate. |
 | `heartbeat_every` | Positive duration between heartbeats. |
 | `max_jobs` | Connection-specific limit within host capacity, not a reservation. |
 

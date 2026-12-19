@@ -144,11 +144,21 @@ export async function removeEffective(dir: string): Promise<void> {
   await rm(join(dir, EffectiveFile), { force: true });
 }
 
+const machineIDAlphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+/** A fresh default Machine ID: m- followed by 12 lowercase letters or digits. */
+export function defaultMachineID(): string {
+  const bytes = randomBytes(12);
+  let suffix = '';
+  for (const byte of bytes) suffix += machineIDAlphabet[byte % machineIDAlphabet.length];
+  return `m-${suffix}`;
+}
+
 /**
  * Go ResolveDaemonID: <dataDir>/daemon-id holds THE id once written; requested is the flag/config/default value,
  * explicit whether the operator supplied it. Throws Go's texts (mismatch, empty, record failure).
  */
-export async function resolveDaemonID(dataDir: string, requested: string, explicit: boolean): Promise<string> {
+export async function resolveDaemonID(dataDir: string, requested: string, explicit: boolean, generate?: () => string): Promise<string> {
   const path = join(dataDir, DaemonIDFile);
   const raw = await readIfExists(path);
   if (raw !== null) {
@@ -162,6 +172,7 @@ export async function resolveDaemonID(dataDir: string, requested: string, explic
       return stored;
     }
   }
+  if (requested === '' && !explicit && generate) requested = generate();
   if (requested === '') throw new Error('daemon id is empty');
   try {
     await writeAsync(path, Buffer.from(requested + '\n'), 0o644);

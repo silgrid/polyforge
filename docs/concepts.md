@@ -303,6 +303,11 @@ replacement.
 
 A daemon owns one data-dir-scoped Ed25519 key (`<data-dir>/machine-key`),
 created atomically on first boot and reused for the machine id's lifetime.
+Each Cell stores its machine id in `<data-dir>/cells/<profile>/daemon-id`;
+when no explicit `machine_id` or persisted id exists, the first start
+generates `m-` plus 12 lowercase letters or digits and persists it once.
+An explicit or persisted id keeps priority, the display name remains the
+hostname by default, and renaming the display does not change the identity.
 The machine's first heartbeat, signed by that key, binds its public key, the
 launcher kind and the negotiated role (`interactive` or `runner`) to the
 machine row; the key's user is the machine's operator, and any project

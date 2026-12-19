@@ -120,7 +120,6 @@ export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubC
     seed = inp.flagMachineID;
     explicit = true;
   }
-  if (seed === '') seed = hostMachineID() + (named ? `-${inp.profile}` : '');
   const id = await assembleHubIdentity({
     profile: inp.profile,
     dataDir,

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import type { HubCore } from './core.ts';
 import { adoptFileKey } from './drain.ts';
-import { IdentityFile, identityMismatch, readEffective, readIdentity, removeEffective, resolveDaemonID, writeEffective, writeIdentity } from './files.ts';
+import { IdentityFile, defaultMachineID, identityMismatch, readEffective, readIdentity, removeEffective, resolveDaemonID, writeEffective, writeIdentity } from './files.ts';
 
 /** The identity half of a Cell's assembly (Go cellBuildInput + the cellConfig fields it reads). */
 export interface HubIdentityInput {
@@ -47,7 +47,7 @@ export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubI
   const { profile, dataDir, flagAPIKey, seed, explicit } = input;
   const named = profile !== DefaultProfile;
   await mkdir(dataDir, { recursive: true, mode: 0o755 });
-  const machineID = await resolveDaemonID(dataDir, seed, explicit);
+  const machineID = await resolveDaemonID(dataDir, seed, explicit, defaultMachineID);
   const { server, pendingServer } = await resumeServerChange(dataDir, input.server);
   // identity is stable at every assembly: another server than the recorded one is another identity domain
   const why = await identityMismatch(profile, dataDir, server);
