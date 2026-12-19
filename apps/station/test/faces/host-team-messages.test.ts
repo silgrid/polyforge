@@ -12,6 +12,7 @@ import { pfConcurrency } from '@polyforge/contract/host';
 import { teamPages } from '../../src/faces/host.ts';
 import { signedIn } from './host-pages.ts';
 import type { Pair } from '@polyforge/workspace';
+import type { TeamRemember } from '../../src/faces/host.ts';
 import { serveRoute, stubScope, unregistered } from '../data-routes.ts';
 import { fakeStation, ok, refuse as refusal } from '../station-fake.ts';
 import type { FakeReply, FakeRequest } from '../station-fake.ts';
@@ -98,7 +99,7 @@ function verbOf(req: FakeRequest): string {
   return 'unknown';
 }
 
-async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: (a: string, b: string) => Pair[] } = {}) {
+async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: (a: string, b: string) => Pair[]; remember?: TeamRemember } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-team-messages-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -131,7 +132,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   for (const method of ['GET', 'POST', 'DELETE']) station.hub(method, '/api/v1/{rest...}', answer);
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope)));
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, options.remember)));
   /** Every AIHub request the station's pf made: its Cell and the request. */
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))
     .map(entry => {
@@ -685,4 +686,26 @@ test('a request that ends while its pf calls wait for a slot runs none of them l
   const retry = await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text }, messageKey: key });
   assert.equal(retry.status, 200);
   assert.equal((await f.calls()).filter(isSend).length, 1);
+});
+
+
+test('direct replies keep reply_to through send and show, while groups reject it before any Hub call', async t => {
+  const remembered: Parameters<TeamRemember>[0][] = [];
+  const f = await fixture(t, { remember: entry => { remembered.push(entry); } });
+  await f.replies({ send: json({ ...sent, text: '回复', reply_to: received.id }) });
+  const sentReply = await f.raw(at(api), { method: 'POST', body: { to: peer, text: '回复', reply_to: received.id }, messageKey: randomUUID() });
+  assert.equal(sentReply.status, 200);
+  assert.equal(sentReply.body.message.replyTo, received.id);
+  assert.deepEqual(JSON.parse((await f.calls()).filter(isSend).at(-1)!.slice('POST /api/v1/messages '.length)),
+    { to: peer, text: '回复', reply_to: received.id });
+  assert.equal(remembered.length, 0);
+  const before = (await f.calls()).length;
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { conversation: groupId, text: 'x', reply_to: received.id }, messageKey: randomUUID() })).status, 400);
+  assert.equal((await f.calls()).length, before);
+  await f.replies({ history: json({ messages: [{ ...received, reply_to: sent.id }] }) });
+  const detail = await f.raw(at(`${api}/${id}`));
+  assert.equal(detail.body.messages[0].replyTo, sent.id);
+  await f.replies({ history: json({ messages: [{ ...received, conversation_id: groupId, reply_to: sent.id }] }),
+    list: json({ conversations: [conversation, group] }) });
+  assert.equal((await f.raw(at(`${api}/${groupId}`))).body.messages[0].replyTo, undefined);
 });

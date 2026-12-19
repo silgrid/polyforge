@@ -1115,6 +1115,20 @@ carries `member_names`, the display-name mapping for exactly that
 conversation's members, passed through unchanged from the server; `kind`
 tells a `direct` row from a `group` row, and a group row adds `name` and
 `created_by` (the human list prints a group's `name=`). Groups (polyforge#288):
+`--reply-to <msg>` attaches a quoted direct message only: it is sent in the
+same direct conversation and shown as `replyTo` on that message; a group send
+with `--reply-to` is refused `HTTP-400`, and normal sends, other text in the
+same chat, group messages, read acknowledgements and quoting into a session
+draft never carry it. An interactive Agent's summary to
+`--to user:<uid>@aihub --project P` goes through the Station team-message
+operation: the recipient must be the connection's contact, the text includes
+the Agent-sent notice within the 4096-byte limit, and the Station records the
+returned conversation/message ID and sequence before success. When that local
+index cannot be written the send still reports success with
+“已发送，自动回投未登记”. Background polling then reads only indexed direct
+conversations with `after` pagination and delivers matching human replies
+back to the original Agent mailbox; it never calls the human read cursor.
+
 `pf msg group create --name <name> --member <user> [--member <user> ...]`
 creates a named group of the caller (its creator) and the listed human
 users (a one-line name of at most 128 bytes, at least one member besides

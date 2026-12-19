@@ -2,7 +2,8 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
-import { createDirectory, createMailbox, formalOwner, sameDispatch, type DirectoryContribution, type MailDispatch, type MailNetwork, type Project } from '@polyforge/messaging';
+import { createDirectory, createDirectReplies, createMailbox, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
+import type { TeamSendRequest } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -225,6 +226,22 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         throw new PfError('CORE-409', 'Reply target dispatch is stale.');
       }
     } });
+  const directReplies = createDirectReplies({ state: options.state, log,
+    async deliver(record) {
+      const id = sessionIDOf(record.agent);
+      if (!id) return 'failed';
+      const scope = projectOf(id);
+      const message: Message = { id: `reply:${record.replyId}`, from: `user:${record.recipient}@aihub`,
+        to: `session:${id}`, text: record.text, at: record.at, read: false, status: 'pending', source: 'user', replyTo: record.originalId,
+        ...(scope && { hub: scope.hub, project: scope.project, scope }) };
+      const outcome = await mailbox.ingest(message);
+      return outcome === 'delivered' ? 'delivered' : outcome === 'resume' ? 'pending' : 'failed';
+    },
+    async failed(record) {
+      await mailbox.ingest({ id: `direct-reply-failure:${record.profile}:${record.replyId}`, from: 'user:owner@localhost',
+        to: 'user:owner@localhost', text: `自动回投失败：${record.agent} 不可用`, at: record.at,
+        read: false, status: 'pending', source: 'system', notice: true });
+    } });
   const directory = createDirectory(() => {
     const sessionRows = [...service.store.sessions.values()].map(session => {
       const workspace = options.workspaces?.of(session.cwd);
@@ -255,7 +272,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   async function reconcile() {
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
   }
-  return { bus, sessions: service, slots, mailbox, directory, hub, hubs, sources, reconcile, log,
+  return { bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
+    teamSend: undefined as undefined | ((input: TeamSendRequest) => Promise<unknown>),
     disabled: (_cwd: string) => false, workspaceState, threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;

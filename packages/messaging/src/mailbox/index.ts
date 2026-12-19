@@ -47,7 +47,7 @@ const validInputId = (id: unknown): id is string => typeof id === 'string' && /^
 function inferredSource(m: Message): MailSource {
   if (m.source) return m.source;
   const from = String(m.from);
-  if (from === 'owner' || from === 'user:owner@localhost') return 'user';
+  if (from === 'owner' || from.startsWith('user:')) return 'user';
   if (from.startsWith('butler:')) return 'butler';
   if (from.startsWith('session:')) return 'agent';
   return 'system';
@@ -539,7 +539,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   }
 
   return { for: bind, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local,
-    takeForDispatch, expireDispatch, migrate,
+    takeForDispatch, expireDispatch, migrate, ingest: receive,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor), id)),
     poll: (scope: Project) => remote.poll(scope, async msg => { await receive(msg); }) };
 }

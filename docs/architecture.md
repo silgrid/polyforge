@@ -201,6 +201,19 @@ selected project; paired devices retain human team messages but the local
 control routes are host-user-only and the client makes no local requests for
 them.
 
+For human replies to Agent-sent summaries, `packages/messaging/src/direct-replies.ts`
+keeps a per-connection identity domain index of `(owner, conversation,
+original message) -> recipient, original agent address, original sequence`.
+The Station connection lifecycle starts, reattaches and stops its poller; only
+conversations with local index rows are read, with `after` pagination and one
+in-flight task per conversation. Replies whose sender is the conversation
+peer and whose `reply_to` matches an index row are delivered to the exact
+original Agent mailbox, deduplicated by identity domain and reply ID and
+persisted locally before the independent cursor advances; human read cursors
+and unindexed chats are never touched, page failures are not skipped, and a
+missing or archived target yields a local failure notice without moving the
+entry to another domain or a same-named session.
+
 ## Station mailbox switch
 
 Station owns one `createMailbox` instance with banked admission: ordinary stopped

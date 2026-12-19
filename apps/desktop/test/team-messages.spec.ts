@@ -27,7 +27,7 @@ const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], c
 const scope = (profile = 'public') => `?${new URLSearchParams({ workspace: home, profile })}`;
 const fixedDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const at = (time: string) => `${fixedDate}T${time}:00+08:00`;
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; sender?: string; senderName?: string };
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; sender?: string; senderName?: string };
 const message = (id: string, text: string, time: string, mine = false, aboutWi?: string): Message => ({
   id, text, createdAt: at(time), mine, aboutWi,
 });
@@ -133,7 +133,7 @@ test.beforeAll(async ({}, testInfo) => {
       return;
     }
     const method = request.method;
-    let input: { to?: unknown; conversation?: unknown; text?: string; seq?: unknown; name?: string; members?: string[] } | undefined;
+    let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[] } | undefined;
     if (method === 'POST') {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -212,13 +212,16 @@ test.beforeAll(async ({}, testInfo) => {
     }
     const peer = contacts.find(contact => contact.id === input?.to);
     const group = index.find(item => item.kind === 'group' && item.id === input?.conversation);
-    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !input?.text?.trim() || Object.keys(input).length !== 2) {
+    const replyTo = typeof input?.reply_to === 'string' ? input.reply_to : undefined;
+    const keys = Object.keys(input ?? {});
+    const validKeys = keys.length === (replyTo ? 3 : 2) && keys.every(key => ['to', 'conversation', 'text', 'reply_to'].includes(key));
+    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !input?.text?.trim() || !validKeys || (group && replyTo)) {
       return json(response, { error: '无效收件人或内容' }, 400);
     }
     const outcome = mode;
     if (outcome === 'rejected') return json(response, { error: '收件人暂不可用' }, 409);
     const conversationId = group?.id ?? index.find(item => item.peer === peer!.id)?.id ?? `opened/${peer!.id}`;
-    const sent = message(`sent-${posts().length}`, input.text, '09:44', true);
+    const sent = { ...message(`sent-${posts().length}`, input.text, '09:44', true), ...(replyTo && { replyTo }) };
     if (!threads.has(conversationId)) {
       threads.set(conversationId, []);
       index.push({ id: conversationId, kind: 'direct', name: peer!.name, peer: peer!.id, unread: 0 });
@@ -916,4 +919,26 @@ test('paired device keeps team messages and requests no local agent controls', a
   await toggle(page).click();
   await expect(row(page, '周遥')).toBeVisible();
   expect(calls.filter(call => call.path.startsWith('/api/local-'))).toEqual([]);
+});
+
+
+test('quoting a direct message previews, cancels, and sends reply_to only for the quoted reply', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  const bubble = thread(page).getByRole('listitem').filter({ hasText: original });
+  await bubble.getByRole('button', { name: '回复此消息', exact: true }).click();
+  await expect(thread(page).getByRole('status').filter({ hasText: '回复 周遥：' })).toBeVisible();
+  await thread(page).getByRole('button', { name: '取消回复', exact: true }).click();
+  await expect(thread(page).getByRole('status').filter({ hasText: '回复 周遥：' })).toHaveCount(0);
+  await reply(page, '周遥').fill('普通消息');
+  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await expect.poll(() => posts()).toEqual([{ to: 'target-zhou', text: '普通消息' }]);
+  await bubble.getByRole('button', { name: '回复此消息', exact: true }).click();
+  await reply(page, '周遥').fill('引用回复');
+  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await expect.poll(() => posts()).toEqual([{ to: 'target-zhou', text: '普通消息' }, { to: 'target-zhou', text: '引用回复', reply_to: 'zhou-1' }]);
+  await expect(thread(page).getByRole('status').filter({ hasText: '回复 周遥：' })).toHaveCount(0);
+  await openRow(page, '首期评审组');
+  await expect(thread(page).getByRole('button', { name: '回复此消息', exact: true })).toHaveCount(0);
 });

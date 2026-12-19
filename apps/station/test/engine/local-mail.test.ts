@@ -8,7 +8,8 @@ import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
 import { owner, stationServices } from '../../src/services.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
-import { socket } from '@polyforge/contract';
+import { canonicalAgentAddress, socket } from '@polyforge/contract';
+import { AgentInviteNotice } from '@polyforge/messaging/station';
 import type { RouteRequest } from '@polyforge/contract/host';
 
 test('station test wiring admits local agent mail and records delivery and status events', async t => {
@@ -118,4 +119,67 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
   assert.equal((await user.status(sent.id)).state, 'delivered');
   assert.deepEqual(prompts, ['hold', 'later']);
   settle();
+});
+
+
+test('station direct replies deliver to the exact agent mailbox and notify a missing target locally', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-direct-replies-'));
+  const adapter: Adapter = { available: async () => true, async start() {
+    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
+  } };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  t.after(async () => {
+    await station.directReplies.detach('demo');
+    station.sessions.stop(owner, { id: session.id });
+    await rm(state, { recursive: true, force: true });
+  });
+  const agent = canonicalAgentAddress(session.id);
+  await station.directReplies.remember({ profile: 'demo', owner: 'me', conversationId: 'conv_1', messageId: 'msg_orig', recipient: 'peer', agent, seq: 1 });
+  const missing = 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@localhost';
+  await station.directReplies.remember({ profile: 'demo', owner: 'me', conversationId: 'conv_2', messageId: 'msg_orig2', recipient: 'peer', agent: missing, seq: 1 });
+  const stamp = new Date().toISOString();
+  const pages: Record<string, object[]> = {
+    conv_1: [{ id: 'msg_reply', seq: 2, sender_id: 'peer', text: 'human reply', created_at: stamp, reply_to: 'msg_orig' }],
+    conv_2: [{ id: 'msg_reply2', seq: 2, sender_id: 'peer', text: 'lost agent', created_at: stamp, reply_to: 'msg_orig2' }],
+  };
+  station.directReplies.attach('demo', { listMessages: async (conv, after) => Buffer.from(JSON.stringify({ messages: after === 1 ? pages[conv] ?? [] : [] })) });
+  await station.directReplies.poll('demo');
+  const delivered = (await station.mailbox.local({ kind: 'agent', address: agent }).inbox()).find(row => row.id === 'reply:msg_reply');
+  assert.equal(delivered?.from, 'user:peer@aihub');
+  assert.equal(delivered?.source, 'user');
+  assert.equal(delivered?.replyTo, 'msg_orig');
+  const notices = await station.mailbox.local({ kind: 'user' }).inbox();
+  assert.equal(notices.some(row => row.id === 'direct-reply-failure:demo:msg_reply2' && row.text.includes('自动回投失败')), true);
+});
+
+test('the message route sends an interactive Agent summary through the Station team operation', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-team-invite-'));
+  const adapter: Adapter = { available: async () => true, async start() {
+    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
+  } };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  t.after(async () => {
+    station.sessions.stop(owner, { id: session.id });
+    await rm(state, { recursive: true, force: true });
+  });
+  let captured: Parameters<NonNullable<typeof station.teamSend>>[0] | undefined;
+  station.teamSend = async input => {
+    captured = input;
+    return { message: { id: 'msg_team' }, conversationId: 'conv_team', warning: '已发送，自动回投未登记' };
+  };
+  const route = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!;
+  const connection = { hub: 'demo', root: state, projects: { rows: new Map([['fixture', {}]]) }, projectOf: () => undefined };
+  const handle = route.handler({ services: station, connection: () => connection } as never);
+  const res = await handle({ params: {}, rawQuery: '', identity: { kind: 'user', profile: 'demo' },
+    headers: { 'x-pf-station-session': session.id }, body: Buffer.from(JSON.stringify({ to: 'peer', text: 'summary', project: 'fixture' })),
+    hub: { profile: 'demo' }, signal: new AbortController().signal } as never);
+  const body = JSON.parse(Buffer.from(res.body).toString());
+  assert.equal(body.id, 'msg_team');
+  assert.equal(body.warning, '已发送，自动回投未登记');
+  assert.equal(captured?.profile, 'demo');
+  assert.equal(captured?.agent, canonicalAgentAddress(session.id));
+  assert.equal(captured?.body.to, 'peer');
+  assert.equal(captured?.body.text, `summary\n\n${AgentInviteNotice}`);
 });

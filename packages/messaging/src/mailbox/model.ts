@@ -1,8 +1,8 @@
-import { parseAddress, parseAgentAddress, type AgentLocalAddress } from '@polyforge/contract';
+import { parseAddress, parseAgentAddress, type AgentLocalAddress, type UserHubAddress } from '@polyforge/contract';
 
 export type Project = { hub: string; project: string };
 export type LocalAddress = 'owner' | 'user:owner@localhost' | `butler:${string}/${string}` | `session:${string}`;
-export type Address = LocalAddress | `${LocalAddress}@${string}`;
+export type Address = LocalAddress | `${LocalAddress}@${string}` | UserHubAddress;
 export type MailPrincipal = { kind: 'user' | 'butler' } | { kind: 'step'; session: string };
 export type Content = {
   text: string;

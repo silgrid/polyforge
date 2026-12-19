@@ -1,5 +1,5 @@
 import { decode, api, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
-import { parseSendTarget } from '@polyforge/contract';
+import { parseAddress, parseSendTarget } from '@polyforge/contract';
 import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 
@@ -63,6 +63,30 @@ const msgVerb: Verb = {
           }
         }
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
+        const parsedUser = parseAddress(to.value);
+        const teamUserId = !localTarget && to.value !== 'owner' && to.value !== 'butler' && conv.value === ''
+          ? (parsedUser?.kind === 'user' && parsedUser.domain === 'aihub' ? parsedUser.id
+            : /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(to.value) ? to.value : undefined)
+          : undefined;
+        const stationMarker = (cli.env.PF_STATION_SESSION ?? '').trim() !== '';
+        if (teamUserId !== undefined && stationMarker) {
+          if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
+            throw new Error('msg send: team send expects --text and one user target');
+          }
+          if (project.value !== '') cli.bindProject(project.value);
+          const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
+            to: teamUserId, text: text.value, ...(project.value !== '' && { project: project.value }),
+            ...(about.value !== '' && { ref: { wi: about.value } }),
+          } });
+          finishRead(cli, raw, JSON.parse, (m: { id: string; conversation_id?: string; warning?: string }) => {
+            cli.stdout.write(`sent ${m.id} to ${teamUserId}${m.conversation_id ? ` (conversation ${m.conversation_id})` : ''}\n`);
+            if (m.warning) cli.stdout.write(`${m.warning}\n`);
+          });
+          return;
+        }
+        if (parsedUser?.kind === 'user' && parsedUser.domain === 'aihub') {
+          throw new Error('msg send: user:<uid>@aihub is only available to an active interactive session');
+        }
         if (localTarget) {
           if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
             throw new Error('msg send: local send expects --text and one local target');

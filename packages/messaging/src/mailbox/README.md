@@ -139,3 +139,10 @@ speaks as `user:owner@localhost`, an interactive Agent must match its active
 Station session, and Step/butler callers keep their verified bound dispatch
 and project scope. Only the original sender or recipient may read status, and
 replies keep their original message link without marking it read.
+
+`direct-replies.ts` stores the source Station's outbound summary index under
+`<state>/direct-replies.json` and polls only indexed direct conversations with
+the existing `listMessages` `after` paging. Each reply that matches the peer,
+conversation and original message is written once to the original Agent's
+concrete local mailbox; the cursor advances only after that local write and the
+reply-ID dedupe record, while human read state stays untouched.

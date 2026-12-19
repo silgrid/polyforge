@@ -1,4 +1,4 @@
-import { modelRef, socket, toolOps, type Operation } from '@polyforge/contract';
+import { canonicalAgentAddress, modelRef, parseAddress, socket, toolOps, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -7,12 +7,10 @@ import { candidatePicks, jobTicket, ownerPaused, ownerReply, readArtifact, remot
   transcript, type Connection } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
+import { AgentInviteNotice } from '@polyforge/messaging/station';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
-import {
-  localFilter, localInbox, localList, localReply, localSelf, localSend, localShow, localStatus, stationLocalContext,
-  type LocalServices,
-} from '../local.ts';
+import { formalParty, localAction, stationLocalContext, stationSessionID, type LocalServices } from '../local.ts';
 import { record, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
 
@@ -54,13 +52,8 @@ function mail(call: Call): MailContext {
   const { req, c, services, body, query } = call;
   const who = req.identity;
   if (who.kind === 'user') {
-    const marker = req.headers['x-pf-station-session'];
-    if (marker !== undefined && marker.trim() !== '') {
-      const id = marker.trim();
-      const session = services.sessions.store.sessions.get(id);
-      if (!session || !services.sessions.hosts.has(id) || session.dispatch === 'step' || session.kind === 'butler' || session.butler) {
-        throw new PfError('AUTH-403', 'Invalid station session marker.');
-      }
+    const id = stationSessionID(services, req.headers);
+    if (id !== undefined) {
       const scope = optionalScope(call) ?? (() => {
         const project = c.projectOf(id);
         return project && c.projects.rows.has(project) ? { hub: c.hub, project } : undefined;
@@ -73,9 +66,13 @@ function mail(call: Call): MailContext {
   const project = String(who.claims.project ?? '');
   if (!project || !c.projects.rows.has(project)) throw bad('Expected a mapped project');
   const scope = { hub: c.hub, project };
-  const principal: MailPrincipal = who.kind === 'step' ? { kind: 'step', session: who.claims.session! } : { kind: 'butler' };
-  const address: LocalAddress = principal.kind === 'step' ? `session:${principal.session}` : butlerAddress(scope);
-  return { kind: who.kind as 'step' | 'butler', address, scope, principal, session: who.kind === 'step' ? who.claims.session! : undefined };
+  const party = formalParty(scope, who.kind as 'step' | 'butler', who.claims.session);
+  return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: party.session };
+}
+function hubUserId(value: string): string | undefined {
+  const parsed = parseAddress(value);
+  if (parsed?.kind === 'user') return parsed.domain === 'aihub' ? parsed.id : undefined;
+  return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) ? value : undefined;
 }
 function formalBox(call: Call, ctx: MailContext) {
   if (!ctx.scope) throw bad('Expected a mapped project');
@@ -86,25 +83,11 @@ function formalBox(call: Call, ctx: MailContext) {
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
-  hostRoute(socket.agentSelf, ({ services, req }) => localSelf(localServices(services), stationLocalContext(services, req.identity, req.headers))),
-  hostRoute(socket.agentList, ({ services, query, req }) => localList(localServices(services),
-    stationLocalContext(services, req.identity, req.headers), localFilter(query))),
-  hostRoute(socket.agentShow, ({ services, query, req }) => localShow(localServices(services),
-    stationLocalContext(services, req.identity, req.headers), {
-      ...(query.get('to') !== null && { to: query.get('to')! }),
-      ...(query.get('member') !== null && { member: query.get('member')! }),
-      ...(query.get('channel') !== null && { channel: query.get('channel')! }),
-    })),
-  hostRoute(socket.msgLocalSend, ({ services, body, req }) => localSend(localServices(services),
-    stationLocalContext(services, req.identity, req.headers), body)),
-  hostRoute(socket.msgLocalReply, ({ services, body, req }) => localReply(localServices(services),
-    stationLocalContext(services, req.identity, req.headers), body)),
-  hostRoute(socket.msgLocalInbox, ({ services, query, req }) => localInbox(localServices(services),
-    stationLocalContext(services, req.identity, req.headers), {
-      ...(query.get('since') && { since: query.get('since')! }), ...(query.get('unread') === 'true' && { unread: true }),
-    })),
-  hostRoute(socket.msgLocalStatus, ({ services, query, req }) => localStatus(localServices(services),
-    stationLocalContext(services, req.identity, req.headers), query.get('id') ?? undefined)),
+  ...([
+    [socket.agentSelf, 'self'], [socket.agentList, 'list'], [socket.agentShow, 'show'],
+    [socket.msgLocalSend, 'send'], [socket.msgLocalReply, 'reply'], [socket.msgLocalInbox, 'inbox'], [socket.msgLocalStatus, 'status'],
+  ] as const).map(([op, action]) => hostRoute(op, ({ services, body, query, req }) =>
+    localAction(localServices(services), stationLocalContext(services, req.identity, req.headers), action, { body, query }))),
   route(socket.msgSend, async call => {
     const ctx = mail(call);
     const { to, from } = call.body;
@@ -123,6 +106,21 @@ export const executionRoutes = [
       target = butlerAddress(ctx.scope);
     }
     if (ctx.kind === 'agent') {
+      const teamTo = to === 'owner' || to === 'user:owner@localhost' || /^(?:agent:|butler:|session:)/.test(to) ? undefined : hubUserId(to);
+      if (teamTo !== undefined) {
+        if (!call.services.teamSend) throw new PfError('HTTP-503', '团队消息服务未启用。');
+        if (typeof content.text !== 'string' || !content.text.trim()) throw new PfError('CORE-400', 'Invalid message text.');
+        const project = typeof call.body.project === 'string' ? call.body.project : '';
+        if (project && !call.c.projects.rows.has(project)) throw bad('Expected a mapped project');
+        const projects = project ? [project] : [...call.c.projects.rows.keys()];
+        const text = `${content.text}\n\n${AgentInviteNotice}`;
+        const result = await call.services.teamSend({ profile: call.c.hub, verify: () => {}, resolve: async () => ({ cwd: call.c.root, projects }),
+          key: globalThis.crypto.randomUUID(), session: ctx.session!, agent: canonicalAgentAddress(ctx.session!), body: { to: teamTo, text } }) as
+          { message?: { id?: unknown }; conversationId?: unknown; warning?: unknown };
+        if (typeof result?.message?.id !== 'string') throw new PfError('HTTP-502', 'Invalid team message receipt.');
+        return { id: result.message.id, conversation_id: typeof result.conversationId === 'string' ? result.conversationId : '',
+          ...(typeof result.warning === 'string' && { warning: result.warning }) };
+      }
       const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
         to: target, text: content.text, ...(content.ref && { ref: content.ref }),
         ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });

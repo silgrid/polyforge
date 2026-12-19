@@ -4,10 +4,10 @@ import {
 import type { Claims, Identity } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import {
-  localAddress,
+  butlerAddress, localAddress,
   type Directory, type DirectoryActor, type LocalActor, type LocalAddress, type LocalMailbox, type LocalMessageStatus,
-  type LocalSendResult, type MailDispatch, type Member, type MemberFilter, type MemberResolution, type MemberRole,
-  type Message, type Project, type Query, type createMailbox,
+  type LocalSendResult, type MailDispatch, type MailPrincipal, type Member, type MemberFilter, type MemberResolution,
+  type MemberRole, type Message, type Project, type Query, type createMailbox,
 } from '@polyforge/messaging';
 import type { StationServices } from './services.ts';
 
@@ -24,6 +24,7 @@ export type LocalActorContext = {
   generation?: number;
   workItem?: string;
   step?: string;
+  fixture?: boolean;
 };
 
 export type LocalSelf = {
@@ -91,9 +92,25 @@ export { userContext as localUserContext, stepContext as localStepContext, butle
 
 export function scenarioLocalContext(scope: Project, caller: { kind: string; session?: string; step?: string; round?: number }): LocalActorContext {
   if (caller.kind === 'user') return userContext();
-  if (caller.kind === 'step') return stepContext({ session: caller.session ?? 'fixture', scope, wi: 'fixture', step: caller.step ?? 'work', round: caller.round ?? 1 });
-  if (caller.kind === 'butler') return butlerContext({ session: caller.session ?? 'fixture', scope, generation: 1 });
+  if (caller.kind === 'step') return { ...stepContext({ session: caller.session ?? 'fixture', scope, wi: 'fixture', step: caller.step ?? 'work', round: caller.round ?? 1 }), fixture: true };
+  if (caller.kind === 'butler') return { ...butlerContext({ session: caller.session ?? 'fixture', scope, generation: 1 }), fixture: true };
   throw new PfError('AUTH-403', 'Local messages serve user, step and butler callers.');
+}
+
+export function stationSessionID(services: StationServices, headers: Readonly<Record<string, string>>): string | undefined {
+  const marker = (headers['x-pf-station-session'] ?? '').trim();
+  if (marker === '') return undefined;
+  const session = services.sessions.store.sessions.get(marker);
+  if (!session || !services.sessions.hosts.has(marker) || session.dispatch === 'step' || session.kind === 'butler' || session.butler) {
+    throw new PfError('AUTH-403', 'Invalid station session marker.');
+  }
+  return marker;
+}
+
+export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string): { principal: MailPrincipal; address: LocalAddress; session?: string } {
+  const principal: MailPrincipal = kind === 'step' ? { kind: 'step', session: session! } : { kind: 'butler' };
+  const address: LocalAddress = kind === 'step' ? `session:${session}` as LocalAddress : butlerAddress(scope);
+  return { principal, address, ...(kind === 'step' ? { session } : {}) };
 }
 
 function stepClaims(services: StationServices, claims: Claims): LocalActorContext {
@@ -129,22 +146,18 @@ export function stationLocalContext(services: StationServices, identity: Identit
   if (identity.kind === 'step') return stepClaims(services, identity.claims);
   if (identity.kind === 'butler') return butlerClaims(services, identity.claims);
   if (identity.kind !== 'user') throw new PfError('AUTH-403', 'Local operations do not serve this identity.');
-  const marker = (headers['x-pf-station-session'] ?? '').trim();
-  if (marker !== '') {
-    const session = services.sessions.store.sessions.get(marker);
-    if (!session || !services.sessions.hosts.has(marker) || session.dispatch === 'step' || session.kind === 'butler' || session.butler) {
-      throw new PfError('AUTH-403', 'Invalid station session marker.');
-    }
-    return sessionContext(marker);
-  }
-  return userContext();
+  const marker = stationSessionID(services, headers);
+  return marker === undefined ? userContext() : sessionContext(marker);
 }
 
 function actorView(ctx: LocalActorContext): { address: string; session?: string } {
   if (!ctx.session) return { address: OwnerLocalAddress };
   const session = ctx.session;
   try { return { address: canonicalAgentAddress(session), session }; }
-  catch { return { address: `agent:${session}@localhost`, session }; }
+  catch {
+    if (ctx.fixture) return { address: `agent:${session}@localhost`, session };
+    throw new PfError('CORE-400', 'Invalid agent address.');
+  }
 }
 
 export function localSelf(svc: LocalServices, ctx: LocalActorContext): LocalSelf {
@@ -240,19 +253,14 @@ async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: 
   }
   const to = parsed.target.address;
   if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
-  if (to === OwnerLocalAddress) {
-    if (ctx.kind === 'step' || ctx.kind === 'butler') throw new PfError('AUTH-403', 'Mailbox out of scope.');
-    return OwnerLocalAddress;
-  }
   if (to.startsWith('agent:')) {
     return resolutionError(svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to })).address;
   }
   if (to.startsWith('butler:')) return butlerTarget(to, ctx);
   if (to.startsWith('session:')) {
-    const id = to.slice('session:'.length);
     if (!localAddress(to)) throw new PfError('CORE-400', 'Invalid mailbox address.');
     let canonical: string;
-    try { canonical = canonicalAgentAddress(id); }
+    try { canonical = canonicalAgentAddress(to.slice('session:'.length)); }
     catch { throw new PfError('CORE-400', 'Invalid agent address.'); }
     return resolutionError(svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: canonical })).address;
   }
@@ -296,4 +304,36 @@ export async function localInbox(svc: LocalServices, ctx: LocalActorContext, que
 export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id: unknown): Promise<LocalMessageStatus> {
   if (typeof id !== 'string' || id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
   return svc.mailbox.local(ctx.actor).status(id.trim());
+}
+
+export type LocalAction = 'self' | 'list' | 'show' | 'send' | 'reply' | 'inbox' | 'status';
+
+export function showSelector(query: { get(name: string): string | null }): { to?: string; member?: string; channel?: string } {
+  return {
+    ...(query.get('to') !== null && { to: query.get('to')! }),
+    ...(query.get('member') !== null && { member: query.get('member')! }),
+    ...(query.get('channel') !== null && { channel: query.get('channel')! }),
+  };
+}
+
+export function inboxQuery(query: { get(name: string): string | null }): Query {
+  return {
+    ...(query.get('since') && { since: query.get('since')! }),
+    ...(query.get('unread') === 'true' && { unread: true }),
+  };
+}
+
+export async function localAction(svc: LocalServices, ctx: LocalActorContext, action: LocalAction,
+  input: { body?: LocalSendInput & { id?: unknown; text?: unknown }; query?: { get(name: string): string | null } } = {}): Promise<unknown> {
+  const query = input.query;
+  const body = input.body ?? {};
+  switch (action) {
+    case 'self': return localSelf(svc, ctx);
+    case 'list': return localList(svc, ctx, query ? localFilter(query) : {});
+    case 'show': return localShow(svc, ctx, query ? showSelector(query) : {});
+    case 'send': return localSend(svc, ctx, body);
+    case 'reply': return localReply(svc, ctx, body);
+    case 'inbox': return localInbox(svc, ctx, query ? inboxQuery(query) : {});
+    case 'status': return localStatus(svc, ctx, query?.get('id') ?? undefined);
+  }
 }

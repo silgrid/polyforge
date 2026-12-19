@@ -281,6 +281,18 @@ anything. Deactivation and the hard delete are different moves:
   operational, never data: the v0.2.1 section of
   [upgrade.md](upgrade.md) carries the migration that adds it.
 
+## Replying to a direct message
+
+In the right panel's 团队 tab, a direct message has 「回复此消息」: clicking it
+shows a quote preview above the composer with 「取消回复」, and sending then
+passes that original message ID as `reply_to`; ordinary sends stay unchanged
+and group messages have no quoted reply. Only direct messages carry it. When
+an Agent sends a summary to another contact through the Station, the message
+body carries the Agent-sent notice, the Station indexes the returned message
+before reporting success, and replies quoting it are delivered back to the
+original Agent mailbox without touching your read cursor. A paired device
+still sends and replies as the signed-in human.
+
 ## Local agents and their messages
 
 The message panel has a 本机 tab beside the AIHub team conversations. It lists

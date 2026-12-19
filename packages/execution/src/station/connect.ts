@@ -9,7 +9,7 @@ import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
-import type { createMailbox, DirectoryContribution } from '@polyforge/messaging';
+import type { createMailbox, DirectReplies, DirectoryContribution } from '@polyforge/messaging';
 import { configFile, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
@@ -51,6 +51,7 @@ export interface StationWiring {
   disabled(cwd: string): boolean;
   workspaceState?(cwd: string): 'active' | 'disabled' | 'deleted';
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
+  directReplies?: DirectReplies;
   threshold(): number;
   handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
 }
@@ -463,6 +464,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (controller.signal.aborted) return;
     await catalogue();
     await projects.reconcile();
+    station.directReplies?.attach(hub, client);
     if (!poll) {
       const run = () => void mail().catch(error => log(errorText(error)));
       run();
@@ -474,7 +476,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     controller.abort();
     clearInterval(poll);
     clearInterval(validation);
-    await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error)))]);
+    await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error))), station.directReplies?.detach(hub)]);
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {

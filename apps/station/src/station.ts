@@ -55,7 +55,7 @@ import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
-import { host as hostPages } from './faces/host.ts';
+import { createStationTeam, host as hostPages } from './faces/host.ts';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
@@ -271,6 +271,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     onEnd: id => events.endSession(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
+  const stationTeam = createStationTeam(pf, entry => services.directReplies.remember(entry));
+  services.teamSend = input => stationTeam.send({ kind: 'user' }, input, new AbortController().signal);
   const { store, hosts, hostFor } = services.sessions;
   // A settings write can change any session's catalog; the next read of each is fresh.
   const catalogsChanged = <T>(result: T): T => {
@@ -490,7 +492,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
-    ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots),
+    ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots, entry => services.directReplies.remember(entry)),
     ...localPages({ directory: services.directory, mailbox: services.mailbox }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state),

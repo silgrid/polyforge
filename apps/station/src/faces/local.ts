@@ -1,8 +1,5 @@
 import { HttpError, json, readJson } from '../http.ts';
-import {
-  localFilter, localInbox, localList, localReply, localSelf, localSend, localShow, localStatus,
-  localUserContext, type LocalServices,
-} from '../local.ts';
+import { localAction, localUserContext, type LocalServices } from '../local.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 /** Local directory and mailbox pages for a signed-in host user; devices and other principals never reach them. */
@@ -13,29 +10,17 @@ export function localPages(svc: LocalServices): PageBindings {
     const value = await run(localUserContext());
     json(call.res, 200, value as Record<string, unknown>);
   }
+  const read = (call: PageCall) => readJson(call.req, 32 * 1024);
+  const action = (call: PageCall, name: Parameters<typeof localAction>[2]) =>
+    host(call, ctx => localAction(svc, ctx, name, { query: call.url.searchParams }));
   return {
-    'GET /api/local-agents': call => host(call, ctx => ({
-      self: localSelf(svc, ctx), agents: localList(svc, ctx, localFilter(call.url.searchParams)),
+    'GET /api/local-agents': call => host(call, async ctx => ({
+      self: await localAction(svc, ctx, 'self'), agents: await localAction(svc, ctx, 'list', { query: call.url.searchParams }),
     })),
-    'GET /api/local-agents/show': call => host(call, ctx => localShow(svc, ctx, {
-      ...(call.url.searchParams.get('to') !== null && { to: call.url.searchParams.get('to')! }),
-      ...(call.url.searchParams.get('member') !== null && { member: call.url.searchParams.get('member')! }),
-      ...(call.url.searchParams.get('channel') !== null && { channel: call.url.searchParams.get('channel')! }),
-    })),
-    'GET /api/local-messages': call => host(call, async ctx => ({
-      messages: await localInbox(svc, ctx, {
-        ...(call.url.searchParams.get('since') && { since: call.url.searchParams.get('since')! }),
-        ...(call.url.searchParams.get('unread') === 'true' && { unread: true }),
-      }),
-    })),
-    'POST /api/local-messages': call => host(call, async ctx => {
-      const body = await readJson(call.req, 32 * 1024);
-      return localSend(svc, ctx, body);
-    }),
-    'POST /api/local-messages/reply': call => host(call, async ctx => {
-      const body = await readJson(call.req, 32 * 1024);
-      return localReply(svc, ctx, body);
-    }),
-    'GET /api/local-messages/status': call => host(call, ctx => localStatus(svc, ctx, call.url.searchParams.get('id') ?? undefined)),
+    'GET /api/local-agents/show': call => action(call, 'show'),
+    'GET /api/local-messages': call => host(call, async ctx => ({ messages: await localAction(svc, ctx, 'inbox', { query: call.url.searchParams }) })),
+    'POST /api/local-messages': call => host(call, async ctx => localAction(svc, ctx, 'send', { query: call.url.searchParams, body: await read(call) })),
+    'POST /api/local-messages/reply': call => host(call, async ctx => localAction(svc, ctx, 'reply', { query: call.url.searchParams, body: await read(call) })),
+    'GET /api/local-messages/status': call => action(call, 'status'),
   };
 }

@@ -36,6 +36,7 @@ const conversationMissing = '未找到当前账号的团队会话。';
 const groupGone = '此群聊已删除或你已不在群内。';
 const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
 const deleteUnknown = '无法确认群聊是否已删除，请刷新核对。';
+export const AgentInviteNotice = '（本消息由本机 Agent 代发；直接回复此条将回到原 Agent）';
 
 type Contact = { id: string; name: string };
 type Preview = { text: string; createdAt: string; mine: boolean };
@@ -47,13 +48,13 @@ type Group = {
 type Conversation = Direct | Group;
 type Listed = Conversation & { lastSeq: number };
 /** sender and senderName are set on group messages: a group has more than one other side. */
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; sender?: string; senderName?: string };
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; sender?: string; senderName?: string };
 type Sequenced = Message & { seq: number; from: string };
 type Project = { name: string; members: string[] };
 type Verify = () => void;
 // Queued reads follow the caller's lifetime. A send has no signal: its retries share it.
 type Target = Readonly<{ cwd: string; projects: readonly string[]; signal?: AbortSignal }>;
-type SendInput = { to: string; text: string } | { conversation: string; text: string };
+type SendInput = { to: string; text: string; replyTo?: string } | { conversation: string; text: string };
 
 function bounded(value: unknown, maxBytes: number): value is string {
   return typeof value === 'string' && value.length <= maxBytes && value.isWellFormed() && Buffer.byteLength(value) <= maxBytes;
@@ -77,6 +78,9 @@ function createdAt(value: unknown): value is string {
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
+export type TeamSendRemember = {
+  owner: string; conversationId: string; messageId: string; seq: number; recipient: string; agent: string; replyTo?: string;
+};
 export type TeamHub = {
   who(target: Target): Promise<{ owner: string; reason?: undefined } | { owner?: undefined; reason?: string }>;
   contacts(target: Target): Promise<unknown>;
@@ -84,9 +88,10 @@ export type TeamHub = {
   history(target: Target, conversation: string, limit: number): Promise<unknown>;
   project(target: Target, name: string): Promise<unknown>;
   ack(target: Target, conversation: string, seq: number): Promise<unknown>;
-  send(target: Target, input: { to: string; conversation_id: string; text: string }): Promise<unknown>;
+  send(target: Target, input: { to: string; conversation_id: string; text: string; reply_to?: string }): Promise<unknown>;
   create(target: Target, input: { name: string; members: string[] }): Promise<unknown>;
   remove(target: Target, conversation: string): Promise<unknown>;
+  remember?(entry: TeamSendRemember): Promise<void> | void;
 };
 
 function declined(result: unknown): result is PfRefusal {
@@ -114,7 +119,7 @@ function answer(result: unknown): Data | undefined {
 /** A write whose outcome is unknown: it may have taken effect. */
 const unknownOutcome = new GoRawJSON(JSON.stringify({ ok: false, outcome: 'unknown' }));
 
-function projectMessage(raw: unknown, conv: string, owner: string, sender: (id: string) => boolean): Sequenced | undefined {
+function projectMessage(raw: unknown, conv: string, owner: string, sender: (id: string) => boolean, direct = false): Sequenced | undefined {
   const row = record(raw);
   if (!row || row.conversation_id !== conv || !token(row.id, messageId) || !bounded(row.text, textMaxBytes) || !row.text
       || !token(row.sender_id, userId) || !sender(row.sender_id)
@@ -123,6 +128,10 @@ function projectMessage(raw: unknown, conv: string, owner: string, sender: (id: 
     id: row.id, text: row.text, createdAt: row.created_at, mine: row.sender_id === owner, seq: row.seq, from: row.sender_id,
   };
   if (bounded(row.about_wi, 200) && row.about_wi && !controls.test(row.about_wi)) message.aboutWi = row.about_wi;
+  if (direct && row.reply_to !== undefined) {
+    if (!token(row.reply_to, messageId)) return;
+    message.replyTo = row.reply_to;
+  }
   return message;
 }
 
@@ -181,12 +190,18 @@ function directRow(row: Data, owner: string): Direct | undefined {
 }
 
 function validSend(input: Data): SendInput {
-  const { to, conversation, text } = input;
-  if (Object.keys(input).length !== 2 || !messageText(text) ||
-      (to !== undefined ? !token(to, userId) : !token(conversation, conversationId))) {
+  const { to, conversation, text, reply_to } = input;
+  const keys = Object.keys(input);
+  const direct = to !== undefined;
+  const allowed = direct
+    ? (keys.length === 2 || (keys.length === 3 && reply_to !== undefined)) && keys.every(key => key === 'to' || key === 'text' || key === 'reply_to')
+    : keys.length === 2 && reply_to === undefined && keys.every(key => key === 'conversation' || key === 'text');
+  if (!allowed || !messageText(text) || (direct ? !token(to, userId) : !token(conversation, conversationId)) ||
+      (reply_to !== undefined && !token(reply_to, messageId))) {
     throw new PfError('HTTP-400', '收件人或正文无效（正文最多 4096 字节）。');
   }
-  return to !== undefined ? { to: to as string, text } : { conversation: conversation as string, text };
+  return direct ? { to: to as string, text, ...(typeof reply_to === 'string' && { replyTo: reply_to }) }
+    : { conversation: conversation as string, text };
 }
 
 function validRead(input: Data): number {
@@ -274,7 +289,7 @@ function createTeamCell(hub: TeamHub) {
       if (conversation.kind === 'group' && gone(result)) dropped.add(conversation.id);
       const raw = answer(result);
       if (!Array.isArray(raw?.messages) || raw.messages.length !== 1) return;
-      const message = projectMessage(raw.messages[0], conversation.id, owner, senders(conversation, owner));
+      const message = projectMessage(raw.messages[0], conversation.id, owner, senders(conversation, owner), conversation.kind === 'direct');
       if (message) previews.set(conversation.id, preview(message));
     });
     for (const id of dropped) previews.delete(id);
@@ -352,7 +367,7 @@ function createTeamCell(hub: TeamHub) {
       const ids = new Set<string>();
       let newest: Sequenced | undefined;
       for (const row of raw.messages) {
-        const message = projectMessage(row, id, owner, senders(conversation, owner));
+        const message = projectMessage(row, id, owner, senders(conversation, owner), conversation.kind === 'direct');
         if (!message || ids.has(message.id)) throw new PfError('HTTP-502', historyUnavailable);
         ids.add(message.id);
         messages.push(message);
@@ -388,7 +403,7 @@ function createTeamCell(hub: TeamHub) {
       return { unread: seq >= conversation.lastSeq ? 0 : conversation.unread };
     },
 
-    async send(target: Target, input: SendInput, verify: Verify) {
+    async send(target: Target, input: SendInput, verify: Verify, agent?: string) {
       const key = 'to' in input ? input.to : input.conversation;
       const { text } = input;
       if (sends.has(key)) throw new PfError('HTTP-409', '此收件人已有发送请求正在处理。');
@@ -421,7 +436,7 @@ function createTeamCell(hub: TeamHub) {
           send = { to: '', conversation_id: input.conversation };
         }
 
-        const result = await hub.send(target, { ...send, text });
+        const result = await hub.send(target, { ...send, text, ...('replyTo' in input && input.replyTo && { reply_to: input.replyTo }) });
         try {
           verify();
         } catch (error) {
@@ -438,15 +453,23 @@ function createTeamCell(hub: TeamHub) {
           ? (!existing || existing.id === id) && !conversations?.some(c => c.id === id && !(c.kind === 'direct' && c.peer === input.to))
           : existing?.id === id;
         if (token(id, conversationId) && pinned) {
-          const message = projectMessage(raw, id, owner, sender => sender === owner);
+          const message = projectMessage(raw, id, owner, sender => sender === owner, 'to' in input);
           if (message?.mine && message.text === text) {
+            if ('to' in input && input.replyTo && !message.replyTo) message.replyTo = input.replyTo;
+            let warning: string | undefined;
+            if ('to' in input && agent && hub.remember) {
+              try {
+                await hub.remember({ owner, conversationId: id, messageId: message.id, seq: message.seq, recipient: input.to, agent,
+                  ...(message.replyTo && { replyTo: message.replyTo }) });
+              } catch { warning = '已发送，自动回投未登记'; }
+            }
             if (message.seq > (previews.get(id)?.seq ?? 0)) previews.set(id, preview(message));
             const sent = withoutSeq(message);
             if (existing?.kind === 'group') {
               sent.sender = owner;
               sent.senderName = existing.memberNames[owner] ?? owner;
             }
-            return { message: sent, conversationId: id };
+            return { message: sent, conversationId: id, ...(warning && { warning }) };
           }
         }
         // A timeout, a refusal or an unusable receipt cannot undo the upstream write.
@@ -489,6 +512,7 @@ function createTeamCell(hub: TeamHub) {
 }
 
 type TeamInput = { profile: string; verify: Verify; resolve(): Promise<Omit<Target, 'signal'>> };
+export type TeamSendRequest = TeamInput & Write & { key?: string; session: string; agent?: string };
 type WithId = { id: string };
 type Write = { body: Data };
 type Cell = ReturnType<typeof createTeamCell>;
@@ -517,7 +541,7 @@ export function createTeam(connect: (profile: string) => TeamHub) {
     };
   }
 
-  const send = operation<TeamInput & Write & { key?: string; session: string }>(({ body: raw, key, profile, session, verify }) => {
+  const send = operation<TeamSendRequest>(({ body: raw, key, profile, session, verify, agent }) => {
     if (!key || !requestId.test(key)) throw new PfError('HTTP-400', '团队消息需要有效的请求 ID。');
     const input = validSend(raw);
     return (cell, target) => {
@@ -530,7 +554,7 @@ export function createTeam(connect: (profile: string) => TeamHub) {
       if (!request) {
         if (requests.size >= messageRetryLimit) throw new PfError('HTTP-429', '发送请求过多，请稍后再试。');
         // the receipt answers this request's retries too: no request's end takes its calls out of the queue
-        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, verify);
+        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, verify, agent);
         const pending = { fingerprint, receipt, expiresAt: Infinity };
         const expire = () => { pending.expiresAt = Date.now() + messageRetryWindowMs; };
         void receipt.then(expire, expire);

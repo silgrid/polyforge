@@ -29,7 +29,7 @@ type Conversation = Contact & {
   members?: string[]; memberNames?: Record<string, string>; createdBy?: string;
 };
 /** A group message names its author: `sender` is the user ID, `senderName` the name the workstation resolved for it. */
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; sender?: string; senderName?: string };
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; sender?: string; senderName?: string };
 type Project = { name: string; members: string[] };
 type Listing = {
   contacts: Contact[]; conversations: Conversation[]; projects: Project[]; projectsUnavailable?: string; unavailable?: string;
@@ -94,7 +94,7 @@ async function markRead(params: Params, id: string, seq: number, signal: AbortSi
 }
 
 /** Sends to a contact (`to`) or into a group (`conversation`). */
-async function postMessage(params: Params, target: { to: string } | { conversation: string }, text: string, signal: AbortSignal) {
+async function postMessage(params: Params, target: { to: string; reply_to?: string } | { conversation: string }, text: string, signal: AbortSignal) {
   const { message, conversationId } = await request(at(endpoint, params), signal,
     { method: 'POST', body: { ...target, text }, requestId: randomUuid() }) as { message: Message; conversationId: string };
   if (!message.mine || message.text !== text || !nonempty(conversationId)) {
@@ -398,6 +398,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
+  const [replying, setReplying] = useState<Message>();
   // Whether the removal's confirmation is still on screen: closing it never waits for the delete.
   const removalShown = useRef(removal);
   removalShown.current = removal;
@@ -581,7 +582,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
     const { key, peer, name, id, kind } = active;
     setAttempts(current => withEntry(current, key, { phase: 'sending' }));
     try {
-      const target = kind === 'group' && id ? { conversation: id } : { to: peer! };
+      const target = kind === 'group' && id ? { conversation: id } : { to: peer!, ...(replying && { reply_to: replying.id }) };
       const result = await postMessage(params, target, draft, controller.signal);
       if (controller.signal.aborted) return;
       const deliveredTo = listing?.conversations.find(row => row.id === result.conversationId);
@@ -595,6 +596,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
         ...current, conversations: [...current.conversations, { id: result.conversationId, kind: 'direct', peer, name, unread: 0 }],
       } : current);
       setDrafts(current => current.get(key) === draft ? withEntry(current, key, '') : current);
+      setReplying(undefined);
       setAttempts(current => {
         const next = new Map(current);
         next.delete(key);
@@ -664,6 +666,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
     setReceipt(undefined);
     setNotice(undefined);
     setRemoval(undefined);
+    setReplying(undefined);
     setSelected(row.key);
   }
 
@@ -758,6 +761,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
                 setSelected(undefined);
                 setReceipt(undefined);
                 setRemoval(undefined);
+                setReplying(undefined);
               }}>← 消息列表</button>
               <Avatar name={active.name} tone={active.kind === 'direct' ? direct.indexOf(active) : 2} /><h3>{active.name}</h3>
               {active.kind === 'group' && <small>{active.conversation?.members?.length ?? 0} 人</small>}
@@ -780,6 +784,8 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
                   <div className="team-messages-actions">{message.aboutWi && (onOpenWorkItem
                     ? <WorkItemLink id={message.aboutWi} open={onOpenWorkItem} />
                     : <span className="team-messages-ref">{message.aboutWi}</span>)}
+                    {active.kind === 'direct' && <button className="shell-button team-messages-link" type="button"
+                      onClick={() => setReplying(message)}>回复此消息</button>}
                     <button className="shell-button team-messages-link" type="button" disabled={!quoteTarget}
                       title={quoteTarget && `追加到「${quoteTarget}」的草稿`} onClick={() => quote(message, active)}>引用到会话草稿</button>
                   </div>
@@ -790,6 +796,9 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
             </div>
             {quoted && <p className="team-messages-note" role="status">{quoted.inserted
               ? '已填入当前会话草稿。' : '会话草稿空间不足，未添加引用。'}</p>}
+            {replying && active.kind === 'direct' && <p className="team-messages-note team-messages-quote-preview" role="status">
+              回复 {senderName(replying, active)}：{Array.from(replying.text.replace(/\s+/g, ' ').trim()).slice(0, 80).join('')}
+              <button type="button" className="shell-button team-messages-link" onClick={() => setReplying(undefined)}>取消回复</button></p>}
             <form className="team-messages-reply" onSubmit={event => void send(event)}>
               {attempt && attempt.phase !== 'sending' && <div className="team-messages-feedback">
                 {attempt.phase === 'unknown'
