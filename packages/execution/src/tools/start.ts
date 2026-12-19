@@ -31,7 +31,7 @@ export type StartOptions = {
     resume(p: ToolPrincipal, input: { id: string; profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
     deliver(p: ToolPrincipal, input: { id: string; text: string; dispatch?: string }, signal?: AbortSignal): Promise<unknown>;
     stop(p: ToolPrincipal, input: { id: string }): void | Promise<void>;
-    onAvailable?(id: string, source: 'user' | 'agent', listener: () => void): () => void;
+    onAvailable?(id: string, source: 'user' | 'agent', listener: () => void, internal?: boolean, steer?: boolean): () => void;
   };
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
@@ -310,7 +310,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
             if (current) current.stopBrief = undefined;
             void Promise.resolve(options.mailbox?.resume(sessionId)).catch(() => {});
           });
-        });
+        }, false, true);
         const entry = issued.get(sessionId);
         if (entry) entry.stopBrief = stop;
       }

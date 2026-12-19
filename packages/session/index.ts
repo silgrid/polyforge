@@ -181,7 +181,7 @@ export function sessions(options: SessionOptions) {
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
   type Round = { turn: Turn; text: string; internal: boolean; resolve(): void; reject(error: Error): void; finished: boolean };
   const rounds = new Map<string, Round>();
-  type Waiter = { source: InputSource; seq: number; listener: () => void; internal?: boolean };
+  type Waiter = { source: InputSource; seq: number; listener: () => void; internal?: boolean; steer?: boolean };
   const waiters = new Map<string, Waiter[]>();
   const sourceRank: Record<InputSource, number> = { 'workflow-system': 0, user: 1, agent: 2 };
   let waiterSeq = 0;
@@ -262,9 +262,13 @@ export function sessions(options: SessionOptions) {
     if (rounds.has(id) || live.get(id)?.openingAvailable() === false) return;
     notifyWaiters(id, waiter => waiter.internal === true);
   }
-  function onAvailable(id: string, source: InputSource, listener: () => void, internal = false): () => void {
+  function notifySteer(id: string) {
+    if (!live.has(id) || paused.has(id)) return;
+    notifyWaiters(id, waiter => waiter.steer === true);
+  }
+  function onAvailable(id: string, source: InputSource, listener: () => void, internal = false, steer = false): () => void {
     const list = waiters.get(id) ?? [];
-    const entry: Waiter = { source, seq: ++waiterSeq, listener, ...(internal ? { internal: true } : {}) };
+    const entry: Waiter = { source, seq: ++waiterSeq, listener, ...(internal ? { internal: true } : {}), ...(steer ? { steer: true } : {}) };
     list.push(entry);
     waiters.set(id, list);
     return () => {
@@ -433,7 +437,7 @@ export function sessions(options: SessionOptions) {
       if (event.type === 'prompt_error') error = String(event.errorMessage ?? 'Prompt failed.');
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => { notifyLifecycle(id); notifyAvailable(id); }, boundary);
+    }, () => { notifyLifecycle(id); notifyAvailable(id); }, boundary, () => notifySteer(id));
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;

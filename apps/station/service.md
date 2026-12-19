@@ -27,14 +27,16 @@ and HTTP calls. User conversations keep their original team-message routes.
 The station wires every mailbox path to the session service: `admitMail` uses the
 session admission point (resuming a stopped ordinary session with its interactive
 profile, attaching a bound butler, validating an active Step dispatch) and
-`onAvailable` retries deferred pending mail; `echoed` and `validateReply` check
-history and source dispatch. Mailbox events are `msg.received`, `msg.status` and
-`msg.ack`; buffered Step mail passes through `hold`, formal owner answers replay
-before the brief, and ordinary mail opens only after the brief is accepted. The
-project Driver consumes workflow events only and has no mailbox subscription,
-acknowledgement or snapshot. Unread logical-butler mail migrates by source
-with its original id and idempotent consumption, and remote agent addresses are
-refused.
+`onAvailable` retries deferred pending mail (including the runtime's real steer-ready
+signal); `echoed` and `validateReply` check history and source dispatch. Mailbox
+events are `msg.received`, `msg.status` and `msg.ack`; buffered Step mail passes
+through `hold`, formal owner answers replay before the brief, and ordinary mail opens
+only after the brief is accepted. Formal answers without an active Step are persisted
+for execution's `owner-answers.jsonl`; the project Driver reads them on the existing
+recovery event, sends the original text and frozen lane in one wake, and consumes the
+record after the turn succeeds. It has no mailbox subscription, acknowledgement or
+snapshot. Recovery includes read-but-pending inputs and migrated copies resolve the
+concrete session before the old logical box; remote agent addresses are refused.
 
 The Host-face local operations (`src/local.ts`, `src/faces/local.ts`) mount
 `GET /agent/self|list|show` and `POST /msg/local/send|reply` with

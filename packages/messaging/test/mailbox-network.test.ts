@@ -134,6 +134,26 @@ test('group history pages skip unrelated bodies and other scopes; reconnect neve
   await assert.rejects(box.send(me, 'session:foreign@west', { text: 'wrong' }), { code: 'AUTH-403' });
 });
 
+test('legacy cross-machine mail from the local user is decoded once at the target and replayed once', async t => {
+  const { host, history, delivered, push, client } = world(t);
+  const east = host('east');
+  const west = host('west');
+  const sent = await east.local(human).send({ to: 'session:task@west', text: 'hello', scope: project });
+  assert.equal(sent.state, 'delivered');
+  const wire = JSON.parse(history[0]!.text);
+  assert.equal(wire.from, 'user:owner@localhost@east');
+  assert.equal(wire.to, 'session:task@west');
+  assert.equal(wire.source, 'user');
+  await west.poll(project);
+  await west.poll(project);
+  await host('west').poll(project);
+  assert.deepEqual(delivered.filter(row => row.endsWith(':task:hello')), ['west:task:hello']);
+  push(JSON.stringify(wire));
+  await west.poll(project);
+  assert.equal(delivered.filter(row => row.endsWith(':task:hello')).length, 1);
+  await assert.rejects(east.local(human).send({ to: 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@west', text: 'no', scope: project }),
+    { code: 'CORE-409' });
+});
 test('new remote agent addresses are refused without touching the legacy project group or double-delivering replays', async t => {
   const { host, history, groups, delivered, push, client } = world(t);
   const east = host('east');

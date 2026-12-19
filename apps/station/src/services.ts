@@ -1,9 +1,7 @@
 import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, type Guard, type runTools } from '@polyforge/execution';
-import { appendFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { Slots, recordOwnerAnswer, type Guard, type runTools } from '@polyforge/execution';
 import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
 import type { TeamSendRequest } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
@@ -24,6 +22,7 @@ export interface Connected {
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
   directory(): DirectoryContribution;
+  ownerAnswerRecorded?(wi: string): void;
   reconcile(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -110,9 +109,26 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     }
     return { text: picked.text, sendId: picked.id, dispatch: key };
   }
+  function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
+    const { scope, message, run, reason } = input;
+    const connection = hubs.get(scope.hub);
+    const wi = run?.wi ?? message.workItem ?? message.ref?.wi;
+    if (!connection || !wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) {
+      throw new PfError('CORE-500', 'Cannot persist the owner answer without an execution connection.');
+    }
+    const found = run ?? connection.guard.list().find(row => row.wi === wi);
+    recordOwnerAnswer(connection.root, wi, { id: message.id, wi, project: message.project ?? scope.project,
+      text: message.text, ...(message.by && { by: message.by }), at: message.at,
+      ...(message.step && { step: message.step }),
+      ...(message.dispatch?.round !== undefined && { round: message.dispatch.round }),
+      ...(message.dispatch?.session && { session: message.dispatch.session }),
+      ...(message.dispatch && { dispatch: message.dispatch }),
+      ...(reason && { reason }), frozenLane: found?.lane ?? null });
+    connection.ownerAnswerRecorded?.(wi);
+  }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     network: scope => hubs.get(scope.hub)?.network(scope.project),
-    available: input => service.onAvailable(input.id, input.source, input.retry),
+    available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     resolveButler(scope) {
       const session = butlerSessionFor(scope);
       if (!session) return undefined;
@@ -132,17 +148,21 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       }
       return undefined;
     },
-    machines: () => [...hubs.values()].map(connection => connection.machine),
+    machines: cell => {
+      const connection = hubs.get(cell ?? 'default') ?? (cell ? undefined : hubs.size === 1 ? [...hubs.values()][0] : undefined);
+      return connection ? [connection.machine] : [];
+    },
+    formalRoute({ run }) {
+      const session = run.session ? service.store.sessions.get(run.session) : undefined;
+      return run.status === 'active' && session?.dispatch === 'step' ? 'direct' : 'execution';
+    },
+    recordFormal({ scope, message, run, reason }) {
+      persistFormal({ scope, message, ...(run ? { run } : {}), ...(reason ? { reason } : {}) });
+    },
     formalUndelivered({ message, reason }) {
-      const connection = message.hub ? hubs.get(message.hub) : undefined;
-      const wi = message.workItem ?? message.ref?.wi;
-      if (!connection || !wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) return;
-      const run = connection.guard.list().find(row => row.wi === wi);
-      const dir = join(connection.root, wi);
-      mkdirSync(dir, { recursive: true, mode: 0o755 });
-      appendFileSync(join(dir, 'owner-answers.jsonl'), JSON.stringify({ id: message.id, wi, project: message.project,
-        step: message.step, round: message.dispatch?.round, session: message.dispatch?.session, text: message.text,
-        by: message.by, at: message.at, reason, frozenLane: run?.lane ?? null }) + '\n', { mode: 0o600, flush: true });
+      const scope = message.hub && message.project ? { hub: message.hub, project: message.project } : undefined;
+      if (!scope) throw new PfError('CORE-500', 'Cannot persist the owner answer without its project.');
+      persistFormal({ scope, message, reason });
     },
     async deliver(input) {
       const result = await service.deliver(owner, input);
@@ -151,18 +171,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     },
     formal({ scope, message }) {
       const found = runForWi(scope, message.ref?.wi);
-      if (found?.run.session && found.run.status === 'active') {
-        const session = found.run.session;
-        const dispatch: MailDispatch = { step: found.run.step, round: found.run.round, session };
-        return { address: `session:${session}` as const, message: {
-          from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
-          workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
-      }
-      const butler = butlerSessionFor(scope);
-      if (!butler) return undefined;
-      return { address: `session:${butler.id}` as const, message: {
+      if (!found?.run.session || found.run.status !== 'active') return undefined;
+      const session = found.run.session;
+      const dispatch: MailDispatch = { step: found.run.step, round: found.run.round, session };
+      return { address: `session:${session}` as const, message: {
         from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
-        ...(butler.butler && { generation: butler.butler.generation }) } };
+        workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
     },
     async admitMail({ address, message }) {
       if (!address.startsWith('session:')) return { outcome: 'failed', reason: 'not-a-session' };
@@ -194,7 +208,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           } catch (error) {
             const detail = error instanceof PfError ? error.detail : errorText(error);
             const transient = transientMail(error);
-            if (transient) return { outcome: 'deferred', reason: transient, wait: false };
+            if (transient) return { outcome: 'deferred', reason: transient,
+              wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) };
             return { outcome: 'failed', reason: detail };
           }
         } else {
@@ -202,20 +217,23 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           const mode = session.harness === 'pi' ? 'followUp' : 'steer';
           const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source, mode });
           if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
-          if (result.outcome === 'deferred') return { outcome: 'deferred', reason: result.reason, wait: false };
+          if (result.outcome === 'deferred') return { outcome: 'deferred', reason: result.reason, wait: true };
           if (/turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|steer-not-ready|self-started|compacting/i.test(result.reason)) {
-            return { outcome: 'deferred', reason: result.reason, wait: false };
+            return { outcome: 'deferred', reason: result.reason, wait: true };
           }
           return { outcome: 'failed', reason: result.reason };
         }
       }
       if (session.butler) {
+        const connection = hubs.get(session.butler.cell);
+        if (!connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
         const targetGeneration = message.toGeneration ?? message.toDispatch?.generation ?? message.generation;
         if (targetGeneration !== undefined && targetGeneration !== session.butler.generation) {
           return { outcome: 'failed', reason: 'stale-generation' };
         }
-        const row = hubs.get(session.butler.cell)?.projects.rows.get(session.butler.project);
-        if (!row || row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
+        const row = connection.projects?.rows?.get(session.butler.project);
+        if (!row) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
+        if (row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
         if (!service.hosts.has(id)) {
           try {
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
@@ -269,9 +287,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return outcome === 'delivered' ? 'delivered' : outcome === 'resume' ? 'pending' : 'failed';
     },
     async failed(record) {
-      await mailbox.ingest({ id: `direct-reply-failure:${record.profile}:${record.owner}:${record.replyId}`, from: 'user:owner@localhost',
+      await mailbox.ingest({ id: `failure:reply:${record.profile}:${record.owner}:${record.replyId}`, from: 'user:owner@localhost',
         to: 'user:owner@localhost', text: `自动回投失败：${record.agent} 不可用`, at: record.at,
-        read: false, status: 'pending', source: 'system', notice: true });
+        read: false, status: 'delivered', source: 'system', notice: true });
     } });
   const directory = createDirectory(() => {
     const sessionRows = [...service.store.sessions.values()].map(session => {

@@ -156,10 +156,11 @@ export class SessionHost {
    */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
     onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
-    onIdle?: () => void, boundaryPort?: DispatchBoundary) {
+    onIdle?: () => void, boundaryPort?: DispatchBoundary, onDeliverable?: () => void) {
     this.onRow = onRow;
     this.onIdle = onIdle;
     this.boundaryPort = boundaryPort;
+    this.onDeliverable = onDeliverable;
     this.store = store;
     this.session = session;
     this.adapter = adapter;
@@ -178,6 +179,7 @@ export class SessionHost {
   private readonly onRow?: (event: Data) => void;
   private readonly onIdle?: () => void;
   private readonly boundaryPort?: DispatchBoundary;
+  private readonly onDeliverable?: () => void;
   private readonly env?: Readonly<Record<string, string>>;
   private readonly exitWatchers = new Set<() => void>();
 
@@ -718,6 +720,7 @@ export class SessionHost {
         authorizePermissionApplication: () => this.authorizeCommand(),
         saveImage: image => this.store.saveImage(this.session.id, image),
         onEvent: event => this.onEvent(slot, event),
+        onDeliverable: () => queueMicrotask(() => { if (this.slot === slot && !slot.retiring) this.onDeliverable?.(); }),
         onExit: error => {
           const killed = killedExit.test(error?.message ?? '');
           this.lastExit = { at: Date.now(), killed };

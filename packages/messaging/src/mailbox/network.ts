@@ -11,13 +11,20 @@ export type MailNetwork = {
 
 type Group = { id: string; kind: string; name: string; last_seq: number };
 type Page = { messages: { seq: number; text: string }[] };
-type Envelope = Project & Content & { from: Address; by?: string; to: Address; id: string; at: string };
+type Envelope = Project & Content & { from: Address; by?: string; to: Address; id: string; at: string } &
+  Partial<Pick<Message, 'source' | 'workItem' | 'step' | 'dispatch' | 'generation' | 'toDispatch' | 'toGeneration' | 'replyTo'>>;
 
 export function split(address: Address) {
   if (isRemoteAgentAddress(address)) throw new PfError('CORE-409', 'Remote agent addresses are not supported for local mail.');
   if (address === 'user:owner@localhost') return { dest: address, machine: '' };
-  const [dest, machine, ...extra] = address.split('@');
-  if (!dest || !localAddress(dest) || machine === '' || extra.length) throw new PfError('CORE-400', 'Invalid mailbox address.');
+  const at = address.lastIndexOf('@');
+  if (at <= 0) {
+    if (localAddress(address)) return { dest: address, machine: '' };
+    throw new PfError('CORE-400', 'Invalid mailbox address.');
+  }
+  const dest = address.slice(0, at);
+  const machine = address.slice(at + 1);
+  if (!localAddress(dest) || machine === '') throw new PfError('CORE-400', 'Invalid mailbox address.');
   return { dest, machine };
 }
 
@@ -45,10 +52,14 @@ function addressed(text: string, scope: Project, { machines, machine }: MailNetw
   if (!m || !sameProject(m, scope) || typeof m.to !== 'string' || typeof m.from !== 'string'
     || typeof m.id !== 'string' || !m.id || typeof m.at !== 'string' || typeof m.text !== 'string' || !m.text.trim()) return;
   if (isRemoteAgentAddress(m.to) || isRemoteAgentAddress(m.from)) return;
-  const [to, target, ...rest] = m.to.split('@');
-  const [from, source, ...extra] = m.from.split('@');
-  if (!to || !localAddress(to) || target !== machine || rest.length || !from || !localAddress(from)
-    || !source || !machines.includes(source) || extra.length) return;
+  const toAt = m.to.lastIndexOf('@');
+  const fromAt = m.from.lastIndexOf('@');
+  if (toAt <= 0 || fromAt <= 0) return;
+  const to = m.to.slice(0, toAt);
+  const target = m.to.slice(toAt + 1);
+  const from = m.from.slice(0, fromAt);
+  const source = m.from.slice(fromAt + 1);
+  if (!localAddress(to) || target !== machine || !localAddress(from) || !machines.includes(source)) return;
   if (to.startsWith('butler:') && to !== butlerAddress(scope)) return;
   return { ...m, to, read: false };
 }
@@ -63,9 +74,12 @@ export function transport(resolve: (scope: Project) => MailNetwork | undefined) 
     }
     const { machine, client } = network;
     if (target === machine) return false;
-    const { id, at, text, ref, options, by } = message;
+    const { id, at, text, ref, options, by, source, workItem, step, dispatch, generation, toDispatch, toGeneration, replyTo } = message;
     const envelope: Envelope = { hub: scope.hub, project: scope.project, id, at, text, ref, options, by,
-      from: `${from}@${machine}`, to: `${dest}@${target}` };
+      from: `${from}@${machine}`, to: `${dest}@${target}`,
+      ...(replyTo && { replyTo }), ...(source && { source }), ...(workItem && { workItem }), ...(step && { step }),
+      ...(dispatch && { dispatch }), ...(generation !== undefined && { generation }),
+      ...(toDispatch && { toDispatch }), ...(toGeneration !== undefined && { toGeneration }) };
     const wire = JSON.stringify(envelope);
     if (Buffer.byteLength(wire) > 4096) throw new PfError('CORE-413', 'Message exceeds AIHub text limit.');
     const key = butlerAddress(scope);

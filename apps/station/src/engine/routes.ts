@@ -18,7 +18,10 @@ type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
 type HostCall = Omit<Call, 'c'>;
 const localServices = (services: StationServices): LocalServices => ({ directory: services.directory, mailbox: services.mailbox,
-  machines: () => [...services.hubs.values()].map(connection => connection.machine) });
+  machines: cell => {
+    const connection = services.hubs.get(cell ?? 'default') ?? (cell ? undefined : services.hubs.size === 1 ? [...services.hubs.values()][0] : undefined);
+    return connection ? [connection.machine] : [];
+  } });
 function hostRoute(op: Operation, handle: (call: HostCall) => Promise<unknown> | unknown) {
   return bindSocket<Context>(op, 'host', deps => async req => result(await handle({ services: deps.services,
     body: input(req.body), query: new URLSearchParams(req.rawQuery), req })));
@@ -124,13 +127,13 @@ export const executionRoutes = [
       }
       const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
         to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-        ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
+        ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }), cell: call.c.hub });
       return { id: sent.id };
     }
     if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
     const sent = await call.services.mailbox.local({ kind: 'user' }).send({
       to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-      ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
+      ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }), cell: call.c.hub });
     return { id: sent.id };
   }),
   route(socket.msgInbox, call => {

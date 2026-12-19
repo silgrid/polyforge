@@ -82,17 +82,30 @@ export function mailboxStore(state: string) {
         if (msg?.hub === hub && (project === undefined || msg.project === project)) return structuredClone(msg);
       }
     },
-    locate(id: string) {
+    locate(id: string, prefer?: LocalAddress) {
+      let best: { address: LocalAddress; message: Message; status?: StatusRecord; score: number; explicit: boolean } | undefined;
+      const consider = (address: LocalAddress, message: Message) => {
+        const status = box(address).states.get(id) ?? (message.status ? { state: message.status, at: message.at } : undefined);
+        const explicit = prefer !== undefined && (message.to === prefer || message.from === prefer);
+        const score = address.startsWith('session:') ? 2 : address.startsWith('butler:') ? 0 : 1;
+        if (!best || (explicit && !best.explicit) || (explicit === best.explicit && score > best.score)) {
+          best = { address, message, ...(status && { status }), score, explicit };
+        }
+      };
+      if (prefer) {
+        const message = box(prefer).messages.get(id);
+        if (message) consider(prefer, message);
+      }
       for (const file of readdirSync(dir)) {
         if (!file.endsWith('.jsonl')) continue;
         const address = decodeURIComponent(file.slice(0, -6));
         if (!localAddress(address)) continue;
-        const current = box(address);
-        const message = current.messages.get(id);
-        if (!message) continue;
-        const status = current.states.get(id) ?? (message.status ? { state: message.status, at: message.at } : undefined);
-        return { address, message: structuredClone(message), ...(status && { status: { ...status } }) };
+        const message = box(address).messages.get(id);
+        if (message) consider(address, message);
       }
+      if (!best) return undefined;
+      const { address, message, status } = best;
+      return { address, message: structuredClone(message), ...(status && { status: { ...status } }) };
     },
     tracked(address: LocalAddress, id: string) {
       const current = box(address);
@@ -141,7 +154,7 @@ export function mailboxStore(state: string) {
         if (!localAddress(address)) continue;
         const current = box(address);
         for (const message of current.messages.values()) {
-          if (message.notice || message.source === 'system' || message.read) continue;
+          if (message.notice || message.source === 'system') continue;
           if ((current.states.get(message.id)?.state ?? message.status) === 'pending') out.push({ address, id: message.id });
         }
       }

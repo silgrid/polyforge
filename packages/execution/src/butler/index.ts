@@ -6,6 +6,7 @@ import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge
 import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
 import { returnedToDraft, type Guard } from '../guard/index.ts';
+import { consumeOwnerAnswer, pendingOwnerAnswers } from '../station/owner-answers.ts';
 
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'>; claim: ReadyItem['claim'] };
 type Wake = { kind: string; wi?: string; data: unknown };
@@ -73,11 +74,14 @@ export function projectButler(options: ButlerOptions) {
         const path = join(options.root, wi, 'lane', 'LANE.md');
         return opened.has(wi) ? `# ${wi} — ${path}\n${readFileSync(path, 'utf8')}` : `# ${wi} — 开跑后读 ${path}`;
       });
+      const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => pendingOwnerAnswers(options.root, wi));
+      const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
       const prompt = [await options.handbook.read(), await options.projectHandbook?.(),
-        JSON.stringify({ hub, project, auto_start: autoStart, events }), ...lanes].filter(Boolean).join('\n\n');
+        JSON.stringify({ hub, project, auto_start: autoStart, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
       if (stopped) return;
       bus.publish(butlerTopic, 'butler.wake', snapshot());
       await options.turn({ hub, project, autoStart, events, prompt });
+      for (const answer of answers) consumeOwnerAnswer(options.root, answer.wi, answer.id);
     } catch (error) {
       onError(error);
       for (const [key, event] of batch) if (!pending.has(key)) wake(key, event);
@@ -198,7 +202,9 @@ export function projectButler(options: ButlerOptions) {
       const { wi, awaiting, step, round } = run;
       if (run.status === 'done' || run.status === 'fail') continue;
       watch(wi);
-      if (awaiting === 'butler') wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step, round } });
+      if (awaiting === 'butler' || pendingOwnerAnswers(options.root, wi).length > 0) {
+        wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step, round } });
+      }
     }
     await refresh();
   }
@@ -272,5 +278,11 @@ export function projectButler(options: ButlerOptions) {
     ready.clear();
     if (!options.pendingSubmissions) submitted.clear();
   }
-  return { start, stop, refresh, watch, snapshot };
+  function ownerReady(wi: string) {
+    if (stopped) return;
+    watch(wi);
+    const run = runs().find(r => r.wi === wi);
+    if (run) wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
+  }
+  return { start, stop, refresh, watch, ownerReady, snapshot };
 }

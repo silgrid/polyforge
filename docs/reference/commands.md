@@ -1095,10 +1095,11 @@ address (or a unique short prefix inside the address form). `reply` answers
 the original sender without changing read state; `status` is visible only to
 the original sender or recipient. Delivered ordinary local prompts include
 the message id, sender source and a reply-by-id command; formal owner answers
-remain verbatim. A connected local Machine ID address delivers locally, the
-legacy `session:<id>@<machine>` route stays cross-machine, and remote agent
-addresses are refused. Pairing devices keep human team messages but may not
-call local agent controls.
+remain verbatim. A connected local Machine ID address is normalized for both show and
+send only when it names the selected Cell; other Cells' IDs stay remote and remote
+agent addresses are refused. The legacy `session:<id>@<machine>` route stays
+cross-machine with the original sender decoded once at its target. Pairing devices
+keep human team messages but may not call local agent controls.
 
 ## `pf msg` — user-to-user messages
 
@@ -1132,7 +1133,9 @@ returned conversation/message ID and sequence before success. When that local
 index cannot be written the send still reports success with
 “已发送，自动回投未登记”. Background polling then reads only indexed direct
 conversations with `after` pagination and delivers matching human replies
-back to the original Agent mailbox; it never calls the human read cursor.
+back to the original Agent mailbox; it never calls the human read cursor. A reply
+that finally fails (including after restart or an archived target) leaves one local
+human notice shown independently of the Agent thread.
 
 `pf msg group create --name <name> --member <user> [--member <user> ...]`
 creates a named group of the caller (its creator) and the listed human

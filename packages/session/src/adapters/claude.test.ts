@@ -9,6 +9,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { agentEvent } from '@polyforge/contract';
 import { claude } from './fixtures/claude-adapter.ts';
+import { sessions } from '../../index.ts';
 import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
 import { allowAll, compileClaudeSession, presets } from '../access/index.ts';
@@ -21,7 +22,7 @@ const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
 const recordings = new URL('../../../../test/fixtures/transcripts/claude-2.1.319/', import.meta.url);
 const tinyGif = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
 
-async function environment(t: TestContext, replay = '', permission = '', thinking = '') {
+async function environment(t: TestContext, replay = '', permission = '', thinking = '', delayed = '') {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-claude-'));
   const cwd = join(root, 'working tree');
   // The adapter and the fixture read Claude's default ~/.claude under HOME; a stale variable must not reach the child.
@@ -36,6 +37,7 @@ async function environment(t: TestContext, replay = '', permission = '', thinkin
     PF_STATION_CLAUDE_FIXTURE_REPLAY: replay,
     PF_STATION_CLAUDE_FIXTURE_PERMISSION: permission,
     PF_STATION_CLAUDE_FIXTURE_THINKING: thinking,
+    PF_STATION_CLAUDE_FIXTURE_DELAYED: delayed,
     PF_STATION_PASSWORD: 'fixture-workstation-password',
     HOME: home,
     CLAUDE_CONFIG_DIR: join(root, 'stale config'),
@@ -938,6 +940,38 @@ test('a turn Claude starts by itself refuses a steer with a typed reason, writin
   // The turn runs on and ends as before.
   await s.event('agent_settled', s.events.indexOf(start));
   await s.close();
+});
+
+test('a delayed Claude start notifies only when steerable and keeps formal, brief and ordinary order', testOptions, async t => {
+  const h = await environment(t, '', '', '', '1');
+  await mkdir(join(h.root, 'service'), { recursive: true });
+  const service = sessions({ state: join(h.root, 'service'), workspace: h.cwd, adapters: { claude, pi: claude } });
+  const owner = { kind: 'user' } as const;
+  const { id } = await service.start(owner, { harness: 'claude', cwd: h.cwd, profile: { kind: 'step', env: {
+    CLAUDE_FIXTURE_LOG: process.env.PF_STATION_CLAUDE_FIXTURE_LOG!, CLAUDE_FIXTURE_DELAYED: '1' } } });
+  t.after(() => service.stop(owner, { id }));
+  await service.deliver(owner, { id, text: 'FORMAL_578' });
+  const early = await service.admit({ id, text: 'BRIEF_578', mode: 'steer', source: 'agent', sendId: 'brief' });
+  assert.equal(early.outcome, 'refused');
+  assert.equal((early as { reason?: string }).reason, 'claude-steer-not-ready');
+  let retries = 0;
+  const accepted = new Promise<string>(resolve => {
+    const stop = service.onAvailable(id, 'agent', () => {
+      retries++;
+      void Promise.resolve(service.admit({ id, text: 'BRIEF_578', mode: 'steer', source: 'agent', sendId: 'brief' })).then(async result => {
+        if (result.outcome !== 'accepted') return;
+        stop();
+        const ordinary = await service.admit({ id, text: 'ORDINARY_578', mode: 'steer', source: 'agent', sendId: 'ordinary' });
+        resolve(ordinary.outcome);
+      });
+    }, false, true);
+  });
+  assert.equal(await accepted, 'accepted');
+  assert.equal(retries, 1);
+  await pause(120);
+  const texts = turns(await h.records()).filter(frame => frame.type === 'user')
+    .map(frame => Array.isArray(frame.message.content) ? frame.message.content[0].text : frame.message.content);
+  assert.deepEqual(texts, ['FORMAL_578', 'BRIEF_578', 'ORDINARY_578']);
 });
 
 test('a steer before Claude has taken the prompt in is a typed refusal that writes nothing', testOptions, async t => {

@@ -2,14 +2,14 @@
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
-resolveButler, formal, formalUndelivered, machines})`.
+resolveButler, formal, formalRoute, recordFormal, formalUndelivered, machines})`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. `admitMail` is the Station's admission
 of one stored message: it resumes a stopped ordinary session through its interactive
 profile, attaches a bound butler, validates an active Step dispatch, and otherwise calls
 the session service's `admit` (never pre-reading busy); accepted, deferred and explicit
-failure stay distinct. `available` subscribes to the session service's `onAvailable` so
-a deferred pending message retries when that instance can accept input. `echoed` checks
+failure stay distinct. `available` subscribes to the session service's `onAvailable`; Step mail may wait
+with `steer` and retries when the runtime reports the running turn can steer. `echoed` checks
 the session history before an unconfirmed pending input is written again. A failed
 message sends one system notice to the original sender and never recurses. Ordinary
 delivery wraps the model prompt with the source, message id and reply-by-id line;
@@ -23,10 +23,11 @@ not yet accepted; `resume(id, 'formal')` replays formal owner answers before the
 and `resume(id)` releases the held ordinary queue. For a continuable Step, execution
 validates the live dispatch and calls `takeForDispatch(id, dispatch)`; a claimed input is
 excluded from flush until its echo confirms it, and `expireDispatch` fails anything still
-pending when the dispatch closes; a formal owner answer goes to `formalUndelivered`
-(execution's per-ticket record) instead of an ordinary sender notice. `machines()`
-identifies local Machine IDs for local single delivery while legacy session@machine
-addresses keep the cross-machine transport.
+pending when the dispatch closes; a formal owner answer goes to `recordFormal` /
+`formalUndelivered` (execution's consumed per-ticket record) instead of an ordinary
+sender notice, and `formalRoute` keeps a non-active Step answer out of direct session
+delivery. `machines(cell?)` normalizes only the selected Cell's local Machine ID while
+legacy session@machine addresses keep the cross-machine transport.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
@@ -98,20 +99,23 @@ group write or replay.
 
 `migrate(scope, target?)` moves unread mail from a logical butler box: a formal
 owner message is routed through the Station's `formal` callback into the current
-execution target, while an unresolved ordinary request moves to the ready bound
-butler instance. A resolved `session:<id>` box is never rewritten. The original
-id is kept, the destination is persisted before the source record is
-acknowledged, and a rerun neither duplicates nor re-delivers it; a message naming
-a superseded generation fails and notifies its sender.
+active Step or recorded for execution, while an unresolved ordinary request moves to
+the ready bound butler instance. A resolved `session:<id>` box is never rewritten.
+The original id and generations are kept, the destination is persisted before the
+source record is acknowledged, and a rerun neither duplicates nor re-delivers it; a
+message naming a superseded generation fails and notifies its sender. Lookups prefer
+the concrete session copy and recovery includes read-but-pending inputs; a final
+failure from an AIHub user sends one durable notice to the local human box.
 
 ## Station lookups
 
 `service.questions(scope, wi)` selects unread owner cards for one ticket. The user
 can reply to a specific card via `ack`. `service.answer(scope, run, text, by)` records
-the writer supplied by the station and sends verbatim as a formal owner input to the
-current session with its dispatch, or answers the latest open card for the ticket
-when there is no session. With neither, it addresses the project butler. A pending or
-failed formal answer reports that disposition instead of promising another dispatch.
+the writer supplied by the station and sends verbatim as a formal owner input to an
+active Step with its dispatch; an answer with no active Step is persisted for
+execution's recovery event instead of being delivered to the project butler. A
+pending or failed formal answer reports that disposition instead of promising another
+dispatch.
 Only the caller can resume a parked run; a message does not change execution state.
 `service.ownerMessage(scope, id)` returns a stored message only when it is a formal
 owner input in scope.

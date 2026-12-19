@@ -61,10 +61,17 @@ const agentsArg = args.indexOf('--agents');
 const rulesArg = args.indexOf('--append-system-prompt');
 assert.equal(args.lastIndexOf('--append-system-prompt'), rulesArg);
 if (disallowArg !== -1) assert.equal(args[disallowArg], '--disallowedTools=Agent,Workflow');
-const optionIndices = new Set([...[modelArg, effortArg, permissionArg, settingsArg, agentsArg, rulesArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
-  ...(disallowArg !== -1 ? [disallowArg] : [])]);
+const stepMode = args.includes('--disable-slash-commands');
+const valueOptions = ['--setting-sources', '--tools', '--allowedTools', '--permission-prompts', '--permission-prompt-tool', '--strict-mcp-config'];
+const flagOptions = ['--safe-mode', '--disable-slash-commands'];
+const optionIndices = new Set([
+  ...[modelArg, effortArg, permissionArg, settingsArg, agentsArg, rulesArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
+  ...valueOptions.flatMap(option => { const index = args.indexOf(option); return index === -1 ? [] : [index, index + 1]; }),
+  ...flagOptions.map(option => args.indexOf(option)).filter(index => index !== -1),
+  ...(disallowArg !== -1 ? [disallowArg] : []),
+]);
 // The workstation always names the mode its point compiles to (packages/session/src/access compileClaudeSession).
-assert.ok(['default', 'acceptEdits', 'bypassPermissions'].includes(args[permissionArg + 1]));
+assert.ok(['default', 'acceptEdits', 'bypassPermissions', 'dontAsk'].includes(args[permissionArg + 1]));
 const launchMode = args[permissionArg + 1];
 // Each init frame echoes the mode and the tools, less those a bare-name or `prefix*` deny in --settings removes, as
 // Claude does; PF_STATION_CLAUDE_FIXTURE_ECHO=tools keeps every tool, =mode echoes default whatever the launch said.
@@ -79,11 +86,11 @@ let selectedModel = catalog.find(model => model.value === args[modelArg + 1]);
 let activeModel = selectedModel?.resolvedModel ?? 'fixture-model';
 assert.deepEqual(args.slice(0, -2).filter((_, index) => !optionIndices.has(index)), [
   '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-  '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
 ]);
 assert.ok(mode === '--resume' || mode === '--session-id');
 if (effortArg !== -1) assert.ok(selectedModel?.supportedEffortLevels?.includes(args[effortArg + 1]));
-assert.ok(process.env.PF_STATION_CLAUDE_FIXTURE_LOG);
+const logPath = process.env.PF_STATION_CLAUDE_FIXTURE_LOG || process.env.CLAUDE_FIXTURE_LOG;
+assert.ok(logPath);
 // The workstation runs Claude with its default ~/.claude only.
 assert.equal(Object.hasOwn(process.env, 'CLAUDE_CONFIG_DIR'), false);
 assert.equal(Object.hasOwn(process.env, 'PI_CODING_AGENT_DIR'), false);
@@ -94,7 +101,7 @@ const transcript = join(project, `${id}.jsonl`);
 const existed = existsSync(transcript);
 assert.equal(mode === '--resume', existed);
 const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
-const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
+const log = entry => appendFileSync(logPath, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
 log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, owner: process.env.PF_TEST_OWNER_NODE, path: process.env.PATH,
   compileCache: process.env.NODE_COMPILE_CACHE,
   session: process.env.PF_STATION_SESSION ?? null });
@@ -151,6 +158,22 @@ function permission(requestId) {
 function receiveSteer(frame) {
   const { base, steers, mode } = steerFixture;
   steers.push(frame.uuid);
+  if (mode === 'delayed-start') {
+    steers.push(frame.uuid);
+    lifecycle(frame.uuid, 'queued');
+    clearTimeout(steerFixture.timer);
+    steerFixture.timer = setTimeout(() => {
+      if (!steerFixture || steerFixture.mode !== 'delayed-start') return;
+      const { base, steers: ids } = steerFixture;
+      for (const id of ids) lifecycle(id, 'started');
+      emit({ type: 'assistant', message: { content: [textFrame(`引导已处理：${ids.length}`)] } });
+      steerResult(base, ...ids);
+      lifecycle(base, 'completed');
+      for (const id of ids) lifecycle(id, 'completed');
+      steerFixture = undefined;
+    }, 80);
+    return true;
+  }
   if (mode === 'browser-steer') {
     lifecycle(frame.uuid, 'queued');
     lifecycle(frame.uuid, 'started');
@@ -760,6 +783,21 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     turn += 1;
     if (turn === 1 && process.env.PF_STATION_CLAUDE_FIXTURE_REPLAY) {
       nativeReplay = recording(process.env.PF_STATION_CLAUDE_FIXTURE_REPLAY, frame);
+      continue;
+    }
+    if (prompt === 'delayed start' || process.env.PF_STATION_CLAUDE_FIXTURE_DELAYED === '1' || process.env.CLAUDE_FIXTURE_DELAYED === '1') {
+      steerFixture = { mode: 'delayed-start', base: frame.uuid, steers: [] };
+      lifecycle(frame.uuid, 'queued');
+      emit({ type: 'system', subtype: 'init', ...echo });
+      setTimeout(() => {
+        if (steerFixture?.mode === 'delayed-start' && steerFixture.base === frame.uuid) lifecycle(frame.uuid, 'started');
+      }, 60);
+      setTimeout(() => {
+        if (steerFixture?.mode === 'delayed-start' && steerFixture.base === frame.uuid) {
+          finish('delayed done');
+          steerFixture = undefined;
+        }
+      }, 1500);
       continue;
     }
     if (['browser-steer', 'parallel-steers', 'interrupt-with-steer', 'missing-steer-attribution', 'missing-steer-receipt', 'missing-steer-completion'].includes(prompt)) {

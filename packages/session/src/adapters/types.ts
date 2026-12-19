@@ -46,6 +46,7 @@ export interface RuntimeInput {
    */
   saveImage?(image: RawImage): HistoryImage;
   onEvent(event: Record<string, unknown>): void;
+  onDeliverable?(): void;
   onExit(error?: Error, diagnostic?: string): void;
 }
 

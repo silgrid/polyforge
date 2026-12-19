@@ -493,7 +493,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots, entry => services.directReplies.remember(entry)),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox }),
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, machines: cell => {
+      const connection = services.hubs.get(cell ?? 'default') ?? (cell ? undefined : services.hubs.size === 1 ? [...services.hubs.values()][0] : undefined);
+      return connection ? [connection.machine] : [];
+    } }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state),
     'GET /api/sessions/{id}/images/{name}': image,

@@ -209,7 +209,7 @@ type LocalAgent = {
   address: string; role: string; channel: string; member?: string; title?: string; workspace: string; harness: string;
   model?: string; state: string;
 };
-type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; replyTo?: string };
+type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; replyTo?: string; source?: string; notice?: boolean };
 type LocalSend = { id: string; state: string; from: string; to: string };
 const localAgentId = (value: string) => value.startsWith('agent:') ? value.slice(6).split('@')[0]! :
   value.startsWith('session:') ? value.slice(8) : '';
@@ -260,7 +260,8 @@ function LocalMessages({ open }: { open: boolean }) {
 
   const active = agents.find(agent => agent.address === selected);
   const activeId = active ? localAgentId(active.address) : '';
-  const thread = active ? [...mail.filter(m => localAgentId(m.from) === activeId),
+  const notices = mail.filter(message => message.notice === true || message.source === 'system');
+  const thread = active ? [...mail.filter(m => !notices.includes(m) && localAgentId(m.from) === activeId),
     ...sent.filter(m => localAgentId(m.to) === activeId || m.to === active.address)]
     .sort((a, b) => a.at.localeCompare(b.at)) : [];
 
@@ -293,6 +294,10 @@ function LocalMessages({ open }: { open: boolean }) {
         aria-label="刷新本机消息" onClick={() => setRefresh(value => value + 1)}>刷新</button>
     </div>
     {error && <p className="team-messages-note" role="alert">{error}</p>}
+    {notices.length > 0 && <section className="team-messages-local-notices" aria-label="本机系统提示">
+      <ul>{notices.map(message => <li key={message.id} className="team-messages-note" role="status">
+        <p>{message.text}</p><small title={message.id}>{message.id} · {timeLabel(message.at)}</small></li>)}</ul>
+    </section>}
     {loading && !agents.length ? <p className="team-messages-note" role="status">正在读取本机 Agent…</p>
       : <div className="team-messages-columns" style={{ '--team-contacts-width': '220px' } as CSSProperties}>
         <section className="team-messages-conversation" aria-label="本机消息">

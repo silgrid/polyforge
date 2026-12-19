@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
-import { Guard, Slots, projectButler, type ButlerOptions, type ButlerTurn } from '../../src/index.ts';
+import { Guard, Slots, projectButler, recordOwnerAnswer, ownerAnswers, type ButlerOptions, type ButlerTurn } from '../../src/index.ts';
 
 function row(id: string, heldBy = '', capabilities: string[] = []) {
   return { item: { id, project: 'toy', bundle_name: 'tiny', priority: 'normal', created_at: '' },
@@ -256,6 +256,45 @@ test('only the primary files ready at threshold, respecting lane periods and sta
   await tick(t, 60_000);
   assert.deepEqual(created, ['butler:suite:head', 'butler:daily:2026-01-01']);
   assert.equal(x.turns.length, 0);
+});
+
+test('pending owner answers wake once through the recovery event with frozen lane and are consumed after success', async t => {
+  const x = setup(t);
+  await x.open('a');
+  await x.guard.apply('a', { kind: 'decision', action: 'park', why: 'question' }, x.guard.get('a'));
+  recordOwnerAnswer(x.root, 'a', { id: 'ans-1', wi: 'a', project: 'toy', text: 'FORMAL_ANSWER',
+    at: new Date().toISOString(), frozenLane: { marker: 'FROZEN_LANE' } });
+  const b = await x.start();
+  await tick(t);
+  assert.equal(x.turns.length, 1);
+  assert.deepEqual(x.turns[0].events.map(e => e.kind), ['run.recovered']);
+  assert.match(x.turns[0].prompt, /FORMAL_ANSWER/);
+  assert.match(x.turns[0].prompt, /FROZEN_LANE/);
+  assert.match(x.turns[0].prompt, /a needs xyz/);
+  assert.equal(ownerAnswers(x.root, 'a')[0]?.state, 'consumed');
+  b.stop();
+  await b.start();
+  await tick(t);
+  assert.equal(x.turns.length, 1);
+  recordOwnerAnswer(x.root, 'a', { id: 'ans-2', wi: 'a', project: 'toy', text: 'SECOND_ANSWER',
+    at: new Date().toISOString(), frozenLane: { marker: 'FROZEN_LANE' } });
+  b.ownerReady('a');
+  await tick(t);
+  assert.equal(x.turns.length, 2);
+  assert.match(x.turns[1].prompt, /SECOND_ANSWER/);
+  assert.equal(ownerAnswers(x.root, 'a').every(answer => answer.state === 'consumed'), true);
+  recordOwnerAnswer(x.root, 'a', { id: 'ans-3', wi: 'a', project: 'toy', text: 'RETRY_ANSWER',
+    at: new Date().toISOString() });
+  const turn = x.options.turn;
+  x.options.turn = async () => { throw new Error('offline'); };
+  b.ownerReady('a');
+  await tick(t);
+  assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'pending');
+  x.options.turn = turn;
+  b.ownerReady('a');
+  await tick(t);
+  assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'consumed');
+  assert.match(x.turns.at(-1)!.prompt, /RETRY_ANSWER/);
 });
 
 test('a session turn end alone is not a failed step when a handoff arrives', async t => {

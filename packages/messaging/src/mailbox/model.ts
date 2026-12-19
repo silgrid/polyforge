@@ -66,6 +66,7 @@ export type LocalSendInput = Content & {
   toDispatch?: MailDispatch;
   generation?: number;
   replyTo?: string;
+  cell?: string;
   inputId?: string;
   by?: string;
   at?: string;

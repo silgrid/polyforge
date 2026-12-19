@@ -11,7 +11,7 @@ import {
 } from '@polyforge/messaging';
 import type { StationServices } from './services.ts';
 
-export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; machines?: () => readonly string[] };
+export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; machines?: (cell?: string) => readonly string[] };
 
 export type LocalActorContext = {
   kind: 'user' | 'session' | 'step' | 'butler';
@@ -24,6 +24,7 @@ export type LocalActorContext = {
   generation?: number;
   workItem?: string;
   step?: string;
+  cell?: string;
   fixture?: boolean;
 };
 
@@ -48,18 +49,18 @@ export type LocalSendInput = {
   to?: unknown; member?: unknown; channel?: unknown; text?: unknown; aboutWi?: unknown; inputId?: unknown;
 };
 
-function userContext(): LocalActorContext {
+function userContext(cell?: string): LocalActorContext {
   return {
     kind: 'user', actor: { kind: 'user' }, directoryActor: { kind: 'user' },
-    address: OwnerLocalAddress,
+    address: OwnerLocalAddress, ...(cell && { cell }),
   };
 }
 
-function sessionContext(id: string): LocalActorContext {
+function sessionContext(id: string, cell?: string): LocalActorContext {
   return {
     kind: 'session', session: id, address: `session:${id}` as LocalAddress,
     actor: { kind: 'agent', address: `session:${id}` as LocalAddress },
-    directoryActor: { kind: 'session', id },
+    directoryActor: { kind: 'session', id }, ...(cell && { cell }),
   };
 }
 
@@ -73,7 +74,7 @@ function stepContext(input: StepInput): LocalActorContext {
     kind: 'step', address: `session:${input.session}` as LocalAddress,
     actor: { kind: 'step', address: `session:${input.session}` as LocalAddress, dispatch },
     directoryActor: { kind: 'step', id: input.session, cell, project: input.scope.project, ...(input.wi && { wi: input.wi }) },
-    session: input.session, scope: input.scope, dispatch,
+    session: input.session, scope: input.scope, dispatch, cell,
     ...(input.wi && { workItem: input.wi }), ...(input.step && { step: input.step }),
   };
 }
@@ -84,14 +85,14 @@ function butlerContext(input: ButlerInput): LocalActorContext {
     actor: { kind: 'butler', address: `session:${input.session}` as LocalAddress, ...(input.generation !== undefined && { generation: input.generation }) },
     directoryActor: { kind: 'butler', cell: input.scope.hub, project: input.scope.project,
       ...(input.generation !== undefined && { generation: input.generation }) },
-    session: input.session, scope: input.scope, ...(input.generation !== undefined && { generation: input.generation }),
+    session: input.session, scope: input.scope, cell: input.scope.hub, ...(input.generation !== undefined && { generation: input.generation }),
   };
 }
 
 export { userContext as localUserContext, stepContext as localStepContext, butlerContext as localButlerContext };
 
 export function scenarioLocalContext(scope: Project, caller: { kind: string; session?: string; step?: string; round?: number }): LocalActorContext {
-  if (caller.kind === 'user') return userContext();
+  if (caller.kind === 'user') return userContext(scope.hub);
   if (caller.kind === 'step') return { ...stepContext({ session: caller.session ?? 'fixture', scope, wi: 'fixture', step: caller.step ?? 'work', round: caller.round ?? 1 }), fixture: true };
   if (caller.kind === 'butler') return { ...butlerContext({ session: caller.session ?? 'fixture', scope, generation: 1 }), fixture: true };
   throw new PfError('AUTH-403', 'Local messages serve user, step and butler callers.');
@@ -147,7 +148,8 @@ export function stationLocalContext(services: StationServices, identity: Identit
   if (identity.kind === 'butler') return butlerClaims(services, identity.claims);
   if (identity.kind !== 'user') throw new PfError('AUTH-403', 'Local operations do not serve this identity.');
   const marker = stationSessionID(services, headers);
-  return marker === undefined ? userContext() : sessionContext(marker);
+  const cell = identity.profile || 'default';
+  return marker === undefined ? userContext(cell) : sessionContext(marker, cell);
 }
 
 function actorView(ctx: LocalActorContext): { address: string; session?: string } {
@@ -204,11 +206,23 @@ export function localList(svc: LocalServices, ctx: LocalActorContext, filter: Me
   return svc.directory.list(ctx.directoryActor, filter);
 }
 
+function machinesFor(svc: LocalServices, ctx: LocalActorContext): readonly string[] {
+  return svc.machines?.(ctx.cell ?? ctx.scope?.hub) ?? [];
+}
+
+function normalizeTarget(svc: LocalServices, ctx: LocalActorContext, value: string): string {
+  const target = parseAddress(value);
+  if (target?.kind === 'agent' && target.remote && machinesFor(svc, ctx).includes(target.machine)) {
+    return `agent:${target.id}@localhost`;
+  }
+  return value;
+}
+
 export function localShow(svc: LocalServices, ctx: LocalActorContext, input: { to?: string; member?: string; channel?: string }): MemberResolution {
   const parsed = parseSendTarget(input);
   if (!parsed.ok) return { kind: 'unavailable', reason: parsed.reason };
   return svc.directory.resolve(ctx.directoryActor, parsed.target.kind === 'to'
-    ? { kind: 'address', address: parsed.target.address }
+    ? { kind: 'address', address: normalizeTarget(svc, ctx, parsed.target.address) }
     : parsed.target);
 }
 
@@ -254,8 +268,7 @@ async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: 
   let to = parsed.target.address;
   if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
   if (to.startsWith('agent:')) {
-    const target = parseAddress(to);
-    if (target?.kind === 'agent' && target.remote && (svc.machines?.() ?? []).includes(target.machine)) to = `agent:${target.id}@localhost`;
+    to = normalizeTarget(svc, ctx, to);
     return resolutionError(svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to })).address;
   }
   if (to.startsWith('butler:')) return butlerTarget(to, ctx);
@@ -290,6 +303,7 @@ export async function localSend(svc: LocalServices, ctx: LocalActorContext, inpu
     ...(typeof input.inputId === 'string' && input.inputId !== '' && { inputId: input.inputId }),
     ...(ctx.scope && (ctx.kind === 'step' || ctx.kind === 'butler') && { scope: ctx.scope }),
     ...(ctx.workItem && { workItem: ctx.workItem }), ...(ctx.step && { step: ctx.step }),
+    ...((ctx.cell ?? ctx.scope?.hub) && { cell: ctx.cell ?? ctx.scope?.hub }),
   });
 }
 

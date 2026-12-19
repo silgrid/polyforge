@@ -73,7 +73,7 @@ let postGate: Promise<void> | undefined;
 /** Each group create or delete waits for the next gate (in order) before the host answers. */
 let groupGates: Promise<void>[];
 type LocalAgent = { address: string; role: string; channel: string; title: string; workspace: string; harness: string; state: string };
-type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string };
+type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; source?: string; notice?: boolean };
 let localAgents: LocalAgent[];
 let localMail: LocalMail[];
 const localAddressA = 'agent:aaaaaaaa-1111-4111-8111-111111111111@localhost';
@@ -268,7 +268,10 @@ test.beforeEach(async ({ page }) => {
     { address: localAddressB, role: 'session', channel: 'default', title: '同名实例', workspace: home, harness: 'pi', state: 'running' },
   ];
   localMail = [{ id: 'local-in-1', from: `session:${localAddressA.slice(6, -10)}`, to: 'user:owner@localhost',
-    text: '来自本机 Agent 的来信', at: at('09:50'), read: false, status: 'delivered' }];
+    text: '来自本机 Agent 的来信', at: at('09:50'), read: false, status: 'delivered' },
+    { id: 'failure:reply:demo:me:r1', from: `session:${localAddressA.slice(6, -10)}`, to: 'user:owner@localhost',
+      text: '自动回投失败：agent:aaaaaaaa-1111-4111-8111-111111111111@localhost 不可用', at: at('09:49'), read: false,
+      status: 'delivered', source: 'system', notice: true }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
   await page.goto(origin);
 });
@@ -881,6 +884,10 @@ test('local tab selects a unique agent address without project scope, replies to
   await signIn(page);
   await toggle(page).click();
   await panel(page).getByRole('tab', { name: '本机', exact: true }).click();
+  const notices = panel(page).getByRole('region', { name: '本机系统提示', exact: true });
+  await expect(notices.getByText(/自动回投失败/)).toBeVisible();
+  await panel(page).getByRole('button', { name: '刷新本机消息', exact: true }).click();
+  await expect(notices.getByText(/自动回投失败/)).toBeVisible();
   const local = panel(page).getByRole('region', { name: '本机 Agent', exact: true });
   await expect(local.getByRole('button', { name: new RegExp(localAddressA) })).toBeVisible();
   await expect(local.getByRole('button', { name: new RegExp(localAddressB) })).toBeVisible();

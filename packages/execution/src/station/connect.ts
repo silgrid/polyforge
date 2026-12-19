@@ -544,6 +544,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, workspace, machine, settings, directory,
+    ownerAnswerRecorded(wi: string) {
+      const run = guard.list().find(row => row.wi === wi);
+      if (!run) return;
+      projects.rows.get(run.lane.project)?.driver.ownerReady(wi);
+    },
     admission, mayAttach, submit, reclaim, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;

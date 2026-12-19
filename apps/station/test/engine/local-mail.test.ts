@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
+import { Guard, Slots, ownerAnswers } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
+import { localAction, localUserContext } from '../../src/local.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
 import { canonicalAgentAddress, socket } from '@polyforge/contract';
 import { AgentInviteNotice } from '@polyforge/messaging/station';
@@ -151,8 +153,9 @@ test('station direct replies deliver to the exact agent mailbox and notify a mis
   assert.equal(delivered?.from, 'user:peer@aihub');
   assert.equal(delivered?.source, 'user');
   assert.equal(delivered?.replyTo, 'msg_orig');
-  const notices = await station.mailbox.local({ kind: 'user' }).inbox();
-  assert.equal(notices.some(row => row.id === 'direct-reply-failure:demo:me:msg_reply2' && row.text.includes('自动回投失败')), true);
+  const notices = (await station.mailbox.local({ kind: 'user' }).inbox()).filter(row => row.notice === true);
+  assert.equal(notices.filter(row => row.id === 'failure:reply:demo:me:msg_reply2' && row.text.includes('自动回投失败')).length, 1);
+  assert.equal(notices.filter(row => row.notice === true).length, 1);
 });
 
 test('the message route sends an interactive Agent summary through the Station team operation', async t => {
@@ -225,4 +228,147 @@ test('station local mail keeps a missing logical butler pending, targets an expl
   assert.equal(prompts.length, before);
   assert.equal(prompts.some(prompt => prompt.includes('archive me')), false);
   assert.equal((await user.status(sent.id)).state, 'delivered');
+});
+
+
+test('station records a parked formal answer for execution without prompting before the wake', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-formal-exec-'));
+  const prompts: string[] = [];
+  const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
+    return { async prompt(text) { prompts.push(text); onEvent({ type: 'agent_start' });
+      onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
+    async deliver() {}, async abort() {}, close() {} };
+  } };
+  const opts = { state, workspace: state, adapters: { pi: adapter, claude: adapter } };
+  const station = stationServices(opts);
+  const guard = new Guard({ root: state, hub: 'demo', bus: station.bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
+    stepTimeoutMs: 0, stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
+  t.after(async () => { await guard.close(); await rm(state, { recursive: true, force: true }); });
+  station.hubs.set('demo', { root: state, guard, projectOf: () => 'demo', projects: { rows: new Map() } } as never);
+  await guard.open('wi_1', { project: 'demo', header: { lane: 'fixture', steps: [{ id: 'build', run: 'session' }] } }, {});
+  await mkdir(join(state, 'wi_1', 'lane'), { recursive: true });
+  await writeFile(join(state, 'wi_1', 'lane', 'LANE.md'), 'FROZEN_STATION_LANE');
+  await guard.apply('wi_1', { kind: 'decision', action: 'park', why: 'question' }, guard.get('wi_1'));
+  const run = guard.get('wi_1');
+  const receipt = await station.mailbox.answer({ hub: 'demo', project: 'demo' }, run, 'FORMAL_578', 'usr_root');
+  assert.equal(receipt.disposition, 'resume');
+  assert.equal(receipt.delivered, false);
+  assert.deepEqual(prompts, []);
+  const recorded = ownerAnswers(state, 'wi_1');
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]?.state, 'pending');
+  assert.equal(recorded[0]?.text, 'FORMAL_578');
+  assert.match(JSON.stringify(recorded[0]?.frozenLane), /fixture/);
+  const reboot = stationServices(opts);
+  assert.deepEqual(ownerAnswers(state, 'wi_1').map(row => [row.id, row.text, row.state]),
+    [[recorded[0]!.id, 'FORMAL_578', 'pending']]);
+  await reboot.reconcile();
+  assert.deepEqual(prompts, []);
+});
+
+test('local show and send normalize the selected Cell machine only and keep other machine IDs remote', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-machine-scope-'));
+  const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
+    return { async prompt(text) { onEvent({ type: 'agent_start' });
+      onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
+    async deliver() {}, async abort() {}, close() {} };
+  } };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
+  const svc = { directory: station.directory, mailbox: station.mailbox,
+    machines: (cell?: string) => cell === 'default' ? ['m-default'] : cell === 'other' ? ['m-other'] : [] };
+  const address = `agent:${session.id}@m-default`;
+  const shown = await localAction(svc, localUserContext('default'), 'show', { query: new URLSearchParams({ to: address }) });
+  assert.equal((shown as { kind: string; member?: { address: string } }).kind, 'unique');
+  assert.equal((shown as { member?: { address: string } }).member?.address, `agent:${session.id}@localhost`);
+  const sent = await localAction(svc, localUserContext('default'), 'send', { body: { to: address, text: 'machine one' } });
+  assert.equal((sent as { to: string }).to, `session:${session.id}`);
+  const foreign = await localAction(svc, localUserContext('default'), 'show', { query: new URLSearchParams({ to: `agent:${session.id}@m-other` }) });
+  assert.equal((foreign as { kind: string; reason?: string }).reason, 'remote-unsupported');
+  await assert.rejects(localAction(svc, localUserContext('default'), 'send', { body: { to: `agent:${session.id}@m-other`, text: 'no' } }), { code: 'CORE-409' });
+  const other = await localAction(svc, localUserContext('other'), 'show', { query: new URLSearchParams({ to: `agent:${session.id}@m-other` }) });
+  assert.equal((other as { kind: string }).kind, 'unique');
+});
+
+
+test('pending mail for a butler session waits for the connection and project row on startup', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-wait-butler-'));
+  const prompts: string[] = [];
+  const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
+    return { async prompt(text) { prompts.push(text); onEvent({ type: 'agent_start' });
+      onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
+    async deliver() {}, async abort() {}, close() {} };
+  } };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi',
+    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'demo', project: 'sample', generation: 1 } });
+  t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
+  const connection = { root: state, machine: 'm-local', guard: { list: () => [] }, projectOf: () => 'sample', projects: { rows: new Map() } } as Record<string, unknown>;
+  station.hubs.set('demo', connection as never);
+  const user = station.mailbox.local({ kind: 'user' });
+  const sent = await user.send({ to: `agent:${session.id}@localhost`, text: 'wait for butler' });
+  assert.equal(sent.state, 'pending');
+  assert.equal(prompts.length, 0);
+  connection.projects = { rows: new Map([['sample', { view: () => ({ sessionId: session.id }) }]]) };
+  await station.mailbox.recover();
+  for (let i = 0; i < 50 && (await user.status(sent.id)).state !== 'delivered'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal((await user.status(sent.id)).state, 'delivered');
+  assert.equal(prompts.some(prompt => prompt.includes('wait for butler')), true);
+});
+
+
+test('a direct reply to an archived session leaves one local human notice visible across restart', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-direct-archived-'));
+  const adapter: Adapter = { available: async () => true, async start() {
+    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
+  } };
+  const opts = { state, workspace: state, adapters: { pi: adapter, claude: adapter } };
+  const station = stationServices(opts);
+  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  station.sessions.stop(owner, { id: session.id });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await station.sessions.patch(owner, { id: session.id, archived: true });
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const agent = canonicalAgentAddress(session.id);
+  await station.directReplies.remember({ profile: 'demo', owner: 'me', conversationId: 'conv_a', messageId: 'orig_a',
+    recipient: 'peer', agent, seq: 1 });
+  const stamp = new Date().toISOString();
+  station.directReplies.attach('demo', { listMessages: async (_conv, after) => Buffer.from(JSON.stringify({
+    messages: after === 1 ? [{ id: 'reply_a', seq: 2, sender_id: 'peer', text: 'late reply', created_at: stamp, reply_to: 'orig_a' }] : [],
+  })) });
+  await station.directReplies.poll('demo');
+  await station.directReplies.detach('demo');
+  const notices = () => station.mailbox.local({ kind: 'user' }).inbox().then(rows =>
+    rows.filter(row => row.notice === true && row.id === 'failure:reply:demo:me:reply_a'));
+  assert.equal((await notices()).length, 1);
+  assert.match((await notices())[0]!.text, /自动回投失败/);
+  const reboot = stationServices(opts);
+  await reboot.reconcile();
+  const rebooted = await reboot.mailbox.local({ kind: 'user' }).inbox();
+  assert.equal(rebooted.filter(row => row.notice === true && row.id === 'failure:reply:demo:me:reply_a').length, 1);
+});
+
+
+test('a formal answer left unconfirmed when a Step dispatch expires persists for execution without a notice', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-formal-expire-'));
+  const adapter: Adapter = { available: async () => true, async start() {
+    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
+  } };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi', profile: { kind: 'step', env: {} } });
+  const dispatch = { step: 'build', round: 1, session: session.id };
+  const run = { wi: 'wi_exp', lane: { project: 'demo', header: { lane: 'fixture' }, marker: 'FROZEN_EXPIRE' },
+    status: 'active', awaiting: 'session', session: session.id, step: 'build', round: 1, seq: 2 };
+  station.hubs.set('demo', { root: state, guard: { list: () => [run] }, projects: { rows: new Map() }, projectOf: () => 'demo' } as never);
+  t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
+  const answer = await station.mailbox.answer({ hub: 'demo', project: 'demo' }, run, 'HANDOFF_FORMAL', 'usr_root');
+  await station.mailbox.expireDispatch(session.id, 'dispatch-ended', dispatch);
+  const recorded = ownerAnswers(state, 'wi_exp');
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]?.id, answer.id);
+  assert.equal(recorded[0]?.state, 'pending');
+  assert.equal(recorded[0]?.text, 'HANDOFF_FORMAL');
+  assert.match(JSON.stringify(recorded[0]?.frozenLane), /FROZEN_EXPIRE/);
+  assert.equal((await station.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
 });

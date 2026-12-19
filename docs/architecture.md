@@ -242,12 +242,24 @@ brief pending and the ordinary queue held until the instance can accept it. A
 continuable Step's normal response boundary asks execution to validate the live
 dispatch and messaging to claim one matching pending input; the claim excludes
 concurrent flush and a closed dispatch expires remaining input without crossing into
-another round. A pending formal owner answer closed by handoff is kept as an execution
-record in that ticket's `owner-answers.jsonl` with its frozen lane rather than sent as
-an ordinary failure notice, and owner acknowledgement processes only a fresh first
-consumption question. Driver processes workflow event
-batches, merge windows, handbooks and recovery events only; it holds no mailbox
-subscription, snapshot or acknowledgement. The socket message route derives sender
+another round. Formal owner answers are owned by execution: a parked, handoff or
+no-Step answer is persisted under the ticket's `owner-answers.jsonl` with its message
+id, original text and frozen lane instead of being delivered to the butler mailbox,
+and owner acknowledgement processes only a fresh first consumption question. The
+project Driver reads pending answers on its recovery event, includes answer text and
+frozen lane in one wake, and consumes each record only after the butler turn
+succeeds; failed writes and failed turns stay pending for retry and restart. Driver
+processes workflow event batches, merge windows, handbooks and recovery events only;
+it holds no mailbox subscription, snapshot or acknowledgement. Claude reports
+deliverability when its prompt command actually starts, so a deferred Step brief or
+formal answer retries once the running turn can steer; ordinary mail remains held
+until the brief is accepted. A pending read-but-unconfirmed input is still rechecked
+on recovery, and migrated copies resolve their concrete session instance before the
+old logical box, preserving sender and target generations. Failed AIHub-user replies
+leave one local human notice visible independently of the Agent thread. Legacy
+cross-machine envelopes keep the full sender address before the machine suffix, so a
+local human sender is decoded once at the target while new remote Agent addresses
+remain refused; local Machine-ID normalization uses only the selected Cell. The socket message route derives sender
 identity from the verified active interactive session, step or butler dispatch, or the
 local CLI user, so ordinary mail cannot carry the formal `owner` address. Unread
 logical-butler mail moves by source with its original id, persisting the destination

@@ -1093,6 +1093,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       }
       command.onStart?.();
       command.onStart = undefined;
+      input.onDeliverable?.();
     } else if (raw.state === 'completed' && command.state === 'started') {
       command.state = 'completed';
       settle();
