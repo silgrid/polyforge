@@ -37,7 +37,7 @@ test('mailbox delivery, owner reads and acknowledgements share the page event bu
   const topic = topics.mailbox('owner');
   const query = new URLSearchParams({ topics: topic, wait: '0s' });
   const reset = await face.call(user, events, { query });
-  assert.deepEqual(reset, [{ reset: true, snapshot: { [topic]: [] }, epoch: bus.epoch, seq: 1 }]);
+  assert.deepEqual(reset, [{ reset: true, snapshot: { [topic]: [] }, epoch: bus.epoch, seq: 2 }]);
   await face.call(butler, send, { body: { to: 'owner', text: 'approve?' } });
   const [asked] = await service.for(user, scope).inbox('owner');
   const owner = new URLSearchParams('for=owner');
@@ -51,7 +51,7 @@ test('mailbox delivery, owner reads and acknowledgements share the page event bu
   query.set('since', `${bus.epoch}:1`);
   const changes = await face.call(user, events, { query });
   assert.ok(Array.isArray(changes));
-  assert.deepEqual(changes.map(e => e.kind), ['msg.received', 'msg.ack']);
+  assert.deepEqual(changes.map(e => e.kind), ['msg.received', 'msg.status', 'msg.ack']);
   await assert.rejects(face.call(step, events, { query }), { code: 'DAEMON-403' });
   await assert.rejects(face.call(user, events, { query: new URLSearchParams('wait=0s') }), { status: 400 });
 });

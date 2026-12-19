@@ -46,6 +46,7 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
   const pin: LanePin = { source: 'workspace', name: header.lane, version: 0, hash: contentHash(files) };
   const { lanes } = workflow({ workspace: root, factory: join(root, 'factory'), version: 3 });
   const calls: string[] = [];
+  const ordinary: string[] = [];
   const settings = { step: { work: { params: { x: 'project' } } } };
   const options: ToolOptions = { hub, guard, mergeRules: '.polyforge/integrate.conf', root: join(root, 'runs'),
     async claim(id) { calls.push(`claim ${id}`); return { project: 'p', lane: header.lane, settings,
@@ -57,7 +58,9 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
       async resume() { calls.push('resume'); return { id: 's' }; },
       async deliver(_, input) { calls.push(input.text); }, stop() { calls.push('stop'); },
     }, mailbox: {
-      async resume(id) { calls.push(`mail ${id}`); },
+      async hold() {},
+      async resume(id, kind) { if (kind === 'formal') calls.push(`mail ${id}:formal`); else ordinary.push(id); },
+      async expireDispatch() {},
       for() {
         return {
           async send(_from, to, content) { calls.push(`ask ${to} ${content.text} ${JSON.stringify(content.ref)}`); return { id: 'q' }; },
@@ -76,5 +79,5 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
     git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.invalid');
     return run;
   }
-  return { root, remote, base, calls, events, options, pin, lanes, settings, guard, tools, wi, owner, worker, dir, repo, start };
+  return { root, remote, base, calls, ordinary, events, options, pin, lanes, settings, guard, tools, wi, owner, worker, dir, repo, start };
 }

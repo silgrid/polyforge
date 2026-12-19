@@ -505,7 +505,8 @@ export function sessions(options: SessionOptions) {
     if (!internal && paused.has(input.id)) {
       return { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' };
     }
-    const userInterjection = input.mode !== undefined && (input.source === undefined || input.source === 'user');
+    const userInterjection = input.mode !== undefined && (input.source === undefined || input.source === 'user' ||
+      (input.source === 'agent' && item.dispatch === 'step'));
     if (userInterjection) {
       return host.deliver(input.text, input.mode!, input.images ?? [], input.sendId).then(() => {
         const current = rounds.get(input.id);

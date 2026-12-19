@@ -189,7 +189,9 @@ merge from a green-looking paragraph.
 `pf run start <wi>` claims and snapshots. Read `pf run show <wi>` for the
 current step and round, settings, recent results and open questions.
 `pf run step <wi> <step> [--note TEXT] [--resume] [--model MODEL]` starts a
-session asynchronously. On wake, reread the run and check the handoff.
+session asynchronously. A resumed Step replays a formal owner answer before its
+brief; ordinary mail waits until the brief is accepted and never opens the first
+round ahead of it. On wake, reread the run and check the handoff.
 `pf run stop <wi>` stops the session; it does not cancel the ticket.
 
 Record one decision with `pf run decide <wi> --expect <step>@<round>
@@ -204,9 +206,11 @@ and on the work item; retry pending comments after a disconnect.
 owner's inbox in the same operation — exactly one message per park,
 never a separate send. An owner question sent with `pf msg send --to
 owner` does not park the item. When acting on permission, `--per-owner
-MESSAGE_ID` identifies the owner's message on this item. The guard checks
-the reference, not whether the words waive these particular failures.
-The butler must read them. Cancellation requires owner consent.
+MESSAGE_ID` identifies a formal owner message for this item, step and current
+round; ordinary agent or human mail and another project or dispatch are refused.
+The guard checks the reference, not whether the words waive these particular
+failures. `pf step handoff` creates no private message. The butler must read
+the referenced words. Cancellation requires owner consent.
 
 `pf run sync` takes the landing lock; after a conflict use the brief and
 `--continue`. `pf run publish` pushes forward and opens or updates the PR.

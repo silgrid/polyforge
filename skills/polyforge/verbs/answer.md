@@ -13,9 +13,13 @@ pf answer <id> --text "<owner's words>"
 
 Read `pf watch <id> --once` first. If the intended question or ticket is
 ambiguous, ask. Relay the owner's exact words, never an inferred approval.
-The station sends a message to the active step or to the project butler
-when no step is running. An answer can wake work waiting for the owner.
-For a simple pause without a question use `pf resume <id>`.
+The station records a formal owner answer for the active step and its
+dispatch, or sends it to the project butler when no step is running. An
+answer can wake work waiting for the owner. A pending answer is reported as
+pending for that dispatch and is not promised to another generation; an
+ended dispatch reports that it was not delivered. Ordinary messages are not
+answers and cannot authorize `--per-owner`. For a simple pause without a
+question use `pf resume <id>`.
 
 ## Success
 

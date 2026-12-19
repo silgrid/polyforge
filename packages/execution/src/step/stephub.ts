@@ -209,9 +209,18 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
 }
 
 async function ownerMessage(sc: StepCall, at: string, op: stepcall.Op): Promise<{ op: stepcall.Op } | { answer: EngineResponse }> {
-  const {wi, step, project} = sc.j;
+  const { wi, step, project, attempt, session } = sc.j;
   const msg = await sc.cell.message?.(op.per_owner!, project);
-  if (!msg || !/^owner(?:@|$)/.test(msg.from) || msg.ref?.wi !== wi || (msg.ref.step && msg.ref.step !== step) || msg.at < sc.started) {
+  const dispatch = msg?.dispatch;
+  const formal = msg !== undefined && msg.from === 'owner' && (msg.source === undefined || msg.source === 'user') &&
+    (msg.project === undefined || msg.project === project) &&
+    (msg.workItem === undefined || msg.workItem === wi) &&
+    (msg.step === undefined || msg.step === step) &&
+    msg.ref?.wi === wi && (!msg.ref.step || msg.ref.step === step) && msg.at >= sc.started &&
+    (dispatch?.step === undefined || dispatch.step === step) &&
+    (dispatch?.round === undefined || dispatch.round === attempt) &&
+    (dispatch?.session === undefined || session === undefined || dispatch.session === session);
+  if (!formal || !msg) {
     return { answer: answerError(ERROR_CODES.ErrDaemonBadInput, `hub: ${at}attrs refused: --per-owner ${op.per_owner} names no owner message to step ${step} in its current round`) };
   }
   return { op: { ...op, owner_message: { words: msg.text, by: msg.by || 'owner', at: msg.at } } };

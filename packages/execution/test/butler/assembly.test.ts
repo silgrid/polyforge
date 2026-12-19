@@ -11,7 +11,7 @@ import { sessions, type Adapter } from '@polyforge/session/service';
 import { workflow, formatLane } from '@polyforge/workflow';
 import { Guard, Slots, projectButler, type ButlerTurn, type DecisionComment } from '../../src/index.ts';
 
-test('the scoped session gets the current handbook, frozen lane and unread mail after recovery', async t => {
+test('the scoped session gets the current handbook and frozen lane on workflow events, leaving mailbox unread untouched', async t => {
   const workspace = await mkdtemp(join(tmpdir(), 'butler-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const factory = join(import.meta.dirname, '../../../../workflows');
@@ -84,7 +84,7 @@ test('the scoped session gets the current handbook, frozen lane and unread mail 
   const turns: ButlerTurn[] = [];
   let turn = Promise.withResolvers<void>();
   const start = async (guard: Guard) => {
-    const b = projectButler({ ...scope, root, machine: 'here', guard, bus, handbook, mailbox: { address, box },
+    const b = projectButler({ ...scope, root, machine: 'here', guard, bus, handbook,
       capabilities: () => ({ declared: new Set(), have: null }), queue: { ready: async () => [] },
       async turn(input) { turns.push(input); turn.resolve(); }, onError(e) { turn.reject(e); },
     });
@@ -99,8 +99,7 @@ test('the scoped session gets the current handbook, frozen lane and unread mail 
     turn = Promise.withResolvers<void>();
   }
   const b = await start(first.guard);
-  await box.send(address, `session:${id}`, { text: 'synthetic input' });
-  assert.deepEqual(prompts, ['synthetic input']);
+  assert.deepEqual(prompts, []);
   bus.publish(topics.wi('other', scope.project), 'wi.submitted', { wi });
   bus.publish(topics.run(scope.hub, wi), 'step.progress', {});
   await first.guard.apply(wi, { kind: 'step.handed_off', session: id });
@@ -122,10 +121,10 @@ test('the scoped session gets the current handbook, frozen lane and unread mail 
   await second.written;
   await start(second.guard);
   await flush();
-  assert.deepEqual(turns[1].events.map(e => e.kind).sort(), ['msg.to.butler', 'run.recovered']);
+  assert.deepEqual(turns[1].events.map(e => e.kind), ['run.recovered']);
   assert.match(turns[1].prompt, /取消必须先得到用户明确同意/);
-  assert.match(turns[1].prompt, /resume toy/);
-  assert.deepEqual(await box.inbox(address, { unread: true }), []);
+  assert.doesNotMatch(turns[1].prompt, /resume toy/);
+  assert.equal((await box.inbox(address, { unread: true })).length, 1);
   assert.equal(attempts, 1);
   assert.ok(comments[0].body.startsWith(`[ledgerSeq=${decided.seq}]`));
 });

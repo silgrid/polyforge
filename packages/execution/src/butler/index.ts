@@ -5,7 +5,6 @@ export * from './ready.ts';
 import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge/hub';
 import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
-import type { Mailbox, Message as Mail } from '@polyforge/messaging';
 import { returnedToDraft, type Guard } from '../guard/index.ts';
 
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'>; claim: ReadyItem['claim'] };
@@ -20,7 +19,6 @@ export interface ButlerOptions {
   pendingSubmissions?: Set<string>;
   bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
   guard: Pick<Guard, 'list'>;
-  mailbox: { address: `butler:${string}/${string}`; box: Pick<Mailbox, 'inbox' | 'ack'> };
   queue: { ready(project: string, machine: string): Promise<Row[]> };
   capabilities(): CapabilityFacts;
   filing?: {
@@ -37,10 +35,9 @@ export interface ButlerOptions {
 
 /** One subscription group and one model session per (hub, project). */
 export function projectButler(options: ButlerOptions) {
-  const { hub, project, machine, guard, bus, mailbox: { address, box }, onError } = options;
+  const { hub, project, machine, guard, bus, onError } = options;
   const autoStart = options.settings?.auto_start === true;
   const wiTopic = topics.wi(hub, project);
-  const mailTopic = topics.mailbox(address);
   const butlerTopic = topics.butler(hub, project);
   const runs = () => guard.list().filter(run => run.lane.project === project && !returnedToDraft(run));
   const listeners = new Map<string, () => void>();
@@ -81,10 +78,6 @@ export function projectButler(options: ButlerOptions) {
       if (stopped) return;
       bus.publish(butlerTopic, 'butler.wake', snapshot());
       await options.turn({ hub, project, autoStart, events, prompt });
-      for (const [key, event] of batch) {
-        if (event.kind === 'msg.to.butler') await box.ack(address, (event.data as Mail).id);
-        batch.delete(key);
-      }
     } catch (error) {
       onError(error);
       for (const [key, event] of batch) if (!pending.has(key)) wake(key, event);
@@ -92,10 +85,6 @@ export function projectButler(options: ButlerOptions) {
       busy = false;
       void drain();
     }
-  }
-
-  function mail(message: Mail) {
-    wake(`mail:${message.id}`, { kind: 'msg.to.butler', wi: message.ref?.wi, data: message });
   }
 
   function listen(topic: string, receive: (event: Event) => void, since: Cursor | null = null) {
@@ -110,9 +99,7 @@ export function projectButler(options: ButlerOptions) {
       listeners.set(topic, () => clearTimeout(timeout));
     };
     const unsubscribe = bus.subscribe([topic], since, event => {
-      if ('reset' in event) {
-        if (topic === mailTopic) for (const m of (event.snapshot[topic] as Mail[] | null) ?? []) mail(m);
-      } else receive(event);
+      if (!('reset' in event)) receive(event);
     }, retry);
     listeners.set(topic, unsubscribe);
   }
@@ -213,7 +200,7 @@ export function projectButler(options: ButlerOptions) {
       watch(wi);
       if (awaiting === 'butler') wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step, round } });
     }
-    await Promise.all([refresh(), box.inbox(address, { unread: true }).then(list => list.forEach(mail)).catch(onError)]);
+    await refresh();
   }
 
   const last = new Map<string, number>();
@@ -265,7 +252,6 @@ export function projectButler(options: ButlerOptions) {
         void refresh();
       } else if (kind === 'landings.changed') void refresh();
     });
-    listen(mailTopic, ({ kind, data }) => { if (kind === 'msg.to.butler') mail(data as Mail); });
     timer = setInterval(() => { void refresh(); void fileDue(); }, 60_000);
     await Promise.all([restore(), fileDue()]);
   }

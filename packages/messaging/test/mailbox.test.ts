@@ -58,23 +58,27 @@ test('busy owner mail keeps its author and waits for the matching user echo, not
   const second = await service.answer(scope, live, 'same words', 'another');
   assert.deepEqual(calls, [id, second.id]);
   const rows = () => readFileSync(join(state, 'mailbox', 'session%3Atask.jsonl'), 'utf8').trim().split('\n').map(s => JSON.parse(s));
-  assert.deepEqual(rows()[0], { id, at: receipt.at, hub: scope.hub, project: scope.project, from: 'owner', to: 'session:task',
-    by: 'writer', ref: { wi: live.wi, step: live.step }, text: 'same words', read: false });
+  assert.deepEqual({ ...rows()[0], dispatch: undefined, toDispatch: undefined },
+    { id, at: receipt.at, hub: scope.hub, project: scope.project, scope, from: 'owner', to: 'session:task', by: 'writer',
+      ref: { wi: live.wi, step: live.step }, text: 'same words', read: false, status: 'pending', source: 'user',
+      workItem: live.wi, step: live.step, dispatch: undefined, toDispatch: undefined });
+  assert.deepEqual(rows()[0]!.dispatch, { step: live.step, round: live.round, session: 'task' });
   service.sessionRow('other', userFrame(id));
   service.sessionRow('task', { ...userFrame(id), type: 'message_start' });
   service.sessionRow('task', { type: 'message_end', message: { role: 'assistant', requestId: id } });
   service.sessionRow('task', userFrame('unrelated'));
-  assert.equal(rows().length, 2);
+  const delivered = () => rows().filter(row => typeof row.state === 'string' && row.state === 'delivered').map(row => row.status);
+  assert.equal(rows().filter(row => typeof row.from === 'string').length, 2);
   service.sessionRow('task', userFrame(second.id));
   service.sessionRow('task', userFrame(second.id));
-  assert.deepEqual(rows().slice(2), [{ ack: second.id }]);
+  assert.deepEqual(delivered(), [second.id]);
   const restarted = start();
   assert.equal((await restarted.message(scope, id))?.read, false);
   assert.equal((await restarted.message(scope, second.id))?.by, 'another');
   await restarted.resume('task');
   assert.deepEqual(calls, [id, second.id, id]);
   restarted.sessionRow('task', userFrame(id));
-  assert.deepEqual(rows().slice(2), [{ ack: second.id }, { ack: id }]);
+  assert.deepEqual(delivered().sort(), [id, second.id].sort());
 });
 
 test('only open questions for this ticket appear; an acknowledged reply remains readable by id after restart', async t => {
@@ -114,9 +118,8 @@ test('owner answers reach the current session verbatim, or stay pending for resu
   const pending = await service.answer(scope, live, 'retry');
   assert.equal(pending.delivered, false);
   assert.equal(pending.disposition, 'resume');
-  assert.equal(events.at(-1)?.topic, `mailbox/${me}`);
-  const notice = events.at(-1)!.data as Message;
   assert.equal((await start().message(scope, pending.id))?.text, 'retry');
+  assert.equal(events.filter(e => e.kind === 'msg.to.butler').length, 0);
   offline.clear();
   await start().resume('task');
   assert.deepEqual(deliveries, ['task:literal\n ', 'task:retry']);
@@ -137,7 +140,7 @@ test('concurrent confirmation retries only wake a butler once', async t => {
   const { owner, agent, events } = fixture(t);
   const { id } = await agent.send(me, 'owner', { text: 'ready?' });
   await Promise.all([owner.ack('owner', id, 'yes'), owner.ack('owner', id, 'yes')]);
-  assert.equal(events.filter(e => e.kind === 'msg.to.butler').length, 1);
+  assert.equal(events.filter(e => e.kind === 'msg.received' && (e.data as Message).id === `reply:${id}`).length, 1);
 });
 
 test('a failed reply remains pending; an empty body or invalid address creates no mail', async t => {
@@ -150,19 +153,21 @@ test('a failed reply remains pending; an empty body or invalid address creates n
   assert.deepEqual(await agent.inbox(me), []);
 });
 
-test('offline mail wakes the session project and precedes resumed work in order', async t => {
+test('offline mail stays pending for its instance and resumes in order without a butler diversion', async t => {
   const { owner, offline, start, deliveries, events } = fixture(t);
   offline.add('other');
   await owner.send('owner', 'session:other', { text: 'one' });
   await owner.send('owner', 'session:other', { text: 'two' });
-  assert.deepEqual(events.filter(e => e.kind === 'msg.to.butler').map(e => e.topic), [`mailbox/${peer}`, `mailbox/${peer}`]);
+  assert.equal(events.some(e => e.kind === 'msg.to.butler'), false);
   assert.deepEqual(deliveries, []);
   offline.clear();
   const service = start();
   await service.resume('other');
   await service.resume('other');
   assert.deepEqual(deliveries, ['other:one', 'other:two']);
-  assert.deepEqual(await service.for(user, other).inbox('session:other', { unread: true }), []);
+  const pending = await service.for(user, other).inbox('session:other', { unread: true });
+  assert.equal(pending.length, 2);
+  assert.equal(pending.every(m => m.status === 'delivered'), true);
 });
 
 test('a step wakes its project butler with a durable question and no access to other inboxes', async t => {
@@ -175,7 +180,8 @@ test('a step wakes its project butler with a durable question and no access to o
   assert.equal(unread.length, 1);
   assert.equal(unread[0]!.id, id);
   assert.deepEqual(unread[0]!.ref, body.ref);
-  assert.deepEqual(events, [{ topic: `mailbox/${me}`, kind: 'msg.to.butler', data: unread[0] }]);
+  assert.deepEqual(events.map(e => e.kind), ['msg.received', 'msg.status']);
+  assert.deepEqual((events[0]!.data as Message).id, id);
   assert.deepEqual(await sources.get('mailbox')!(`mailbox/${me}`), unread);
   for (const to of [peer, 'owner', 'session:task'] as const) {
     await assert.rejects(sender.send('session:task', to, body), { code: 'AUTH-403' });
@@ -199,7 +205,7 @@ test('pending owner cards support a cursor, one reply and durable acknowledgemen
   assert.deepEqual(ids(await start().for(user, scope).inbox('owner', { unread: true })), [second.id]);
   const replies = await agent.inbox(me);
   assert.deepEqual(replies.map(({ from, text, ref }) => ({ from, text, ref })), [{ from: 'owner', text: 'yes', ref }]);
-  assert.equal(events.filter(e => e.kind === 'msg.to.butler').length, 1);
+  assert.equal(events.filter(e => e.kind === 'msg.received' && (e.data as Message).text === 'yes').length, 1);
   await agent.ack(me, replies[0]!.id);
   assert.deepEqual(await agent.inbox(me, { unread: true }), []);
 });

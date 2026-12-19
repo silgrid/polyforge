@@ -108,8 +108,9 @@ test('claim freezes the pin, repos and settings; resume delivers mail before new
   await tools.call(owner, '/run/stop', { wi });
   assert.equal(guard.get(wi).awaiting, 'butler');
   await tools.call(owner, '/run/step', { wi, step: 'work', resume: true, note: 'again' });
-  assert.deepEqual(calls.slice(-3, -1), ['resume', 'mail s']);
+  assert.deepEqual(calls.slice(-3, -1), ['resume', 'mail s:formal']);
   assert.match(calls.at(-1)!, /again/);
+  assert.equal(w.ordinary.at(-1), 's');
   await tools.ended('s', 'crash');
   assert.equal(guard.get(wi).awaiting, 'butler');
 });
@@ -130,6 +131,7 @@ test('one session records a failed command and a handoff; a changed head invalid
   save(dir, 'artifacts/a', 'ok');
   await tools.call(worker, '/step/handoff', { status: 'fail', body: '---\nresult: failed\n---\ndetails' });
   assert.deepEqual(await check(), ['ok', 'ok', 'ok']);
+  assert.equal(w.calls.some(c => c.startsWith('ask ')), false);
   await assert.rejects(tools.call(worker, '/step/handoff', { status: 'fail', body: 'again' }), /Forbidden/);
   save(repo, 'more', 'x'); commit(repo);
   assert.deepEqual(await check(), ['stale', 'stale', 'stale']);

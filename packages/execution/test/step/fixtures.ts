@@ -58,7 +58,7 @@ export class Fixture {
   readonly hub = new FakeHub();
   readonly wi: string;
   readonly capDir: string;
-  readonly messages = new Map<string, { from: string; text: string; at: string; by: string; ref: {wi: string; step: string} }>();
+  readonly messages = new Map<string, { from: string; text: string; at: string; by: string; ref: {wi: string; step: string}; source?: string; project?: string; hub?: string; workItem?: string; step?: string; dispatch?: { step?: string; round?: number; session?: string }; generation?: number }>();
   readonly guard = new Guard({ root: this.root, hub: 'default', stepTimeoutMs: 60000,
     slots: new Slots({ job: 1, task: 1, heavy: 1 }), bus: { publish() {} }, async stop() {},
     pendingwrites: { async enqueue() {} } });

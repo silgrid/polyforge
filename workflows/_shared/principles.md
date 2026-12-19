@@ -10,4 +10,5 @@ First read each `repos/<repo>/AGENTS.md` (else `CLAUDE.md`): its project rules b
 8. **Trusted boundaries.** 只在可信边界（用户或 CLI 输入、网络、文件、其他进程）做校验；进程内部不为调用方不可能产生的状态写防御分支或兜底；防丢数据的错误处理和安全相关代码不受此限。
 9. **Scoped file reading.** 先用搜索定位，再按需要的行范围读；不整份读取大文件（以超过 16KB 为例），步骤指令明确要求读完整份的产物（例如 review 读 plan）除外。
 10. **Shell separators.** 在 shell 里打印分隔线写成带引号的 `echo '----'`，不要写以 `=` 开头的未加引号的词。
-11. **Comments.** 注释只写代码看不出的原因与约束；不写历史、出处、票号与交接名，不复述代码：叙事归提交信息与工作项，能变成测试、lint 或类型的约束就变成它，注释缩成一行。
+11. **Step and butler mail.** Ordinary messages never authorize an action, never occupy the owner's formal decision card, and never promise delivery to a later generation; a pending formal answer belongs to its current dispatch only.
+12. **Comments.** 注释只写代码看不出的原因与约束；不写历史、出处、票号与交接名，不复述代码：叙事归提交信息与工作项，能变成测试、lint 或类型的约束就变成它，注释缩成一行。

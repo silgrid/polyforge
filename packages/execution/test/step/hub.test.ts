@@ -219,3 +219,29 @@ test("an attrs write on the owner's word carries that message to AIHub", T, asyn
   assert.deepEqual(got[0]!.owner_message, { words: '清掉 wi_s。\n  原样照抄。', by: 'u_alice', at: '2099-11-11T09:30:00Z' });
   assert.equal(got[2]!.owner_message, undefined);
 });
+
+
+test('per-owner carries only a formal owner message for the current project, dispatch and round', async (t) => {
+  const f = new Fixture('wi_owner');
+  t.after(() => f.cleanup());
+  await f.call('hub.get', { wi: 'wi_other' });
+  const base = { from: 'owner', text: 'go', by: 'alice', at: '2099-11-11T09:30:00Z',
+    ref: { wi: f.wi, step: 'build' }, source: 'user', project: 'proj', workItem: f.wi, step: 'build',
+    dispatch: { step: 'build', round: 1, session: 's' } };
+  f.messages.set('ok', base);
+  f.attrs = ['integration'];
+  const write = (id: string) => ({ target: 'wi_s', name: 'integration', value: { state: 'merged' }, per_owner: id });
+  assert.equal((await f.call('hub.attrs', write('ok'))).code, 200);
+  const bad: Record<string, typeof base> = {
+    human: { ...base, from: 'user:owner@localhost' },
+    agent: { ...base, source: 'agent' },
+    project: { ...base, project: 'other' },
+    round: { ...base, dispatch: { step: 'build', round: 2, session: 's' } },
+    session: { ...base, dispatch: { step: 'build', round: 1, session: 'other' } },
+    step: { ...base, step: 'other' },
+  };
+  for (const [id, message] of Object.entries(bad)) {
+    f.messages.set(id, message);
+    assert.equal((await f.call('hub.attrs', write(id))).code, 400, id);
+  }
+});

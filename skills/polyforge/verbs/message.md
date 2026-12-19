@@ -34,10 +34,17 @@ pf msg inbox [--since <id>] [--unread] [--project NAME]
 pf msg ack --id <id> [--reply <text>] [--project NAME]
 ```
 
-Use `session:<id>` or `butler:<project>` for an agent. A step can only
-send to its own `butler`. Preserve the message ID for an owner decision.
-A question alone does not park a run. Distinguish `ack --id` in the
-mailbox from the conversation read cursor below. Never invent an answer.
+Use a concrete `agent:<uuid>@localhost` or `session:<id>` address, or the
+project's `butler:<project>` while it resolves to its ready bound instance.
+Ordinary human mail uses `user:owner@localhost` and never the formal `owner`
+address; `--to owner` is the formal question path for the butler. An
+interactive Agent is attributed by its active Station session, not as the
+owner, and a stale marker is refused. A step can only send to its own
+`butler`. Preserve the message ID for an owner decision. A question alone
+does not park a run. Distinguish `ack --id` in the mailbox from the
+conversation read cursor below. Delivery status is separate from read
+acknowledgement; failed delivery notifies the sender once. Never invent an
+answer.
 
 ## Command
 

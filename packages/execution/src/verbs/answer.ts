@@ -272,10 +272,11 @@ export function ownerMessageLine(a: Partial<protocol.OwnerMessageAck>): string {
   const head = `message recorded for step ${a.step ?? ''} (dispatch ${String(a.spawn_n ?? 0)}, at ${a.at ?? ''}): `;
   if (a.disposition === 'wake') return head + 'the parked work item is woken — ' + wakeLine(a.wake ?? '');
   if (a.delivered) return head + "delivered to the step's agent";
-  if (a.disposition === 'resume' && a.note) return head + 'the step process did not take it (' + a.note + "); the step's next dispatch carries it";
-  if (a.disposition === 'resume') return head + "no step process is alive; the step's next dispatch carries it";
-  if (a.disposition === 'queued') return head + "queued by the step process (a turn is running); delivered at the turn's next boundary";
-  return head + 'accepted by the step process; delivery confirmation pending';
+  if (a.disposition === 'failed') return head + 'the dispatch ended before delivery; the answer was not delivered';
+  if (a.disposition === 'resume' && a.note) return head + 'the step process did not take it (' + a.note + "); the answer stays pending for this dispatch only";
+  if (a.disposition === 'resume') return head + "no step process is alive; the answer stays pending for this dispatch only and is not sent to another generation";
+  if (a.disposition === 'queued') return head + "queued by the step process (a turn is running); delivered only if this dispatch echoes it before closing";
+  return head + 'accepted by the step process; delivery confirmation pending for this dispatch';
 }
 
 /** Go wakeLine: how a woken park continues. */

@@ -15,7 +15,7 @@ const stepA = { kind: 'step' as const, address: agentA, dispatch: { step: 'revie
 const otherB = { kind: 'agent' as const, address: agentB };
 const user = { kind: 'user' as const };
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
   const state = mkdtempSync(join(tmpdir(), 'mail-local-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
   const events: { topic: string; kind: string; data: unknown }[] = [];
@@ -33,6 +33,7 @@ function fixture(t: TestContext) {
     admitMail(input) { calls.push({ address: input.address, id: input.message.id }); return admit(input); },
     echoed() { return echoed; },
     validateReply: input => validate?.(input),
+    ...extra,
   });
   return {
     state, events, calls, start, service: start(),
@@ -62,6 +63,7 @@ test('ordinary mail uses user:owner@localhost apart from the formal owner decisi
   assert.equal(rows(state, `session:${idA}`)[0]!.to, `session:${idA}`);
   await assert.rejects(userBox.send({ to: 'owner', text: 'wrong box' }), { code: 'CORE-400' });
   const formal = await service.for({ kind: 'butler' }, scope).send('butler:red/demo', 'owner', { text: 'confirm?' });
+  assert.equal(await service.ownerMessage(scope, sent.id), undefined);
   assert.deepEqual((await userBox.inbox()).map(m => m.text), []);
   assert.deepEqual((await agentBox.inbox()).map(m => m.text), ['local hello']);
   assert.deepEqual((await service.for(user, scope).inbox('owner', { unread: true })).map(m => m.id), [formal.id]);
@@ -152,6 +154,7 @@ test('stable input ids reuse a message while ordinary replies create distinct id
   await f.service.for(user, scope).ack('owner', formal.id, 'yes');
   await f.service.for(user, scope).ack('owner', formal.id, 'yes');
   assert.deepEqual((await f.service.for({ kind: 'butler' }, scope).inbox('butler:red/demo')).map(m => m.id), [`reply:${formal.id}`]);
+  await assert.rejects(f.service.for(user, scope).ack('owner', formal.id, 'different'), { code: 'CORE-409' });
 });
 
 test('restart recovers each crash stage, checking a valid echo before re-admitting a pending input', async t => {
@@ -176,4 +179,84 @@ test('restart recovers each crash stage, checking a valid echo before re-admitti
   assert.equal(admits, 1, 'an input already echoed in history is not written again');
   assert.equal(checked > 0, true);
   assert.equal((await afterEcho.local(user).status(sent.id)).state, 'delivered');
+});
+
+
+test('a held dispatch keeps ordinary mail until release, lets a formal answer through first and claims one input at a boundary', async t => {
+  const seen: string[] = [];
+  const dispatch = { step: 'work', round: 1, session: idA };
+  let admit: MailboxPorts['admitMail'] = ({ message }) => { seen.push(message.text); return { outcome: 'accepted' }; };
+  const f = fixture(t, {
+    dispatchOf: id => id === idA ? dispatch : undefined,
+    admitMail: input => admit!(input),
+  });
+  await f.service.hold(idA);
+  const userBox = f.service.local(user);
+  const first = await userBox.send({ to: agentA, text: 'ordinary one' });
+  assert.equal(first.state, 'pending');
+  const formal = await f.service.answer(scope, { wi: 'wi_1', lane: { project: 'demo' }, step: 'work', round: 1, status: 'active', session: idA }, 'formal first', 'owner');
+  assert.deepEqual(seen, ['formal first']);
+  assert.equal(formal.delivered, false);
+  assert.equal((await f.service.local(stepA).inbox({ unread: true })).some(m => m.id === formal.id), true);
+  const second = await userBox.send({ to: agentA, text: 'ordinary two' });
+  assert.equal(seen.length, 1);
+  f.service.sessionRow(idA, { type: 'message_end', message: { role: 'user', requestId: formal.id } });
+  await f.service.resume(idA);
+  assert.deepEqual(seen, ['formal first', 'ordinary one', 'ordinary two']);
+  assert.equal((await userBox.status(second.id)).state, 'pending');
+  f.service.sessionRow(idA, { type: 'message_end', message: { role: 'user', requestId: second.id } });
+  assert.equal((await userBox.status(second.id)).state, 'delivered');
+  const picked = await f.service.takeForDispatch(idA, dispatch);
+  assert.equal(picked?.id, first.id);
+  assert.equal(await f.service.takeForDispatch(idA, { ...dispatch, round: 2 }), undefined);
+  f.service.sessionRow(idA, { type: 'message_end', message: { role: 'user', requestId: first.id } });
+  const third = await userBox.send({ to: agentA, text: 'ordinary three' });
+  await f.service.expireDispatch(idA, 'dispatch-ended', dispatch);
+  assert.equal((await userBox.status(third.id)).state, 'failed');
+  const notices = (await userBox.inbox()).filter(m => m.notice === true);
+  assert.equal(notices.length, 1);
+});
+
+test('legacy unread butler mail keeps ids, consumes after persisting, and reruns without double delivery', async t => {
+  const formal: string[] = [];
+  const f = fixture(t, {
+    formal: ({ message }) => {
+      formal.push(message.id);
+      return { address: `session:${idB}`, message: { from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope } };
+    },
+    admitMail: () => ({ outcome: 'accepted' }),
+  });
+  const butlerBox = f.service.for({ kind: 'butler' }, scope);
+  const stepBox = f.service.for({ kind: 'step', session: idA }, scope);
+  const direct = await f.service.local(user).send({ to: agentA, text: 'already resolved' });
+  const ordinary = await stepBox.send(`session:${idA}`, 'butler:red/demo', { text: 'unresolved request' });
+  const oldGen = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'old generation', generation: 1 });
+  const question = await butlerBox.send('butler:red/demo', 'owner', { text: 'confirm?' });
+  await f.service.for(user, scope).ack('owner', question.id, 'yes');
+  const replyId = `reply:${question.id}`;
+  await f.service.migrate(scope);
+  assert.deepEqual(formal, [replyId]);
+  assert.deepEqual((await butlerBox.inbox('butler:red/demo', { unread: true })).map(m => m.id), [ordinary.id, oldGen.id]);
+  await f.service.migrate(scope, { session: idB, generation: 2 });
+  const moved = rows(f.state, `session:${idB}`);
+  assert.deepEqual(moved.filter(row => row.id === replyId || row.id === ordinary.id).map(row => row.id).sort(), [ordinary.id, replyId].sort());
+  assert.equal(moved.some(row => row.id === direct.id || row.id === oldGen.id), false);
+  assert.equal((await butlerBox.inbox('butler:red/demo', { unread: true })).length, 0);
+  assert.equal(rows(f.state, `session:${idA}`).some(row => row.id === direct.id), true);
+  const notices = rows(f.state, `session:${idA}`).filter(row => row.id === `failure:${oldGen.id}`);
+  assert.equal(notices.length, 1);
+  await f.service.migrate(scope, { session: idB, generation: 2 });
+  assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === ordinary.id).length, 1);
+  assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === replyId).length, 1);
+});
+
+
+test('a logical butler address resolves to its ready bound session before delivery', async t => {
+  const f = fixture(t, {
+    resolveButler: scope => scope.project === 'demo' ? `session:${idB}` : undefined,
+    admitMail: () => ({ outcome: 'accepted' }),
+  });
+  const sent = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'ask' });
+  assert.equal(sent.state, 'pending');
+  assert.equal(rows(f.state, `session:${idB}`).some(row => row.id === sent.id && row.from === `session:${idA}`), true);
 });

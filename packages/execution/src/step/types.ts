@@ -9,6 +9,7 @@ export interface StepJob {
   /** the dispatch's spawn ordinal (Go attempt = the spawn journal's spawn_n) */
   attempt: number;
   capsuleDir: string;
+  session?: string;
 }
 
 export type StepHub = Pick<
@@ -21,5 +22,6 @@ export type StepHub = Pick<
 export interface StepHubContext {
   hub: StepHub;
   envDeploy?(req: StepDeployRequest): Promise<StepDeployAnswer>;
-  message?(id: string, project: string): Promise<{from: string; at: string; text: string; ref?: {wi?: string; step?: string}; by?: string} | undefined>;
+  message?(id: string, project: string): Promise<{from: string; at: string; text: string; ref?: {wi?: string; step?: string}; by?: string; source?: string;
+    hub?: string; project?: string; workItem?: string; step?: string; dispatch?: {step?: string; round?: number; session?: string}; generation?: number} | undefined>;
 }

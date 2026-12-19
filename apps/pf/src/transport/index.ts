@@ -17,6 +17,14 @@ export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer
 // The call over any engine transport and its wire errors live in the execution package;
 // this file keeps only the CLI's own socket dialer and the AIHub proxy over it.
 
+/** Interactive sessions carry their station session id on mailbox requests; step, butler and task tokens keep their own identity. */
+export function withStationSession(engine: EngineTransport, env: Readonly<Record<string, string | undefined>>): EngineTransport {
+  const session = (env.PF_STATION_SESSION ?? '').trim();
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session);
+  if (!uuid || env.PF_WI_ID || env.PF_TASK_ID || env.PF_STEP_TOKEN || env.PF_BUTLER_TOKEN) return engine;
+  return { request: req => engine.request({ ...req, headers: { ...req.headers, 'X-Pf-Station-Session': session } }) };
+}
+
 /** The station transport's options. */
 export interface UdsOptions {
   socket: string;

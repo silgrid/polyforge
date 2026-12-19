@@ -12,18 +12,29 @@ Settings tests that mount the station, exercise the in-process pf fixture or run
 Its `bus` is the same bus passed to `createStation` for page watches. Only a local
 user can poll `GET /events`. `mailbox: { service, scope }` binds a project-scoped
 mailbox: `POST /msg/send` derives the sender from the caller, including a step's
-session; `GET /msg/inbox` and `POST /msg/ack` are for users and butlers. Only
+session; `GET /msg/inbox` and `POST /msg/ack` are for users and butlers. On the
+socket route an interactive Agent's `PF_STATION_SESSION` header is verified against
+an active interactive Station instance and labels the sender `session:<id>`; a stale
+or malformed marker is refused rather than treated as the owner. A local human
+without that marker sends as `user:owner@localhost`; ordinary mail never carries the
+formal `owner` address. Only
 signed-in pages (including devices) read `GET /api/inbox?for=owner&since=…`
 and answer with `POST /api/inbox/ack` (`{id, reply?}` → `{ok:true}`).
 Use `client(transport)(ownerInbox.list, {query:'for=owner&unread=true'})`
 and `client(transport)(ownerInbox.ack, {body:{id,reply}})` from `@polyforge/contract`.
 The page cannot choose another sender; the same mailbox acknowledges socket
 and HTTP calls. User conversations keep their original team-message routes.
-The station's mailbox test wiring also binds the new local delivery path
-(`service.local`, `status`, `admitMail`, `echoed`, `validateReply`) to the
-session service and emits `msg.status` delivery rows for `mailbox/<address>`;
-production routes and the old butler listener stay on their existing path until
-the atomic switch, and remote agent addresses are refused.
+The station wires every mailbox path to the session service: `admitMail` uses the
+session admission point (resuming a stopped ordinary session with its interactive
+profile, attaching a bound butler, validating an active Step dispatch) and
+`onAvailable` retries deferred pending mail; `echoed` and `validateReply` check
+history and source dispatch. Mailbox events are `msg.received`, `msg.status` and
+`msg.ack`; buffered Step mail passes through `hold`, formal owner answers replay
+before the brief, and ordinary mail opens only after the brief is accepted. The
+project Driver consumes workflow events only and has no mailbox subscription,
+acknowledgement or snapshot. Unread logical-butler mail migrates by source
+with its original id and idempotent consumption, and remote agent addresses are
+refused.
 
 For a scenario, `src/assemble-scenario.ts` exports `assembleScenario(options,
 {bus, mailbox:{service,scope}, workflow:{workspace,project,hub,factory,version}})`.

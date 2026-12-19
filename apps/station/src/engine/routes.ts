@@ -6,7 +6,7 @@ import { readPiModels } from '@polyforge/settings';
 import { candidatePicks, jobTicket, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
   transcript, type Connection } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
-import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal } from '@polyforge/messaging';
+import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
 import { record, type Data } from '../http.ts';
@@ -28,36 +28,115 @@ function route(op: Operation, handle: (call: Call) => Promise<unknown> | unknown
   return bindSocket<Context>(op, 'cell', deps => async req => result(await handle({ c: deps.connection(req.hub!),
     services: deps.services, body: input(req.body), query: new URLSearchParams(req.rawQuery), req })));
 }
-function mail({ req, c, services, body, query }: Call) {
+function requestedProject({ c, body, query }: Call): string {
+  return String(body.project ?? query.get('project') ?? (c.projects.rows.size === 1 ? [...c.projects.rows.keys()][0] : ''));
+}
+function optionalScope(call: Call): Project | undefined {
+  const project = requestedProject(call);
+  if (!project) return undefined;
+  if (!call.c.projects.rows.has(project)) throw bad('Expected a mapped project');
+  return { hub: call.c.hub, project };
+}
+type MailContext = { kind: 'step' | 'butler' | 'user' | 'agent'; address: LocalAddress; scope?: Project;
+  principal?: MailPrincipal; session?: string };
+type MailCall = MailContext;
+function mail(call: Call): MailContext {
+  const { req, c, services, body, query } = call;
   const who = req.identity;
-  const project = who.kind === 'user' ? String(body.project ?? query.get('project') ?? (c.projects.rows.size === 1 ? [...c.projects.rows.keys()][0] : '')) : who.claims.project;
+  if (who.kind === 'user') {
+    const marker = req.headers['x-pf-station-session'];
+    if (marker !== undefined && marker.trim() !== '') {
+      const id = marker.trim();
+      const session = services.sessions.store.sessions.get(id);
+      if (!session || !services.sessions.hosts.has(id) || session.dispatch === 'step' || session.kind === 'butler' || session.butler) {
+        throw new PfError('AUTH-403', 'Invalid station session marker.');
+      }
+      const scope = optionalScope(call) ?? (() => {
+        const project = c.projectOf(id);
+        return project && c.projects.rows.has(project) ? { hub: c.hub, project } : undefined;
+      })();
+      return { kind: 'agent' as const, address: `session:${id}` as LocalAddress, session: id, scope };
+    }
+    const scope = optionalScope(call);
+    return { kind: 'user' as const, address: 'owner' as LocalAddress, scope };
+  }
+  const project = String(who.claims.project ?? '');
   if (!project || !c.projects.rows.has(project)) throw bad('Expected a mapped project');
   const scope = { hub: c.hub, project };
-  const principal: MailPrincipal = who.kind === 'step' ? { kind: 'step', session: who.claims.session! } :
-    who.kind === 'butler' ? { kind: 'butler' } : { kind: 'user' };
-  const address: LocalAddress = principal.kind === 'step' ? `session:${principal.session}` : principal.kind === 'butler' ? butlerAddress(scope) : 'owner';
-  return { address, box: services.mailbox.for(principal, scope), scope };
+  const principal: MailPrincipal = who.kind === 'step' ? { kind: 'step', session: who.claims.session! } : { kind: 'butler' };
+  const address: LocalAddress = principal.kind === 'step' ? `session:${principal.session}` : butlerAddress(scope);
+  return { kind: who.kind as 'step' | 'butler', address, scope, principal, session: who.kind === 'step' ? who.claims.session! : undefined };
+}
+function formalBox(call: Call, ctx: MailContext) {
+  if (!ctx.scope) throw bad('Expected a mapped project');
+  const principal: MailPrincipal = ctx.kind === 'step' ? { kind: 'step', session: ctx.session! } :
+    ctx.kind === 'butler' ? { kind: 'butler' } : { kind: 'user' };
+  return { address: ctx.address, scope: ctx.scope, box: call.services.mailbox.for(principal, ctx.scope) };
 }
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
-  route(socket.msgSend, call => {
-    const { address, box, scope } = mail(call);
+  route(socket.msgSend, async call => {
+    const ctx = mail(call);
     const { to, from } = call.body;
-    if (from !== undefined && from !== address) throw new PfError('AUTH-403', 'Wrong sender');
     if (typeof to !== 'string') throw bad('Expected message address');
-    return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, call.body as Content);
+    if (from !== undefined && from !== ctx.address && !(ctx.kind === 'user' && from === 'user:owner@localhost')) {
+      throw new PfError('AUTH-403', 'Wrong sender');
+    }
+    const content = call.body as Content;
+    if (ctx.kind === 'step' || ctx.kind === 'butler') {
+      const { address, box, scope } = formalBox(call, ctx);
+      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, content);
+    }
+    let target = to;
+    if (to === 'butler') {
+      if (!ctx.scope) throw bad('Expected a mapped project');
+      target = butlerAddress(ctx.scope);
+    }
+    if (ctx.kind === 'agent') {
+      const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
+        to: target, text: content.text, ...(content.ref && { ref: content.ref }),
+        ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
+      return { id: sent.id };
+    }
+    if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
+    const sent = await call.services.mailbox.local({ kind: 'user' }).send({
+      to: target, text: content.text, ...(content.ref && { ref: content.ref }),
+      ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
+    return { id: sent.id };
   }),
   route(socket.msgInbox, call => {
-    const { address, box } = mail(call);
+    const ctx = mail(call);
     const target = call.query.get('for');
+    const query = { unread: call.query.get('unread') === 'true', since: call.query.get('since') ?? undefined };
+    if (ctx.kind === 'agent') {
+      if (target && target !== ctx.address) throw new PfError('AUTH-403', 'Mailbox out of scope');
+      return call.services.mailbox.local({ kind: 'agent', address: ctx.address }).inbox(query);
+    }
+    if (ctx.kind === 'user' && !call.query.get('project') && !target) {
+      return call.services.mailbox.local({ kind: 'user' }).inbox(query);
+    }
+    const { address, box } = formalBox(call, ctx);
     if (target && target !== address) throw new PfError('AUTH-403', 'Mailbox out of scope');
-    return box.inbox(address, { unread: call.query.get('unread') === 'true', since: call.query.get('since') ?? undefined });
+    return box.inbox(address, query);
   }),
-  route(socket.msgAck, call => {
-    const { scope, box, address } = mail(call);
+  route(socket.msgAck, async call => {
+    const ctx = mail(call);
     const { id, reply: text } = call.body;
     if (typeof id !== 'string' || (text !== undefined && typeof text !== 'string')) throw bad('Expected id and optional reply');
+    if (ctx.kind === 'agent') {
+      const box = call.services.mailbox.local({ kind: 'agent', address: ctx.address });
+      return typeof text === 'string' ? box.reply(id, { text }) : box.read(id).then(() => ({}));
+    }
+    if (ctx.kind === 'user') {
+      if (ctx.scope) {
+        const found = await call.services.mailbox.message(ctx.scope, id);
+        if (found) return ownerReply(call.services, ctx.scope, id, text);
+      }
+      const box = call.services.mailbox.local({ kind: 'user' });
+      return typeof text === 'string' ? box.reply(id, { text }) : box.read(id).then(() => ({}));
+    }
+    const { scope, box, address } = formalBox(call, ctx);
     return address === 'owner' ? ownerReply(call.services, scope, id, text) : box.ack(address, id, text);
   }),
   route(socket.postStepCall, ({ c, req, body }) => {

@@ -5,11 +5,11 @@ Use one `createBus()` per station. Pass `bus.publish` to sessions and `bus` to t
 - `wi/<hub>/<project>`: `wi.ready`, `wi.submitted`, `wi.held`
 - `run/<hub>/<wi>`: guard changes including `step.handed_off`, `step.ended`, `step.overtime`, `tool.done`, `run.recovered`, `landing.lost`
 - `session/<id>`: `session.row`, `step.ended`, `step.stalled`, `step.model_wait`, `step.overtime`
-- `mailbox/<address>`: `msg.to.butler` for a butler message
+- `mailbox/<address>`: `msg.received`, `msg.status` and `msg.ack` for mailbox state
 - `butler/<hub>/<project>`: project wakeups
 - `host`: `slots.changed`; `hub/<name>`: `hub.heartbeat`
 
-Station assembly calls `bindEventSources(bus, {guard, slots, sessions, principal})` in `apps/station/src/events.ts` for `run`, `host` and `session` snapshots. Call its `submitted(hub, project, wi)` after a submit is accepted and `progress(hub, wi, data)` for step progress. Give `HubPorts.publish` the same `bus.publish` to report heartbeat outcomes. Mailbox and butler register their own sources.
+Station assembly calls `bindEventSources(bus, {guard, slots, sessions, principal})` in `apps/station/src/events.ts` for `run`, `host` and `session` snapshots. Call its `submitted(hub, project, wi)` after a submit is accepted and `progress(hub, wi, data)` for step progress. Give `HubPorts.publish` the same `bus.publish` to report heartbeat outcomes. Mailbox registers its source; project butler snapshots cover workflow state only.
 
 Register `bus.snapshotOf('run', async topic => …)` once at assembly, reading the owning service, not a cache. A more specific slash-delimited prefix wins. A notification-only topic with no source has a null snapshot. Subscribe with `bus.subscribe(topics, since, receive, onError)`; call the returned function to unsubscribe. `since` is null on first use and otherwise the last received `{epoch, seq}` for the same selection. An initial, stale (>10,000 events behind), or foreign cursor yields a reset with `snapshot` keyed by topic and a cursor taken **before** reading. Changes during the read follow it; treat notifications as invalidations, not increments. A failed snapshot ends the subscription; reconnect with the previous cursor.
 

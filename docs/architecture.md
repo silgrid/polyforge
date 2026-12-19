@@ -185,6 +185,25 @@ letters or digits, generated once and stored in `daemon-id` when neither a
 persisted nor an explicit id exists; the display name remains separate, and
 existing persisted ids keep priority.
 
+## Station mailbox switch
+
+Station owns one `createMailbox` instance with banked admission: ordinary stopped
+sessions resume through the interactive profile, a butler attaches through its bound
+project driver, and a Step accepts input only for the current bound, active,
+non-handed-off dispatch. Deferred pending mail waits on the session service's
+`onAvailable`; no caller pre-reads busy. A Step holds ordinary mail until its brief is
+accepted, while a formal owner answer may open the first round and the brief remains a
+required input ahead of ordinary mail. A continuable Step's normal response boundary
+asks execution to validate the live dispatch and messaging to claim one matching
+pending input; the claim excludes concurrent flush and a closed dispatch expires
+remaining input without crossing into another round. Driver processes workflow event
+batches, merge windows, handbooks and recovery events only; it holds no mailbox
+subscription, snapshot or acknowledgement. The socket message route derives sender
+identity from the verified active interactive session, step or butler dispatch, or the
+local CLI user, so ordinary mail cannot carry the formal `owner` address. Unread
+logical-butler mail moves by source with its original id, persisting the destination
+before acknowledging the source.
+
 ## Execution model
 
 1. **Assemble.** The station shares one event bus, session service, mailbox

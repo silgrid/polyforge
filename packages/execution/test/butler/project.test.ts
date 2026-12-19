@@ -46,7 +46,6 @@ function setup(t: TestContext) {
   }
   const options: ButlerOptions = {
     ...scope, root, handbook, machine: 'a', bus, guard,
-    mailbox: { address: 'butler:local/toy', box: { async inbox() { return []; }, async ack() {} } },
     queue: { async ready(project, machine) { reads.push([project, machine]); return rows; } },
     capabilities: () => ({ declared: new Set(['gpu']), have: new Set() }),
     async turn(input) { turns.push(input); }, onError: error => errors.push(error),
@@ -85,32 +84,33 @@ test('the project wake list excludes progress, normal tools, slot churn and hear
   assert.deepEqual(x.errors, []);
 });
 
-test('busy rounds drain as one later turn and a failed delivery retries without losing mail', async t => {
+test('busy work drains as one later event batch and a failed delivery retries without losing events', async t => {
   const x = setup(t);
   const gate = Promise.withResolvers<void>();
-  const ack: string[] = [];
-  x.options.mailbox.box.ack = async (_, id) => { ack.push(id); };
+  await x.open('a');
+  await x.open('b');
+  await x.guard.apply('a', { kind: 'step.started', step: 'probe', session: 's1' });
   x.options.turn = async input => {
     x.turns.push(input);
     if (x.turns.length === 1) await gate.promise;
     if (x.turns.length === 2) throw new Error('offline');
   };
   await x.start();
-  const mail = (id: string) => x.notify('mailbox/butler:local/toy', 'msg.to.butler', { id, text: 'ask' });
-  mail('m1');
+  const event = (wi: string, kind: string) => x.notify(`run/local/${wi}`, kind, { wi });
+  event('a', 'step.handed_off');
   await tick(t);
-  mail('m2');
-  await tick(t, 30_000);
-  mail('m3');
   assert.equal(x.turns.length, 1);
-  assert.deepEqual(ack, []);
+  event('b', 'step.ended');
+  await tick(t, 10_000);
   gate.resolve();
   await setImmediate();
+  await tick(t, 10_000);
   assert.equal(x.turns.length, 2);
-  assert.deepEqual(ack, ['m1']);
-  await tick(t);
-  assert.equal(x.turns[2].events.length, 2);
-  assert.deepEqual(ack, ['m1', 'm2', 'm3']);
+  await tick(t, 20_000);
+  assert.equal(x.turns.length, 3);
+  assert.equal(x.turns[2].events.length, 1);
+  assert.equal(x.turns[2].events[0].kind, 'step.ended');
+  assert.equal(x.turns[2].events[0].wi, 'b');
   assert.equal(x.errors.length, 1);
 });
 
@@ -191,7 +191,7 @@ test('ready discovery revisits only tickets explicitly returned for a new plan',
   assert.deepEqual(x.turns.flatMap(turn => turn.events.map(e => [e.kind, e.wi])), [['wi.submitted', 'draft']]);
 });
 
-test('restart combines only idle runs, unclaimed work and unread mail, using the local handbook', async t => {
+test('restart combines only idle runs and unclaimed work, using the local handbook', async t => {
   const x = setup(t);
   x.options.handbook.read = async () => 'local handbook';
   for (const wi of ['idle', 'running', 'parked']) await x.open(wi);
@@ -199,13 +199,11 @@ test('restart combines only idle runs, unclaimed work and unread mail, using the
   await x.guard.apply('parked', { kind: 'decision', action: 'park', why: 'wait' }, x.guard.get('parked'));
   x.set(row('idle'), row('parked'), row('running'), row('new'));
   x.options.settings = { auto_start: true };
-  x.options.mailbox.box.inbox = async () => [{ ...scope, id: 'owner', text: 'go', read: false,
-    at: '', from: 'owner', to: x.options.mailbox.address }];
   const b = await x.start();
   await tick(t);
   assert.equal(x.turns[0].autoStart, true);
   assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
-  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['msg.to.butler', 'run.recovered', 'wi.ready']);
+  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['run.recovered', 'wi.ready']);
   assert.match(x.turns[0].prompt, /local handbook/);
   assert.doesNotMatch(x.turns[0].prompt, /running|parked|factory handbook/);
   b.stop();

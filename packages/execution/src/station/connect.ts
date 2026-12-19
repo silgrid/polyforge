@@ -288,7 +288,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       // Cancel already revoked the session. The guard's fail decision is local.
       claims.forget(wi);
     },
-    stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.message({ hub, project }, id), envDeploy }),
+    stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id), envDeploy }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch(wi, step, round) {
       const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });

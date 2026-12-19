@@ -340,11 +340,13 @@ at aihub — a status change, a claim, a session end — refreshes at once).
 ### Decision feed
 
 Read the ticket comments for decisions and evidence IDs. Use `pf watch`
-for current progress. An agent mailbox addresses a session or butler across
-harnesses; the project butler can ask the owner and park the item. A step
-can message its own butler. `pf answer` delivers to a running session or
-routes the owner's answer back to the butler. Sending a question does not
-by itself change the ticket's state. Cancellation needs owner consent.
+for current progress. An agent mailbox addresses a concrete session or a bound
+butler across harnesses; ordinary mail keeps `user:owner@localhost` separate from
+the formal `owner` decision box. The project butler can ask the owner and park the
+item. A step can message its own butler. `pf answer` records a formal owner answer
+for the current dispatch or routes it to the butler when no step is running; a pending
+answer stays with that dispatch and is not promised to another generation. Sending a
+message does not by itself change the ticket's state. Cancellation needs owner consent.
 
 ## Unattended mode — when a work item merges with no human in the loop
 

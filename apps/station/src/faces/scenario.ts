@@ -58,10 +58,19 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
       if (!localAddress(target)) throw new PfError('CORE-400', 'Invalid mailbox address.');
       return calls.inbox(target, { since: query.get('since') ?? undefined, unread: query.get('unread') === 'true' });
     }
-    bind(op('socket', 'POST /msg/send', ['user', 'step', 'butler']), (p, body) => {
+    bind(op('socket', 'POST /msg/send', ['user', 'step', 'butler']), async (p, body) => {
       const { address, calls } = box(p);
-      if (body.from !== undefined && body.from !== address) throw new PfError('AUTH-403', 'Mailbox out of scope.');
+      if (body.from !== undefined && body.from !== address && !(p.kind === 'user' && body.from === 'user:owner@localhost')) {
+        throw new PfError('AUTH-403', 'Mailbox out of scope.');
+      }
       if (typeof body.to !== 'string') throw new PfError('CORE-400', 'Invalid mailbox address.');
+      if (p.kind === 'user') {
+        if (body.to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
+        const sent = await service.local({ kind: 'user' }).send({
+          to: body.to, text: String(body.text ?? ''), ...(body.ref ? { ref: body.ref as Content['ref'] } : {}),
+          ...(body.options ? { options: body.options as Content['options'] } : {}), scope });
+        return { id: sent.id };
+      }
       return calls.send(address, body.to as Address, body as Content);
     });
     bind(op('socket', 'GET /msg/inbox', ['user', 'butler']), (p, _, query) => inbox(p, query));

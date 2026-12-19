@@ -21,10 +21,11 @@ for (const harness of ['pi', 'claude'] as const) {
         async deliver(text, mode) { sends.push(`${mode}:${text}`); }, async abort() {}, close() {},
       };
     } };
-    const { sessions, mailbox, slots, bus } = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+    const { sessions, mailbox, slots, bus, hubs: services_hubs } = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
     const scope = { hub: 'demo', project: 'sample' };
     const guard = new Guard({ root: join(state, 'tickets'), hub: scope.hub, bus, slots, stepTimeoutMs: 0,
       stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
+    (services_hubs as Map<string, unknown>).set(scope.hub, { guard, turnLimits: () => ({}), projectOf: () => scope.project });
     const { id } = await sessions.start(owner, { cwd: state, harness, profile: { kind: 'step', env: {} } });
     t.after(async () => { sessions.stop(owner, { id }); await guard.close(); await rm(state, { recursive: true, force: true }); });
     await guard.open('wi_test', { project: scope.project, header: { lane: 'fixture', steps: [{ id: 'fix', run: 'session' }] } }, {});
@@ -35,15 +36,20 @@ for (const harness of ['pi', 'claude'] as const) {
     assert.equal(receipt.disposition, 'queued');
     assert.equal(receipt.delivered, false);
     assert.deepEqual(sends, [`${harness === 'pi' ? 'followUp' : 'steer'}:please continue`]);
+    const sender = mailbox.local({ kind: 'agent', address: 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@localhost' });
+    await sender.send({ to: `agent:${id}@localhost`, text: 'agent note' });
+    assert.equal(sends.at(-1), `${harness === 'pi' ? 'followUp' : 'steer'}:agent note`);
     const lookup = () => mailbox.message(scope, receipt.id);
     const message = await lookup();
     assert.equal(message?.by, 'usr_root');
     assert.deepEqual(message?.ref, { wi: 'wi_test', step: 'fix' });
     assert.equal(message?.read, false);
     echo('unrelated');
-    assert.equal((await lookup())?.read, false);
+    assert.equal((await lookup())?.status, 'pending');
     echo('please continue');
-    assert.equal((await lookup())?.read, true);
+    const delivered = await lookup();
+    assert.equal(delivered?.status, 'delivered');
+    assert.equal(delivered?.read, false);
     const rows = sessions.history(owner, { id }).rows;
     assert.equal(rows.filter(row => row.kind === 'message' && row.message.requestId === receipt.id && row.message.text === 'please continue').length, 1);
     const view = transcript(guard, sessions, run.wi, new URLSearchParams('step=fix&round=1&after=2&limit=1&max_chars=6'));
@@ -51,5 +57,9 @@ for (const harness of ['pi', 'claude'] as const) {
     assert.equal(view.entries?.[0].kind, 'text');
     assert.equal(view.entries?.[0].full_chars, 15);
     assert.equal(view.entries?.[0].truncated, true);
+    await guard.apply('wi_test', { kind: 'step.handed_off', session: id });
+    const late = await sender.send({ to: `agent:${id}@localhost`, text: 'after handoff' });
+    assert.equal(late.state, 'failed');
+    assert.equal((await sender.inbox()).filter(m => m.notice === true).length >= 1, true);
   });
 }

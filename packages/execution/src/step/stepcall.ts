@@ -79,7 +79,7 @@ export function productionSteps(cell: ProductionSteps): StepServices {
         throw new PfError(ERROR_CODES.ErrDaemonInternal, `Call was not run: ${error}`);
       }
       const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub ?? { verbs: [] };
-      const j = { wi, project, step, attempt: round, capsuleDir, slug: String(run.lane.slug ?? ''), model: started.change.model ?? '' };
+      const j = { wi, project, step, attempt: round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model: started.change.model ?? '' };
       const sc: StepCall = { j, cell, started: started.at, call, grants, previous: writes(lines, round) };
       let outcome = 'failed', code: string | undefined, error: string | undefined;
       try {

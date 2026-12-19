@@ -1,19 +1,31 @@
 # Agent mailboxes
 
-`@polyforge/messaging` exports `createMailbox({state, bus, projectOf, deliver})`.
+`@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
+deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf, formal})`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
-its `{hub, project}` including stopped sessions. Bind `deliver` to the session service:
-sample `sessions.hosts.get(input.id)?.status().running` before awaiting
-`sessions.deliver(principal, input)` and return `'queued'` if busy, otherwise void.
+its `{hub, project}` including stopped sessions. `admitMail` is the Station's admission
+of one stored message: it resumes a stopped ordinary session through its interactive
+profile, attaches a bound butler, validates an active Step dispatch, and otherwise calls
+the session service's `admit` (never pre-reading busy); accepted, deferred and explicit
+failure stay distinct. `available` subscribes to the session service's `onAvailable` so
+a deferred pending message retries when that instance can accept input. `echoed` checks
+the session history before an unconfirmed pending input is written again. A failed
+message sends one system notice to the original sender and never recurses.
+
 Forward `session.row` events to `service.sessionRow(sessionId, event)`: only a user
-`message_end` with the original `requestId` confirms delivery. After `sessions.resume`,
-await `service.resume(id)` **before** the first new prompt to replay unconfirmed mail
-using the same ids. Failed delivery sends a separate notice to the project butler.
+`message_end` whose `requestId` matches a stored input confirms delivery, setting
+`delivered` without marking it read. A Step holds its ordinary mail while the brief is
+not yet accepted; `resume(id, 'formal')` replays formal owner answers before the brief,
+and `resume(id)` releases the held ordinary queue. For a continuable Step, execution
+validates the live dispatch and calls `takeForDispatch(id, dispatch)`; a claimed input is
+excluded from flush until its echo confirms it, and `expireDispatch` fails anything still
+pending when the dispatch closes.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
-returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Only the user
-(`{kind:'user'}`, sender `owner`) may address anyone. A butler may send to owner,
-other butlers and its project's sessions and read/ack only its own box. A step
+returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
+mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete
+`session:<id>`; ordinary mail never uses the formal `owner` address. A butler may send
+to owner, other butlers and its project's sessions and read/ack only its own box. A step
 (`{kind:'step', session:id}`) may only send from `session:<id>` to its project butler.
 Do not expose the service's resume or bus snapshot hooks as step operations.
 
@@ -23,9 +35,10 @@ Do not expose the service's resume or bus snapshot hooks as step operations.
   unread `owner` messages. `ack(address,id,reply?)` optionally sends a reply carrying
   the original work item and step, then marks the message read.
 - Subscribe to `mailbox/<address>`; initial/reset snapshots are unread `Message[]`.
-  Butler arrivals publish `msg.to.butler` with the message, other arrivals
-  `msg.received`; `msg.ack` carries `{id}`. Acknowledge handled messages so a reset
-  can pick up outstanding work. The durable source is `mailbox/<escaped-address>.jsonl`.
+  Every arrival publishes `msg.received` with the message, delivery state changes
+  publish `msg.status`, and `msg.ack` carries `{id}`. Acknowledge handled messages so
+  a reset can pick up outstanding work. The durable source is
+  `mailbox/<escaped-address>.jsonl`.
 
 ## Directory and addresses
 
@@ -69,19 +82,31 @@ never triggers another failure notification.
 `local.reply(id, {text, inputId?})` looks up the original message's concrete
 sender instance and source dispatch, rejects missing or stale targets, and
 creates a fresh id for each ordinary reply unless the same input id is retried;
-formal owner questions keep their one-reply `ack` path. Only the original sender
-or recipient may query status. Cross-machine legacy business delivery and replay
-stay on the project group; new remote agent addresses are refused before any
+formal owner questions keep their one-reply `ack` path, and a consumed card
+refuses a different reply. Only the original sender or recipient may query
+status. Cross-machine business delivery and replay stay on the project group and
+enter the same receive path; new remote agent addresses are refused before any
 group write or replay.
+
+`migrate(scope, target?)` moves unread mail from a logical butler box: a formal
+owner message is routed through the Station's `formal` callback into the current
+execution target, while an unresolved ordinary request moves to the ready bound
+butler instance. A resolved `session:<id>` box is never rewritten. The original
+id is kept, the destination is persisted before the source record is
+acknowledged, and a rerun neither duplicates nor re-delivers it; a message naming
+a superseded generation fails and notifies its sender.
 
 ## Station lookups
 
 `service.questions(scope, wi)` selects unread owner cards for one ticket. The user
 can reply to a specific card via `ack`. `service.answer(scope, run, text, by)` records
-the writer supplied by the station and sends verbatim to the current session,
-or answers the latest open card for the ticket
-when there is no session. With neither, it addresses the project butler.
+the writer supplied by the station and sends verbatim as a formal owner input to the
+current session with its dispatch, or answers the latest open card for the ticket
+when there is no session. With neither, it addresses the project butler. A pending or
+failed formal answer reports that disposition instead of promising another dispatch.
 Only the caller can resume a parked run; a message does not change execution state.
+`service.ownerMessage(scope, id)` returns a stored message only when it is a formal
+owner input in scope.
 
 `service.message(scope, id)` also finds acknowledged messages after restart.
 `service.ownerMessage(hub, id, project?)` returns the guard's `{from:'owner', wi}`

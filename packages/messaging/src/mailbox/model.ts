@@ -26,6 +26,7 @@ export type Message = Content & {
   replyTo?: string;
   source?: MailSource;
   dispatch?: MailDispatch;
+  toDispatch?: MailDispatch;
   workItem?: string;
   step?: string;
   generation?: number;
@@ -50,6 +51,7 @@ export type LocalSendInput = Content & {
   workItem?: string;
   step?: string;
   dispatch?: MailDispatch;
+  toDispatch?: MailDispatch;
   generation?: number;
   replyTo?: string;
   inputId?: string;

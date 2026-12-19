@@ -6,6 +6,7 @@ import { finish, finishRead, finishLine, printTable } from '../../render/index.t
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/messaging';
 import { socket } from '@polyforge/contract';
 import { stationClient } from '@polyforge/execution';
+import { withStationSession } from '../../transport/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
@@ -47,7 +48,7 @@ const msgVerb: Verb = {
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
         if (/^(?:owner(?:@|$)|butler(?:$|:)|session:)/.test(to.value)) {
           if (left.length || replyTo.value || !(text.value || title.value)) throw new Error('msg send: expected a message or question');
-          const raw = await stationClient(await cli.engine())(socket.msgSend, { body: {
+          const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
             to: to.value, text: [title.value, text.value].filter(Boolean).join('\n'), project: project.value || undefined,
             ref: about.value ? { wi: about.value } : undefined,
             options: options.items.length ? options.items.map((label, i) => ({ id: String(i + 1), label })) : undefined,
@@ -99,7 +100,7 @@ const msgVerb: Verb = {
         if (project.value) query.set('project', project.value);
         if (since.value) query.set('since', since.value);
         if (unread.value) query.set('unread', 'true');
-        const raw = await stationClient(await cli.engine())(socket.msgInbox, { query });
+        const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgInbox, { query });
         cli.stdout.write(raw.toString() + '\n');
         return;
       }
@@ -111,7 +112,7 @@ const msgVerb: Verb = {
           const reply = f.string('reply', '', 'answer');
           const left = parseCommandArgs(f, rest);
           if (!id.value || left.length) throw new Error('msg ack: expected --id for mailbox');
-          const raw = await stationClient(await cli.engine())(socket.msgAck, { body: { id: id.value, reply: reply.value || undefined, project: project.value || undefined } });
+          const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgAck, { body: { id: id.value, reply: reply.value || undefined, project: project.value || undefined } });
           return finishLine(cli, raw, `acknowledged ${id.value}\n`);
         }
         const seq = f.int64('seq', 0, 'sequence to acknowledge (without it: the newest message)');

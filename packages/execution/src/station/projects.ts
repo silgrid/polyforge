@@ -6,7 +6,6 @@ import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
-import { butlerAddress } from '@polyforge/messaging';
 import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
@@ -20,7 +19,7 @@ const owner = { kind: 'user' } as const;
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Partial<ProjectSettings>) {
-  const { bus, mailbox, sessions, log } = station;
+  const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
   const rows = new Map<string, ReturnType<typeof create>>();
@@ -130,6 +129,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
       state = 'running';
       reason = undefined;
+      await station.mailbox.migrate(scope, { session: id, generation }).catch(onError);
       return id;
     }
     function onError(error: unknown) {
@@ -211,7 +211,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     submissions.set(project, pendingSubmissions);
     const driver = projectButler({ ...scope, machine, root, bus, guard, pendingSubmissions, settings: config.butler, handbook: source.handbook,
       projectHandbook: readProjectHandbook,
-      mailbox: { address: butlerAddress(scope), box: mailbox.for({ kind: 'butler' }, scope) },
       queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
       filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
         async createReady({ project, lane, goal, idem }) {
@@ -232,6 +231,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         }
       }, onError });
     return { pair, source, driver, autoStart: config.butler?.auto_start === true, key: driverKey(cwd, config),
+      attach: () => attach(),
       async start() { await Promise.all([driver.start(), attach().catch(onError)]); },
       async refresh() {
         if (state === 'no-model') await attach().catch(onError);

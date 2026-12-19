@@ -2,7 +2,7 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
-import { createDirectory, createMailbox, type DirectoryContribution, type MailNetwork, type Project } from '@polyforge/messaging';
+import { createDirectory, createMailbox, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -43,33 +43,169 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     }
     return typeof options.limits === 'function' ? options.limits(id) : options.limits ?? {};
   }
-  const service = sessions({ ...options, limits, publish(topic, kind, data) {
-    bus.publish(topic, kind, data);
-    const id = topic.slice('session/'.length);
-    if (kind === 'session.row') return mailbox.sessionRow(id, data);
-    for (const [profile, { guard, tools }] of hubs) {
-      const run = guard.list().find(run => run.session === id);
-      if (!run) continue;
-      if (kind === 'step.ended') void tools.ended(id, String(data.cause ?? 'exit')).catch(error => log(errorText(error)));
-      else bus.publish(topics.run(profile, run.wi), kind, { ...data, wi: run.wi });
-      break;
+  const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => {
+    if (options.workspaces?.deletedAt(cwd)) return 'deleted';
+    if (options.workspaces?.disabledAt(cwd)) return 'disabled';
+    return 'active';
+  };
+  const service = sessions({ ...options, limits,
+    takeNextForDispatch: options.takeNextForDispatch ?? takeNextForDispatch,
+    publish(topic, kind, data) {
+      bus.publish(topic, kind, data);
+      const id = topic.slice('session/'.length);
+      if (kind === 'session.row') return mailbox.sessionRow(id, data);
+      for (const [profile, { guard, tools }] of hubs) {
+        const run = guard.list().find(run => run.session === id);
+        if (!run) continue;
+        if (kind === 'step.ended') void tools.ended(id, String(data.cause ?? 'exit')).catch(error => log(errorText(error)));
+        else bus.publish(topics.run(profile, run.wi), kind, { ...data, wi: run.wi });
+        break;
+      }
+    } });
+  function runForSession(id: string) {
+    for (const [profile, connection] of hubs) {
+      const run = connection.guard.list().find(row => row.session === id);
+      if (run) return { profile, connection, run };
     }
-  } });
+  }
+  function runForWi(scope: Project, wi: string | undefined) {
+    if (!wi) return;
+    const connection = hubs.get(scope.hub);
+    const run = connection?.guard.list().find(row => row.wi === wi && row.lane.project === scope.project);
+    return run ? { connection: connection!, run } : undefined;
+  }
+  function butlerSessionFor(scope: Project) {
+    return [...service.store.sessions.values()]
+      .filter(row => row.kind === 'butler' && row.butler?.cell === scope.hub && row.butler?.project === scope.project)
+      .sort((a, b) => b.butler!.generation - a.butler!.generation)[0];
+  }
+  function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {
+    return `${profile}/${wi}/${step}/${round}/${session}`;
+  }
+  function sameDispatch(a: MailDispatch, b: MailDispatch) {
+    return a.session === b.session && (b.step === undefined || a.step === b.step) &&
+      (b.round === undefined || a.round === b.round) && (b.generation === undefined || a.generation === b.generation);
+  }
+  const formalOwner = (m: Message) => m.from === 'owner' && (m.source === undefined || m.source === 'user') && !m.notice;
+  async function takeNextForDispatch(input: { id: string; token: string; dispatch?: string }) {
+    const found = runForSession(input.id);
+    if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== input.id) return undefined;
+    const current: MailDispatch = { step: found.run.step, round: found.run.round, session: input.id };
+    const key = dispatchKey(found.profile, found.run.wi, current.step!, current.round!, current.session!);
+    if (input.dispatch !== undefined && input.dispatch !== key) return undefined;
+    const picked = await mailbox.takeForDispatch(input.id, current);
+    if (!picked) return undefined;
+    const after = runForSession(input.id);
+    if (!after || after.run.status !== 'active' || after.run.session !== input.id ||
+        after.run.step !== current.step || after.run.round !== current.round) {
+      await mailbox.expireDispatch(input.id, 'dispatch-ended', current);
+      return undefined;
+    }
+    return { text: picked.text, sendId: picked.id, dispatch: key };
+  }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     network: scope => hubs.get(scope.hub)?.network(scope.project),
+    available: input => service.onAvailable(input.id, input.source, input.retry),
+    resolveButler(scope) {
+      const session = butlerSessionFor(scope);
+      if (!session) return undefined;
+      const row = hubs.get(scope.hub)?.projects.rows.get(scope.project);
+      return row?.view().sessionId === session.id ? `session:${session.id}` as const : undefined;
+    },
+    dispatchOf(id) {
+      const found = runForSession(id);
+      if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== id) return undefined;
+      return { step: found.run.step, round: found.run.round, session: id };
+    },
     async deliver(input) {
       const result = await service.deliver(owner, input);
       return result === 'queued' || (typeof result === 'object' && result.accepted === false && result.deferred)
         ? 'queued' as const : undefined;
     },
+    formal({ scope, message }) {
+      const found = runForWi(scope, message.ref?.wi);
+      if (found?.run.session && found.run.status === 'active') {
+        const session = found.run.session;
+        const dispatch: MailDispatch = { step: found.run.step, round: found.run.round, session };
+        return { address: `session:${session}` as const, message: {
+          from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
+          workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
+      }
+      const butler = butlerSessionFor(scope);
+      if (!butler) return undefined;
+      return { address: `session:${butler.id}` as const, message: {
+        from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
+        ...(butler.butler && { generation: butler.butler.generation }) } };
+    },
     async admitMail({ address, message }) {
       if (!address.startsWith('session:')) return { outcome: 'failed', reason: 'not-a-session' };
       const id = address.slice('session:'.length);
+      const session = service.store.sessions.get(id);
+      if (!session) return { outcome: 'failed', reason: 'session-not-found' };
+      if (session.archived) return { outcome: 'failed', reason: 'session-archived' };
+      const workspace = workspaceState(session.cwd);
+      if (workspace !== 'active') return { outcome: 'failed', reason: `workspace-${workspace}` };
+      const formal = formalOwner(message);
+      if (session.dispatch === 'step') {
+        const found = runForSession(id);
+        if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== id) {
+          return { outcome: 'failed', reason: 'dispatch-ended' };
+        }
+        const current: MailDispatch = { step: found.run.step, round: found.run.round, session: id };
+        if (message.toDispatch && !sameDispatch(message.toDispatch, current)) {
+          return { outcome: 'failed', reason: 'dispatch-ended' };
+        }
+        if (formal) {
+          try {
+            const result = await service.deliver(owner, { id, text: message.text, sendId: message.id, source: 'user' });
+            if (result === 'queued') return { outcome: 'accepted', queued: true };
+            if (typeof result === 'object' && result.accepted === true) return { outcome: 'accepted' };
+            if (typeof result === 'object' && result.accepted === false && result.deferred) {
+              return { outcome: 'deferred', reason: result.reason, wait: false };
+            }
+          } catch (error) {
+            const detail = error instanceof PfError ? error.detail : errorText(error);
+            if (/not running|lifecycle|换代/i.test(detail)) return { outcome: 'deferred', reason: detail, wait: false };
+            return { outcome: 'failed', reason: detail };
+          }
+        } else {
+          const source = message.source === 'user' ? 'user' : 'agent';
+          const mode = session.harness === 'pi' ? 'followUp' : 'steer';
+          const result = await service.admit({ id, text: message.text, sendId: message.id, source, mode });
+          if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
+          if (result.outcome === 'deferred') return { outcome: 'deferred', reason: result.reason, wait: false };
+          if (/turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|steer-not-ready|self-started|compacting/i.test(result.reason)) {
+            return { outcome: 'deferred', reason: result.reason, wait: false };
+          }
+          return { outcome: 'failed', reason: result.reason };
+        }
+      }
+      if (session.butler) {
+        if (message.generation !== undefined && message.generation !== session.butler.generation) {
+          return { outcome: 'failed', reason: 'stale-generation' };
+        }
+        const row = hubs.get(session.butler.cell)?.projects.rows.get(session.butler.project);
+        if (!row || row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
+        if (!service.hosts.has(id)) {
+          try {
+            if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
+          } catch (error) {
+            return { outcome: 'failed', reason: errorText(error) };
+          }
+        }
+      } else if (!service.hosts.has(id)) {
+        try { await service.resume(owner, { id }); }
+        catch (error) { return { outcome: 'failed', reason: errorText(error) }; }
+      }
       try {
-        const result = await service.deliver(owner, { id, text: message.text, sendId: message.id,
-          source: message.source === 'user' ? 'user' : 'agent' });
-        if (result === 'queued' || (typeof result === 'object' && result.accepted === true)) return { outcome: 'accepted' };
-        return { outcome: 'deferred', reason: typeof result === 'object' ? result.reason : 'deferred' };
+        const source = message.source === 'user' ? 'user' : 'agent';
+        const result = await service.admit({ id, text: message.text, sendId: message.id, source });
+        if (result.outcome === 'accepted') return { outcome: 'accepted' };
+        if (result.outcome === 'deferred') {
+          return { outcome: 'deferred', reason: result.reason,
+            wait: result.reason === 'session-busy' || result.reason === 'lifecycle' };
+        }
+        return { outcome: 'failed', reason: result.reason };
       } catch (error) {
         const detail = error instanceof PfError ? error.detail : errorText(error);
         if (/not running|session-busy|lifecycle|换代/i.test(detail)) return { outcome: 'deferred', reason: detail };
@@ -94,11 +230,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         throw new PfError('CORE-409', 'Reply target dispatch is stale.');
       }
     } });
-  const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => {
-    if (options.workspaces?.deletedAt(cwd)) return 'deleted';
-    if (options.workspaces?.disabledAt(cwd)) return 'disabled';
-    return 'active';
-  };
   const directory = createDirectory(() => {
     const sessionRows = [...service.store.sessions.values()].map(session => {
       const workspace = options.workspaces?.of(session.cwd);

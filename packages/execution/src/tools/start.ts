@@ -29,11 +29,13 @@ export type StartOptions = {
   sessions?: {
     start(p: ToolPrincipal, input: Start & { profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
     resume(p: ToolPrincipal, input: { id: string; profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
-    deliver(p: ToolPrincipal, input: { id: string; text: string }, signal?: AbortSignal): Promise<unknown>;
+    deliver(p: ToolPrincipal, input: { id: string; text: string; dispatch?: string }, signal?: AbortSignal): Promise<unknown>;
     stop(p: ToolPrincipal, input: { id: string }): void | Promise<void>;
   };
   mailbox?: {
-    resume(id: string): Promise<unknown>;
+    hold?(id: string): Promise<unknown> | void;
+    resume(id: string, kind?: 'formal' | 'ordinary'): Promise<unknown>;
+    expireDispatch?(id: string, reason?: string): Promise<unknown> | void;
     for(principal: MailPrincipal, scope: MailScope): Mailbox;
   };
   dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
@@ -210,7 +212,10 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     issued.delete(session);
     entry?.dispatch.revoke();
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
-    finally { if (entry) await cleanupDispatch(entry.wi, entry.dispatch.env); }
+    finally {
+      await options.mailbox?.expireDispatch?.(session, 'dispatch-ended');
+      if (entry) await cleanupDispatch(entry.wi, entry.dispatch.env);
+    }
   }
   async function ended(session: string, cause?: string) {
     const run = guard.list().find(r => r.session === session);
@@ -270,13 +275,16 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       }
       dispatch.bind?.(id);
       issued.set(id, { wi, dispatch });
+      await options.mailbox?.hold?.(id);
       const selected = resume && last?.kind === 'step.started' ? last.model : model ?? (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
       const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
       if (startupExit) throw failure;
-      if (resume) await options.mailbox?.resume(id);
+      if (resume) await options.mailbox?.resume(id, 'formal');
       // A resumed conversation already has its original language instruction.
       const instruction = language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.';
-      await sessions.deliver(p, { id, text: resume || !language ? text : `${instruction}\n\n${text}` }, signal);
+      await sessions.deliver(p, { id, text: resume || !language ? text : `${instruction}\n\n${text}`,
+        dispatch: `${hub}/${wi}/${step}/${active.round}/${id}` }, signal);
+      await options.mailbox?.resume(id);
       return { session: id, step, round: active.round };
     } catch (error) {
       if (id && guard.get(wi).session === id) await ended(id, startupExit ?? 'delivery failed');
