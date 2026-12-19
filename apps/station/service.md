@@ -19,6 +19,11 @@ Use `client(transport)(ownerInbox.list, {query:'for=owner&unread=true'})`
 and `client(transport)(ownerInbox.ack, {body:{id,reply}})` from `@polyforge/contract`.
 The page cannot choose another sender; the same mailbox acknowledges socket
 and HTTP calls. User conversations keep their original team-message routes.
+The station's mailbox test wiring also binds the new local delivery path
+(`service.local`, `status`, `admitMail`, `echoed`, `validateReply`) to the
+session service and emits `msg.status` delivery rows for `mailbox/<address>`;
+production routes and the old butler listener stay on their existing path until
+the atomic switch, and remote agent addresses are refused.
 
 For a scenario, `src/assemble-scenario.ts` exports `assembleScenario(options,
 {bus, mailbox:{service,scope}, workflow:{workspace,project,hub,factory,version}})`.

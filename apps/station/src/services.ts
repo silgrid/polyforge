@@ -61,6 +61,38 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const result = await service.deliver(owner, input);
       return result === 'queued' || (typeof result === 'object' && result.accepted === false && result.deferred)
         ? 'queued' as const : undefined;
+    },
+    async admitMail({ address, message }) {
+      if (!address.startsWith('session:')) return { outcome: 'failed', reason: 'not-a-session' };
+      const id = address.slice('session:'.length);
+      try {
+        const result = await service.deliver(owner, { id, text: message.text, sendId: message.id,
+          source: message.source === 'user' ? 'user' : 'agent' });
+        if (result === 'queued' || (typeof result === 'object' && result.accepted === true)) return { outcome: 'accepted' };
+        return { outcome: 'deferred', reason: typeof result === 'object' ? result.reason : 'deferred' };
+      } catch (error) {
+        const detail = error instanceof PfError ? error.detail : errorText(error);
+        if (/not running|session-busy|lifecycle|换代/i.test(detail)) return { outcome: 'deferred', reason: detail };
+        return { outcome: 'failed', reason: detail };
+      }
+    },
+    async echoed({ address, message }) {
+      if (!address.startsWith('session:')) return false;
+      try {
+        const page = service.history(owner, { id: address.slice('session:'.length), tail: 1000 });
+        return page.rows.some(row => row.kind === 'message' && row.message.role === 'user' && row.message.requestId === message.id);
+      } catch { return false; }
+    },
+    validateReply({ original, target }) {
+      if (!target.startsWith('session:')) return;
+      const id = target.slice('session:'.length);
+      if (!service.store.sessions.has(id)) throw new PfError('CORE-404', 'Reply target instance not found.');
+      if (original.dispatch?.session !== undefined && original.dispatch.session !== id) {
+        throw new PfError('CORE-409', 'Reply target dispatch is stale.');
+      }
+      if (original.generation !== undefined && original.dispatch?.generation !== undefined && original.generation !== original.dispatch.generation) {
+        throw new PfError('CORE-409', 'Reply target dispatch is stale.');
+      }
     } });
   const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => {
     if (options.workspaces?.deletedAt(cwd)) return 'deleted';

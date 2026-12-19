@@ -133,3 +133,23 @@ test('group history pages skip unrelated bodies and other scopes; reconnect neve
   assert.deepEqual(await west.for(human, project).inbox('butler:red/other'), []);
   await assert.rejects(box.send(me, 'session:foreign@west', { text: 'wrong' }), { code: 'AUTH-403' });
 });
+
+test('new remote agent addresses are refused without touching the legacy project group or double-delivering replays', async t => {
+  const { host, history, groups, delivered, push, client } = world(t);
+  const east = host('east');
+  const west = host('west');
+  const id = '0faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const actor = { kind: 'step' as const, address: `agent:${id}@localhost`, dispatch: { step: 'review', round: 1, session: id } };
+  await assert.rejects(east.local(actor).send({ to: `agent:${id}@west`, text: 'remote agent' }), { code: 'CORE-409' });
+  await assert.rejects(east.local(actor).send({ to: 'user:usr_1@aihub', text: 'remote user' }), { code: 'CORE-409' });
+  assert.equal(history.length, 0);
+  assert.equal(groups.length, 0);
+  assert.deepEqual(delivered, []);
+  await east.for(agent, project).send(me, 'session:task@west', { text: 'legacy business' });
+  push(JSON.stringify({ hub: 'red', project: 'demo', id: '0faf1898-ea66-41bb-8a09-6fa48381bee0', at: new Date().toISOString(),
+    text: 'new remote envelope', from: `agent:${id}@east`, to: `agent:${id}@west` }));
+  await west.poll(project);
+  await west.poll(project);
+  await host('west').poll(project);
+  assert.deepEqual(delivered, ['west:task:legacy business']);
+});

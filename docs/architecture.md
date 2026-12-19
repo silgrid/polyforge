@@ -165,7 +165,14 @@ short prefix, local people have the `user:owner@localhost` ordinary inbox,
 AIHub users are `user:<uid>@aihub`, and remote machine agents are
 `agent:<uuid>@<machine-id>`. Dispatch tokens and claim credentials are
 rejected as addresses, and `--to` / `--member` entry parsing is mutually
-exclusive. `packages/messaging/src/directory.ts` lists and resolves local
+exclusive. Local mail keeps concrete `session:<id>` JSONL boxes, separates
+`user:owner@localhost` from the formal `owner` decision box, and records
+`pending -> delivered | failed` status lines apart from read acknowledgements;
+stable input ids dedupe retries, ordinary replies get fresh ids while formal
+questions keep one reply, and explicit failures notify the original sender
+once without recursion. Recovery checks an existing history echo before
+re-writing an unconfirmed pending input. New remote agent addresses are
+refused rather than posted to the legacy project group. `packages/messaging/src/directory.ts` lists and resolves local
 members: the default channel holds recoverable ordinary sessions (not
 archived, disabled or deleted workspaces, Step history, butler history or
 non-session agents), ticket channels are keyed by Cell, project, work item

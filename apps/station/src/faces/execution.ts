@@ -62,7 +62,7 @@ export function executionPages(services: StationServices, factory: string, regis
     const { profile: hub, project } = first.pair;
     const messages = await services.mailbox.for(owner, { hub, project }).inbox('owner', {
       since: q.get('since') ?? undefined, unread: q.get('unread') === 'true' });
-    return messages.filter(m => services.hubs.get(m.hub)?.projects.rows.has(m.project));
+    return messages.filter(m => m.hub !== undefined && m.project !== undefined && services.hubs.get(m.hub)?.projects.rows.has(m.project));
   });
   bind(ownerInbox.ack, async (_, { id, reply: text }) => {
     if (typeof id !== 'string' || (text !== undefined && typeof text !== 'string')) throw new HttpError(400, 'Expected id and optional reply');

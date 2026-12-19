@@ -1,7 +1,7 @@
-import type { AgentLocalAddress } from '@polyforge/contract';
+import { parseAddress, parseAgentAddress, type AgentLocalAddress } from '@polyforge/contract';
 
 export type Project = { hub: string; project: string };
-export type LocalAddress = 'owner' | `butler:${string}/${string}` | `session:${string}`;
+export type LocalAddress = 'owner' | 'user:owner@localhost' | `butler:${string}/${string}` | `session:${string}`;
 export type Address = LocalAddress | `${LocalAddress}@${string}`;
 export type MailPrincipal = { kind: 'user' | 'butler' } | { kind: 'step'; session: string };
 export type Content = {
@@ -9,13 +9,27 @@ export type Content = {
   ref?: { wi?: string; step?: string };
   options?: { id: string; label: string; recommended?: boolean }[];
 };
-export type Message = Project & Content & {
+export type MessageState = 'pending' | 'delivered' | 'failed';
+export type MailSource = 'user' | 'agent' | 'step' | 'butler' | 'system';
+export type MailDispatch = { step?: string; round?: number; session?: string; generation?: number };
+export type Message = Content & {
   id: string;
   from: Address;
   by?: string;
   to: LocalAddress;
   at: string;
   read: boolean;
+  hub?: string;
+  project?: string;
+  scope?: Project;
+  status?: MessageState;
+  replyTo?: string;
+  source?: MailSource;
+  dispatch?: MailDispatch;
+  workItem?: string;
+  step?: string;
+  generation?: number;
+  notice?: boolean;
 };
 export type Query = { since?: string; unread?: boolean };
 export interface Mailbox {
@@ -24,18 +38,75 @@ export interface Mailbox {
   ack(address: LocalAddress, id: string, reply?: string): Promise<void>;
 }
 
+export type LocalActor = {
+  kind: 'user' | 'agent' | 'step' | 'butler';
+  address?: string;
+  dispatch?: MailDispatch;
+  generation?: number;
+};
+export type LocalSendInput = Content & {
+  to?: string;
+  scope?: Project;
+  workItem?: string;
+  step?: string;
+  dispatch?: MailDispatch;
+  generation?: number;
+  replyTo?: string;
+  inputId?: string;
+  by?: string;
+  at?: string;
+};
+export type LocalSendResult = { id: string; state: MessageState; from: LocalAddress; to: LocalAddress };
+export type LocalMessageStatus = {
+  id: string;
+  state: MessageState;
+  reason?: string;
+  at?: string;
+  read: boolean;
+  from: Address;
+  to: LocalAddress;
+  replyTo?: string;
+};
+export interface LocalMailbox {
+  send(input: LocalSendInput): Promise<LocalSendResult>;
+  reply(id: string, input: LocalSendInput): Promise<LocalSendResult>;
+  inbox(query?: Query): Promise<Message[]>;
+  read(id: string): Promise<void>;
+  status(id: string): Promise<LocalMessageStatus>;
+}
+
 export function butlerAddress({ hub, project }: Project): `butler:${string}/${string}` {
   return `butler:${hub}/${project}`;
 }
 
-export function sameProject(a: Project, b: Project): boolean {
-  return a.hub === b.hub && a.project === b.project;
+export function sameProject(a: { hub?: string; project?: string }, b: { hub?: string; project?: string }): boolean {
+  return a.hub !== undefined && a.project !== undefined && a.hub === b.hub && a.project === b.project;
 }
 
 export function localAddress(value: string): value is LocalAddress {
-  return /^(?:owner|session:[^\s/@]+|butler:[^\s/@]+\/[^\s/@]+)$/u.test(value);
+  return /^(?:owner|user:owner@localhost|session:[^\s/@]+|butler:[^\s/@]+\/[^\s/@]+)$/u.test(value);
 }
 
+/** Convert an external or short local address to its concrete mailbox key; undefined refuses it. */
+export function mailStorageAddress(value: string): LocalAddress | undefined {
+  if (value === 'owner') return 'owner';
+  if (value === 'user:owner@localhost') return 'user:owner@localhost';
+  if (value.startsWith('session:')) return localAddress(value) ? value : undefined;
+  if (value.startsWith('butler:')) return localAddress(value) ? value : undefined;
+  const parsed = parseAddress(value);
+  if (parsed?.kind === 'agent' && !parsed.remote && !parsed.short) return `session:${parsed.id}`;
+  return undefined;
+}
+
+export function isRemoteAgentAddress(value: string): boolean {
+  return parseAgentAddress(value)?.remote === true;
+}
+
+/** Whether an address refers to a session mailbox (external local agent or session key). */
+export function sessionIDOf(address: string): string | undefined {
+  const storage = mailStorageAddress(address);
+  return storage?.startsWith('session:') ? storage.slice('session:'.length) : undefined;
+}
 
 export type MemberRole = 'session' | 'step' | 'butler';
 export type MemberScope = { cell?: string; project?: string; wi?: string; anchor?: number };

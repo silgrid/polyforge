@@ -1,6 +1,6 @@
 import type { AihubClient } from '@polyforge/hub';
 import { PfError } from '@polyforge/kernel';
-import { butlerAddress, localAddress, sameProject } from './model.ts';
+import { butlerAddress, isRemoteAgentAddress, localAddress, sameProject } from './model.ts';
 import type { Address, Content, LocalAddress, Message, Project } from './model.ts';
 
 export type MailNetwork = {
@@ -14,6 +14,8 @@ type Page = { messages: { seq: number; text: string }[] };
 type Envelope = Project & Content & { from: Address; by?: string; to: Address; id: string; at: string };
 
 export function split(address: Address) {
+  if (isRemoteAgentAddress(address)) throw new PfError('CORE-409', 'Remote agent addresses are not supported for local mail.');
+  if (address === 'user:owner@localhost') return { dest: address, machine: '' };
   const [dest, machine, ...extra] = address.split('@');
   if (!dest || !localAddress(dest) || machine === '' || extra.length) throw new PfError('CORE-400', 'Invalid mailbox address.');
   return { dest, machine };
@@ -42,6 +44,7 @@ function addressed(text: string, scope: Project, { machines, machine }: MailNetw
   try { m = JSON.parse(text); } catch { return; }
   if (!m || !sameProject(m, scope) || typeof m.to !== 'string' || typeof m.from !== 'string'
     || typeof m.id !== 'string' || !m.id || typeof m.at !== 'string' || typeof m.text !== 'string' || !m.text.trim()) return;
+  if (isRemoteAgentAddress(m.to) || isRemoteAgentAddress(m.from)) return;
   const [to, target, ...rest] = m.to.split('@');
   const [from, source, ...extra] = m.from.split('@');
   if (!to || !localAddress(to) || target !== machine || rest.length || !from || !localAddress(from)

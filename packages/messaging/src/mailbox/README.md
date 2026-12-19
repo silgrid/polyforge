@@ -47,6 +47,33 @@ all candidates when ambiguous, or an unavailable reason, including
 `remote-unsupported` for remote machine addresses. Resolve once at entry;
 sending later uses the concrete member address.
 
+## Local mail state and replies
+
+The local API (`service.local(actor)`) keeps the concrete `session:<id>` storage
+key while accepting `agent:<UUID>@localhost` (or a resolved concrete member) and
+`user:owner@localhost` at entry. Ordinary local mail may omit a project; formal
+business mail keeps `hub`, `project` and `scope`. The ordinary human box is
+separate from the formal `owner` decision box, and ordinary mail to `owner` is
+refused. Each new message carries a stable input id (retries with the same id
+reuse it), an optional `replyTo`, source, and dispatch/generation facts.
+
+Delivery is written to JSONL before any attempt and adds status rows
+`pending -> delivered | failed`: temporary unavailability stays pending,
+explicit failure becomes failed and is never retried. A user `message_end` echo
+with the matching request id sets `delivered` without marking the message read;
+`read` is a separate acknowledgement. Recovery (`resume`) checks the injected
+`echoed` history predicate before writing an unconfirmed pending input again.
+Explicit failure notifies the original sender once with a system notice that
+never triggers another failure notification.
+
+`local.reply(id, {text, inputId?})` looks up the original message's concrete
+sender instance and source dispatch, rejects missing or stale targets, and
+creates a fresh id for each ordinary reply unless the same input id is retried;
+formal owner questions keep their one-reply `ack` path. Only the original sender
+or recipient may query status. Cross-machine legacy business delivery and replay
+stay on the project group; new remote agent addresses are refused before any
+group write or replay.
+
 ## Station lookups
 
 `service.questions(scope, wi)` selects unread owner cards for one ticket. The user
