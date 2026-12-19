@@ -174,7 +174,7 @@ export function sessions(options: SessionOptions) {
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
   type Round = { turn: Turn; text: string; internal: boolean; resolve(): void; reject(error: Error): void; finished: boolean };
   const rounds = new Map<string, Round>();
-  type Waiter = { source: InputSource; seq: number; listener: () => void };
+  type Waiter = { source: InputSource; seq: number; listener: () => void; internal?: boolean };
   const waiters = new Map<string, Waiter[]>();
   const sourceRank: Record<InputSource, number> = { 'workflow-system': 0, user: 1, agent: 2 };
   let waiterSeq = 0;
@@ -226,19 +226,27 @@ export function sessions(options: SessionOptions) {
     watches.get(id)?.close();
     watches.delete(id);
   }
-  function notifyAvailable(id: string) {
+  function notifyWaiters(id: string, select: (waiter: Waiter) => boolean) {
     const list = waiters.get(id);
     if (!list?.length) return;
-    if (rounds.has(id) || live.get(id)?.openingAvailable() === false) return;
-    const ordered = [...list].sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
+    const ordered = [...list].filter(select).sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
     for (const waiter of ordered) {
       if (!waiters.get(id)?.includes(waiter)) continue;
       try { waiter.listener(); } catch { /* a source retries on its own next wake */ }
     }
   }
-  function onAvailable(id: string, source: InputSource, listener: () => void): () => void {
+  function notifyAvailable(id: string) {
+    if (rounds.has(id) || live.get(id)?.openingAvailable() === false || paused.has(id)) return;
+    notifyWaiters(id, () => true);
+  }
+  /** Reserved lifecycle requests may wait on a paused session; ordinary admission stays paused. */
+  function notifyLifecycle(id: string) {
+    if (rounds.has(id) || live.get(id)?.openingAvailable() === false) return;
+    notifyWaiters(id, waiter => waiter.internal === true);
+  }
+  function onAvailable(id: string, source: InputSource, listener: () => void, internal = false): () => void {
     const list = waiters.get(id) ?? [];
-    const entry: Waiter = { source, seq: ++waiterSeq, listener };
+    const entry: Waiter = { source, seq: ++waiterSeq, listener, ...(internal ? { internal: true } : {}) };
     list.push(entry);
     waiters.set(id, list);
     return () => {
@@ -255,6 +263,7 @@ export function sessions(options: SessionOptions) {
     if (round.finished) return false;
     round.finished = true;
     dispatchNext.delete(round.turn.token);
+    if (error) round.reject(new PfError('', error)); else round.resolve();
     const lifecycle = lifecycles.get(id);
     if (lifecycle?.ended && !round.internal) {
       let work: Promise<void> | void;
@@ -272,7 +281,6 @@ export function sessions(options: SessionOptions) {
         holdSession(id, Promise.resolve(work).catch(() => {}));
       }
     }
-    if (error) round.reject(new PfError('', error)); else round.resolve();
     notifyAvailable(id);
     return true;
   }
@@ -389,7 +397,7 @@ export function sessions(options: SessionOptions) {
       if (event.type === 'prompt_error') error = String(event.errorMessage ?? 'Prompt failed.');
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => notifyAvailable(id), boundary);
+    }, () => { notifyLifecycle(id); notifyAvailable(id); }, boundary);
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
@@ -455,8 +463,9 @@ export function sessions(options: SessionOptions) {
     if (!internal && paused.has(input.id)) {
       return Promise.resolve({ outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
     }
-    if (input.mode) {
-      return host.deliver(input.text, input.mode, input.images ?? [], input.sendId).then(() => {
+    const userInterjection = input.mode !== undefined && (input.source === undefined || input.source === 'user');
+    if (userInterjection) {
+      return host.deliver(input.text, input.mode!, input.images ?? [], input.sendId).then(() => {
         const current = rounds.get(input.id);
         const turn: Turn = current?.turn ?? { id: input.id, token: 'interjection', source, ...(input.sendId ? { sendId: input.sendId } : {}),
           done: Promise.resolve(), submitted: Promise.resolve() };
@@ -508,7 +517,7 @@ export function sessions(options: SessionOptions) {
             return;
           }
           if (!unsubscribe) {
-            unsubscribe = onAvailable(input.id, input.source ?? 'user', attempt);
+            unsubscribe = onAvailable(input.id, input.source ?? 'user', attempt, internal);
             attempt();
           }
         }, error => { inFlight = false; cleanup(); reject(error); });
@@ -523,6 +532,9 @@ export function sessions(options: SessionOptions) {
     const item = session(input.id);
     const source = input.source ?? 'user';
     if (host.status().running) {
+      if (input.source !== undefined && input.source !== 'user') {
+        return { accepted: false, deferred: true, reason: 'session-busy' };
+      }
       const mode = input.mode ?? (item.harness === 'pi' ? 'followUp' : 'steer');
       const result = await admit({ ...input, mode, source });
       if (result.outcome === 'accepted') return 'queued';

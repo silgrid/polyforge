@@ -1086,6 +1086,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       turn.nativeActive = true;
       turn.canSteer = true;
       clearBoundaryTimer();
+      if (command.receipt) {
+        clearTimeout(command.receipt.timer);
+        command.receipt.resolve();
+        command.receipt = undefined;
+      }
       command.onStart?.();
       command.onStart = undefined;
     } else if (raw.state === 'completed' && command.state === 'started') {

@@ -750,6 +750,7 @@ export class SessionHost {
       }
       turn.started = true;
       turn.since = Date.now();
+      if (this.session.dispatch === 'step' && runtime.continuable === true) this.boundaryPort?.requestStarted?.(this.session.id);
       await runtime.prompt(text, images, turn.token);
       turn.writePending = false;
       this.flushBuffered(slot, turn);

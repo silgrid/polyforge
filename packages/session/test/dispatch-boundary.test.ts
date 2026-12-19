@@ -173,7 +173,7 @@ test('a step silence timeout while the boundary waits settles once and sends not
   await t.waitFor(() => assert.equal(fake.prompts.length, 1));
   // The fake response settles the first sub-round, and a quiet runtime records no work before silence.
   fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
-  await assert.rejects(running, /harness_silent/);
+  await assert.rejects(running, /model_hung/);
   assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
   gate.resolve({ text: 'late-next' });
   await new Promise(resolve => setTimeout(resolve, 10));

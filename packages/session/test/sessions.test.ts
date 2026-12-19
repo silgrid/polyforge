@@ -217,3 +217,95 @@ test('concurrent resume of an ordinary session shares one runtime start', async 
   assert.equal(starts, 2);
   next.stop(principal, { id });
 });
+
+test('agent and workflow-system inputs stay deferred while a turn runs and never use the runtime delivery path', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-sources-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const deliverCalls: string[] = [];
+  let runtimeInput!: RuntimeInput;
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      runtimeInput = input;
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+        },
+        async deliver(text, mode) { deliverCalls.push(`${mode}:${text}`); },
+        async abort() {}, close() {},
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => service.stop(principal, { id }));
+  await service.deliver(principal, { id, text: 'hold', sendId: 'hold-1' });
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  const agent = await service.deliver(principal, { id, text: 'agent mail', source: 'agent', sendId: 'agent-1' });
+  assert.deepEqual(agent, { accepted: false, deferred: true, reason: 'session-busy' });
+  const system = await service.deliver(principal, { id, text: 'event batch', source: 'workflow-system', mode: 'steer', sendId: 'wf-1' });
+  assert.deepEqual(system, { accepted: false, deferred: true, reason: 'session-busy' });
+  const direct = await service.admit({ id, text: 'agent steer', source: 'agent', mode: 'steer' });
+  assert.equal(direct.outcome, 'deferred');
+  assert.equal(direct.outcome === 'deferred' && direct.reason, 'session-busy');
+  assert.equal(deliverCalls.length, 0);
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  assert.equal(await service.deliver(principal, { id, text: 'human steer', source: 'user', mode: 'steer', sendId: 'user-1' }), 'queued');
+  assert.equal(await service.deliver(principal, { id, text: 'legacy follow', sendId: 'legacy-1' }), 'queued');
+  assert.deepEqual(deliverCalls, ['steer:human steer', 'followUp:legacy follow']);
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  runtimeInput.onEvent({ type: 'prompt_done' });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(service.hosts.get(id)?.status().running, false);
+});
+
+test('a lifecycle pause keeps ordinary waiters unnotified while internal turns run and release notifies them', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-lifecycle-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let runtimeInput!: RuntimeInput;
+  const prompts: string[] = [];
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      runtimeInput = input;
+      return {
+        async prompt(text) {
+          prompts.push(text);
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+        },
+        async abort() {}, close() {},
+      };
+    },
+  };
+  const gate = Promise.withResolvers<void>();
+  const ended: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, lifecycle: {
+    ended(round) { ended.push(round.text); return gate.promise; },
+  } });
+  t.after(() => service.stop(principal, { id }));
+  let notified = 0;
+  const off = service.onAvailable(id, 'user', () => { notified++; });
+  const first = await service.admit({ id, text: 'first', sendId: 'first-1', source: 'user' });
+  assert.equal(first.outcome, 'accepted');
+  if (first.outcome !== 'accepted') return;
+  await first.turn.submitted;
+  runtimeInput.onEvent({ type: 'prompt_done' });
+  await first.turn.done;
+  assert.deepEqual(ended, ['first']);
+  assert.equal(notified, 0);
+  const during = await service.admit({ id, text: 'during', source: 'user' });
+  assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
+  const internal = service.lifecycleTurn(principal, { id, text: 'summary' });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(prompts.at(-1), 'summary');
+  runtimeInput.onEvent({ type: 'prompt_done' });
+  await internal;
+  assert.equal(notified, 0);
+  gate.resolve();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(notified, 1);
+  off();
+});
