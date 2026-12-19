@@ -143,6 +143,33 @@ test('a deferred brief waits for availability before ordinary mail and keeps the
   await w.tools.ended('s', 'crash');
 });
 
+test('a delayed brief failure stops the listener and ends the same Step without an unhandled rejection', async t => {
+  const w = world(t, header);
+  await w.start();
+  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
+  w.calls.length = 0;
+  w.ordinary.length = 0;
+  const sessions = w.options.sessions!;
+  let wake: (() => void) | undefined, stopped = 0, attempts = 0;
+  sessions.onAvailable = (_id, _source, listener) => { wake = listener; return () => { stopped++; wake = undefined; }; };
+  sessions.deliver = async () => {
+    attempts++;
+    if (attempts === 1) return { accepted: false, deferred: true, reason: 'steer-not-ready' };
+    throw new Error('502 bad gateway');
+  };
+  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', resume: true });
+  assert.equal(attempts, 1);
+  wake?.();
+  for (let i = 0; i < 10 && attempts < 2; i++) await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(attempts, 2);
+  assert.equal(stopped >= 1, true);
+  assert.equal(wake, undefined);
+  assert.equal(w.guard.get(w.wi).awaiting, 'butler');
+  assert.equal(w.calls.includes('stop'), true);
+});
+
 test('one session records a failed command and a handoff; a changed head invalidates both', async t => {
   const w = world(t, header);
   const { tools, wi, owner, worker, dir, repo } = w;

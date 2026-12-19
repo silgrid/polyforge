@@ -2,7 +2,7 @@ import { socket, type Operation } from '@polyforge/contract';
 import type { api, RouteRequest } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
-import type { createMailbox } from '@polyforge/messaging';
+import type { Message, createMailbox } from '@polyforge/messaging';
 import type { Sessions } from '@polyforge/session/service';
 import type { Guard, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
 import { ownerPaused, type Connection } from './connect.ts';
@@ -13,6 +13,7 @@ export interface EngineServices {
   bus: Bus;
   sessions: Sessions;
   hub(profile: string): { guard: Guard; tools: ReturnType<typeof runTools>; activityRows(): api.MachineLiveJob[] };
+  replyOwnerAnswer?(input: { scope: { hub: string; project: string }; mail: Message; text: string }): Promise<{ id: string }> | { id: string };
 }
 
 /** What one engine route's handler reads: the Cell's connection, the decoded body and the request. */
@@ -89,7 +90,11 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
 export async function ownerReply(services: EngineServices, scope: { hub: string; project: string }, id: string, text?: string) {
   const mail = await services.mailbox.message(scope, id);
   const fresh = mail !== undefined && !mail.read;
-  await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id, text);
+  const formal = fresh && text !== undefined && mail?.ref?.wi !== undefined && services.replyOwnerAnswer !== undefined;
+  if (formal) {
+    await services.replyOwnerAnswer!({ scope, mail: mail!, text: text! });
+    await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id);
+  } else await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id, text);
   const wi = mail?.ref?.wi;
   if (fresh && wi && text) {
     const { guard, tools, activityRows } = services.hub(scope.hub);

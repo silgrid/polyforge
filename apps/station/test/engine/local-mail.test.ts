@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
-import { Guard, Slots, ownerAnswers } from '@polyforge/execution';
+import { Guard, Slots, ownerAnswers, ownerReply } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
 import { localAction, localUserContext } from '../../src/local.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -244,7 +244,9 @@ test('station records a parked formal answer for execution without prompting bef
   const guard = new Guard({ root: state, hub: 'demo', bus: station.bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
     stepTimeoutMs: 0, stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
   t.after(async () => { await guard.close(); await rm(state, { recursive: true, force: true }); });
-  station.hubs.set('demo', { root: state, guard, projectOf: () => 'demo', projects: { rows: new Map() } } as never);
+  let notifies = 0;
+  station.hubs.set('demo', { root: state, guard, projectOf: () => 'demo', projects: { rows: new Map() },
+    tools: { resume: async () => {} }, activityRows: () => [], ownerAnswerRecorded: () => { notifies++; } } as never);
   await guard.open('wi_1', { project: 'demo', header: { lane: 'fixture', steps: [{ id: 'build', run: 'session' }] } }, {});
   await mkdir(join(state, 'wi_1', 'lane'), { recursive: true });
   await writeFile(join(state, 'wi_1', 'lane', 'LANE.md'), 'FROZEN_STATION_LANE');
@@ -259,9 +261,27 @@ test('station records a parked formal answer for execution without prompting bef
   assert.equal(recorded[0]?.state, 'pending');
   assert.equal(recorded[0]?.text, 'FORMAL_578');
   assert.match(JSON.stringify(recorded[0]?.frozenLane), /fixture/);
+  const scope = { hub: 'demo', project: 'demo' };
+  assert.equal((await station.mailbox.for({ kind: 'butler' }, scope).inbox('butler:demo/demo', { unread: true })).length, 0);
+  const butler = station.mailbox.for({ kind: 'butler' }, scope);
+  await butler.send('butler:demo/demo', 'owner', { text: 'question?', ref: { wi: 'wi_1' } });
+  const [question] = await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true });
+  await ownerReply(station, scope, question!.id, 'ACK_FORMAL');
+  const replyId = `reply:${question!.id}`;
+  assert.equal(ownerAnswers(state, 'wi_1').find(row => row.id === replyId)?.text, 'ACK_FORMAL');
+  assert.match(JSON.stringify(ownerAnswers(state, 'wi_1').find(row => row.id === replyId)?.frozenLane), /fixture/);
+  assert.equal(notifies >= 1, true);
+  await butler.send('butler:demo/demo', 'owner', { text: 'new question?', ref: { wi: 'wi_1' } });
+  const second = (await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true }))
+    .find(row => row.text === 'new question?');
+  const beforeNotify = notifies, beforeCount = ownerAnswers(state, 'wi_1').length;
+  await ownerReply(station, scope, question!.id, 'ACK_FORMAL');
+  assert.equal(notifies, beforeNotify);
+  assert.equal(ownerAnswers(state, 'wi_1').length, beforeCount);
+  assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true })).some(row => row.id === second?.id), true);
   const reboot = stationServices(opts);
-  assert.deepEqual(ownerAnswers(state, 'wi_1').map(row => [row.id, row.text, row.state]),
-    [[recorded[0]!.id, 'FORMAL_578', 'pending']]);
+  assert.deepEqual(ownerAnswers(state, 'wi_1').filter(row => row.id === recorded[0]!.id).map(row => [row.text, row.state]),
+    [['FORMAL_578', 'pending']]);
   await reboot.reconcile();
   assert.deepEqual(prompts, []);
 });
@@ -355,20 +375,28 @@ test('a formal answer left unconfirmed when a Step dispatch expires persists for
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const opts = { state, workspace: state, adapters: { pi: adapter, claude: adapter } };
+  const station = stationServices(opts);
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi', profile: { kind: 'step', env: {} } });
   const dispatch = { step: 'build', round: 1, session: session.id };
   const run = { wi: 'wi_exp', lane: { project: 'demo', header: { lane: 'fixture' }, marker: 'FROZEN_EXPIRE' },
     status: 'active', awaiting: 'session', session: session.id, step: 'build', round: 1, seq: 2 };
-  station.hubs.set('demo', { root: state, guard: { list: () => [run] }, projects: { rows: new Map() }, projectOf: () => 'demo' } as never);
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
   const answer = await station.mailbox.answer({ hub: 'demo', project: 'demo' }, run, 'HANDOFF_FORMAL', 'usr_root');
-  await station.mailbox.expireDispatch(session.id, 'dispatch-ended', dispatch);
+  const reboot = stationServices(opts);
+  reboot.bindExecutionCell('demo', { root: state, guard: { list: () => [run] } });
+  const answerPath = join(state, 'wi_exp', 'owner-answers.jsonl');
+  await mkdir(answerPath, { recursive: true });
+  await assert.rejects(reboot.mailbox.expireDispatch(session.id, 'dispatch-ended', dispatch));
+  assert.equal((await reboot.mailbox.message({ hub: 'demo', project: 'demo' }, answer.id))?.status, 'pending');
+  await rm(answerPath, { recursive: true, force: true });
+  await reboot.mailbox.expireDispatch(session.id, 'dispatch-ended', dispatch);
   const recorded = ownerAnswers(state, 'wi_exp');
   assert.equal(recorded.length, 1);
   assert.equal(recorded[0]?.id, answer.id);
   assert.equal(recorded[0]?.state, 'pending');
   assert.equal(recorded[0]?.text, 'HANDOFF_FORMAL');
   assert.match(JSON.stringify(recorded[0]?.frozenLane), /FROZEN_EXPIRE/);
-  assert.equal((await station.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
+  assert.equal((await reboot.mailbox.message({ hub: 'demo', project: 'demo' }, answer.id))?.status, 'failed');
+  assert.equal((await reboot.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
 });

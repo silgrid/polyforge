@@ -38,6 +38,7 @@ export interface MailboxPorts {
     | { address: LocalAddress; message: Partial<Message> } | undefined;
   formalRoute?(input: { scope: Project; run: AnswerTarget }): 'direct' | 'execution' | undefined;
   recordFormal?(input: { scope: Project; message: Message; run?: AnswerTarget; reason?: string }): Promise<void> | void;
+  formalState?(input: { scope: Project; message: Message }): 'pending' | 'consumed' | undefined;
   formalUndelivered?(input: { message: Message; reason: string }): Promise<void> | void;
   machines?(cell?: string): readonly string[];
 }
@@ -86,7 +87,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, deliver, network, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, formal, formalRoute, recordFormal, formalUndelivered, machines }: MailboxPorts) {
+  available, dispatchOf, resolveButler, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines }: MailboxPorts) {
   const localMachines = (cell?: string) => machines?.(cell) ?? [];
   function machineSplit(value: string): { dest: string; machine: string } | undefined {
     const match = /^(session:[^\s/@]+)@([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/.exec(value);
@@ -217,12 +218,13 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       const reason = result.reason ?? 'delivery-failed';
       claimed.delete(message.id);
       clearWaiting(address, message.id);
+      if (formalOwner(message)) {
+        const failure = formalUndelivered?.({ message, reason });
+        if (failure && typeof (failure as Promise<void>).then === 'function') await failure;
+      }
       if (store.setStatus(address, message.id, 'failed', reason)) {
         publishStatus(address, message.id, 'failed', reason);
-        if (formalOwner(message)) {
-          const failure = formalUndelivered?.({ message, reason });
-          if (failure && typeof (failure as Promise<void>).then === 'function') await failure;
-        } else await noticeFailure(address, message, reason);
+        if (!formalOwner(message)) await noticeFailure(address, message, reason);
       }
     } else if (result.outcome === 'accepted') {
       clearWaiting(address, message.id);
@@ -281,12 +283,13 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         if (store.status(address, message.id)?.state !== 'pending') continue;
         claimed.delete(message.id);
         clearWaiting(address, message.id);
+        if (formalOwner(message)) {
+          const failure = formalUndelivered?.({ message, reason });
+          if (failure && typeof (failure as Promise<void>).then === 'function') await failure;
+        }
         if (store.setStatus(address, message.id, 'failed', reason)) {
           publishStatus(address, message.id, 'failed', reason);
-          if (formalOwner(message)) {
-            const failure = formalUndelivered?.({ message, reason });
-            if (failure && typeof (failure as Promise<void>).then === 'function') await failure;
-          } else await noticeFailure(address, message, reason);
+          if (!formalOwner(message)) await noticeFailure(address, message, reason);
         }
       }
     });
@@ -296,6 +299,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     for (const message of store.inbox(from, { unread: true })) {
       if (message.notice || message.source === 'system') continue;
       if (formalOwner(message)) {
+        const known = formalState?.({ scope, message });
+        if (known) {
+          await mark(from, message.id);
+          continue;
+        }
         const routed = await formal?.({ scope, message });
         if (routed) {
           const moved: Message = { ...message, ...routed.message, id: message.id, to: routed.address, read: false, status: 'pending' };
@@ -359,7 +367,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     let { hub, project } = scope;
     let to = dest;
     if (dest.startsWith('session:')) {
-      ({ hub, project } = route ?? projectOf(dest.slice('session:'.length), machine) ?? scope);
+      if (route) ({ hub, project } = route);
+      else if (!machine || !scope.hub || !scope.project) ({ hub, project } = projectOf(dest.slice('session:'.length), machine) ?? scope);
     } else if (dest.startsWith('butler:')) {
       const slash = dest.indexOf('/');
       hub = dest.slice('butler:'.length, slash);
@@ -369,9 +378,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const base = { hub, project, from, to, text, id, at, read: false, status: 'pending' as const,
       ...(by && { by }), ...(ref && { ref }), ...(options && { options }) };
     const source = inferredSource(base as Message);
+    const fromDispatch = from.startsWith('session:') ? dispatchOf?.(from.slice('session:'.length)) : undefined;
     const toDispatch = to.startsWith('session:') ? dispatchOf?.(to.slice('session:'.length)) : undefined;
-    const msg: Message = { ...base, source, ...(toDispatch && { toDispatch }),
-      ...(toDispatch?.generation !== undefined && { toGeneration: toDispatch.generation }) };
+    const msg: Message = { ...base, source, ...(fromDispatch && { dispatch: fromDispatch }),
+      ...(fromDispatch?.generation !== undefined && { generation: fromDispatch.generation }),
+      ...(toDispatch && { toDispatch }), ...(toDispatch?.generation !== undefined && { toGeneration: toDispatch.generation }) };
     if (machine && await remote.post({ hub, project }, from, to, machine, msg)) return { id };
     return { id, admission: await receive(msg) };
   }
@@ -625,7 +636,9 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         workItem: run.wi, step: run.step, dispatch,
       };
       await recordFormal!({ scope, message: msg, run });
-      if (store.put(msg)) bus.publish(`mailbox/${msg.to}`, 'msg.received', msg);
+      if (store.put({ ...msg, read: true, status: 'delivered' })) {
+        bus.publish(`mailbox/${msg.to}`, 'msg.status', { id: msg.id, state: 'delivered' });
+      }
       if (question) mark('owner', question.id);
       disposition = 'resume';
     } else {

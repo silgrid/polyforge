@@ -342,3 +342,35 @@ test('an AIHub user sender gets one durable local human notice on final failure 
   await restarted.recover();
   assert.equal((await restarted.local(user).inbox()).filter(row => row.notice === true).length, 1);
 });
+
+
+test('migrate skips a consumed formal answer without routing or notifying', async t => {
+  const calls: string[] = [];
+  const f = fixture(t, {
+    formalState: () => 'consumed',
+    formal: () => { calls.push('formal'); return { address: `session:${idB}`, message: {} }; },
+    recordFormal: () => { calls.push('record'); },
+  });
+  await f.service.for(user, scope).send('owner', 'butler:red/demo', { text: 'old answer', ref: { wi: 'wi_1' } });
+  await f.service.migrate(scope, { session: idB, generation: 2 });
+  assert.deepEqual(calls, []);
+  const old = (await f.service.for({ kind: 'butler' }, scope).inbox('butler:red/demo')).find(row => row.text === 'old answer');
+  assert.equal(old?.read, true);
+  assert.equal((await f.service.local({ kind: 'butler', address: `session:${idB}` }).inbox()).some(row => row.text === 'old answer'), false);
+});
+
+test('old Step mail freezes its source dispatch for same-round replies and rejects a later round', async t => {
+  const dispatch = { step: 'review', round: 1, session: idA };
+  const f = fixture(t, {
+    dispatchOf: id => id === idA ? dispatch : undefined,
+    resolveButler: () => `session:${idB}`,
+  });
+  const sent = await f.service.for({ kind: 'step', session: idA }, scope).send(`session:${idA}`, 'butler:red/demo',
+    { text: 'ask' });
+  assert.equal((await f.service.message(scope, sent.id))?.dispatch?.round, 1);
+  const butler = f.service.local({ kind: 'butler', address: `session:${idB}` });
+  const reply = await butler.reply(sent.id, { text: 'answer' });
+  assert.equal(reply.to, `session:${idA}`);
+  dispatch.round = 2;
+  await assert.rejects(butler.reply(sent.id, { text: 'late' }), { code: 'CORE-409' });
+});

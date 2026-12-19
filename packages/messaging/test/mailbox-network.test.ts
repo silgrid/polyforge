@@ -173,3 +173,24 @@ test('new remote agent addresses are refused without touching the legacy project
   await host('west').poll(project);
   assert.deepEqual(delivered, ['west:task:legacy business']);
 });
+
+
+test('an explicit cross-machine scope is not overridden by another Cell project lookup', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'mail-scope-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sent: Record<string, unknown>[] = [];
+  const json = (value: unknown) => Buffer.from(JSON.stringify(value));
+  const client: MailNetwork['client'] = {
+    async listConversations() { return json({ conversations: [{ id: 'g', kind: 'group', name: 'agents:demo', last_seq: 0 }] }); },
+    async sendMessage({ text }) { sent.push(JSON.parse(text) as Record<string, unknown>); return json({ seq: 1 }); },
+    async listMessages() { return json({ messages: [] }); },
+    async projectContacts() { return []; },
+    async createGroup() { return json({ id: 'g', kind: 'group', name: 'agents:demo' }); },
+  };
+  const mailbox = createMailbox({ state: dir, bus: { publish() {}, snapshotOf() {} },
+    projectOf: () => ({ hub: 'red', project: 'demo' }), machines: () => ['east'],
+    network: scope => ({ machine: 'east', machines: ['east', 'west'], client }), async deliver() {} });
+  await mailbox.local(human).send({ to: 'session:task@west', text: 'scoped', scope: { hub: 'blue', project: 'demo' } });
+  assert.equal(sent[0]?.hub, 'blue');
+  assert.equal(sent[0]?.project, 'demo');
+});

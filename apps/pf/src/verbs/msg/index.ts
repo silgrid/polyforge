@@ -15,7 +15,7 @@ import { padRunes } from '../../render/index.ts';
 
 const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status';
 
-const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor('', cli.hostSocket()), cli.env));
+const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
 
 const msgVerb: Verb = {
   usage: 'pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +

@@ -35,6 +35,7 @@ test('real station host routes serve the local CLI directory and mailbox without
     { wi: 'wi_2', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: targetSession.id, step: 'work', round: 1, seq: 2 },
   ];
   services.hubs.set('default', {
+    machine: 'm-default',
     guard: { list: () => runs },
     projects: { rows: new Map([['fixture', { view: () => ({ sessionId: butlerSession.id }) }]]) },
     projectOf: () => undefined,
@@ -45,6 +46,8 @@ test('real station host routes serve the local CLI directory and mailbox without
         ledger: [{ seq: 1, change: { kind: 'run.opened' } }] },
     ], butlers: [] }),
   } as never);
+  services.hubs.set('other', { machine: 'm-other', guard: { list: () => [] }, projects: { rows: new Map() },
+    projectOf: () => undefined, directory: () => ({ cell: 'other', mappings: [], executions: [], butlers: [] }) } as never);
   const tokens = new TokenRegistry();
   const router = new Router({ hubs: { resolve: () => ({ profile: 'default' }) } });
   for (const row of executionRoutes.filter(row => row.scope === 'host' && (row.path.startsWith('/agent/') || row.path.startsWith('/msg/local/')))) {
@@ -107,6 +110,16 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.match(both.stderr, /--to and --member cannot be used together/);
   const byMember = await json(['msg', 'send', '--member', 'Worker', '--channel', 'default', '--text', 'by member']);
   assert.equal((byMember as { to: string }).to, `session:${a.id}`);
+  const profiled = await json(['--profile', 'other', 'agent', 'show', '--to', `agent:${a.id}@m-other`]) as unknown as
+    { kind: string; member?: { address: string } };
+  assert.equal(profiled.kind, 'unique');
+  assert.equal(profiled.member?.address, `agent:${a.id}@localhost`);
+  const profiledSend = await json(['--profile', 'other', 'msg', 'send', '--to', `agent:${a.id}@m-other`, '--text', 'via other']) as unknown as
+    { to: string };
+  assert.equal(profiledSend.to, `session:${a.id}`);
+  const wrongCell = await pf(['--json', '--profile', 'default', 'agent', 'show', '--to', `agent:${a.id}@m-other`]);
+  assert.equal(wrongCell.code, 0);
+  assert.equal((JSON.parse(wrongCell.stdout) as { reason?: string }).reason, 'remote-unsupported');
 
   const stepToken = tokens.mint({ kind: 'step', cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 1, spawnN: 2 });
   const stepEnv = { PF_WI_ID: 'wi_1', PF_DAEMON_ID: 'fixture', PF_STEP_TOKEN: stepToken };

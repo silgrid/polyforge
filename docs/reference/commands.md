@@ -1083,7 +1083,8 @@ pf msg inbox --agent [--since <id>] [--unread]
 ```
 
 These commands use the station's host-scoped directory and local mailbox and
-need no AIHub or Cell mapping. `pf agent` lists recoverable local agents and
+need no AIHub or Cell mapping; an explicit `--profile` still selects the Cell whose
+local Machine ID is normalized. `pf agent` lists recoverable local agents and
 shows one resolved member; `--to` and `--member` are mutually exclusive, and
 an ambiguous member returns candidates instead of choosing one. Local humans
 receive ordinary mail at `user:owner@localhost`; interactive Agents are

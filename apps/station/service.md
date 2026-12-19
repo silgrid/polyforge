@@ -32,9 +32,12 @@ signal); `echoed` and `validateReply` check history and source dispatch. Mailbox
 events are `msg.received`, `msg.status` and `msg.ack`; buffered Step mail passes
 through `hold`, formal owner answers replay before the brief, and ordinary mail opens
 only after the brief is accepted. Formal answers without an active Step are persisted
-for execution's `owner-answers.jsonl`; the project Driver reads them on the existing
-recovery event, sends the original text and frozen lane in one wake, and consumes the
-record after the turn succeeds. It has no mailbox subscription, acknowledgement or
+for execution's `owner-answers.jsonl`; a Cell binds its execution root before recovery
+so the record can be written before the connection is registered, and it is written
+before the mailbox message turns failed. The project Driver reads pending records on
+the existing recovery event, sends the original text and frozen lane in one wake, and
+consumes the record after the turn succeeds; consumed ids never re-notify or migrate
+to a new Step. Old owner acknowledgement with a ticket uses the same record path. It has no mailbox subscription, acknowledgement or
 snapshot. Recovery includes read-but-pending inputs and migrated copies resolve the
 concrete session before the old logical box; remote agent addresses are refused.
 

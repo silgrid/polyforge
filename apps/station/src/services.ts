@@ -1,7 +1,7 @@
 import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, recordOwnerAnswer, type Guard, type runTools } from '@polyforge/execution';
+import { Slots, ownerAnswers, recordOwnerAnswer, type Guard, type runTools } from '@polyforge/execution';
 import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
 import type { TeamSendRequest } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
@@ -11,6 +11,11 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { bindEventSources } from './events.ts';
 
 export const owner = { kind: 'user' } as const;
+export type FormalCell = {
+  root: string;
+  guard?: { list(): Array<{ wi: string; lane?: unknown }> };
+  ownerAnswerRecorded?(wi: string): void;
+};
 export interface Connected {
   root: string;
   machine: string;
@@ -36,6 +41,8 @@ function transientMail(error: unknown): string | undefined {
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
   const hubs = new Map<string, Connected>();
+  const formalCells = new Map<string, FormalCell>();
+  const cellFor = (profile: string): FormalCell | undefined => formalCells.get(profile) ?? hubs.get(profile);
   const slots = new Slots({ job: jobs, task: jobs, heavy: 1 }, bus);
   function hub(profile: string) {
     const connected = hubs.get(profile);
@@ -109,22 +116,31 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     }
     return { text: picked.text, sendId: picked.id, dispatch: key };
   }
+  function formalRoot(scope: Project) {
+    return cellFor(scope.hub)?.root ?? options.state;
+  }
+  function formalState(scope: Project, message: Message) {
+    const wi = message.workItem ?? message.ref?.wi;
+    if (!wi) return undefined;
+    return ownerAnswers(formalRoot(scope), wi).find(answer => answer.id === message.id)?.state;
+  }
   function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
     const { scope, message, run, reason } = input;
-    const connection = hubs.get(scope.hub);
+    const cell = cellFor(scope.hub);
     const wi = run?.wi ?? message.workItem ?? message.ref?.wi;
-    if (!connection || !wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) {
-      throw new PfError('CORE-500', 'Cannot persist the owner answer without an execution connection.');
+    if (!wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) {
+      throw new PfError('CORE-500', 'Cannot persist the owner answer without a work item.');
     }
-    const found = run ?? connection.guard.list().find(row => row.wi === wi);
-    recordOwnerAnswer(connection.root, wi, { id: message.id, wi, project: message.project ?? scope.project,
+    const found = run ?? cell?.guard?.list().find(row => row.wi === wi);
+    const written = recordOwnerAnswer(cell?.root ?? options.state, wi, { id: message.id, wi, project: message.project ?? scope.project,
       text: message.text, ...(message.by && { by: message.by }), at: message.at,
       ...(message.step && { step: message.step }),
       ...(message.dispatch?.round !== undefined && { round: message.dispatch.round }),
       ...(message.dispatch?.session && { session: message.dispatch.session }),
       ...(message.dispatch && { dispatch: message.dispatch }),
       ...(reason && { reason }), frozenLane: found?.lane ?? null });
-    connection.ownerAnswerRecorded?.(wi);
+    if (written) cell?.ownerAnswerRecorded?.(wi);
+    return written;
   }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     network: scope => hubs.get(scope.hub)?.network(scope.project),
@@ -159,6 +175,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     recordFormal({ scope, message, run, reason }) {
       persistFormal({ scope, message, ...(run ? { run } : {}), ...(reason ? { reason } : {}) });
     },
+    formalState({ scope, message }) {
+      return formalState(scope, message);
+    },
     formalUndelivered({ message, reason }) {
       const scope = message.hub && message.project ? { hub: message.hub, project: message.project } : undefined;
       if (!scope) throw new PfError('CORE-500', 'Cannot persist the owner answer without its project.');
@@ -174,6 +193,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (!found?.run.session || found.run.status !== 'active') return undefined;
       const session = found.run.session;
       const dispatch: MailDispatch = { step: found.run.step, round: found.run.round, session };
+      const frozen = message.dispatch ?? message.toDispatch;
+      if (!frozen || !sameDispatch(frozen, dispatch)) return undefined;
       return { address: `session:${session}` as const, message: {
         from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
         workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
@@ -323,6 +344,18 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
   }
   return { bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
+    bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
+    unbindExecutionCell(profile: string) { formalCells.delete(profile); },
+    async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {
+      const id = `reply:${mail.id}`;
+      const message: Message = { id, from: 'owner', to: mail.from as Message['to'], text, at: new Date().toISOString(),
+        read: true, status: 'delivered', hub: scope.hub, project: scope.project, scope, source: 'user',
+        ...(mail.ref && { ref: mail.ref }), ...(mail.ref?.wi && { workItem: mail.ref.wi }),
+        ...(mail.ref?.step && { step: mail.ref.step }) };
+      persistFormal({ scope, message });
+      await mailbox.ingest(message);
+      return { id };
+    },
     teamSend: undefined as undefined | ((input: TeamSendRequest) => Promise<unknown>),
     disabled: (_cwd: string) => false, workspaceState, threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {

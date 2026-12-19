@@ -2,7 +2,7 @@
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
-resolveButler, formal, formalRoute, recordFormal, formalUndelivered, machines})`.
+resolveButler, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines})`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. `admitMail` is the Station's admission
 of one stored message: it resumes a stopped ordinary session through its interactive
@@ -24,9 +24,10 @@ and `resume(id)` releases the held ordinary queue. For a continuable Step, execu
 validates the live dispatch and calls `takeForDispatch(id, dispatch)`; a claimed input is
 excluded from flush until its echo confirms it, and `expireDispatch` fails anything still
 pending when the dispatch closes; a formal owner answer goes to `recordFormal` /
-`formalUndelivered` (execution's consumed per-ticket record) instead of an ordinary
-sender notice, and `formalRoute` keeps a non-active Step answer out of direct session
-delivery. `machines(cell?)` normalizes only the selected Cell's local Machine ID while
+`formalUndelivered` (execution's consumed per-ticket record) before the message
+turns failed, so a write failure stays pending for retry, instead of an ordinary
+sender notice. `formalRoute` keeps a non-active Step answer out of direct session
+delivery and records do not leave a second unread butler copy. `machines(cell?)` normalizes only the selected Cell's local Machine ID while
 legacy session@machine addresses keep the cross-machine transport.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
@@ -103,9 +104,12 @@ active Step or recorded for execution, while an unresolved ordinary request move
 the ready bound butler instance. A resolved `session:<id>` box is never rewritten.
 The original id and generations are kept, the destination is persisted before the
 source record is acknowledged, and a rerun neither duplicates nor re-delivers it; a
-message naming a superseded generation fails and notifies its sender. Lookups prefer
-the concrete session copy and recovery includes read-but-pending inputs; a final
-failure from an AIHub user sends one durable notice to the local human box.
+message naming a superseded generation fails and notifies its sender. `formalState` skips a consumed or already-pending
+answer by its original id without notify or forwarding to a new Step round. Lookups
+prefer the concrete session copy and recovery includes read-but-pending inputs; a
+final failure from an AIHub user sends one durable notice to the local human box.
+Old Step sends freeze their source dispatch so replies validate the original round,
+and explicit cross-machine scopes are kept rather than replaced by another Cell.
 
 ## Station lookups
 

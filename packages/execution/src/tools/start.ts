@@ -302,17 +302,28 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       };
       if (await deliverBrief()) await options.mailbox?.resume(sessionId);
       else if (sessions.onAvailable) {
+        let waiting = true;
         const stop = sessions.onAvailable(sessionId, 'user', () => {
+          if (!waiting) return;
           void deliverBrief().then(ok => {
-            if (!ok) return;
-            stop();
+            if (!ok || !waiting) return;
+            waiting = false;
+            stopBrief();
             const current = issued.get(sessionId);
             if (current) current.stopBrief = undefined;
             void Promise.resolve(options.mailbox?.resume(sessionId)).catch(() => {});
+          }, error => {
+            if (!waiting) return;
+            waiting = false;
+            stopBrief();
+            const current = issued.get(sessionId);
+            if (current) current.stopBrief = undefined;
+            if (guard.get(wi).session === sessionId) void ended(sessionId, 'delivery failed').catch(() => {});
           });
         }, false, true);
+        const stopBrief = () => { waiting = false; stop(); };
         const entry = issued.get(sessionId);
-        if (entry) entry.stopBrief = stop;
+        if (entry) entry.stopBrief = stopBrief;
       }
       return { session: sessionId, step, round: active.round };
     } catch (error) {

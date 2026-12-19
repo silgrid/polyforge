@@ -290,6 +290,7 @@ class Station implements EngineHost {
 
   async #stopHub(c: HubEngine, cause: string) {
     const connection = this.#connections.get(c.profile);
+    this.#services.unbindExecutionCell(c.profile);
     this.#services.hubs.delete(c.profile);
     this.#connections.delete(c.profile);
     await Promise.all([connection?.stop(), c.shutdown(cause)]);
@@ -302,6 +303,7 @@ class Station implements EngineHost {
       const running = c.run(async () => {
         const connection = connect(c, this.#services, this.#tokens, this.#taskSlots, this.#opts,
           req => deployForStep(this.#envsContext(c), req));
+        this.#services.bindExecutionCell(c.profile, connection);
         this.#connections.set(c.profile, connection);
         try { await connection.recover(); }
         catch (error) { throw new EngineRefusal(`restart reconciliation failed: ${(error as Error).message}`); }
