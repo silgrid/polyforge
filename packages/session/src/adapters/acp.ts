@@ -599,10 +599,11 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   async function applyModel(id: string): Promise<void> {
     if (!modelsSupported) throw new Error('ACP session does not advertise models');
     const reply = await call('session/set_model', { sessionId, modelId: id }, options.optionTimeoutMs ?? defaultOptionMs);
-    if (typeof reply.modelId !== 'string' || !reply.modelId || reply.modelId !== id) {
-      throw new Error(`ACP session did not apply requested model ${id}${typeof reply.modelId === 'string' && reply.modelId ? `: ${reply.modelId}` : ''}`);
+    const returned = reply.modelId;
+    if (returned !== undefined && (typeof returned !== 'string' || !returned || returned !== id)) {
+      throw new Error(`ACP session did not apply requested model ${id}${typeof returned === 'string' && returned ? `: ${returned}` : ''}`);
     }
-    modelId = reply.modelId;
+    modelId = id;
   }
 
   started = true;

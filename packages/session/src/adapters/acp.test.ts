@@ -572,6 +572,38 @@ test('standard resume capability objects apply requested models and a missing ma
   assert.ok(cappedEntries.every(entry => entry.kind !== 'recv' || entry.message?.method !== 'session/set_model'));
   await capped.runtime.close();
   assert.equal(await capped.exit, undefined);
+
+  const empty = await environment(t);
+  const emptyCold = await empty.launch({ args: ['--model-result=empty'], requested: { model: { id: 'acp-fixture-alt' } } });
+  assert.equal(emptyCold.runtime.options!().model?.id, 'acp-fixture-alt');
+  await emptyCold.runtime.prompt('hello');
+  await waitIdle(emptyCold.runtime);
+  await emptyCold.runtime.configure!({ model: { id: 'acp-fixture-model' } });
+  assert.equal(emptyCold.runtime.options!().model?.id, 'acp-fixture-model');
+  await emptyCold.runtime.close();
+  assert.equal(await emptyCold.exit, undefined);
+  const emptyResume = await empty.launch({ args: ['--model-result=empty'], requested: { model: { id: 'acp-fixture-alt' } } });
+  assert.equal(emptyResume.runtime.options!().model?.id, 'acp-fixture-alt');
+  await emptyResume.runtime.close();
+  assert.equal(await emptyResume.exit, undefined);
+  const emptyLaunches = (await empty.entries()).filter(entry => entry.kind === 'launch');
+  assert.equal(emptyLaunches.length, 2);
+  assert.deepEqual(methods(await empty.entries(), emptyLaunches[1]!.pid).slice(0, 3),
+    ['initialize', 'session/resume', 'session/set_model']);
+
+  const bad = await environment(t);
+  const conflict = await bad.launch({ args: ['--model-result=conflict'] });
+  await assert.rejects(conflict.runtime.configure!({ model: { id: 'acp-fixture-alt' } }),
+    /did not apply requested model acp-fixture-alt: acp-fixture-other/);
+  await conflict.runtime.close();
+  assert.equal(await conflict.exit, undefined);
+  await assert.rejects(bad.launch({ args: ['--model-result=conflict'], requested: { model: { id: 'acp-fixture-alt' } } }),
+    /did not apply requested model acp-fixture-alt: acp-fixture-other/);
+  const invalid = await bad.launch({ args: ['--model-result=invalid'] });
+  await assert.rejects(invalid.runtime.configure!({ model: { id: 'acp-fixture-alt' } }),
+    /did not apply requested model acp-fixture-alt/);
+  await invalid.runtime.close();
+  assert.equal(await invalid.exit, undefined);
 });
 
 test('ACP projection keeps completed-first and late tool results together with mixed assistant images', opts, async t => {

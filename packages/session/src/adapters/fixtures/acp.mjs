@@ -20,6 +20,7 @@ export function acpConfig(argv = process.argv.slice(2), env = process.env) {
     closeAfter: flag('close-stdin-after') ?? env.S4_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
     imageCap: !['0', 'false', 'no'].includes(String(flags.has('no-image-cap') ? '0' : env.S4_ACP_FIXTURE_NO_IMAGE_CAP ?? '1')),
     delayMs: Number(flag('delay-ms') ?? env.S4_ACP_FIXTURE_DELAY_MS ?? '0'),
+    modelResult: flag('model-result') ?? env.S4_ACP_FIXTURE_MODEL_RESULT ?? '',
   };
 }
 
@@ -340,7 +341,10 @@ function main() {
       const next = typeof params?.modelId === 'string' ? models.find(model => model.modelId === params.modelId) : undefined;
       if (!next) { error(id, -32602, 'unknown model'); return; }
       currentModelId = next.modelId;
-      send({ id, result: { modelId: currentModelId } });
+      if (config.modelResult === 'empty') send({ id, result: {} });
+      else if (config.modelResult === 'conflict') send({ id, result: { modelId: 'acp-fixture-other' } });
+      else if (config.modelResult === 'invalid') send({ id, result: { modelId: 7 } });
+      else send({ id, result: { modelId: currentModelId } });
       return;
     }
     if (method === 'session/set_mode') {
