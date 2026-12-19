@@ -455,7 +455,7 @@ export function sessions(options: SessionOptions) {
     if (!internal && paused.has(input.id)) {
       return Promise.resolve({ outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
     }
-    if (input.mode && host.status().running) {
+    if (input.mode) {
       return host.deliver(input.text, input.mode, input.images ?? [], input.sendId).then(() => {
         const current = rounds.get(input.id);
         const turn: Turn = current?.turn ?? { id: input.id, token: 'interjection', source, ...(input.sendId ? { sendId: input.sendId } : {}),
@@ -529,7 +529,8 @@ export function sessions(options: SessionOptions) {
       if (result.outcome === 'deferred') return { accepted: false, deferred: true, reason: result.reason };
       throw failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
     }
-    const result = await admit({ ...input, source });
+    const { mode: _mode, ...opening } = input;
+    const result = await admit({ ...opening, source });
     if (result.outcome === 'accepted') {
       await result.turn.submitted;
       return { accepted: true };
