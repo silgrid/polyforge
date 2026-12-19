@@ -71,6 +71,9 @@ export function connectedModels(catalogs: SettingsHarnessCatalogs | undefined): 
         connection: connectionName(model.provider, model.providerName) }] : []));
 }
 
+/** Historical and external run records may still name a retired Harness; keep its read-only label, not a candidate. */
+const legacyHarnessNames: Record<string, string> = { codex: 'Codex' };
+
 /** How a candidate reads; `listed`: the host's catalogs have its model. */
 export type CandidateName = { name: string; connection?: string; effort?: string; listed: boolean };
 
@@ -84,10 +87,11 @@ export function candidateName(candidate: string, catalogs?: SettingsHarnessCatal
   const model = candidateModel(candidate);
   const listed = connectedModels(catalogs).find(row => row.candidate === model);
   const harness = model.slice(0, model.indexOf(':'));
-  const own = isCandidateHarness(harness) ? model.slice(harness.length + 1) : model;
+  const displayName = isCandidateHarness(harness) ? harnessFacts[harness].displayName : legacyHarnessNames[harness];
+  const own = harness === 'pi' || displayName ? model.slice(harness.length + 1) : model;
   const slash = own.indexOf('/');
   const id = slash > 0 && (harness === 'pi' || internalProvider(own.slice(0, slash))) ? own.slice(slash + 1) : own;
-  const connection = listed?.connection ?? (harness !== 'pi' && isCandidateHarness(harness) ? harnessFacts[harness].displayName : undefined);
+  const connection = listed?.connection ?? (harness !== 'pi' ? displayName : undefined);
   return { name: listed?.name ?? id, ...(connection ? { connection } : {}), ...(effort ? { effort } : {}), listed: Boolean(listed) };
 }
 

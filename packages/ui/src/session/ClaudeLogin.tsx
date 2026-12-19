@@ -201,7 +201,7 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated, revision
     {accountError && <p className="pf-settings-error" role="alert">{accountError}</p>}
     {commandError && <p className="pf-settings-error" role="alert">{commandError}</p>}
     {pollError && <p className="pf-settings-error" role="status">无法读取登录进度，正在重试。</p>}
-    {output && <pre className="pf-settings-panel pf-settings-terminal" aria-label={`${name} CLI 输出`}>{terminalLinks(output, agy)}</pre>}
+    {output && <pre className="pf-settings-panel pf-settings-terminal" aria-label={agy ? 'Antigravity CLI 输出' : 'Claude CLI 输出'}>{terminalLinks(output, agy)}</pre>}
     {runningId && <form className="pf-settings-claude-form" onSubmit={submit}>
       {canInput && <>
         <label htmlFor={inputId}>一次性授权输入</label>

@@ -666,6 +666,18 @@ test('工单与记忆页没有「返回会话」：进页时焦点落在页面�
 });
 
 
+test('运行详情把旧 Codex 模型标识只读显示为 gpt · Codex，不恢复 Codex 候选', async ({ page }) => {
+  await mock(page, { pane: true });
+  await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { pfPresent: true, cards: [
+    { job: { wi: 'wi_old', slug: 'polyforge#999', profile: 'public', status: 'running' }, currentStep: 'review',
+      goal: '旧模型记录', model: 'codex:gpt' }] } }));
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await jobs.getByRole('button', { name: /^polyforge#999/ }).click();
+  const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#999' });
+  await expect(flyout.locator('dd[title="codex:gpt"]')).toHaveText('gpt · Codex');
+});
+
 test('任务行与详情显示模型和用时', async ({ page }) => {
   await mock(page);
   await page.goto(url);

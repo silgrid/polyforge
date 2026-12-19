@@ -288,7 +288,7 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
     wasSettingsOpen.current = settingsOpen;
   }, [settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const claude = connected && effectiveClaude(connected.claude, harnessSetup.rows);
-  const antigravity = connected && effectiveHarness('antigravity', 'unknown', harnessSetup.rows);
+  const antigravity = connected && effectiveHarness('antigravity', 'unknown', harnessSetup.rows ?? connected.harnesses);
   const harnesses = harnessSetup.rows;
   const connection = connected && ((claude && claude !== connected.claude) || (harnesses && harnesses !== connected.harnesses))
     ? { ...connected, ...(claude ? { claude } : {}), ...(harnesses ? { harnesses } : {}) } : connected;

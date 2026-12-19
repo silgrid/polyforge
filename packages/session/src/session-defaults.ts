@@ -10,6 +10,7 @@ import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from './permissions.ts';
 import type { Adapter } from './adapters/types.ts';
+import type { HarnessFactsTable } from './harness/registry.ts';
 
 type AccessCapability = Awaited<ReturnType<NonNullable<Adapter['accessCapability']>>>;
 const harnesses = candidateHarnesses;
@@ -28,9 +29,10 @@ function modelValue(model: ModelRef): string {
   return model.provider === undefined ? model.id : JSON.stringify([model.provider, model.id]);
 }
 
-function supportedEfforts(harness: Harness, catalog: Catalog | null, model = catalog?.defaultModel): string[] {
+function supportedEfforts(harness: Harness, catalog: Catalog | null, model = catalog?.defaultModel,
+  facts: HarnessFactsTable = harnessFacts): string[] {
   const levels = model && catalog?.models.find(row => sameModel(row, model))?.efforts;
-  return [...harnessFacts[harness].efforts].filter(level => levels?.includes(level));
+  return [...facts[harness].efforts].filter(level => levels?.includes(level));
 }
 
 function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
@@ -41,8 +43,8 @@ function unsupportedEffort() {
   return new PfError('HTTP-409', '主机未报告当前模型支持此 Effort。');
 }
 
-function wrapEffort(harness: Harness, adapter: Adapter): Adapter {
-  const timing = harnessFacts[harness].model.effortTiming;
+function wrapEffort(harness: Harness, adapter: Adapter, facts: HarnessFactsTable): Adapter {
+  const timing = facts[harness].model.effortTiming;
   switch (timing) {
     case 'runtime':
       return {
@@ -56,7 +58,7 @@ function wrapEffort(harness: Harness, adapter: Adapter): Adapter {
             if (!runtime.configure) throw unsupportedEffort();
             // The runtime refreshes its active model and supported levels after an options request.
             if (!runtime.options?.().efforts) await runtime.configure({});
-            if (!harnessFacts[harness].efforts.includes(effort) || !runtime.options?.().efforts?.includes(effort)) throw unsupportedEffort();
+            if (!facts[harness].efforts.includes(effort) || !runtime.options?.().efforts?.includes(effort)) throw unsupportedEffort();
             input.authorizePermissionApplication?.();
             await runtime.configure({ effort });
             return runtime;
@@ -74,7 +76,7 @@ function wrapEffort(harness: Harness, adapter: Adapter): Adapter {
           if (!effort) return adapter.start(input);
           const catalog = await readCatalog(adapter, input.cwd);
           const effectiveModel = model ?? catalog?.defaultModel;
-          if (!effectiveModel || !supportedEfforts(harness, catalog, effectiveModel).includes(effort)) throw unsupportedEffort();
+          if (!effectiveModel || !supportedEfforts(harness, catalog, effectiveModel, facts).includes(effort)) throw unsupportedEffort();
           input.authorizePermissionApplication?.();
           // This harness takes Effort at launch. Bind it to the verified model.
           return adapter.start(model ? input : { ...input, requested: { model: effectiveModel, effort } });
@@ -87,19 +89,19 @@ function wrapEffort(harness: Harness, adapter: Adapter): Adapter {
   }
 }
 
-function validateRuntimeEfforts(adapters: Record<Harness, Adapter>): Record<Harness, Adapter> {
+function validateRuntimeEfforts(adapters: Record<Harness, Adapter>, facts: HarnessFactsTable): Record<Harness, Adapter> {
   const out = {} as Record<Harness, Adapter>;
-  for (const harness of harnesses) out[harness] = wrapEffort(harness, adapters[harness]);
+  for (const harness of harnesses) out[harness] = wrapEffort(harness, adapters[harness], facts);
   return out;
 }
 
 function project(harness: Harness, defaults: Defaults | undefined, { catalog, access }: Capability,
-  piGatewayNames: ReadonlyMap<string, string>) {
+  piGatewayNames: ReadonlyMap<string, string>, facts: HarnessFactsTable) {
   const selected = defaults?.requested?.model;
   const effort = defaults?.requested?.effort;
   const nativeModel = catalog?.models.find(row => sameModel(row, catalog.defaultModel));
   const modelLabel = ({ name, id, provider }: ModelRef & { name?: string }) => {
-    const suffix = (harnessFacts[harness].model.requiresProvider ? providerLabel(provider, piGatewayNames) : undefined) ?? provider;
+    const suffix = (facts[harness].model.requiresProvider ? providerLabel(provider, piGatewayNames) : undefined) ?? provider;
     return `${name ?? id}${suffix ? ` · ${suffix}` : ''}`;
   };
   const models = new Map((catalog?.models ?? []).map(row => [modelValue(row), { value: modelValue(row), label: modelLabel(row) }]));
@@ -108,7 +110,7 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
   const modelOptions = models.size ? [
     { ...nativeChoice, label: nativeModel ? `沿用原生默认值 · ${modelLabel(nativeModel)}` : nativeChoice.label }, ...models.values(),
   ] : [];
-  const efforts = supportedEfforts(harness, catalog, selected);
+  const efforts = supportedEfforts(harness, catalog, selected, facts);
   const staleEffort = effort !== undefined && !efforts.includes(effort);
   const effortOptions = efforts.map(value => ({ value, label: effortLabels[value] ?? value }));
   if (effort && staleEffort) {
@@ -132,7 +134,8 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
   };
 }
 
-function changeDefaults(harness: Harness, field: Field, value: string, before: Defaults | undefined, { catalog }: Capability): Defaults {
+function changeDefaults(harness: Harness, field: Field, value: string, before: Defaults | undefined, { catalog }: Capability,
+  facts: HarnessFactsTable): Defaults {
   const requested = { ...before?.requested };
   const access = before?.access;
   if (field === 'model') {
@@ -140,9 +143,9 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
     if (value && !model) throw new PfError('HTTP-409', '主机的模型目录未报告此模型。');
     if (model) requested.model = { id: model.id, ...(model.provider ? { provider: model.provider } : {}) };
     else delete requested.model;
-    if (requested.effort && !supportedEfforts(harness, catalog, requested.model).includes(requested.effort)) delete requested.effort;
+    if (requested.effort && !supportedEfforts(harness, catalog, requested.model, facts).includes(requested.effort)) delete requested.effort;
   } else {
-    if (value && !supportedEfforts(harness, catalog, requested.model).includes(value)) throw unsupportedEffort();
+    if (value && !supportedEfforts(harness, catalog, requested.model, facts).includes(value)) throw unsupportedEffort();
     if (value) requested.effort = value;
     else delete requested.effort;
   }
@@ -152,12 +155,15 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
 const unavailableAdapter: Adapter = { available: async () => false,
   start: async () => { throw new PfError('', 'Harness adapter is unavailable.'); } };
 
-export function createSessionDefaults({ state, cwd, adapters: given, readPiGatewayNames }: {
+export function createSessionDefaults({ state, cwd, adapters: given, readPiGatewayNames, facts }: {
   state: string;
   cwd: string;
   adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
   readPiGatewayNames?: () => ReadonlyMap<string, string>;
+  /** Test-injected harness facts table; the production table is the closed set from @polyforge/contract. */
+  facts?: HarnessFactsTable;
 }) {
+  const factsTable = facts ?? harnessFacts;
   const adapters = Object.fromEntries(harnesses.map(harness => [harness, given[harness] ?? unavailableAdapter])) as Record<Harness, Adapter>;
   let writing = Promise.resolve();
   async function permissionFor(harness: Harness, requested?: HarnessPicks): Promise<AccessCapability | undefined> {
@@ -177,7 +183,7 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
     let piGatewayNames: ReadonlyMap<string, string> = new Map();
     try { piGatewayNames = readPiGatewayNames?.() ?? piGatewayNames; }
     catch { /* Connection metadata is optional for the defaults API. */ }
-    return { harnessDefaults: harnesses.map((harness, i) => project(harness, saved[harness], caps[i], piGatewayNames)) };
+    return { harnessDefaults: harnesses.map((harness, i) => project(harness, saved[harness], caps[i], piGatewayNames, factsTable)) };
   }
   // A file this version cannot read reads as empty here (the settings model's own rule); the next save replaces it.
   function current(): SavedDefaults {
@@ -192,7 +198,7 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
     return saved;
   }
   return {
-    adapters: validateRuntimeEfforts(adapters),
+    adapters: validateRuntimeEfforts(adapters, factsTable),
     async read(verify: () => void) {
       verify();
       const saved = current();
@@ -223,7 +229,7 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
           const { access: _old, ...rest } = saved[harness] ?? {};
           next = { ...rest, ...(sameAccess(point, allowAll) ? {} : { access: point }) };
         } else {
-          next = changeDefaults(harness, field as Field, value as string, saved[harness], caps[index]);
+          next = changeDefaults(harness, field as Field, value as string, saved[harness], caps[index], factsTable);
         }
         if (field === 'model' && next.access && adapters[harness].accessCapability) {
           const access = await permissionFor(harness, next.requested);

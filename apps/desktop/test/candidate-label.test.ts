@@ -1,6 +1,7 @@
 // carries: packages/ui/src/kit/model-label.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { candidateHarnesses, isCandidateHarness, readCandidate } from '@polyforge/contract';
 import { candidateName, candidateText, internalProvider } from '@polyforge/ui/kit/state';
 
 const managed = 'polyforge-4d6e27dc-0b1c-4a7e-9a55-2f1d0c9e8b7a';
@@ -24,6 +25,12 @@ test('a chain candidate reads as its model, its connection and its effort, never
   assert.equal(text('claude:claude-opus-5-5'), 'claude-opus-5-5 · Claude Code');
   assert.equal(text('antigravity:gemini-4-neon-low', catalogs), 'Gemini 4 Neon Low · Antigravity');
   assert.equal(text('antigravity:gemini-4-neon-low'), 'gemini-4-neon-low · Antigravity');
+  // A historical/external run record keeps its read-only Codex label; Codex is still no candidate to pick or start.
+  assert.equal(text('codex:gpt'), 'gpt · Codex');
+  assert.deepEqual(candidateName('codex:gpt'), { name: 'gpt', connection: 'Codex', listed: false });
+  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity']);
+  assert.equal(isCandidateHarness('codex'), false);
+  assert.equal(readCandidate('codex:gpt').ok, false);
   // A model ID with a colon that is no effort stays whole; anything else reads as it is.
   assert.equal(text('pi:ollama/qwen3:32b'), 'qwen3:32b');
   assert.equal(text('glm-5.3'), 'glm-5.3');

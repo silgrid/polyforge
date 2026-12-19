@@ -83,6 +83,28 @@ test('task admission refuses a harness whose facts deny task use before taskLaun
   assert.equal(launches, 0);
 });
 
+test('fork and edit capabilities follow injected facts for fixed harnesses', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-fork-facts-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, async start() { throw new Error('not started'); } };
+  const invoke = (service: ReturnType<typeof sessions>, id: string, input: Record<string, unknown>) =>
+    service.command(principal, { session: service.store.sessions.get(id)!, input, images: [], verify() {}, admitWrite() {} });
+  for (const [harness, displayName] of [['pi', 'Pi'], ['claude', 'Claude Code']] as const) {
+    const facts = { ...harnessFacts, [harness]: { ...harnessFacts[harness],
+      features: { ...harnessFacts[harness].features, fork: false } } };
+    const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter }, facts });
+    const { id } = service.store.create(harness, state);
+    await assert.rejects(invoke(service, id, { type: 'fork', entryId: 'entry-0' }),
+      (error: unknown) => error instanceof PfError && error.httpStatus === 400 && error.detail === `${displayName} does not support fork.`);
+    await assert.rejects(invoke(service, id, { type: 'prompt', message: '改', editOf: 'entry-0' }),
+      (error: unknown) => error instanceof PfError && error.httpStatus === 400 && error.detail === `${displayName} does not support message edit.`);
+  }
+  const defaults = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = defaults.store.create('pi', state);
+  await assert.rejects(invoke(defaults, id, { type: 'fork', entryId: 'bad/id' }), /Invalid fork point\./);
+  await assert.rejects(invoke(defaults, id, { type: 'prompt', message: '改', editOf: 'bad/id' }), /Invalid message to edit from\./);
+});
+
 test('simultaneous sources open in system, user, agent order once each and cancellation stays immediate', async t => {
   const state = mkdtempSync(join(tmpdir(), 'sessions-admit-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));

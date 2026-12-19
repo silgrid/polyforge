@@ -75,6 +75,7 @@ test('Claude Code 登录: one primary while signed out, 重新登录 secondary o
   await expect(harnessPanel(page).locator('button[data-kind="primary"]:visible')).toHaveCount(0);
   // In a login under way the code's 「提交」 leads; starting again is not offered meanwhile.
   await again.click();
+  await expect(login.locator('pre[aria-label="Claude CLI 输出"]')).toBeVisible();
   const submit = login.getByRole('button', { name: '提交', exact: true });
   await expect(submit).toHaveAttribute('data-kind', 'primary');
   await expect(again).toBeDisabled();
@@ -117,6 +118,7 @@ test('Antigravity 登录: list with its own tabs, one primary login, refresh rer
   const again = login.getByRole('button', { name: '重新登录', exact: true });
   await expect(again).toHaveAttribute('data-kind', 'secondary');
   await again.click();
+  await expect(login.locator('pre[aria-label="Antigravity CLI 输出"]')).toBeVisible();
   await expect(login.getByLabel('一次性授权输入', { exact: true })).toBeVisible();
   await login.getByLabel('一次性授权输入', { exact: true }).fill('fixture-code');
   await login.getByRole('button', { name: '提交', exact: true }).click();
@@ -149,6 +151,31 @@ test('Antigravity 退出登录: owner logout refreshes account and catalog with 
   await expect.poll(() => posts).toEqual([{ action: 'logout' }]);
   await expect(login.getByRole('status').first()).toHaveText('未登录');
   await expect.poll(() => accountReads).toBeGreaterThanOrEqual(2);
+});
+
+test('a failed settings snapshot keeps the connection snapshot\'s Antigravity availability and leaves Pi/Claude usable', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+    antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
+  const harnesses = [
+    { id: 'pi', state: 'ready', version: '1.0.0' }, { id: 'claude', state: 'ready', version: '2.0.0' },
+    { id: 'antigravity', state: 'ready', version: '1.6.1' },
+  ];
+  let reads = 0;
+  await page.route('**/api/harnesses', route => {
+    reads++;
+    return reads === 1 ? route.fulfill({ json: { harnesses } }) : route.fulfill({ status: 503, json: { error: 'Harness snapshot unavailable.' } });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'fixture-1');
+  const chip = page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
+  await chip.click();
+  const menu = page.getByRole('listbox', { name: '选择 Harness', exact: true });
+  await expect(menu.getByRole('option')).toHaveCount(3);
+  await expect(menu.getByRole('option', { name: 'antigravity', exact: true })).toBeEnabled();
+  await expect(menu.getByRole('option', { name: 'Claude Code', exact: true })).toBeEnabled();
+  await expect(menu.getByRole('option', { name: 'pi', exact: true })).toBeEnabled();
 });
 
 test('an external Antigravity installation shows its source and offers no managed update', async ({ page }) => {

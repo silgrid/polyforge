@@ -191,6 +191,7 @@ export async function cleanupDispatch(wiID: string, env: Dispatch['env']) {
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
+  const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -972,7 +973,8 @@ export function sessions(options: SessionOptions) {
       case 'set_harness_options':
         return await host.configureHarness(input.change, verify);
       case 'fork': {
-        if (!harnessFacts[session.harness].features.fork) throw refused(400, `${harnessFacts[session.harness].displayName} does not support fork.`, { accepted: false });
+        const facts = harnessFact(session.harness);
+        if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support fork.`, { accepted: false });
         const { entryId } = input;
         if (!validId(entryId)) throw refused(400, 'Invalid fork point.', { accepted: false });
         const pending = host.fork(forkVerify => forkSession(store, session, entryId as string, () => {
@@ -991,7 +993,8 @@ export function sessions(options: SessionOptions) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
         }
         if (input.editOf !== undefined) {
-          if (!harnessFacts[session.harness].features.fork) throw refused(400, `${harnessFacts[session.harness].displayName} does not support message edit.`, { accepted: false });
+          const facts = harnessFact(session.harness);
+          if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support message edit.`, { accepted: false });
           if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
           const rowId = input.editOf;
           await host.edit(message, images, rowId, () => rewindSession(store, session, rowId), verify, sendId);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual as sameAccess } from 'node:util';
-import type { Catalog, HarnessPicks } from '@polyforge/contract';
+import { harnessFacts, type Catalog, type HarnessPicks } from '@polyforge/contract';
 import { createSessionDefaults } from '@polyforge/session/service';
 
 const allowAll = { autonomy: 'full', files: 'any', network: 'open', confirm: [], deny: [] };
@@ -211,6 +211,24 @@ test('the defaults file keeps each row\'s point alone; a point this version cann
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {
     pi: { requested: { model, effort: 'high' }, access: presets.ask }, claude: { access: presets.ask },
   });
+});
+
+test('fixed harness facts injected into session defaults drive an empty Effort capability', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-defaults-injected-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const model = { id: 'native-model', provider: 'fixture', name: 'Native', efforts: ['low', 'high'] };
+  const facts = { ...harnessFacts, pi: { ...harnessFacts.pi, efforts: [], effortFlag: null } };
+  const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
+  const catalog = async () => ({ models: [model], defaultModel: model });
+  const service = createSessionDefaults({ state, cwd: state, facts,
+    adapters: { pi: { ...unstarted, catalog }, claude: { ...unstarted, catalog } } });
+  await assert.rejects(service.write({ harness: 'pi', field: 'effort', value: 'high' }, noop), { httpStatus: 409 });
+  const { harnessDefaults } = await service.read(noop);
+  const pi = harnessDefaults.find(row => row.harness === 'pi')!;
+  assert.deepEqual(pi.effortOptions, []);
+  assert.equal(pi.effortDescription, '目录未报告当前模型的可用 Effort。');
+  await service.write({ harness: 'claude', field: 'effort', value: 'high' }, noop);
+  assert.deepEqual(service.initialOptions('claude')?.requested, { effort: 'high' });
 });
 
 test('Antigravity saves a model id without effort and reads it back after restart', async t => {
