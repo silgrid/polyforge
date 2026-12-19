@@ -39,8 +39,8 @@ export function resolveHarness(
 }
 
 /** A registry over the closed harness set; `resolve` is the one lookup callers use. */
-export function createHarnessRegistry(adapters: Record<CandidateHarness, Adapter>,
-  stepAdapters?: Partial<Record<CandidateHarness, Adapter>>, facts?: HarnessFactsTable) {
+export function createHarnessRegistry(adapters: Record<string, Adapter>,
+  stepAdapters?: Partial<Record<string, Adapter>>, facts?: HarnessFactsTable) {
   const map: Record<string, Adapter | undefined> = { ...adapters };
   const stepMap: Record<string, Adapter | undefined> | undefined = stepAdapters ? { ...stepAdapters } : undefined;
   return {

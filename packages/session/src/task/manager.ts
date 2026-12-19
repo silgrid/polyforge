@@ -18,6 +18,7 @@ import { instantNanos as parseRFC3339Nano } from '../record-time.ts';
 import { cli, formatTime } from '../../../contract/index.ts';
 import { PfError, errorText, abortableSleep } from '@polyforge/kernel';
 import { conciseRule, parseCandidate, taskProhibitedActions } from '../harness/index.ts';
+import type { Candidate } from '../harness/index.ts';
 import { useRefusal, type HarnessFactsTable } from '../harness/registry.ts';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/workspace';
 import { supportsUsage } from '../parse/index.ts';
@@ -157,6 +158,17 @@ export interface Config {
 }
 
 /** s cut to at most n code points. */
+function taskCandidate(raw: string, facts?: HarnessFactsTable): Candidate {
+  const colon = raw.indexOf(':');
+  const prefix = colon < 0 ? '' : raw.slice(0, colon).trim();
+  if (prefix !== '' && facts && Object.hasOwn(facts, prefix) && prefix !== 'pi' && prefix !== 'claude') {
+    const model = raw.slice(colon + 1).trim();
+    if (model === '') throw new PfError('', `task spawn refused: candidate ${raw}: needs a model`);
+    return { harness: prefix as Candidate['harness'], model, effort: '' };
+  }
+  return parseCandidate(raw);
+}
+
 function cutRunes(s: string, n: number): string {
   const r = Array.from(s);
   return r.length <= n ? s : r.slice(0, n).join('');
@@ -285,7 +297,7 @@ export class Manager {
       const prefix = c.includes(':') ? c.slice(0, c.indexOf(':')).trim() : '';
       const sessionRefusal = taskProtocolRefusal(prefix);
       if (sessionRefusal) throw new PfError('', `task spawn refused: candidate ${c}: ${sessionRefusal}`);
-      const pc = parseCandidate(c);
+      const pc = taskCandidate(c, facts);
       const taskRefusal = useRefusal(pc.harness, 'task', facts);
       if (taskRefusal) throw new PfError('', `task spawn refused: candidate ${c}: ${taskRefusal}`);
       if (!supportsUsage(pc.harness, facts)) throw new PfError('', `task spawn refused: candidate ${c} cannot report token usage`);
@@ -401,7 +413,7 @@ export class Manager {
     while (i < cands.length) {
       if (signal.aborted) break;
       const cand = cands[i]!;
-      const c = parseCandidate(cand);
+      const c = taskCandidate(cand, this.cfg.facts);
       // a run starts with no context of its own
       e.t.candidate = cand;
       delete e.t.context;

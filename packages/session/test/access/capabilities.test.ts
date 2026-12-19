@@ -47,6 +47,24 @@ test('the matrix: Claude enforces every soft value natively, Pi the confirmation
       confirm: { strength: 'extension', reasons: ['commands-direct-only'] },
       deny: { strength: 'extension', reasons: ['commands-direct-only'] },
     },
+    antigravity: {
+      autonomy: {
+        full: { strength: 'native', reasons: [] },
+        edits: { strength: 'extension', reasons: [] },
+        ask: { strength: 'extension', reasons: [] },
+      },
+      files: {
+        any: { strength: 'native', reasons: [] },
+        workspace: { strength: 'extension', reasons: ['soft-not-shell'] },
+        'read-only': { strength: 'extension', reasons: ['soft-not-shell'] },
+      },
+      network: {
+        open: { strength: 'native', reasons: [] },
+        off: { strength: 'native', reasons: ['agy-no-network-off', 'soft-not-shell'] },
+      },
+      confirm: { strength: 'extension', reasons: ['commands-direct-only'] },
+      deny: { strength: 'extension', reasons: ['commands-direct-only'] },
+    },
   });
 });
 

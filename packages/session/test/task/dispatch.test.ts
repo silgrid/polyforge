@@ -110,12 +110,14 @@ test('TestExecRunnerNoUsageAndFailure', opts, async (t) => {
   assert.equal(out.err?.message, 'candidate codex:m cannot report token usage, so a task cannot start on it');
 });
 
-test('a task refuses ACP-family protocols and never falls back to Pi or reuses session decoding', opts, async t => {
+test('a task refuses ACP protocols and never falls back to Pi or reuses session decoding', opts, async t => {
   const marker = join(await tempDir(t), 'ran');
   const r = await fakePi(t, `echo ran > '${marker}'\n`);
-  for (const harness of ['acp', 'agy', 'antigravity']) {
+  const acp = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'acp', model: 'm', effort: '' } });
+  assert.match(acp.err?.message ?? '', /task does not support acp: ACP session decoding is not reused for tasks/);
+  for (const harness of ['agy', 'antigravity']) {
     const out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness, model: 'm', effort: '' } });
-    assert.match(out.err?.message ?? '', new RegExp(`task does not support ${harness}: ACP session decoding is not reused for tasks`));
+    assert.match(out.err?.message ?? '', /cannot report token usage/);
   }
   assert.equal(existsSync(marker), false);
   await assert.rejects(r.innerArgv({ harness: 'acp', model: 'm', effort: '' }), /task does not support acp/);

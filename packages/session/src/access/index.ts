@@ -9,6 +9,7 @@
 
 export type {
   Harness,
+  AccessHarness,
   Autonomy,
   Files,
   Network,
@@ -67,5 +68,9 @@ export { actionsVersion, actionGlobs, expandAction, expandActions, commandSegmen
 export { globMatches } from '../pi-extensions/policy/match.ts';
 
 export { compileClaudeSession, compileClaudeStep, applyClaudeStep } from './claude.ts';
+
+export {
+  agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission, antigravityPolicy,
+} from './antigravity.ts';
 
 export { EnvStepAccess, piSessionTools, piReadOnlyTools, compilePiSession, compilePiStep } from './pi.ts';

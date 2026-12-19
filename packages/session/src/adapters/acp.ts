@@ -29,6 +29,16 @@ const permissionTimeout = 30 * 60_000;
 const cancelWaitMs = 500;
 const establishedName = 'acp-established';
 
+export type AcpPermissionOption = { optionId: string; name: string; kind: string };
+export type AcpPermissionDecision = 'allow' | 'deny' | 'confirm';
+export interface AcpPermissionContext {
+  access: Access;
+  step?: StepAccess;
+  unattended: boolean;
+  cwd: string;
+  toolCall: Record<string, unknown>;
+  options: readonly AcpPermissionOption[];
+}
 export interface AcpPolicy {
   /** Refusal reason for a session access point; undefined supports it. */
   sessionRefusal?(access: Access): string | undefined;
@@ -36,6 +46,12 @@ export interface AcpPolicy {
   stepRefusal?(access: StepAccess): string | undefined;
   /** Launch additions when the access point was accepted (vendor rules supplied by registration). */
   launch?(input: RuntimeInput): { args?: readonly string[]; env?: Readonly<Record<string, string>> } | undefined;
+  /** Extra session/new and session/resume fields (vendor metadata such as system prompt append). */
+  sessionParams?(input: RuntimeInput): Record<string, unknown> | undefined;
+  /** Default mode applied after the session is established (when the agent advertises modes). */
+  defaultMode?: string;
+  /** Decides one permission request from the actual tool call and access point. */
+  permission?(ctx: AcpPermissionContext): AcpPermissionDecision;
 }
 
 export interface AcpAdapterOptions {
@@ -137,16 +153,19 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   }
   const step = input.dispatch?.kind === 'step';
   let activeAccess: Access = allowAll;
+  let activeStep: StepAccess | undefined;
   if (step) {
     if (input.access !== undefined && !sameAccess(input.access, allowAll)) {
       throw new PfError('', 'ACP step does not accept a session permission point');
     }
     const stepAccess = input.dispatch?.access;
-    if (stepAccess !== undefined) {
-      const refuse = options.policy?.stepRefusal;
-      const reason = refuse ? refuse(stepAccess) : 'ACP adapter does not support step access points without an injected policy';
+    if (options.policy?.stepRefusal) {
+      const reason = options.policy.stepRefusal(stepAccess ?? {});
       if (reason) throw new PfError('', reason);
+      activeStep = stepAccess;
       input.authorizePermissionApplication?.();
+    } else if (stepAccess !== undefined) {
+      throw new PfError('', 'ACP adapter does not support step access points without an injected policy');
     }
   } else if (input.access !== undefined && !sameAccess(input.access, allowAll)) {
     const refuse = options.policy?.sessionRefusal;
@@ -416,26 +435,43 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       return;
     }
     const labels: string[] = [];
-    const options = new Map<string, string>();
+    const optionMap = new Map<string, string>();
+    const parsedOptions: AcpPermissionOption[] = [];
     for (const raw of Array.isArray(params.options) ? params.options : []) {
       if (!isRecord(raw) || typeof raw.optionId !== 'string' || !raw.optionId) continue;
       const base = str(raw.name).trim() || raw.optionId;
       let label = base;
       let suffix = 2;
-      while (options.has(label)) label = `${base} (${suffix++})`;
-      options.set(label, raw.optionId);
+      while (optionMap.has(label)) label = `${base} (${suffix++})`;
+      optionMap.set(label, raw.optionId);
       labels.push(label);
+      parsedOptions.push({ optionId: raw.optionId, name: base, kind: str(raw.kind) });
     }
     if (!labels.length) {
       void frames.respond(message.id, { outcome: { outcome: 'cancelled' } }).catch(error => { if (!closing && !exited) fail(error); });
       return;
     }
     const toolCall = isRecord(params.toolCall) ? params.toolCall : {};
+    const describe = (kind: string) => parsedOptions.find(o => o.kind.includes(kind)) ?? parsedOptions.find(o => o.name.toLowerCase().includes(kind));
+    const respondWith = (pick: AcpPermissionOption | undefined) => {
+      const result = pick
+        ? { outcome: { outcome: 'selected', optionId: pick.optionId } }
+        : { outcome: { outcome: 'cancelled' } };
+      void frames.respond(message.id, result).catch(error => { if (!closing && !exited) fail(error); });
+    };
+    if (options.policy?.permission) {
+      const decision = options.policy.permission({
+        access: activeAccess, ...(activeStep ? { step: activeStep } : {}),
+        unattended: step, cwd: input.cwd, toolCall, options: parsedOptions,
+      });
+      if (decision === 'allow') { respondWith(describe('allow')); return; }
+      if (decision === 'deny') { respondWith(describe('reject')); return; }
+    }
     const subject = str(toolCall.title) || str(toolCall.kind) || '工具';
     const id = `acp-permission:${randomUUID()}`;
     const expiresAt = Date.now() + permissionTimeout;
     const approval: Approval = {
-      id, requestId: message.id, options, turn,
+      id, requestId: message.id, options: optionMap, turn,
       timer: setTimeout(() => { void settleApproval(approval, 'cancelled').catch(() => {}); }, permissionTimeout),
     };
     approval.timer.unref();
@@ -574,6 +610,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       }
       const resumed = await call('session/resume', {
         sessionId: mapping.sessionId, cwd: input.cwd, mcpServers: [],
+        ...(options.policy?.sessionParams?.(input) ?? {}),
       }, options.handshakeTimeoutMs ?? defaultHandshakeMs);
       if (resumed.sessionId !== undefined && (typeof resumed.sessionId !== 'string' || !resumed.sessionId)) {
         throw new Error('ACP session/resume returned an invalid session id');
@@ -581,13 +618,21 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       sessionId = typeof resumed.sessionId === 'string' ? resumed.sessionId : mapping.sessionId;
       applySession(resumed);
     } else {
-      const created = await call('session/new', { cwd: input.cwd, mcpServers: [] }, options.handshakeTimeoutMs ?? defaultHandshakeMs);
+      const created = await call('session/new', {
+        cwd: input.cwd, mcpServers: [],
+        ...(options.policy?.sessionParams?.(input) ?? {}),
+      }, options.handshakeTimeoutMs ?? defaultHandshakeMs);
       if (typeof created.sessionId !== 'string' || !created.sessionId.trim()) {
         throw new Error('ACP session/new did not return a session id');
       }
       sessionId = created.sessionId;
       await saveMapping(input.stateDir, sessionId);
       applySession(created);
+    }
+    if (options.policy?.defaultMode && modesSupported && modeId !== options.policy.defaultMode) {
+      const reply = await call('session/set_mode', { sessionId, modeId: options.policy.defaultMode },
+        options.optionTimeoutMs ?? defaultOptionMs);
+      modeId = typeof reply.modeId === 'string' && reply.modeId ? reply.modeId : options.policy.defaultMode;
     }
     const wantedModel = input.requested?.model?.id;
     if (wantedModel) await applyModel(wantedModel);

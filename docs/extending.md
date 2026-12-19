@@ -100,6 +100,17 @@ shared HOME means agy global instructions and skills (internal path helpers
 `~/.gemini/AGENTS.md` and `~/.agents/skills`, pending device verification) are
 also visible to steps; no host HOME is written before that verification.
 
+The internal Antigravity access policy and registration (`packages/session/src/access/antigravity.ts`,
+`packages/session/src/harness/antigravity.ts`) are injected for controlled tests without adding
+`antigravity` to the public candidate list. The policy refuses `network: off` at admission and
+start (a default Step declaration is `network: off`; explicit open is isolated to tests), evaluates
+real tool arguments and paths with `matchCommand` for deny/confirm, sends only interactive
+requests that need approval to a human, and refuses approvals on unattended surfaces. The internal
+task path (`packages/session/src/parse/agy-task.ts`, `packages/session/src/task/dispatch.ts`)
+parses the controlled `step_update`/`result` stream with separate token and context folds; task
+and draft stay off in the facts until the 0c device probe passes, and draft chat skips the harness
+with a manual-edit hint.
+
 ### Custom workflow bundles
 
 Copy or install a lane in the Workflows page, or write `LANE.md` and its

@@ -533,6 +533,19 @@ skills are visible to steps as well as interactive sessions; the global instruct
 verification, and this release does not write them into the host HOME. Real agy login output,
 status/exit behavior and shutdown on a device remain to be verified.
 
+Antigravity's internal runtime policy and task parser (`packages/session/src/access/antigravity.ts`,
+`packages/session/src/parse/agy-task.ts`, `packages/session/src/harness/antigravity.ts`) are not
+wired to any route, settings page, public candidate or agent directory entry. The policy refuses
+`network: off` at admission and start (including resume and a default Step declaration), evaluates
+actual permission tool calls with the command action table and file paths, requires human approval
+only where an interactive surface exists, and refuses unattended approvals; explicit `network: open`
+Step launches stay in isolated tests. The task parser sums `step_update.usage` input+output, uses
+the accumulated result snapshot only as a fallback and ignores a repeated final frame; task usage,
+cancellation, over-limit and no-usage behavior remain controlled-fixture checks until the 0c device
+probe confirms real agy behavior. Antigravity facts keep task and draft off; draft chat filters
+the harness out and keeps a manual-edit hint. Real agy permission, network-off and task behavior
+remain to be verified on a device.
+
 Every start links the Bundle's polyforge skill (`station/skills/polyforge`: pf's routing skill from the commit that built `bin/pf`) to `~/.claude/skills/polyforge` and to Pi's default agent directory, `~/.pi/agent/skills/polyforge`, where the entry is missing or still links into another Bundle release, so a Bundle switch moves the links with it; the output-format and lane-authoring skills (`station/skills/output-format` and `station/skills/lane-authoring`, from the same commit) are linked the same way under their own names. An operator's own entry (a directory, a file, or a link elsewhere) is kept, and `GET /api/settings` names it in `issues.skill`; a skill the running release does not ship loses the links the workstation made for it, never the operator's; a service run from source has no bundled skill and links nothing. Claude sessions, Pi sessions without a permission profile and `pi`/`claude` in the browser terminal read these directories. Work-item steps never do: pf starts Claude steps with `--safe-mode --disable-slash-commands` and Pi steps with `--no-skills` in a daemon-owned agent directory.
 
 `GET /api/settings` exposes `harnessCatalogs` from Pi's offline RPC catalog and Claude's standalone `initialize` request. Pi models are identified by `(provider, id)` and include `reasoning`, `efforts`, `contextTokens`, `imageInput`, `inputPrice`, and `outputPrice` when available, and `providerName` for a managed connection's provider key, as in the session catalog. Claude reports its current native or gateway catalog and includes `efforts` when reported. An unavailable catalog is omitted and a successful catalog may be empty. The catalogs describe what the harness exposes. The catalog probe does not verify credential validity, endpoint reachability, or provider support for those levels. Pi's `piAuthorizations` lists locally stored provider IDs and authentication methods from `~/.pi/agent/auth.json`. The metadata reader only opens the file for reading.

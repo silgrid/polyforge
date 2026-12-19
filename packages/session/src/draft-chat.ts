@@ -5,7 +5,7 @@ import { claudeIsolationEnv } from '@polyforge/contract/host';
 import { PfError, errorText, startErrorText } from '@polyforge/kernel';
 import { launchEnvironment } from './driver.ts';
 import { attachOnce, MaxLineBytes, type Stdio } from './frame/index.ts';
-import { effortArgs } from './harness/index.ts';
+import { antigravityFacts, antigravityId, effortArgs } from './harness/index.ts';
 import { claudeIsolationArgs, claudeToolArgs, nodeCompileCacheDir, startHarness, withEnv, type Derivation } from './runtime/spawn/index.ts';
 
 export type DraftChatRequest = {
@@ -301,11 +301,19 @@ export async function draftChat(request: DraftChatRequest): Promise<DraftChatRes
   const timeoutMs = request.timeoutMs ?? DefaultTimeoutMs;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new PfError('', '草稿对话模型不可用：timeoutMs 必须为正数。');
   const failures: string[] = [];
+  let skippedDraftHarness = false;
   let isolated: IsolatedState | null = null;
   try {
     isolated = await isolatedState(request.state, request.cwd);
     for (const raw of request.candidates) {
       request.signal.throwIfAborted();
+      const trimmed = raw.trim();
+      const prefix = trimmed.includes(':') ? trimmed.slice(0, trimmed.indexOf(':')).trim() : '';
+      if (prefix === antigravityId && !antigravityFacts.uses.draft) {
+        failures.push(`${trimmed}（harness 不支持草稿对话）`);
+        skippedDraftHarness = true;
+        continue;
+      }
       const read = readCandidate(raw);
       if (!read.ok) {
         failures.push(`${raw}（候选无效：${read.refusal}）`);
@@ -341,5 +349,6 @@ export async function draftChat(request: DraftChatRequest): Promise<DraftChatRes
   } finally {
     if (isolated !== null) await isolated.cleanup();
   }
-  throw new PfError('', `草稿对话模型不可用：${failures.join('；')}。请检查主机默认模型配置与 harness 可用性。`);
+  const hint = skippedDraftHarness ? '草稿已保留，可直接手动编辑，或改用支持草稿对话的模型。' : '请检查主机默认模型配置与 harness 可用性。';
+  throw new PfError('', `草稿对话模型不可用：${failures.join('；')}。${hint}`);
 }

@@ -2,7 +2,7 @@
 // dimension value: how it is enforced (native / extension) and the structured caveats; the host words them (no
 // user-facing text here). Every value of both harnesses can be carried.
 
-import type { Access, AccessStrengths, Capability, CapabilityMatrix, Enforcement, Harness, ReasonCode, Strength } from './types.ts';
+import type { Access, AccessStrengths, AccessHarness, Capability, CapabilityMatrix, Enforcement, ReasonCode, Strength } from './types.ts';
 
 const cell = (strength: Strength, ...reasons: ReasonCode[]): Capability => Object.freeze({ strength, reasons: Object.freeze(reasons) });
 
@@ -37,10 +37,24 @@ export const capabilities: CapabilityMatrix = Object.freeze({
     confirm: cell('extension', 'commands-direct-only'),
     deny: cell('extension', 'commands-direct-only'),
   }),
+  antigravity: Object.freeze({
+    autonomy: Object.freeze({ full: cell('native'), edits: cell('extension'), ask: cell('extension') }),
+    files: Object.freeze({
+      any: cell('native'),
+      workspace: cell('extension', 'soft-not-shell'),
+      'read-only': cell('extension', 'soft-not-shell'),
+    }),
+    network: Object.freeze({
+      open: cell('native'),
+      off: cell('native', 'agy-no-network-off', 'soft-not-shell'),
+    }),
+    confirm: cell('extension', 'commands-direct-only'),
+    deny: cell('extension', 'commands-direct-only'),
+  }),
 });
 
 /** How each dimension of a point would be enforced on a harness. */
-export function enforcement(harness: Harness, access: Access): Enforcement {
+export function enforcement(harness: AccessHarness, access: Access): Enforcement {
   const row = capabilities[harness];
   return { strengths: {
     autonomy: row.autonomy[access.autonomy].strength,

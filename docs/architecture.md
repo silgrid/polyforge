@@ -164,6 +164,26 @@ visible to steps; the `~/.gemini/AGENTS.md` and `~/.agents/skills` locations are
 internal path helpers pending device verification and this unit writes no host
 HOME. Real CLI output and behavior remain to be verified on a device.
 
+The internal Antigravity runtime policy (`packages/session/src/access/antigravity.ts`,
+`packages/session/src/harness/antigravity.ts`) registers the command `agy acp`, the facts, the
+`_meta.antigravity.systemPrompt.append` session metadata, the mode list/default mode and a
+permission evaluator only through explicit test/factory injection; `CandidateHarness` stays
+`pi`/`claude`. Each `session/request_permission` is judged from the actual tool call: read tools
+pass, write tools follow the effective file scope and real path, commands use the existing
+`matchCommand` action table for deny/confirm, and `full` does not bypass them. Interactive
+requests that need approval go to the human; Step, task and butler surfaces never approve or
+invent a human answer and refuse requests they cannot decide. Because `search_web` sends no
+permission request, `network: off` is refused both at candidate admission and actual start,
+including resume; an undeclared Step defaults to `network: off` and is refused, while explicit
+`network: open` is the isolated test lane. The task path uses `agy -p --output-format stream-json`
+with its own parser (`packages/session/src/parse/agy-task.ts`): `step_update.usage` input+output
+increments are summed, the accumulated `result` usage is used only as a fallback and a repeated
+final frame is ignored; token limits, stuck/cancel handling and context folding stay separate, and
+tasks never use the ACP session decoder. Antigravity facts keep task and draft disabled until the
+0c device probe confirms tool restrictions, cancellation and usage stability; draft chat filters
+the harness out by the `draft` capability and keeps a manual-edit hint. Real protocol, permission
+and task usage behavior remain to be verified on a device.
+
 ## Session input
 
 `packages/session/index.ts` is the one place that opens a turn: `admit`

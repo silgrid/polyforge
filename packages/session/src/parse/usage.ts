@@ -13,10 +13,12 @@ import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { goFits, goShapeFits, goTrimSpace, type GoKind, type GoShape } from './gojson.ts';
 import { decodeAcp } from '../frame/acp.ts';
 import { acpContentText, acpResultUsage, acpUpdateOf } from './acp.ts';
+import { AgyTaskParser } from './agy-task.ts';
 
 const harnessPi = 'pi';
 const harnessClaude = 'claude';
 const harnessAcp = 'acp';
+const harnessAntigravity = 'antigravity';
 
 type Obj = Record<string, unknown>;
 const num = (value: unknown): number => typeof value === 'number' ? value : 0;
@@ -24,7 +26,7 @@ const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
 /** Go SupportsUsage: whether a harness reports token usage on its streamed output. */
 export function supportsUsage(h: string, facts: Readonly<Record<string, HarnessFacts>> = harnessFacts): boolean {
-  if (h === harnessAcp) return true;
+  if (h === harnessAcp || h === harnessAntigravity) return true;
   return Object.hasOwn(facts, h) && facts[h]?.features.usage === true;
 }
 
@@ -60,9 +62,11 @@ export class StreamParser {
   readonly #piTurns: string[] = [];
   #piDeltas = ''; // fallback when no message_end text arrives
   #acpText = '';
+  #agy: AgyTaskParser | undefined;
 
   constructor(harness: string) {
-    if (harness !== harnessPi && harness !== harnessClaude && harness !== harnessAcp) throw new Error(`Unsupported usage protocol: ${harness}`);
+    if (harness !== harnessPi && harness !== harnessClaude && harness !== harnessAcp && harness !== harnessAntigravity) throw new Error(`Unsupported usage protocol: ${harness}`);
+    if (harness === harnessAntigravity) this.#agy = new AgyTaskParser();
     this.#harness = harness;
   }
 
@@ -70,8 +74,12 @@ export class StreamParser {
   tokens(): number {
     if (this.#harness === harnessPi) return this.#total + this.#turnMax;
     if (this.#harness === harnessClaude || this.#harness === harnessAcp) return this.#total;
+    if (this.#harness === harnessAntigravity) return this.#agy!.tokens();
     return 0;
   }
+
+  /** The harness's reported failure (agy headless result); empty for the other protocols. */
+  error(): string { return this.#agy?.error() ?? ''; }
 
   /** The captured assistant text so far. */
   text(): string {
@@ -84,6 +92,8 @@ export class StreamParser {
         return goTrimSpace(this.#claudeAssistant.join('\n\n'));
       case harnessAcp:
         return goTrimSpace(this.#acpText);
+      case harnessAntigravity:
+        return this.#agy!.text();
       default:
         return '';
     }
@@ -91,6 +101,7 @@ export class StreamParser {
 
   /** Consumes one JSONL record (a malformed one is ignored). */
   feed(line: string): void {
+    if (this.#agy) { this.#agy.feed(line); return; }
     const text = goTrimSpace(line);
     if (text === '' || text[0] !== '{') return;
     let rec: unknown;

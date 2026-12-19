@@ -9,7 +9,7 @@ import { useRefusal, type HarnessFactsTable } from '../harness/registry.ts';
 import { candidateString, effortArgs, type Candidate } from '../harness/index.ts';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import { attachOnce, type Stdio } from '../frame/index.ts';
-import { ClaudeTranslator, PiTranslator, StreamParser, supportsUsage } from '../parse/index.ts';
+import { AgyTaskTranslator, ClaudeTranslator, PiTranslator, StreamParser, supportsUsage, type Translator } from '../parse/index.ts';
 import { launchEnvironment } from '../driver.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
@@ -23,17 +23,20 @@ import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 /** Go's harness names (common/harness). */
 const harnessClaude = 'claude';
 const harnessPi = 'pi';
-const sessionOnlyTaskProtocols = new Set(['acp', 'agy', 'antigravity']);
+const harnessAntigravity = 'antigravity';
+const sessionOnlyTaskProtocols = new Set(['acp']);
 
 /** ACP-family protocols are session protocols; a task never reuses their session decoding. */
 export function taskProtocolRefusal(harness: string): string | undefined {
   return sessionOnlyTaskProtocols.has(harness) ? `task does not support ${harness}: ACP session decoding is not reused for tasks` : undefined;
 }
 
-function taskHarness(name: string): CandidateHarness {
+type TaskHarness = CandidateHarness | typeof harnessAntigravity;
+function taskHarness(name: string): TaskHarness {
   const id = name === '' ? harnessPi : name;
   const refusal = taskProtocolRefusal(id);
   if (refusal) throw new PfError('', refusal);
+  if (id === harnessAntigravity) return id;
   if (!isCandidateHarness(id)) throw new PfError('', `Unsupported task harness: ${name}`);
   return id;
 }
@@ -150,6 +153,8 @@ export interface ExecRunnerOptions {
   facts?: HarnessFactsTable;
   /** the live --claude-bin; null or "" = `claude` on the station's PATH */
   claudeBin?: (() => string) | null;
+  /** Internal agy command; null or "" = `agy` on the station's PATH */
+  agyBin?: (() => string) | null;
   /** the claude config dir whose settings.json a claude run pre-checks (D1c claudeConfigDir()) */
   claudeConfigDir: string;
   /** pi's station-owned step agent dir (D1c stepAgentDir(cfg)): PI_CODING_AGENT_DIR */
@@ -220,6 +225,10 @@ export class ExecRunner implements Runner {
       }
       case harnessPi:
         return resolveBin(this.options.piBin !== '' ? this.options.piBin : harnessPi, path);
+      case harnessAntigravity: {
+        const b = this.options.agyBin?.() ?? '';
+        return resolveBin(b !== '' ? b : 'agy', path);
+      }
       default: {
         const unhandled: never = id;
         return Promise.reject(new PfError('', `Unsupported task harness: ${String(unhandled)}`));
@@ -305,6 +314,10 @@ export function taskArgs(c: Candidate): string[] {
         '--include-partial-messages', ...model, ...effort, ...claudeToolArgs(TaskClaudeTools)];
     case harnessPi:
       return ['-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, ...model, ...effort];
+    case harnessAntigravity:
+      // 0c device gap: task tool restriction and usage stability are not verified, so antigravity facts keep task off
+      // until the probe passes; this argv is the controlled internal path only.
+      return ['-p', '--output-format', 'stream-json', ...model];
     default: {
       const unhandled: never = id;
       throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
@@ -323,6 +336,7 @@ export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Read
   switch (harness) {
     case harnessClaude: return withEnv(filtered, claudeIsolationEnv());
     case harnessPi: return filtered;
+    case harnessAntigravity: return filtered;
     default: {
       const unhandled: never = harness;
       throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
@@ -341,10 +355,11 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     // the stuck detection: the tracker the step lane's translator feeds, judged beside the run
     const limits = fillDefaults(spec.limits);
     const tracker = new Tracker(1);
-    let translator: ClaudeTranslator | PiTranslator;
+    let translator: Translator;
     switch (h) {
       case harnessClaude: translator = new ClaudeTranslator(tracker); break;
       case harnessPi: translator = new PiTranslator(tracker); break;
+      case harnessAntigravity: translator = new AgyTaskTranslator(tracker); break;
       default: {
         const unhandled: never = h;
         throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
@@ -416,6 +431,8 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     if (werr !== '') {
       const detail = info.stderrTail;
       failed = detail !== '' ? `${cmd.bin} failed: ${werr}: ${detail}` : `${cmd.bin} failed: ${werr}`;
+    } else if (parser.error() !== '') {
+      failed = `${cmd.bin} failed: ${parser.error()}`;
     } else if (res.tokens === 0) {
       failed = `${candidateString(c)} reported no token usage, so the task cannot be measured`;
     }

@@ -71,6 +71,13 @@ export { claudeConfigDir, stepAgentDir, syncStepAgentDir } from './src/runtime/s
 export { type TurnLimits };
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
 export { createHarnessRegistry, resolveHarness, useRefusal } from './src/harness/registry.ts';
+export {
+  antigravityId, agyCommand, antigravityFacts, antigravityDefaultMode, antigravityModes,
+  AntigravitySystemPromptAppend, createAntigravityAdapter, createAntigravityRegistration,
+  type AntigravityRegistration,
+} from './src/harness/antigravity.ts';
+export { agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission, antigravityPolicy } from './src/access/antigravity.ts';
+export { AgyTaskParser, AgyTaskTranslator, agyUsageTotal } from './src/parse/agy-task.ts';
 export { agyStepEnv, stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { journalBytes, journalEvents } from './src/host.ts';
 export { SessionStore } from './src/store.ts';

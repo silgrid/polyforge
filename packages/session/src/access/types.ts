@@ -9,6 +9,8 @@ import type { CandidateHarness } from '@polyforge/contract';
 
 /** The harnesses a point compiles to. */
 export type Harness = CandidateHarness;
+/** Internal access matrix harnesses: the public set plus the not-yet-public Antigravity path. */
+export type AccessHarness = Harness | 'antigravity';
 
 /** full: act directly; edits: edit files directly, ask before a command; ask: ask before an edit or a command (reads never ask). */
 export type Autonomy = 'full' | 'edits' | 'ask';
@@ -78,7 +80,8 @@ export type ReasonCode =
   | 'claude-block-writes-min-version'
   | 'pi-no-network-tools'
   | 'commands-direct-only'
-  | 'step-pi-network-open';
+  | 'step-pi-network-open'
+  | 'agy-no-network-off';
 
 /** One cell of the matrix. */
 export interface Capability {
@@ -97,7 +100,7 @@ export interface SessionCapabilities {
 }
 
 /** The session matrix: harness × dimension. */
-export type CapabilityMatrix = Readonly<Record<Harness, SessionCapabilities>>;
+export type CapabilityMatrix = Readonly<Record<AccessHarness, SessionCapabilities>>;
 
 /** How one point's dimensions are enforced on one harness. */
 export interface AccessStrengths {

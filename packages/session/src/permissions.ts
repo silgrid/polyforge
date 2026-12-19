@@ -1,5 +1,5 @@
 import { allowAll, enforcement, normalize, presetIds, presetOf, presets, sameAccess } from './access/index.ts';
-import type { Access, AccessStrengths, Action, Harness, PresetId } from './access/index.ts';
+import type { Access, AccessHarness, AccessStrengths, Action, PresetId } from './access/index.ts';
 import type { AccessCapability } from './adapters/types.ts';
 import { failure } from '@polyforge/kernel';
 
@@ -18,7 +18,7 @@ const actions = (list: readonly Action[]) => list.map(action => actionNames[acti
 const noCapability = '运行时未报告可选的权限。';
 
 /** What `access` lets a session do on `harness`, in one or two sentences. */
-function describe(harness: Harness, access: Access): string {
+function describe(harness: AccessHarness, access: Access): string {
   const { autonomy, files, network, confirm, deny } = access;
   const web = harness === 'claude' && network === 'open';
   const parts = [
@@ -36,7 +36,7 @@ function describe(harness: Harness, access: Access): string {
 }
 
 /** A point as a page shows it on `harness`. */
-export function permissionChoice(harness: Harness, access: Access): PermissionChoice {
+export function permissionChoice(harness: AccessHarness, access: Access): PermissionChoice {
   const id = presetOf(access);
   return { id, label: labels[id], ...(id === 'allow-all' ? {} : { tag: '软约束' as const }), description: describe(harness, access), access };
 }
@@ -51,7 +51,7 @@ export function permissionRefusal(access: Access, capability: AccessCapability |
 }
 
 /** The presets on `harness`, each with whether this host can start it. */
-export function permissionPresets(harness: Harness, capability: AccessCapability | undefined): PermissionPreset[] {
+export function permissionPresets(harness: AccessHarness, capability: AccessCapability | undefined): PermissionPreset[] {
   return presetIds.map(id => {
     const reason = permissionRefusal(presets[id], capability);
     return { ...permissionChoice(harness, presets[id]), available: !reason, ...(reason ? { reason } : {}),

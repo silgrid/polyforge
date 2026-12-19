@@ -37,6 +37,7 @@ export {
 export { type UsageTotals, claudeReportedModel, ClaudeContextUsage } from './claudecontext.ts';
 
 export { supportsUsage, StreamParser } from './usage.ts';
+export { AgyTaskParser, AgyTaskTranslator, agyUsageTotal } from './agy-task.ts';
 
 export { GranularityToken, GranularityMessage, OutputThinking, OutputText, OutputToolCall, PiSubagentTool } from './supervise.ts';
 export type { Granularity, OutputKind, ExitInfo, Sink, Translator } from './supervise.ts';

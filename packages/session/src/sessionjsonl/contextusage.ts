@@ -11,6 +11,7 @@
 
 import { type protocol } from '@polyforge/contract/host';
 import { goTrimSpace } from '../parse/gojson.ts';
+import { agyUsageTotal } from '../parse/agy-task.ts';
 import { instantNanos } from '../record-time.ts';
 
 type GoInt = number | bigint;
@@ -257,6 +258,29 @@ class AcpFold {
   }
 }
 
+class AgyFold {
+  tokens = 0n;
+  known = false;
+  model = '';
+  at = '';
+
+  add(rec: Obj, at: string): void {
+    const step = isObj(own(rec, 'step_update')) ? own(rec, 'step_update') as Obj : rec;
+    const model = modelID(str(own(step, 'model')) || str(own(rec, 'model')));
+    if (model !== '') this.model = model;
+    const total = agyUsageTotal(step);
+    if (total <= 0) return;
+    this.tokens = int64OfFloat(total);
+    this.known = true;
+    this.at = at;
+  }
+
+  context(): Context {
+    if (!this.known) return { tokens: 0, tokensKnown: false, model: this.model, at: '' };
+    return { tokens: goInt(this.tokens), tokensKnown: true, model: this.model, at: this.at };
+  }
+}
+
 class PiFold {
   usage = 0n;
   trailing = 0n;
@@ -369,15 +393,17 @@ function rfc3339Nano(t: Date): string {
 export class ContextReader {
   readonly #claude: boolean;
   readonly #acp: boolean;
-  #fold: PiFold | ClaudeFold | AcpFold;
+  readonly #agy: boolean;
+  #fold: PiFold | ClaudeFold | AcpFold | AgyFold;
   readonly #now: () => Date;
 
   /** A reader for one stream protocol: "claude", "pi" or "acp"; any other harness is refused. */
   constructor(harness: string, now: () => Date = () => new Date()) {
-    if (harness !== 'claude' && harness !== 'pi' && harness !== 'acp') throw new Error(`Unsupported context protocol: ${harness}`);
+    if (harness !== 'claude' && harness !== 'pi' && harness !== 'acp' && harness !== 'antigravity') throw new Error(`Unsupported context protocol: ${harness}`);
     this.#claude = harness === 'claude';
     this.#acp = harness === 'acp';
-    this.#fold = this.#claude ? new ClaudeFold() : this.#acp ? new AcpFold() : new PiFold();
+    this.#agy = harness === 'antigravity';
+    this.#fold = this.#claude ? new ClaudeFold() : this.#acp ? new AcpFold() : this.#agy ? new AgyFold() : new PiFold();
     this.#now = now;
   }
 
@@ -392,6 +418,13 @@ export class ContextReader {
     }
     if (!isObj(value)) return null;
     const rec = value;
+    if (this.#agy) {
+      const type = str(own(rec, 'type'));
+      if (type !== 'step_update' && type !== 'result' && type !== 'init') return null;
+      const stamp = str(own(rec, 'timestamp'));
+      (this.#fold as AgyFold).add(rec, stamp !== '' ? stamp : rfc3339Nano(this.#now()));
+      return this.#fold.context();
+    }
     if (this.#acp) {
       if (own(rec, 'method') !== 'session/update') return null;
       const params = own(rec, 'params');

@@ -12,3 +12,9 @@ export { of, effortArgs } from './harness.ts';
 export { conciseRule } from './concise.ts';
 
 export { taskProhibitedActions } from './prohibited.ts';
+
+export {
+  antigravityId, agyCommand, antigravityFacts, antigravityDefaultMode, antigravityModes,
+  AntigravitySystemPromptAppend, createAntigravityAdapter, createAntigravityRegistration,
+  type AntigravityRegistration,
+} from './antigravity.ts';

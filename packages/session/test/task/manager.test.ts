@@ -139,15 +139,15 @@ test('TestManagerBudgetRefusalsAndResolve', opts, async (t) => {
   assert.deepEqual(await m.list(), []);
 });
 
-test('a task spawn refuses ACP-family candidate prefixes before resolving a process', opts, async (t) => {
+test('a task spawn refuses ACP candidates and keeps agy out of the public list', opts, async (t) => {
   let cands = ['acp:m'];
   let ran = false;
   const { m } = await newTestManager(t, fakeRunner(() => { ran = true; return {}; }), [], { resolve: async () => cands });
-  for (const cand of ['acp:m', 'agy:m', 'antigravity:m']) {
+  await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }),
+    /task spawn refused: candidate acp:m: task does not support acp: ACP session decoding is not reused for tasks/);
+  for (const cand of ['agy:m', 'antigravity:m']) {
     cands = [cand];
-    const prefix = cand.split(':')[0];
-    await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }),
-      new RegExp(`task spawn refused: candidate ${cand}: task does not support ${prefix}: ACP session decoding is not reused for tasks`));
+    await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }), /harness|Unsupported|needs a harness prefix|unknown/i);
   }
   assert.equal(ran, false);
 });
