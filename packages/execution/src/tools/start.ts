@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitStderr, runGit } from '../taskrepo/index.ts';
-import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
+import { cleanupDispatch, conciseRule, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { Mailbox, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
@@ -38,7 +38,25 @@ export type StartOptions = {
   };
   dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
+  workspaceOf?(project: string): string | undefined;
+  sessionHarness?(id: string): Harness | undefined;
 };
+
+const maxWorkspaceRulesBytes = 256 * 1024;
+
+/** The workspace AGENTS.md delivered once in a Claude step brief; absent, unreadable or oversized files add nothing. */
+function workspaceRules(options: StartOptions, project: string, harness: Harness | undefined): string | undefined {
+  if (harness !== 'claude') return undefined;
+  const workspace = options.workspaceOf?.(project);
+  if (!workspace) return undefined;
+  const path = join(workspace, 'AGENTS.md');
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile() || stat.size === 0 || stat.size > maxWorkspaceRulesBytes) return undefined;
+    const content = readFileSync(path, 'utf8').trim();
+    return content ? `# Workspace rules (${path})\n\n${content}` : undefined;
+  } catch { return undefined; }
+}
 function stepCandidate(options: StartOptions, run: Run, step: string, explicit?: string): Pick<Start, 'harness' | 'requested'> {
   const project: ProjectSettings = run.settings;
   const name = explicit ?? (project.step?.[step]?.models ?? project.models)?.[0];
@@ -211,11 +229,13 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const cwd = join(root, wi);
     const lane = join(cwd, 'lane');
     const read = (name: string) => readFileSync(join(lane, name), 'utf8');
-    const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
-    const settings = (run.settings as ProjectSettings).step?.[step];
-    const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     if (resume && model !== undefined) throw new Error('Cannot set --model on --resume');
     const candidate = resume ? undefined : stepCandidate(options, run, step, model);
+    const selectedHarness = resume ? options.sessionHarness?.(previous!) : candidate!.harness;
+    const rules = workspaceRules(options, run.lane.project, selectedHarness);
+    const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), rules, `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
+    const settings = (run.settings as ProjectSettings).step?.[step];
+    const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     const access = sessionAccess(spec.access);
     await guard.slots.acquire('job', key(wi), signal);
     const dispatch = options.dispatch(wi, step, run.round + 1, spec.hub ?? { verbs: [] });

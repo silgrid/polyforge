@@ -267,6 +267,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
+    workspaceOf: project => { try { return workspace(project); } catch { return undefined; } },
+    sessionHarness: id => sessions.store.sessions.get(id)?.harness,
     canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
     async claim(wi, signal) {
       const submission = awaitingButler.get(wi);
