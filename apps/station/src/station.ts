@@ -267,7 +267,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       disabledAt: cwd => workspaces.disabledAt(cwd), deletedAt: cwd => workspaces.deletedAt(cwd), roots },
     busyOutside: path => workspaceShell.openIn(path),
     initialOptions: harness => sessionDefaults.initialOptions(harness),
-    available,
     onEnd: id => events.endSession(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
@@ -283,7 +282,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   services.disabled = path => workspaces.disabledAt(path);
-  services.available = available;
   services.handbook = butlerPf(pf).handbook;
   // Mapping, model and Harness changes all arrive as writes: each one lets the butlers line up with them again.
   let butlerAlign: ReturnType<typeof setTimeout> | undefined;
@@ -394,11 +392,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   function authorizeRequest(token: string): void {
     if (!auth.active(token)) throw new HttpError(401, loginRequired, { accepted: false });
     if (closing) throw new HttpError(503, shuttingDown, { accepted: false });
-  }
-
-  async function available(harness: Harness): Promise<boolean> {
-    try { return await adapters[harness].available(); }
-    catch { return false; }
   }
 
   // The session routes' rules live in the session package (P17); these are the routes: input, login and the mapping.

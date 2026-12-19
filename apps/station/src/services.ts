@@ -69,7 +69,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     disabled: (_cwd: string) => false, threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;
-      return await options.adapters[harness]?.available() ?? false;
+      try { return await options.adapters[harness]?.available() ?? false; } catch { return false; }
     },
     handbook: undefined as ReturnType<typeof butlerPf>['handbook'] | undefined };
 }

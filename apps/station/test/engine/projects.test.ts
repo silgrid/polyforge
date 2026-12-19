@@ -12,13 +12,15 @@ import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
 import { TokenRegistry } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
+import { readConfig } from '@polyforge/settings/service';
 import type { Adapter } from '@polyforge/session/service';
 import { workflow } from '@polyforge/workflow';
 import { projectDrivers } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
+import { createStation } from '../../src/station.ts';
 
 async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true },
-  extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean }) {
+  extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
@@ -62,8 +64,15 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     },
   };
   const logs: string[] = [];
-  const station = stationServices({ state: root, workspace: cwd, adapters: { pi, claude: { ...pi, available: async () => extra?.claudeAvailable === true } },
-    ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
+  const adapters = { pi, claude: { ...pi, available: async () => extra?.claudeAvailable === true } };
+  let served: ReturnType<typeof createStation> | undefined;
+  const station = extra?.viaCreateStation
+    ? (served = createStation(readConfig({
+      PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://host.test', PF_STATION_STATE: join(root, 'station-state'),
+      PF_STATION_WORKSPACE: cwd, PF_STATION_PF: join(root, 'absent-pf'),
+    }), adapters), served.services)
+    : stationServices({ state: root, workspace: cwd, adapters,
+      ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
   const c = { profile: 'local', cfg: { machineID: 'here', socketPath: join(root, 's') },
@@ -81,6 +90,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   t.after(async () => {
     await projects.stop();
     await guard.close();
+    if (served) await served.close();
     for (const child of children) if (child.exitCode === null && child.signalCode === null) {
       child.kill();
       await once(child, 'exit');
@@ -291,4 +301,35 @@ test('the butler reports no-model when no candidate supports butler use', async 
   assert.equal(row.view().state, 'no-model');
   assert.equal(children.length, 0);
   assert.equal(projects.rows.size, 1);
+});
+
+
+test('createStation assembled services skip a candidate whose facts deny butler use', async t => {
+  const originalPi = harnessFacts.pi;
+  (harnessFacts as unknown as { pi: HarnessFacts }).pi = {
+    ...originalPi, uses: { ...originalPi.uses, butler: false },
+  };
+  t.after(() => { (harnessFacts as unknown as { pi: HarnessFacts }).pi = originalPi; });
+  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_start: false },
+    { claudeAvailable: true, viaCreateStation: true });
+  assert.equal(row.view().harness, 'claude');
+});
+
+test('createStation assembled services report no-model without starting a process when all deny butler use', async t => {
+  const originalPi = harnessFacts.pi;
+  const originalClaude = harnessFacts.claude;
+  (harnessFacts as unknown as { pi: HarnessFacts }).pi = {
+    ...originalPi, uses: { ...originalPi.uses, butler: false },
+  };
+  (harnessFacts as unknown as { claude: HarnessFacts }).claude = {
+    ...originalClaude, uses: { ...originalClaude.uses, butler: false },
+  };
+  t.after(() => {
+    (harnessFacts as unknown as { pi: HarnessFacts }).pi = originalPi;
+    (harnessFacts as unknown as { claude: HarnessFacts }).claude = originalClaude;
+  });
+  const { row, children } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_start: false },
+    { claudeAvailable: true, viaCreateStation: true });
+  assert.equal(row.view().state, 'no-model');
+  assert.equal(children.length, 0);
 });
