@@ -145,6 +145,25 @@ its actual version and source and is never replaced. This path requires neither 
 the npm registry and has no public candidate, settings, doctor, page or reach entry while the
 public option remains disabled.
 
+The internal account path (`packages/session/src/agy-account.ts`) follows the
+same owner-scoped lifecycle without exposing a route or page yet: status comes
+from the exit status of `agy login --status` (never from reading credential
+files), `agy login --no-browser` shows only the validated official sign-in URL
+and sends the pasted authorization code solely to the child's stdin, `agy
+logout` signs out, and cancel, timeout, owner revocation and shutdown reap the
+login process. Snapshots and logs carry no code, token or credential material,
+and no token is copied. Every managed agy launch appends
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` as
+explicit additions (interactive sessions including the butler, steps, tasks,
+login/status/logout, version probes and the model catalog); the daemon allow-list
+and Pi/Claude environments stay unchanged, and a step still receives only its
+sanitized dispatch environment and Station capability, never AIHub credentials.
+The shared HOME gives interactive sessions, the butler, steps and tasks the same
+agy login, while also making agy global instructions, plugins, hooks and skills
+visible to steps; the `~/.gemini/AGENTS.md` and `~/.agents/skills` locations are
+internal path helpers pending device verification and this unit writes no host
+HOME. Real CLI output and behavior remain to be verified on a device.
+
 ## Session input
 
 `packages/session/index.ts` is the one place that opens a turn: `admit`

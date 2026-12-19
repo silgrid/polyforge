@@ -4,7 +4,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import { compareVersions, object as record } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { runFile, StepFailure } from '@polyforge/kernel';
-import type { AgyInstaller, AgyInstallInput, AgyInstallResult } from '@polyforge/session/service';
+import { agyCommandEnv, type AgyInstaller, type AgyInstallInput, type AgyInstallResult } from '@polyforge/session/service';
 import { download, fetchBytes, megabytes, redactedTail, runLong, seconds, type Origin } from './tool-install.ts';
 
 function fail(message: string, detail?: string): never {
@@ -188,7 +188,7 @@ export function createAgyInstaller(options: AgyInstallerOptions): AgyInstaller {
       await chmod(binary, 0o755);
       const checked = await runFile(binary, ['--version'], {
         timeoutMs: timeouts.probeMs, signal,
-        env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: scratch, TMPDIR: scratch, LC_ALL: 'C.UTF-8' }, maxBuffer: 4096,
+        env: agyCommandEnv({ PATH: '/usr/local/bin:/usr/bin:/bin', HOME: scratch, TMPDIR: scratch, LC_ALL: 'C.UTF-8' }), maxBuffer: 4096,
       });
       signal.throwIfAborted();
       const reported = reportedVersion(checked.stdout);

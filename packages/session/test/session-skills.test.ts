@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { linkSessionSkills, skillIssue, skillTargets } from '../src/session-skills.ts';
+import { agySkillDirectory, agySkillTarget, linkSessionSkills, skillIssue, skillTargets } from '../src/session-skills.ts';
 
 /** A Bundle runtime layout: <state>/components/releases/<id>/station/skills/polyforge, and the service account's HOME. */
 async function setup(t: TestContext) {
@@ -183,4 +183,14 @@ test("an operator's own output-format skill is kept, named in the settings note,
   await linkSessionSkills({ skill: without, home });
   assert.equal(await readFile(join(claudeFormat, 'SKILL.md'), 'utf8'), 'operator copy\n');
   assert.equal(await readlink(piFormat), own);
+});
+
+test('the internal Antigravity skill location is a pure target and is not linked by default', async t => {
+  const { home, release } = await setup(t);
+  const skill = await release('agy-pending');
+  assert.equal(agySkillDirectory, '.agents/skills');
+  assert.equal(agySkillTarget(home), join(home, '.agents', 'skills', 'polyforge'));
+  assert.deepEqual(skillTargets(home), [join(home, '.claude', 'skills', 'polyforge'), join(home, '.pi', 'agent', 'skills', 'polyforge')]);
+  await linkSessionSkills({ skill, home });
+  await assert.rejects(lstat(join(home, '.agents')), { code: 'ENOENT' });
 });

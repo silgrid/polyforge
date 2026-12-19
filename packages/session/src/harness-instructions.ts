@@ -20,6 +20,15 @@ export type InstructionsHarness = 'pi' | 'claude';
 export type InstructionsSide = { file: string; exists: boolean; content: string; version: string; error?: string };
 export type InstructionsRead = Record<InstructionsHarness, InstructionsSide>;
 
+/** Antigravity's global instructions location, kept for the internal path until device checks confirm it. */
+export const agyInstructionsLocation = Object.freeze({
+  dir: '.gemini', file: 'AGENTS.md', shown: '~/.gemini/AGENTS.md',
+});
+/** The pure path helper for Antigravity's global instructions; nothing writes the host HOME from this unit. */
+export function agyInstructionsPath(home: string): string {
+  return join(home, agyInstructionsLocation.dir, agyInstructionsLocation.file);
+}
+
 export const maxInstructionsBytes = 256 * 1024;
 // JSON may escape a control character to six bytes.
 export const maxInstructionsRequestBytes = 6 * maxInstructionsBytes + 4096;

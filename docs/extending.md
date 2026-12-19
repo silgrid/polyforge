@@ -89,7 +89,16 @@ release 1.5.31 or newer, checks SHA512, atomically switches the managed
 directory and `~/.local/bin/agy`, preserves the previous version on failure
 and never replaces an external binary. It does not use Node, npm or the npm
 registry and has no public candidate, settings, doctor, page or reach entry
-until that option is enabled.
+until that option is enabled. The internal account path
+(`packages/session/src/agy-account.ts`) keeps owner-scoped status, login and
+logout over the simulated CLI: only the official URL is shown, the code goes to
+stdin, and credential files or tokens are neither read nor copied. Managed agy
+commands, sessions, steps and tasks carry the explicit
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`
+switches without changing the daemon allow-list or Pi/Claude environments. The
+shared HOME means agy global instructions and skills (internal path helpers
+`~/.gemini/AGENTS.md` and `~/.agents/skills`, pending device verification) are
+also visible to steps; no host HOME is written before that verification.
 
 ### Custom workflow bundles
 

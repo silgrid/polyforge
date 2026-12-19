@@ -27,7 +27,7 @@ import {
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
 } from '../../spawn/index.ts';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
-import { daemonEnvAllowed, envNameRe } from './env.ts';
+import { agyManagedEnv, daemonEnvAllowed, envNameRe } from './env.ts';
 
 /**
  * The PF_* names a step or task process may carry — closed, never a glob:
@@ -123,6 +123,15 @@ export function stepEnv(input: StepEnvInput): Record<string, string> {
     if (!equalsASecret(value, secrets)) out[name] = value;
   }
   return Object.assign(out, additions);
+}
+
+/**
+ * The environment of a managed Antigravity step or task: the ordinary sanitized step environment plus the two
+ * managed agy switches appended last. It adds no inherited names and no AIHub credential; the step still holds
+ * only its dispatch's Station capability.
+ */
+export function agyStepEnv(input: StepEnvInput): Record<string, string> {
+  return stepEnv({ ...input, additions: { ...input.additions, ...agyManagedEnv } });
 }
 
 /** Whether value equals one of the secrets, compared in constant time per secret (crypto/subtle in Go). */

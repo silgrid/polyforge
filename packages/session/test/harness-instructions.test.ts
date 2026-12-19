@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createHarnessInstructions } from '../src/harness-instructions.ts';
+import { agyInstructionsLocation, agyInstructionsPath, createHarnessInstructions } from '../src/harness-instructions.ts';
 import { PfError } from '@polyforge/kernel';
 
 const status = (expected: number) => (error: unknown) => error instanceof PfError && error.httpStatus === expected;
@@ -139,3 +139,13 @@ test('what cannot be edited here is said and left alone; a malformed save is ref
   await writeFile(fx.claudeFile, 'x'.repeat(256 * 1024 + 1));
   assert.match(service.read().claude.error ?? '', /256 KiB/);
 });
+
+test('the internal Antigravity instructions location is a pure isolated path and writes nothing', async t => {
+  const fx = await isolated(t);
+  assert.equal(agyInstructionsLocation.shown, '~/.gemini/AGENTS.md');
+  assert.equal(agyInstructionsPath(fx.home), join(fx.home, '.gemini', 'AGENTS.md'));
+  await assert.rejects(lstat(join(fx.home, '.gemini')), { code: 'ENOENT' });
+  assert.deepEqual(serviceKeys(createHarnessInstructions().read()), ['claude', 'pi']);
+});
+
+function serviceKeys(value: object) { return Object.keys(value).sort(); }

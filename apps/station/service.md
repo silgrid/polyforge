@@ -514,6 +514,25 @@ version and remove scratch files. An external `agy` is reported with its version
 is not overwritten. This path requires no Node, npm or npm registry choice; exposing it in
 settings, the harness list, doctor or the page belongs to the later public enablement.
 
+The internal Antigravity account client (`packages/session/src/agy-account.ts`) is not wired to a
+route, settings control or page until public enablement. It scopes each login attempt to the owner
+who started it, allows one login at a time, queries state from `agy login --status` exit status (0
+signed in, 1 signed out; no credential file is read), starts `agy login --no-browser` only on that
+explicit action, displays only the validated official sign-in URL, forwards the pasted authorization
+code only through the login input to the child's stdin, and signs out with `agy logout`; cancel,
+owner revocation, timeout, output limit and shutdown terminate the child. Snapshots contain no code
+or credential material and nothing is logged; the CLI writes its own files under the shared HOME
+and the station never copies a token. Every managed agy launch appends
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` as explicit additions —
+interactive sessions including the butler, steps, tasks, login/status/logout, version probes and
+the model catalog — without adding them to the daemon allow-list or changing Pi/Claude
+environments; a step keeps its sanitized environment (only its dispatch Station capability, no
+AIHub credentials). Because the same HOME is shared, agy's global instructions, plugins, hooks and
+skills are visible to steps as well as interactive sessions; the global instructions path
+`~/.gemini/AGENTS.md` and skill directory `~/.agents/skills` are internal helpers pending device
+verification, and this release does not write them into the host HOME. Real agy login output,
+status/exit behavior and shutdown on a device remain to be verified.
+
 Every start links the Bundle's polyforge skill (`station/skills/polyforge`: pf's routing skill from the commit that built `bin/pf`) to `~/.claude/skills/polyforge` and to Pi's default agent directory, `~/.pi/agent/skills/polyforge`, where the entry is missing or still links into another Bundle release, so a Bundle switch moves the links with it; the output-format and lane-authoring skills (`station/skills/output-format` and `station/skills/lane-authoring`, from the same commit) are linked the same way under their own names. An operator's own entry (a directory, a file, or a link elsewhere) is kept, and `GET /api/settings` names it in `issues.skill`; a skill the running release does not ship loses the links the workstation made for it, never the operator's; a service run from source has no bundled skill and links nothing. Claude sessions, Pi sessions without a permission profile and `pi`/`claude` in the browser terminal read these directories. Work-item steps never do: pf starts Claude steps with `--safe-mode --disable-slash-commands` and Pi steps with `--no-skills` in a daemon-owned agent directory.
 
 `GET /api/settings` exposes `harnessCatalogs` from Pi's offline RPC catalog and Claude's standalone `initialize` request. Pi models are identified by `(provider, id)` and include `reasoning`, `efforts`, `contextTokens`, `imageInput`, `inputPrice`, and `outputPrice` when available, and `providerName` for a managed connection's provider key, as in the session catalog. Claude reports its current native or gateway catalog and includes `efforts` when reported. An unavailable catalog is omitted and a successful catalog may be empty. The catalogs describe what the harness exposes. The catalog probe does not verify credential validity, endpoint reachability, or provider support for those levels. Pi's `piAuthorizations` lists locally stored provider IDs and authentication methods from `~/.pi/agent/auth.json`. The metadata reader only opens the file for reading.

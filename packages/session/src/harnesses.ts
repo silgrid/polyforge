@@ -14,6 +14,7 @@ import { claudeStepEnv } from '@polyforge/contract/host';
 import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
 import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
+import { agyCommandEnv } from './runtime/proc/env.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
@@ -323,7 +324,7 @@ async function agyVersionReply(bin: string, home: string, signal?: AbortSignal, 
   path = toolPath()): Promise<VersionReply> {
   try {
     return { stdout: (await run(bin, ['--version'], {
-      cwd: '/', env: cleanEnv(home, path), signal, timeout: timeoutMs, maxBuffer: 4096, killSignal: 'SIGKILL',
+      cwd: '/', env: agyCommandEnv(cleanEnv(home, path)), signal, timeout: timeoutMs, maxBuffer: 4096, killSignal: 'SIGKILL',
     })).stdout };
   } catch (error) { return { error }; }
 }

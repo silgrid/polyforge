@@ -8,9 +8,10 @@ import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import {
-  STEP_ENV_PF_NAMES, isStepEnvPfName, joinPath, stepEnv, stepEnvAdditions, stepEnvVars, stepPath, stepTMPLink,
+  STEP_ENV_PF_NAMES, agyStepEnv, isStepEnvPfName, joinPath, stepEnv, stepEnvAdditions, stepEnvVars, stepPath, stepTMPLink,
   stepToolWindowMs, type StepEnv,
 } from '../../src/runtime/proc/stepenv.ts';
+import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 
 const bare: StepEnv = {
   commandPath: '', pfDir: '', python: '', hub: '', hubServer: '', deployEnv: '', hubTargets: null, containerEngine: '',
@@ -258,3 +259,24 @@ async function lookIn(name: string, path: string): Promise<string> {
   }
   return '';
 }
+
+test('managed agy step and task environments append both switches without inheriting station credentials', { timeout: 10_000 }, () => {
+  const base = {
+    PATH: '/usr/bin', HOME: '/shared-home', LANG: 'C.UTF-8', AIHUB_API_KEY: 'hub-secret', PF_STATION_PASSWORD: 'pw',
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0',
+  };
+  const agy = agyStepEnv({ base, secrets: ['hub-secret'], additions: {
+    PF_STEP: 'verify', PF_STEP_TOKEN: 'pfst_fixture', AGY_CLI_DISABLE_AUTO_UPDATE: '0',
+  } });
+  assert.equal(agy.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, '1');
+  assert.equal(agy.AGY_CLI_DISABLE_AUTO_UPDATE, '1');
+  assert.equal(agy.HOME, '/shared-home');
+  assert.equal(agy.PF_STEP_TOKEN, 'pfst_fixture');
+  assert.equal('AIHUB_API_KEY' in agy, false);
+  assert.equal('PF_STATION_PASSWORD' in agy, false);
+  assert.equal(daemonEnvAllowed('AGY_CLI_FORCE_FILE_TOKEN_STORAGE'), false);
+  assert.equal(daemonEnvAllowed('AGY_CLI_DISABLE_AUTO_UPDATE'), false);
+  const pi = stepEnv({ base, secrets: ['hub-secret'], additions: { PF_STEP: 'verify' } });
+  assert.equal('AGY_CLI_FORCE_FILE_TOKEN_STORAGE' in pi, false);
+  assert.equal('AGY_CLI_DISABLE_AUTO_UPDATE' in pi, false);
+});

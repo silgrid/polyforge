@@ -367,3 +367,21 @@ test('an unknown harness id resolves to no executable instead of borrowing anoth
   t.after(() => harnesses.close());
   assert.equal(harnesses.executable('antigravity' as never), undefined);
 });
+
+test('an internal Antigravity version probe carries the managed switches and ignores account state', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-agy-probe-'));
+  const home = join(root, 'home');
+  const workspace = join(root, 'workspace');
+  const log = join(root, 'probe.log');
+  await Promise.all([mkdir(join(home, '.local', 'bin'), { recursive: true }), mkdir(workspace)]);
+  const bin = join(home, '.local', 'bin', 'agy');
+  await writeFile(bin, `#!/bin/sh
+printf '%s|%s|%s\\n' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" "$AGY_CLI_DISABLE_AUTO_UPDATE" "$HOME" >> ${JSON.stringify(log)}
+printf 'agy 1.5.31\\n'
+`, { mode: 0o755 });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const harnesses = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: process.env.PATH } });
+  t.after(() => harnesses.close());
+  assert.equal((await harnesses.antigravity.status()).state, 'ready');
+  assert.equal((await readFile(log, 'utf8')).trim(), '1|1|/dev/null');
+});
