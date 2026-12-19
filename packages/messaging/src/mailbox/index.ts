@@ -164,11 +164,15 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const sender = mailStorageAddress(rawSender) ??
       (parsed?.kind === 'user' && parsed.domain === 'aihub' ? 'user:owner@localhost' as LocalAddress : undefined);
     if (!sender) return;
-    if (!store.claimFailureNotice(address, message.id)) return;
+    const noticeID = `failure:${message.id}`;
+    if (store.get(sender, noticeID)) {
+      store.claimFailureNotice(address, message.id);
+      return;
+    }
     const remoteUser = parsed?.kind === 'user' && parsed.domain === 'aihub';
     const project = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : undefined;
     const notice: Message = {
-      id: `failure:${message.id}`, from: address, to: sender,
+      id: noticeID, from: address, to: sender,
       text: remoteUser ? `自动回投失败：${message.to} 不可用` : `Delivery failed for ${message.id}: ${reason}`,
       at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
       ...(project && { hub: project.hub, project: project.project, scope: project }),
@@ -177,6 +181,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       bus.publish(`mailbox/${notice.to}`, 'msg.received', notice);
       publishStatus(notice.to, notice.id, 'delivered');
     }
+    store.claimFailureNotice(address, message.id);
     try { await notifyFailure?.({ message, notice }); } catch { /* the durable notice is already kept */ }
   }
   async function attemptDelivery(address: LocalAddress, message: Message): Promise<MailAdmitResult> {
@@ -666,6 +671,15 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
           const message = store.get(address, id);
           if (message && (store.status(address, id)?.state ?? message.status) === 'pending') await attemptDelivery(address, message);
         }
+      });
+    }
+    for (const { address, id } of store.failed()) {
+      await serialized(address, async () => {
+        const message = store.get(address, id);
+        if (!message || message.notice || message.source === 'system' || formalOwner(message)) return;
+        const failed = store.status(address, id);
+        if ((failed?.state ?? message.status) !== 'failed') return;
+        await noticeFailure(address, message, failed?.reason ?? 'delivery-failed');
       });
     }
   }

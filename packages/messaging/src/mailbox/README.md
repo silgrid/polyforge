@@ -11,7 +11,10 @@ the session service's `admit` (never pre-reading busy); accepted, deferred and e
 failure stay distinct. `available` subscribes to the session service's `onAvailable`; Step mail may wait
 with `steer` and retries when the runtime reports the running turn can steer. `echoed` checks
 the session history before an unconfirmed pending input is written again. A failed
-message sends one system notice to the original sender and never recurses. Ordinary
+message sends one deterministic `failure:<message.id>` system notice to the original
+sender and never recurses; repeated recovery and restart complete only missing
+failure notices for failed ordinary mail without republishing an existing notice,
+while formal owner answers stay on `formalUndelivered`. Ordinary
 delivery wraps the model prompt with the source, message id and reply-by-id line;
 formal owner text is kept verbatim. `recover()` rechecks pending ordinary mail without
 reviving archived objects, and an unresolved logical butler stays pending.

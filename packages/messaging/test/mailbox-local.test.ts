@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -294,6 +294,46 @@ test('accepted mail stays claimed until echo, missing butlers stay pending and r
   assert.equal(attempts, 3);
 });
 
+test('failure notice recovery is idempotent across failed, marker-only and notice-written crashes', async t => {
+  const sessionBox = join('mailbox', encodeURIComponent(`session:${idA}`) + '.jsonl');
+  const mailboxWith = (state: string, published: string[], crash: 'status' | 'notice' | null, notify?: () => void) =>
+    createMailbox({
+      state, bus: { publish(_topic, kind, data) {
+        const isNotice = kind === 'msg.received' && (data as { notice?: boolean } | undefined)?.notice === true;
+        if (isNotice) published.push(String((data as { id?: string }).id));
+        if ((crash === 'status' && kind === 'msg.status' && (data as { state?: string }).state === 'failed') ||
+            (crash === 'notice' && isNotice)) throw new Error('crash injected');
+      }, snapshotOf() {} },
+      projectOf: () => scope, async deliver() {}, admitMail: () => ({ outcome: 'failed', reason: 'refused' }),
+      ...(notify ? { notifyFailure: () => notify() } : {}),
+    });
+  const noticesIn = async (service: ReturnType<typeof createMailbox>) =>
+    (await service.local(user).inbox()).filter(row => row.notice === true);
+  for (const stage of ['failed', 'marker', 'notice'] as const) {
+    const state = mkdtempSync(join(tmpdir(), `mail-failure-${stage}-`));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    const published: string[] = [];
+    let notifications = 0;
+    const notify = () => { notifications++; };
+    const crashed = mailboxWith(state, published, stage === 'notice' ? 'notice' : 'status', notify);
+    const messageId = `crash-${stage}`;
+    await assert.rejects(crashed.local(user).send({ to: agentA, text: 'fails', inputId: messageId }), /crash injected/);
+    if (stage === 'marker') appendFileSync(join(state, sessionBox), JSON.stringify({ failureNotice: messageId }) + '\n');
+    const recovered = mailboxWith(state, published, null, notify);
+    await recovered.recover();
+    await recovered.recover();
+    assert.deepEqual((await noticesIn(recovered)).map(row => row.id), [`failure:${messageId}`]);
+    assert.equal(published.filter(id => id === `failure:${messageId}`).length, 1);
+    assert.equal(notifications, stage === 'notice' ? 0 : 1);
+    assert.equal((await recovered.local(stepA).status(messageId)).state, 'failed');
+    const restarted = mailboxWith(state, published, null, notify);
+    await restarted.recover();
+    assert.deepEqual((await noticesIn(restarted)).map(row => row.id), [`failure:${messageId}`]);
+    assert.equal(published.filter(id => id === `failure:${messageId}`).length, 1);
+    assert.equal(notifications, stage === 'notice' ? 0 : 1);
+  }
+});
+
 test('formal answers to a closing Step stay with execution without an ordinary failure notice', async t => {
   const recorded: { id: string; reason: string }[] = [];
   const f = fixture(t, { formalUndelivered: ({ message, reason }) => { recorded.push({ id: message.id, reason }); } });
@@ -303,6 +343,10 @@ test('formal answers to a closing Step stay with execution without an ordinary f
   await f.service.expireDispatch(idA, 'dispatch-ended', { step: 'work', round: 1, session: idA });
   assert.deepEqual(recorded, [{ id: answer.id, reason: 'dispatch-ended' }]);
   assert.equal((await f.service.local(user).inbox()).some(m => m.notice), false);
+  const reboot = f.start();
+  await reboot.recover();
+  assert.equal((await reboot.local(user).inbox()).some(m => m.notice), false);
+  assert.deepEqual(recorded, [{ id: answer.id, reason: 'dispatch-ended' }]);
 });
 
 test('replies keep the original dispatch, local Machine IDs deliver locally and remote agents stay refused', async t => {
