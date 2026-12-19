@@ -170,6 +170,26 @@ test('logout invalidates an in-flight status so it cannot return the previous si
   assert.deepEqual(await account.status(), { available: true, loggedIn: false });
 });
 
+test('close stops a queued status during a slow logout without launching another child', { timeout: 15_000 }, async t => {
+  const fx = await fixture(t, 'logout-slow');
+  const account = accountFor(fx.binary);
+  await writeFile(join(fx.root, 'state'), 'signed-in\n');
+  const loggingOut = account.action('owner', { action: 'logout' });
+  await waitFor(async () => (await fx.calls()).some(call => call.opcode === 'logout'), Boolean);
+  const queued = account.status();
+  const closing = account.close();
+  const settled = await Promise.allSettled([loggingOut, queued, closing]);
+  assert.equal(settled.length, 3);
+  const result = settled[1]!;
+  assert.equal(result.status, 'fulfilled');
+  if (result.status === 'fulfilled') assert.deepEqual(result.value, { available: false, loggedIn: null, reason: '主机未找到可用的 Antigravity。' });
+  assert.deepEqual((await fx.calls()).map(call => call.opcode), ['logout']);
+  await assert.rejects(() => account.action('owner', { action: 'start' }), /主机未找到可用的 Antigravity/);
+  await assert.rejects(() => account.action('owner', { action: 'logout' }), /主机未找到可用的 Antigravity/);
+  assert.deepEqual(await account.status(), { available: false, loggedIn: null, reason: '主机未找到可用的 Antigravity。' });
+  assert.deepEqual((await fx.calls()).map(call => call.opcode), ['logout']);
+});
+
 test('cancel, owner, shutdown, deadline, output limit and startup failure settle the child', { timeout: 15_000 }, async t => {
   const fx = await fixture(t);
   let active = true;

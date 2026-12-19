@@ -61,6 +61,7 @@ export class AgyAccount {
   private statusRun?: { child: ChildProcess; result: Promise<Data> };
   private logoutRun?: { child: ChildProcess; result: Promise<void> };
   private statusEpoch = 0;
+  private closed = false;
 
   private readonly ownerActive: (token: string) => boolean;
   private readonly loginTimeoutMs: number;
@@ -77,6 +78,7 @@ export class AgyAccount {
 
   /** Login state comes from `agy login --status` exit status (0 signed in, 1 signed out); stdout is ignored. */
   status(): Promise<Data> {
+    if (this.closed) return Promise.resolve({ available: false, loggedIn: null, reason: unavailable });
     if (this.logoutRun) {
       const run = this.logoutRun;
       return run.result.catch(() => {}).then(() => this.status());
@@ -115,6 +117,7 @@ export class AgyAccount {
   }
 
   async action(owner: string, body: Data) {
+    if (this.closed) throw failure(503, unavailable);
     this.revokeInactive();
     const { action, id, input } = body;
     const fields = action === 'start' || action === 'logout' ? ['action']
@@ -263,13 +266,14 @@ export class AgyAccount {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
     const login = this.login;
     if (login) {
       this.stop(login, 'cancelled', '已取消 Antigravity 登录。');
       this.forget(login);
     }
     const statusRun = this.statusRun;
-    statusRun?.child.kill('SIGKILL');
+    this.invalidateStatus();
     const logoutRun = this.logoutRun;
     logoutRun?.child.kill('SIGKILL');
     await Promise.all([login?.closed, statusRun?.result, logoutRun?.result.catch(() => {})]);
