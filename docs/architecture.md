@@ -102,8 +102,11 @@ Client Protocol adapter (`packages/session/src/adapters/acp.ts`, frames in
 with a real subprocess fixture (`adapters/fixtures/acp.mjs`): it negotiates
 `initialize` capabilities, opens `session/new` or `session/resume`, keeps the
 protocol session id in `<stateDir>/acp-session.json`, and never calls
-`session/load` to replay history. It is not a product candidate, and fork and
-rollback stay unavailable through it.
+`session/load` to replay history. Its updates map through `parse/acp.ts` into
+the shared message segments, tool events, permission dialogs, commands, mode
+and usage/context events, and its translator feeds the existing supervision
+sink. It is not a product candidate, has no fork or rollback, and any vendor
+rules arrive through the caller's registration rather than this layer.
 
 Session steps read the workspace `AGENTS.md` mapped to their project, even
 when the capsule working directory lives under the station data directory.

@@ -1,4 +1,5 @@
-import { ClaudeTranslator, decodePi, PiTranslator } from '../parse/index.ts';
+import { AcpTranslator, ClaudeTranslator, decodePi, PiTranslator } from '../parse/index.ts';
+import type { Translator } from '../parse/index.ts';
 import { clockStart, fillDefaults, judge, silenceFor, stalestTool, Tracker } from '../supervise/index.ts';
 import type { Harness } from '../store.ts';
 
@@ -7,7 +8,7 @@ export type TurnLimits = {
   stallWindowMs?: number; stepTimeoutMs?: number; silenceWindowMs?: number; toolWindowMs?: number; modelErrorGraceMs?: number;
 };
 
-export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: WatchEvent, cause?: string) => void) {
+export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: (event: WatchEvent, cause?: string) => void) {
   const defaults = fillDefaults({ silenceMs: limits.silenceWindowMs, toolMs: limits.toolWindowMs, modelErrorGraceMs: limits.modelErrorGraceMs });
   const { toolMs, modelErrorGraceMs } = defaults;
   const { stallWindowMs = 30 * 60_000, stepTimeoutMs = defaults.stepTimeoutMs } = limits;
@@ -26,10 +27,11 @@ export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: 
       super.modelOutput(kind);
     }
   }(1);
-  let translator: PiTranslator | ClaudeTranslator;
+  let translator: Translator;
   switch (harness) {
     case 'pi': translator = new PiTranslator(tracker); break;
     case 'claude': translator = new ClaudeTranslator(tracker); break;
+    case 'acp': translator = new AcpTranslator(tracker); break;
     default: {
       const unhandled: never = harness;
       throw new Error(`Unsupported harness protocol: ${String(unhandled)}`);

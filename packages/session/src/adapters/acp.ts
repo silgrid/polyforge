@@ -1,18 +1,28 @@
 // Generic Agent Client Protocol adapter: initialize negotiation, session/new or session/resume, protocol
-// session id persistence under the session's stateDir. It carries no vendor policy and is assembled only by a
-// caller that injects its command, such as a test.
+// session id persistence under the session's stateDir, and the session's streamed updates, tools, usage and
+// permission requests. It carries no vendor policy and is assembled only by a caller that injects its command.
 
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { attachAcp, type AcpError, type AcpFrames, type AcpMessage, type AcpResponse } from '../frame/index.ts';
+import type { RuntimeOptions, SessionCommand } from '@polyforge/contract';
+import { attachAcp, type AcpFrames, type AcpId, type AcpMessage, type AcpRequest, type AcpResponse } from '../frame/index.ts';
+import {
+  acpCommands, acpContentText, acpPromptResult, acpResultUsage, acpTool, acpToolContent, acpUpdateOf, acpUsageUpdate,
+} from '../parse/index.ts';
+import type { AcpTotals, AcpUpdate } from '../parse/index.ts';
 import { allowAll } from '../access/index.ts';
+import { projectImageBlocks } from '../history-images.ts';
+import type { RawImage } from '../history-images.ts';
+import { markTurn } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 
 export const acpStateName = 'acp-session.json';
 const maxFrame = 32 * 1024 * 1024;
 const defaultHandshakeMs = 10_000;
 const defaultOptionMs = 5_000;
+const permissionTimeout = 30 * 60_000;
 
 export interface AcpAdapterOptions {
   args?: readonly string[];
@@ -27,9 +37,21 @@ interface Mapping {
   sessionId: string;
 }
 
+type Turn = { token?: string; cancelled: boolean };
+type Segment = { kind: 'text' | 'thinking'; text: string };
+type ToolState = { name: string; args?: unknown; ended: boolean };
+type Approval = {
+  id: string;
+  requestId: AcpId;
+  options: Map<string, string>;
+  timer: ReturnType<typeof setTimeout>;
+  turn: Turn;
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
 async function readMapping(stateDir: string): Promise<Mapping | null> {
   const path = join(stateDir, acpStateName);
@@ -55,7 +77,7 @@ async function saveMapping(stateDir: string, sessionId: string): Promise<void> {
   await rename(temporary, path);
 }
 
-function failure(method: string, error: AcpError): Error {
+function failure(method: string, error: { code: number; message: string }): Error {
   return new Error(`ACP ${method} failed (${error.code}): ${error.message}`);
 }
 
@@ -63,14 +85,6 @@ function resultObject(method: string, response: AcpResponse): Record<string, unk
   if (response.error) throw failure(method, response.error);
   if (!isRecord(response.result)) throw new Error(`ACP ${method} returned an invalid result`);
   return response.result;
-}
-
-function sessionDetails(reply: Record<string, unknown>): { modelId?: string; modeId?: string } {
-  const models = isRecord(reply.models) ? reply.models : {};
-  const modes = isRecord(reply.modes) ? reply.modes : {};
-  const modelId = typeof models.currentModelId === 'string' && models.currentModelId ? models.currentModelId : undefined;
-  const modeId = typeof modes.currentModeId === 'string' && modes.currentModeId ? modes.currentModeId : undefined;
-  return { ...(modelId ? { modelId } : {}), ...(modeId ? { modeId } : {}) };
 }
 
 async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapterOptions): Promise<Runtime> {
@@ -90,10 +104,26 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   let sessionId = '';
   let modelId: string | undefined;
   let modeId: string | undefined;
-  let turn: { token?: string; cancelled: boolean } | undefined;
+  let modelsSupported = false;
+  let modesSupported = false;
+  let imagePrompt = false;
+  let listed: SessionCommand[] | undefined;
+  let usedTokens: number | undefined;
+  let contextWindowSize: number | undefined;
+  let totals: AcpTotals | undefined;
+  let turn: Turn | undefined;
+  let segment: Segment | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   let frames: AcpFrames;
+  const tools = new Map<string, ToolState>();
+  const approvals = new Map<string, Approval>();
+  const save = input.saveImage && ((image: RawImage) => input.saveImage!(image));
+
+  function emit(event: Record<string, unknown>): void {
+    if (closing || exited) return;
+    input.onEvent(event);
+  }
 
   function clearTimers(): void {
     if (stopTimer) clearTimeout(stopTimer);
@@ -102,12 +132,236 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     killTimer = undefined;
   }
 
+  function applyConfigOptionsList(value: unknown): void {
+    if (!Array.isArray(value)) return;
+    for (const raw of value) {
+      if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.currentValue !== 'string' || !raw.currentValue) continue;
+      if (raw.id === 'mode') modeId = raw.currentValue;
+      else if (raw.id === 'model') modelId = raw.currentValue;
+    }
+  }
+
+  function applySession(reply: Record<string, unknown>): void {
+    modelsSupported = false;
+    modesSupported = false;
+    const models = isRecord(reply.models) ? reply.models : null;
+    if (models) {
+      modelsSupported = typeof models.currentModelId === 'string' || Array.isArray(models.availableModels);
+      if (typeof models.currentModelId === 'string' && models.currentModelId) modelId = models.currentModelId;
+    }
+    const modes = isRecord(reply.modes) ? reply.modes : null;
+    if (modes) {
+      modesSupported = typeof modes.currentModeId === 'string' || Array.isArray(modes.availableModes);
+      if (typeof modes.currentModeId === 'string' && modes.currentModeId) modeId = modes.currentModeId;
+    }
+    applyConfigOptionsList(reply.configOptions);
+  }
+
+  function emitUsage(): void {
+    if (usedTokens === undefined && contextWindowSize === undefined && !totals && !modelId) return;
+    const stats = { ...(modelId ? { model: modelId } : {}), ...(totals ? { totals } : {}) };
+    emit(markTurn({
+      type: 'context_usage',
+      ...(usedTokens !== undefined ? { usedTokens } : {}),
+      ...(contextWindowSize !== undefined ? { contextWindow: contextWindowSize } : {}),
+      ...(Object.keys(stats).length ? { stats } : {}),
+    }, turn?.token));
+  }
+
+  function assistant(content: unknown[]): Record<string, unknown> {
+    return { role: 'assistant', content, timestamp: Date.now(), ...(modelId ? { model: modelId } : {}) };
+  }
+
+  function flushSegment(): void {
+    if (!segment) return;
+    const current = segment;
+    segment = undefined;
+    const block = current.kind === 'text' ? { type: 'text', text: current.text } : { type: 'thinking', thinking: current.text };
+    emit({ type: 'message_end', message: assistant([block]) });
+  }
+
+  function streamChunk(kind: 'text' | 'thinking', text: string): void {
+    if (!text) return;
+    if (segment && segment.kind !== kind) flushSegment();
+    if (!segment) {
+      segment = { kind, text: '' };
+      emit({ type: 'message_start', message: assistant([]) });
+    }
+    segment.text += text;
+    emit({
+      type: 'message_update',
+      assistantMessageEvent: kind === 'text'
+        ? { type: 'text_delta', contentIndex: 0, delta: text }
+        : { type: 'thinking_delta', contentIndex: 0, delta: text },
+    });
+  }
+
+  function echoUser(text: string, images: readonly ImageAttachment[]): void {
+    const blocks: Record<string, unknown>[] = [];
+    if (text) blocks.push({ type: 'text', text });
+    for (const image of images) blocks.push({ type: 'image', data: image.data, mimeType: image.mimeType });
+    const projected = projectImageBlocks(blocks, save, true);
+    emit({ type: 'message_end', message: { role: 'user', content: projected.content, timestamp: Date.now() } });
+  }
+
+  function handleUpdate(update: AcpUpdate): void {
+    if (update.sessionId && sessionId && update.sessionId !== sessionId) return;
+    const value = update.update;
+    switch (update.type) {
+      case 'agent_message_chunk':
+        streamChunk('text', acpContentText(value.content));
+        return;
+      case 'agent_thought_chunk':
+        streamChunk('thinking', acpContentText(value.content));
+        return;
+      case 'tool_call': {
+        flushSegment();
+        const tool = acpTool(value);
+        if (!tool.id || !tool.name) return;
+        tools.set(tool.id, { name: tool.name, args: tool.args, ended: false });
+        emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
+        return;
+      }
+      case 'tool_call_update': {
+        const tool = acpTool(value);
+        const known = tool.id ? tools.get(tool.id) : undefined;
+        if (!tool.id) return;
+        const name = known?.name || tool.name;
+        if (!name) return;
+        if (known?.ended) return;
+        if (!known) {
+          tools.set(tool.id, { name, args: tool.args, ended: false });
+          emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
+        }
+        const projected = projectImageBlocks(acpToolContent(value), save, false);
+        const result = { content: projected.content };
+        if (tool.status === 'completed' || tool.status === 'failed') {
+          const state = tools.get(tool.id)!;
+          state.ended = true;
+          emit({
+            type: 'tool_execution_end', toolCallId: tool.id, toolName: name, result, isError: tool.status === 'failed',
+            ...(projected.images.length ? { images: projected.images } : {}),
+          });
+        } else if (projected.content.length) {
+          emit({ type: 'tool_execution_update', toolCallId: tool.id, toolName: name, partialResult: result });
+        }
+        return;
+      }
+      case 'usage_update': {
+        const usage = acpUsageUpdate(value);
+        if (!usage) return;
+        if (usage.used !== undefined) usedTokens = usage.used;
+        if (usage.size !== undefined) contextWindowSize = usage.size;
+        emitUsage();
+        return;
+      }
+      case 'available_commands_update':
+        if (Array.isArray(value.availableCommands)) listed = acpCommands(value);
+        return;
+      case 'current_mode_update':
+        if (typeof value.currentModeId === 'string' && value.currentModeId) modeId = value.currentModeId;
+        return;
+      case 'config_option_update':
+        applyConfigOptionsList(value.configOptions);
+        return;
+      default:
+        return;
+    }
+  }
+
+  async function settleApproval(approval: Approval, outcome: string, respond = true): Promise<void> {
+    if (!approvals.delete(approval.id)) return;
+    clearTimeout(approval.timer);
+    emit({ type: 'extension_ui_closed', id: approval.id });
+    if (!respond || closing || exited) return;
+    const result = outcome === 'cancelled'
+      ? { outcome: { outcome: 'cancelled' } }
+      : { outcome: { outcome: 'selected', optionId: outcome } };
+    try { await frames.respond(approval.requestId, result); }
+    catch (error) { fail(error); throw error; }
+  }
+
+  function clearApprovals(owner: Turn | undefined, respond: boolean): void {
+    for (const approval of [...approvals.values()]) {
+      if (owner !== undefined && approval.turn !== owner) continue;
+      void settleApproval(approval, 'cancelled', respond).catch(() => {});
+    }
+  }
+
+  function handlePermission(message: AcpRequest): void {
+    const params = isRecord(message.params) ? message.params : null;
+    if (!params) {
+      void frames.fail(message.id, { code: -32602, message: 'Invalid params' }).catch(error => { if (!closing && !exited) fail(error); });
+      return;
+    }
+    const sid = str(params.sessionId);
+    if (sid && sessionId && sid !== sessionId) {
+      void frames.fail(message.id, { code: -32004, message: 'Session not found' }).catch(error => { if (!closing && !exited) fail(error); });
+      return;
+    }
+    if (!turn || turn.cancelled || closing || exited) {
+      void frames.respond(message.id, { outcome: { outcome: 'cancelled' } }).catch(error => { if (!closing && !exited) fail(error); });
+      return;
+    }
+    const labels: string[] = [];
+    const options = new Map<string, string>();
+    for (const raw of Array.isArray(params.options) ? params.options : []) {
+      if (!isRecord(raw) || typeof raw.optionId !== 'string' || !raw.optionId) continue;
+      const base = str(raw.name).trim() || raw.optionId;
+      let label = base;
+      let suffix = 2;
+      while (options.has(label)) label = `${base} (${suffix++})`;
+      options.set(label, raw.optionId);
+      labels.push(label);
+    }
+    if (!labels.length) {
+      void frames.respond(message.id, { outcome: { outcome: 'cancelled' } }).catch(error => { if (!closing && !exited) fail(error); });
+      return;
+    }
+    const toolCall = isRecord(params.toolCall) ? params.toolCall : {};
+    const subject = str(toolCall.title) || str(toolCall.kind) || '工具';
+    const id = `acp-permission:${randomUUID()}`;
+    const expiresAt = Date.now() + permissionTimeout;
+    const approval: Approval = {
+      id, requestId: message.id, options, turn,
+      timer: setTimeout(() => { void settleApproval(approval, 'cancelled').catch(() => {}); }, permissionTimeout),
+    };
+    approval.timer.unref();
+    approvals.set(id, approval);
+    emit({ type: 'extension_ui_request', id, method: 'select', title: `ACP 请求使用 ${subject}`, options: labels, expiresAt });
+  }
+
+  function finishTurn(response: AcpResponse): void {
+    if (!turn) return;
+    const current = turn;
+    const parsed = acpPromptResult(response);
+    flushSegment();
+    clearApprovals(current, true);
+    if (!parsed.ok) emit({ type: 'prompt_error', errorMessage: (parsed.error ?? 'ACP prompt failed').slice(0, 2000) });
+    const usage = !response.error ? acpResultUsage(response.result) : null;
+    if (usage) {
+      totals = {
+        input: (totals?.input ?? 0) + usage.input,
+        output: (totals?.output ?? 0) + usage.output,
+        cacheRead: (totals?.cacheRead ?? 0) + usage.cacheRead,
+        cacheWrite: (totals?.cacheWrite ?? 0) + usage.cacheWrite,
+      };
+      emitUsage();
+    }
+    emit({ type: 'agent_end' });
+    turn = undefined;
+    const aborted = current.cancelled || parsed.stopReason === 'cancelled';
+    emit(markTurn({ type: 'agent_settled', ...(aborted ? { aborted: true } : {}) }, current.token));
+  }
+
   function exitReported(info: { code: number; signal: string; stderrTail: string }): void {
     if (exited) return;
+    clearApprovals(undefined, false);
     exited = true;
     clearTimers();
     const active = turn !== undefined;
     turn = undefined;
+    segment = undefined;
     const error = failureText ?? (!closing && (info.code !== 0 || active) ? new Error(`ACP exited (${info.signal || info.code})`) : undefined);
     if (started) input.onExit(error, input.dispatch ? info.stderrTail : undefined);
   }
@@ -115,10 +369,18 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   frames = attachAcp(child, (message: AcpMessage, line: string) => {
     if (closing || exited) return;
     input.onRecord?.(line);
+    if (message.kind === 'response') return;
     if (message.kind === 'request') {
+      if (message.method === 'session/request_permission') {
+        handlePermission(message);
+        return;
+      }
       void frames.fail(message.id, { code: -32601, message: `Method not found: ${message.method}` })
         .catch(error => { if (!closing && !exited) fail(error); });
+      return;
     }
+    const update = acpUpdateOf(message);
+    if (update) handleUpdate(update);
   }, {
     maxLineBytes: maxFrame,
     log: text => console.warn(`[acp] ${text}`),
@@ -128,8 +390,10 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
 
   function close(): void {
     if (closing || exited) return;
+    clearApprovals(undefined, false);
     closing = true;
     turn = undefined;
+    segment = undefined;
     frames.closeInput();
     stopTimer = setTimeout(() => { if (!exited) child.kill('SIGTERM'); }, 500);
     killTimer = setTimeout(() => { if (!exited) child.kill('SIGKILL'); }, 1500);
@@ -161,7 +425,18 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       clientInfo: { name: 'polyforge', version: '0.0.0' },
     }, options.handshakeTimeoutMs ?? defaultHandshakeMs);
     if (init.protocolVersion !== 1) throw new Error(`Unsupported ACP protocol version: ${String(init.protocolVersion)}`);
+    if (init.agentCapabilities !== undefined && !isRecord(init.agentCapabilities)) {
+      throw new Error('ACP initialize returned invalid capabilities');
+    }
     const capabilities = isRecord(init.agentCapabilities) ? init.agentCapabilities : {};
+    if (capabilities.promptCapabilities !== undefined && !isRecord(capabilities.promptCapabilities)) {
+      throw new Error('ACP initialize returned invalid prompt capabilities');
+    }
+    if (capabilities.sessionCapabilities !== undefined && !isRecord(capabilities.sessionCapabilities)) {
+      throw new Error('ACP initialize returned invalid session capabilities');
+    }
+    const promptCaps = isRecord(capabilities.promptCapabilities) ? capabilities.promptCapabilities : {};
+    imagePrompt = promptCaps.image === true;
     const sessionCapabilities = isRecord(capabilities.sessionCapabilities) ? capabilities.sessionCapabilities : {};
     if (mapping) {
       if (sessionCapabilities.resume !== true) {
@@ -174,9 +449,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         throw new Error('ACP session/resume returned an invalid session id');
       }
       sessionId = typeof resumed.sessionId === 'string' ? resumed.sessionId : mapping.sessionId;
-      const details = sessionDetails(resumed);
-      modelId = details.modelId;
-      modeId = details.modeId;
+      applySession(resumed);
     } else {
       const created = await call('session/new', { cwd: input.cwd, mcpServers: [] }, options.handshakeTimeoutMs ?? defaultHandshakeMs);
       if (typeof created.sessionId !== 'string' || !created.sessionId.trim()) {
@@ -184,9 +457,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       }
       sessionId = created.sessionId;
       await saveMapping(input.stateDir, sessionId);
-      const details = sessionDetails(created);
-      modelId = details.modelId;
-      modeId = details.modeId;
+      applySession(created);
     }
   } catch (error) {
     await stopProcess();
@@ -198,47 +469,80 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   return {
     access: () => closing || exited ? undefined : allowAll,
     permissionsBusy: () => false,
-    commands: async () => closing || exited ? undefined : undefined,
-    options: () => ({ ...(modelId ? { model: { id: modelId } } : {}), busy: Boolean(turn) }),
+    commands: async () => closing || exited ? undefined : listed,
+    options: () => ({
+      ...(modelId ? { model: { id: modelId } } : {}),
+      ...(modeId ? { mode: modeId } : {}),
+      busy: Boolean(turn),
+    }) as RuntimeOptions,
     async configure(picks) {
       if (closing || exited) throw new Error('ACP process is closed');
       if (turn) throw new Error('ACP session is busy');
       if (picks.effort !== undefined) throw new Error('ACP does not support effort selection');
-      if (!picks.model) return;
-      const reply = await call('session/set_model', {
-        sessionId, modelId: picks.model.id,
-      }, options.optionTimeoutMs ?? defaultOptionMs);
-      modelId = typeof reply.modelId === 'string' && reply.modelId ? reply.modelId : picks.model.id;
+      const extra = picks as unknown as Record<string, unknown>;
+      const mode = typeof extra.mode === 'string' ? extra.mode : undefined;
+      if (mode !== undefined) {
+        if (!modesSupported) throw new Error('ACP session does not advertise modes');
+        const reply = await call('session/set_mode', { sessionId, modeId: mode }, options.optionTimeoutMs ?? defaultOptionMs);
+        modeId = typeof reply.modeId === 'string' && reply.modeId ? reply.modeId : mode;
+      }
+      if (picks.model) {
+        if (!modelsSupported) throw new Error('ACP session does not advertise models');
+        const reply = await call('session/set_model', {
+          sessionId, modelId: picks.model.id,
+        }, options.optionTimeoutMs ?? defaultOptionMs);
+        modelId = typeof reply.modelId === 'string' && reply.modelId ? reply.modelId : picks.model.id;
+      }
     },
     async prompt(text: string, images: readonly ImageAttachment[] = [], turnId?: string) {
       if (turn) throw new Error('ACP session is busy');
       if (closing || exited) throw new Error('ACP process is closed');
+      if (images.length && !imagePrompt) throw new Error('ACP agent does not advertise image prompts');
       const prompt: Record<string, unknown>[] = [];
       if (text) prompt.push({ type: 'text', text });
       for (const image of images) prompt.push({ type: 'image', data: image.data, mimeType: image.mimeType });
-      const current = { ...(turnId ? { token: turnId } : {}), cancelled: false };
+      const current: Turn = { ...(turnId ? { token: turnId } : {}), cancelled: false };
       turn = current;
       const pending = frames.request('session/prompt', { sessionId, prompt }, {});
-      void pending.response.then(
-        () => { if (turn === current) turn = undefined; },
-        () => { if (turn === current) turn = undefined; },
-      );
-      try {
-        await pending.written;
-      } catch (error) {
+      try { await pending.written; }
+      catch (error) {
+        void pending.response.catch(() => {});
         if (turn === current) turn = undefined;
         if (!closing && !exited) fail(error);
         throw error;
       }
+      void pending.response.then(response => {
+        if (closing || exited || turn !== current) return;
+        finishTurn(response);
+      }, () => {
+        if (closing || exited || turn !== current) return;
+        turn = undefined;
+        emit(markTurn({ type: 'prompt_error', errorMessage: 'ACP session/prompt failed before a response' }, current.token));
+        emit(markTurn({ type: 'agent_settled' }, current.token));
+      });
+      emit({ type: 'agent_start' });
+      echoUser(text, images);
     },
     async abort() {
       if (!turn || closing || exited) return;
       turn.cancelled = true;
+      clearApprovals(turn, true);
       try { await frames.notify('session/cancel', { sessionId }); }
       catch (error) { fail(error); throw error; }
     },
-    async answer() {
-      throw new Error('ACP permission request is no longer pending');
+    async answer(id, value) {
+      const approval = approvals.get(id);
+      if (!approval || !turn || approval.turn !== turn || closing || exited) {
+        throw new Error('ACP permission request is no longer pending');
+      }
+      if (value.cancelled === true) {
+        await settleApproval(approval, 'cancelled');
+        return;
+      }
+      const label = typeof value.value === 'string' ? value.value : '';
+      const optionId = approval.options.get(label);
+      if (!optionId) throw new Error('Invalid ACP permission option');
+      await settleApproval(approval, optionId);
     },
     async close() {
       await stopProcess();

@@ -1,4 +1,4 @@
-// carries: claude.ts pi.ts acp.ts ../frame/acp.ts ../pi-extensions.ts
+// carries: claude.ts pi.ts acp.ts ../frame/acp.ts ../parse/acp.ts ../pi-extensions.ts
 // The adapters read and frame the harness stdio through the shared package:
 // no copy of the record decoding, the line splitting, Claude's usage fold or the Pi extension self-check is
 // left in the workstation. What each copy did is pinned by harness-parity.test.ts.
@@ -29,12 +29,17 @@ test('the Pi adapter decodes with decodePi and frames its RPC with attachPi', op
   assert.doesNotMatch(pi, /private readonly pending\b|private sequence\b/);
 });
 
-test('the ACP adapter frames through attachAcp and the shared bounded line reader', opts, async () => {
+test('the ACP adapter frames through attachAcp and decodes through parse/acp', opts, async () => {
   const acp = await source('./acp.ts');
   const frame = await source('../frame/acp.ts');
+  const parse = await source('../parse/acp.ts');
   assert.match(acp, /from '\.\.\/frame\/index\.ts'/);
+  assert.match(acp, /from '\.\.\/parse\/index\.ts'/);
   assert.match(acp, /\battachAcp\b/);
+  assert.match(acp, /\bacpPromptResult\b|\bacpTool\b/);
   assert.doesNotMatch(acp, /JSON\.parse\(line\)|child\.stdout\.on\('data'|child\.stdin\.write|function attachAcp/);
   assert.match(frame, /\battachRecords\b/);
   assert.doesNotMatch(frame, /LineSplitter|child\.stdout\.on\('data'/);
+  assert.match(parse, /\bdecodeAcp\b/);
+  assert.doesNotMatch(parse, /antigravity|\bagy\b/);
 });

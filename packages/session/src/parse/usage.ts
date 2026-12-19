@@ -11,9 +11,12 @@
 
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { goFits, goShapeFits, goTrimSpace, type GoKind, type GoShape } from './gojson.ts';
+import { decodeAcp } from '../frame/acp.ts';
+import { acpContentText, acpResultUsage, acpUpdateOf } from './acp.ts';
 
 const harnessPi = 'pi';
 const harnessClaude = 'claude';
+const harnessAcp = 'acp';
 
 type Obj = Record<string, unknown>;
 const num = (value: unknown): number => typeof value === 'number' ? value : 0;
@@ -21,6 +24,7 @@ const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
 /** Go SupportsUsage: whether a harness reports token usage on its streamed output. */
 export function supportsUsage(h: string, facts: Readonly<Record<string, HarnessFacts>> = harnessFacts): boolean {
+  if (h === harnessAcp) return true;
   return Object.hasOwn(facts, h) && facts[h]?.features.usage === true;
 }
 
@@ -55,16 +59,17 @@ export class StreamParser {
   #claudeResult = ''; // the final result text (authoritative when non-empty)
   readonly #piTurns: string[] = [];
   #piDeltas = ''; // fallback when no message_end text arrives
+  #acpText = '';
 
   constructor(harness: string) {
-    if (harness !== harnessPi && harness !== harnessClaude) throw new Error(`Unsupported usage protocol: ${harness}`);
+    if (harness !== harnessPi && harness !== harnessClaude && harness !== harnessAcp) throw new Error(`Unsupported usage protocol: ${harness}`);
     this.#harness = harness;
   }
 
   /** The usage seen so far (pi includes the unflushed turn). */
   tokens(): number {
     if (this.#harness === harnessPi) return this.#total + this.#turnMax;
-    if (this.#harness === harnessClaude) return this.#total;
+    if (this.#harness === harnessClaude || this.#harness === harnessAcp) return this.#total;
     return 0;
   }
 
@@ -77,6 +82,8 @@ export class StreamParser {
       case harnessClaude:
         if (goTrimSpace(this.#claudeResult) !== '') return goTrimSpace(this.#claudeResult);
         return goTrimSpace(this.#claudeAssistant.join('\n\n'));
+      case harnessAcp:
+        return goTrimSpace(this.#acpText);
       default:
         return '';
     }
@@ -91,7 +98,23 @@ export class StreamParser {
     switch (this.#harness) {
       case harnessPi: this.#feedPi(rec); return;
       case harnessClaude: this.#feedClaude(rec); return;
+      case harnessAcp: this.#feedAcp(text); return;
       default: return;
+    }
+  }
+
+  #feedAcp(line: string): void {
+    const message = decodeAcp(line);
+    if (!message) return;
+    if (message.kind === 'notification') {
+      const update = acpUpdateOf(message);
+      if (update?.type === 'agent_message_chunk') this.#acpText += acpContentText(update.update.content);
+      return;
+    }
+    if (message.kind === 'response' && !message.error) {
+      const usage = acpResultUsage(message.result);
+      // The fresh part is uncached input, output and newly written cache; replayed cache prefixes are not counted.
+      if (usage) this.#total += usage.input + usage.output + usage.cacheWrite;
     }
   }
 

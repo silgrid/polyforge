@@ -16,6 +16,7 @@ export function acpConfig(argv = process.argv.slice(2), env = process.env) {
     lateMs: Number(flag('late-ms') ?? env.PF_ACP_FIXTURE_LATE_MS ?? '0'),
     closeStdin: (flag('close-stdin') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN) === '1',
     closeAfter: flag('close-stdin-after') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
+    imageCap: !['0', 'false', 'no'].includes(String(flags.has('no-image-cap') ? '0' : env.PF_ACP_FIXTURE_NO_IMAGE_CAP ?? '1')),
   };
 }
 
@@ -81,7 +82,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (['rich', 'cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -101,6 +102,15 @@ function main() {
     if (scenario === 'exit') {
       log({ kind: 'exit', scenario });
       setTimeout(() => process.exit(3), 5);
+      return;
+    }
+    if (scenario === 'prompt-error') {
+      send({ id, error: { code: -32000, message: 'fixture prompt failed' } });
+      activePrompt = undefined;
+      return;
+    }
+    if (scenario === 'refusal') {
+      finishPrompt({ stopReason: 'refusal' });
       return;
     }
     if (scenario === 'cancel') {
@@ -159,7 +169,10 @@ function main() {
         }));
         send(update(sessionId, {
           sessionUpdate: 'tool_call_update', toolCallId: 'tool-rich', status: 'completed',
-          content: [{ type: 'content', content: { type: 'text', text: 'after' } }],
+          content: [
+            { type: 'content', content: { type: 'text', text: 'after' } },
+            { type: 'content', content: { type: 'image', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', mimeType: 'image/gif' } },
+          ],
         }));
         send(update(sessionId, { sessionUpdate: 'usage_update', used: 42, size: 1048576 }));
         send(update(sessionId, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review', description: 'Review' }] }));
@@ -186,7 +199,7 @@ function main() {
         send(update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 'tool-perm', title: 'Permission', status: 'completed' }));
         send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'tool-perm', status: 'completed', rawOutput: outcome }));
         send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `permission ${outcome}` } }));
-        finishPrompt({ stopReason: 'end_turn' });
+        finishPrompt({ stopReason: outcome === 'cancelled' ? 'cancelled' : 'end_turn' });
         return;
       }
       if (pendingPrompt !== undefined && activePrompt?.scenario === 'unknown-request' && String(id) === `unknown-${pendingPrompt}`) {
@@ -205,7 +218,7 @@ function main() {
           protocolVersion: config.protocol,
           agentCapabilities: {
             loadSession: true,
-            promptCapabilities: { image: true, audio: false, embeddedContext: false },
+            promptCapabilities: { image: config.imageCap, audio: false, embeddedContext: false },
             sessionCapabilities: { resume: config.resumeCap, close: true, load: true, list: false, fork: true },
           },
           agentInfo: { name: 'acp-fixture', version: '1.0.0' },

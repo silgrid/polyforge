@@ -10,6 +10,7 @@ import { test, type TestContext } from 'node:test';
 import { allowAll } from '../access/index.ts';
 import { acpStateName, createAcpAdapter } from './acp.ts';
 import type { Runtime } from './types.ts';
+import type { RuntimeInput } from './types.ts';
 
 const fixture = new URL('./fixtures/acp.mjs', import.meta.url);
 const opts = { timeout: 30_000 };
@@ -36,13 +37,14 @@ async function environment(t: TestContext) {
       env: { PF_ACP_FIXTURE_LOG: log, ...config.env },
     });
   }
-  async function launch(config: { args?: readonly string[]; env?: Record<string, string> } = {}) {
+  async function launch(config: { args?: readonly string[]; env?: Record<string, string>; saveImage?: RuntimeInput['saveImage'] } = {}) {
     const events: Entry[] = [];
     const records: string[] = [];
     let exits = 0;
     const exit = Promise.withResolvers<Error | undefined>();
     const runtime = await adapter(config).start({
       id: randomUUID(), cwd, stateDir, access: undefined,
+      ...(config.saveImage ? { saveImage: config.saveImage } : {}),
       onEvent: event => events.push(event),
       onRecord: line => records.push(line),
       onExit: error => { exits++; exit.resolve(error); },
@@ -62,6 +64,18 @@ async function environment(t: TestContext) {
   return { root, cwd, stateDir, log, adapter, launch, entries, pidOfLaunch };
 }
 
+const countType = (events: Entry[], type: string) => events.filter(event => event.type === type).length;
+async function waitEvent(events: Entry[], match: (event: Entry) => boolean, what = 'event', from = 0): Promise<Entry> {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    const found = events.slice(from).find(match);
+    if (found) return found;
+    if (Date.now() > deadline) assert.fail(`missing ${what}`);
+    await pause(10);
+  }
+}
+const settled = (events: Entry[]) => events.filter(event => event.type === 'agent_settled');
+
 const methods = (entries: Entry[], pid: number) => entries
   .filter(entry => entry.pid === pid && entry.kind === 'recv' && typeof entry.message?.method === 'string')
   .map(entry => entry.message.method as string);
@@ -80,7 +94,7 @@ test('initialize negotiates capabilities, session/new persists its id and resume
   assert.equal(first.runtime.access!(), allowAll);
   assert.equal(first.runtime.permissionsBusy!(), false);
   assert.equal(await first.runtime.commands!(), undefined);
-  assert.deepEqual(first.runtime.options!(), { model: { id: 'acp-fixture-model' }, busy: false });
+  assert.deepEqual(first.runtime.options!(), { model: { id: 'acp-fixture-model' }, mode: 'default', busy: false });
   const saved = JSON.parse(await readFile(join(h.stateDir, acpStateName), 'utf8'));
   assert.match(saved.sessionId, /^acp-fixture-\d+-1$/);
   await first.runtime.prompt('hello');
@@ -88,7 +102,8 @@ test('initialize negotiates capabilities, session/new persists its id and resume
   await first.runtime.close();
   assert.equal(await first.exit, undefined);
   assert.equal(first.exits(), 1);
-  assert.deepEqual(first.events, []);
+  assert.equal(first.events.at(-1)?.type, 'agent_settled');
+  assert.equal(countType(first.events, 'agent_settled'), 1);
 
   const firstPid = await h.pidOfLaunch(0);
   const firstEntries = await h.entries();
@@ -173,7 +188,7 @@ test('chunked and batched frames, unknown requests and error responses leave the
   await assert.rejects(live.runtime.configure!({ model: { id: 'acp-fixture-alt' }, effort: 'low' }), /does not support effort/);
   await live.runtime.prompt('still alive');
   await waitIdle(live.runtime);
-  assert.deepEqual(live.events, []);
+  assert.equal(countType(live.events, 'agent_settled'), 4);
   assert.deepEqual(methods(await h.entries(), pid).filter(method => method === 'session/prompt').length, 4);
 });
 
@@ -194,9 +209,13 @@ test('cancel sends session/cancel, settles the turn and lets the next prompt con
   const cancel = entries.find(entry => entry.pid === pid && entry.kind === 'recv' && entry.message?.method === 'session/cancel');
   assert.ok(cancel);
   assert.equal(cancel.message.params.sessionId, JSON.parse(await readFile(join(h.stateDir, acpStateName), 'utf8')).sessionId);
+  const cancelledSettled = live.events.findLast(event => event.type === 'agent_settled');
+  assert.equal(cancelledSettled?.aborted, true);
   await live.runtime.prompt('after cancel');
   await waitIdle(live.runtime);
-  assert.deepEqual(live.events, []);
+  const afterCancel = live.events.findLast(event => event.type === 'agent_settled');
+  assert.equal(afterCancel?.aborted, undefined);
+  assert.equal(countType(live.events, 'agent_settled'), 2);
   await live.runtime.close();
   assert.equal(await live.exit, undefined);
 });
@@ -216,12 +235,14 @@ test('process exit ends a pending prompt and a late old-process frame reaches no
   await late.runtime.prompt('hello');
   await waitIdle(late.runtime);
   const before = late.records.length;
+  const eventsBefore = late.events.length;
   await late.runtime.close();
   assert.equal(await late.exit, undefined);
   assert.equal(late.exits(), 1);
   assert.ok(late.records.slice(before).every(line => !line.includes('late frame')));
   assert.ok(late.records.every(line => !line.includes('late frame')));
-  assert.deepEqual(late.events, []);
+  assert.equal(late.events.length, eventsBefore);
+  assert.ok(late.events.every(event => (JSON.stringify(event).includes('late frame')) === false));
 });
 
 test('a prompt write into a closed stdin fails and the runtime closes cleanly', opts, async t => {
@@ -229,8 +250,176 @@ test('a prompt write into a closed stdin fails and the runtime closes cleanly', 
   const dead = await h.launch({ args: ['--close-stdin-after=session/new'] });
   await pause(100);
   await assert.rejects(dead.runtime.prompt('cannot write'), /not accepting commands|stdio closed|EPIPE|closed/);
+  assert.deepEqual(dead.events, []);
   await dead.runtime.close();
   const error = await dead.exit;
   assert.ok(error instanceof Error);
   assert.equal(dead.exits(), 1);
+});
+
+test('rich updates translate into segments, tool events, commands, mode, model and context usage', opts, async t => {
+  const h = await environment(t);
+  const images: unknown[] = [];
+  const live = await h.launch({
+    saveImage: image => {
+      images.push(image);
+      return { type: 'image', sha256: 'a'.repeat(64), mimeType: 'image/gif', size: 42 };
+    },
+  });
+  await live.runtime.prompt('rich');
+  await waitIdle(live.runtime);
+  assert.equal(countType(live.events, 'agent_start'), 1);
+  assert.equal(countType(live.events, 'agent_settled'), 1);
+  assert.equal(live.events.at(-1)?.type, 'agent_settled');
+  assert.deepEqual(live.events.filter(event => event.type === 'message_end' && event.message?.role === 'assistant')
+    .map(event => event.message.content), [[{ type: 'text', text: 'rich text' }], [{ type: 'thinking', thinking: 'rich thought' }]]);
+  assert.deepEqual(live.events.filter(event => event.type === 'message_update').map(event => event.assistantMessageEvent.type),
+    ['text_delta', 'thinking_delta']);
+  const toolStart = live.events.findIndex(event => event.type === 'tool_execution_start');
+  const toolEnd = live.events.findIndex(event => event.type === 'tool_execution_end');
+  assert.ok(toolStart >= 0 && toolEnd > toolStart);
+  assert.equal(live.events.slice(toolStart, toolEnd + 1).some(event => event.type === 'agent_settled'), false);
+  const end = live.events[toolEnd]!;
+  assert.equal(end.toolCallId, 'tool-rich');
+  assert.equal(end.toolName, 'Read fixture');
+  assert.deepEqual(end.result, { content: [
+    { type: 'text', text: 'after' }, { type: 'image' },
+  ] });
+  assert.equal(images.length, 1);
+  assert.deepEqual(end.images, [{ type: 'image', sha256: 'a'.repeat(64), mimeType: 'image/gif', size: 42 }]);
+  const usageEvents = live.events.filter(event => event.type === 'context_usage');
+  assert.equal(usageEvents.length, 2);
+  assert.equal(usageEvents[0].usedTokens, 42);
+  assert.equal(usageEvents[0].contextWindow, 1048576);
+  assert.equal(usageEvents[0].stats.model, 'acp-fixture-model');
+  assert.deepEqual(usageEvents[1].stats.totals, { input: 12, output: 4, cacheRead: 0, cacheWrite: 0 });
+  assert.equal(usageEvents[1].usedTokens, 42);
+  assert.deepEqual(await live.runtime.commands!(), [{ name: 'review', description: 'Review', source: 'command' }]);
+  assert.equal((live.runtime.options!() as unknown as Entry).mode, 'default');
+  await live.runtime.configure!({ mode: 'plan' } as never);
+  assert.equal((live.runtime.options!() as unknown as Entry).mode, 'plan');
+  await live.runtime.configure!({ model: { id: 'acp-fixture-alt' } });
+  assert.equal(live.runtime.options!().model?.id, 'acp-fixture-alt');
+  const pid = await h.pidOfLaunch(0);
+  const entries = await h.entries();
+  const mode = entries.find(entry => entry.pid === pid && entry.kind === 'recv' && entry.message?.method === 'session/set_mode');
+  assert.equal(mode?.message.params.modeId, 'plan');
+  const model = entries.find(entry => entry.pid === pid && entry.kind === 'recv' && entry.message?.method === 'session/set_model');
+  assert.equal(model?.message.params.modelId, 'acp-fixture-alt');
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
+});
+
+test('permission requests answer with protocol outcomes and cancellation clears pending approvals', opts, async t => {
+  const h = await environment(t);
+  const live = await h.launch();
+  await live.runtime.prompt('permission');
+  const first = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'first permission dialog');
+  assert.equal(first.method, 'select');
+  assert.match(first.title, /Run fixture command/);
+  assert.deepEqual(first.options, ['Allow once', 'Allow always', 'Reject']);
+  await live.runtime.answer!(first.id, { value: 'Allow once' });
+  await waitIdle(live.runtime);
+  assert.ok(live.events.some(event => event.type === 'extension_ui_closed' && event.id === first.id));
+  assert.equal(live.events.findLast(event => event.type === 'message_end' && event.message?.role === 'assistant')!
+    .message.content[0].text, 'permission allow_once');
+
+  const beforeSecond = live.events.length;
+  await live.runtime.prompt('permission');
+  const second = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'second permission dialog', beforeSecond);
+  await live.runtime.answer!(second.id, { value: 'Reject' });
+  await waitIdle(live.runtime);
+  assert.equal(live.events.findLast(event => event.type === 'message_end' && event.message?.role === 'assistant')!
+    .message.content[0].text, 'permission reject_once');
+
+  const beforeCancel = live.events.length;
+  await live.runtime.prompt('permission');
+  const third = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'third permission dialog', beforeCancel);
+  await live.runtime.abort();
+  await waitIdle(live.runtime);
+  assert.ok(live.events.some(event => event.type === 'extension_ui_closed' && event.id === third.id));
+  assert.equal(live.events.findLast(event => event.type === 'agent_settled')?.aborted, true);
+  await assert.rejects(live.runtime.answer!(third.id, { value: 'Allow once' }), /no longer pending/);
+  await live.runtime.prompt('hello');
+  await waitIdle(live.runtime);
+  assert.equal(live.events.at(-1)?.type, 'agent_settled');
+
+  const pid = await h.pidOfLaunch(0);
+  const entries = await h.entries();
+  const responses = entries.filter(entry => entry.pid === pid && entry.kind === 'recv' &&
+    typeof entry.message?.result?.outcome === 'object');
+  assert.deepEqual(responses.map(entry => entry.message.result.outcome.optionId ?? entry.message.result.outcome.outcome),
+    ['allow_once', 'reject_once', 'cancelled']);
+  assert.ok(entries.some(entry => entry.pid === pid && entry.kind === 'recv' && entry.message?.method === 'session/cancel'));
+  assert.equal(countType(live.events, 'extension_ui_request'), 3);
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
+});
+
+test('image prompts check negotiation, keep references and never put bytes in events', opts, async t => {
+  const h = await environment(t);
+  const saved: unknown[] = [];
+  const live = await h.launch({
+    saveImage: image => {
+      saved.push(image);
+      return { type: 'image', sha256: 'b'.repeat(64), mimeType: 'image/gif', size: 9 };
+    },
+  });
+  const tinyGif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  await live.runtime.prompt('look', [{ type: 'image', data: tinyGif, mimeType: 'image/gif' }]);
+  await waitIdle(live.runtime);
+  assert.equal(saved.length, 1);
+  const user = live.events.find(event => event.type === 'message_end' && event.message?.role === 'user');
+  assert.deepEqual(user!.message.content, [
+    { type: 'text', text: 'look' },
+    { type: 'image', sha256: 'b'.repeat(64), mimeType: 'image/gif', size: 9 },
+  ]);
+  assert.ok(!JSON.stringify(live.events).includes(tinyGif));
+  const pid = await h.pidOfLaunch(0);
+  const sent = (await h.entries()).find(entry => entry.pid === pid && entry.kind === 'recv' && entry.message?.method === 'session/prompt');
+  assert.deepEqual(sent!.message.params.prompt, [
+    { type: 'text', text: 'look' },
+    { type: 'image', data: tinyGif, mimeType: 'image/gif' },
+  ]);
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
+
+  const noImage = await environment(t);
+  const capped = await noImage.launch({ args: ['--no-image-cap'] });
+  await assert.rejects(capped.runtime.prompt('look', [{ type: 'image', data: tinyGif, mimeType: 'image/gif' }]),
+    /does not advertise image prompts/);
+  assert.deepEqual(capped.events, []);
+  const cappedPid = await noImage.pidOfLaunch(0);
+  assert.equal(methods(await noImage.entries(), cappedPid).includes('session/prompt'), false);
+  await capped.runtime.close();
+  assert.equal(await capped.exit, undefined);
+});
+
+test('consecutive segments end once, error responses surface prompt_error and settle once', opts, async t => {
+  const h = await environment(t);
+  const live = await h.launch();
+  await live.runtime.prompt('batch');
+  await waitIdle(live.runtime);
+  assert.deepEqual(live.events.filter(event => event.type === 'message_end' && event.message?.role === 'assistant')
+    .map(event => event.message.content), [[{ type: 'text', text: 'batch one' }], [{ type: 'thinking', thinking: 'batch thought' }]]);
+  assert.equal(countType(live.events, 'agent_settled'), 1);
+  assert.equal(live.events.filter(event => event.type === 'agent_settled')[0]?.aborted, undefined);
+
+  const beforeRefusal = live.events.length;
+  await live.runtime.prompt('refusal');
+  await waitIdle(live.runtime);
+  const refusal = live.events.slice(beforeRefusal);
+  assert.deepEqual(refusal.filter(event => event.type === 'prompt_error').map(event => event.errorMessage), ['ACP stopReason=refusal']);
+  assert.equal(refusal.filter(event => event.type === 'agent_settled').length, 1);
+
+  const beforeError = live.events.length;
+  await live.runtime.prompt('prompt-error');
+  await waitIdle(live.runtime);
+  const errored = live.events.slice(beforeError);
+  assert.deepEqual(errored.filter(event => event.type === 'prompt_error').map(event => event.errorMessage),
+    ['ACP session/prompt failed (-32000): fixture prompt failed']);
+  assert.equal(errored.filter(event => event.type === 'agent_settled').length, 1);
+  assert.equal(errored.at(-1)?.type, 'agent_settled');
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
 });

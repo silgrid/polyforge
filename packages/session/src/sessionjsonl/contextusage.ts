@@ -240,6 +240,23 @@ function piUsage(msg: Obj): [bigint, boolean] {
  * zero — plus a chars/4 estimate of every message after it; the estimate of
  * every message while there is no reply yet.
  */
+class AcpFold {
+  tokens = 0n;
+  known = false;
+  at = '';
+
+  set(used: number, at: string): void {
+    this.tokens = int64OfFloat(used);
+    this.known = true;
+    this.at = at;
+  }
+
+  context(): Context {
+    if (!this.known) return { tokens: 0, tokensKnown: false, model: '', at: '' };
+    return { tokens: goInt(this.tokens), tokensKnown: true, model: '', at: this.at };
+  }
+}
+
 class PiFold {
   usage = 0n;
   trailing = 0n;
@@ -351,14 +368,16 @@ function rfc3339Nano(t: Date): string {
  */
 export class ContextReader {
   readonly #claude: boolean;
-  #fold: PiFold | ClaudeFold;
+  readonly #acp: boolean;
+  #fold: PiFold | ClaudeFold | AcpFold;
   readonly #now: () => Date;
 
-  /** A reader for one stream protocol: "claude" or "pi"; any other harness is refused. */
+  /** A reader for one stream protocol: "claude", "pi" or "acp"; any other harness is refused. */
   constructor(harness: string, now: () => Date = () => new Date()) {
-    if (harness !== 'claude' && harness !== 'pi') throw new Error(`Unsupported context protocol: ${harness}`);
+    if (harness !== 'claude' && harness !== 'pi' && harness !== 'acp') throw new Error(`Unsupported context protocol: ${harness}`);
     this.#claude = harness === 'claude';
-    this.#fold = this.#claude ? new ClaudeFold() : new PiFold();
+    this.#acp = harness === 'acp';
+    this.#fold = this.#claude ? new ClaudeFold() : this.#acp ? new AcpFold() : new PiFold();
     this.#now = now;
   }
 
@@ -373,6 +392,17 @@ export class ContextReader {
     }
     if (!isObj(value)) return null;
     const rec = value;
+    if (this.#acp) {
+      if (own(rec, 'method') !== 'session/update') return null;
+      const params = own(rec, 'params');
+      if (!isObj(params)) return null;
+      const update = own(params, 'update');
+      if (!isObj(update) || own(update, 'sessionUpdate') !== 'usage_update') return null;
+      const used = own(update, 'used');
+      if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 || used > 4611686018427387904) return null;
+      (this.#fold as AcpFold).set(used, rfc3339Nano(this.#now()));
+      return this.#fold.context();
+    }
     if (typeof own(rec, 'type') !== 'string') return null;
     if (own(rec, 'timestamp') !== undefined && own(rec, 'timestamp') !== null && typeof own(rec, 'timestamp') !== 'string') return null;
     if (this.#claude) {

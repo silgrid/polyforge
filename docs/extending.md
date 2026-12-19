@@ -40,8 +40,10 @@ not just a new id. Native protocol details stay in the adapters. The generic
 ACP adapter (`packages/session/src/adapters/acp.ts`) is assembled only through
 explicit test injection; it is not a registered candidate, and its
 `session/new` / `session/resume` id mapping and initialize capability
-negotiation do not expose a product harness option. Fork and rollback are not
-supported by it.
+negotiation do not expose a product harness option. Its updates decode into
+the common session events, tool calls, permission options and usage/context
+folds; vendor permission rules are supplied by the registering layer, not by
+the generic adapter. Fork and rollback are not supported by it.
 
 ### Host default chain
 

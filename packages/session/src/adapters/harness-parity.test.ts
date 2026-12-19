@@ -321,7 +321,7 @@ test('parity (Pi): an exit reports its status and the end of stderr', opts, asyn
 
 // ---------------- ACP ----------------
 
-test('parity (ACP): the test-injected fixture adapter handshakes and cancels by protocol', opts, async t => {
+test('parity (ACP): the test-injected fixture translates, answers permission and cancels by protocol', opts, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-parity-acp-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const executable = join(root, 'acp.mjs');
@@ -338,15 +338,36 @@ test('parity (ACP): the test-injected fixture adapter handshakes and cancels by 
   const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir, access: undefined,
     onEvent: event => events.push(event), onExit: exit.resolve });
   const idle = async () => { while (runtime.options!().busy) await pause(10); };
+  const waitEvent = async (match: (event: Frame) => boolean) => {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const found = events.find(match);
+      if (found) return found;
+      assert.ok(Date.now() < deadline, 'missing ACP event');
+      await pause(10);
+    }
+  };
   await runtime.prompt('hello');
+  await idle();
+  await runtime.prompt('rich');
+  await idle();
+  await runtime.prompt('permission');
+  const dialog = await waitEvent(event => event.type === 'extension_ui_request');
+  await runtime.answer!(dialog.id, { value: 'Allow once' });
   await idle();
   await runtime.prompt('cancel');
   await runtime.abort();
   await idle();
   runtime.close();
   assert.equal(await exit.promise, undefined);
-  assert.deepEqual(events, []);
+  assert.equal(events.filter(event => event.type === 'agent_settled').length, 4);
+  assert.equal(events.filter(event => event.type === 'agent_settled').at(-1)?.aborted, true);
+  assert.equal(events.some(event => event.type === 'prompt_error'), false);
+  assert.ok(events.some(event => event.type === 'tool_execution_start' && event.toolCallId === 'tool-rich'));
+  assert.ok(events.some(event => event.type === 'tool_execution_end' && event.toolCallId === 'tool-rich'));
+  assert.ok(events.some(event => event.type === 'message_end' && event.message?.role === 'assistant'));
+  assert.equal(events.some(event => event.type === 'context_usage'), true);
   const received = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Frame)
-    .filter(entry => entry.kind === 'recv').map(entry => entry.message.method);
-  assert.deepEqual(received, ['initialize', 'session/new', 'session/prompt', 'session/prompt', 'session/cancel']);
+    .filter(entry => entry.kind === 'recv' && typeof entry.message.method === 'string').map(entry => entry.message.method);
+  assert.deepEqual(received, ['initialize', 'session/new', 'session/prompt', 'session/prompt', 'session/prompt', 'session/prompt', 'session/cancel']);
 });

@@ -69,6 +69,23 @@ export function keepImage(block: unknown, save?: (image: RawImage) => HistoryIma
   return image && save ? save(image) : { type: 'image' };
 }
 
+/**
+ * A content array with each image block replaced by what save kept (or the bare marker); the kept images are returned
+ * in order. With `references: false` the content holds the bare marker (a tool result), otherwise the reference itself
+ * (a user message).
+ */
+export function projectImageBlocks(content: readonly unknown[], save?: (image: RawImage) => HistoryImage,
+  references = true): { content: unknown[]; images: HistoryImage[] } {
+  const images: HistoryImage[] = [];
+  const projected = content.map(item => {
+    if (record(item)?.type !== 'image') return item;
+    const kept = keepImage(item, save);
+    if (images.length < maxToolImages) images.push(kept);
+    return references ? kept : { type: 'image' };
+  });
+  return { content: projected, images };
+}
+
 /** An image's pixel size as its header gives it plainly (PNG IHDR, GIF screen, a JPEG frame, WebP's three headers). */
 export function imageSize(bytes: Buffer, mimeType: ImageMime): { width: number; height: number } | undefined {
   const size = (width: number, height: number) => side(width) && side(height) ? { width, height } : undefined;

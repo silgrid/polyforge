@@ -17,6 +17,23 @@ export {
 
 export { type PiMessage, type PiAssistantEvent, type PiRecord, decodePi, PiTranslator } from './pi.ts';
 
+export {
+  type AcpUpdate,
+  type AcpPromptResult,
+  type AcpUsageUpdate,
+  type AcpTotals,
+  type AcpTool,
+  acpUpdateOf,
+  acpContentText,
+  acpPromptResult,
+  acpUsageUpdate,
+  acpResultUsage,
+  acpCommands,
+  acpTool,
+  acpToolContent,
+  AcpTranslator,
+} from './acp.ts';
+
 export { type UsageTotals, claudeReportedModel, ClaudeContextUsage } from './claudecontext.ts';
 
 export { supportsUsage, StreamParser } from './usage.ts';
