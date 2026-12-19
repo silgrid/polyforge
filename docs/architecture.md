@@ -256,7 +256,7 @@ the butler turn succeeds; failed writes and failed turns stay pending for retry 
 restart. A consumed answer ID stays idempotent: migration skips it without re-notify
 or forwarding an old owner message to a new Step round. Old owner acknowledgement
 checks first that the original message is an unread formal owner question of the
-current scope, then records the same execution fact instead of turning an ordinary
+current scope with a valid non-blank body, then records the same execution fact instead of turning an ordinary
 ticket message into a formal answer; a failed check writes and wakes nothing. Old
 Step-to-butler mail freezes its source dispatch so a same-round reply succeeds while a
 later round rejects. CLI local verbs pass an

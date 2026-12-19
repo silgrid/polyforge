@@ -357,6 +357,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {
+      if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
       const id = `reply:${mail.id}`;
       const message: Message = { id, from: 'owner', to: mail.from as Message['to'], text, at: new Date().toISOString(),
         read: true, status: 'delivered', hub: scope.hub, project: scope.project, scope, source: 'user',

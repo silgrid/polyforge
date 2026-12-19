@@ -87,7 +87,10 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
 }
 
 /** The owner's mail ack: deliver the reply and wake the run that is still waiting on its owner. */
+const invalidAckText = (text: unknown) => typeof text !== 'string' || !text.trim() || text.includes('\0');
+
 export async function ownerReply(services: EngineServices, scope: { hub: string; project: string }, id: string, text?: string) {
+  if (text !== undefined && invalidAckText(text)) throw new PfError('CORE-400', 'Invalid message text.');
   const ownerBox = services.mailbox.for({ kind: 'user' }, scope);
   const mail = (await ownerBox.inbox('owner')).find(row => row.id === id && row.to === 'owner' &&
     row.hub === scope.hub && row.project === scope.project && row.from !== 'owner' &&

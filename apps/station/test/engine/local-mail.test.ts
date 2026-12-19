@@ -266,11 +266,18 @@ test('station records a parked formal answer for execution without prompting bef
   const butler = station.mailbox.for({ kind: 'butler' }, scope);
   await butler.send('butler:demo/demo', 'owner', { text: 'question?', ref: { wi: 'wi_1' } });
   const [question] = await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true });
+  const beforeValid = notifies, beforeInvalid = ownerAnswers(state, 'wi_1').length;
+  for (const bad of ['', '   ', 'bad\0text']) {
+    await assert.rejects(ownerReply(station, scope, question!.id, bad), { code: 'CORE-400' });
+    assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true })).some(row => row.id === question!.id), true);
+    assert.equal(ownerAnswers(state, 'wi_1').length, beforeInvalid);
+    assert.equal(notifies, beforeValid);
+  }
   await ownerReply(station, scope, question!.id, 'ACK_FORMAL');
   const replyId = `reply:${question!.id}`;
   assert.equal(ownerAnswers(state, 'wi_1').find(row => row.id === replyId)?.text, 'ACK_FORMAL');
   assert.match(JSON.stringify(ownerAnswers(state, 'wi_1').find(row => row.id === replyId)?.frozenLane), /fixture/);
-  assert.equal(notifies >= 1, true);
+  assert.equal(notifies, beforeValid + 1);
   await butler.send('butler:demo/demo', 'owner', { text: 'new question?', ref: { wi: 'wi_1' } });
   const second = (await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true }))
     .find(row => row.text === 'new question?');
@@ -279,6 +286,11 @@ test('station records a parked formal answer for execution without prompting bef
   assert.equal(notifies, beforeNotify);
   assert.equal(ownerAnswers(state, 'wi_1').length, beforeCount);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true })).some(row => row.id === second?.id), true);
+  const beforePlain = ownerAnswers(state, 'wi_1').length, beforePlainNotify = notifies;
+  await ownerReply(station, scope, second!.id);
+  assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true })).some(row => row.id === second?.id), false);
+  assert.equal(ownerAnswers(state, 'wi_1').length, beforePlain);
+  assert.equal(notifies, beforePlainNotify);
   const normal = await station.mailbox.local({ kind: 'user' }).send({
     to: 'user:owner@localhost', text: 'normal ticket note', ref: { wi: 'wi_1' }, scope });
   await assert.rejects(ownerReply(station, scope, normal.id, 'not formal'), { code: 'CORE-404' });
