@@ -451,17 +451,17 @@ export function sessions(options: SessionOptions) {
    * an explicit interjection into a running turn stays immediate. Pending requests belong to their sources, which
    * ask again through onAvailable; the priority order applies only among requests ready at the same opening.
    */
-  function admit(input: Delivery): Promise<AdmitResult> {
+  function admit(input: Delivery): AdmitResult | Promise<AdmitResult> {
     return admitWith(input, false);
   }
-  function admitWith(input: Delivery, internal: boolean): Promise<AdmitResult> {
+  function admitWith(input: Delivery, internal: boolean): AdmitResult | Promise<AdmitResult> {
     const item = store.sessions.get(input.id);
-    if (!item) return Promise.resolve({ outcome: 'refused', reason: 'session-not-found', detail: 'Session not found.', status: 404 });
+    if (!item) return { outcome: 'refused', reason: 'session-not-found', detail: 'Session not found.', status: 404 };
     const host = live.get(input.id);
-    if (!host) return Promise.resolve({ outcome: 'refused', reason: 'not-running', detail: 'Session is not running.', status: 409 });
+    if (!host) return { outcome: 'refused', reason: 'not-running', detail: 'Session is not running.', status: 409 };
     const source = input.source ?? 'user';
     if (!internal && paused.has(input.id)) {
-      return Promise.resolve({ outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
+      return { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' };
     }
     const userInterjection = input.mode !== undefined && (input.source === undefined || input.source === 'user');
     if (userInterjection) {
@@ -472,11 +472,9 @@ export function sessions(options: SessionOptions) {
         return { outcome: 'accepted' as const, turn };
       }, error => ({ outcome: 'refused' as const, ...admissionDetail(error) }));
     }
-    let reservation: HostReservation;
-    try { reservation = host.reserve({ ...input, source }); }
-    catch (error) { return Promise.reject(error); }
-    if (reservation.outcome === 'deferred') return Promise.resolve(reservation);
-    if (reservation.outcome === 'refused') return Promise.resolve({ ...reservation, status: 409 });
+    const reservation = host.reserve({ ...input, source });
+    if (reservation.outcome === 'deferred') return reservation;
+    if (reservation.outcome === 'refused') return { ...reservation, status: 409 };
     if (item.dispatch === 'step') ensureStepWatch(item);
     const done = Promise.withResolvers<void>();
     void done.promise.catch(() => {});
@@ -487,12 +485,12 @@ export function sessions(options: SessionOptions) {
     try { turn.submitted = reservation.start(); }
     catch (error) {
       settleRound(input.id, error instanceof Error ? error.message : String(error));
-      return Promise.resolve({ outcome: 'refused' as const, ...admissionDetail(error) });
+      return { outcome: 'refused' as const, ...admissionDetail(error) };
     }
     turn.submitted.catch(error => {
       if (rounds.get(input.id) === round) settleRound(input.id, error instanceof Error ? error.message : String(error));
     });
-    return Promise.resolve({ outcome: 'accepted' as const, turn });
+    return { outcome: 'accepted' as const, turn };
   }
   /** Waits through deferred openings for the given source, honoring abort; refused openings reject. */
   function acquire(input: Delivery, signal?: AbortSignal, internal = false): Promise<{ outcome: 'accepted'; turn: Turn }> {
@@ -504,23 +502,29 @@ export function sessions(options: SessionOptions) {
         cleanup();
         try { signal?.throwIfAborted(); } catch (error) { reject(error); }
       };
+      const onError = (error: unknown) => { inFlight = false; cleanup(); reject(error); };
+      const onResult = (result: AdmitResult) => {
+        inFlight = false;
+        if (result.outcome === 'accepted') { cleanup(); resolve(result); return; }
+        if (result.outcome === 'refused') {
+          cleanup();
+          reject(failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason }));
+          return;
+        }
+        if (!unsubscribe) {
+          unsubscribe = onAvailable(input.id, input.source ?? 'user', attempt, internal);
+          attempt();
+        }
+      };
       const attempt = () => {
         if (signal?.aborted) { aborted(); return; }
         if (inFlight) return;
         inFlight = true;
-        admitWith(input, internal).then(result => {
-          inFlight = false;
-          if (result.outcome === 'accepted') { cleanup(); resolve(result); return; }
-          if (result.outcome === 'refused') {
-            cleanup();
-            reject(failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason }));
-            return;
-          }
-          if (!unsubscribe) {
-            unsubscribe = onAvailable(input.id, input.source ?? 'user', attempt, internal);
-            attempt();
-          }
-        }, error => { inFlight = false; cleanup(); reject(error); });
+        try {
+          const result = admitWith(input, internal);
+          if (result instanceof Promise) result.then(onResult, onError);
+          else onResult(result);
+        } catch (error) { onError(error); }
       };
       signal?.addEventListener('abort', aborted, { once: true });
       attempt();

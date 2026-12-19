@@ -122,15 +122,17 @@ test('simultaneous sources open in system, user, agent order once each and cance
   const source = (sourceName: 'workflow-system' | 'user' | 'agent', text: string) => new Promise<void>((resolve, reject) => {
     let off: (() => void) | undefined;
     const tryOpen = () => {
-      void service.admit({ id, text, source: sourceName }).then(result => {
-        if (result.outcome === 'accepted') {
-          off?.(); off = undefined;
-          accepted.push(sourceName);
-          void result.turn.done.then(resolve, reject);
-        } else if (result.outcome === 'deferred') {
-          off ??= service.onAvailable(id, sourceName, tryOpen);
-        } else reject(new Error(result.reason));
-      }, reject);
+      try {
+        void Promise.resolve(service.admit({ id, text, source: sourceName })).then(result => {
+          if (result.outcome === 'accepted') {
+            off?.(); off = undefined;
+            accepted.push(sourceName);
+            void result.turn.done.then(resolve, reject);
+          } else if (result.outcome === 'deferred') {
+            off ??= service.onAvailable(id, sourceName, tryOpen);
+          } else reject(new Error(result.reason));
+        }, reject);
+      } catch (error) { reject(error); }
     };
     barrier.promise.then(tryOpen, reject);
   });
@@ -179,7 +181,9 @@ test('busy admission is deferred structured and abort still reaches the running 
   t.after(() => service.stop(principal, { id }));
   const held = service.turn(principal, { id, text: 'hold', source: 'user' });
   await new Promise<void>(resolve => setImmediate(resolve));
-  const busy = await service.admit({ id, text: 'later', source: 'agent' });
+  const busy = service.admit({ id, text: 'later', source: 'agent' });
+  assert.equal(busy instanceof Promise, false);
+  assert.equal((busy as { outcome?: string }).outcome, 'deferred');
   assert.deepEqual(busy, { outcome: 'deferred', reason: 'session-busy', detail: '会话正在处理另一条命令，请稍后再试。' });
   await service.hosts.get(id)!.abort();
   await aborted.promise;
@@ -246,7 +250,9 @@ test('agent and workflow-system inputs stay deferred while a turn runs and never
   assert.deepEqual(agent, { accepted: false, deferred: true, reason: 'session-busy' });
   const system = await service.deliver(principal, { id, text: 'event batch', source: 'workflow-system', mode: 'steer', sendId: 'wf-1' });
   assert.deepEqual(system, { accepted: false, deferred: true, reason: 'session-busy' });
-  const direct = await service.admit({ id, text: 'agent steer', source: 'agent', mode: 'steer' });
+  const direct = service.admit({ id, text: 'agent steer', source: 'agent', mode: 'steer' });
+  assert.equal(direct instanceof Promise, false);
+  if (direct instanceof Promise) return;
   assert.equal(direct.outcome, 'deferred');
   assert.equal(direct.outcome === 'deferred' && direct.reason, 'session-busy');
   assert.equal(deliverCalls.length, 0);
@@ -288,7 +294,9 @@ test('a lifecycle pause keeps ordinary waiters unnotified while internal turns r
   t.after(() => service.stop(principal, { id }));
   let notified = 0;
   const off = service.onAvailable(id, 'user', () => { notified++; });
-  const first = await service.admit({ id, text: 'first', sendId: 'first-1', source: 'user' });
+  const first = service.admit({ id, text: 'first', sendId: 'first-1', source: 'user' });
+  assert.equal(first instanceof Promise, false);
+  if (first instanceof Promise) return;
   assert.equal(first.outcome, 'accepted');
   if (first.outcome !== 'accepted') return;
   await first.turn.submitted;
@@ -296,7 +304,9 @@ test('a lifecycle pause keeps ordinary waiters unnotified while internal turns r
   await first.turn.done;
   assert.deepEqual(ended, ['first']);
   assert.equal(notified, 0);
-  const during = await service.admit({ id, text: 'during', source: 'user' });
+  const during = service.admit({ id, text: 'during', source: 'user' });
+  assert.equal(during instanceof Promise, false);
+  assert.equal((during as { outcome?: string }).outcome, 'deferred');
   assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
   const internal = service.lifecycleTurn(principal, { id, text: 'summary' });
   await new Promise<void>(resolve => setImmediate(resolve));
