@@ -467,6 +467,8 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   started = true;
 
   return {
+    protocol: 'acp',
+    continuable: true,
     access: () => closing || exited ? undefined : allowAll,
     permissionsBusy: () => false,
     commands: async () => closing || exited ? undefined : listed,
@@ -553,6 +555,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
 /** Builds a generic ACP adapter around `select`; the caller injects the command and any launch options. */
 export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions = {}): Adapter {
   return {
+    protocol: 'acp',
     available: async () => !!await select(),
     start: input => start(input, select, options),
   };

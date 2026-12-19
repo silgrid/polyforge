@@ -17,6 +17,7 @@ export function acpConfig(argv = process.argv.slice(2), env = process.env) {
     closeStdin: (flag('close-stdin') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN) === '1',
     closeAfter: flag('close-stdin-after') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
     imageCap: !['0', 'false', 'no'].includes(String(flags.has('no-image-cap') ? '0' : env.PF_ACP_FIXTURE_NO_IMAGE_CAP ?? '1')),
+    delayMs: Number(flag('delay-ms') ?? env.PF_ACP_FIXTURE_DELAY_MS ?? '0'),
   };
 }
 
@@ -82,7 +83,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (['rich', 'cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'delay'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -115,6 +116,16 @@ function main() {
     }
     if (scenario === 'cancel') {
       send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'waiting for cancel' } }));
+      return;
+    }
+    if (scenario === 'silent') {
+      log({ kind: 'silent', sessionId });
+      return;
+    }
+    if (scenario === 'tool-hang') {
+      send(update(sessionId, {
+        sessionUpdate: 'tool_call', toolCallId: 'tool-hang', title: 'Stuck tool', kind: 'execute', status: 'in_progress', rawInput: { command: 'sleep' },
+      }));
       return;
     }
     if (scenario === 'permission') {
@@ -184,8 +195,12 @@ function main() {
       }, 20);
       return;
     }
-    send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixture reply' } }));
-    finishPrompt({ stopReason: 'end_turn' });
+    const reply = () => {
+      send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixture reply' } }));
+      finishPrompt({ stopReason: 'end_turn' });
+    };
+    if (config.delayMs > 0) setTimeout(reply, config.delayMs);
+    else reply();
   }
 
   function receive(message) {

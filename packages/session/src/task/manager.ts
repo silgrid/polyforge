@@ -22,7 +22,7 @@ import { useRefusal, type HarnessFactsTable } from '../harness/registry.ts';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/workspace';
 import { supportsUsage } from '../parse/index.ts';
 import { failover, transientBackoff, transientCause, type Defaults } from '../supervise/index.ts';
-import { RunFailure, StuckError, type Runner, type RunOutcome } from './dispatch.ts';
+import { RunFailure, StuckError, taskProtocolRefusal, type Runner, type RunOutcome } from './dispatch.ts';
 import { createdNs, type Store } from './store.ts';
 import {
   DefaultLimit, DefaultMaxDurationMs, DefaultMaxTokens, ReportCapBytes, StateCapped, StateCompleted, StateFailed,
@@ -282,6 +282,9 @@ export class Manager {
     const cands = await this.cfg.resolve(spec.project);
     const facts = this.cfg.facts;
     for (const c of cands) {
+      const prefix = c.includes(':') ? c.slice(0, c.indexOf(':')).trim() : '';
+      const sessionRefusal = taskProtocolRefusal(prefix);
+      if (sessionRefusal) throw new PfError('', `task spawn refused: candidate ${c}: ${sessionRefusal}`);
       const pc = parseCandidate(c);
       const taskRefusal = useRefusal(pc.harness, 'task', facts);
       if (taskRefusal) throw new PfError('', `task spawn refused: candidate ${c}: ${taskRefusal}`);

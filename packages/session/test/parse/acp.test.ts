@@ -137,5 +137,10 @@ test('watchTurn accepts ACP and keeps a live tool alive without ending the step 
   watch.feed(update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
   t.mock.timers.tick(4000);
   assert.deepEqual(events, []);
+  assert.equal(watch.progress().ageSec, 12);
+  watch.requestStarted();
+  t.mock.timers.tick(1000);
+  assert.equal(watch.progress().ageSec, 13);
+  assert.deepEqual(events, []);
   watch.close();
 });

@@ -478,9 +478,11 @@ export function sessions(options: SessionOptions) {
     const { id } = item;
     if (watches.has(id)) return;
     const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
+    const adapter = options.stepAdapters?.[item.harness] ?? options.adapters[item.harness];
+    const protocol = adapter?.protocol ?? item.harness;
     const decided = Promise.withResolvers<void>();
     watchStops.set(id, { promise: decided.promise, stop: decided.resolve, stopped: false });
-    watches.set(id, watchTurn(item.harness, limits ?? {}, (event, cause) => {
+    watches.set(id, watchTurn(protocol, limits ?? {}, (event, cause) => {
       if (event === 'step.ended') {
         cause = supervisionCause(id, cause);
         stopWatch(id);

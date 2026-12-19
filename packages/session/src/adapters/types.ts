@@ -76,7 +76,11 @@ export type NextDispatchInput = {
   dispatch?: unknown;
 };
 
+export type RuntimeProtocol = 'pi' | 'claude' | 'acp';
+
 export interface Runtime {
+  /** The wire protocol this runtime speaks when it differs from its product harness id (explicit adapters). */
+  protocol?: RuntimeProtocol;
   /** Whether a supervised Step turn can continue with another input at a normal prompt response boundary. */
   continuable?: boolean;
   options?(): RuntimeOptions;
@@ -120,6 +124,8 @@ export type AccessCapability = { refusal(access: Access): string | undefined };
  * `accessCapability` starts only 全部放行.
  */
 export interface Adapter {
+  /** The wire protocol this adapter speaks when it differs from its product harness id (explicit test injection). */
+  protocol?: RuntimeProtocol;
   accessCapability?(cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<AccessCapability>;
   /** Pi only: whether its native sessions load the Bundle's extensions (Settings shows it); undefined without a Pi. */
   extensionStatus?(): Promise<PiExtensionStatus | undefined>;

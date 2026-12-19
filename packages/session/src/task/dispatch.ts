@@ -23,9 +23,17 @@ import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 /** Go's harness names (common/harness). */
 const harnessClaude = 'claude';
 const harnessPi = 'pi';
+const sessionOnlyTaskProtocols = new Set(['acp', 'agy', 'antigravity']);
+
+/** ACP-family protocols are session protocols; a task never reuses their session decoding. */
+export function taskProtocolRefusal(harness: string): string | undefined {
+  return sessionOnlyTaskProtocols.has(harness) ? `task does not support ${harness}: ACP session decoding is not reused for tasks` : undefined;
+}
 
 function taskHarness(name: string): CandidateHarness {
   const id = name === '' ? harnessPi : name;
+  const refusal = taskProtocolRefusal(id);
+  if (refusal) throw new PfError('', refusal);
   if (!isCandidateHarness(id)) throw new PfError('', `Unsupported task harness: ${name}`);
   return id;
 }
@@ -261,6 +269,8 @@ export class ExecRunner implements Runner {
   async run(signal: AbortSignal, spec: RunSpec, progress?: ((tokens: number) => void) | null): Promise<RunOutcome> {
     const c = spec.candidate;
     const raw = c.harness === '' ? harnessPi : c.harness;
+    const sessionRefusal = taskProtocolRefusal(raw);
+    if (sessionRefusal) return { result: noResult(), err: new PfError('', sessionRefusal) };
     const facts = this.options.facts ?? harnessFacts;
     const known = typeof raw === 'string' && Object.hasOwn(facts, raw);
     if (!known || !supportsUsage(raw, facts)) {

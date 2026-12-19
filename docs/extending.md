@@ -43,7 +43,11 @@ explicit test injection; it is not a registered candidate, and its
 negotiation do not expose a product harness option. Its updates decode into
 the common session events, tool calls, permission options and usage/context
 folds; vendor permission rules are supplied by the registering layer, not by
-the generic adapter. Fork and rollback are not supported by it.
+the generic adapter. The adapter is continuable for a test-injected supervised
+Step through the existing response boundary, keeping one runtime and one step
+budget; task execution does not reuse the ACP session decoder and refuses
+ACP-family task protocols explicitly. Fork and rollback are not supported by
+it.
 
 ### Host default chain
 

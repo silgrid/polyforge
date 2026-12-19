@@ -105,8 +105,12 @@ protocol session id in `<stateDir>/acp-session.json`, and never calls
 `session/load` to replay history. Its updates map through `parse/acp.ts` into
 the shared message segments, tool events, permission dialogs, commands, mode
 and usage/context events, and its translator feeds the existing supervision
-sink. It is not a product candidate, has no fork or rollback, and any vendor
-rules arrive through the caller's registration rather than this layer.
+sink. In test injection the adapter is continuable for a supervised Step: a
+normal `stopReason` reaches the session boundary and a continuation prompts
+the same runtime without resetting the step's timing, while tasks refuse
+ACP-family protocols instead of reusing the session decoder. It is not a
+product candidate, has no fork or rollback, and any vendor rules arrive
+through the caller's registration rather than this layer.
 
 Session steps read the workspace `AGENTS.md` mapped to their project, even
 when the capsule working directory lives under the station data directory.
