@@ -44,7 +44,7 @@ report before submission.
 | `budget` | no | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry stop the session and notify the butler. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
-| `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; the internal Antigravity path refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` only in isolated tests. |
+| `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. |
 | `hub` | no | `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
 ### Body
@@ -75,7 +75,10 @@ ancestor context loader does not already load it (avoiding duplicates),
 while retaining their independent agent directory, skill and tool
 restrictions; managed Pi subagents receive the same rules once. Claude
 Code steps keep their isolation flags and receive the workspace rules once
-in the step brief. Repository-local `AGENTS.md` files are still read by
+in the step brief. Antigravity steps run under its ACP policy with the
+`_meta.antigravity.systemPrompt.append` workspace-rules instruction and the
+step allow-list environment plus its dispatch values and the two managed agy
+switches, with no AIHub key. Repository-local `AGENTS.md` files are still read by
 the agent inside each repository. Global instructions in Settings are not
 loaded by steps or tasks. Missing or empty workspace rules are skipped;
 an unreadable or over-limit workspace rules file fails visibly instead of

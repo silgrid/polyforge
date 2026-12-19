@@ -149,12 +149,16 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
   return { requested: Object.keys(requested).length ? requested : undefined, ...(access ? { access } : {}) };
 }
 
-export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames }: {
+const unavailableAdapter: Adapter = { available: async () => false,
+  start: async () => { throw new PfError('', 'Harness adapter is unavailable.'); } };
+
+export function createSessionDefaults({ state, cwd, adapters: given, readPiGatewayNames }: {
   state: string;
   cwd: string;
-  adapters: Record<Harness, Adapter>;
+  adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
   readPiGatewayNames?: () => ReadonlyMap<string, string>;
 }) {
+  const adapters = Object.fromEntries(harnesses.map(harness => [harness, given[harness] ?? unavailableAdapter])) as Record<Harness, Adapter>;
   let writing = Promise.resolve();
   async function permissionFor(harness: Harness, requested?: HarnessPicks): Promise<AccessCapability | undefined> {
     try { return await adapters[harness].accessCapability?.(cwd, requested); }

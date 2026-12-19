@@ -44,7 +44,7 @@ export type SessionHold = typeof sessionHolds[number];
  * What holds the whole host off maintenance besides its sessions: write requests admitted and not answered yet, and each
  * Settings job (a Harness install, a terminal, a Claude or GitHub login).
  */
-export const hostHolds = ['writes', 'harnesses', 'terminals', 'claudeAccount', 'github'] as const;
+export const hostHolds = ['writes', 'harnesses', 'terminals', 'claudeAccount', 'agyAccount', 'github'] as const;
 export type HostHold = typeof hostHolds[number];
 
 /** One item of a maintenance refusal's `busy` list (409 `{ error, busy }`), in this order: the host's, then the sessions'. */

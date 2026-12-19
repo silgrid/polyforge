@@ -150,7 +150,8 @@ export type Dialog = { id: string; title: string; expiresAt?: number; agent?: st
 export type Answer = { confirmed: boolean } | { value: string } | { cancelled: true };
 export type Availability = 'available' | 'unavailable' | 'unknown';
 /** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
-export type Connection = { key: string; address: string; claude: Availability; list: SessionList; device?: boolean };
+export type Connection = { key: string; address: string; claude: Availability; antigravity?: Availability;
+  harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };
 export type JobRow = {
   wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
   /** The in-flight dispatch's `<harness>:<model>[:<effort>]`. */
@@ -406,18 +407,33 @@ export const harnessLabel = (harness: Session['harness']) =>
 /** A harness sessions can run on: installed, also while an update runs beside it (the host reports that as installing). */
 export const harnessUsable = (row: HarnessInstallation) => row.state === 'ready' || row.updateStatus === 'updating';
 
-/** Whether Claude Code can run, by the host's harness snapshot (GET /api/harnesses); `known` without a Claude Code row. */
-export function effectiveClaude(known: Availability, harnesses?: readonly HarnessInstallation[]): Availability {
-  const claude = harnesses?.find(row => row.id === 'claude');
-  return claude ? (harnessUsable(claude) ? 'available' : 'unavailable') : known;
+/** Whether a harness can run, by the host's harness snapshot (GET /api/harnesses); `known` without its row. */
+export function effectiveHarness(harness: Harness, known: Availability, harnesses?: readonly HarnessInstallation[]): Availability {
+  const row = harnesses?.find(item => item.id === harness);
+  return row ? (harnessUsable(row) ? 'available' : 'unavailable') : known;
 }
 
-export function runtimeCapability(harness: Session['harness'], claude: Availability): string | null {
+/** Whether Claude Code can run, by the host's harness snapshot (GET /api/harnesses); `known` without a Claude Code row. */
+export function effectiveClaude(known: Availability, harnesses?: readonly HarnessInstallation[]): Availability {
+  return effectiveHarness('claude', known, harnesses);
+}
+
+export function runtimeCapability(harness: Session['harness'], claude: Availability,
+  harnesses?: readonly HarnessInstallation[]): string | null {
   switch (harness) {
     case 'pi': return null;
-    case 'claude': return claude === 'available' ? null : claude === 'unavailable'
-      ? '主机没有可用的 Claude Code，仅支持查看历史。'
-      : '无法确认 Claude Code 是否可用，仅支持查看历史。';
+    case 'claude': {
+      const state = harnesses ? effectiveHarness('claude', claude, harnesses) : claude;
+      return state === 'available' ? null : state === 'unavailable'
+        ? '主机没有可用的 Claude Code，仅支持查看历史。'
+        : '无法确认 Claude Code 是否可用，仅支持查看历史。';
+    }
+    case 'antigravity': {
+      const state = harnesses ? effectiveHarness('antigravity', claude, harnesses) : claude;
+      return state === 'available' ? null : state === 'unavailable'
+        ? '主机没有可用的 Antigravity，仅支持查看历史。'
+        : '无法确认 Antigravity 是否可用，仅支持查看历史。';
+    }
     case 'unknown': return '未知 Harness，仅支持查看历史。';
     default: {
       const unhandled: never = harness;

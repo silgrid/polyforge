@@ -11,7 +11,7 @@ import type { StepModels } from '@polyforge/ui/workspace';
 import { dispatchClient, stepLabel } from '@polyforge/ui';
 import { SessionModelControls } from '@polyforge/ui/session/pane';
 import { useWorkstationSettings } from '@polyforge/ui/settings/read';
-import { harnessEfforts, isCandidateParts } from '@polyforge/contract';
+import { candidateHarnesses, harnessEfforts, isCandidateParts } from '@polyforge/contract';
 import { connectionName } from '@polyforge/ui/kit/state';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 
@@ -29,7 +29,7 @@ export function useDispatchModels(scope: string | undefined): DispatchModels | u
   const [wanted, setWanted] = useState(false);
   const settings = useWorkstationSettings(scope, wanted);
   const catalogs = settings.harnessCatalogs;
-  const models = useMemo(() => catalogs && Object.fromEntries((['pi', 'claude'] as const).map(harness =>
+  const models = useMemo(() => catalogs && Object.fromEntries(candidateHarnesses.map(harness =>
     [harness, (catalogs[harness] ?? []).flatMap(row => {
       // pf hands a Pi candidate to `pi --model <provider>/<id>` and a Claude one to `claude --model <id>`.
       const model = harness === 'pi' && row.provider ? `${row.provider}/${row.id}` : row.id;

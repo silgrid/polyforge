@@ -81,9 +81,10 @@ async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
 }
 
 /** Only the authenticated workstation operator can read these management projections. */
-export function createSettingsService({ pf, cwd, selectPi, catalogClaude, piConnectionNames, state, skillIssue, engineIssue, onCellsChanged }: {
+export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalogAgy, piConnectionNames, state, skillIssue, engineIssue, onCellsChanged }: {
   pf: Pf; cwd: string; selectPi: () => string | undefined;
-  catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
+  catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined;
+  catalogAgy?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
   piConnectionNames?: () => ReadonlyMap<string, string>;
   skillIssue?: () => Promise<string | undefined>;
   engineIssue?: () => string | undefined;
@@ -124,9 +125,10 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, piConn
   }
 
   async function read() {
-    const [cellRead, versionRead, piResult, claudeResult, piAuthorizations, skill] = await Promise.all([
+    const [cellRead, versionRead, piResult, claudeResult, agyResult, piAuthorizations, skill] = await Promise.all([
       settled(registry()), settled(pfVersion()), readPi(cwd, selectPi()),
-      Promise.resolve().then(() => catalogClaude?.(cwd) ?? null).catch(() => null), readPiAuthorizations(), skillIssue?.(),
+      Promise.resolve().then(() => catalogClaude?.(cwd) ?? null).catch(() => null),
+      Promise.resolve().then(() => catalogAgy?.(cwd) ?? null).catch(() => null), readPiAuthorizations(), skillIssue?.(),
     ]);
     const doc = cellRead instanceof PfRefusal ? undefined : cellRead;
     const config = snapshots();
@@ -142,15 +144,17 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, piConn
     const catalog = nameProviders(piCatalog(piResult), piConnectionNames?.() ?? new Map());
     const piModels = catalog?.models;
     const claudeModels = publicClaudeModels(claudeResult);
-    const harnessCatalogs = piModels || claudeModels ? {
-      ...(piModels && { pi: piModels }), ...(claudeModels && { claude: claudeModels }),
+    const agyModels = publicClaudeModels(agyResult);
+    const harnessCatalogs = piModels || claudeModels || agyModels ? {
+      ...(piModels && { pi: piModels }), ...(claudeModels && { claude: claudeModels }), ...(agyModels && { antigravity: agyModels }),
     } : undefined;
     const issues = {
       engine: engineIssue?.(), cells: cells ? undefined : '无法读取 AIHub 列表。',
       cellAdd: await cellsAddIssue(doc, path) ?? (config ? undefined : configUnavailable),
       tiers: tiers ? undefined : '无法读取主机默认回退链。', capacity: capacity ? undefined : '无法读取运行容量。',
       version: version ? undefined : '无法读取 Polyforge 版本。',
-      models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。', skill,
+      models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
+      agyModels: agyModels ? undefined : '无法读取 Antigravity 模型目录。', skill,
     };
     const failure = (what: string, read: unknown, op: string, timeout: number, shape: string) => {
       const { reason, detail } = failureReport([readFailure(what, `读取 ${what}`, op, { cwd }, timeout, read, shape)], `无法读取${what}。`, 'settings');

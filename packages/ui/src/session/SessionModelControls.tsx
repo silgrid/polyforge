@@ -167,7 +167,7 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
       harnessChoice.current)}
     {picker('model', '选择模型', modelLabel, [`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；'),
       '选择模型', modelRows, active && modelKey(active))}
-    {picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
+    {harness.toLowerCase() !== 'antigravity' && picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
       !efforts?.length && catalog ? '此模型不支持 Effort' : `调整 Effort，当前为${effort ? effortName(effort) : '未设置'}`,
       `${harness} · ${modelLabel} · Effort`, effortRows, effort)}
   </div>;

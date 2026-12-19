@@ -37,6 +37,7 @@ const catalogs = {
     { id: 'plain-chat', name: 'Plain Chat', provider: 'gateway', reasoning: false, efforts: ['off'] }],
   claude: [{ id: 'claude-sonnet-5', name: 'Claude Sonnet 5', efforts: ['low', 'medium', 'high', 'max'] },
     { id: 'claude-haiku-5', name: 'Claude Haiku 5', efforts: [] }, { id: 'sonnet[1m]', name: 'Sonnet 1M', efforts: ['high'] }],
+  antigravity: [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', efforts: [] }],
 };
 const memories = [
   { id: 'review', title: '首期平台评审', project: 'polyforge', type: '设计笔记', updatedAt: new Date().toISOString(), text: '本轮评审记录。' },
@@ -429,6 +430,54 @@ async function openRunningItem(page: Page) {
 }
 
 
+
+test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派发', async ({ page }) => {
+  const { overrides, requests } = await mock(page);
+  await openRunningItem(page);
+  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
+  const settings = execution.getByRole('region', { name: '步骤设置', exact: true });
+  const review = settings.locator('tr[data-step="review"]');
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
+  await review.getByRole('button', { name: '选择模型', exact: true }).click();
+  await page.getByRole('option', { name: /Gemini 4 Neon Low/ }).click();
+  await expect.poll(() => overrides).toEqual([{ wi: 'wi_286', profile: 'public', workspace: home, step: 'review', action: 'models',
+    models: [{ harness: 'antigravity', model: 'gemini-4-neon-low' }] }]);
+  await expect(review.getByRole('list', { name: '下次派发' })).toContainText('antigravity:gemini-4-neon-low');
+  await expect(review.getByRole('status')).toHaveText('已保存，下一次派发起生效');
+  await expect(review.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  expect(requests).toContain('GET /api/settings');
+});
+
+test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await mock(page);
+  await openRunningItem(page);
+  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
+  const review = execution.getByRole('region', { name: '步骤设置', exact: true }).locator('tr[data-step="review"]');
+  await expect(review).toBeVisible();
+  await expect(review.getByRole('button', { name: '选择 Harness', exact: true })).toBeDisabled();
+  await expect(review.getByRole('button', { name: '选择模型', exact: true })).toBeDisabled();
+  await context.close();
+});
+
+test('运行态页的步骤设置也列出 Antigravity 目录与模型选项', async ({ page }) => {
+  await mock(page, { pane: true });
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await jobs.getByRole('button', { name: /polyforge#286/ }).click();
+  const settings = page.getByRole('dialog', { name: '运行详情 polyforge#286' }).getByRole('region', { name: '步骤设置' });
+  const review = settings.locator('tr[data-step="review"]');
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await expect(page.getByRole('option', { name: 'Antigravity', exact: true })).toBeVisible();
+  await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
+  await review.getByRole('button', { name: '选择模型', exact: true }).click();
+  await expect(page.getByRole('option', { name: /Gemini 4 Neon Low/ })).toBeVisible();
+  await expect(review.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+});
 
 test('工作空间未配置 AIHub·项目时只显示提示与设置入口，不读取工单', async ({ page }, testInfo) => {
   const { requests } = await mock(page, { unbound: true });

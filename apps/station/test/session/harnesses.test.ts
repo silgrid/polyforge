@@ -261,7 +261,8 @@ if (args.includes('--version')) {
   assert.equal((await app.send(harnessPath, { harness: 'pi' })).status, 401);
   assert.equal((await app.send(harnessPath, piUpdate)).status, 401);
   await app.auth();
-  assert.deepEqual((await app.ok(harnessPath)).harnesses, [{ id: 'pi', state: 'missing' }, { id: 'claude', state: 'missing' }]);
+  const agyMissing = { id: 'antigravity', command: 'agy', state: 'missing' };
+  assert.deepEqual((await app.ok(harnessPath)).harnesses, [{ id: 'pi', state: 'missing' }, { id: 'claude', state: 'missing' }, agyMissing]);
   assert.equal((await app.send(harnessPath, piUpdate, 'https://unrelated.test')).status, 403);
   for (const body of [{ harness: 'other' }, { harness: 'pi', version: 'latest' }, { harness: 'claude', command: 'npm' },
     { harness: 'pi', package: 'other' }, { id: 'pi', action: 'update' }, { harness: 'pi', action: 'initialize' },
@@ -292,12 +293,12 @@ if (args.includes('--version')) {
     detail: [`步骤：npm install ${piSpec}`, `错误：Command failed: npm install --global --prefix ~/.local ${piSpec}`, '--- npm 输出末尾 ---',
       'npm error code ETIMEDOUT', 'npm error network request to https://registry.npmjs.org/x failed, reason: connect ETIMEDOUT',
       'npm error //registry.npmjs.org/:_authToken=***', 'npm error A complete log of this run can be found in: <临时目录>/cache/_logs/debug-0.log'].join('\n') },
-  { id: 'claude', state: 'ready', version: firstClaude }]);
+  { id: 'claude', state: 'ready', version: firstClaude }, agyMissing]);
   assert.ok(!JSON.stringify(initial).includes('npm_fixture') && !JSON.stringify(initial).includes(home));
   // The host's log says it too.
   assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).startsWith('[harnesses] Pi 安装失败：npm install 失败（退出码 1）')));
   assert.equal((await app.send(harnessPath, { harness: 'pi' })).status, 202);
-  const final = [{ id: 'pi', state: 'ready', version: firstPi }, { id: 'claude', state: 'ready', version: firstClaude }];
+  const final = [{ id: 'pi', state: 'ready', version: firstPi }, { id: 'claude', state: 'ready', version: firstClaude }, agyMissing];
   assert.deepEqual((await app.waitFor(harnessPath, body => body.harnesses[0].state === 'ready')).harnesses, final);
   assert.deepEqual((await app.ok(harnessPath, { harness: 'pi' })).harnesses, final);
   assert.equal(calls.length, 3);
@@ -347,8 +348,8 @@ if (args.includes('--version')) {
   assert.equal((await app.send(maintenance, { action: 'enter' })).status, 409);
   updateGate.resolve();
   const settle = (target: typeof app) => target.waitFor(harnessPath, body => body.harnesses.every((row: { state: string }) => row.state !== 'installing'));
-  const newest = [{ id: 'pi', state: 'ready', version: latestPi }, { id: 'claude', state: 'ready', version: latestClaude }];
-  assert.deepEqual((await settle(app)).harnesses, newest.map(row => ({ ...row, updateStatus: 'updated' })));
+  const newest = [{ id: 'pi', state: 'ready', version: latestPi }, { id: 'claude', state: 'ready', version: latestClaude }, agyMissing];
+  assert.deepEqual((await settle(app)).harnesses, newest.map(row => row.id === 'antigravity' ? row : { ...row, updateStatus: 'updated' }));
   assert.deepEqual(lookups.slice(installLookups).sort(), [piPackage, claudePackage].sort());
   assert.deepEqual(calls.slice(3).map(call => call.spec).sort(), [`${piPackage}@${latestPi}`, `${claudePackage}@${latestClaude}`].sort());
 
@@ -380,7 +381,7 @@ if (args.includes('--version')) {
   assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).startsWith('[harnesses] Pi 更新失败：装好的 Pi 运行')));
   mismatchedPi = false;
   await app.send(harnessPath, piUpdate);
-  const repaired = [{ id: 'pi', state: 'ready', version: '1.8.0' }, newest[1]];
+  const repaired = [{ id: 'pi', state: 'ready', version: '1.8.0' }, newest[1], agyMissing];
   assert.deepEqual((await settle(app)).harnesses[0], { ...repaired[0], updateStatus: 'updated' });
 
   await app.station.close();

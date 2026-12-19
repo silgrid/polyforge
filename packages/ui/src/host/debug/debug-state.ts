@@ -2,7 +2,7 @@
 // the poll's state, the issues and the verdict, the connection table and the copy. No DOM, no clock of its own: the
 // panel (DebugPanel.tsx) passes what it read and when. The page's own times are on the browser's clock; the host's are
 // read on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
-import { debugSnapshotVersion, hostHolds } from '@polyforge/contract';
+import { candidateHarnesses, debugSnapshotVersion, hostHolds } from '@polyforge/contract';
 import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/contract';
 import type { ConnectionSource } from '@polyforge/ui/kit/browser';
 import type { PageDebug } from '@polyforge/ui/kit/browser';
@@ -43,7 +43,7 @@ function sessionRow(value: unknown): DebugSessionRow | undefined {
   if (!isRecord(value)) return;
   const { id, harness, kind, runtime, runtimeSince, starts, turn, turnSince, abortRequested, queued, tools, awaitingInput, background,
     watchers, busy, runtimeBusy, locked, journal, lastEvent, lastExit } = value;
-  if (typeof id !== 'string' || !id || id.length > 128 || !oneOf(harness, ['pi', 'claude'] as const) ||
+  if (typeof id !== 'string' || !id || id.length > 128 || !oneOf(harness, candidateHarnesses) ||
     kind !== 'chat' || !oneOf(runtime, ['none', 'starting', 'ready', 'retiring'] as const) ||
     !timeOrNull(runtimeSince) || !isCount(starts) || !oneOf(turn, ['idle', 'waiting', 'running'] as const) || !timeOrNull(turnSince) ||
     !flag(abortRequested) || !isCount(queued) || !isCount(tools) || !isCount(awaitingInput) || !isCount(background) || !isCount(watchers) ||

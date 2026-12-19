@@ -101,6 +101,7 @@ const http = [
     'GET|POST /api/local-messages', 'POST /api/local-messages/reply', 'GET /api/local-messages/status',
   ]),
   ...rows('http', host, ['POST /api/settings/harness-env'], 'reveal'),
+  ...rows('http', host, ['GET /api/settings/agy-account', 'GET|POST /api/settings/agy-login']),
   ...rows('http', login, [
     'GET /api/devices',
     'DELETE /api/devices/pairing',

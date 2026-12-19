@@ -19,12 +19,12 @@ export type SkillLink = {
 };
 
 export function skillTargets(home: string, name = 'polyforge'): string[] {
-  return [join(home, '.claude', 'skills', name), join(home, '.pi', 'agent', 'skills', name)];
+  return [join(home, '.claude', 'skills', name), join(home, '.pi', 'agent', 'skills', name), agySkillTarget(home, name)];
 }
 
-/** Antigravity's user-level skill directory, kept internal until device checks confirm the location. */
+/** Antigravity's user-level skill directory. */
 export const agySkillDirectory = '.agents/skills';
-/** The pure target path for an Antigravity skill; the station does not link into the host HOME yet. */
+/** The target path for an Antigravity skill. */
 export function agySkillTarget(home: string, name = 'polyforge'): string {
   return join(home, agySkillDirectory, name);
 }

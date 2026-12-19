@@ -146,7 +146,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(list).toBeHidden();
     await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();
     // The page's own head (its line, its 刷新) is the list's.
-    await expect(settings(page).getByText('改的是 Pi / Claude Code 自己的配置', { exact: false })).toBeHidden();
+    await expect(settings(page).getByText('改的是 Pi / Claude Code / Antigravity 自己的配置', { exact: false })).toBeHidden();
     expect(await misfits(page, 'Claude Code')).toEqual([]);
 
     await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();

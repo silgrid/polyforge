@@ -8,18 +8,18 @@ import type { CandidateRead } from '../src/candidate.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
 const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
-  efforts: { pi: string[]; claude: string[] };
+  efforts: { pi: string[]; claude: string[]; antigravity: string[] };
   cases: { input: string; pf: Parts | { error: string }; butler: Parts; loose: Parts }[];
   parts: { value: unknown; valid: boolean }[];
 };
 const parts = (read: CandidateRead): Parts => read.ok ? { harness: read.harness, model: read.model, effort: read.effort } : null;
 
 test('the effort sets are the shared cases\' own', { timeout: 5_000 }, () => {
-  assert.deepEqual({ pi: [...harnessEfforts.pi], claude: [...harnessEfforts.claude] }, doc.efforts);
+  assert.deepEqual({ pi: [...harnessEfforts.pi], claude: [...harnessEfforts.claude], antigravity: [...harnessEfforts.antigravity] }, doc.efforts);
 });
 
 test('harness facts cover every closed id and every use', { timeout: 5_000 }, () => {
-  assert.deepEqual([...candidateHarnesses], ['pi', 'claude']);
+  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity']);
   for (const id of candidateHarnesses) {
     assert.equal(isCandidateHarness(id), true);
     assert.equal(harnessFacts[id].displayName.length > 0, true);
@@ -27,6 +27,11 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
     assert.deepEqual([...harnessEfforts[id]], [...harnessFacts[id].efforts]);
   }
   assert.equal(isCandidateHarness('codex'), false);
+  assert.equal(harnessFacts.antigravity.install, 'agy');
+  assert.equal(harnessFacts.antigravity.login, 'agy-account');
+  assert.equal(harnessFacts.antigravity.uses.task, false);
+  assert.equal(harnessFacts.antigravity.uses.draft, false);
+  assert.deepEqual([...harnessEfforts.antigravity], []);
 });
 
 test('pf\'s reading, the butler\'s and the lenient one give each shared case its pinned parts', { timeout: 5_000 }, () => {

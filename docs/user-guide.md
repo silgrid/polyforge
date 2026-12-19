@@ -14,8 +14,8 @@ question to the document that owns its answer.
 ## Who this guide is for
 
 You arrive with three things, handed to you by your admin: a personal API key
-(`pf_k1_...`), the aihub host it unlocks, and a machine with a harness on it, pi or
-Claude Code. That is the whole starting position, and it is enough: this guide and
+(`pf_k1_...`), the aihub host it unlocks, and a machine with a harness on it:
+Pi, Claude Code or Antigravity. That is the whole starting position, and it is enough: this guide and
 its links take you from there to a first filed and submitted work item.
 
 You are a team member, not the admin. Users and api-keys are managed by the
@@ -70,12 +70,16 @@ steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 ## Daily use in your harness
 
-Daily use runs in your harness — pi or Claude Code — or the plain terminal;
-everything below applies to each. (Pi Web, the local web UI for pi this
+Daily use runs in your harness — Pi, Claude Code or Antigravity — or the plain
+terminal; everything below applies to each. Antigravity is available for
+interactive sessions, Steps, the butler and settings; one-shot tasks and draft
+chat are not offered there in this release. (Pi Web, the local web UI for pi this
 repository carried until v0.3.0-dev.29, left it in dev.30.)
 
 The primary path is natural language. The install wired the polyforge routing
-skill into your harness, both pi and Claude Code, and the skill maps your words
+skill into your harness — Claude Code (`~/.claude/skills`), Pi
+(`~/.pi/agent/skills`) and Antigravity (`~/.agents/skills`) — and the skill maps
+your words
 to the right `pf` verb: file a ticket for X, how is polyforge#140 going, pause
 that one. Ask for what you want in plain words; the skill routes, runs the verb,
 relays the result, and asks rather than guesses when the intent is ambiguous.

@@ -70,7 +70,7 @@ test('an override or an operator-installed command is reported from its version;
   const harnesses = createHarnesses({ workspace }, async () => assert.fail('a detected harness must not be installed'), noLookup, home);
   t.after(() => harnesses.close());
   assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'ready', version: '1.4.3' },
-    { id: 'claude', state: 'ready', version: '2.1.330' }]);
+    { id: 'claude', state: 'ready', version: '2.1.330' }, { id: 'antigravity', command: 'agy', state: 'missing' }]);
   await harnesses.initialize('pi', () => {});
   await harnesses.initialize('claude', () => {});
   assert.equal(harnesses.executable('pi'), compat);
@@ -113,14 +113,17 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   const harnesses = createHarnesses({ workspace }, async () => assert.fail('a foreign command must not be installed over'), noLookup, home);
   t.after(() => harnesses.close());
   assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'failed', error: 'Pi 的命令没有报告受支持的版本。' },
-    { id: 'claude', state: 'failed', error: 'Claude Code 的命令没有报告受支持的版本。' }]);
+    { id: 'claude', state: 'failed', error: 'Claude Code 的命令没有报告受支持的版本。' },
+    { id: 'antigravity', command: 'agy', state: 'missing' }]);
   for (const id of ['pi', 'claude'] as const) {
     await harnesses.initialize(id, () => {});
     await harnesses.update(id, () => {});
   }
   assert.equal(harnesses.busy, false);
-  assert.deepEqual((await harnesses.snapshot()).harnesses, ['pi', 'claude'].map(id => ({ id, state: 'failed', error: foreignInstall(id),
-    updateStatus: 'failed' })));
+  assert.deepEqual((await harnesses.snapshot()).harnesses, [
+    ...['pi', 'claude'].map(id => ({ id, state: 'failed', error: foreignInstall(id), updateStatus: 'failed' })),
+    { id: 'antigravity', command: 'agy', state: 'missing' },
+  ]);
   assert.equal(await readFile(join(bin, 'pi'), 'utf8'), pi);
   assert.equal(await readlink(join(bin, 'claude')), wrapper);
   await assert.rejects(lstat(join(home, '.local', 'lib')), { code: 'ENOENT' });

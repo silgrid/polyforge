@@ -57,7 +57,7 @@ const actions = {
 
 const statusOrder: Record<HealthStatus, number> = { fail: 0, warn: 1, pass: 2, skip: 3 };
 const groupOrder = Object.keys(healthGroups) as HealthGroup[];
-const harnessNames: Record<string, string> = { pi: 'Pi', claude: 'Claude Code' };
+const harnessNames: Record<string, string> = { pi: 'Pi', claude: 'Claude Code', antigravity: 'Antigravity' };
 const originTitles: Record<HealthOrigin['id'], string> = { npm: 'npm 源', github: 'GitHub' };
 /** doctor's words with 连接 for `Cell` (a page never says Cell). */
 const pageWords = (text: string) => text.replace(/\bCells?\b/g, '连接');

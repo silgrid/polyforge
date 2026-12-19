@@ -29,7 +29,7 @@ import { useReadAgain } from '../../kit/after-outage.ts';
 type Managed = 'gateway' | 'signin' | 'reserved';
 type EnvRow = { name: string; managed?: Managed; value?: string };
 type EnvSide = { version: string; rows: EnvRow[]; error?: string };
-export type HarnessEnvSnapshot = Record<Harness, EnvSide>;
+export type HarnessEnvSnapshot = Partial<Record<Harness, EnvSide>>;
 
 const path = '/api/settings/harness-env';
 const maxEntries = 64;
@@ -84,7 +84,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => setRevision(value => value + 1));
   useEffect(() => {
-    if (!active || phone) return;
+    if (!active || phone || harness === 'antigravity') return;
     const controller = new AbortController();
     hostJson(path, { signal: controller.signal }).then(data => setLoad({ snapshot: readHarnessEnv(data) }), error => {
       if (controller.signal.aborted) return;
@@ -93,10 +93,11 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
         : { snapshot: previous?.snapshot, error: errorText(error) });
     });
     return () => controller.abort();
-  }, [active, phone, revision, lost]);
+  }, [active, phone, harness, revision, lost]);
   // Another Harness's list shows, or the tab is left: what was revealed hides again and leaves the page.
   useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);
+  if (harness === 'antigravity') return <Section id="env" title="环境变量" scope="host"><Help>Antigravity 暂不支持在主机环境变量中配置。</Help></Section>;
   if (phone) return <Section id="env" title="环境变量" scope="host"><Help>环境变量请在电脑上编辑。</Help></Section>;
 
   const side = load?.snapshot?.[harness];

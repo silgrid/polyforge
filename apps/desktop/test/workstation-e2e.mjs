@@ -667,7 +667,7 @@ async function run() {
     const installedHarnesses = await page.request.get(`${origin}/api/harnesses`);
     assert.equal(installedHarnesses.status(), 200);
     const { harnesses } = await installedHarnesses.json();
-    assert.deepEqual(Object.fromEntries(harnesses.map(({ id, state }) => [id, state])), { pi: 'ready', claude: 'ready' });
+    assert.deepEqual(Object.fromEntries(harnesses.map(({ id, state }) => [id, state])), { pi: 'ready', claude: 'ready', antigravity: 'missing' });
     console.log('PASS workstation detects both existing harnesses without installing');
 
     // Register by path before selecting projects so all bindings use the page's version.

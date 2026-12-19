@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { CSSProperties } from 'react';
 import { candidateHarnesses, harnessFacts, matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
-import { effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '@polyforge/contract';
+import { effectiveClaude, effectiveHarness, errorText, harnessLabel, harnessUsable, runtimeCapability } from '@polyforge/contract';
 import type { Connection, Harness, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -288,7 +288,12 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
     wasSettingsOpen.current = settingsOpen;
   }, [settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const claude = connected && effectiveClaude(connected.claude, harnessSetup.rows);
-  const connection = connected && claude && claude !== connected.claude ? { ...connected, claude } : connected;
+  const antigravity = connected && effectiveHarness('antigravity', connected.antigravity ?? 'unknown', harnessSetup.rows);
+  const harnesses = harnessSetup.rows;
+  const connection = connected && ((claude && claude !== connected.claude) || (antigravity && antigravity !== connected.antigravity)
+      || (harnesses && harnesses !== connected.harnesses))
+    ? { ...connected, ...(claude ? { claude } : {}), ...(antigravity ? { antigravity } : {}), ...(harnesses ? { harnesses } : {}) }
+    : connected;
   const installationBlock = (id: Harness) => {
     if (harnessSetup.pending?.includes(id)) return installationLabels.installing;
     if (harnessSetup.installErrors?.[id]) return installationLabels.failed;
@@ -299,13 +304,15 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
   const harnessBlocks: Readonly<Record<Harness, string | undefined>> = {
     pi: installationBlock('pi'),
     claude: installationBlock('claude'),
+    antigravity: installationBlock('antigravity'),
   };
   const claudeDisabled = Boolean(harnessBlocks.claude || connection?.claude !== 'available');
-  /** The Harness a new session starts with: pi, else Claude Code when only it can run. */
-  const startHarness: Harness | undefined = !harnessBlocks.pi ? 'pi' : !claudeDisabled ? 'claude' : undefined;
+  const agyDisabled = Boolean(harnessBlocks.antigravity || connection?.antigravity !== 'available');
+  /** The Harness a new session starts with: pi, else Claude Code, else Antigravity when only it can run. */
+  const startHarness: Harness | undefined = !harnessBlocks.pi ? 'pi' : !claudeDisabled ? 'claude' : !agyDisabled ? 'antigravity' : undefined;
   const harnessOptions = candidateHarnesses.map(id => ({
     id, label: harnessFacts[id].pickerName,
-    blocked: harnessBlocks[id] ?? (id === 'claude' && claudeDisabled ? '不可用' : undefined),
+    blocked: harnessBlocks[id] ?? (id === 'claude' && claudeDisabled ? '不可用' : id === 'antigravity' && agyDisabled ? '不可用' : undefined),
   }));
 
   const activateConnection = useCallback((result: Connection) => {
@@ -567,7 +574,8 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
   // A deleted workspace's session is read-only, as an archived one: nothing is quoted or referenced into it.
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const quoteTarget = connection && session && !readOnlySession && onConversationPage
-    && !runtimeCapability(session.harness, connection.claude) ? session : undefined;
+    && !runtimeCapability(session.harness,
+      session.harness === 'antigravity' ? connection.antigravity ?? 'unknown' : connection.claude, connection.harnesses) ? session : undefined;
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const openWorkItem = dataBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
   // A reply's `project#N` opens that work item on the work page, as a team message's link does.

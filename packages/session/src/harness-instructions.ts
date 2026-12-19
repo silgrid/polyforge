@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
+import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
 
 // 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
 // (and a `claude` or `pi` run in a terminal). Work-item steps and tasks do not read it: Claude runs under
@@ -15,16 +16,16 @@ import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 //   hide the one Pi reads now.
 // The route needs the host login cookie, which a step agent never holds, so a step agent can neither read nor write it.
 
-export type InstructionsHarness = 'pi' | 'claude';
+export type InstructionsHarness = CandidateHarness;
 /** `file`: the path as the page shows it; `version`: an opaque revision a save must carry; `error`: why it is not editable. */
 export type InstructionsSide = { file: string; exists: boolean; content: string; version: string; error?: string };
 export type InstructionsRead = Record<InstructionsHarness, InstructionsSide>;
 
-/** Antigravity's global instructions location, kept for the internal path until device checks confirm it. */
+/** Antigravity's global instructions location. */
 export const agyInstructionsLocation = Object.freeze({
   dir: '.gemini', file: 'AGENTS.md', shown: '~/.gemini/AGENTS.md',
 });
-/** The pure path helper for Antigravity's global instructions; nothing writes the host HOME from this unit. */
+/** Antigravity's global instructions file path. */
 export function agyInstructionsPath(home: string): string {
   return join(home, agyInstructionsLocation.dir, agyInstructionsLocation.file);
 }
@@ -35,7 +36,7 @@ export const maxInstructionsRequestBytes = 6 * maxInstructionsBytes + 4096;
 const piCandidates = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'];
 const missingVersion = 'missing';
 
-const isHarness = (value: unknown): value is InstructionsHarness => value === 'pi' || value === 'claude';
+const isHarness = (value: unknown): value is InstructionsHarness => isCandidateHarness(value);
 const changed = () => failure(409, 'AGENTS.md 已在别处修改，请重新读取后再保存。');
 
 function isFile(path: string): boolean {
@@ -45,6 +46,7 @@ function isFile(path: string): boolean {
 /** The file the harness reads (it may not exist yet) and how the page names it. */
 function locate(harness: InstructionsHarness): { path: string; shown: string } {
   if (harness === 'claude') return { path: join(homedir(), '.claude', 'CLAUDE.md'), shown: '~/.claude/CLAUDE.md' };
+  if (harness === 'antigravity') return { path: agyInstructionsPath(homedir()), shown: agyInstructionsLocation.shown };
   const dir = join(homedir(), '.pi', 'agent');
   const name = piCandidates.find(candidate => isFile(join(dir, candidate))) ?? 'AGENTS.md';
   return { path: join(dir, name), shown: `~/.pi/agent/${name}` };
@@ -82,7 +84,7 @@ const side = ({ file, exists, content, version, error }: Loaded): InstructionsSi
 export function createHarnessInstructions() {
   function read(verify: () => void = () => {}): InstructionsRead {
     verify();
-    return { claude: side(load('claude')), pi: side(load('pi')) };
+    return { claude: side(load('claude')), pi: side(load('pi')), antigravity: side(load('antigravity')) };
   }
 
   /** Replaces one harness's file with `content` when `version` is still the file's; answers the read after it. */

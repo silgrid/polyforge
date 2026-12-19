@@ -10,7 +10,7 @@ process. The project butler is an AI session, not a second daemon.
 Desktop / host page ── HTTP ─┐                         ┌─ built-in AIHub
                               ├─ station ─ hub client ─┤
 pf CLI ─────── local socket ─┘     │                   └─ shared AIHub
-                                   ├─ session driver → Pi / Claude
+                                   ├─ session driver → Pi / Claude / Antigravity
                                    └─ workspace → capsules and task repos
 ```
 
@@ -96,26 +96,28 @@ protocol details remain in each adapter: Pi RPC with its extensions and
 policy, Claude Code stream-json with its settings and permission rules.
 The session and task pathways select protocol parsers, translators and
 environment tables explicitly rather than treating every non-Claude harness
-as Pi. The current build registers `pi` and `claude` only. A generic Agent
-Client Protocol adapter (`packages/session/src/adapters/acp.ts`, frames in
-`packages/session/src/frame/acp.ts`) exists only for explicit test injection
-with a real subprocess fixture (`adapters/fixtures/acp.mjs`): it negotiates
+as Pi. The build registers `pi`, `claude` and `antigravity` (`agy`). Antigravity
+uses the generic Agent Client Protocol adapter (`packages/session/src/adapters/acp.ts`,
+frames in `packages/session/src/frame/acp.ts`, exercised by the controlled
+subprocess fixture `adapters/fixtures/acp.mjs`): it negotiates
 `initialize` capabilities, opens `session/new` or `session/resume`, keeps the
 protocol session id in `<stateDir>/acp-session.json`, and never calls
 `session/load` to replay history. Its updates map through `parse/acp.ts` into
 the shared message segments, tool events, permission dialogs, commands, mode
 and usage/context events, and its translator feeds the existing supervision
-sink. In test injection the adapter is continuable for a supervised Step: a
-normal `stopReason` reaches the session boundary and a continuation prompts
-the same runtime without resetting the step's timing, while tasks refuse
-ACP-family protocols instead of reusing the session decoder. It is not a
-product candidate, has no fork or rollback, and any vendor rules arrive
-through the caller's registration rather than this layer. It accepts ACP
+sink. The adapter is continuable for a supervised Step: a normal `stopReason`
+reaches the session boundary and a continuation prompts the same runtime
+without resetting the step's timing, while tasks refuse ACP-family protocols
+instead of reusing the session decoder. Antigravity's vendor rules arrive
+through its registration (`packages/session/src/harness/antigravity.ts`,
+`packages/session/src/access/antigravity.ts`); it has no fork or rollback, and
+its facts keep `task:false` and `draft:false` until tool restriction is
+verified. It accepts ACP
 resume capability declarations as true or an object, applies a requested
 model explicitly and refuses it when declined, and treats a missing mapping
 for a session with history as an error instead of creating a new session.
 Step launches use the existing step environment allow-list and refuse
-unsupported access points unless an injected policy accepts them; a Step's
+unsupported access points unless the registering policy accepts them; a Step's
 ordinary and formal mailbox inputs stay pending until the live dispatch
 boundary takes them, with ordinary text wrapped by the delivery header and
 formal owner text kept verbatim.
@@ -131,70 +133,59 @@ step brief. Repository-local rules are still read by the step inside each
 repository. Global instructions edited in Settings remain for interactive
 sessions and are not read by steps or tasks.
 
-### Internal Antigravity installer
+### Antigravity
 
-The command `agy` has an internal host installer (`packages/host/src/agy-install.ts`),
-exported through `packages/host/index.ts` and injected into `createHarnesses`; it serves the
-harness id `antigravity` without adding it to the public candidate set. Its official per-platform
-manifest (`linux_amd64.json`, `darwin_arm64.json`) is flat `{version, url, sha512}` and the
-tarball root binary is `antigravity`; the controlled package-keyed shape stays compatible for
-tests. The host's platform/architecture mapping, versions below 1.5.31, the tarball's SHA512
-after the shared download, and the unpacked command's version probe are checked before the
-managed directory (`~/.local/share/pf-antigravity`) and `~/.local/bin/agy` switch atomically. A failed attempt keeps the previous version and
-cleans its scratch directory. An existing `agy` that is not the managed link is reported with
-its actual version and source and is never replaced. This path requires neither Node, npm nor
-the npm registry and has no public candidate, settings, doctor, page or reach entry while the
-public option remains disabled.
+The command `agy` (harness id `antigravity`) is a public candidate. Its host
+installer (`packages/host/src/agy-install.ts`, exported through
+`packages/host/index.ts` and injected into `createHarnesses`) reads the official
+per-platform flat manifest (`linux_amd64.json`, `darwin_arm64.json`, explicitly
+mapped from the internal `linux-x64`/`darwin-arm64` package keys; the controlled
+package-keyed shape stays compatible) supplying `version`/`url`/`sha512`; the
+tarball root binary is `antigravity`. The mapping, minimum 1.5.31, SHA512 and
+the unpacked command's version are checked before atomically switching
+`~/.local/share/pf-antigravity` and `~/.local/bin/agy`; failures keep the
+previous version and clean scratch files. An external `agy` is reported and
+never replaced. The path requires neither Node, npm nor the npm registry; the
+Harness page and `GET`/`POST /api/harnesses` include it in the same progress,
+cancel and maintenance holds as the other harnesses.
 
-The internal account path (`packages/session/src/agy-account.ts`) follows the
-same owner-scoped lifecycle without exposing a route or page yet: status comes
-from the exit status of `agy login --status` (never from reading credential
-files), `agy login --no-browser` shows only the validated official sign-in URL
-and sends the pasted authorization code solely to the child's stdin, `agy
-logout` signs out, and cancel, timeout, owner revocation and shutdown reap the
-login process. Snapshots and logs carry no code, token or credential material,
-and no token is copied. Every managed agy launch appends
-`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` as
-explicit additions (interactive sessions including the butler, steps, tasks,
-login/status/logout, version probes and the model catalog); the daemon allow-list
-and Pi/Claude environments stay unchanged, and a step still receives only its
-sanitized dispatch environment and Station capability, never AIHub credentials.
-The shared HOME gives interactive sessions, the butler, steps and tasks the same
-agy login, while also making agy global instructions, plugins, hooks and skills
-visible to steps; the `~/.gemini/AGENTS.md` and `~/.agents/skills` locations are
-internal path helpers pending device verification and this unit writes no host
-HOME. Real CLI output and behavior remain to be verified on a device.
+The account client (`packages/session/src/agy-account.ts`) serves
+`GET /api/settings/agy-account` and `GET`/`POST /api/settings/agy-login` for the
+host owner only (a paired device is refused and sends no agy account, login,
+install or update requests). Status comes from `agy login --status` exit status
+(never credential files), `agy login --no-browser` shows only the validated
+official URL and sends the pasted code only to child stdin, `agy logout` signs
+out, and cancel, owner logout or revocation, timeout, output limit and shutdown
+reap the child. Snapshots and logs carry no code or credential material. Every
+managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
+`AGY_CLI_DISABLE_AUTO_UPDATE=1` as explicit additions (interactive sessions
+including the butler, steps, tasks, login/status/logout, version probes and the
+model catalog); the daemon allow-list and Pi/Claude environments stay unchanged,
+and a step receives only its sanitized dispatch environment and Station
+capability. The shared HOME keeps one login across interactive sessions, the
+butler, steps and tasks, and exposes `~/.gemini/AGENTS.md` (edited through the
+instructions route) and `~/.agents/skills` (linked at start) to agy sessions and
+steps.
 
-The internal Antigravity runtime policy (`packages/session/src/access/antigravity.ts`,
-`packages/session/src/harness/antigravity.ts`) registers the command `agy acp`, the facts, the
-`_meta.antigravity.systemPrompt.append` session metadata, the mode list/default mode and a
-permission evaluator only through explicit test/factory injection; `CandidateHarness` stays
-`pi`/`claude`. Each `session/request_permission` is judged from the actual tool call: read tools
-pass, write tools follow the effective file scope and real path, commands use the existing
-`matchCommand` action table for deny/confirm, and `full` does not bypass them. Interactive
-requests that need approval go to the human; Step, task and butler surfaces never approve or
-invent a human answer and refuse requests they cannot decide. Because `search_web` sends no
-permission request, `network: off` is refused both at candidate admission and actual start,
-including resume; an undeclared Step defaults to `network: off` and is refused, while explicit
-`network: open` is the isolated test lane. ACP prompt usage accepts the observed
-`cachedReadTokens`/`cachedWriteTokens` aliases alongside the earlier names, and model config
-updates project strength variants from `availableModels` so a selected strength id (for example
-`-low`/`-high`) is not downgraded to its base name. The task path uses
-`--input-format stream-json --output-format stream-json --model <id> --no-server
---disable-slash-commands` (not `-p`) with one JSON-line stdin `{event:'user',message:{content}}`
-followed by EOF, and its own parser (`packages/session/src/parse/agy-task.ts`) reads the `event`
-frames with nested `init`/`step_update`/`result` payloads as well as the controlled `type` shape:
-`step_update.usage` `input_tokens + output_tokens` increments are summed, the accumulated
-`result.usage` is used only as a fallback and a repeated final frame is ignored. A non-empty
-`result.denied_actions` is reported as a denial: it makes `error()` non-empty and the supervision
-translator ends the turn as failed; a result with no usable body cannot succeed, while a partial
-body keeps its report and token usage and still makes the denial visible; an empty or absent
-`denied_actions` with `SUCCESS` stays successful. Token limits, stuck/cancel handling and context
-folding stay separate, and tasks never use the ACP session decoder.
-Antigravity facts keep task and draft disabled because tool restriction enforcement is not yet
-verified, and draft chat filters the harness out by the `draft` capability and keeps a
-manual-edit hint; 5d remains disabled and real permission/tool-restriction behavior remains a
-device gap.
+The Antigravity policy and registration (`packages/session/src/access/antigravity.ts`,
+`packages/session/src/harness/antigravity.ts`) register `agy acp`, the
+`_meta.antigravity.systemPrompt.append` metadata, default mode `default`, the
+public `antigravity:<model>` candidate (no separate effort; strength IDs stay in
+the model id), the `availableModels` catalog projection and the permission
+evaluator. Each `session/request_permission` is judged from the actual tool
+call: reads pass, writes follow the effective file scope and real path, commands
+use the existing `matchCommand` table for deny/confirm, `full` does not bypass
+them, auto approvals accept only `allow_once`/`reject_once`, and unattended
+surfaces refuse requests they cannot decide. Because `search_web` sends no
+permission request, `network: off` is refused at admission and start (including
+resume and a default Step); explicit `network: open` Steps are allowed when
+permissions can be met. ACP usage reads `cachedReadTokens`/`cachedWriteTokens`,
+and model config updates preserve strength model IDs from `availableModels`. The
+internal task parser (`packages/session/src/parse/agy-task.ts`) keeps real
+`event`/`init`/`step_update`/`result` stream parsing, token increments, and
+`denied_actions` visibility, but `task:false`/`draft:false` keep one-shot tasks
+and draft chat unavailable until tool restriction is verified; real account,
+model and tool-restriction behavior remains for the isolated device check.
 
 ## Session input
 

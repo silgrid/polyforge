@@ -12,6 +12,7 @@ test('TestParseCandidate', { timeout: 5_000 }, () => {
     ['claude:claude-opus-5-5', 'claude', 'claude-opus-5-5'],
     ['pi:anthropic/claude-opus-5', 'pi', 'anthropic/claude-opus-5'],
     ['claude:example-gateway/model-a', 'claude', 'example-gateway/model-a'],
+    ['antigravity:gemini-4-neon-low', 'antigravity', 'gemini-4-neon-low'],
     ['pi:ollama/llama3:8b', 'pi', 'ollama/llama3:8b'],
     ['  pi : x/y  ', 'pi', 'x/y'],
   ];
@@ -22,7 +23,7 @@ test('TestParseCandidate', { timeout: 5_000 }, () => {
   }
   assert.equal(harness.normalizeCandidate('  pi : x/y '), 'pi:x/y');
   const bad: [string, string][] = [
-    ['example-gateway/model-a', '"example-gateway/model-a" needs a harness prefix (pi:… or claude:…)'],
+    ['example-gateway/model-a', '"example-gateway/model-a" needs a harness prefix (pi:… or claude:… or antigravity:…)'],
     ['claude-opus-5-5', 'needs a harness prefix'],
     ['codex:gpt-6', 'unknown harness prefix "codex"'],
     ['PI:x', 'unknown harness prefix "PI"'],

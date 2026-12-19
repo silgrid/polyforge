@@ -1,10 +1,10 @@
-// Shared internal Antigravity types, minimum version and managed environment switches. Pure, isomorphic values: the
-// host installer and the session harness both import them without depending on each other.
+// Shared Antigravity types, minimum version and managed environment switches. Pure, isomorphic values: the host
+// installer and the session harness both import them without depending on each other.
 
-/** The minimum release of the internally tested Antigravity command; it is not a public candidate yet. */
+/** The minimum release of the Antigravity command. */
 export const minimumAgyVersion = '1.5.31';
 
-/** The internal port the host's controlled installer satisfies; session never imports host. */
+/** The port the host's installer satisfies; session never imports host. */
 export type AgyInstallInput = {
   home: string; workspace: string; signal: AbortSignal; currentVersion?: string;
   registeredWorkspaces?: () => readonly string[];

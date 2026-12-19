@@ -13,6 +13,7 @@
     "./kit": "./src/kit/index.ts",
     "./session": "./src/session/index.ts",
     "./session/claude": "./src/session/claude/index.ts",
+    "./session/agy": "./src/session/agy/index.ts",
     "./session/connection": "./src/session/connection/index.ts",
     "./session/list": "./src/session/list/index.ts",
     "./settings": "./src/settings/index.ts",

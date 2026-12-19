@@ -31,7 +31,7 @@ function isModelChoice(value: unknown): value is PiModelChoice {
 }
 
 /** Each harness's fields: how a stored value is read and how a written string becomes one. */
-const FIELDS: Record<Harness, Record<string, { read(value: unknown): boolean; parse(value: string): unknown }>> = {
+const FIELDS: Partial<Record<Harness, Record<string, { read(value: unknown): boolean; parse(value: string): unknown }>>> = {
   pi: {
     enabled: { read: value => typeof value === 'boolean', parse: value => value === 'true' ? true : value === 'false' ? false : undefined },
     limit: { read: isSubagentLimit, parse: value => /^\d{1,3}$/.test(value) && isSubagentLimit(Number(value)) ? Number(value) : undefined },
@@ -48,7 +48,7 @@ const refusals: Record<string, string> = {
 };
 
 function piValues(row: Data | undefined): PiSubagentValues {
-  const field = <T>(name: string, fallback: T): T => FIELDS.pi[name].read(row?.[name]) ? row![name] as T : fallback;
+  const field = <T>(name: string, fallback: T): T => FIELDS.pi![name].read(row?.[name]) ? row![name] as T : fallback;
   return { enabled: field('enabled', true), limit: field('limit', SUBAGENT_LIMIT.default), model: field<PiModelChoice>('model', 'parent') };
 }
 
@@ -171,22 +171,25 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     },
     async write(input: Record<string, unknown>, verify: () => void) {
       const { harness, field, value } = input;
-      if (Object.keys(input).length !== 3 || !isHarness(harness) || typeof field !== 'string' || !Object.hasOwn(FIELDS[harness], field) ||
+      const id = isHarness(harness) ? harness : undefined;
+      const fields = id ? FIELDS[id] : undefined;
+      if (Object.keys(input).length !== 3 || !id || !fields || typeof field !== 'string' || !Object.hasOwn(fields, field) ||
           typeof value !== 'string' || value.length > 64) throw new PfError('HTTP-400', '子代理设置请求无效。');
-      const parsed = FIELDS[harness][field].parse(value);
-      if (parsed === undefined) throw new PfError('HTTP-400', refusals[`${harness}.${field}`] ?? '子代理设置请求无效。');
+      const parsed = fields[field]!.parse(value);
+      if (parsed === undefined) throw new PfError('HTTP-400', refusals[`${id}.${field}`] ?? '子代理设置请求无效。');
       verify();
       if (!dataRoot) throw new PfError('HTTP-409', unsupported);
+      const rawField = field;
       const result = writing.then(async () => {
         const { rows, damaged } = loadSubagentSettings(state);
-        const next: Stored['rows'] = { ...rows, [harness]: { ...rows[harness], [field]: parsed } };
-        const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(next, { pi: harness === 'pi', claude: harness === 'claude' }, verify);
+        const next: Stored['rows'] = { ...rows, [id]: { ...rows[id], [rawField]: parsed } };
+        const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(next, { pi: id === 'pi', claude: id === 'claude' }, verify);
         // Published first: a setting the extension (or a Claude start) cannot read is not reported as saved.
         try {
           publishAll();
         } catch { throw new PfError('HTTP-503', saveFailure); }
         saveSubagentSettings(state, next, damaged);
-        return { ...snapshot(next, chain, effective, claudeEffective, types), saved: { harness, field, value } };
+        return { ...snapshot(next, chain, effective, claudeEffective, types), saved: { harness: id, field: rawField, value } };
       });
       writing = result.catch(() => undefined);
       return result;

@@ -3,7 +3,7 @@ name: polyforge
 description: "The harness's single install face, a pure intent-routing skill. Maps natural language to the 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, wrap, override, ops, msg, workflow, fleet, feedback), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
-  harnesses: [pi, claude]
+  harnesses: [pi, claude, antigravity]
 ---
 
 # polyforge routing skill
@@ -52,8 +52,10 @@ When filing a second ticket in the same area, 同一区域（同一组文件或�
 
 This skill ships in the host Bundle (`station/skills/polyforge`, beside the
 output-format and lane-authoring skills), and the station links it into the host's harnesses —
-Claude Code's `~/.claude/skills/polyforge` and pi's
-`~/.pi/agent/skills/polyforge` — zero copying. A Bundle switch swaps it;
+Claude Code's `~/.claude/skills/polyforge`, pi's
+`~/.pi/agent/skills/polyforge` and Antigravity's `~/.agents/skills/polyforge` —
+zero copying. Antigravity supports interactive sessions, Steps and the butler;
+one-shot tasks and draft chat are not offered there. A Bundle switch swaps it;
 the next harness session loads it. The station registers no hook and
 loads no extension from it: nothing runs when a session starts. There is
 no executor skill: the **project butler** reads the frozen lane and directs the run through the

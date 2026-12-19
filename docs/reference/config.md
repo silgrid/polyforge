@@ -172,20 +172,24 @@ A project uses the serving Cell's loaded config, not another hub's mapping.
 Candidates name the harness, model and optional effort (`<harness>:<model>[:<effort>]`).
 The registered harness ids and their accepted effort levels come from the
 single facts table (`harnessFacts` in `@polyforge/contract`); currently
-`pi` and `claude` are registered, and an unknown prefix or an effort the
-harness does not accept is refused. Keep the order and do not repeat
+`pi`, `claude` and `antigravity` are registered, and an unknown prefix or an
+effort the harness does not accept is refused. Antigravity candidates are
+`antigravity:<model>` with no separate effort: a strength ID such as
+`gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
 candidates. A step uses its own `models`, otherwise the project's `models`,
 otherwise `host.default_models`.
 
-The internal Antigravity account path (`packages/session/src/agy-account.ts`) is not a configured
-candidate: it queries `agy login --status` exit status and signs out with `agy logout` without
-reading credential files, displays only the official sign-in URL, and passes the pasted code only
-to the child's stdin. Managed agy commands, sessions, steps and tasks append
-`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` as internal constants, not
-configuration keys; the daemon allow-list and Pi/Claude environments are unchanged. The shared
-HOME keeps one login across interactive sessions, the butler, steps and tasks without copying
-tokens, and exposes agy global instructions and skills to steps too; `~/.gemini/AGENTS.md` and
-`~/.agents/skills` are internal path helpers pending device verification.
+Antigravity's account (`GET /api/settings/agy-account`, `GET`/`POST /api/settings/agy-login`,
+owner-only), installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are
+not configuration keys. The account path queries `agy login --status`, signs out with `agy logout`,
+never reads credential files, shows only the official sign-in URL and sends the pasted code only
+to child stdin; a paired device is refused and sends no agy account, login, install or update
+request. Managed agy commands, sessions, steps and tasks append
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` without changing the
+daemon allow-list or Pi/Claude environments. The shared HOME keeps one login across interactive
+sessions, the butler, steps and tasks without copying tokens, and exposes `~/.gemini/AGENTS.md`
+and `~/.agents/skills` to steps too. One-shot tasks and draft chat stay off (`task:false`,
+`draft:false`) until tool restriction is verified.
 `pf submit --models` replaces the project and step lists for that ticket.
 A ticket's explicit `pf override` model list wins for the named step's
 next dispatch. It does not change the model of a running conversation.

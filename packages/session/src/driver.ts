@@ -25,8 +25,8 @@ export type Dispatch = {
   secrets?: readonly string[];
 };
 export type EnvPolicy = Dispatch | { kind: 'interactive'; env?: Readonly<Record<string, string>> };
-/** Internal launch harnesses: the public candidate set plus the not-yet-registered managed agy path. */
-export type LaunchHarness = Harness | 'antigravity';
+/** The launch harnesses. */
+export type LaunchHarness = Harness;
 export { agyCommandEnv, agyManagedEnv };
 
 type TaskPolicy = Pick<Dispatch, 'env' | 'secrets'> & { kind: 'task' };

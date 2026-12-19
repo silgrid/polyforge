@@ -80,8 +80,13 @@ test('enforcement: every preset on both harnesses, with its strengths', T, () =>
       ask: { strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       guard: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
     },
+    antigravity: {
+      'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      ask: { strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      guard: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
+    },
   };
-  for (const harness of ['claude', 'pi'] as const) {
+  for (const harness of ['claude', 'pi', 'antigravity'] as const) {
     for (const id of presetIds) assert.deepEqual(enforcement(harness, presets[id]), want[harness][id], `${harness} ${id}`);
   }
 });

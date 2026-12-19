@@ -212,3 +212,22 @@ test('the defaults file keeps each row\'s point alone; a point this version cann
     pi: { requested: { model, effort: 'high' }, access: presets.ask }, claude: { access: presets.ask },
   });
 });
+
+test('Antigravity saves a model id without effort and reads it back after restart', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-defaults-agy-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
+  const models = [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }];
+  const adapters = { pi: unstarted, claude: unstarted,
+    antigravity: { ...unstarted, catalog: async () => ({ models, defaultModel: models[0] }) } };
+  const service = createSessionDefaults({ state, cwd: state, adapters });
+  const saved = await service.write({ harness: 'antigravity', field: 'model', value: 'gemini-4-neon-low' }, noop);
+  assert.deepEqual(saved.saved, { harness: 'antigravity', field: 'model', value: 'gemini-4-neon-low' });
+  const row = saved.harnessDefaults.find(item => item.harness === 'antigravity')!;
+  assert.deepEqual(row.modelOptions[0], { value: '', label: '沿用原生默认值 · Gemini 4 Neon Low' });
+  const restarted = createSessionDefaults({ state, cwd: state, adapters });
+  assert.deepEqual(restarted.initialOptions('antigravity'), { requested: { model: { id: 'gemini-4-neon-low' } } });
+  await assert.rejects(service.write({ harness: 'antigravity', field: 'effort', value: 'high' }, noop), { httpStatus: 409 });
+  assert.deepEqual(JSON.parse(await readFile(join(state, 'session-defaults.json'), 'utf8')),
+    { antigravity: { requested: { model: { id: 'gemini-4-neon-low' } } } });
+});

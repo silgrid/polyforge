@@ -345,7 +345,7 @@ function SessionRow({ row, hostTime, name, mine }: { row: DebugSessionRow; hostT
     <div className="debug-session-name">
       <strong>{name}</strong>
       {mine && <span className="debug-tag">本页</span>}
-      <span className="debug-tag">{row.harness === 'claude' ? 'Claude' : 'Pi'}</span>
+      <span className="debug-tag">{row.harness === 'claude' ? 'Claude' : row.harness === 'antigravity' ? 'Antigravity' : 'Pi'}</span>
       {row.locked && <span className="debug-tag" data-tone="warning">锁定</span>}
       {row.runtimeBusy && <span className="debug-tag" data-tone="warning">{sessionHoldLabels.runtimeBusy}</span>}
       {busy.map(label => <span key={label} className="debug-tag" data-tone="warning">{label}</span>)}

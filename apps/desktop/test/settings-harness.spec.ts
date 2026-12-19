@@ -82,6 +82,86 @@ test('Claude Code 登录: one primary while signed out, 重新登录 secondary o
   await expect(harnessPanel(page).locator('button[data-kind="primary"]:visible')).toHaveCount(1);
 });
 
+test('Antigravity 登录: list with its own tabs, one primary login, refresh rereads and the code submits', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+    antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
+  let loggedIn = false;
+  let accountReads = 0;
+  const posts: unknown[] = [];
+  const running = { id: 'agy-login-1', state: 'running',
+    output: '请打开 https://antigravity.google/oauth/authorize?response_type=code&client_id=fixture&state=fixture 完成授权。' };
+  await page.route('**/api/settings/agy-account', route => {
+    accountReads++;
+    return route.fulfill({ json: { available: true, loggedIn } });
+  });
+  await page.route('**/api/settings/agy-login?*', route => route.fulfill({ json: running }));
+  await page.route('**/api/settings/agy-login', route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ json: running });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await harnessButton(page, 'Antigravity').click();
+  await expect(detail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '环境变量', 'AGENTS.md']);
+  await expect(detail(page).getByRole('combobox')).toHaveCount(0);
+  const login = detail(page).getByRole('region', { name: 'Antigravity 登录', exact: true });
+  const start = login.getByRole('button', { name: '开始登录', exact: true });
+  await expect(start).toHaveAttribute('data-kind', 'primary');
+  await expect(login.getByRole('status').first()).toHaveText('未登录');
+  await expect.poll(() => accountReads).toBe(1);
+  loggedIn = true;
+  await pageRefresh(page).click();
+  await expect.poll(() => accountReads).toBe(2);
+  const again = login.getByRole('button', { name: '重新登录', exact: true });
+  await expect(again).toHaveAttribute('data-kind', 'secondary');
+  await again.click();
+  await expect(login.getByLabel('一次性授权输入', { exact: true })).toBeVisible();
+  await login.getByLabel('一次性授权输入', { exact: true }).fill('fixture-code');
+  await login.getByRole('button', { name: '提交', exact: true }).click();
+  await expect.poll(() => posts).toContainEqual({ action: 'input', id: 'agy-login-1', input: 'fixture-code' });
+});
+
+test('paired device: Antigravity mounts and switches with zero agy account/login/install/update requests, Pi stays usable', async ({ page, context }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+    antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
+  await page.goto('/');
+  await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: new URL(page.url()).origin }]);
+  await page.route('**/api/web-auth', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
+  const forbidden: string[] = [];
+  await page.route(url => ['/api/settings/agy-account', '/api/settings/agy-login'].includes(url.pathname), route => {
+    forbidden.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+    return route.fulfill({ json: { available: true, loggedIn: false } });
+  });
+  await page.route(url => url.pathname === '/api/harnesses', route => {
+    if (route.request().method() === 'POST') forbidden.push(`POST /api/harnesses ${route.request().postData()}`);
+    return route.fallback();
+  });
+  const mount = async () => {
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  };
+  await mount();
+  await harnessButton(page, 'Antigravity').click();
+  await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
+    .toContainText('请在主机电脑上操作 Antigravity 登录');
+  await expect(detail(page).getByRole('button', { name: /更新到最新版|初始化 Antigravity/ })).toHaveCount(0);
+  await harnessButton(page, 'Pi').click();
+  await expect(detail(page).getByRole('button', { name: '更新到最新版', exact: true })).toBeEnabled();
+  await harnessButton(page, 'Antigravity').click();
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await mount();
+  await harnessButton(page, 'Antigravity').click();
+  await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
+    .toContainText('请在主机电脑上操作 Antigravity 登录');
+  expect(forbidden).toEqual([]);
+});
+
 test.describe('at a place', () => {
   const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
     '<script type="module" src="/test/settings-place-fixture.tsx"></script></html>';

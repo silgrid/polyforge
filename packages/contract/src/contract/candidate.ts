@@ -9,6 +9,7 @@ export { candidateString, type CandidateHarness };
 /** The closed harness set. */
 export const Pi = candidateHarnesses[0];
 export const Claude = candidateHarnesses[1];
+export const Antigravity = candidateHarnesses[2];
 
 /** One parsed model candidate. */
 export interface Candidate {

@@ -88,9 +88,12 @@ test('TestHarnessStatusesNeverCarryValues: claude found and verified, set/unset 
   assert.equal(cl.background_tasks, 'disabled by the adapter (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, --tools allowlist)');
   assert.equal(hs.pi.found, false, 'a missing pi binary reported found');
   assert.equal(hs.pi.bin, '/nonexistent/pi');
+  assert.equal(hs.antigravity.found, false, 'a missing agy binary reported found');
+  assert.equal(hs.antigravity.bin, 'agy');
   assert.equal(cl.settings_env, undefined, 'no settings.json: the entry should be shapeless');
   assert.ok(!JSON.stringify(hs).includes('SENTINEL'), 'status carries a credential value');
   assertWireShape(hs.pi);
+  assertWireShape(hs.antigravity);
   assertWireShape(cl);
 
   await harnesses.statuses(cell); // cached: --version runs once per binary path + inode + mtime + ctime

@@ -101,7 +101,7 @@ export { draftChat, type DraftChatRequest, type DraftChatResult } from './src/dr
 export type SessionOptions = {
   state: string;
   workspace: string | (() => string);
-  adapters: Record<Harness, Adapter>;
+  adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
   /** Station-injected lookup of the next input for a live Step dispatch at a continuable response boundary. */
   takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
@@ -413,6 +413,7 @@ export function sessions(options: SessionOptions) {
           Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()),
             Number(env.PF_TOOL_WINDOW_MS) || 0, false)); // A host limit is not a lane override of the default.
           break;
+        case 'antigravity': break;
         default: {
           const unhandled: never = item.harness;
           throw new PfError('', `Unsupported harness: ${String(unhandled)}`);
@@ -760,7 +761,9 @@ export function sessions(options: SessionOptions) {
   /** Whether a harness can start now. */
   async function harnessAvailable(harness: Harness): Promise<boolean> {
     if (options.available) return options.available(harness);
-    try { return await options.adapters[harness].available(); }
+    const adapter = options.adapters[harness];
+    if (!adapter) return false;
+    try { return await adapter.available(); }
     catch { return false; }
   }
 
@@ -969,6 +972,7 @@ export function sessions(options: SessionOptions) {
       case 'set_harness_options':
         return await host.configureHarness(input.change, verify);
       case 'fork': {
+        if (session.harness === 'antigravity') throw refused(400, 'Antigravity does not support fork.', { accepted: false });
         const { entryId } = input;
         if (!validId(entryId)) throw refused(400, 'Invalid fork point.', { accepted: false });
         const pending = host.fork(forkVerify => forkSession(store, session, entryId as string, () => {
@@ -1022,7 +1026,8 @@ export function sessions(options: SessionOptions) {
     busyHolds, rows, ensure, removeUnused, patch, erase, background, worktrees, command,
     contextUsage: (_principal: Principal, { id }: Ref) => session(id).contextUsage,
     subscribe: (_principal: Principal, { id }: Ref, listener: (event: Record<string, unknown>) => void) => active(id).subscribe(listener),
-    probe: (_principal: Principal, { harness }: { harness: Harness }) => options.adapters[harness].available().catch(refusal),
+    probe: (_principal: Principal, { harness }: { harness: Harness }) =>
+    options.adapters[harness]?.available().catch(refusal) ?? Promise.reject(new PfError('', `Harness adapter is unavailable: ${harness}`)),
   };
 }
 export type Sessions = ReturnType<typeof sessions>;

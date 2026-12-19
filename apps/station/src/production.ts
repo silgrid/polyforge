@@ -5,7 +5,8 @@ import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/exe
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { createClaudeAdapter, createHarnesses, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/service';
+import { createAntigravityAdapter, createClaudeAdapter, createHarnesses, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/service';
+import { agyManifestUrl, createAgyInstaller } from '@polyforge/host/station';
 import { piVariables, type Config } from '@polyforge/settings/service';
 import { assembleCalls } from './assemble.ts';
 import { createEngine, EngineRefusal, type EngineHost, type EngineLaunch, type EngineOptions } from './engine/index.ts';
@@ -30,11 +31,14 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     retry: () => schedule(engineRetrySoonMs) });
   config.engineDown = () => current ? undefined : engineDownText(down);
   const roots = workspaceRootsOf(file);
-  const harnesses = createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
+  const harnesses = createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots,
+    agyInstaller: createAgyInstaller({ workspace: config.workspace, registeredWorkspaces: roots,
+      manifestUrl: agyManifestUrl(process.platform, process.arch) }) });
   const piEnv = () => piVariables(config.state);
   const adapters: Record<Harness, Adapter> = {
     pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv, roots),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
+    antigravity: createAntigravityAdapter(() => harnesses.executable('antigravity')),
   };
   if (launch) config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
   const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log, env: opts.env });

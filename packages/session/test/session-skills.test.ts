@@ -22,8 +22,8 @@ async function setup(t: TestContext) {
     await writeFile(join(skill, 'SKILL.md'), `---\nname: polyforge\ndescription: ${id}\n---\n`);
     return skill;
   }
-  const [claude, pi] = skillTargets(home);
-  return { root, releases, home, release, claude, pi };
+  const [claude, pi, agy] = skillTargets(home);
+  return { root, releases, home, release, claude, pi, agy };
 }
 
 /** The release's output-format skill (skills/output-format of the commit that built bin/pf), beside its polyforge skill. */
@@ -34,18 +34,19 @@ async function outputFormat(skill: string) {
   return dir;
 }
 
-test('the skill is linked for Claude and Pi at their user-level skill directories, and a second start changes nothing', async t => {
-  const { home, release, claude, pi } = await setup(t);
+test('the skill is linked for Claude, Pi and Antigravity at their user-level skill directories, and a second start changes nothing', async t => {
+  const { home, release, claude, pi, agy } = await setup(t);
   assert.equal(claude, join(home, '.claude', 'skills', 'polyforge'));
   assert.equal(pi, join(home, '.pi', 'agent', 'skills', 'polyforge'));
+  assert.equal(agy, join(home, '.agents', 'skills', 'polyforge'));
   const skill = await release('11111111-1111-4111-8111-111111111111');
-  assert.deepEqual(await linkSessionSkills({ skill, home }), [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'linked' }]);
-  for (const target of [claude, pi]) {
+  assert.deepEqual(await linkSessionSkills({ skill, home }), [claude, pi, agy].map(target => ({ target, outcome: 'linked' })));
+  for (const target of [claude, pi, agy]) {
     assert.equal(await readlink(target), skill);
     assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /name: polyforge/);
   }
   assert.equal((await lstat(join(home, '.claude'))).mode & 0o777, 0o700);
-  assert.deepEqual(await linkSessionSkills({ skill, home }), [{ target: claude, outcome: 'current' }, { target: pi, outcome: 'current' }]);
+  assert.deepEqual(await linkSessionSkills({ skill, home }), [claude, pi, agy].map(target => ({ target, outcome: 'current' })));
   assert.equal(skillIssue(await linkSessionSkills({ skill, home }), home), undefined);
 });
 
@@ -57,7 +58,7 @@ test('Claude and Pi discover the same lane-authoring skill shipped by the Pi pac
   await mkdir(dir);
   await writeFile(join(dir, 'SKILL.md'), await readFile(source));
   await linkSessionSkills({ home, skill });
-  for (const base of ['.claude/skills', '.pi/agent/skills']) {
+  for (const base of ['.claude/skills', '.pi/agent/skills', '.agents/skills']) {
     const target = join(home, base, 'lane-authoring');
     assert.equal(await readlink(target), dir);
     assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /^---\nname: lane-authoring\ndescription: .+\n---\n/);
@@ -67,24 +68,25 @@ test('Claude and Pi discover the same lane-authoring skill shipped by the Pi pac
 });
 
 test('a Bundle switch moves the links to the new release, also when the old one was pruned', async t => {
-  const { home, release, claude, pi } = await setup(t);
+  const { home, release, claude, pi, agy } = await setup(t);
   const first = await release('11111111-1111-4111-8111-111111111111');
   const second = await release('22222222-2222-4222-8222-222222222222');
   await linkSessionSkills({ skill: first, home });
-  assert.deepEqual(await linkSessionSkills({ skill: second, home }), [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'linked' }]);
+  assert.deepEqual(await linkSessionSkills({ skill: second, home }), [claude, pi, agy].map(target => ({ target, outcome: 'linked' })));
   assert.equal(await readlink(claude), second);
   assert.equal(await readlink(pi), second);
+  assert.equal(await readlink(agy), second);
   // The runtime prunes releases it does not keep: a dangling link of this workstation still moves.
   await rm(join(second, '..', '..', '..'), { recursive: true });
   const third = await release('33333333-3333-4333-8333-333333333333');
-  assert.deepEqual((await linkSessionSkills({ skill: third, home })).map(link => link.outcome), ['linked', 'linked']);
+  assert.deepEqual((await linkSessionSkills({ skill: third, home })).map(link => link.outcome), ['linked', 'linked', 'linked']);
   assert.equal(await readlink(claude), third);
   // No temporary link is left beside the targets.
   assert.deepEqual(await readdir(join(home, '.claude', 'skills')), ['polyforge']);
 });
 
 test("the operator's own entries are never replaced, and the settings note names them", async t => {
-  const { root, home, release, claude, pi } = await setup(t);
+  const { root, home, release, claude, pi, agy } = await setup(t);
   const skill = await release('11111111-1111-4111-8111-111111111111');
   // Claude: a copied directory; Pi: a link to a checkout outside the Bundle releases with the same tail.
   await mkdir(claude, { recursive: true });
@@ -93,12 +95,14 @@ test("the operator's own entries are never replaced, and the settings note names
   await mkdir(own, { recursive: true });
   await mkdir(join(pi, '..'), { recursive: true });
   await symlink(own, pi);
+  await mkdir(join(agy, '..'), { recursive: true });
+  await symlink(own, agy);
   const links = await linkSessionSkills({ skill, home });
-  assert.deepEqual(links, [{ target: claude, outcome: 'kept' }, { target: pi, outcome: 'kept' }]);
+  assert.deepEqual(links, [claude, pi, agy].map(target => ({ target, outcome: 'kept' })));
   assert.equal(await readFile(join(claude, 'SKILL.md'), 'utf8'), 'operator copy\n');
   assert.equal(await readlink(pi), own);
   const note = skillIssue(links, home);
-  assert.match(note ?? '', /~\/\.claude\/skills\/polyforge、~\/\.pi\/agent\/skills\/polyforge 已存在且非主机建立/);
+  assert.match(note ?? '', /~\/\.claude\/skills\/polyforge、~\/\.pi\/agent\/skills\/polyforge、~\/\.agents\/skills\/polyforge 已存在且非主机建立/);
 
   // A link of this workstation that is not the skill directory itself (another file of a release) is the operator's too.
   await rm(pi);
@@ -107,13 +111,13 @@ test("the operator's own entries are never replaced, and the settings note names
 });
 
 test('a target the station cannot write is reported, and nothing happens without a bundled skill', async t => {
-  const { root, home, release, claude, pi } = await setup(t);
+  const { root, home, release, claude, pi, agy } = await setup(t);
   // `~/.pi/agent/skills` is a file, so the Pi link cannot be made; Claude still gets its link.
   await mkdir(join(home, '.pi', 'agent'), { recursive: true });
   await writeFile(join(home, '.pi', 'agent', 'skills'), 'not a directory\n');
   const skill = await release('11111111-1111-4111-8111-111111111111');
   const links = await linkSessionSkills({ skill, home });
-  assert.deepEqual(links, [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'failed' }]);
+  assert.deepEqual(links, [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'failed' }, { target: agy, outcome: 'linked' }]);
   assert.match(skillIssue(links, home) ?? '', /无法建立 ~\/\.pi\/agent\/skills\/polyforge/);
 
   // Run from source (no skills/ next to the service) or a release without the skill: no link, no note.
@@ -127,19 +131,20 @@ test('a target the station cannot write is reported, and nothing happens without
 });
 
 test('the output-format skill is linked beside the routing skill, moves with a Bundle switch and goes with a release without it', async t => {
-  const { home, release, claude, pi } = await setup(t);
-  const [claudeFormat, piFormat] = skillTargets(home, 'output-format');
+  const { home, release, claude, pi, agy } = await setup(t);
+  const [claudeFormat, piFormat, agyFormat] = skillTargets(home, 'output-format');
   assert.equal(claudeFormat, join(home, '.claude', 'skills', 'output-format'));
   assert.equal(piFormat, join(home, '.pi', 'agent', 'skills', 'output-format'));
+  assert.equal(agyFormat, join(home, '.agents', 'skills', 'output-format'));
   const first = await release('11111111-1111-4111-8111-111111111111');
   const firstFormat = await outputFormat(first);
-  const all = [claude, pi, claudeFormat, piFormat];
+  const all = [claude, pi, agy, claudeFormat, piFormat, agyFormat];
   assert.deepEqual(await linkSessionSkills({ skill: first, home }), all.map(target => ({ target, outcome: 'linked' })));
-  for (const target of [claudeFormat, piFormat]) {
+  for (const target of [claudeFormat, piFormat, agyFormat]) {
     assert.equal(await readlink(target), firstFormat);
     assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /name: output-format/);
   }
-  assert.deepEqual((await linkSessionSkills({ skill: first, home })).map(link => link.outcome), Array(4).fill('current'));
+  assert.deepEqual((await linkSessionSkills({ skill: first, home })).map(link => link.outcome), Array(6).fill('current'));
 
   // Upgrade: the next release's station moves both skills' links to its own copies.
   const second = await release('22222222-2222-4222-8222-222222222222');
@@ -147,15 +152,17 @@ test('the output-format skill is linked beside the routing skill, moves with a B
   assert.deepEqual(await linkSessionSkills({ skill: second, home }), all.map(target => ({ target, outcome: 'linked' })));
   assert.equal(await readlink(claudeFormat), secondFormat);
   assert.equal(await readlink(piFormat), secondFormat);
+  assert.equal(await readlink(agyFormat), secondFormat);
 
   // A release that stops shipping it takes this workstation's links away, also dangling ones into a pruned release;
   // the routing skill's links move as before and nothing is left beside them.
   await rm(join(second, '..', '..', '..'), { recursive: true });
   const third = await release('33333333-3333-4333-8333-333333333333');
-  assert.deepEqual(await linkSessionSkills({ skill: third, home }), [claude, pi].map(target => ({ target, outcome: 'linked' })));
-  for (const target of [claudeFormat, piFormat]) await assert.rejects(lstat(target), { code: 'ENOENT' });
+  assert.deepEqual(await linkSessionSkills({ skill: third, home }), [claude, pi, agy].map(target => ({ target, outcome: 'linked' })));
+  for (const target of [claudeFormat, piFormat, agyFormat]) await assert.rejects(lstat(target), { code: 'ENOENT' });
   assert.deepEqual(await readdir(join(home, '.claude', 'skills')), ['polyforge']);
   assert.deepEqual(await readdir(join(home, '.pi', 'agent', 'skills')), ['polyforge']);
+  assert.deepEqual(await readdir(join(home, '.agents', 'skills')), ['polyforge']);
   // The next release that ships it links it again.
   const fourth = await release('44444444-4444-4444-8444-444444444444');
   const fourthFormat = await outputFormat(fourth);
@@ -165,7 +172,7 @@ test('the output-format skill is linked beside the routing skill, moves with a B
 
 test("an operator's own output-format skill is kept, named in the settings note, and left alone by a release without it", async t => {
   const { root, home, release } = await setup(t);
-  const [claudeFormat, piFormat] = skillTargets(home, 'output-format');
+  const [claudeFormat, piFormat, agyFormat] = skillTargets(home, 'output-format');
   const skill = await release('11111111-1111-4111-8111-111111111111');
   await outputFormat(skill);
   // Claude: the operator's own copy; Pi: a link to the operator's checkout of the skill.
@@ -175,22 +182,25 @@ test("an operator's own output-format skill is kept, named in the settings note,
   await mkdir(own, { recursive: true });
   await mkdir(join(piFormat, '..'), { recursive: true });
   await symlink(own, piFormat);
+  await mkdir(join(agyFormat, '..'), { recursive: true });
+  await symlink(own, agyFormat);
   const links = await linkSessionSkills({ skill, home });
-  assert.deepEqual(links.slice(2), [{ target: claudeFormat, outcome: 'kept' }, { target: piFormat, outcome: 'kept' }]);
-  assert.match(skillIssue(links, home) ?? '', /~\/\.claude\/skills\/output-format、~\/\.pi\/agent\/skills\/output-format 已存在且非主机建立/);
+  assert.deepEqual(links.slice(3), [{ target: claudeFormat, outcome: 'kept' }, { target: piFormat, outcome: 'kept' }, { target: agyFormat, outcome: 'kept' }]);
+  assert.match(skillIssue(links, home) ?? '', /~\/\.claude\/skills\/output-format、~\/\.pi\/agent\/skills\/output-format、~\/\.agents\/skills\/output-format 已存在且非主机建立/);
 
   const without = await release('22222222-2222-4222-8222-222222222222');
   await linkSessionSkills({ skill: without, home });
   assert.equal(await readFile(join(claudeFormat, 'SKILL.md'), 'utf8'), 'operator copy\n');
   assert.equal(await readlink(piFormat), own);
+  assert.equal(await readlink(agyFormat), own);
 });
 
-test('the internal Antigravity skill location is a pure target and is not linked by default', async t => {
-  const { home, release } = await setup(t);
-  const skill = await release('agy-pending');
+test('Antigravity skills are linked under ~/.agents/skills beside Claude and Pi', async t => {
+  const { home, release, agy } = await setup(t);
+  const skill = await release('agy-public');
   assert.equal(agySkillDirectory, '.agents/skills');
-  assert.equal(agySkillTarget(home), join(home, '.agents', 'skills', 'polyforge'));
-  assert.deepEqual(skillTargets(home), [join(home, '.claude', 'skills', 'polyforge'), join(home, '.pi', 'agent', 'skills', 'polyforge')]);
+  assert.equal(agySkillTarget(home), agy);
+  assert.deepEqual(skillTargets(home), [join(home, '.claude', 'skills', 'polyforge'), join(home, '.pi', 'agent', 'skills', 'polyforge'), agy]);
   await linkSessionSkills({ skill, home });
-  await assert.rejects(lstat(join(home, '.agents')), { code: 'ENOENT' });
+  assert.equal(await readlink(agy), skill);
 });

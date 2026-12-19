@@ -56,7 +56,7 @@ export function candidateEffort(candidate: string) {
 /** A candidate's model without its effort: `pi:prov/model:high` → `pi:prov/model`; `pi:prov/qwen3:32b` stays whole. */
 export const candidateModel = (candidate: string) => candidateEffort(candidate) ? candidate.slice(0, candidate.lastIndexOf(':')) : candidate;
 
-const harnessNames: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
+const harnessNames: Record<string, string> = { claude: 'Claude Code', antigravity: 'Antigravity', codex: 'Codex' };
 
 /** A Pi provider as a page names it: a managed connection by its name (the host's providerName), else its own key. */
 export const connectionName = (provider: string, providerName?: string) => providerName ?? (internalProvider(provider) ? 'Pi' : provider);
@@ -71,6 +71,8 @@ export function connectedModels(catalogs: SettingsHarnessCatalogs | undefined): 
       name: model.name || model.id, connection: connectionName(model.provider, model.providerName) }] : []),
     ...(catalogs?.claude ?? []).map(model => ({ model: model.id, candidate: `claude:${model.id}`, name: model.name || model.id,
       connection: harnessNames.claude })),
+    ...(catalogs?.antigravity ?? []).map(model => ({ model: model.id, candidate: `antigravity:${model.id}`,
+      name: model.name || model.id, connection: harnessNames.antigravity })),
   ];
 }
 

@@ -140,12 +140,18 @@ test('what cannot be edited here is said and left alone; a malformed save is ref
   assert.match(service.read().claude.error ?? '', /256 KiB/);
 });
 
-test('the internal Antigravity instructions location is a pure isolated path and writes nothing', async t => {
+test('Antigravity instructions live at ~/.gemini/AGENTS.md and are read and written like the others', async t => {
   const fx = await isolated(t);
   assert.equal(agyInstructionsLocation.shown, '~/.gemini/AGENTS.md');
   assert.equal(agyInstructionsPath(fx.home), join(fx.home, '.gemini', 'AGENTS.md'));
   await assert.rejects(lstat(join(fx.home, '.gemini')), { code: 'ENOENT' });
-  assert.deepEqual(serviceKeys(createHarnessInstructions().read()), ['claude', 'pi']);
+  const service = createHarnessInstructions();
+  const read = service.read();
+  assert.deepEqual(serviceKeys(read), ['antigravity', 'claude', 'pi']);
+  assert.equal(read.antigravity.file, '~/.gemini/AGENTS.md');
+  const saved = service.write({ harness: 'antigravity', content: '# Antigravity rules\n', version: read.antigravity.version });
+  assert.equal(saved.antigravity.content, '# Antigravity rules\n');
+  assert.equal(await readFile(agyInstructionsPath(fx.home), 'utf8'), '# Antigravity rules\n');
 });
 
 function serviceKeys(value: object) { return Object.keys(value).sort(); }

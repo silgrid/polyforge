@@ -5,7 +5,7 @@ import { claudeIsolationEnv } from '@polyforge/contract/host';
 import { PfError, errorText, startErrorText } from '@polyforge/kernel';
 import { launchEnvironment } from './driver.ts';
 import { attachOnce, MaxLineBytes, type Stdio } from './frame/index.ts';
-import { antigravityFacts, antigravityId, effortArgs } from './harness/index.ts';
+import { effortArgs } from './harness/index.ts';
 import { claudeIsolationArgs, claudeToolArgs, nodeCompileCacheDir, startHarness, withEnv, type Derivation } from './runtime/spawn/index.ts';
 
 export type DraftChatRequest = {
@@ -38,6 +38,7 @@ function buildArgs(candidate: Candidate, system: string): string[] {
       return ['-p', '--mode', 'json', '--no-session', '--offline', '--no-extensions', '--no-approve', '--no-mcp',
         '--no-skills', '--no-prompt-templates', '--no-tools', '--no-context-files',
         ...model, ...effort, '--system-prompt', system];
+    case 'antigravity': throw new Error('Unsupported draft harness: antigravity');
     default: {
       const unhandled: never = candidate.harness;
       throw new Error(`Unsupported draft harness: ${String(unhandled)}`);
@@ -51,6 +52,7 @@ function buildEnv(harness: CandidateHarness, baseEnv: NodeJS.ProcessEnv, additio
   switch (harness) {
     case 'claude': return withEnv(env, claudeIsolationEnv());
     case 'pi': return env;
+    case 'antigravity': throw new Error('Unsupported draft harness: antigravity');
     default: {
       const unhandled: never = harness;
       throw new Error(`Unsupported draft harness: ${String(unhandled)}`);
@@ -307,13 +309,6 @@ export async function draftChat(request: DraftChatRequest): Promise<DraftChatRes
     isolated = await isolatedState(request.state, request.cwd);
     for (const raw of request.candidates) {
       request.signal.throwIfAborted();
-      const trimmed = raw.trim();
-      const prefix = trimmed.includes(':') ? trimmed.slice(0, trimmed.indexOf(':')).trim() : '';
-      if (prefix === antigravityId && !antigravityFacts.uses.draft) {
-        failures.push(`${trimmed}（harness 不支持草稿对话）`);
-        skippedDraftHarness = true;
-        continue;
-      }
       const read = readCandidate(raw);
       if (!read.ok) {
         failures.push(`${raw}（候选无效：${read.refusal}）`);
@@ -322,6 +317,7 @@ export async function draftChat(request: DraftChatRequest): Promise<DraftChatRes
       const candidate: Candidate = { harness: read.harness, model: read.model, effort: read.effort };
       if (!harnessFacts[candidate.harness].uses.draft) {
         failures.push(`${candidateString(candidate)}（harness 不支持草稿对话）`);
+        skippedDraftHarness = true;
         continue;
       }
       const label = candidateString(candidate);

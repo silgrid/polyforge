@@ -1217,7 +1217,9 @@ pf task queue [--q <keyword>] [--json]   (a running task only)
 ```
 
 A task is ONE fresh harness agent started from a prompt (no session
-reuse, no resume), id `task_` + 16 hex. It walks the project's
+reuse, no resume), id `task_` + 16 hex. Antigravity is not a task candidate
+(`task:false`); task chains skip or refuse it until tool restriction is
+verified. It walks the project's
 task candidates by the step's own rule: a transient failure (a rate
 limit, an unavailable upstream — the step's classification, the Host's
 added patterns included) runs the same candidate again after 1 s, then

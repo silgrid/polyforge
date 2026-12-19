@@ -67,7 +67,7 @@ export class AgyAccount {
   private readonly loginTimeoutMs: number;
   private readonly select: () => string | undefined;
 
-  /** `select`: the Antigravity command to run (the internal harness path); none when it answers undefined. */
+  /** `select`: the Antigravity command to run; none when it answers undefined. */
   constructor(ownerActive: (token: string) => boolean, loginTimeoutMs = 10 * 60_000, select: () => string | undefined) {
     this.ownerActive = ownerActive;
     this.loginTimeoutMs = loginTimeoutMs;

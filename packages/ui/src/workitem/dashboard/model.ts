@@ -92,7 +92,7 @@ export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
   stale: '持有机器已失联', parked: '搁置', throttled: '限流中', paused: '暂停',
 };
 
-const harnessNames: Readonly<Record<string, string>> = { pi: 'Pi', claude: 'Claude Code' };
+const harnessNames: Readonly<Record<string, string>> = { pi: 'Pi', claude: 'Claude Code', antigravity: 'Antigravity' };
 /** A live face's harness and model, `Claude Code · claude-opus-5-5`; the harness alone runs its default model. */
 export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
   if (!live?.harness && !live?.model) return;

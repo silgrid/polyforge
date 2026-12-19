@@ -16,7 +16,7 @@ export type ButlerPending = {
 export type ButlerRow = {
   cell: string; project: string; state: ButlerState; reason?: string;
   /** The butler's host session: not a row of the session list, opened by id. */
-  sessionId?: string; harness?: 'pi' | 'claude'; model?: string;
+  sessionId?: string; harness?: 'pi' | 'claude' | 'antigravity'; model?: string;
   /** The session's generation: a handover starts the next one. */
   generation: number;
   context?: { used: number; threshold: number };

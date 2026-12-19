@@ -402,10 +402,12 @@ export function createFixture({ tls, assets } = {}) {
     if (options.timestamp && rows.has('seed-pi')) rows.get('seed-pi').context[0].timestamp = options.timestamp;
     next = 0;
     // Each harness's install (GET/POST /api/harnesses), the only source of whether Claude Code can run. Without
-    // `harnesses`, Pi is installed and Claude Code is as `claude` says (default true; `unknown`: the read fails).
+    // `harnesses`, Pi is installed, Claude Code is as `claude` says (default true; `unknown`: the read fails), and
+    // Antigravity is missing unless named.
     const claude = options.claude ?? true;
-    harnesses = options.harnesses || claude !== 'unknown' ? new Map(['pi', 'claude'].map(id => {
-      const initial = options.harnesses ? options.harnesses[id] : id === 'pi' || claude === true ? 'ready' : 'missing';
+    harnesses = options.harnesses || claude !== 'unknown' ? new Map(['pi', 'claude', 'antigravity'].map(id => {
+      const initial = options.harnesses ? options.harnesses[id]
+        : id === 'antigravity' ? 'missing' : id === 'pi' || claude === true ? 'ready' : 'missing';
       return [id, typeof initial === 'object' ? { id, ...initial } : { id, state: initial ?? 'missing' }];
     })) : undefined;
     // The host's npm registry for the harnesses (GET/POST /api/harnesses `registry`): npmmirror unless a test says.
@@ -540,7 +542,7 @@ export function createFixture({ tls, assets } = {}) {
         lastEvent: null, lastExit: null }));
     const { writes = { count: 0 }, ...flags } = debugOptions.holds ?? {};
     const holds = { writes: { count: writes.count, oldest: writes.oldestAgeMs === undefined ? null : { route: '/api/agent/:id', since: now - writes.oldestAgeMs } },
-      harnesses: false, terminals: running > 0, claudeAccount: false, github: false, ...flags };
+      harnesses: false, terminals: running > 0, claudeAccount: false, agyAccount: false, github: false, ...flags };
     return { version: 2, now, service: { startedAt: now - 3_600_000, maintenance: false }, holds,
       streams: { max: 64, heartbeatMs: 2_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },
       terminals: { running, detached: 0, max: 8 }, sessions: { rows: sessions, omitted: 0 } };

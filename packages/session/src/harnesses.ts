@@ -36,7 +36,7 @@ const labels = Object.fromEntries(candidateHarnesses.map(id => [id, harnessFacts
  * The oldest supported release of each harness, within its major version (Pi 1.x, Claude Code 2.x): the adapters
  * are tested from Pi 1.4.0 on, and Claude Code 2.1.326 is the first that answers `get_context_usage`.
  */
-export const minimumHarnessVersions: Readonly<Record<Harness, string>> = { pi: '1.4.0', claude: '2.1.326' };
+export const minimumHarnessVersions: Readonly<Record<Harness, string>> = { pi: '1.4.0', claude: '2.1.326', antigravity: minimumAgyVersion };
 export { minimumAgyVersion };
 export type { AgyInstallInput, AgyInstallResult, AgyInstaller };
 const antigravityId = 'antigravity' as const;
@@ -162,6 +162,7 @@ const piPackage: Package = { name: '@earendil-works/pi-coding-agent', binary: 'd
 function packageFor(id: Harness): Package | undefined {
   switch (id) {
     case 'pi': return piPackage;
+    case 'antigravity': return undefined;
     case 'claude':
       // The workstation runtime is Linux/glibc. Use the native package directly so
       // the wrapper's postinstall script is unnecessary; it declares no command, so
@@ -203,7 +204,7 @@ type Installer = (target: { spec: string; registry: string; npm: string; path: s
 /** A release on the chosen registry: its version and the Node it asks for (engines.node). */
 type Release = { version: string; engines?: string };
 
-const releaseMajor: Readonly<Record<Harness, string>> = { pi: '1', claude: '2' };
+const releaseMajor: Partial<Readonly<Record<Harness, string>>> = { pi: '1', claude: '2' };
 
 /** A stable release of the harness's own major version (Pi 1.x, Claude Code 2.x); unknown ids are refused. */
 function releaseVersion(id: Harness, version: unknown): version is string {
@@ -256,7 +257,7 @@ function executableFile(candidate: string): string | undefined {
 }
 
 /** PF_STATION_PI / PF_STATION_CLAUDE name a harness the workstation does not manage (tests, development). */
-const overrideEnv: Readonly<Record<Harness, string>> = { pi: 'PF_STATION_PI', claude: 'PF_STATION_CLAUDE' };
+const overrideEnv: Readonly<Record<Harness, string>> = { pi: 'PF_STATION_PI', claude: 'PF_STATION_CLAUDE', antigravity: 'PF_STATION_AGY' };
 function overrideOf(id: Harness): string | undefined {
   const name = overrideEnv[id];
   return name ? process.env[name]?.trim() || undefined : undefined;
@@ -291,6 +292,7 @@ function versionArgs(id: Harness): readonly string[] {
   switch (id) {
     case 'pi': return ['--offline', '--version'];
     case 'claude': return ['--version'];
+    case 'antigravity': return ['--version'];
     default: {
       const unhandled: never = id;
       throw new Error(`Unsupported harness: ${String(unhandled)}`);
@@ -333,6 +335,7 @@ function replyVersion(id: Harness, reply: VersionReply): string | undefined {
   switch (id) {
     case 'pi': version = /^(\d+\.\d+\.\d+)$/.exec(text)?.[1]; break;
     case 'claude': version = /^(\d+\.\d+\.\d+)(?: \(Claude Code\))?$/.exec(text)?.[1]; break;
+    case 'antigravity': version = /^(?:agy\s+)?(\d+\.\d+\.\d+)/.exec(text)?.[1]; break;
     default: return undefined;
   }
   // A release older than the minimum is reported as such; anything else is no harness.
@@ -576,6 +579,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     if (!isCandidateHarness(id)) return undefined;
     const override = overrideOf(id);
     if (override) return overrideExecutable(override);
+    if (id === antigravityId) return agyExecutable();
     const bin = executableFile(command(id));
     return bin && separate() && !conflictOf(bin) ? bin : undefined;
   };
@@ -618,11 +622,16 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
    * `ready`, by the same probe, which one executable revision shares while it runs. Never rejects.
    */
   async function ready(id: Harness): Promise<boolean> {
+    if (id === antigravityId) {
+      const bin = agyExecutable();
+      return !!bin && supportedAgyVersion(await agyVersionOf(bin));
+    }
     const bin = executable(id);
     return !!bin && supportedVersion(id, await inspect(id, bin));
   }
 
   async function status(id: Harness): Promise<Row> {
+    if (id === antigravityId) return agyStatus() as unknown as Row;
     const active = installing(id);
     if (active) return active;
     const row = await detected(id);
@@ -698,8 +707,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     if (foreign(id)) return foreignInstall(id);
   }
 
-  // Internal Antigravity path: id antigravity, command agy, managed under ~/.local/share/pf-antigravity. It is not
-  // part of snapshot() or executable(id); the host injects the installer and a later release exposes it.
+  // Antigravity: id antigravity, command agy, managed under ~/.local/share/pf-antigravity.
   const agyCommandPath = () => join(prefix, 'bin', agyCommand);
   function agySource(): AntigravitySource | undefined {
     const target = agyCommandPath();
@@ -848,6 +856,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   async function initialize(id: Harness, authorize: () => void): Promise<void> {
+    if (id === antigravityId) return agyInitialize(authorize);
     if (jobs.has(id)) return;
     const current = await detected(id);
     authorize();
@@ -885,6 +894,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   async function update(id: Harness, authorize: () => void): Promise<void> {
+    if (id === antigravityId) return agyUpdateRun(authorize);
     if (jobs.has(id)) return;
     const current = await detected(id);
     authorize();
@@ -946,7 +956,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
    * Cell's claude steps run on it, its OAuth login (.credentials.json) stat'ed, never read — and, when its binary
    * resolves, its version against minimumHarnessVersions.claude.
    */
-  async function statuses(cell: HarnessCell): Promise<{ pi: cli.HarnessStatus; claude: cli.HarnessStatus }> {
+  async function statuses(cell: HarnessCell): Promise<{ pi: cli.HarnessStatus; claude: cli.HarnessStatus; antigravity: cli.HarnessStatus }> {
     const pi: cli.HarnessStatus = { bin: cell.piBin || 'pi', found: false };
     const piPath = lookPathSync(pi.bin, process.env.PATH ?? '');
     if (piPath !== null) Object.assign(pi, { found: true, path: piPath });
@@ -972,7 +982,14 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       Object.assign(cl, { found: true, path: claudePath, version, version_error: error, min_version: minimum,
         verified: claudeVersionAtLeast(version, minimum) });
     }
-    return { pi: omitEmpty(pi), claude: omitEmpty(cl) };
+    const agy: cli.HarnessStatus = { bin: agyCommand, found: false };
+    const agyPath = executable(antigravityId);
+    if (agyPath) {
+      const version = await agyVersionOf(agyPath);
+      Object.assign(agy, { found: true, path: agyPath, ...(version ? { version } : {}),
+        min_version: minimumAgyVersion, verified: supportedAgyVersion(version) });
+    }
+    return { pi: omitEmpty(pi), claude: omitEmpty(cl), antigravity: omitEmpty(agy) };
   }
 
   async function close() {

@@ -81,6 +81,7 @@ function load(harness: EnvHarness, state: string): Side {
   switch (harness) {
     case 'claude': file = readNative(claudePath()); key = 'env'; break;
     case 'pi': file = readNative(piPath(state)); key = 'pi'; break;
+    case 'antigravity': throw invalid('Antigravity 暂不支持在主机环境变量中配置。');
     default: {
       const unhandled: never = harness;
       throw invalid(`不支持的 Harness：${String(unhandled)}`);

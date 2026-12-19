@@ -117,7 +117,7 @@ test('a task refuses ACP protocols and never falls back to Pi or reuses session 
   assert.match(acp.err?.message ?? '', /task does not support acp: ACP session decoding is not reused for tasks/);
   for (const harness of ['agy', 'antigravity']) {
     const out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness, model: 'm', effort: '' } });
-    assert.match(out.err?.message ?? '', /cannot report token usage/);
+    assert.match(out.err?.message ?? '', harness === 'antigravity' ? /Antigravity does not support task/ : /cannot report token usage/);
   }
   assert.equal(existsSync(marker), false);
   await assert.rejects(r.innerArgv({ harness: 'acp', model: 'm', effort: '' }), /task does not support acp/);

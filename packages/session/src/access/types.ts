@@ -9,8 +9,8 @@ import type { CandidateHarness } from '@polyforge/contract';
 
 /** The harnesses a point compiles to. */
 export type Harness = CandidateHarness;
-/** Internal access matrix harnesses: the public set plus the not-yet-public Antigravity path. */
-export type AccessHarness = Harness | 'antigravity';
+/** The access matrix harnesses. */
+export type AccessHarness = Harness;
 
 /** full: act directly; edits: edit files directly, ask before a command; ask: ask before an edit or a command (reads never ask). */
 export type Autonomy = 'full' | 'edits' | 'ask';

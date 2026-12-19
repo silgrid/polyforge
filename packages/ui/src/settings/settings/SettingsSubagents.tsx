@@ -143,7 +143,7 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
         </>}
     </Section>
     {snapshot?.types && !blocked && <Section id="types" title="可用类型" scope="host">
-      <SubagentTypesSection types={snapshot.types} harness={harness} save={saveType} />
+      <SubagentTypesSection types={snapshot.types} harness={harness === 'antigravity' ? 'claude' : harness} save={saveType} />
       {phone && <Help>在电脑上编辑自定义类型。</Help>}
     </Section>}
   </>;

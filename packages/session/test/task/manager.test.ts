@@ -139,7 +139,7 @@ test('TestManagerBudgetRefusalsAndResolve', opts, async (t) => {
   assert.deepEqual(await m.list(), []);
 });
 
-test('a task spawn refuses ACP candidates and keeps agy out of the public list', opts, async (t) => {
+test('a task spawn refuses ACP and Antigravity candidates because neither supports tasks', opts, async (t) => {
   let cands = ['acp:m'];
   let ran = false;
   const { m } = await newTestManager(t, fakeRunner(() => { ran = true; return {}; }), [], { resolve: async () => cands });
@@ -147,7 +147,7 @@ test('a task spawn refuses ACP candidates and keeps agy out of the public list',
     /task spawn refused: candidate acp:m: task does not support acp: ACP session decoding is not reused for tasks/);
   for (const cand of ['agy:m', 'antigravity:m']) {
     cands = [cand];
-    await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }), /harness|Unsupported|needs a harness prefix|unknown/i);
+    await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }), /Antigravity does not support task|needs a harness prefix|unknown harness/i);
   }
   assert.equal(ran, false);
 });

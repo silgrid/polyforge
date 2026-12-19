@@ -13,7 +13,7 @@ import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, 
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
-import { ClaudeAccount, maxClaudeLoginRequestBytes } from '@polyforge/session/service';
+import { AgyAccount, ClaudeAccount, maxAgyLoginRequestBytes, maxClaudeLoginRequestBytes, createAntigravityAdapter } from '@polyforge/session/service';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
@@ -107,7 +107,7 @@ export function workspaceRootsOf(file: ReturnType<typeof configFile>): () => rea
   return () => registeredWorkspacePaths(file);
 }
 
-export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, providedHarnesses?: ReturnType<typeof createHarnesses>,
+export function createStation(config: Config, nativeAdapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter }, providedHarnesses?: ReturnType<typeof createHarnesses>,
   bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
   runtime?: { launch?: EngineLaunch; log: EngineOptions['log']; env?: NodeJS.ProcessEnv }) {
   const rows = pageRows;
@@ -120,6 +120,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const roots = workspaceRootsOf(file);
   const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const { executable } = harnesses;
+  const allAdapters: Record<Harness, Adapter> = { pi: nativeAdapters.pi, claude: nativeAdapters.claude,
+    antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity')) };
   const chatRoot = join(state, 'lanes', 'chat');
   const draftChatPort: DraftChatPort = {
     async modelChain() {
@@ -185,11 +187,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
   const fileReadOnly = (cwd: string) => workspaces.deletedAt(cwd) ? removedSession : undefined;
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
+  const agyAccount = new AgyAccount(token => auth.active(token), undefined, () => executable('antigravity'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
   const devices = createDevices({ state, password: config.password, auth, primary: config.origin,
     ...(config.native?.tls && { ownCertPem: () => readFileSync(config.native!.tls!.cert, 'utf8') }), revoked: () => {
     claudeAccount.revokeInactive();
+    agyAccount.revokeInactive();
     workspaceShell.revokeInactive();
     events.revokeInactive();
   } });
@@ -232,9 +236,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     } catch { return new Map(); }
   };
   // A session's model menu names a managed connection's models by the connection, not by its provider key.
-  const piCatalog = nativeAdapters.pi.catalog;
-  const namedAdapters: Record<Harness, Adapter> = { ...nativeAdapters, pi: { ...nativeAdapters.pi,
-    ...(piCatalog && { catalog: async cwd => nameProviders(await piCatalog.call(nativeAdapters.pi, cwd), piConnectionNames()) }) } };
+  const piCatalog = allAdapters.pi.catalog;
+  const namedAdapters: Record<Harness, Adapter> = { ...allAdapters, pi: { ...allAdapters.pi,
+    ...(piCatalog && { catalog: async cwd => nameProviders(await piCatalog.call(allAdapters.pi, cwd), piConnectionNames()) }) } };
   const { adapters, ...sessionDefaults } = createSessionDefaults({ state, cwd: workspace, adapters: namedAdapters,
     readPiGatewayNames: piConnectionNames,
   });
@@ -248,7 +252,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const home = homedir();
   const sessionSkills = config.skill ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
   const settings = createSettingsService({ pf, cwd: workspace, state,
-    selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames,
+    selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd),
+    catalogAgy: cwd => adapters.antigravity.catalog?.(cwd), piConnectionNames,
     engineIssue: config.engineDown, skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const launch = runtime?.launch;
   const stepAdapters: Partial<Record<Harness, Adapter>> = {
@@ -334,7 +339,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     for (const write of writes) if (!oldest || write.since < oldest.since) oldest = write;
     return {
       writes: { count: writes.size, oldest: oldest && { ...oldest } },
-      harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, github: github.busy,
+      harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, agyAccount: agyAccount.busy,
+      github: github.busy,
     };
   }
 
@@ -555,6 +561,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     'GET /api/settings/claude-account': account,
     'GET /api/settings/claude-login': login,
     'POST /api/settings/claude-login': login,
+    'GET /api/settings/agy-account': agyAccountStatus,
+    'GET /api/settings/agy-login': agyLogin,
+    'POST /api/settings/agy-login': agyLogin,
     'GET /api/web-auth': webAuth,
     'POST /api/web-auth': webAuth,
     'DELETE /api/web-auth': webAuth,
@@ -587,6 +596,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         throw new HttpError(400, 'Expected a supported harness and optional update action.');
       }
       requested = harness;
+      if (harness === 'antigravity' && call.principal.kind === 'device') {
+        throw new HttpError(403, '配对设备不能安装或更新 Antigravity。');
+      }
       const verify = () => authorizeRequest(token);
       if (updating) await harnesses.update(harness, verify);
       else await harnesses.initialize(harness, verify);
@@ -596,7 +608,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const installing = requested && snapshot.harnesses.some(row => row.id === requested && row.state === 'installing');
     // The Pi extensions' state rides along: the Harness page reads this again on entering it and on focus, so its line
     // follows the first native Pi session without a page reload.
-    const piExtensions = await nativeAdapters.pi.extensionStatus?.();
+    const piExtensions = await allAdapters.pi.extensionStatus?.();
     return json(res, installing ? 202 : 200, { ...snapshot, ...(piExtensions && { piExtensions }) });
   }
 
@@ -756,6 +768,27 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     return json(res, 200, catalogsChanged(await claudeAccount.action(token, body)));
   }
 
+  async function agyAccountStatus(call: PageCall) {
+    const { res, token } = call;
+    if (call.operation.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    const status = await agyAccount.status();
+    authorizeRequest(token);
+    return json(res, 200, status);
+  }
+
+  async function agyLogin(call: PageCall) {
+    const { req, res, url, token } = call;
+    const method = call.operation.method;
+    if (method === 'GET') {
+      const login = agyAccount.get(token, url.searchParams.get('id'));
+      return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
+    }
+    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    const body = await readJson(req, maxAgyLoginRequestBytes);
+    authorizeRequest(token);
+    return json(res, 200, catalogsChanged(await agyAccount.action(token, body)));
+  }
+
   async function webAuth(call: PageCall) {
     const { req, res, origin, token } = call;
     const method = call.operation.method;
@@ -771,6 +804,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (method === 'DELETE') {
       auth.logout(req, res, origin);
       claudeAccount.revokeInactive();
+      agyAccount.revokeInactive();
       workspaceShell.revokeInactive();
       events.revokeInactive();
       return json(res, 200, { ok: true });
@@ -787,6 +821,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       checkLimit();
       if (!auth.login(req, res, password, origin)) throw new HttpError(401, 'Incorrect workstation password.');
       claudeAccount.revokeInactive();
+      agyAccount.revokeInactive();
       workspaceShell.revokeInactive();
       return json(res, 200, { ok: true });
     }
@@ -1087,6 +1122,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const pendingInit = [...initPromises.values()];
     const harnessesClosed = harnesses.close();
     const accountClosed = claudeAccount.close();
+    const agyAccountClosed = agyAccount.close();
     const githubClosed = github.close();
     const healthClosed = health.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
@@ -1102,7 +1138,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, ...pendingInit]);
+    await Promise.allSettled([harnessesClosed, accountClosed, agyAccountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, ...pendingInit]);
   }
 
   void services.reconcile();

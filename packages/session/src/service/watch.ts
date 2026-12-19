@@ -32,6 +32,7 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     case 'pi': translator = new PiTranslator(tracker); break;
     case 'claude': translator = new ClaudeTranslator(tracker); break;
     case 'acp': translator = new AcpTranslator(tracker); break;
+    case 'antigravity': translator = new AcpTranslator(tracker); break;
     default: {
       const unhandled: never = harness;
       throw new Error(`Unsupported harness protocol: ${String(unhandled)}`);

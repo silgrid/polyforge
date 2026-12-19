@@ -68,7 +68,7 @@ function holdsOf(holds: DebugHolds | undefined): DebugHolds {
   return {
     writes: { count: holds?.writes.count ?? 0, oldest: oldest ? { route: oldest.route, since: oldest.since } : null },
     harnesses: holds?.harnesses ?? false, terminals: holds?.terminals ?? false, claudeAccount: holds?.claudeAccount ?? false,
-    github: holds?.github ?? false,
+    agyAccount: holds?.agyAccount ?? false, github: holds?.github ?? false,
   };
 }
 

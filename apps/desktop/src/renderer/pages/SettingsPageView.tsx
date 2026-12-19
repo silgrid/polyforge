@@ -62,6 +62,8 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       debugPanel={debugPanel}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       claudeLoginEnabled={Boolean(connection)}
+      agyLoginEnabled={Boolean(connection && !connection.device)}
+      device={Boolean(connection?.device)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !clientApp() ? signOut : undefined}
       // A preference's ✓ in 设置 waits for the host to store it; one it did not store says why (clientStore.save). Only

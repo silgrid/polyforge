@@ -7,7 +7,7 @@ export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** The closed harness set. */
-export const candidateHarnesses = ['pi', 'claude'] as const;
+export const candidateHarnesses = ['pi', 'claude', 'antigravity'] as const;
 export type CandidateHarness = (typeof candidateHarnesses)[number];
 
 /** The purposes a harness can serve; each table keyed by this must list every purpose. */
@@ -21,8 +21,8 @@ export type HarnessFacts = {
   readonly efforts: readonly string[];
   readonly effortFlag: string | null;
   readonly uses: Readonly<Record<HarnessUse, boolean>>;
-  readonly install: 'npm' | 'external';
-  readonly login: 'pi-auth' | 'claude-account' | 'none';
+  readonly install: 'npm' | 'agy' | 'external';
+  readonly login: 'pi-auth' | 'claude-account' | 'agy-account' | 'none';
   readonly model: { readonly requiresProvider: boolean; readonly effortTiming: 'runtime' | 'catalog' };
   readonly features: {
     readonly fork: boolean;
@@ -46,11 +46,17 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
     displayName: 'Claude Code', pickerName: 'Claude Code', command: 'claude', efforts: claudeEfforts, effortFlag: '--effort', uses: allUses,
     install: 'npm', login: 'claude-account', model: { requiresProvider: false, effortTiming: 'catalog' }, features: baseFeatures,
   },
+  antigravity: {
+    displayName: 'Antigravity', pickerName: 'antigravity', command: 'agy', efforts: Object.freeze([]), effortFlag: null,
+    uses: Object.freeze({ interactive: true, step: true, butler: true, task: false, draft: false }),
+    install: 'agy', login: 'agy-account', model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
+    features: Object.freeze({ fork: false, resume: true, backgroundTasks: false, subagents: false, usage: true }),
+  },
 } satisfies Record<CandidateHarness, HarnessFacts>;
 
 /** The closed harness set's effort lists, derived from {@link harnessFacts}. */
 export const harnessEfforts: Readonly<Record<CandidateHarness, readonly string[]>> = {
-  pi: harnessFacts.pi.efforts, claude: harnessFacts.claude.efforts,
+  pi: harnessFacts.pi.efforts, claude: harnessFacts.claude.efforts, antigravity: harnessFacts.antigravity.efforts,
 };
 
 export const isCandidateHarness = (value: unknown): value is CandidateHarness =>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ClaudeLogin } from '@polyforge/ui/session/claude';
+import { AgyLogin } from '@polyforge/ui/session/agy';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from '@polyforge/ui/settings';
 import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
 import { SettingsFeedback, SettingsHealth } from '@polyforge/ui/host';
@@ -154,10 +155,12 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
       // The station kept an operator's own entry where it links the polyforge skill for Harness sessions (inventory b10).
       notices: props => [props.issues?.skill ? { id: 'skill', content: props.issues.skill } : undefined],
-      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}
+      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}-${Boolean(props.agyLoginEnabled)}`}
         props={props} active={active} harness={target.harness} section={target.section}
         claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
-          enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
+          enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />}
+        agyPanel={(onAuthenticated, shown, revision) => <AgyLogin active={active && shown} hidden={!shown} revision={revision}
+          enabled={Boolean(props.agyLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
   ] },
   { id: 'aihub', title: 'AIHub', category: { id: 'aihub', label: 'AIHub', icon: 'grid', kind: 'tabs' }, pages: [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', scope: 'host', read: cellsRead, notices: cellsNotices, summary: cellsSummary,

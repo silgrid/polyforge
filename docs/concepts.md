@@ -101,11 +101,13 @@ item that reported it a source).
 
 ### Step
 
-A unit of work named by a lane. A session step gives a Pi or Claude agent
-the lane, its own brief, previous handoffs and any note from the butler.
+A unit of work named by a lane. A session step gives a Pi, Claude Code or
+Antigravity agent the lane, its own brief, previous handoffs and any note from
+the butler.
 A session step reads the workspace `AGENTS.md` mapped to its project (Pi
 through an appended system prompt when its native ancestor loader does not
-already read the file; Claude Code through the step brief) and the
+already read the file; Claude Code through the step brief; Antigravity through
+its ACP system-prompt append) and the
 repository's own rules; the global `AGENTS.md` in Settings is for
 interactive sessions and is not read by steps or tasks. The agent uses its own shell with a
 restricted environment. A tool step calls sync, publish or merge directly.

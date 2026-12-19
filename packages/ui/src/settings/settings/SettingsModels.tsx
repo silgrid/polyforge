@@ -137,7 +137,7 @@ function registryHost(url: string) {
  * line: 「自定义地址…」's address field — it saves nothing until Enter; ×, Esc or leaving it closes it — and a refused
  * choice.
  */
-function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boolean, busy: boolean): { select?: ReactNode; below?: ReactNode } {
+function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boolean, busy: boolean, enabled = true): { select?: ReactNode; below?: ReactNode } {
   const registry = setup?.registry;
   const write = setup?.setRegistry;
   const [editing, setEditing] = useState(false);
@@ -146,7 +146,7 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
   const choice = useInstant<string | undefined>(registry?.choice, write && (async next => { await write(next ?? ''); }));
   const phone = usePhone();
   useEffect(() => setEditing(false), [registry?.choice, registry?.url]);
-  if (!registry || !write) return {};
+  if (!enabled || !registry || !write) return {};
   const hint = `当前：${registry.url}。两个 Harness 共用，主包与官方源核对。`;
   const open = editing && !busy;
   const options = [
@@ -214,16 +214,18 @@ const harnessTabs = [
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
-export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel }: {
+export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel, agyPanel }: {
   props: SettingsViewProps; active: boolean;
   claudePanel: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
+  agyPanel?: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   /** The Harness it opens on (openSettings' `harness`). */
   harness?: Harness;
   /** The section it opens on (openSettings' `section`): a desktop shows the tab holding it. */
   section?: string;
 }) {
   const [harness, setHarness] = useState<Harness>(initial);
-  const [tab, setTab] = usePageTab<HarnessTab>(harnessTabs, section);
+  const tabs = harness === 'antigravity' ? harnessTabs.filter(row => row.id !== 'subagents') : harnessTabs;
+  const [tab, setTab] = usePageTab<HarnessTab>(tabs, section);
   const phone = usePhone();
   // A tab's sections show while it is picked; a phone shows them all.
   const shows = (id: HarnessTab) => phone || tab === id;
@@ -242,6 +244,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   const level = useDetailLevel(label);
   const { state } = installationState(setup, harness);
   const claudeReady = installationState(setup, 'claude').state === 'ready';
+  const agyReady = installationState(setup, 'antigravity').state === 'ready';
   // The installs are read again on entering this page, and whenever the window gets the focus back (say after installing
   // in a terminal); an install in progress polls by itself (useHarnessSetup). The settings dialog is modal: focus never
   // comes back into it from the page.
@@ -258,6 +261,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   const blocked = waiting || Boolean(state && state !== 'ready');
   const rows = props.connections?.filter(row => row.harness === harness) ?? [];
   const authRows = rows.filter(isEditableConnection);
+  const anti = harness === 'antigravity';
   const hasGateway = harness === 'claude' && authRows.length > 0;
   const catalog = props.harnessCatalogs?.[harness];
   const { configuredGroups, nativeGroups } = groupModels(harness, catalog ?? [], rows);
@@ -265,7 +269,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   const nativeCount = nativeGroups.reduce((total, group) => total + group.models.length, 0);
   const modelRead = props.polyforgeSettingsRead;
   const modelsLoading = modelRead?.loading;
-  const modelsIssue = harness === 'pi' ? props.issues?.models : props.issues?.claudeModels;
+  const modelsIssue = harness === 'pi' ? props.issues?.models : harness === 'claude' ? props.issues?.claudeModels : props.issues?.agyModels;
   const modelsError = modelRead?.error;
   const defaults = props.harnessDefaults?.find(row => row.harness === harness);
   const disabled = !workstation?.connected;
@@ -274,6 +278,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   function selectHarness(next: Harness) {
     if (next === harness) return;
     setHarness(next);
+    if (next === 'antigravity' && tab === 'subagents') setTab('setup');
     setPicking(undefined);
     test.clearError();
   }
@@ -322,7 +327,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   const removeConnection = saved(onRemoveConnection);
   const setProviderKey = saved(onSetProviderKey);
   return <div ref={page}>
-    {!level.detail && <PageHead title="Harness" description="改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。"
+    {!level.detail && <PageHead title="Harness" description="改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。"
       actions={onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
         aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />}
     {/* Pi and Claude Code listed on the left, the one picked on the right. */}
@@ -342,24 +347,25 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
       })}
     </nav>
     <div id={detailId} role="region" className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness} hidden={level.list}>
-      {!phone && <PageTabs label={`${label} 设置`} tabs={harnessTabs} value={tab} onChange={setTab} />}
+      {!phone && <PageTabs label={`${label} 设置`} tabs={tabs} value={tab} onChange={setTab} />}
       <div role="tabpanel" hidden={!shows('setup')}>
       <Section id="install" title="安装状态" scope="host">
         <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
-          extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
+          device={Boolean(props.device)} extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
       </Section>
       <Section id="auth" title="授权状态（登录）" scope="host">
         {claudeReady && claudePanel(refreshModels, harness === 'claude', revision)}
-        {blocked ? <Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : '登录或配置网关'}`}</Empty> : <>
+        {anti && agyReady && agyPanel?.(refreshModels, true, revision)}
+        {blocked ? <Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty> : <>
           {harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading}
             onUpdate={!disabled ? setProviderKey : undefined} />}
           {harness === 'pi' && <AddProviderKey disabled={disabled} authorizations={props.piAuthorizations} onSave={setProviderKey} />}
-          {authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled}
+          {!anti && authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled}
             badge={connection.status && <StatusBadge label={connection.status.label} tone={connection.status.tone} />} onEdit={editConnection}
             onRemove={removeConnection && (() => removeConnection({ id: connection.id, version: connection.version }))} links={links} test={{
               pending: test.pending && testing === connection.id, error: testing === connection.id ? test.error : undefined,
               detail: testing === connection.id ? test.detail : undefined, run: onTestConnection && (() => runTest(connection)) }} />)}
-          {!hasGateway && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels} />}
+          {!anti && !hasGateway && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels} />}
         </>}
       </Section>
       </div>
@@ -428,10 +434,10 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
         page.current?.querySelector<HTMLElement>('[data-settings-section="auth"]')?.scrollIntoView({ block: 'start' });
       }} />
       </div>
-      <div role="tabpanel" hidden={!shows('subagents')}>
+      {!anti && <div role="tabpanel" hidden={!shows('subagents')}>
         <HarnessSubagents props={props} harness={harness} active={active && (phone ? !level.list : tab === 'subagents')}
           onOpenDefaultChain={() => goTo('default-chain')} />
-      </div>
+      </div>}
       <div role="tabpanel" hidden={!shows('env')}>
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />
       </div>
@@ -451,9 +457,10 @@ function extensionLine(extensions: PiExtensionsState) {
 }
 
 /** `extensions`: whether Pi's native sessions load its bundled extensions (the host's piExtensions), Pi only. */
-function HarnessInstallation({ harness, setup, connected, extensions }: {
-  harness: Harness; setup: SettingsViewProps['harnessSetup']; connected: boolean; extensions?: PiExtensionsState;
+function HarnessInstallation({ harness, setup, connected, device, extensions }: {
+  harness: Harness; setup: SettingsViewProps['harnessSetup']; connected: boolean; device: boolean; extensions?: PiExtensionsState;
 }) {
+  const anti = harness === 'antigravity';
   const label = harnessLabel(harness);
   const { state, updating, version, error, detail, startedAt } = installationState(setup, harness);
   const elapsed = useElapsed(startedAt);
@@ -464,20 +471,21 @@ function HarnessInstallation({ harness, setup, connected, extensions }: {
   const tone = updating ? undefined : state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
   // The registry is the host's: an install or update of either harness holds it.
   const registry = useNpmRegistry(setup, connected,
-    harnesses.some(id => installationState(setup, id).state === 'installing') || Boolean(setup?.updating?.length));
+    harnesses.filter(id => id !== 'antigravity').some(id => installationState(setup, id).state === 'installing') || Boolean(setup?.updating?.length), !anti);
+  const localInstall = !(anti && device);
   return <>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-harness-install-copy">
         <span className="pf-settings-badge" data-tone={tone} role="status">{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查安装状态…' : '暂无安装状态'}
           {(state === 'ready' || updating) && version ? ` · ${version}` : ''}</span>
-        {state === 'ready' && !updating && <span className="pf-settings-muted">{harness === 'pi' ? '多服务商 API 与兼容网关' : 'Anthropic 订阅登录与兼容网关'}</span>}
+        {state === 'ready' && !updating && <span className="pf-settings-muted">{harness === 'pi' ? '多服务商 API 与兼容网关' : anti ? 'Antigravity 登录与模型' : 'Anthropic 订阅登录与兼容网关'}</span>}
         {state === 'missing' && <span className="pf-settings-muted">未检测到 {label}。</span>}
         {elapsed !== undefined && <span className="pf-settings-muted pf-settings-elapsed">
           {updating ? '正在更新' : '正在安装'}… 已用 {elapsed} 秒
         </span>}
       </div>
       {/* The registry right before the button that downloads from it, the two kept on one line. */}
-      {(registry.select || update || updating || install) && <div className="pf-settings-actions pf-settings-harness-actions">
+      {localInstall && (registry.select || update || updating || install) && <div className="pf-settings-actions pf-settings-harness-actions">
         <span className="pf-settings-harness-download">
           {registry.select}
           {(update || updating) && <Button icon={<Icon name="download" />} disabled={!connected || updating || setup?.checking} onClick={() => update?.(harness)}>
@@ -618,6 +626,7 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
  * Claude Code has no such setting: a session picks its level among the model's levels (its Effort).
  */
 function thinkingLabel(model: SettingsModel, harness: Harness) {
+  if (harness === 'antigravity') return '无独立思考档位';
   if (harness === 'claude') return model.efforts?.length ? '思考档位按会话选择' : model.efforts ? '不支持思考档位' : '未报告思考档位';
   if (model.reasoning === undefined) return `思考：${harnessLabel(harness)} 默认`;
   if (!model.reasoning) return '未开启思考';
@@ -641,7 +650,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links }:
   const runtime = harnessLabel(harness);
   const thinking = thinkingLabel(model, harness);
   // Claude Code's catalog may report nothing more about a model (a gateway's own ID): then there is no list at all.
-  const showsEfforts = harness !== 'claude' || model.efforts !== undefined;
+  const showsEfforts = harness !== 'antigravity' && (harness !== 'claude' || model.efforts !== undefined);
   const reported = showsEfforts || [model.contextTokens, model.imageInput, model.inputPrice, model.outputPrice].some(value => value !== undefined);
   const reportedEfforts = model.reasoning === false ? undefined : model.efforts;
   const toggle = setEnabled && (async (next: boolean) => {

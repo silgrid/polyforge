@@ -162,6 +162,20 @@ test('projects Claude effort metadata while keeping internal catalog fields priv
   assert.doesNotMatch(JSON.stringify(data), /fixture-secret|resolvedModel/);
 });
 
+test('projects the Antigravity model catalog in the same public shape without secrets', async context => {
+  const { cwd } = await setup(context);
+  const service = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogAgy: async () => ({ models: [
+    { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', resolvedModel: 'fixture-secret' },
+    { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High', efforts: [] },
+  ], defaultModel: { id: 'gemini-4-neon-low' } }) });
+  const data = await service.read(verify);
+  assert.deepEqual(data.harnessCatalogs, { antigravity: [
+    { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }, { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High', efforts: [] },
+  ] });
+  assert.equal(data.issues.agyModels, undefined);
+  assert.doesNotMatch(JSON.stringify(data), /fixture-secret|resolvedModel/);
+});
+
 test('edits host step and stall timeouts with section CAS and confirms the normalized readback', async context => {
   const { service, trace, hostFile } = await setup(context);
   const step = { kind: 'host-timeout', key: 'step_timeout', value: '45m', expected: null };

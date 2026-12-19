@@ -275,7 +275,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true })).toHaveCount(1);
   await expect(harnessPanel(page).getByRole('combobox', { name: 'Harness', exact: true })).toHaveCount(0);
-  await expect(harnessList(page).getByRole('button')).toHaveText(['Pi', 'Claude Code']);
+  await expect(harnessList(page).getByRole('button')).toHaveText(['Pi', 'Claude Code', 'Antigravity未安装']);
   await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expectHarnessSections(page);
   // Pi and Claude Code are a list left of the details (dev.29's layout, dev.31); the chosen one is blue.
@@ -1949,7 +1949,7 @@ test('a page says once where its changes are written; a section only where it wr
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
   await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true }).locator('xpath=..').getByRole('paragraph'))
-    .toHaveText('改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。');
+    .toHaveText('改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。');
 });
 
 // SETFIX C3: a preference's ✓ means the host stored it. One the host did not store says why under it, with no ✓.

@@ -77,8 +77,9 @@ step-agent `auth.json` as `"credential": "set"|"unset"` (every Cell uses
 the Settings › Harness credentials; claude's config root is the operator's
 `~/.claude` for every Cell), claude's env-block facts as
 set/unset, its permission rule counts (`settings_permissions`) and the
-operator's OAuth login as `"credentials_file": "present"|"absent"` — and
-the Cell's `execution_disabled` reason. A daemon that does not answer (or
+operator's OAuth login as `"credentials_file": "present"|"absent"`; antigravity
+reports its managed or external `agy` binary, version, minimum and verification
+without credential fields — and the Cell's `execution_disabled` reason. A daemon that does not answer (or
 is too old for `?harnesses=1`) answers `probe_error`, never a faked fact.
 Values never appear: set/unset, names and paths only. The human report
 does not print the object.

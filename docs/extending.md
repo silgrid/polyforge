@@ -77,45 +77,47 @@ settings; there is no separate workflow daemon to configure or launch.
 
 ### Harness installations and Step rules
 
-Configure Pi and Claude Code installations and their global instructions on
-the host, not in a lane brief. Check availability with `pf doctor`.
+Configure Pi, Claude Code and Antigravity installations and their global
+instructions on the host, not in a lane brief. Check availability with
+`pf doctor`.
 Work-item steps read the workspace `AGENTS.md`; Pi steps do so directly,
-and Claude Code steps receive it once in the step brief while keeping their
-isolation flags. Repository rules remain in each repository's `AGENTS.md`.
-The internal Antigravity installer (`packages/host/src/agy-install.ts`) is
-injected into `createHarnesses` by explicit tests for the command `agy` and
-id `antigravity`: it reads the official flat per-platform manifest
-(`version`/`url`/`sha512`, with the controlled package-keyed shape kept
-compatible), unpacks the `antigravity` root binary, requires release 1.5.31 or
-newer, checks SHA512, atomically switches the managed directory and
-`~/.local/bin/agy`, preserves the previous version on failure and never
-replaces an external binary. It does not use Node, npm or the npm
-registry and has no public candidate, settings, doctor, page or reach entry
-until that option is enabled. The internal account path
-(`packages/session/src/agy-account.ts`) keeps owner-scoped status, login and
-logout over the simulated CLI: only the official URL is shown, the code goes to
-stdin, and credential files or tokens are neither read nor copied. Managed agy
-commands, sessions, steps and tasks carry the explicit
-`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`
-switches without changing the daemon allow-list or Pi/Claude environments. The
-shared HOME means agy global instructions and skills (internal path helpers
-`~/.gemini/AGENTS.md` and `~/.agents/skills`, pending device verification) are
-also visible to steps; no host HOME is written before that verification.
+Claude Code steps receive it once in the step brief while keeping their
+isolation flags, and Antigravity steps follow it through the ACP system-prompt
+append. Repository rules remain in each repository's `AGENTS.md`.
+The Antigravity installer (`packages/host/src/agy-install.ts`) is injected into
+`createHarnesses` for the command `agy` and id `antigravity`: it reads the
+official flat per-platform manifest (`linux_amd64.json`/`darwin_arm64.json`,
+mapped from the internal `linux-x64`/`darwin-arm64` keys; controlled fixture
+shapes stay compatible), unpacks the `antigravity` root binary, requires release
+1.5.31 or newer, checks SHA512, atomically switches the managed directory and
+`~/.local/bin/agy`, preserves the previous version on failure and never replaces
+an external binary. It does not use Node, npm or the npm registry. The Harness
+page and `GET`/`POST /api/harnesses` include it, with paired-device agy
+install/update refused. The account path (`packages/session/src/agy-account.ts`)
+serves owner-only `/api/settings/agy-account` and `/api/settings/agy-login`:
+status comes from `agy login --status`, only the official sign-in URL is shown,
+the code goes to stdin, logout uses `agy logout`, and credential files or tokens
+are neither read nor copied. Managed agy commands, sessions, steps and tasks
+carry `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`
+without changing the daemon allow-list or Pi/Claude environments. The shared
+HOME means agy global instructions (`~/.gemini/AGENTS.md`, editable in Settings)
+and skills (`~/.agents/skills`, linked at start) are visible to steps too.
 
-The internal Antigravity access policy and registration (`packages/session/src/access/antigravity.ts`,
-`packages/session/src/harness/antigravity.ts`) are injected for controlled tests without adding
-`antigravity` to the public candidate list. The policy refuses `network: off` at admission and
-start (a default Step declaration is `network: off`; explicit open is isolated to tests), evaluates
-real tool arguments and paths with `matchCommand` for deny/confirm, sends only interactive
-requests that need approval to a human, and refuses approvals on unattended surfaces. The internal
+The Antigravity access policy and registration
+(`packages/session/src/access/antigravity.ts`,
+`packages/session/src/harness/antigravity.ts`) back the public
+`antigravity:<model>` candidate (model IDs keep strength suffixes; no separate
+effort) with default mode `default` and the workspace-rules system-prompt
+append. The policy refuses `network: off` at admission and start (a default
+Step declaration is `network: off`; explicit `network: open` is allowed when
+permissions can be met), evaluates real tool arguments and paths with
+`matchCommand` for deny/confirm, sends only interactive requests that need
+approval to a human, and refuses approvals on unattended surfaces. The internal
 task path (`packages/session/src/parse/agy-task.ts`, `packages/session/src/task/dispatch.ts`)
-sends one JSON-line user input with EOF and parses the real `event`/`init`/`step_update`/`result`
-stream (keeping the controlled `type` shape compatible) with separate token and context folds;
-non-empty `result.denied_actions` stays visible as an error (no body cannot succeed, a partial body
-keeps its report and usage), while empty denied_actions with SUCCESS remains successful. ACP usage
-also accepts `cachedReadTokens`/`cachedWriteTokens`, and model config updates preserve selected
-strength model ids. Task and draft stay off in the facts because tool restriction
-enforcement is not yet verified, and draft chat skips the harness with a manual-edit hint.
+keeps the real `event`/`init`/`step_update`/`result` stream and
+`denied_actions` visibility, but `task:false` and `draft:false` keep one-shot
+tasks and draft chat unavailable; real permission and tool-restriction behavior
+remain a device check.
 
 ### Custom workflow bundles
 

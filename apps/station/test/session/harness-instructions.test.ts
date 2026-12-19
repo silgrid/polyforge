@@ -65,6 +65,11 @@ test('the station route needs the host login, which a step agent never holds, an
   assert.equal((await saved.json() as { claude: { content: string } }).claude.content, 'from the page');
   assert.equal(await readFile(fx.claudeFile, 'utf8'), 'from the page');
   assert.equal((await post({ ...save, version: before.claude.version }, { cookie })).status, 409);
+  const beforeAgy = await (await fetch(url, { headers: { cookie } })).json() as { antigravity: { file: string; version: string } };
+  assert.equal(beforeAgy.antigravity.file, '~/.gemini/AGENTS.md');
+  const savedAgy = await post({ harness: 'antigravity', content: 'agy rules', version: beforeAgy.antigravity.version }, { cookie });
+  assert.equal(savedAgy.status, 200);
+  assert.equal(await readFile(join(fx.home, '.gemini', 'AGENTS.md'), 'utf8'), 'agy rules');
   assert.equal((await fetch(new URL('?harness=pi', url), { headers: { cookie } })).status, 400);
   assert.equal((await fetch(url, { method: 'DELETE', headers: { cookie } })).status, 405);
   assert.equal((await post({ ...save, content: 'x'.repeat(2 * 1024 * 1024) }, { cookie })).status, 413);

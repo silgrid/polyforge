@@ -137,7 +137,7 @@ export type SettingsCapacity = {
   cpus: number; memoryMiB: number;
   rows: readonly { key: SettingsCapacityKey; value: number | null; default: number }[];
 };
-export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'skill' | 'engine', string>>;
+export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'agyModels' | 'skill' | 'engine', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 
@@ -171,6 +171,8 @@ export type SettingsViewProps = {
   debugPanel?: (active: boolean) => ReactNode;
   workstation?: SettingsWorkstation;
   claudeLoginEnabled?: boolean;
+  agyLoginEnabled?: boolean;
+  device?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
   /** 入门's steps App knows are done; a step missing here shows no mark. */

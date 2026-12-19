@@ -63,13 +63,15 @@ function agyRunner(bin: string, facts = { ...harnessFacts, antigravity: antigrav
   });
 }
 
-test('internal registration is not in the public candidate list; facts/command/policy/default mode are injected', async t => {
-  assert.deepEqual([...candidateHarnesses], ['pi', 'claude']);
-  assert.equal(isCandidateHarness('antigravity'), false);
-  assert.equal(Object.hasOwn(harnessFacts, 'antigravity'), false);
+test('the public Antigravity facts keep task/draft off; command/policy/default mode are registered', async t => {
+  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity']);
+  assert.equal(isCandidateHarness('antigravity'), true);
+  assert.equal(harnessFacts.antigravity, antigravityFacts);
   assert.equal(antigravityFacts.command, 'agy');
+  assert.equal(antigravityFacts.install, 'agy');
+  assert.equal(antigravityFacts.login, 'agy-account');
   assert.equal(antigravityFacts.uses.draft, false);
-  assert.equal(antigravityFacts.uses.task, false, '0c task gap stays closed by default');
+  assert.equal(antigravityFacts.uses.task, false, 'task tool restriction stays closed');
   assert.equal(antigravityDefaultMode, 'default');
   const reg = createAntigravityRegistration(() => '/fake/agy');
   assert.equal(reg.id, 'antigravity');

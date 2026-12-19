@@ -1,4 +1,4 @@
-// antigravity.ts — the Antigravity access policy: the internal agy ACP permission point (auth-model §1.2, §2.3).
+// antigravity.ts — the Antigravity access policy: the agy ACP permission point (auth-model §1.2, §2.3).
 // It evaluates each session/request_permission at the actual tool call: command actions through matchCommand, write
 // file scope through the real argument path. network: off cannot be enforced because search_web does not request a
 // permission (0c device probe), so session admission and start refuse it; an undeclared Step defaults to network: off
