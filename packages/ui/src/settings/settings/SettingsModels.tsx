@@ -5,7 +5,7 @@ import { useNow } from '../../kit/session-time.ts';
 import { ErrorDetail } from '../../kit/ui/index.ts';
 import { installationLabels } from '../../kit/useHarnessSetup.ts';
 import { internalProvider } from '../../kit/model-label.ts';
-import { candidateHarnesses, errorText, harnessLabel } from '@polyforge/contract';
+import { candidateHarnesses, errorText, harnessFacts, harnessLabel } from '@polyforge/contract';
 import { effortLabel } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
@@ -464,9 +464,10 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
   const label = harnessLabel(harness);
   const { state, updating, version, error, detail, startedAt } = installationState(setup, harness);
   const elapsed = useElapsed(startedAt);
-  const update = state === 'ready' ? setup?.update : undefined;
+  const external = setup?.rows?.find(row => row.id === harness)?.source === 'external';
+  const update = state === 'ready' && !external ? setup?.update : undefined;
   const feedback = setup?.updateFeedback?.[harness];
-  const install = !updating && (state === 'missing' || state === 'failed') ? setup?.install : undefined;
+  const install = !external && !updating && (state === 'missing' || state === 'failed') ? setup?.install : undefined;
   // Status tones as the design's pills: failed is red, a missing install needs the owner (amber).
   const tone = updating ? undefined : state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
   // The registry is the host's: an install or update of either harness holds it.
@@ -479,6 +480,7 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
         <span className="pf-settings-badge" data-tone={tone} role="status">{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查安装状态…' : '暂无安装状态'}
           {(state === 'ready' || updating) && version ? ` · ${version}` : ''}</span>
         {state === 'ready' && !updating && <span className="pf-settings-muted">{harness === 'pi' ? '多服务商 API 与兼容网关' : anti ? 'Antigravity 登录与模型' : 'Anthropic 订阅登录与兼容网关'}</span>}
+        {external && <span className="pf-settings-muted"> · 外部安装（不受主机管理）</span>}
         {state === 'missing' && <span className="pf-settings-muted">未检测到 {label}。</span>}
         {elapsed !== undefined && <span className="pf-settings-muted pf-settings-elapsed">
           {updating ? '正在更新' : '正在安装'}… 已用 {elapsed} 秒
@@ -562,8 +564,8 @@ function HarnessDefaults({ values, disabled, onChange }: {
   // The host's labels name a managed connection's models by the connection (session-defaults.ts, settings-service.ts).
   const fields = [
     { field: 'model', label: '新会话默认模型', options: values.modelOptions, description: undefined, unavailable: '目录未报告可用模型。' },
-    { field: 'effort', label: `新会话默认${SETTINGS_TERMS.effort}`, options: values.effortOptions, description: values.effortDescription,
-      unavailable: `所选模型没有可用的${SETTINGS_TERMS.effort}。` },
+    ...(harnessFacts[values.harness].efforts.length ? [{ field: 'effort' as const, label: `新会话默认${SETTINGS_TERMS.effort}`,
+      options: values.effortOptions, description: values.effortDescription, unavailable: `所选模型没有可用的${SETTINGS_TERMS.effort}。` }] : []),
   ] as const;
   const [modelField, effortField] = fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];

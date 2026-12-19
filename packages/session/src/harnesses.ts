@@ -710,12 +710,16 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   // Antigravity: id antigravity, command agy, managed under ~/.local/share/pf-antigravity.
   const agyCommandPath = () => join(prefix, 'bin', agyCommand);
   function agySource(): AntigravitySource | undefined {
+    const override = overrideOf(antigravityId);
+    if (override) return overrideExecutable(override) ? 'external' : undefined;
     const target = agyCommandPath();
     if (agyInstaller?.owns(target)) return 'managed';
     if (lstatSync(target, { throwIfNoEntry: false }) || lookPathSync(agyCommand, env.PATH ?? '') !== null) return 'external';
     return undefined;
   }
   function agyExecutable(): string | undefined {
+    const override = overrideOf(antigravityId);
+    if (override) return overrideExecutable(override);
     const target = agyCommandPath();
     const direct = executableFile(target);
     if (direct && separate() && !conflictOf(direct)) return direct;
@@ -736,6 +740,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       () => agyVersionReply(bin, '/dev/null', abort.signal, probeTimeout, toolPath(env)).then(replyAgyVersion));
   }
   function agyForeign(): string | undefined {
+    if (overrideOf(antigravityId)) return `This harness is set by ${overrideEnv[antigravityId]}; manage it outside the workstation.`;
     const target = agyCommandPath();
     if (agyInstaller?.owns(target)) return undefined;
     if (lstatSync(target, { throwIfNoEntry: false })) return foreignInstall(agyCommand);

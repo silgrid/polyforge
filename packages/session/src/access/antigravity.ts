@@ -130,7 +130,7 @@ export const antigravityPolicy: AcpPolicy = {
   stepRefusal: agyStepRefusal,
   defaultMode: 'default',
   sessionParams: () => ({
-    _meta: { antigravity: { systemPrompt: { append: 'Follow the workspace AGENTS.md and the step instructions.' } } },
+    _meta: { antigravity: { systemPrompt: { append: 'Follow the instructions in the prompt.' } } },
   }),
   launch: input => ({ env: input.dispatch ? { ...agyManagedEnv } : { ...agyManagedEnv } }),
   permission: agyPermission,

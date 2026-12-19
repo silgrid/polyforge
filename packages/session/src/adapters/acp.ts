@@ -61,6 +61,8 @@ export interface AcpAdapterOptions {
   args?: readonly string[];
   env?: Readonly<Record<string, string>>;
   policy?: AcpPolicy;
+  /** Whether the executable is currently usable (installed, supported version); absent checks the path only. */
+  available?: () => boolean | Promise<boolean>;
   handshakeTimeoutMs?: number;
   optionTimeoutMs?: number;
 }
@@ -188,6 +190,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     : step
       ? stepEnv({ base: process.env, secrets: input.dispatch?.secrets ?? [], additions: { ...options.env, ...policyEnv, ...input.dispatch?.env } })
       : { ...process.env, ...options.env, ...input.env, ...policyEnv };
+  if (options.available && !await options.available()) throw new Error('ACP executable is not available.');
   const command = await select();
   if (!command) throw new Error('ACP executable not found.');
   const child = spawn(command, [...(options.args ?? []), ...(policyLaunch?.args ?? [])], { cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -800,7 +803,7 @@ export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions =
     ...(options.policy?.sessionRefusal ? { accessCapability: async () => ({
       refusal: access => sameAccess(access, allowAll) ? undefined : options.policy!.sessionRefusal!(access),
     }) } : {}),
-    available: async () => !!await select(),
+    available: async () => (options.available ? await options.available() : true) && !!await select(),
     catalog: async cwd => {
       const dir = await mkdtemp(join(tmpdir(), 'pf-acp-catalog-'));
       let runtime: Runtime | undefined;

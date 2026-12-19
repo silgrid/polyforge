@@ -293,16 +293,20 @@ export class Manager {
     validateTokens(spec.max_tokens);
     const cands = await this.cfg.resolve(spec.project);
     const facts = this.cfg.facts;
+    const usable: string[] = [];
+    let refusal: string | undefined;
     for (const c of cands) {
       const prefix = c.includes(':') ? c.slice(0, c.indexOf(':')).trim() : '';
       const sessionRefusal = taskProtocolRefusal(prefix);
-      if (sessionRefusal) throw new PfError('', `task spawn refused: candidate ${c}: ${sessionRefusal}`);
+      if (sessionRefusal) { refusal ??= `task spawn refused: candidate ${c}: ${sessionRefusal}`; continue; }
       const pc = taskCandidate(c, facts);
       const taskRefusal = useRefusal(pc.harness, 'task', facts);
-      if (taskRefusal) throw new PfError('', `task spawn refused: candidate ${c}: ${taskRefusal}`);
-      if (!supportsUsage(pc.harness, facts)) throw new PfError('', `task spawn refused: candidate ${c} cannot report token usage`);
+      if (taskRefusal) { refusal ??= `task spawn refused: candidate ${c}: ${taskRefusal}`; continue; }
+      if (!supportsUsage(pc.harness, facts)) { refusal ??= `task spawn refused: candidate ${c} cannot report token usage`; continue; }
+      usable.push(c);
     }
-    spec.candidates = cands;
+    if (!usable.length) throw new PfError('', refusal ?? `task spawn refused: no task candidates in ${cands.join(', ')}`);
+    spec.candidates = usable;
     const dir = await this.cfg.workDir(spec.project);
     const id = newID();
     await this.cfg.admit?.();

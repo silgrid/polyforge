@@ -66,12 +66,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return stopped;
     }
     async function select() {
-      if (!config.models?.length) {
-        for (const harness of ['pi', 'claude', 'antigravity'] as const) {
-          if (await station.available(harness, 'butler').catch(() => false)) return { harness, requested: undefined };
-        }
-        return undefined;
-      }
+      if (!config.models?.length) return { harness: 'pi' as const, requested: undefined };
       let catalog: ReturnType<typeof piCatalog> | undefined;
       for (const candidate of config.models) {
         const pick = candidatePicks(candidate);

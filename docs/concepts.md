@@ -106,10 +106,10 @@ Antigravity agent the lane, its own brief, previous handoffs and any note from
 the butler.
 A session step reads the workspace `AGENTS.md` mapped to its project (Pi
 through an appended system prompt when its native ancestor loader does not
-already read the file; Claude Code through the step brief; Antigravity through
-its ACP system-prompt append) and the
-repository's own rules; the global `AGENTS.md` in Settings is for
-interactive sessions and is not read by steps or tasks. The agent uses its own shell with a
+already read the file; Claude Code and Antigravity through the step brief
+once) and the repository's own rules; the global `AGENTS.md` in Settings is
+for interactive sessions and is not read by Pi/Claude steps or tasks, while
+Antigravity's shared HOME makes `~/.gemini/AGENTS.md` visible to its steps too. The agent uses its own shell with a
 restricted environment. A tool step calls sync, publish or merge directly.
 If sync needs help with a conflict, the butler can open its conflict brief
 as a session.

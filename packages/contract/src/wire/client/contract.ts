@@ -13,6 +13,7 @@ type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
  */
 export type HarnessInstallation = {
   id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; error?: string; detail?: string;
+  source?: 'managed' | 'external'; progress?: { received: number; total?: number };
   updateStatus?: HarnessUpdateStatus; startedAt?: number;
 };
 /** The harnesses' Node: the `node` and `npm` PATH finds, and node's version. */

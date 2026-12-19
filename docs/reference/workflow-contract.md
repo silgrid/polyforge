@@ -75,12 +75,14 @@ ancestor context loader does not already load it (avoiding duplicates),
 while retaining their independent agent directory, skill and tool
 restrictions; managed Pi subagents receive the same rules once. Claude
 Code steps keep their isolation flags and receive the workspace rules once
-in the step brief. Antigravity steps run under its ACP policy with the
-`_meta.antigravity.systemPrompt.append` workspace-rules instruction and the
-step allow-list environment plus its dispatch values and the two managed agy
+in the step brief. Antigravity steps receive the mapped workspace rules once
+in the step brief as well, and run under its ACP policy with the
+`_meta.antigravity.systemPrompt.append` step-instructions metadata plus the
+step allow-list environment, its dispatch values and the two managed agy
 switches, with no AIHub key. Repository-local `AGENTS.md` files are still read by
 the agent inside each repository. Global instructions in Settings are not
-loaded by steps or tasks. Missing or empty workspace rules are skipped;
+loaded by Pi/Claude steps or tasks; Antigravity's shared HOME exposes
+`~/.gemini/AGENTS.md` to its steps too. Missing or empty workspace rules are skipped;
 an unreadable or over-limit workspace rules file fails visibly instead of
 being ignored.
 A step can use `pf step recall`, `pf step remember`, `pf step memory`,

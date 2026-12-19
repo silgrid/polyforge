@@ -12,10 +12,10 @@ import { snapshot } from '@polyforge/execution';
 
 const route = executionRoutes.find(r => r.method === 'POST' && r.path === socket.postJobsOverrides.path)!;
 const steps = [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync', brief: 'sync.md' }];
-function fixture(harnessRoot = '', status = 'active', pushed = true) {
+function fixture(harnessRoot = '', status = 'active', pushed = true, headerSteps = steps) {
   const bus = createBus();
   const hub = 'alpha', wi = 'one';
-  const run = { wi, status, seq: 4, lane: { project: 'p', header: { steps } }, step: '', settings: {} };
+  const run = { wi, status, seq: 4, lane: { project: 'p', header: { steps: headerSteps } }, step: '', settings: {} };
   const topic = topics.run(hub, wi);
   const guard = {
     list: () => [run], ledger: () => [{ change: { kind: 'step.started', step: 'build' } }],
@@ -74,6 +74,14 @@ test('a closed run names its outcome and a sync session cannot be switched off o
     await assert.rejects(fixture()({ step: 'sync', skip }), { code: 'DAEMON-409', detail: /waive/ });
     await assert.rejects(fixture()({ step: 'build', skip }), { code: 'DAEMON-409', detail: /started/ });
   }
+});
+
+test('Antigravity override requires explicit network:open in the step access', async () => {
+  await assert.rejects(fixture()({ step: 'build', models: ['antigravity:gemini-4-neon-low'] }),
+    (error: { code?: string; detail?: string }) => error.code === 'DAEMON-400' && /network: off/.test(error.detail ?? ''));
+  const open = [{ id: 'build', run: 'session', access: { network: 'open' } }, steps[1]!];
+  const { step } = await fixture('', 'active', true, open)({ step: 'build', models: ['antigravity:gemini-4-neon-low'] });
+  assert.deepEqual(step.effective, ['antigravity:gemini-4-neon-low']);
 });
 
 test('Pi candidates must all belong to the step agent; effort and Claude do not require catalog entries', async t => {

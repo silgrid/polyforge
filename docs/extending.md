@@ -82,8 +82,9 @@ instructions on the host, not in a lane brief. Check availability with
 `pf doctor`.
 Work-item steps read the workspace `AGENTS.md`; Pi steps do so directly,
 Claude Code steps receive it once in the step brief while keeping their
-isolation flags, and Antigravity steps follow it through the ACP system-prompt
-append. Repository rules remain in each repository's `AGENTS.md`.
+isolation flags, and Antigravity steps receive the mapped rules once in the
+step brief too while its ACP system-prompt append carries the general step
+instruction. Repository rules remain in each repository's `AGENTS.md`.
 The Antigravity installer (`packages/host/src/agy-install.ts`) is injected into
 `createHarnesses` for the command `agy` and id `antigravity`: it reads the
 official flat per-platform manifest (`linux_amd64.json`/`darwin_arm64.json`,
@@ -107,7 +108,7 @@ The Antigravity access policy and registration
 (`packages/session/src/access/antigravity.ts`,
 `packages/session/src/harness/antigravity.ts`) back the public
 `antigravity:<model>` candidate (model IDs keep strength suffixes; no separate
-effort) with default mode `default` and the workspace-rules system-prompt
+effort) with default mode `default` and the step-instructions system-prompt
 append. The policy refuses `network: off` at admission and start (a default
 Step declaration is `network: off`; explicit `network: open` is allowed when
 permissions can be met), evaluates real tool arguments and paths with

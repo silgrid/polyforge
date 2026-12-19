@@ -123,6 +123,72 @@ test('Antigravity 登录: list with its own tabs, one primary login, refresh rer
   await expect.poll(() => posts).toContainEqual({ action: 'input', id: 'agy-login-1', input: 'fixture-code' });
 });
 
+test('Antigravity 退出登录: owner logout refreshes account and catalog with no restart', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+    antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
+  let loggedIn = true;
+  let accountReads = 0;
+  const posts: unknown[] = [];
+  await page.route('**/api/settings/agy-account', route => {
+    accountReads++;
+    return route.fulfill({ json: { available: true, loggedIn } });
+  });
+  await page.route('**/api/settings/agy-login', route => {
+    posts.push(route.request().postDataJSON());
+    loggedIn = false;
+    return route.fulfill({ json: { available: true, loggedIn: false } });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await harnessButton(page, 'Antigravity').click();
+  const login = detail(page).getByRole('region', { name: 'Antigravity 登录', exact: true });
+  await expect(login.getByRole('status').first()).toHaveText('已登录');
+  await login.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect.poll(() => posts).toEqual([{ action: 'logout' }]);
+  await expect(login.getByRole('status').first()).toHaveText('未登录');
+  await expect.poll(() => accountReads).toBeGreaterThanOrEqual(2);
+});
+
+test('an external Antigravity installation shows its source and offers no managed update', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+    antigravity: { state: 'ready', version: '1.5.40', source: 'external' } } } })).ok()).toBe(true);
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await harnessButton(page, 'Antigravity').click();
+  const install = detail(page).getByRole('region', { name: '安装状态', exact: true });
+  await expect(install).toContainText('1.5.40');
+  await expect(install).toContainText('外部安装（不受主机管理）');
+  await expect(detail(page).getByRole('button', { name: /更新到最新版|初始化 Antigravity/ })).toHaveCount(0);
+});
+
+test('Antigravity defaults hide the separate Effort row and its models reach the host default chain', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: {
+    harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+      antigravity: { state: 'ready', version: '1.6.1' } },
+    settings: { cells: [], tiers: [{ id: 'default', name: 'default', candidates: [], builtin: true }], canWriteTiers: true,
+      harnessCatalogs: { antigravity: [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }] } },
+  } })).ok()).toBe(true);
+  await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [{
+    harness: 'antigravity', model: 'gemini-4-neon-low', modelOptions: [{ value: 'gemini-4-neon-low', label: 'Gemini 4 Neon Low' }],
+    effort: 'high', effortOptions: [{ value: 'high', label: '高' }] }] } }));
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await harnessButton(page, 'Antigravity').click();
+  await detail(page).getByRole('tab', { name: '默认值', exact: true }).click();
+  const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
+  await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('gemini-4-neon-low');
+  await expect(defaults.getByLabel('新会话默认思考档位')).toHaveCount(0);
+  const chain = detail(page).getByRole('region', { name: '主机默认回退链', exact: true });
+  await chain.getByRole('button', { name: '添加模型', exact: true }).click();
+  const picker = chain.getByRole('group', { name: '添加模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
+  await expect(picker.getByRole('checkbox', { name: /Gemini 4 Neon Low/ })).toBeVisible();
+});
+
 test('paired device: Antigravity mounts and switches with zero agy account/login/install/update requests, Pi stays usable', async ({ page, context }) => {
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
@@ -157,6 +223,12 @@ test('paired device: Antigravity mounts and switches with zero agy account/login
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await mount();
   await harnessButton(page, 'Antigravity').click();
+  await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
+    .toContainText('请在主机电脑上操作 Antigravity 登录');
+  // A host outage and recovery without a reload keeps the page silent on agy account/login/install/update.
+  expect((await page.request.post('/__fixture/outage', { data: { offline: true } })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/outage', { data: { offline: false } })).ok()).toBe(true);
+  await pageRefresh(page).click();
   await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
     .toContainText('请在主机电脑上操作 Antigravity 登录');
   expect(forbidden).toEqual([]);

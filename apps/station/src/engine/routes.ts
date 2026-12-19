@@ -1,4 +1,4 @@
-import { canonicalAgentAddress, modelRef, parseAddress, socket, toolOps, type Operation } from '@polyforge/contract';
+import { canonicalAgentAddress, modelRef, parseAddress, socket, toolOps, type LaneHeader, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -6,6 +6,7 @@ import { readPiModels } from '@polyforge/settings';
 import { candidatePicks, jobTicket, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
   transcript, type Connection } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
+import { agyStepRefusal } from '@polyforge/session/service';
 import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
 import { AgentInviteNotice } from '@polyforge/messaging/station';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
@@ -256,6 +257,9 @@ export const executionRoutes = [
           const pick = candidatePicks(candidate);
           if (!pick || !modelRef(pick.requested.model)) throw bad(`Invalid model candidate: ${candidate}`);
           if (pick.harness === 'pi' && !available?.has(pick.model)) throw bad(`Pi model ${pick.model} is not in step-agent/models.json.`);
+          const spec = (run.lane.header as LaneHeader | undefined)?.steps?.find(step => step.id === request.step);
+          const refusal = pick.harness === 'antigravity' ? agyStepRefusal(spec?.access as Parameters<typeof agyStepRefusal>[0]) : undefined;
+          if (refusal) throw bad(refusal);
         }
         if (run.awaiting === 'owner' && !c.claims.sessionID(wi)) {
           change.result.step.pending = true;

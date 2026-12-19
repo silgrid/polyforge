@@ -19,7 +19,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
     showLocation, unavailable, history, tools, status, loading, ready, attachments, references, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, setReveal, error, fileLinks, usage, input,
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
-    queuePanel, offline, canFork, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
+    queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, tone, forkPhase, showStop, stopDisabled, stopButton,
     elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference } = pane;
   return <div className="session-dock"><div className="session-dock-column">
@@ -85,9 +85,9 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
             field={textarea} actions={actions} tools={<>
               <SessionModelControls options={sessionOptions} harness={harness} onManageConnections={onManageConnections}
                 harnessChoice={unstarted ? harnessChoice : undefined}
-                disabled={!canFork || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
+                disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
-                blocked={!canFork || forkPhase === 'submitting'} />
+                blocked={!canOperate || forkPhase === 'submitting'} />
               <ContextMeter usage={usage} harness={session.harness} />
             </>}>
             {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">

@@ -417,6 +417,7 @@ function main() {
     kind: 'launch', args: process.argv.slice(2), cwd: process.cwd(), cancelled,
     envKeys: Object.keys(process.env).sort(),
     PF_STEP: process.env.PF_STEP ?? null,
+    session: process.env.PF_STATION_SESSION ?? null,
     ACP_POLICY_MARKER: process.env.ACP_POLICY_MARKER ?? null,
     agyForce: process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE ?? null,
     agyUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null,

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { errorText } from '@polyforge/contract';
-import { readAgyAccount, readAgyLogin, updateAgyLogin } from './agy-account-client.ts';
+import { logoutAgy, readAgyAccount, readAgyLogin, updateAgyLogin } from './agy-account-client.ts';
 import type { AgyAccountStatus, AgyLoginStatus } from './agy-account-client.ts';
 import { Button, Empty, Icon, StatusBadge } from '@polyforge/ui/kit/components';
 import { connectionLost } from '@polyforge/ui/kit/browser';
@@ -138,6 +138,25 @@ export function AgyLogin({ enabled, active, hidden, onAuthenticated, revision: p
     }
   }
 
+  async function logout() {
+    if (!enabled || busy.current) return;
+    busy.current = true;
+    setPending(true);
+    setCommandError('');
+    try {
+      const status = await logoutAgy();
+      if (!alive.current) return;
+      setAccount(status);
+      refresh(current => current + 1);
+      onAuthenticated?.();
+    } catch (error) {
+      if (alive.current) setCommandError(errorText(error));
+    } finally {
+      busy.current = false;
+      if (alive.current) setPending(false);
+    }
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const field = input.current;
@@ -162,6 +181,8 @@ export function AgyLogin({ enabled, active, hidden, onAuthenticated, revision: p
         <p className="pf-settings-muted">官方 Antigravity CLI · 仅本机可操作</p>
       </div>
       <div className="pf-settings-actions">
+        {account?.loggedIn && !runningId && <Button icon={<Icon name="key" />} disabled={!enabled || !account?.available || pending}
+          onClick={() => void logout()}>退出登录</Button>}
         <Button icon={<Icon name="key" />} kind={account?.loggedIn || runningId ? undefined : 'primary'}
           disabled={!enabled || !account?.available || pending || Boolean(runningId)}
           onClick={() => void command({ action: 'start' })}>{account?.loggedIn ? '重新登录' : '开始登录'}</Button>

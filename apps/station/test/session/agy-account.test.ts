@@ -77,7 +77,8 @@ test('agy account routes are owner-only: device rejected, login input and logout
   assert.equal((await app.api('POST', '/api/settings/agy-login', { action: 'start' })).status, 401);
   for (const [method, path, body] of [
     ['GET', '/api/settings/agy-account', undefined], ['GET', '/api/settings/agy-login?id=missing', undefined],
-    ['POST', '/api/settings/agy-login', { action: 'start' }], ['POST', '/api/harnesses', { harness: 'antigravity' }],
+    ['POST', '/api/settings/agy-login', { action: 'start' }], ['POST', '/api/settings/agy-login', { action: 'logout' }],
+    ['POST', '/api/harnesses', { harness: 'antigravity' }], ['POST', '/api/harnesses', { harness: 'antigravity', action: 'update' }],
   ] as const) {
     assert.equal((await app.api(method, path, body, app.device)).status, 403, `${method} ${path} device`);
   }

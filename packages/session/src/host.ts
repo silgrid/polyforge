@@ -626,7 +626,8 @@ export class SessionHost {
       : turn.abortRequested || slot?.retiring ? 'turn-stopping'
       : this.delivering || this.controlling || this.status().awaitingInput ? 'turn-busy' : undefined;
     if (!turn || !slot || !runtime?.deliver || notNow) {
-      throw failure(409, 'The session cannot accept a message during this turn.', { accepted: false, ...(notNow && { reason: notNow }) });
+      const reason = notNow ?? 'steer-unsupported';
+      throw failure(409, 'The session cannot accept a message during this turn.', { accepted: false, reason });
     }
     this.delivering = true;
     this.echoBuffered = [];

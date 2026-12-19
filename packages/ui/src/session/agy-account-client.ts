@@ -14,27 +14,18 @@ export type AgyLoginStatus = {
 
 type LoginAction = { action: 'start' } | { action: 'input'; id: string; input: string } | { action: 'cancel'; id: string };
 
-const request = (path: string, signal?: AbortSignal, body?: LoginAction) =>
+const request = (path: string, signal?: AbortSignal, body?: LoginAction | { action: 'logout' }) =>
   hostJson(path, { signal, ...(body ? { method: 'POST', body } : {}) });
 
-export async function readAgyAccount(signal?: AbortSignal): Promise<AgyAccountStatus> {
-  const { available, loggedIn, reason } = await request('/api/settings/agy-account', signal);
-  if (typeof available !== 'boolean' || (loggedIn !== null && typeof loggedIn !== 'boolean')) throw new Error('主机未返回 Antigravity 登录状态。');
-  return { available, loggedIn, ...(typeof reason === 'string' ? { reason } : {}) };
-}
+/** Same-version host answers are projected directly as their contract types. */
+export const readAgyAccount = (signal?: AbortSignal) =>
+  request('/api/settings/agy-account', signal) as Promise<AgyAccountStatus>;
 
-function loginStatus({ id, state, output }: Record<string, unknown>): AgyLoginStatus {
-  if (typeof id !== 'string' || typeof output !== 'string' ||
-      (state !== 'running' && state !== 'done' && state !== 'failed' && state !== 'cancelled')) {
-    throw new Error('主机未返回 Antigravity 登录状态。');
-  }
-  return { id, state, output };
-}
+export const readAgyLogin = (id: string, signal?: AbortSignal) =>
+  request(`/api/settings/agy-login?${new URLSearchParams({ id })}`, signal) as Promise<AgyLoginStatus>;
 
-export async function readAgyLogin(id: string, signal?: AbortSignal): Promise<AgyLoginStatus> {
-  return loginStatus(await request(`/api/settings/agy-login?${new URLSearchParams({ id })}`, signal));
-}
+export const updateAgyLogin = (body: LoginAction, signal?: AbortSignal) =>
+  request('/api/settings/agy-login', signal, body) as Promise<AgyLoginStatus>;
 
-export async function updateAgyLogin(body: LoginAction, signal?: AbortSignal): Promise<AgyLoginStatus> {
-  return loginStatus(await request('/api/settings/agy-login', signal, body));
-}
+export const logoutAgy = (signal?: AbortSignal) =>
+  request('/api/settings/agy-login', signal, { action: 'logout' }) as Promise<AgyAccountStatus>;

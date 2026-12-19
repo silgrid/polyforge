@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { HarnessUse, LaneHeader } from '@polyforge/contract';
+import { harnessFacts, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -169,7 +169,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {},
       workspaceRoots: () => registeredWorkspacePaths(file) }),
     resolve: async project => {
-      const list = taskModels(settings(project));
+      const list = taskModels(settings(project))?.filter(candidate => {
+        const pick = candidatePicks(candidate);
+        return pick !== undefined && harnessFacts[pick.harness]?.uses.task === true;
+      });
       if (!list?.length) throw new Error(`task model candidates for project ${project} are not configured: set task.models, project models or host.default_models in config.toml`);
       return list;
     }, now: opts.now });

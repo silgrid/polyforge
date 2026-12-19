@@ -13,18 +13,19 @@ export const points = {
 const labels: Record<Id, string> = { 'allow-all': '全部放行', ask: '按需确认', guard: '防误操作', custom: '自定义' };
 const guard = '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。';
 const custom = '只在项目内改文件，改文件、运行命令前先问你；不能用联网工具；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。';
-export const descriptions: Record<'pi' | 'claude', Record<Id, string>> = {
+export const descriptions: Record<'pi' | 'claude' | 'antigravity', Record<Id, string>> = {
   pi: { 'allow-all': '直接改文件、运行命令。', ask: '改文件、运行命令前先问你。', guard, custom },
   claude: { 'allow-all': '直接改文件、运行命令和联网。', ask: '改文件、运行命令或联网前先问你（按 Claude 原生规则）。', guard, custom },
+  antigravity: { 'allow-all': '直接改文件、运行命令和联网。', ask: '改文件、运行命令或联网前先问你。', guard, custom },
 };
 
-export function choice(id: Id, harness: 'pi' | 'claude' = 'pi'): PermissionChoice {
+export function choice(id: Id, harness: 'pi' | 'claude' | 'antigravity' = 'pi'): PermissionChoice {
   return { id, label: labels[id], ...(id === 'allow-all' ? {} : { tag: '软约束' }), description: descriptions[harness][id], access: points[id] };
 }
 
 /** A host's answer: `unavailable` maps the presets it cannot start to their reasons. */
 export function permissionView({ harness = 'pi', requested = 'allow-all', active, unavailable = {}, reason }: {
-  harness?: 'pi' | 'claude'; requested?: Id; active?: Id | null; unavailable?: Partial<Record<Id, string>>; reason?: string;
+  harness?: 'pi' | 'claude' | 'antigravity'; requested?: Id; active?: Id | null; unavailable?: Partial<Record<Id, string>>; reason?: string;
 } = {}): SessionPermissions {
   const presets: PermissionPreset[] = (['allow-all', 'ask', 'guard'] as const).map(id => ({
     ...choice(id, harness), available: !unavailable[id], ...(unavailable[id] ? { reason: unavailable[id] } : {}),
@@ -40,7 +41,7 @@ export function postedId(body: { access?: unknown }): Id | undefined {
 }
 
 /** A harness's new-session point as /api/settings/session-defaults rows carry it (session-defaults.ts project). */
-export function defaultPermission(harness: 'pi' | 'claude', requested: Id = 'allow-all', unavailable: Partial<Record<Id, string>> = {}) {
+export function defaultPermission(harness: 'pi' | 'claude' | 'antigravity', requested: Id = 'allow-all', unavailable: Partial<Record<Id, string>> = {}) {
   const { requested: point, presets } = permissionView({ harness, requested, unavailable });
   return { requested: point, presets, description: '仅作为新会话的请求，以运行时实际生效为准。' };
 }

@@ -121,7 +121,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const { executable } = harnesses;
   const allAdapters: Record<Harness, Adapter> = { pi: nativeAdapters.pi, claude: nativeAdapters.claude,
-    antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity')) };
+    antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity'), () => harnesses.ready('antigravity')) };
   const chatRoot = join(state, 'lanes', 'chat');
   const draftChatPort: DraftChatPort = {
     async modelChain() {

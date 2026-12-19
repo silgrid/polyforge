@@ -256,7 +256,7 @@ process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'ass
   const calls: string[] = [];
   const result = await draftChat({
     ...makeRequest(cwd, state, bin, {
-      candidates: ['no-prefix', 'claude:missing', 'pi:fail:low', 'pi:good:high'],
+      candidates: ['no-prefix', 'claude:missing', 'antigravity:gemini-4-neon-low', 'pi:fail:low', 'pi:good:high'],
       executable: harness => { calls.push(harness); return harness === 'claude' ? undefined : bin; },
     }),
   });

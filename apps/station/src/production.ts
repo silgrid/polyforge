@@ -38,7 +38,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
   const adapters: Record<Harness, Adapter> = {
     pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv, roots),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
-    antigravity: createAntigravityAdapter(() => harnesses.executable('antigravity')),
+    antigravity: createAntigravityAdapter(() => harnesses.executable('antigravity'), () => harnesses.ready('antigravity')),
   };
   if (launch) config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
   const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log, env: opts.env });

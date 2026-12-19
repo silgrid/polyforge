@@ -78,6 +78,10 @@ test('the public Antigravity facts keep task/draft off; command/policy/default m
   assert.deepEqual(reg.args, ['acp']);
   assert.equal(reg.policy, antigravityPolicy);
   assert.equal(reg.adapter.available ? await reg.adapter.available() : false, true);
+  assert.doesNotMatch(reg.systemPromptAppend, /workspace AGENTS/);
+  const params = antigravityPolicy.sessionParams!({ id: 'x', cwd: '/', stateDir: '/s', access: undefined, onEvent() {}, onExit() {} });
+  assert.equal((params?._meta as { antigravity?: { systemPrompt?: { append?: string } } } | undefined)?.antigravity?.systemPrompt?.append,
+    'Follow the instructions in the prompt.');
 });
 
 test('access policy: network off refused for session and default Step; explicit open Step allowed; actions by command/path', () => {
@@ -331,11 +335,13 @@ test('agy ACP spawn environment filters station secrets, keeps the Step whitelis
   };
   const forbidden = ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR'];
   const interactive = await launch('interactive');
+  assert.equal(interactive.session, 'agy-env-interactive');
   assert.ok(interactive.envKeys.includes('ACP_POLICY_MARKER'));
   assert.ok(interactive.envKeys.includes('UNLISTED_BASE_MARKER'));
   for (const key of forbidden) assert.equal(interactive.envKeys.includes(key), false, key);
   assert.equal(interactive.agyForce, '1'); assert.equal(interactive.agyUpdate, '1');
   const butler = await launch('butler', { env: { PF_ACTOR: 'butler', AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0' } });
+  assert.equal(butler.session, 'agy-env-butler');
   assert.ok(butler.envKeys.includes('PF_ACTOR'));
   for (const key of forbidden) assert.equal(butler.envKeys.includes(key), false, key);
   assert.equal(butler.agyForce, '1'); assert.equal(butler.agyUpdate, '1');
@@ -345,6 +351,7 @@ test('agy ACP spawn environment filters station secrets, keeps the Step whitelis
       AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0',
     } } });
   assert.equal(step.PF_STEP, 'verify');
+  assert.equal(step.session, null);
   assert.ok(step.envKeys.includes('PF_WI_ID'));
   for (const key of [...forbidden, 'ACP_POLICY_MARKER', 'UNLISTED_BASE_MARKER']) {
     assert.equal(step.envKeys.includes(key), false, key);

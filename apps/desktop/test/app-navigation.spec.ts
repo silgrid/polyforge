@@ -4,6 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { fontSize, fontWeight, px, screens } from './screens.ts';
+import { postedId, permissionView } from './permission-views.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -836,7 +837,9 @@ test('a new tab takes its workspace from the context and starts general outside 
 });
 
 test('before its first message a new tab switches Harness in the composer, deletes the left session, and the first message uses it', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] },
+    harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+      antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
   await signIn(page);
   const requests: unknown[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') requests.push(request.postDataJSON()); });
@@ -855,7 +858,8 @@ test('before its first message a new tab switches Harness in the composer, delet
   await composer(page).fill('先写好的草稿');
   await chip.click();
   const menu = page.getByRole('listbox', { name: '选择 Harness', exact: true });
-  await expect(menu.getByRole('option')).toHaveCount(2);
+  await expect(menu.getByRole('option')).toHaveCount(3);
+  await expect(menu.getByRole('option', { name: 'antigravity', exact: true })).toBeVisible();
   await expect(menu.getByRole('option', { name: 'pi', exact: true })).toHaveAttribute('aria-selected', 'true');
   await menu.getByRole('option', { name: 'Claude Code', exact: true }).click();
 
@@ -880,7 +884,18 @@ test('before its first message a new tab switches Harness in the composer, delet
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
   await expect(composer(page)).toHaveValue('先写好的草稿');
-  await expect.poll(deletes).toEqual(['/api/sessions/fixture-1', '/api/sessions/fixture-2', '/api/sessions/fixture-3']);
+  // To Antigravity and back to Claude Code: the draft keeps and the left sessions go.
+  await chip.click();
+  await page.getByRole('option', { name: 'antigravity', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-5');
+  await expect(chip).toHaveText('antigravity');
+  await expect(composer(page)).toHaveValue('先写好的草稿');
+  await chip.click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-6');
+  await expect(composer(page)).toHaveValue('先写好的草稿');
+  await expect.poll(deletes).toEqual(['/api/sessions/fixture-1', '/api/sessions/fixture-2', '/api/sessions/fixture-3',
+    '/api/sessions/fixture-4', '/api/sessions/fixture-5']);
   await expect(rail(page).getByRole('button', { name: '新会话 Claude Code', exact: true })).toHaveCount(1);
   await expect(page.locator('.desktop-toast')).toHaveCount(0);
   expect(requests).toEqual([
@@ -888,14 +903,16 @@ test('before its first message a new tab switches Harness in the composer, delet
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'antigravity' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
   ]);
 
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(selected(page).locator('[data-streaming]')).toBeVisible();
   // Once the conversation has its first message, the Harness is fixed.
   await expect(chip).toHaveCount(0);
-  expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-4']);
-  expect((await page.request.post('/__fixture/release', { data: { id: 'fixture-4' } })).ok()).toBe(true);
+  expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-6']);
+  expect((await page.request.post('/__fixture/release', { data: { id: 'fixture-6' } })).ok()).toBe(true);
   await expect(rail(page).getByRole('button', { name: '先写好的草稿 Claude Code', exact: true })).toBeVisible();
 
   // The session picker of a split pane opens a new tab directly too, in that pane; an empty pane starts a general one.
@@ -903,9 +920,98 @@ test('before its first message a new tab switches Harness in the composer, delet
   await selected(page).getByRole('button', { name: '选择会话', exact: true }).click();
   await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: '新建会话', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-5');
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-7');
   await expect(page.locator('.conversation-pane')).toHaveCount(2);
   expect(requests.at(-1)).toEqual({ type: 'ensure_session', cwd: '/fixture', harness: 'pi' });
+});
+
+test('a real Antigravity App session switches back, picks a strength model and permission, sends, reports usage, reconfigures when idle, and offers no fork/edit', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+    antigravity: { state: 'ready', version: '1.6.1' } },
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  let requested: Record<string, unknown> = {};
+  let running = false;
+  const changes: unknown[] = [];
+  const prompts: unknown[] = [];
+  await page.route('**/api/agent/fixture-4', route => {
+    const body = route.request().postDataJSON() as Record<string, unknown> | null;
+    if (body?.type === 'get_harness_options' || body?.type === 'set_harness_options') {
+      if (body.type === 'set_harness_options') { changes.push(body.change); requested = { ...requested, ...(body.change as object) }; }
+      const catalog = { models: [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' },
+        { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High' }] };
+      return route.fulfill({ json: { requested, runtime: running ? requested : {}, locked: running,
+        ...(body.catalog ? { catalog } : {}) } });
+    }
+    if (body?.type === 'prompt') {
+      if (body.streamingBehavior) {
+        return route.fulfill({ status: 409, json: { error: 'The session cannot accept a message during this turn.',
+          accepted: false, reason: 'steer-unsupported' } });
+      }
+      prompts.push(body.message);
+      running = true;
+      return route.continue();
+    }
+    return route.continue();
+  });
+  let permissions = permissionView({ harness: 'antigravity', requested: 'ask', active: 'ask' });
+  await page.route('**/api/sessions/fixture-4/permissions', route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      const id = postedId(body);
+      permissions = permissionView({ harness: 'antigravity', requested: id, active: id });
+    }
+    return route.fulfill({ json: permissions });
+  });
+  await signIn(page);
+  const chip = selected(page).getByRole('button', { name: '选择 Harness', exact: true });
+  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await chip.click();
+  await page.getByRole('option', { name: 'antigravity', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(chip).toHaveText('antigravity');
+  await chip.click();
+  await page.getByRole('option', { name: 'pi', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
+  await chip.click();
+  await page.getByRole('option', { name: 'antigravity', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
+  await expect(composer(page)).toBeEnabled();
+  const modelChip = selected(page).getByRole('button', { name: '选择模型', exact: true });
+  await modelChip.click();
+  await page.getByRole('option', { name: /Gemini 4 Neon Low/ }).click();
+  await expect(modelChip).toHaveText('Gemini 4 Neon Low');
+  await expect(selected(page).getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  const permissionChip = selected(page).getByRole('button', { name: /^会话权限，/ });
+  await expect(permissionChip).toBeEnabled();
+  await permissionChip.click();
+  await page.getByRole('menuitemradio', { name: /^防误操作/ }).click();
+  await expect(permissionChip).toHaveAccessibleName(/防误操作/);
+  await composer(page).fill('AGY 首轮');
+  await selected(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(selected(page).locator('[data-streaming]')).toContainText('流式');
+  expect((await request.post('/__fixture/emit', { data: { id: 'fixture-4',
+    event: { type: 'context_usage', usedTokens: 1200, contextWindow: 100000 } } })).ok()).toBe(true);
+  // A steer into a running Antigravity turn is refused for after the turn and goes then as the next prompt.
+  await composer(page).fill('轮后发送');
+  await selected(page).getByRole('button', { name: '引导', exact: true }).click();
+  await expect(selected(page).getByRole('region', { name: '待发送', exact: true }).getByRole('listitem')
+    .filter({ hasText: '轮后发送' })).toHaveAttribute('data-state', 'held');
+  running = false;
+  expect((await request.post('/__fixture/release', { data: { id: 'fixture-4' } })).ok()).toBe(true);
+  await expect.poll(() => prompts).toEqual(['AGY 首轮', '轮后发送']);
+  await expect(selected(page).locator('.session-context-meter')).toContainText('1,200 / 100,000');
+  running = false;
+  expect((await request.post('/__fixture/release', { data: { id: 'fixture-4' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(modelChip).toBeEnabled();
+  await modelChip.click();
+  await page.getByRole('option', { name: /Gemini 4 Neon High/ }).click();
+  await expect(modelChip).toHaveText('Gemini 4 Neon High');
+  expect(changes).toEqual([{ model: { id: 'gemini-4-neon-low' } }, { model: { id: 'gemini-4-neon-high' } }]);
+  await expect(selected(page).getByRole('button', { name: '从此处编辑', exact: true })).toHaveCount(0);
+  await expect(selected(page).getByRole('button', { name: '新会话', exact: true })).toHaveCount(0);
 });
 
 test('a refused delete of the left session keeps the new one, leaves the old one listed and only says so in a toast', async ({ page, request }) => {

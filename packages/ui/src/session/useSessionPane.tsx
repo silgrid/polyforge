@@ -1233,7 +1233,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // A message can always be sent: what cannot go at once waits in the queue, in order.
   const free = !pending && !queuedMessages.length;
   const canSend = canCompose && !status.running;
-  const canFork = canSubmit && !status.running && leaseKnown && !dialogs.length && free && session.harness !== 'antigravity';
+  const canOperate = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
+  const canFork = canOperate && session.harness !== 'antigravity';
   const canDeliver = canCompose && status.running;
   const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
   // The page's own commands (slash-commands.ts): /new and /model act here, /compact goes as the message it is — the host
@@ -1646,12 +1647,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     </div>
   </div>;
 
-  const actionsLocked = !canFork || forkPhase === 'submitting';
+  const actionsLocked = !canOperate || forkPhase === 'submitting';
   // One value for every user row's 「从此处编辑」 and 「新会话」 (SessionMessage.tsx MessageLocks).
   // The host refuses an edit while background work runs (its stop would end that work): the button says so beforehand.
   const backgroundWork = tasks.length > 0;
-  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork, fork: actionsLocked || Boolean(fork),
-    ...(backgroundWork && { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }) }), [actionsLocked, pending, fork, backgroundWork]);
+  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork,
+    fork: !canFork || forkPhase === 'submitting' || Boolean(fork),
+    ...(backgroundWork && { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }) }),
+  [canFork, forkPhase, actionsLocked, pending, fork, backgroundWork]);
   const composerOpen = !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -1777,7 +1780,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     pendingLine, renderHead, jumpToTurn, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, attachments, references, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
-    noModels, permissions, queuedMessages, queuePanel, offline, canFork, submit, dropQueued, retryQueued, cancelEdit,
+    noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, tone, forkPhase, showStop,
     stopDisabled, stopButton, elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea,
     removeReference, showThinking, landmark };

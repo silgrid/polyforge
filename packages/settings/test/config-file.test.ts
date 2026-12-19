@@ -259,6 +259,14 @@ test('a bad project policy blocks its own workspace but not routing or another w
   assert.throws(() => file.read(other), /unknown hub/);
 });
 
+test('task.models refuses Antigravity while a shared models list keeps it for other uses', async t => {
+  const { file } = fixture(t, hubText + mapping.replace('"pi:task"', '"antigravity:gemini-4-neon-low"'));
+  assert.throws(() => file.read(), /task\.models.*Antigravity does not support task/);
+  const shared = fixture(t, hubText + mapping.replace('models = [\n  "pi:demo", # first\n  "claude:demo",\n]\ntask = { models = ["pi:task"] }',
+    'models = ["antigravity:gemini-4-neon-low", "pi:shared"]'));
+  assert.deepEqual(shared.file.read(ws).value?.project?.['lib.ts'].models, ['antigravity:gemini-4-neon-low', 'pi:shared']);
+});
+
 test('a list explicitly set empty is distinct from an inherited project model list', async t => {
   const { file } = fixture(t, hubText + mapping.replace('"pi:task"', ''));
   assert.deepEqual(file.read(ws).value?.project?.['lib.ts'].task?.models, []);

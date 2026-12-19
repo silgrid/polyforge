@@ -534,7 +534,7 @@ export function createFixture({ tls, assets } = {}) {
     });
     const running = [...streams.values()].flatMap(page => [...page.channels.values()].filter(channel => channel.terminal)).length;
     const idle = { dispatching: false, delivering: false, controlling: false, forking: false };
-    const sessions = [...rows.values()].filter(row => (row.harness === 'pi' || row.harness === 'claude') && (row.running || watchers(row.id).length))
+    const sessions = [...rows.values()].filter(row => ['pi', 'claude', 'antigravity'].includes(row.harness) && (row.running || watchers(row.id).length))
       .map(row => ({ id: row.id, harness: row.harness, kind: 'chat', runtime: row.running ? 'ready' : 'none', runtimeSince: row.running ? now - 1_000 : null,
         starts: row.running ? 1 : 0, turn: row.running ? 'running' : 'idle', turnSince: row.running ? now - 1_000 : null, abortRequested: false, queued: 0,
         tools: 0, awaitingInput: row.dialog ? 1 : 0, background: 0, watchers: watchers(row.id).length, busy: idle,
@@ -1219,7 +1219,7 @@ export function createFixture({ tls, assets } = {}) {
             row.lastMessageAt = Date.now();
           }
           return json(response, {
-            sessions: [...rows.values()].filter(row => !row.kind && (row.context.length || row.harness === 'claude'))
+            sessions: [...rows.values()].filter(row => !row.kind && (row.context.length || row.harness === 'claude' || row.harness === 'antigravity'))
               // The host's name: the session's title, else its first message, else 新会话 (station.ts).
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, seenAt, archived }) => ({ id, cwd, harness,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt,
@@ -1230,7 +1230,7 @@ export function createFixture({ tls, assets } = {}) {
             awaitingSessionIds: [...rows.values()].filter(row => !row.kind && row.awaiting).map(row => row.id),
           });
         }
-        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && ['claude', 'pi'].includes(input.harness)) {
+        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && ['claude', 'pi', 'antigravity'].includes(input.harness)) {
           if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
           // An update runs beside the installed harness, which still starts sessions (station.ts asks the adapter only).
           const installed = harnesses?.get(input.harness);

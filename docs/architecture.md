@@ -129,9 +129,11 @@ directory, skill and tool restrictions) and append the mapped workspace
 rules path to the system prompt when Pi's native ancestor loader does not
 already read it; managed Pi subagents do the same once. Claude Code steps
 keep their isolation flags and receive the workspace rules once in the
-step brief. Repository-local rules are still read by the step inside each
+step brief; Antigravity steps receive the mapped rules once in the step brief
+too. Repository-local rules are still read by the step inside each
 repository. Global instructions edited in Settings remain for interactive
-sessions and are not read by steps or tasks.
+sessions and are not read by Pi/Claude steps or tasks; Antigravity's shared
+HOME exposes `~/.gemini/AGENTS.md` to its steps too.
 
 ### Antigravity
 
@@ -169,7 +171,7 @@ steps.
 
 The Antigravity policy and registration (`packages/session/src/access/antigravity.ts`,
 `packages/session/src/harness/antigravity.ts`) register `agy acp`, the
-`_meta.antigravity.systemPrompt.append` metadata, default mode `default`, the
+`_meta.antigravity.systemPrompt.append` step-instructions metadata, default mode `default`, the
 public `antigravity:<model>` candidate (no separate effort; strength IDs stay in
 the model id), the `availableModels` catalog projection and the permission
 evaluator. Each `session/request_permission` is judged from the actual tool

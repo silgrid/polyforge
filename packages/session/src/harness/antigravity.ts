@@ -2,6 +2,7 @@
 // system-prompt append metadata and default mode.
 
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
+import { sessionMarker } from '@polyforge/contract/host';
 import { createAcpAdapter, type AcpPolicy, type SelectAcp } from '../adapters/acp.ts';
 import { antigravityPolicy } from '../access/antigravity.ts';
 import { launchEnvironment } from '../driver.ts';
@@ -9,7 +10,7 @@ import { agyStepEnv } from '../runtime/proc/stepenv.ts';
 
 export const antigravityId = 'antigravity' as const;
 export const agyCommand = 'agy' as const;
-export const AntigravitySystemPromptAppend = 'Follow the workspace AGENTS.md and the step instructions.';
+export const AntigravitySystemPromptAppend = 'Follow the instructions in the prompt.';
 export const antigravityDefaultMode = 'default';
 export const antigravityModes = ['default', 'accept-edits', 'plan'] as const;
 
@@ -35,13 +36,14 @@ const acpPolicy: AcpPolicy = {
       return agyStepEnv({ base: process.env, secrets: input.dispatch.secrets ?? [],
         additions: { ...extra, ...input.dispatch.env } });
     }
-    return launchEnvironment('antigravity', { kind: 'interactive', env: input.env }, process.env, extra) as Record<string, string>;
+    return { ...launchEnvironment('antigravity', { kind: 'interactive', env: input.env }, process.env, extra),
+      [sessionMarker]: input.id };
   },
 };
 
 /** The adapter factory: inject the selected agy command and the vendor ACP policy. */
-export function createAntigravityAdapter(select: SelectAcp) {
-  return createAcpAdapter(select, { args: ['acp'], policy: acpPolicy });
+export function createAntigravityAdapter(select: SelectAcp, available?: () => boolean | Promise<boolean>) {
+  return createAcpAdapter(select, { args: ['acp'], policy: acpPolicy, ...(available ? { available } : {}) });
 }
 
 /** One registration assembly for factories and tests. */

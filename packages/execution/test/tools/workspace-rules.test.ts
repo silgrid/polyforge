@@ -53,6 +53,37 @@ test('a resumed step receives workspace rules by its saved harness', async t => 
   assert.equal(w.calls.at(-1)!.includes('WS-MARKER-RESUME'), false);
 });
 
+test('an Antigravity step brief carries mapped workspace rules once, and default steps refuse agy before dispatch', async t => {
+  const openHeader: LaneHeader = { ...header, steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: [], access: { network: 'open' } }] };
+  const open = world(t, openHeader);
+  open.options.workspaceOf = () => open.root;
+  save(open.root, 'AGENTS.md', 'WS-AGY-MARKER');
+  const starts: Array<Record<string, string> | undefined> = [];
+  const start = open.options.sessions!.start;
+  open.options.sessions!.start = (p, input, signal) => { starts.push(input.profile?.env); return start(p, input, signal); };
+  await open.start();
+  await open.tools.call(open.owner, '/run/step', { wi: open.wi, step: 'work', model: 'antigravity:gemini-4-neon-low' });
+  const brief = open.calls.at(-1)!;
+  assert.equal(brief.split('WS-AGY-MARKER').length - 1, 1);
+  assert.match(brief, /# Workspace rules/);
+  assert.equal(starts.at(-1)?.PF_STEP_WORKSPACE_RULES, undefined);
+  await open.tools.ended('s');
+
+  const off = world(t, header, { dispatch: () => assert.fail('dispatch issued') });
+  Object.assign(off.settings.step.work, { models: ['antigravity:gemini-4-neon-low'] });
+  await off.start();
+  await assert.rejects(off.tools.call(off.owner, '/run/step', { wi: off.wi, step: 'work', model: 'antigravity:gemini-4-neon-low' }), /network: off/);
+  await assert.rejects(off.tools.call(off.owner, '/run/step', { wi: off.wi, step: 'work' }), /network: off/);
+  assert.equal(off.guard.get(off.wi).awaiting, 'butler');
+  assert.equal(off.guard.get(off.wi).round, 0);
+
+  const resumed = world(t, header, { sessionHarness: () => 'antigravity' });
+  await resumed.start();
+  await resumed.tools.call(resumed.owner, '/run/step', { wi: resumed.wi, step: 'work' });
+  await resumed.tools.ended('s');
+  await assert.rejects(resumed.tools.call(resumed.owner, '/run/step', { wi: resumed.wi, step: 'work', resume: true }), /network: off/);
+});
+
 test('missing or blank workspace rules add nothing; unreadable and oversized rules fail visibly', async t => {
   const w = world(t, header);
   w.options.workspaceOf = () => w.root;

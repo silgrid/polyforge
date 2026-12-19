@@ -1,5 +1,5 @@
 import { durationNanos } from '@polyforge/kernel';
-import { candidateString, hubNamePattern, projectNamePattern, readCandidate } from '@polyforge/contract';
+import { candidateString, harnessFacts, hubNamePattern, projectNamePattern, readCandidate } from '@polyforge/contract';
 
 export interface HostConfig {
   socket?: string;
@@ -140,6 +140,15 @@ const models: Check = (v, key) => {
     return true;
   }))(v, key);
 };
+const taskModels: Check = (v, key) => {
+  models(v, key);
+  for (const raw of v as string[]) {
+    const candidate = readCandidate(raw);
+    if (candidate.ok && !harnessFacts[candidate.harness].uses.task) {
+      invalid(key, 'Invalid config.toml', ` (${harnessFacts[candidate.harness].displayName} does not support task)`);
+    }
+  }
+};
 const duration = (s: string) => (durationNanos(s) ?? 0n) > 0n;
 const policy: Check = (v, k) => {
   list(string)(v, k);
@@ -176,7 +185,7 @@ const rule = fields<FilingRule>({
   lane: string, goal: string, count: list(string, true), min: count, every_minutes: count,
 }, 'lane', 'goal', 'count', 'min', 'every_minutes');
 const project = fields<ProjectSettings>({
-  hub: string, models, task: fields({ models }, 'models'),
+  hub: string, models, task: fields({ models: taskModels }, 'models'),
   memory_policy: (v, k) => {
     table(v, k);
     fields({ record: policy, skip: policy })(v, k);

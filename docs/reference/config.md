@@ -173,7 +173,9 @@ Candidates name the harness, model and optional effort (`<harness>:<model>[:<eff
 The registered harness ids and their accepted effort levels come from the
 single facts table (`harnessFacts` in `@polyforge/contract`); currently
 `pi`, `claude` and `antigravity` are registered, and an unknown prefix or an
-effort the harness does not accept is refused. Antigravity candidates are
+effort the harness does not accept is refused. `task.models` refuses Antigravity;
+shared model chains keep Antigravity for other uses and skip it for tasks.
+Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
 `gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
 candidates. A step uses its own `models`, otherwise the project's `models`,

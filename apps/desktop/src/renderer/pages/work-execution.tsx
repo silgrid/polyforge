@@ -39,7 +39,8 @@ export function useDispatchModels(scope: string | undefined): DispatchModels | u
   const request = useCallback(() => setWanted(true), []);
   const loading = !wanted || settings.settingsLoading;
   const error = settings.settingsError;
-  return useMemo(() => scope ? { models, loading, error, request } : undefined, [scope, models, loading, error, request]);
+  return useMemo(() => scope ? { models, loading, error, request, ...(catalogs ? { catalogs } : {}) } : undefined,
+    [scope, models, loading, error, request, catalogs]);
 }
 
 /**

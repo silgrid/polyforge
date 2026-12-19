@@ -165,6 +165,7 @@ test('a steer the runtime or the host refuses until its turn ends reads as such,
     ['turn-ended', '这一轮刚结束；接着作为下一条消息自动发送。'], ['turn-starting', '这一轮还在启动，暂不能插话；这一轮结束后自动发送。'],
     ['turn-stopping', '这一轮正在停止；停止后自动发送。'], ['turn-busy', '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。'],
     ['session-busy', '会话正在处理另一条命令，请稍后再试。'],
+    ['steer-unsupported', '当前 Harness 不支持在回复中插话；这一轮结束后自动发送。'],
     ['lifecycle', '会话正在切换；可用后自动发送。']]) {
     const api = new PageTransport('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
     await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
@@ -199,9 +200,12 @@ test('a message keeps the history row it names, and a user message the send it e
   assert.deepEqual(message({ role: 'user', content: '看一下', entryId: '../x', requestId: 'a'.repeat(129) }), { role: 'user', text: '看一下' });
 });
 
-test('runtimeCapability never borrows Claude availability for an unknown harness', () => {
-  const unsupported = runtimeCapability('antigravity' as never, 'unavailable');
+test('runtimeCapability never borrows Claude availability for an unknown harness and reads Antigravity health', () => {
+  const unsupported = runtimeCapability('mystery' as never, 'unavailable');
   assert.ok(unsupported);
   assert.match(unsupported, /未知 Harness/);
   assert.doesNotMatch(unsupported, /Claude Code/);
+  assert.match(runtimeCapability('antigravity', 'unavailable', [{ id: 'antigravity', state: 'failed' }]) ?? '', /没有可用的 Antigravity/);
+  assert.match(runtimeCapability('antigravity', 'unknown', [{ id: 'antigravity', state: 'missing' }]) ?? '', /没有可用的 Antigravity/);
+  assert.equal(runtimeCapability('antigravity', 'available', [{ id: 'antigravity', state: 'ready', version: '1.6.1' }]), null);
 });

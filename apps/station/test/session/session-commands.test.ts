@@ -63,7 +63,7 @@ async function fixture(t: TestContext) {
     });
     const login = await post('/api/web-auth', { password: 'fixture only' });
     assert.equal(login.status, 200, JSON.stringify(login.value));
-    const create = async (harness: 'pi' | 'claude') => {
+    const create = async (harness: 'pi' | 'claude' | 'antigravity') => {
       const { status, value } = await post('/api/agent/new', { type: 'ensure_session', cwd: workspace, harness });
       assert.equal(status, 200);
       return value.sessionId as string;
@@ -228,4 +228,41 @@ test('从此处编辑 of an idle Claude session goes, just after a turn and afte
   const refused = await station.command(id, 'prompt', { message: '后台任务时编辑', editOf: await lastPrompt() });
   assert.deepEqual([refused.status, refused.value], [409, { error: '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。',
     accepted: false, reason: 'background-work' }]);
+});
+
+test('Antigravity refuses fork and edit before stopping the runtime; a busy steer names its after-turn reason', { timeout: 15_000 }, async t => {
+  const { serve } = await fixture(t);
+  let closes = 0;
+  let releaseHold: (() => void) | undefined;
+  const agy = (): Adapter => ({
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          if (text === 'hold') await new Promise<void>(resolve => { releaseHold = resolve; });
+          input.onEvent({ type: 'prompt_done' });
+        },
+        async abort() { releaseHold?.(); },
+        close() { closes++; },
+      };
+    },
+  });
+  const station = await serve({ pi, claude, antigravity: agy() });
+  const id = await station.create('antigravity');
+  assert.equal((await station.command(id, 'prompt', { message: 'hello' })).status, 200);
+  await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
+  const before = closes;
+  const fork = await station.command(id, 'fork', { entryId: 'entry-0' });
+  assert.deepEqual([fork.status, fork.value], [400, { error: 'Antigravity does not support fork.', accepted: false }]);
+  const edit = await station.command(id, 'prompt', { message: '改', editOf: 'entry-0' });
+  assert.deepEqual([edit.status, edit.value], [400, { error: 'Antigravity does not support message edit.', accepted: false }]);
+  assert.equal(closes, before);
+  assert.equal((await station.command(id, 'prompt', { message: 'hold' })).status, 200);
+  await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === true);
+  const steer = await station.command(id, 'prompt', { message: '插话', streamingBehavior: 'steer' });
+  assert.deepEqual([steer.status, steer.value], [409, { error: 'The session cannot accept a message during this turn.',
+    accepted: false, reason: 'steer-unsupported' }]);
+  releaseHold?.();
+  await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
 });

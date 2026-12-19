@@ -88,6 +88,19 @@ as a reviewer would: if the command fails, is there enough information to
 choose a next step without guessing? Try the lane with a disposable item
 and inspect its handoffs, evidence, decisions and final artifact.
 
+## Workspace rules and Step access
+
+A session step reads the workspace `AGENTS.md` mapped to its project, not
+the capsule: Pi steps append it when their native loader does not already
+read it, while Claude Code and Antigravity steps receive the mapped rules
+once in the step brief (Antigravity's fixed system prompt only points at the
+prompt instructions). Repository-local `AGENTS.md` files are still read in
+each repository. Antigravity steps require an explicit `access.network: open`
+with permissions the runtime can satisfy; the default `network: off` refuses
+Antigravity before dispatch, and a model override naming Antigravity is
+refused for such a step. `task.models` refuses Antigravity; shared model
+chains keep it for the uses it supports and skip it for tasks.
+
 ## Parameters and preparation
 
 - `params:` — use string defaults. Precedence is lane default < project < work item.

@@ -991,6 +991,7 @@ export function sessions(options: SessionOptions) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
         }
         if (input.editOf !== undefined) {
+          if (session.harness === 'antigravity') throw refused(400, 'Antigravity does not support message edit.', { accepted: false });
           if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
           const rowId = input.editOf;
           await host.edit(message, images, rowId, () => rewindSession(store, session, rowId), verify, sendId);

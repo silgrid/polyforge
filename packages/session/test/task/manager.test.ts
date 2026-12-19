@@ -150,6 +150,12 @@ test('a task spawn refuses ACP and Antigravity candidates because neither suppor
     await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }), /Antigravity does not support task|needs a harness prefix|unknown harness/i);
   }
   assert.equal(ran, false);
+  cands = ['antigravity:m', 'pi:a/b'];
+  const seen: string[] = [];
+  const { m: mixed } = await newTestManager(t, fakeRunner((_signal, spec) => { seen.push(spec.candidate.model); return { report: 'ok', tokens: 2 }; }),
+    [], { resolve: async () => cands });
+  await waitState(mixed, (await mixed.spawn({ project: 'p', prompt: 'x' })).id, StateCompleted);
+  assert.deepEqual(seen, ['a/b']);
 });
 
 test('TestManagerRecoverMarksInterrupted', opts, async (t) => {

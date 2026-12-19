@@ -23,6 +23,7 @@ import { createStation } from '../../src/station.ts';
 async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true },
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
     beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean;
+    piAvailable?: boolean; antigravityAvailable?: boolean;
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
@@ -43,7 +44,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   process.env.PF_STATION_PI = bin;
   t.after(() => { if (old === undefined) delete process.env.PF_STATION_PI; else process.env.PF_STATION_PI = old; });
   const pi: Adapter = {
-    async available() { return true; },
+    async available() { return extra?.piAvailable !== false; },
     async start(input) {
       if (extra?.failStart?.()) throw new Error('fixture start failure');
       const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { cwd: input.cwd, env: {} });
@@ -73,7 +74,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     },
   };
   const logs: string[] = [];
-  const adapters = { pi, claude: { ...pi, available: async () => extra?.claudeAvailable === true } };
+  const adapters = { pi, claude: { ...pi, available: async () => extra?.claudeAvailable === true },
+    antigravity: { ...pi, available: async () => extra?.antigravityAvailable === true } };
   let served: ReturnType<typeof createStation> | undefined;
   const station = extra?.viaCreateStation
     ? (served = createStation(readConfig({
@@ -221,6 +223,17 @@ test('project startup skips unavailable candidates and matches provider in the w
   assert.equal(row.view().state, 'running');
   assert.equal(readFileSync(join(cwd, 'probes'), 'utf8'), `${cwd}\n`);
   assert.equal(children.length, 1);
+});
+
+test('no chain keeps the Pi default, and an unavailable Antigravity candidate does not block later ones', async t => {
+  const none = await setup(t, [], false, { auto_start: false }, { piAvailable: false, claudeAvailable: true });
+  assert.equal(none.row.view().harness, 'pi');
+  assert.equal(none.row.view().state, 'running');
+  const chain = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_start: false },
+    { antigravityAvailable: false });
+  assert.equal(chain.row.view().harness, 'pi');
+  assert.equal(chain.row.view().model, 'local/small');
+  assert.equal(chain.row.view().state, 'running');
 });
 
 test('project shutdown waits for the butler process to exit', async t => {

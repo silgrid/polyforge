@@ -21,8 +21,10 @@ test('real station host routes serve the local CLI directory and mailbox without
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const services = stationServices({ state: join(root, 'state'), workspace: root, adapters: { pi: adapter, claude: adapter } });
+  const services = stationServices({ state: join(root, 'state'), workspace: root,
+    adapters: { pi: adapter, claude: adapter, antigravity: adapter } });
   const a = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
+  const agy = await services.sessions.start(owner, { cwd: root, harness: 'antigravity' });
   const b = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
   const stepSession = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
   const targetSession = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
@@ -57,7 +59,7 @@ test('real station host routes serve the local CLI directory and mailbox without
   const server = await listenStation({ socket, router, tokens });
   t.after(async () => {
     await server.close();
-    for (const row of [a, b, stepSession, targetSession, butlerSession]) services.sessions.stop(owner, { id: row.id });
+    for (const row of [a, b, agy, stepSession, targetSession, butlerSession]) services.sessions.stop(owner, { id: row.id });
     await rm(root, { recursive: true, force: true });
   });
   const pf = async (args: string[], env: Record<string, string> = {}) => {
@@ -90,6 +92,8 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.equal(received?.source, 'user');
   const agentSent = await json(['msg', 'send', '--to', `agent:${b.id}@localhost`, '--text', 'from agent'], { PF_STATION_SESSION: a.id });
   assert.equal((agentSent as { from: string }).from, `session:${a.id}`);
+  const agySent = await json(['msg', 'send', '--to', `agent:${b.id}@localhost`, '--text', 'from agy'], { PF_STATION_SESSION: agy.id });
+  assert.equal((agySent as { from: string }).from, `session:${agy.id}`);
   const inboxB = await serviceInbox(services, b.id, 'from agent');
   assert.equal(inboxB?.source, 'agent');
   const reply = await json(['msg', 'reply', sent.id, '--text', 'agent reply'], { PF_STATION_SESSION: a.id }) as unknown as { id: string; to: string };

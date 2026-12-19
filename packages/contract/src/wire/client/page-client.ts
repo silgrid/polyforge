@@ -36,6 +36,7 @@ const deliveryRefusals: Record<string, string> = {
   'turn-starting': '这一轮还在启动，暂不能插话；这一轮结束后自动发送。',
   'turn-stopping': '这一轮正在停止；停止后自动发送。',
   'turn-busy': '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。',
+  'steer-unsupported': '当前 Harness 不支持在回复中插话；这一轮结束后自动发送。',
   'session-busy': '会话正在处理另一条命令，请稍后再试。',
   'lifecycle': '会话正在切换；可用后自动发送。',
 };

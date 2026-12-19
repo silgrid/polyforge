@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitStderr, runGit } from '../taskrepo/index.ts';
-import { cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
+import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { Mailbox, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
@@ -247,12 +247,15 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (resume && model !== undefined) throw new Error('Cannot set --model on --resume');
     const candidate = resume ? undefined : stepCandidate(options, run, step, model);
     const selectedHarness = resume ? options.sessionHarness?.(previous!) : candidate!.harness;
+    const access = sessionAccess(spec.access);
+    const accessRefusal = selectedHarness === 'antigravity' ? agyStepRefusal(access) : undefined;
+    if (accessRefusal) throw new Error(accessRefusal);
     const rules = workspaceRules(options, run.lane.project);
-    const ruleText = selectedHarness === 'claude' && rules ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
+    const ruleText = (selectedHarness === 'claude' || selectedHarness === 'antigravity') && rules
+      ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
     const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), ruleText, `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
     const settings = (run.settings as ProjectSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
-    const access = sessionAccess(spec.access);
     await guard.slots.acquire('job', key(wi), signal);
     const dispatch = options.dispatch(wi, step, run.round + 1, spec.hub ?? { verbs: [] });
     const { commandPath, stationPath, stepAgent, language } = dispatch;
