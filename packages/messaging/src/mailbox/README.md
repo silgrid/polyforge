@@ -27,6 +27,26 @@ Do not expose the service's resume or bus snapshot hooks as step operations.
   `msg.received`; `msg.ack` carries `{id}`. Acknowledge handled messages so a reset
   can pick up outstanding work. The durable source is `mailbox/<escaped-address>.jsonl`.
 
+## Directory and addresses
+
+`@polyforge/contract` exports the address grammar: `agent:<UUID>@localhost`
+(local agents, with a unique short prefix accepted at entry),
+`user:owner@localhost` (the local human ordinary inbox, distinct from the
+formal `owner` decision box), `user:<uid>@aihub` and remote
+`agent:<UUID>@<MachineID>`. Dispatch tokens and claim credentials are refused
+as addresses, and `--to` / `--member` parsing accepts exactly one target.
+`@polyforge/messaging` builds a directory from the station's sessions, Guard
+executions and bound butlers. `list(actor, filter)` returns `Member` rows with
+address, role, channel, optional member key/title, workspace, harness, model,
+state and internal scope/dispatch/generation; the default channel contains
+recoverable ordinary sessions only, while ticket channels are keyed by Cell,
+project, work item and the Guard ledger `run.opened` or settings-bearing
+reclaim anchor. Step members are fixed by `step+round+session`; butlers by
+their bound generation. `resolve(actor, selector)` returns a unique member,
+all candidates when ambiguous, or an unavailable reason, including
+`remote-unsupported` for remote machine addresses. Resolve once at entry;
+sending later uses the concrete member address.
+
 ## Station lookups
 
 `service.questions(scope, wi)` selects unread owner cards for one ticket. The user

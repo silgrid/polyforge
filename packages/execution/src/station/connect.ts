@@ -9,7 +9,7 @@ import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
-import type { createMailbox } from '@polyforge/messaging';
+import type { createMailbox, DirectoryContribution } from '@polyforge/messaging';
 import { configFile, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
@@ -49,6 +49,7 @@ export interface StationWiring {
     progress(hub: string, wi: string, data: unknown): unknown;
   };
   disabled(cwd: string): boolean;
+  workspaceState?(cwd: string): 'active' | 'disabled' | 'deleted';
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   threshold(): number;
   handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
@@ -506,8 +507,38 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   function verify() {
     return verifying ??= recheck().finally(() => { verifying = undefined; });
   }
+  function directory(): DirectoryContribution {
+    const plan = c.plan();
+    const mappings = plan.workspaces().map(workspacePath => {
+      const state = station.workspaceState?.(workspacePath);
+      return { cell: hub, workspace: workspacePath, projects: plan.projectsOf(workspacePath) ?? [],
+        ...((state === 'disabled' || station.disabled(workspacePath)) && { disabled: true }),
+        ...(state === 'deleted' && { deleted: true }) };
+    });
+    const executions = guard.list().map(run => {
+      let workspacePath: string | undefined;
+      try { workspacePath = workspace(run.lane.project); } catch { workspacePath = undefined; }
+      const ledger = guard.ledger(run.wi).map(({ seq, change }) => ({
+        seq,
+        change: {
+          kind: change.kind,
+          ...((change.kind === 'run.settings' || change.kind === 'run.resumed') && change.settings !== undefined && { settings: change.settings }),
+        },
+      }));
+      return { cell: hub, project: run.lane.project, wi: run.wi, status: run.status, step: run.step, round: run.round,
+        ...(run.session && { session: run.session }), ...(workspacePath && { workspace: workspacePath }), ledger };
+    });
+    const butlers = [...projects.rows.values()].map(row => {
+      const view = row.view();
+      return { cell: view.cell, project: view.project, generation: view.generation,
+        ...(view.sessionId && { session: view.sessionId }), state: view.state,
+        ...(view.harness && { harness: view.harness }), ...(view.model && { model: view.model }),
+        ...(view.cwd && { workspace: view.cwd }) };
+    });
+    return { cell: hub, mappings, executions, butlers };
+  }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
-    lanes, recover, reconcile, stop, workspace, machine, settings,
+    lanes, recover, reconcile, stop, workspace, machine, settings, directory,
     admission, mayAttach, submit, reclaim, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;

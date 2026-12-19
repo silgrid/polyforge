@@ -157,6 +157,27 @@ its handover), retains a failed switch's handover for the next attach, and a
 stopped or retired butler session starts only through its bound project
 attach profile.
 
+## Local addressing and directory
+
+`packages/contract/src/agent-address.ts` is the shared address grammar:
+canonical local agents are `agent:<uuid>@localhost`, input may use a unique
+short prefix, local people have the `user:owner@localhost` ordinary inbox,
+AIHub users are `user:<uid>@aihub`, and remote machine agents are
+`agent:<uuid>@<machine-id>`. Dispatch tokens and claim credentials are
+rejected as addresses, and `--to` / `--member` entry parsing is mutually
+exclusive. `packages/messaging/src/directory.ts` lists and resolves local
+members: the default channel holds recoverable ordinary sessions (not
+archived, disabled or deleted workspaces, Step history, butler history or
+non-session agents), ticket channels are keyed by Cell, project, work item
+and the Guard ledger's opened or reclaim anchor, and Step members carry
+`step+round+session` while butlers carry their bound generation. Project
+membership is the intersection of the workspace mapping and current
+execution records; ambiguous names or multiple candidates return candidates
+instead of choosing one. A default Machine ID is `m-` plus 12 lowercase
+letters or digits, generated once and stored in `daemon-id` when neither a
+persisted nor an explicit id exists; the display name remains separate, and
+existing persisted ids keep priority.
+
 ## Execution model
 
 1. **Assemble.** The station shares one event bus, session service, mailbox

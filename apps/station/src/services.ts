@@ -2,7 +2,7 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
-import { createMailbox, type MailNetwork, type Project } from '@polyforge/messaging';
+import { createDirectory, createMailbox, type DirectoryContribution, type MailNetwork, type Project } from '@polyforge/messaging';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -18,6 +18,7 @@ export interface Connected {
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
+  directory(): DirectoryContribution;
   reconcile(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -61,12 +62,43 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return result === 'queued' || (typeof result === 'object' && result.accepted === false && result.deferred)
         ? 'queued' as const : undefined;
     } });
+  const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => {
+    if (options.workspaces?.deletedAt(cwd)) return 'deleted';
+    if (options.workspaces?.disabledAt(cwd)) return 'disabled';
+    return 'active';
+  };
+  const directory = createDirectory(() => {
+    const sessionRows = [...service.store.sessions.values()].map(session => {
+      const workspace = options.workspaces?.of(session.cwd);
+      const model = session.requested?.model;
+      const state = workspaceState(session.cwd);
+      return {
+        id: session.id, harness: session.harness, cwd: session.cwd,
+        ...(session.title && { title: session.title }),
+        ...(session.archived && { archived: true }),
+        inFlight: session.inFlight,
+        ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
+        ...(workspace && { workspace }),
+        ...(workspace && { workspaceState: state }),
+        ...(session.butler && { butler: session.butler }),
+        ...(session.dispatch && { dispatch: session.dispatch }),
+        ...(session.kind && { kind: session.kind }),
+      };
+    });
+    const contributions = [...hubs.values()].map(connection => connection.directory());
+    return {
+      sessions: sessionRows,
+      mappings: contributions.flatMap(contribution => contribution.mappings ?? []),
+      executions: contributions.flatMap(contribution => contribution.executions ?? []),
+      butlers: contributions.flatMap(contribution => contribution.butlers ?? []),
+    };
+  });
   const sources = bindEventSources(bus, { guard: profile => hub(profile).guard, slots, sessions: service, principal: owner });
   async function reconcile() {
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
   }
-  return { bus, sessions: service, slots, mailbox, hub, hubs, sources, reconcile, log,
-    disabled: (_cwd: string) => false, threshold: () => 600_000,
+  return { bus, sessions: service, slots, mailbox, directory, hub, hubs, sources, reconcile, log,
+    disabled: (_cwd: string) => false, workspaceState, threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;
       try { return await options.adapters[harness]?.available() ?? false; } catch { return false; }
