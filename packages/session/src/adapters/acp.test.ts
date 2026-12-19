@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
-import { allowAll } from '../access/index.ts';
-import { acpStateName, createAcpAdapter } from './acp.ts';
+import { allowAll, presets, sameAccess } from '../access/index.ts';
+import { acpStateName, createAcpAdapter, type AcpPolicy } from './acp.ts';
 import type { Runtime } from './types.ts';
 import type { RuntimeInput } from './types.ts';
 
@@ -31,19 +31,25 @@ async function environment(t: TestContext) {
     for (const runtime of active) { try { await runtime.close(); } catch { /* already closed */ } }
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
-  function adapter(config: { args?: readonly string[]; env?: Record<string, string> } = {}) {
+  function adapter(config: { args?: readonly string[]; env?: Record<string, string>; policy?: AcpPolicy } = {}) {
     return createAcpAdapter(() => executable, {
       args: config.args,
       env: { PF_ACP_FIXTURE_LOG: log, ...config.env },
+      policy: config.policy,
     });
   }
-  async function launch(config: { args?: readonly string[]; env?: Record<string, string>; saveImage?: RuntimeInput['saveImage'] } = {}) {
+  async function launch(config: {
+    args?: readonly string[]; env?: Record<string, string>; saveImage?: RuntimeInput['saveImage'];
+    policy?: AcpPolicy; access?: RuntimeInput['access']; dispatch?: RuntimeInput['dispatch']; requested?: RuntimeInput['requested'];
+  } = {}) {
     const events: Entry[] = [];
     const records: string[] = [];
     let exits = 0;
     const exit = Promise.withResolvers<Error | undefined>();
     const runtime = await adapter(config).start({
-      id: randomUUID(), cwd, stateDir, access: undefined,
+      id: randomUUID(), cwd, stateDir, access: config.access,
+      ...(config.dispatch ? { dispatch: config.dispatch } : {}),
+      ...(config.requested ? { requested: config.requested } : {}),
       ...(config.saveImage ? { saveImage: config.saveImage } : {}),
       onEvent: event => events.push(event),
       onRecord: line => records.push(line),
@@ -422,4 +428,171 @@ test('consecutive segments end once, error responses surface prompt_error and se
   assert.equal(errored.at(-1)?.type, 'agent_settled');
   await live.runtime.close();
   assert.equal(await live.exit, undefined);
+});
+
+test('step launches keep the step environment allow-list and access policies are injected or refused', opts, async t => {
+  const h = await environment(t);
+  const previous = { leak: process.env.S4_STEP_LEAK, secret: process.env.S4_STEP_SECRET };
+  process.env.S4_STEP_LEAK = 'hidden-leak';
+  process.env.S4_STEP_SECRET = 'fixture-secret-value';
+  t.after(() => {
+    if (previous.leak === undefined) delete process.env.S4_STEP_LEAK; else process.env.S4_STEP_LEAK = previous.leak;
+    if (previous.secret === undefined) delete process.env.S4_STEP_SECRET; else process.env.S4_STEP_SECRET = previous.secret;
+  });
+  const step = await h.launch({ dispatch: { kind: 'step', env: { PF_STEP: 'build', S4_STEP_VISIBLE: 'yes' } } });
+  await step.runtime.prompt('hello');
+  await waitIdle(step.runtime);
+  const launch = (await h.entries()).find(entry => entry.kind === 'launch')!;
+  assert.equal(launch.PF_STEP, 'build');
+  assert.ok(launch.envKeys.includes('S4_STEP_VISIBLE'));
+  assert.ok(!launch.envKeys.includes('S4_STEP_LEAK'));
+  assert.ok(!launch.envKeys.includes('S4_STEP_SECRET'));
+  assert.ok(!JSON.stringify(launch).includes('fixture-secret-value'));
+  await step.runtime.close();
+  assert.equal(await step.exit, undefined);
+
+  const before = (await h.entries()).filter(entry => entry.kind === 'launch').length;
+  await assert.rejects(h.launch({ access: presets.ask }), /does not support this permission point/);
+  await assert.rejects(h.launch({ dispatch: { kind: 'step', env: { PF_STEP: 'build' }, access: { network: 'off' } } }),
+    /does not support step access points/);
+  await assert.rejects(h.launch({ access: presets.ask, policy: { stepRefusal: () => undefined } }),
+    /does not support this permission point/);
+  await assert.rejects(h.launch({ dispatch: { kind: 'step', env: {}, access: { files: 'read-only' } },
+    policy: { sessionRefusal: () => undefined } }), /does not support step access points/);
+  assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, before);
+
+  const stepPolicy: AcpPolicy = {
+    stepRefusal: access => access.network === 'off' ? undefined : 'network policy refused',
+    launch: () => ({ args: ['--policy-on'], env: { ACP_POLICY_MARKER: 'step' } }),
+  };
+  const acceptedStep = await h.launch({ dispatch: { kind: 'step', env: { PF_STEP: 'build' }, access: { network: 'off' } }, policy: stepPolicy });
+  assert.equal(acceptedStep.runtime.access!(), allowAll);
+  await acceptedStep.runtime.prompt('hello');
+  await waitIdle(acceptedStep.runtime);
+  const stepLaunch = (await h.entries()).filter(entry => entry.kind === 'launch').at(-1)!;
+  assert.ok(stepLaunch.args.includes('--policy-on'));
+  assert.equal(stepLaunch.ACP_POLICY_MARKER, 'step');
+  await acceptedStep.runtime.close();
+  assert.equal(await acceptedStep.exit, undefined);
+
+  const sessionPolicy: AcpPolicy = {
+    sessionRefusal: access => sameAccess(access, presets.ask) ? undefined : 'session policy refused',
+    launch: () => ({ args: ['--policy-on'], env: { ACP_POLICY_MARKER: 'session' } }),
+  };
+  const acceptedSession = await h.launch({ access: presets.ask, policy: sessionPolicy });
+  assert.equal(acceptedSession.runtime.access!(), presets.ask);
+  await acceptedSession.runtime.prompt('hello');
+  await waitIdle(acceptedSession.runtime);
+  const sessionLaunch = (await h.entries()).filter(entry => entry.kind === 'launch').at(-1)!;
+  assert.equal(sessionLaunch.ACP_POLICY_MARKER, 'session');
+  await acceptedSession.runtime.close();
+  assert.equal(await acceptedSession.exit, undefined);
+});
+
+test('standard resume capability objects apply requested models and a missing mapping with history fails', opts, async t => {
+  const h = await environment(t);
+  const cold = await h.launch({ requested: { model: { id: 'acp-fixture-alt' } } });
+  assert.equal(cold.runtime.options!().model?.id, 'acp-fixture-alt');
+  await cold.runtime.prompt('hello');
+  await waitIdle(cold.runtime);
+  await cold.runtime.close();
+  assert.equal(await cold.exit, undefined);
+  let entries = await h.entries();
+  let launches = entries.filter(entry => entry.kind === 'launch');
+  assert.equal(launches.length, 1);
+  assert.ok(methods(entries, launches[0]!.pid).includes('session/set_model'));
+
+  const resumed = await h.launch({ args: ['--resume-cap=object'], requested: { model: { id: 'acp-fixture-model' } } });
+  assert.equal(resumed.runtime.options!().model?.id, 'acp-fixture-model');
+  await resumed.runtime.prompt('resumed');
+  await waitIdle(resumed.runtime);
+  await resumed.runtime.close();
+  assert.equal(await resumed.exit, undefined);
+  entries = await h.entries();
+  launches = entries.filter(entry => entry.kind === 'launch');
+  assert.equal(launches.length, 2);
+  assert.deepEqual(methods(entries, launches[1]!.pid).slice(0, 2), ['initialize', 'session/resume']);
+  assert.ok(!methods(entries, launches[1]!.pid).includes('session/load'));
+
+  await assert.rejects(h.launch({ requested: { model: { id: 'nope' } } }), /session\/set_model failed \(-32602\): unknown model/);
+  assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, 3);
+
+  const fresh = await environment(t);
+  await writeFile(join(fresh.root, 'history.jsonl'), '{"type":"message"}\n');
+  await assert.rejects(fresh.launch(), /mapping is missing for a session with history/);
+  assert.deepEqual(await fresh.entries(), []);
+});
+
+test('ACP projection keeps completed-first and late tool results together with mixed assistant images', opts, async t => {
+  const h = await environment(t);
+  const saved: unknown[] = [];
+  const live = await h.launch({ saveImage: image => {
+    saved.push(image);
+    return { type: 'image', sha256: 'c'.repeat(64), mimeType: 'image/gif', size: 5 };
+  } });
+  await live.runtime.prompt('tool-complete');
+  await waitIdle(live.runtime);
+  assert.equal(live.events.filter(event => event.type === 'tool_execution_start' && event.toolCallId === 'tool-done').length, 1);
+  const complete = live.events.filter(event => event.type === 'tool_execution_end' && event.toolCallId === 'tool-done');
+  assert.equal(complete.length, 1);
+  assert.deepEqual(complete[0]!.result, { content: [{ type: 'text', text: 'complete' }] });
+  assert.equal(complete[0]!.isError, false);
+
+  const beforeResult = live.events.length;
+  await live.runtime.prompt('tool-result-first');
+  await waitIdle(live.runtime);
+  const resultEvents = live.events.slice(beforeResult);
+  assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_start').map(event => event.toolName), ['Result first']);
+  assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_update').map(event => event.partialResult),
+    [{ content: [{ type: 'text', text: 'partial result' }] }]);
+  assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_end').map(event => [event.toolName, event.result]),
+    [['Result first', { content: [{ type: 'text', text: 'partial result' }] }]]);
+
+  const beforeImage = live.events.length;
+  await live.runtime.prompt('assistant-image');
+  await waitIdle(live.runtime);
+  const end = live.events.slice(beforeImage).find(event => event.type === 'message_end' && event.message?.role === 'assistant')!;
+  assert.deepEqual(end.message.content, [
+    { type: 'text', text: 'see image ' },
+    { type: 'image', sha256: 'c'.repeat(64), mimeType: 'image/gif', size: 5 },
+    { type: 'text', text: 'after' },
+  ]);
+  assert.equal(saved.length, 1);
+  assert.ok(!JSON.stringify(live.events).includes('R0lGOD'));
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
+});
+
+test('ACP usage totals persist across processes and cancellation releases a silent turn', opts, async t => {
+  const h = await environment(t);
+  const first = await h.launch();
+  await first.runtime.prompt('rich');
+  await waitIdle(first.runtime);
+  assert.deepEqual(first.events.filter(event => event.type === 'context_usage').at(-1)!.stats.totals,
+    { input: 12, output: 4, cacheRead: 0, cacheWrite: 0 });
+  await first.runtime.close();
+  assert.equal(await first.exit, undefined);
+
+  const second = await h.launch();
+  await second.runtime.prompt('rich');
+  await waitIdle(second.runtime);
+  assert.deepEqual(second.events.filter(event => event.type === 'context_usage').at(-1)!.stats.totals,
+    { input: 24, output: 8, cacheRead: 0, cacheWrite: 0 });
+  assert.deepEqual(JSON.parse(await readFile(join(h.stateDir, acpStateName), 'utf8')).totals,
+    { input: 24, output: 8, cacheRead: 0, cacheWrite: 0 });
+  await second.runtime.close();
+  assert.equal(await second.exit, undefined);
+
+  const third = await h.launch();
+  await third.runtime.prompt('ignore-cancel');
+  await third.runtime.abort();
+  await waitIdle(third.runtime);
+  assert.equal(countType(third.events, 'agent_settled'), 1);
+  assert.equal(third.events.findLast(event => event.type === 'agent_settled')?.aborted, true);
+  assert.equal(countType(third.events, 'prompt_error'), 0);
+  await third.runtime.prompt('hello');
+  await waitIdle(third.runtime);
+  assert.equal(countType(third.events, 'agent_settled'), 2);
+  await third.runtime.close();
+  assert.equal(await third.exit, undefined);
 });

@@ -110,7 +110,15 @@ normal `stopReason` reaches the session boundary and a continuation prompts
 the same runtime without resetting the step's timing, while tasks refuse
 ACP-family protocols instead of reusing the session decoder. It is not a
 product candidate, has no fork or rollback, and any vendor rules arrive
-through the caller's registration rather than this layer.
+through the caller's registration rather than this layer. It accepts ACP
+resume capability declarations as true or an object, applies a requested
+model explicitly and refuses it when declined, and treats a missing mapping
+for a session with history as an error instead of creating a new session.
+Step launches use the existing step environment allow-list and refuse
+unsupported access points unless an injected policy accepts them; a Step's
+ordinary and formal mailbox inputs stay pending until the live dispatch
+boundary takes them, with ordinary text wrapped by the delivery header and
+formal owner text kept verbatim.
 
 Session steps read the workspace `AGENTS.md` mapped to their project, even
 when the capsule working directory lives under the station data directory.

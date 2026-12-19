@@ -195,8 +195,13 @@ export class AcpTranslator implements Translator {
       case 'tool_call': {
         const tool = acpTool(value);
         if (!tool.id) { sink.noise(); return; }
-        this.#tools.set(tool.id, { name: tool.name, ended: false });
+        const ended = tool.status === 'completed' || tool.status === 'failed';
+        this.#tools.set(tool.id, { name: tool.name, ended });
         sink.toolStart(tool.id, tool.name, argsText(tool.args));
+        if (ended) {
+          sink.toolEnd(tool.id, tool.name);
+          sink.waitingModel();
+        }
         return;
       }
       case 'tool_call_update': {
@@ -206,12 +211,16 @@ export class AcpTranslator implements Translator {
         if (!tool.id || !name) { sink.noise(); return; }
         if (tool.status === 'completed' || tool.status === 'failed') {
           if (known?.ended) { sink.noise(); return; }
+          if (!known) sink.toolStart(tool.id, name, argsText(tool.args));
           this.#tools.set(tool.id, { name, ended: true });
           sink.toolEnd(tool.id, name);
+          sink.waitingModel();
         } else if (known) {
           sink.toolActive(tool.id);
         } else {
-          sink.alive();
+          this.#tools.set(tool.id, { name, ended: false });
+          sink.toolStart(tool.id, name, argsText(tool.args));
+          sink.toolActive(tool.id);
         }
         return;
       }

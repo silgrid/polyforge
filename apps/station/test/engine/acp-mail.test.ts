@@ -1,0 +1,127 @@
+// Real Station mailbox and session service over the test-injected ACP fixture.
+import assert from 'node:assert/strict';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { test, type TestContext } from 'node:test';
+import { createAcpAdapter } from '@polyforge/session/service';
+import { owner, stationServices } from '../../src/services.ts';
+
+type Frame = Record<string, any>;
+const opts = { timeout: 30_000 };
+const fixture = new URL('../../../../packages/session/src/adapters/fixtures/acp.mjs', import.meta.url);
+
+async function eventually(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!(await check())) {
+    if (Date.now() > deadline) assert.fail(`missing ${what}`);
+    await pause(10);
+  }
+}
+
+async function setup(t: TestContext, delayMs = 200) {
+  const root = await mkdtemp(join(tmpdir(), 'station-acp-'));
+  const state = join(root, 'state');
+  const executable = join(root, 'acp.mjs');
+  const log = join(root, 'fixture.jsonl');
+  await mkdir(state);
+  await copyFile(fixture, executable);
+  await chmod(executable, 0o700);
+  const adapter = createAcpAdapter(() => process.execPath, {
+    args: [executable, `--delay-ms=${delayMs}`], env: { PF_ACP_FIXTURE_LOG: log },
+  });
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  let ended = 0;
+  let run: Frame | undefined;
+  station.hubs.set('local', {
+    root: state, guard: { list: () => run ? [run] : [] }, tools: { async ended() { ended++; } },
+    turnLimits: () => ({ stepTimeoutMs: 5000 }), projectOf: () => 'demo',
+  } as never);
+  const a = await station.sessions.start(owner, { cwd: state, harness: 'pi', profile: { kind: 'step', env: { PF_STEP: 'build' } } });
+  const b = await station.sessions.start(owner, { cwd: state, harness: 'claude' });
+  t.after(async () => {
+    await station.sessions.stop(owner, { id: a.id }).catch(() => {});
+    await station.sessions.stop(owner, { id: b.id }).catch(() => {});
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const entries = async (): Promise<Frame[]> => {
+    const text = await readFile(log, 'utf8').catch(() => '');
+    return text.trim() ? text.trim().split('\n').map(line => JSON.parse(line) as Frame) : [];
+  };
+  const activeRun = () => {
+    run = { wi: 'wi1', status: 'active', awaiting: 'session', session: a.id, step: 'build', round: 1, lane: { project: 'demo' } };
+    return run;
+  };
+  const dispatch = () => `local/wi1/build/1/${a.id}`;
+  const sender = station.mailbox.local({ kind: 'agent', address: `session:${b.id}` });
+  return { root, state, station, a, b, sender, entries, activeRun, dispatch, ended: () => ended };
+}
+
+async function promptsFor(entries: Frame[], pid: number): Promise<string[]> {
+  return entries.filter(entry => entry.pid === pid && entry.kind === 'recv' && entry.message?.method === 'session/prompt')
+    .map(entry => entry.message.params.prompt[0].text as string);
+}
+
+test('ordinary mail to an ACP Step stays pending, is picked at the boundary and becomes delivered on echo', opts, async t => {
+  const h = await setup(t);
+  h.activeRun();
+  await h.station.sessions.deliver(owner, { id: h.a.id, text: 'brief', dispatch: h.dispatch() });
+  const sent = await h.sender.send({ to: `session:${h.a.id}`, text: 'follow-on' });
+  assert.equal(sent.state, 'pending');
+  await eventually(async () => (await h.sender.status(sent.id)).state === 'delivered', 'delivered mail');
+  await eventually(() => h.ended() === 1, 'one step end');
+  const entries = await h.entries();
+  const pid = entries.filter(entry => entry.kind === 'launch')[0]!.pid;
+  const prompts = await promptsFor(entries, pid);
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[0], 'brief');
+  assert.ok(prompts[1]!.includes(`id=${sent.id}`));
+  assert.ok(prompts[1]!.includes(`from=session:${h.b.id}`));
+  assert.ok(prompts[1]!.includes('source=agent'));
+  assert.ok(prompts[1]!.includes(`pf msg reply ${sent.id}`));
+  assert.ok(prompts[1]!.includes('follow-on'));
+  const users = h.station.sessions.history(owner, { id: h.a.id, tail: 30 }).rows
+    .filter(row => row.kind === 'message' && row.message.role === 'user');
+  assert.equal(users.filter(row => row.kind === 'message' && row.message.requestId === sent.id).length, 1);
+  assert.equal((await h.sender.status(sent.id)).read, false);
+});
+
+test('a formal owner answer to an ACP Step keeps its exact text at the boundary', opts, async t => {
+  const h = await setup(t, 150);
+  const run = h.activeRun();
+  await h.station.sessions.deliver(owner, { id: h.a.id, text: 'brief', dispatch: h.dispatch() });
+  const scope = { hub: 'local', project: 'demo' };
+  const answer = await h.station.mailbox.answer(scope, run as never, 'OWNER_ANSWER_VERBATIM', 'usr_root');
+  await eventually(async () => (await h.station.mailbox.message(scope, answer.id))?.status === 'delivered', 'delivered formal answer');
+  await eventually(() => h.ended() === 1, 'one step end');
+  const entries = await h.entries();
+  const pid = entries.filter(entry => entry.kind === 'launch')[0]!.pid;
+  const prompts = await promptsFor(entries, pid);
+  assert.deepEqual(prompts, ['brief', 'OWNER_ANSWER_VERBATIM']);
+  assert.ok(!prompts.some(prompt => prompt.includes('local message id=')));
+  const users = h.station.sessions.history(owner, { id: h.a.id, tail: 30 }).rows
+    .filter(row => row.kind === 'message' && row.message.role === 'user');
+  assert.equal(users.filter(row => row.kind === 'message' && row.message.requestId === answer.id).length, 1);
+});
+
+test('a handoff before the ACP Step boundary sends no continuation and expires pending mail', opts, async t => {
+  const h = await setup(t);
+  const run = h.activeRun();
+  await h.station.sessions.deliver(owner, { id: h.a.id, text: 'brief', dispatch: h.dispatch() });
+  const sent = await h.sender.send({ to: `session:${h.a.id}`, text: 'late-mail' });
+  assert.equal(sent.state, 'pending');
+  run.awaiting = 'owner';
+  await eventually(() => h.ended() === 1, 'one step end');
+  const status = await h.sender.status(sent.id);
+  assert.equal(status.state, 'failed');
+  assert.equal(status.reason, 'dispatch-ended');
+  const entries = await h.entries();
+  const pid = entries.filter(entry => entry.kind === 'launch')[0]!.pid;
+  assert.deepEqual(await promptsFor(entries, pid), ['brief']);
+
+  run.status = 'done';
+  const late = await h.sender.send({ to: `session:${h.a.id}`, text: 'after-end' });
+  await eventually(async () => (await h.sender.status(late.id)).state === 'failed', 'late mail failed');
+  assert.equal((await h.sender.status(late.id)).reason, 'dispatch-ended');
+});

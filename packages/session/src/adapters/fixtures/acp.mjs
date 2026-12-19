@@ -6,13 +6,14 @@ import { pathToFileURL } from 'node:url';
 export function acpConfig(argv = process.argv.slice(2), env = process.env) {
   const flags = new Map(argv.map(arg => arg.replace(/^--/, '').split(/=/)));
   const flag = name => flags.has(name) ? (flags.get(name) || '1') : undefined;
+  const resumeMode = flags.has('no-resume-cap') ? 'none' : (flag('resume-cap') ?? env.PF_ACP_FIXTURE_RESUME_CAP ?? 'true');
   return {
     log: env.PF_ACP_FIXTURE_LOG,
     scenario: flag('scenario') ?? env.PF_ACP_FIXTURE_SCENARIO ?? '',
     resume: flag('resume') ?? env.PF_ACP_FIXTURE_RESUME ?? 'ok',
     protocol: Number(flag('protocol') ?? env.PF_ACP_FIXTURE_PROTOCOL ?? '1'),
     initError: flag('init-error') ?? env.PF_ACP_FIXTURE_INIT_ERROR ?? '',
-    resumeCap: !['0', 'false', 'no'].includes(String(flags.has('no-resume-cap') ? '0' : env.PF_ACP_FIXTURE_RESUME_CAP ?? '1')),
+    resumeCap: resumeMode === 'object' ? {} : !['0', 'false', 'no', 'none', ''].includes(String(resumeMode)),
     lateMs: Number(flag('late-ms') ?? env.PF_ACP_FIXTURE_LATE_MS ?? '0'),
     closeStdin: (flag('close-stdin') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN) === '1',
     closeAfter: flag('close-stdin-after') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
@@ -83,13 +84,14 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (['rich', 'cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'delay'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'ignore-cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'assistant-image'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
   function cancel() {
     cancelled++;
     log({ kind: 'cancel', sessionId });
+    if (activePrompt?.scenario === 'ignore-cancel') return;
     if (activePrompt) finishPrompt({ stopReason: 'cancelled' });
   }
 
@@ -126,6 +128,46 @@ function main() {
       send(update(sessionId, {
         sessionUpdate: 'tool_call', toolCallId: 'tool-hang', title: 'Stuck tool', kind: 'execute', status: 'in_progress', rawInput: { command: 'sleep' },
       }));
+      return;
+    }
+    if (scenario === 'ignore-cancel') {
+      send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'waiting forever' } }));
+      return;
+    }
+    if (scenario === 'tool-silent') {
+      send(update(sessionId, {
+        sessionUpdate: 'tool_call', toolCallId: 'tool-silent', title: 'Silent after tool', kind: 'execute', status: 'in_progress', rawInput: {},
+      }));
+      send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'tool-silent', status: 'completed' }));
+      return;
+    }
+    if (scenario === 'tool-complete') {
+      send(update(sessionId, {
+        sessionUpdate: 'tool_call', toolCallId: 'tool-done', title: 'Done first', status: 'completed', rawInput: { x: 1 },
+        content: [{ type: 'content', content: { type: 'text', text: 'complete' } }],
+      }));
+      send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'tool complete' } }));
+      finishPrompt({ stopReason: 'end_turn' });
+      return;
+    }
+    if (scenario === 'tool-result-first') {
+      send(update(sessionId, {
+        sessionUpdate: 'tool_call_update', toolCallId: 'tool-r', title: 'Result first', status: 'in_progress',
+        content: [{ type: 'content', content: { type: 'text', text: 'partial result' } }],
+      }));
+      send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'tool-r', status: 'completed' }));
+      send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'tool result done' } }));
+      finishPrompt({ stopReason: 'end_turn' });
+      return;
+    }
+    if (scenario === 'assistant-image') {
+      send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'see image ' } }));
+      send(update(sessionId, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'image', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', mimeType: 'image/gif' },
+      }));
+      send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'after' } }));
+      finishPrompt({ stopReason: 'end_turn' });
       return;
     }
     if (scenario === 'permission') {
@@ -313,7 +355,12 @@ function main() {
     process.exit(0);
   });
   process.stdin.on('error', () => process.exit(0));
-  log({ kind: 'launch', args: process.argv.slice(2), cwd: process.cwd(), cancelled });
+  log({
+    kind: 'launch', args: process.argv.slice(2), cwd: process.cwd(), cancelled,
+    envKeys: Object.keys(process.env).sort(),
+    PF_STEP: process.env.PF_STEP ?? null,
+    ACP_POLICY_MARKER: process.env.ACP_POLICY_MARKER ?? null,
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

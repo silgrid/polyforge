@@ -46,8 +46,12 @@ folds; vendor permission rules are supplied by the registering layer, not by
 the generic adapter. The adapter is continuable for a test-injected supervised
 Step through the existing response boundary, keeping one runtime and one step
 budget; task execution does not reuse the ACP session decoder and refuses
-ACP-family task protocols explicitly. Fork and rollback are not supported by
-it.
+ACP-family task protocols explicitly. Its Step launch uses the step
+environment allow-list and an injected access-policy port (unsupported
+permission or network points are refused by default); requested models and
+standard resume capability objects are validated on start and resume, and a
+session with history but no mapping fails rather than opening a new session.
+Fork and rollback are not supported by it.
 
 ### Host default chain
 

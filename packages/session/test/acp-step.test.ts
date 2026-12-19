@@ -184,13 +184,13 @@ test('ACP slow sub-rounds share one step budget across the boundary', opts, asyn
   assert.equal(prompts.length, 2);
 });
 
-test('cancelling an active ACP step sends session/cancel and settles aborted once', opts, async t => {
+test('cancelling an active ACP step sends session/cancel and releases a silent agent once', opts, async t => {
   const h = await setup(t);
   const id = await h.start();
   const seen: Frame[] = [];
   const off = h.service.subscribe(principal, { id }, event => seen.push(event));
   t.after(() => off());
-  const running = h.service.turn(principal, { id, text: 'cancel', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  const running = h.service.turn(principal, { id, text: 'ignore-cancel', dispatch: 'wi/demo/fix', source: 'workflow-system' });
   await waitFor(() => seen.some(event => event.type === 'message_update'), 'cancel turn output');
   await h.service.hosts.get(id)!.abort();
   await assert.rejects(running, /aborted|stopped/i);
@@ -201,4 +201,17 @@ test('cancelling an active ACP step sends session/cancel and settles aborted onc
   const log = await h.entries();
   assert.ok(methods(log).includes('session/cancel'));
   assert.equal(h.service.hosts.get(id)?.status().running, false);
+});
+
+test('a tool ending into model silence is supervised as model_hung on the same step clock', opts, async t => {
+  const h = await setup(t, { limits: { silenceWindowMs: 120, toolWindowMs: 60_000, stepTimeoutMs: 0, stallWindowMs: -1 } });
+  const id = await h.start();
+  await assert.rejects(h.service.turn(principal, { id, text: 'tool-silent', dispatch: 'wi/demo/fix', source: 'workflow-system' }),
+    /model_hung|stuck|stopped/i);
+  assert.equal(h.kind('step.ended').length, 1);
+  assert.equal(h.kind('step.ended')[0]!.cause, 'model_hung');
+  const log = await h.entries();
+  assert.ok(log.some(entry => entry.kind === 'send' && entry.message?.params?.update?.sessionUpdate === 'tool_call_update' &&
+    entry.message.params.update.status === 'completed'));
+  assert.notEqual(h.service.hosts.get(id)?.status().running, true);
 });

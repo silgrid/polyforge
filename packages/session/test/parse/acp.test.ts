@@ -55,10 +55,16 @@ test('AcpTranslator maps chunks, tools, usage, permission and prompt results to 
   translator.exit({ code: 3 });
   assert.deepEqual(sink.log, [
     'output:text', 'output:thinking', 'tool_start:Read file:{"path":"a"}', 'tool_active:t1', 'tool_end:Read file',
-    'noise', 'alive', 'noise', 'noise', 'noise', 'noise', 'alive',
+    'waiting', 'noise', 'alive', 'noise', 'noise', 'noise', 'noise', 'alive',
     'turn_end:true:', 'turn_end:true:', 'turn_end:false:ACP stopReason=refusal', 'noise', 'error:boom', 'noise', 'noise', 'exit:3',
   ]);
   assert.deepEqual(sink.ids, ['t1', 't1']);
+
+  const first = new RecSink();
+  new AcpTranslator(first).feed(update({
+    sessionUpdate: 'tool_call', toolCallId: 't2', title: 'Done first', status: 'completed',
+  }));
+  assert.deepEqual(first.log, ['tool_start:Done first:', 'tool_end:Done first', 'waiting']);
 });
 
 test('ACP record helpers parse update shapes, tools, commands, usage and prompt results', opts, () => {
@@ -125,7 +131,7 @@ test('ACP usage and context folds count fresh tokens and usage_update; unknown p
   assert.throws(() => new StreamParser('unknown'), /Unsupported usage protocol/);
 });
 
-test('watchTurn accepts ACP and keeps a live tool alive without ending the step on tool updates', opts, t => {
+test('watchTurn accepts ACP and starts a model wait when a tool ends into silence', opts, t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const events: string[] = [];
   const watch = watchTurn('acp', { stallWindowMs: -1, stepTimeoutMs: 0, silenceWindowMs: 5000 }, (kind, cause) => events.push(`${kind}:${cause}`));
@@ -135,12 +141,12 @@ test('watchTurn accepts ACP and keeps a live tool alive without ending the step 
   t.mock.timers.tick(4000);
   assert.deepEqual(events, []);
   watch.feed(update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
-  t.mock.timers.tick(4000);
+  assert.equal(watch.progress().ageSec, 8);
+  t.mock.timers.tick(4999);
   assert.deepEqual(events, []);
   assert.equal(watch.progress().ageSec, 12);
-  watch.requestStarted();
-  t.mock.timers.tick(1000);
+  t.mock.timers.tick(1);
   assert.equal(watch.progress().ageSec, 13);
-  assert.deepEqual(events, []);
+  assert.deepEqual(events, ['step.ended:model_hung']);
   watch.close();
 });

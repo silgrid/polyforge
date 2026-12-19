@@ -45,6 +45,7 @@ export type { Dispatch } from './src/driver.ts';
 export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
+export { createAcpAdapter } from './src/adapters/acp.ts';
 export { ClaudeAccount } from './src/claude-account.ts';
 export { createHarnesses, savedRegistry, minimumHarnessVersions } from './src/harnesses.ts';
 export { nodeCompileCacheEnv } from './src/compile-cache.ts';

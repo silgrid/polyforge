@@ -80,6 +80,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         break;
       }
     } });
+  function protocolOf(session: { harness: Harness }): string {
+    return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
+  }
   function runForSession(id: string) {
     for (const [profile, connection] of hubs) {
       const run = connection.guard.list().find(row => row.session === id);
@@ -102,7 +105,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   async function takeNextForDispatch(input: { id: string; token: string; dispatch?: string }) {
     const found = runForSession(input.id);
-    if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== input.id) return undefined;
+    if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== input.id) {
+      const stale = found ? { step: found.run.step, round: found.run.round, session: input.id } : undefined;
+      await mailbox.expireDispatch(input.id, 'dispatch-ended', stale);
+      return undefined;
+    }
     const current: MailDispatch = { step: found.run.step, round: found.run.round, session: input.id };
     const key = dispatchKey(found.profile, found.run.wi, current.step!, current.round!, current.session!);
     if (input.dispatch !== undefined && input.dispatch !== key) return undefined;
@@ -114,7 +121,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       await mailbox.expireDispatch(input.id, 'dispatch-ended', current);
       return undefined;
     }
-    return { text: picked.text, sendId: picked.id, dispatch: key };
+    return { text: formalOwner(picked) ? picked.text : deliveryText(picked), sendId: picked.id, dispatch: key };
   }
   function formalRoot(scope: Project) {
     return cellFor(scope.hub)?.root;
@@ -213,6 +220,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (workspace !== 'active') return { outcome: 'failed', reason: `workspace-${workspace}` };
       const formal = formalOwner(message);
       if (session.dispatch === 'step') {
+        const boundaryOnly = protocolOf(session) === 'acp';
         const found = runForSession(id);
         if (!found) {
           const hub = message.hub;
@@ -227,6 +235,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         if (message.toDispatch && !sameDispatch(message.toDispatch, current)) {
           return { outcome: 'failed', reason: 'dispatch-ended' };
         }
+        if (boundaryOnly) return { outcome: 'deferred', reason: 'dispatch-boundary', wait: false };
         if (formal) {
           try {
             const result = await service.deliver(owner, { id, text: message.text, sendId: message.id, source: 'user' });

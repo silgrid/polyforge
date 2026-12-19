@@ -4,17 +4,20 @@
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { PfError } from '@polyforge/kernel';
 import type { RuntimeOptions, SessionCommand } from '@polyforge/contract';
 import { attachAcp, type AcpFrames, type AcpId, type AcpMessage, type AcpRequest, type AcpResponse } from '../frame/index.ts';
 import {
   acpCommands, acpContentText, acpPromptResult, acpResultUsage, acpTool, acpToolContent, acpUpdateOf, acpUsageUpdate,
 } from '../parse/index.ts';
 import type { AcpTotals, AcpUpdate } from '../parse/index.ts';
-import { allowAll } from '../access/index.ts';
+import { allowAll, sameAccess } from '../access/index.ts';
+import type { Access, StepAccess } from '../access/index.ts';
+import { stepEnv } from '../runtime/proc/stepenv.ts';
 import { projectImageBlocks } from '../history-images.ts';
-import type { RawImage } from '../history-images.ts';
+import type { HistoryImage, RawImage } from '../history-images.ts';
 import { markTurn } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 
@@ -24,9 +27,19 @@ const defaultHandshakeMs = 10_000;
 const defaultOptionMs = 5_000;
 const permissionTimeout = 30 * 60_000;
 
+export interface AcpPolicy {
+  /** Refusal reason for a session access point; undefined supports it. */
+  sessionRefusal?(access: Access): string | undefined;
+  /** Refusal reason for a Step access declaration; undefined supports it. */
+  stepRefusal?(access: StepAccess): string | undefined;
+  /** Launch additions when the access point was accepted (vendor rules supplied by registration). */
+  launch?(input: RuntimeInput): { args?: readonly string[]; env?: Readonly<Record<string, string>> } | undefined;
+}
+
 export interface AcpAdapterOptions {
   args?: readonly string[];
   env?: Readonly<Record<string, string>>;
+  policy?: AcpPolicy;
   handshakeTimeoutMs?: number;
   optionTimeoutMs?: number;
 }
@@ -35,11 +48,13 @@ export type SelectAcp = () => string | undefined | Promise<string | undefined>;
 
 interface Mapping {
   sessionId: string;
+  totals?: AcpTotals;
 }
 
-type Turn = { token?: string; cancelled: boolean };
-type Segment = { kind: 'text' | 'thinking'; text: string };
-type ToolState = { name: string; args?: unknown; ended: boolean };
+type Turn = { token?: string; cancelled: boolean; controller?: AbortController };
+type SegmentBlock = { kind: 'text'; text: string } | { kind: 'thinking'; thinking: string } | { kind: 'image'; image: Record<string, unknown> };
+type Segment = { kind?: 'text' | 'thinking'; blocks: SegmentBlock[] };
+type ToolState = { name: string; args?: unknown; ended: boolean; result?: unknown; images?: HistoryImage[] };
 type Approval = {
   id: string;
   requestId: AcpId;
@@ -53,27 +68,42 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
+function readTotals(value: unknown): AcpTotals | undefined {
+  if (!isRecord(value)) return undefined;
+  const keys = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
+  if (!keys.every(key => typeof value[key] === 'number' && Number.isSafeInteger(value[key]) && (value[key] as number) >= 0)) return undefined;
+  return { input: value.input as number, output: value.output as number, cacheRead: value.cacheRead as number, cacheWrite: value.cacheWrite as number };
+}
+
 async function readMapping(stateDir: string): Promise<Mapping | null> {
   const path = join(stateDir, acpStateName);
   let text: string;
   try { text = await readFile(path, 'utf8'); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error(`ACP state could not be read: ${messageOf(error)}`);
+    throw new PfError('', `ACP state could not be read: ${messageOf(error)}`);
   }
   let value: unknown;
-  try { value = JSON.parse(text); } catch { throw new Error('ACP state is not valid JSON; refusing to create a new session'); }
+  try { value = JSON.parse(text); } catch { throw new PfError('', 'ACP state is not valid JSON; refusing to create a new session'); }
   if (!isRecord(value) || typeof value.sessionId !== 'string' || !value.sessionId.trim()) {
-    throw new Error('ACP state mapping has no session id; refusing to create a new session');
+    throw new PfError('', 'ACP state mapping has no session id; refusing to create a new session');
   }
-  return { sessionId: value.sessionId };
+  const totals = readTotals(value.totals);
+  return { sessionId: value.sessionId, ...(totals ? { totals } : {}) };
 }
 
-async function saveMapping(stateDir: string, sessionId: string): Promise<void> {
+async function hasHistory(stateDir: string): Promise<boolean> {
+  try {
+    const info = await stat(join(dirname(resolve(stateDir)), 'history.jsonl'));
+    return info.isFile() && info.size > 0;
+  } catch { return false; }
+}
+
+async function saveMapping(stateDir: string, sessionId: string, totals?: AcpTotals): Promise<void> {
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   const path = join(stateDir, acpStateName);
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(temporary, JSON.stringify({ version: 1, sessionId }), { mode: 0o600 });
+  await writeFile(temporary, JSON.stringify({ version: 1, sessionId, ...(totals ? { totals } : {}) }), { mode: 0o600 });
   await rename(temporary, path);
 }
 
@@ -89,10 +119,39 @@ function resultObject(method: string, response: AcpResponse): Record<string, unk
 
 async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapterOptions): Promise<Runtime> {
   const mapping = await readMapping(input.stateDir);
+  if (!mapping && await hasHistory(input.stateDir)) {
+    throw new PfError('', 'ACP session mapping is missing for a session with history; refusing to create a new session');
+  }
+  const step = input.dispatch?.kind === 'step';
+  let activeAccess: Access = allowAll;
+  if (step) {
+    if (input.access !== undefined && !sameAccess(input.access, allowAll)) {
+      throw new PfError('', 'ACP step does not accept a session permission point');
+    }
+    const stepAccess = input.dispatch?.access;
+    if (stepAccess !== undefined) {
+      const refuse = options.policy?.stepRefusal;
+      const reason = refuse ? refuse(stepAccess) : 'ACP adapter does not support step access points without an injected policy';
+      if (reason) throw new PfError('', reason);
+      input.authorizePermissionApplication?.();
+    }
+  } else if (input.access !== undefined && !sameAccess(input.access, allowAll)) {
+    const refuse = options.policy?.sessionRefusal;
+    const reason = refuse ? refuse(input.access) : 'ACP adapter does not support this permission point without an injected policy';
+    if (reason) throw new PfError('', reason);
+    activeAccess = input.access;
+    input.authorizePermissionApplication?.();
+  } else {
+    activeAccess = input.access ?? allowAll;
+  }
+  const policyLaunch = options.policy?.launch?.(input);
+  const policyEnv = policyLaunch?.env ?? {};
+  const env = step
+    ? { ...stepEnv({ base: process.env, secrets: input.dispatch?.secrets ?? [], additions: { ...input.dispatch?.env, ...policyEnv } }), ...options.env }
+    : { ...process.env, ...options.env, ...input.env, ...policyEnv };
   const command = await select();
   if (!command) throw new Error('ACP executable not found.');
-  const env = { ...process.env, ...options.env, ...input.env };
-  const child = spawn(command, [...(options.args ?? [])], { cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(command, [...(options.args ?? []), ...(policyLaunch?.args ?? [])], { cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const spawned = new Promise<void>((resolve, reject) => {
     child.once('spawn', resolve);
     child.once('error', reject);
@@ -110,7 +169,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   let listed: SessionCommand[] | undefined;
   let usedTokens: number | undefined;
   let contextWindowSize: number | undefined;
-  let totals: AcpTotals | undefined;
+  let totals: AcpTotals | undefined = mapping?.totals;
   let turn: Turn | undefined;
   let segment: Segment | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
@@ -176,24 +235,43 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     if (!segment) return;
     const current = segment;
     segment = undefined;
-    const block = current.kind === 'text' ? { type: 'text', text: current.text } : { type: 'thinking', thinking: current.text };
-    emit({ type: 'message_end', message: assistant([block]) });
+    if (!current.blocks.length) return;
+    const content = current.blocks.map(block => block.kind === 'text' ? { type: 'text', text: block.text }
+      : block.kind === 'thinking' ? { type: 'thinking', thinking: block.thinking } : block.image);
+    emit({ type: 'message_end', message: assistant(content) });
   }
 
   function streamChunk(kind: 'text' | 'thinking', text: string): void {
     if (!text) return;
-    if (segment && segment.kind !== kind) flushSegment();
+    if (segment?.kind && segment.kind !== kind) flushSegment();
     if (!segment) {
-      segment = { kind, text: '' };
+      segment = { blocks: [] };
       emit({ type: 'message_start', message: assistant([]) });
     }
-    segment.text += text;
+    segment.kind ??= kind;
+    const last = segment.blocks.at(-1);
+    if (last?.kind === kind) {
+      if (last.kind === 'text') last.text += text;
+      else if (last.kind === 'thinking') last.thinking += text;
+    } else {
+      segment.blocks.push(kind === 'text' ? { kind: 'text', text } : { kind: 'thinking', thinking: text });
+    }
+    const contentIndex = segment.blocks.length - 1;
     emit({
       type: 'message_update',
       assistantMessageEvent: kind === 'text'
-        ? { type: 'text_delta', contentIndex: 0, delta: text }
-        : { type: 'thinking_delta', contentIndex: 0, delta: text },
+        ? { type: 'text_delta', contentIndex, delta: text }
+        : { type: 'thinking_delta', contentIndex, delta: text },
     });
+  }
+
+  function streamImage(block: Record<string, unknown>): void {
+    if (!segment) {
+      segment = { blocks: [] };
+      emit({ type: 'message_start', message: assistant([]) });
+    }
+    const projected = projectImageBlocks([block], save, true).content[0];
+    segment.blocks.push({ kind: 'image', image: isRecord(projected) ? projected : { type: 'image' } });
   }
 
   function echoUser(text: string, images: readonly ImageAttachment[]): void {
@@ -209,7 +287,8 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     const value = update.update;
     switch (update.type) {
       case 'agent_message_chunk':
-        streamChunk('text', acpContentText(value.content));
+        if (isRecord(value.content) && value.content.type === 'image') streamImage(value.content);
+        else streamChunk('text', acpContentText(value.content));
         return;
       case 'agent_thought_chunk':
         streamChunk('thinking', acpContentText(value.content));
@@ -218,8 +297,20 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         flushSegment();
         const tool = acpTool(value);
         if (!tool.id || !tool.name) return;
-        tools.set(tool.id, { name: tool.name, args: tool.args, ended: false });
+        const state: ToolState = { name: tool.name, args: tool.args, ended: false };
+        const content = acpToolContent(value);
+        if (content.length || value.rawOutput !== undefined) {
+          const projected = projectImageBlocks(content, save, false);
+          state.result = { content: projected.content };
+          if (projected.images.length) state.images = projected.images;
+        }
+        tools.set(tool.id, state);
         emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
+        if (tool.status === 'completed' || tool.status === 'failed') {
+          state.ended = true;
+          emit({ type: 'tool_execution_end', toolCallId: tool.id, toolName: tool.name, result: state.result ?? { content: [] },
+            isError: tool.status === 'failed', ...(state.images?.length ? { images: state.images } : {}) });
+        }
         return;
       }
       case 'tool_call_update': {
@@ -229,21 +320,26 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         const name = known?.name || tool.name;
         if (!name) return;
         if (known?.ended) return;
-        if (!known) {
-          tools.set(tool.id, { name, args: tool.args, ended: false });
+        let state = known;
+        if (!state) {
+          state = { name, args: tool.args, ended: false };
+          tools.set(tool.id, state);
           emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
         }
-        const projected = projectImageBlocks(acpToolContent(value), save, false);
-        const result = { content: projected.content };
+        const content = acpToolContent(value);
+        if (content.length || value.rawOutput !== undefined) {
+          const projected = projectImageBlocks(content, save, false);
+          state.result = { content: projected.content };
+          if (projected.images.length) state.images = projected.images;
+        }
         if (tool.status === 'completed' || tool.status === 'failed') {
-          const state = tools.get(tool.id)!;
           state.ended = true;
           emit({
-            type: 'tool_execution_end', toolCallId: tool.id, toolName: name, result, isError: tool.status === 'failed',
-            ...(projected.images.length ? { images: projected.images } : {}),
+            type: 'tool_execution_end', toolCallId: tool.id, toolName: name, result: state.result ?? { content: [] },
+            isError: tool.status === 'failed', ...(state.images?.length ? { images: state.images } : {}),
           });
-        } else if (projected.content.length) {
-          emit({ type: 'tool_execution_update', toolCallId: tool.id, toolName: name, partialResult: result });
+        } else if (state.result) {
+          emit({ type: 'tool_execution_update', toolCallId: tool.id, toolName: name, partialResult: state.result });
         }
         return;
       }
@@ -331,7 +427,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     emit({ type: 'extension_ui_request', id, method: 'select', title: `ACP 请求使用 ${subject}`, options: labels, expiresAt });
   }
 
-  function finishTurn(response: AcpResponse): void {
+  async function finishTurn(response: AcpResponse): Promise<void> {
     if (!turn) return;
     const current = turn;
     const parsed = acpPromptResult(response);
@@ -346,6 +442,8 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         cacheRead: (totals?.cacheRead ?? 0) + usage.cacheRead,
         cacheWrite: (totals?.cacheWrite ?? 0) + usage.cacheWrite,
       };
+      await saveMapping(input.stateDir, sessionId, totals);
+      if (closing || exited || turn !== current) return;
       emitUsage();
     }
     emit({ type: 'agent_end' });
@@ -438,8 +536,9 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     const promptCaps = isRecord(capabilities.promptCapabilities) ? capabilities.promptCapabilities : {};
     imagePrompt = promptCaps.image === true;
     const sessionCapabilities = isRecord(capabilities.sessionCapabilities) ? capabilities.sessionCapabilities : {};
+    const resumeSupported = sessionCapabilities.resume === true || isRecord(sessionCapabilities.resume);
     if (mapping) {
-      if (sessionCapabilities.resume !== true) {
+      if (!resumeSupported) {
         throw new Error('ACP agent does not support session/resume; refusing to start a new session');
       }
       const resumed = await call('session/resume', {
@@ -459,6 +558,14 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       await saveMapping(input.stateDir, sessionId);
       applySession(created);
     }
+    const wantedModel = input.requested?.model?.id;
+    if (wantedModel) {
+      const reply = await call('session/set_model', { sessionId, modelId: wantedModel }, options.optionTimeoutMs ?? defaultOptionMs);
+      if (typeof reply.modelId === 'string' && reply.modelId && reply.modelId !== wantedModel) {
+        throw new Error(`ACP session did not apply requested model ${wantedModel}: ${reply.modelId}`);
+      }
+      modelId = typeof reply.modelId === 'string' && reply.modelId ? reply.modelId : wantedModel;
+    }
   } catch (error) {
     await stopProcess();
     throw error;
@@ -469,7 +576,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   return {
     protocol: 'acp',
     continuable: true,
-    access: () => closing || exited ? undefined : allowAll,
+    access: () => closing || exited ? undefined : activeAccess,
     permissionsBusy: () => false,
     commands: async () => closing || exited ? undefined : listed,
     options: () => ({
@@ -503,9 +610,10 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       const prompt: Record<string, unknown>[] = [];
       if (text) prompt.push({ type: 'text', text });
       for (const image of images) prompt.push({ type: 'image', data: image.data, mimeType: image.mimeType });
-      const current: Turn = { ...(turnId ? { token: turnId } : {}), cancelled: false };
+      const controller = new AbortController();
+      const current: Turn = { ...(turnId ? { token: turnId } : {}), cancelled: false, controller };
       turn = current;
-      const pending = frames.request('session/prompt', { sessionId, prompt }, {});
+      const pending = frames.request('session/prompt', { sessionId, prompt }, { signal: controller.signal });
       try { await pending.written; }
       catch (error) {
         void pending.response.catch(() => {});
@@ -515,7 +623,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       }
       void pending.response.then(response => {
         if (closing || exited || turn !== current) return;
-        finishTurn(response);
+        void finishTurn(response).catch(error => fail(error));
       }, () => {
         if (closing || exited || turn !== current) return;
         turn = undefined;
@@ -527,10 +635,18 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     },
     async abort() {
       if (!turn || closing || exited) return;
-      turn.cancelled = true;
-      clearApprovals(turn, true);
+      const current = turn;
+      if (current.cancelled) return;
+      current.cancelled = true;
+      clearApprovals(current, true);
       try { await frames.notify('session/cancel', { sessionId }); }
       catch (error) { fail(error); throw error; }
+      if (closing || exited || turn !== current) return;
+      flushSegment();
+      turn = undefined;
+      current.controller?.abort();
+      emit({ type: 'agent_end' });
+      emit(markTurn({ type: 'agent_settled', aborted: true }, current.token));
     },
     async answer(id, value) {
       const approval = approvals.get(id);
@@ -556,6 +672,9 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
 export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions = {}): Adapter {
   return {
     protocol: 'acp',
+    ...(options.policy?.sessionRefusal ? { accessCapability: async () => ({
+      refusal: access => sameAccess(access, allowAll) ? undefined : options.policy!.sessionRefusal!(access),
+    }) } : {}),
     available: async () => !!await select(),
     start: input => start(input, select, options),
   };
