@@ -47,7 +47,10 @@ export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { createAcpAdapter } from './src/adapters/acp.ts';
 export { ClaudeAccount } from './src/claude-account.ts';
-export { createHarnesses, savedRegistry, minimumHarnessVersions } from './src/harnesses.ts';
+export { createHarnesses, savedRegistry, minimumHarnessVersions, minimumAgyVersion } from './src/harnesses.ts';
+export type {
+  AgyInstaller, AgyInstallInput, AgyInstallResult, AntigravityRow, AntigravitySource,
+} from './src/harnesses.ts';
 export { nodeCompileCacheEnv } from './src/compile-cache.ts';
 export { DeliveryRefused } from './src/adapters/types.ts';
 export {

@@ -82,6 +82,14 @@ the host, not in a lane brief. Check availability with `pf doctor`.
 Work-item steps read the workspace `AGENTS.md`; Pi steps do so directly,
 and Claude Code steps receive it once in the step brief while keeping their
 isolation flags. Repository rules remain in each repository's `AGENTS.md`.
+The internal Antigravity installer (`packages/host/src/agy-install.ts`) is
+injected into `createHarnesses` by explicit tests for the command `agy` and
+id `antigravity`: it uses a controlled platform/architecture manifest, requires
+release 1.5.31 or newer, checks SHA512, atomically switches the managed
+directory and `~/.local/bin/agy`, preserves the previous version on failure
+and never replaces an external binary. It does not use Node, npm or the npm
+registry and has no public candidate, settings, doctor, page or reach entry
+until that option is enabled.
 
 ### Custom workflow bundles
 

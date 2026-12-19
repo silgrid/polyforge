@@ -131,6 +131,20 @@ step brief. Repository-local rules are still read by the step inside each
 repository. Global instructions edited in Settings remain for interactive
 sessions and are not read by steps or tasks.
 
+### Internal Antigravity installer
+
+The command `agy` has an internal host installer (`packages/host/src/agy-install.ts`),
+exported through `packages/host/index.ts` and injected into `createHarnesses`; it serves the
+harness id `antigravity` without adding it to the public candidate set. A controlled manifest
+selects the package for the host's platform and architecture, versions below 1.5.31 are
+refused, the tarball's SHA512 is checked after the shared download, and the unpacked command
+must answer the selected version before the managed directory (`~/.local/share/pf-antigravity`)
+and `~/.local/bin/agy` switch atomically. A failed attempt keeps the previous version and
+cleans its scratch directory. An existing `agy` that is not the managed link is reported with
+its actual version and source and is never replaced. This path requires neither Node, npm nor
+the npm registry and has no public candidate, settings, doctor, page or reach entry while the
+public option remains disabled.
+
 ## Session input
 
 `packages/session/index.ts` is the one place that opens a turn: `admit`

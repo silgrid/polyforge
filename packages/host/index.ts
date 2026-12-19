@@ -1,6 +1,10 @@
 export { debug, type DebugSources } from './src/debug-snapshot.ts';
 export { createFeedback, type FeedbackOps } from './src/feedback.ts';
 export { createGitHub } from './src/github.ts';
+export {
+  createAgyInstaller, agyPackageKey, minimumAgyVersion, agyCommandName, agyManagedLink,
+  type AgyManifest, type AgyInstallerOptions, type AgyTimeouts,
+} from './src/agy-install.ts';
 export { createGitIdentity } from './src/git-identity.ts';
 export { createHostHealth } from './src/host-health.ts';
 export { hostMemoryIntervalMs, memoryLimitMiB, oomKillCount, selfCgroupPath, watchHostMemory, type HostMemoryFrame } from './src/host-memory.ts';
