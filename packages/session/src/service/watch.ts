@@ -77,6 +77,13 @@ export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: 
       clearTimeout(timer);
       check();
     },
+    /** A continuation request begins: the same tracker restores its model wait, keeping start time and budget. */
+    requestStarted() {
+      if (closed) return;
+      tracker.waitingModel();
+      clearTimeout(timer);
+      check();
+    },
     progress() {
       const now = new Date();
       const { startedAt, lastWork } = tracker.snapshot(now);

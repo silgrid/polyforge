@@ -4,7 +4,7 @@ import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, S
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { DeliveryRefused, turnMark } from './adapters/types.ts';
-import type { AccessCapability, Adapter, ImageAttachment, InputSource, Runtime } from './adapters/types.ts';
+import type { AccessCapability, Adapter, ImageAttachment, InputSource, NextDispatchInput, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { toolImages } from './history-images.ts';
 import { object as record } from '@polyforge/contract';
@@ -33,9 +33,19 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
 // `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
 // asked for, then when it started (the 调试 panel's, debug()).
+export type DispatchBoundary = {
+  /** Decides before a continuable Step's normal response settles; `continue` leaves the next input ready. */
+  beforeSettle(id: string, turn: { token: string; dispatch?: string }): Promise<'continue' | 'finish'>;
+  /** Takes the next input registered by beforeSettle. */
+  next(id: string, token: string): NextDispatchInput | undefined;
+  /** Restores the tracker's model wait for the continued request without resetting step start or budget. */
+  requestStarted?(id: string): void;
+};
 type Turn = {
   token: string;
   started: boolean;
+  boundary?: boolean;
+  hasError?: boolean;
   /** The initial or continued prompt write is in flight: runtime events wait in `buffered` until it succeeds. */
   writePending?: boolean;
   buffered?: Data[];
@@ -144,9 +154,10 @@ export class SessionHost {
    */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
     onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
-    onIdle?: () => void) {
+    onIdle?: () => void, boundaryPort?: DispatchBoundary) {
     this.onRow = onRow;
     this.onIdle = onIdle;
+    this.boundaryPort = boundaryPort;
     this.store = store;
     this.session = session;
     this.adapter = adapter;
@@ -164,6 +175,7 @@ export class SessionHost {
   private readonly onBackground?: (task: BackgroundTask) => void;
   private readonly onRow?: (event: Data) => void;
   private readonly onIdle?: () => void;
+  private readonly boundaryPort?: DispatchBoundary;
   private readonly env?: Readonly<Record<string, string>>;
   private readonly exitWatchers = new Set<() => void>();
 
@@ -890,6 +902,9 @@ export class SessionHost {
           this.publish(queue);
           return;
         }
+        case 'prompt_error':
+          if (this.turn) this.turn.hasError = true;
+          break;
         case 'context_usage': {
           // Each report replaces the last one whole: usage and statistics are one snapshot, which meta.json keeps under
           // two keys (store.ts Session.usageStats).
@@ -918,7 +933,7 @@ export class SessionHost {
           break;
         case 'agent_settled':
         case 'prompt_done':
-          if (!this.settlementFor(event)) return;
+          if (!this.settlementFor(slot, event)) return;
           break;
       }
       this.publish(event);
@@ -931,20 +946,75 @@ export class SessionHost {
    * A settlement belongs to the round whose marker it carries. A stale round never closes the one now running; the
    * trailing duplicate a runtime may send after settling publishes without settling again.
    */
-  private settlementFor(event: Data): boolean {
+  private settlementFor(slot: RuntimeSlot, event: Data): boolean {
     const marker = (event as Record<symbol, unknown>)[turnMark];
     const token = typeof marker === 'string' ? marker : undefined;
     const turn = this.turn;
     if (token !== undefined) {
       if (turn) {
         if (turn.token !== token) return false;
-        if (turn.started) this.finish();
-        return true;
+        return this.settleEvent(slot, turn, event);
       }
       return token === this.lastTurnToken;
     }
-    if (turn?.started) this.finish();
+    if (turn) return this.settleEvent(slot, turn, event);
     return true;
+  }
+
+  private settleEvent(slot: RuntimeSlot, turn: Turn, event: Data): boolean {
+    const settled = turn.abortRequested || event.aborted === true || event.interrupted === true;
+    if (turn.boundary && !settled) return false;
+    const continuable = this.session.dispatch === 'step' && slot.runtime?.continuable === true && this.boundaryPort !== undefined &&
+      !settled && !turn.hasError && !turn.abortRequested && !this.closed && !slot.retiring;
+    if (continuable) {
+      turn.boundary = true;
+      void this.continueBoundary(slot, turn, event);
+      return false;
+    }
+    turn.boundary = false;
+    if (turn.started) this.finish();
+    return true;
+  }
+
+  private turnCurrent(slot: RuntimeSlot, turn: Turn): boolean {
+    return this.slot === slot && this.turn === turn && !this.closed && !slot.retiring;
+  }
+
+  /** Handles one normal response boundary of a continuable Step: either sends the next input or settles once. */
+  private async continueBoundary(slot: RuntimeSlot, turn: Turn, event: Data): Promise<void> {
+    const finish = () => {
+      turn.boundary = false;
+      if (!this.turnCurrent(slot, turn)) return;
+      if (turn.started) this.finish();
+      this.publish(event);
+    };
+    let decision: 'continue' | 'finish' = 'finish';
+    try {
+      decision = await this.boundaryPort!.beforeSettle(this.session.id,
+        { token: turn.token, ...(turn.dispatch ? { dispatch: turn.dispatch } : {}) });
+    } catch { decision = 'finish'; }
+    if (!this.turnCurrent(slot, turn)) return;
+    if (decision !== 'continue' || turn.abortRequested || turn.hasError) { finish(); return; }
+    const next = this.boundaryPort!.next(this.session.id, turn.token);
+    const runtime = slot.runtime;
+    if (!next || !runtime) { finish(); return; }
+    if (next.sendId) this.sends.push({ id: next.sendId, text: next.text });
+    turn.hasError = false;
+    turn.writePending = true;
+    turn.buffered = [];
+    turn.boundary = false;
+    this.boundaryPort!.requestStarted?.(this.session.id);
+    try {
+      await runtime.prompt(next.text, next.images ?? [], turn.token);
+      turn.writePending = false;
+      if (this.turnCurrent(slot, turn)) this.flushBuffered(slot, turn);
+    } catch {
+      turn.writePending = false;
+      turn.buffered = [];
+      if (!this.turnCurrent(slot, turn)) return;
+      this.sends = [];
+      this.interrupt(slot, 'Runtime could not complete the prompt.');
+    }
   }
 
   /**

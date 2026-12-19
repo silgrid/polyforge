@@ -62,7 +62,16 @@ export class DeliveryRefused extends Error {
   }
 }
 
+export type NextDispatchInput = {
+  text: string;
+  sendId?: string;
+  images?: readonly ImageAttachment[];
+  dispatch?: unknown;
+};
+
 export interface Runtime {
+  /** Whether a supervised Step turn can continue with another input at a normal prompt response boundary. */
+  continuable?: boolean;
   options?(): RuntimeOptions;
   configure?(picks: HarnessPicks): Promise<void>;
   /**

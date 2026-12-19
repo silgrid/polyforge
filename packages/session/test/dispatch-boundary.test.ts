@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import test, { type TestContext } from 'node:test';
+import { sessions, type Adapter, type NextDispatchInput, type RuntimeInput } from '@polyforge/session/service';
+import { markTurn } from '../src/adapters/types.ts';
+
+const principal = { kind: 'butler' } as const;
+const timeout = 15000;
+const profile = { kind: 'step' as const, env: {} };
+const tick = () => setImmediate();
+
+type FakeOptions = {
+  failText?: string;
+  abortToken?: () => string | undefined;
+  quiet?: boolean;
+};
+
+function fakeRuntime(t: TestContext, options: FakeOptions = {}) {
+  const prompts: { text: string; token: string; images: number }[] = [];
+  const tokens: string[] = [];
+  let input!: RuntimeInput;
+  let closed = false;
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(started) {
+      input = started;
+      const runtime = {
+        continuable: true as const,
+        async prompt(text: string, images?: readonly unknown[], token?: string) {
+          prompts.push({ text, token: token ?? '', images: images?.length ?? 0 });
+          if (token) tokens.push(token);
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          if (options.failText === text) throw new Error('write failed');
+          if (!options.quiet) queueMicrotask(() => { if (!closed) input.onEvent(markTurn({ type: 'prompt_done' }, token)); });
+        },
+        async abort() {
+          const token = options.abortToken?.();
+          input.onEvent(markTurn({ type: 'prompt_done', aborted: true }, token));
+        },
+        close() { closed = true; },
+      };
+      return runtime;
+    },
+  };
+  return { adapter, prompts, tokens, input: () => input, isClosed: () => closed };
+}
+
+const userRows = (service: ReturnType<typeof sessions>, id: string) =>
+  service.history(principal, { id, tail: 30 }).rows.filter(row => row.kind === 'message' && row.message.role === 'user');
+
+test('a continuable step continues with the next dispatch input, confirms its sendId and keeps the tracker running', { timeout }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const fake = fakeRuntime(t);
+  const requests: { id: string; token: string; dispatch?: string }[] = [];
+  let first!: PromiseWithResolvers<NextDispatchInput | undefined>;
+  let second!: PromiseWithResolvers<NextDispatchInput | undefined>;
+  let calls = 0;
+  const state = mkdtempSync(join(tmpdir(), 'boundary-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const events: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+    limits: { silenceWindowMs: 600_000, stepTimeoutMs: 0 },
+    publish: (_topic, kind) => { events.push(kind); },
+    takeNextForDispatch: async request => {
+      requests.push(request);
+      calls++;
+      if (calls === 1) { first = Promise.withResolvers(); return first.promise; }
+      second = Promise.withResolvers();
+      return second.promise;
+    } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  const running = service.turn(principal, { id, text: 'brief', sendId: 'brief-1', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  await t.waitFor(() => assert.equal(calls, 1));
+  assert.equal(requests[0]!.id, id);
+  assert.equal(requests[0]!.dispatch, 'wi/demo/fix');
+  assert.equal(requests[0]!.token, fake.tokens[0]);
+  assert.equal(service.progress(id)?.ageSec, 0);
+  t.mock.timers.tick(1000);
+  assert.equal(service.progress(id)?.ageSec, 1);
+  first.resolve({ text: 'next-1', sendId: 'next-1' });
+  await t.waitFor(() => assert.equal(fake.prompts.length, 2));
+  assert.equal(fake.prompts[1]!.text, 'next-1');
+  assert.equal(fake.prompts[1]!.token, fake.tokens[0]);
+  await t.waitFor(() => assert.equal(calls, 2));
+  t.mock.timers.tick(1000);
+  assert.equal(service.progress(id)?.ageSec, 2);
+  second.resolve(undefined);
+  await running;
+  assert.equal(fake.prompts.length, 2);
+  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+  const rows = userRows(service, id).map(row => row.kind === 'message' && row.message.requestId);
+  assert.deepEqual(rows, ['brief-1', 'next-1']);
+});
+
+test('a handoff before the boundary settles once with no continuation', { timeout }, async t => {
+  const fake = fakeRuntime(t);
+  const active = false;
+  const state = mkdtempSync(join(tmpdir(), 'boundary-handoff-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const events: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+    publish: (_topic, kind) => { events.push(kind); },
+    takeNextForDispatch: async () => active ? { text: 'never' } : undefined });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  await service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  assert.equal(fake.prompts.length, 1);
+  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+});
+
+test('a continuation write failure discards the early echo and settles once', { timeout }, async t => {
+  const fake = fakeRuntime(t, { failText: 'bad-next' });
+  const state = mkdtempSync(join(tmpdir(), 'boundary-fail-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const events: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+    publish: (_topic, kind) => { events.push(kind); },
+    takeNextForDispatch: async () => ({ text: 'bad-next', sendId: 'bad-id' }),
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  await assert.rejects(service.turn(principal, { id, text: 'brief', sendId: 'brief-1', dispatch: 'wi/demo/fix', source: 'workflow-system' }),
+    /Session stopped|Runtime could not complete|HTTP-/);
+  assert.equal(fake.prompts.length, 2);
+  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+  const rows = userRows(service, id).map(row => row.kind === 'message' && row.message.requestId);
+  assert.deepEqual(rows, ['brief-1']);
+});
+
+test('cancelling during a pending boundary finishes once and ignores the late next input', { timeout }, async t => {
+  let token: string | undefined;
+  const fake = fakeRuntime(t, { abortToken: () => token });
+  const gate = Promise.withResolvers<NextDispatchInput | undefined>();
+  const state = mkdtempSync(join(tmpdir(), 'boundary-abort-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const events: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+    publish: (_topic, kind) => { events.push(kind); },
+    takeNextForDispatch: async () => { token = fake.tokens.at(-1); return gate.promise; },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  await t.waitFor(() => assert.equal(fake.tokens.length, 1));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await service.hosts.get(id)!.abort();
+  await assert.rejects(running, /aborted|stopped/);
+  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+  gate.resolve({ text: 'late-next' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(fake.prompts.length, 1);
+});
+
+test('a step silence timeout while the boundary waits settles once and sends nothing more', { timeout }, async t => {
+  const fake = fakeRuntime(t, { quiet: true });
+  const gate = Promise.withResolvers<NextDispatchInput | undefined>();
+  const state = mkdtempSync(join(tmpdir(), 'boundary-timeout-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const events: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+    limits: { silenceWindowMs: 50, stepTimeoutMs: 0 },
+    publish: (_topic, kind) => { events.push(kind); },
+    takeNextForDispatch: async () => gate.promise,
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  await t.waitFor(() => assert.equal(fake.prompts.length, 1));
+  // The fake response settles the first sub-round, and a quiet runtime records no work before silence.
+  fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
+  await assert.rejects(running, /harness_silent/);
+  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+  gate.resolve({ text: 'late-next' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(fake.prompts.length, 1);
+});

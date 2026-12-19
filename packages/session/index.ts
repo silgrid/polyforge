@@ -15,8 +15,8 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from './src/pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './src/pi-worktree.ts';
 import { forkSession, rewindSession } from './src/fork.ts';
-import type { Adapter, ImageAttachment, InputSource } from './src/adapters/types.ts';
-import type { HostReservation } from './src/host.ts';
+import type { Adapter, ImageAttachment, InputSource, NextDispatchInput } from './src/adapters/types.ts';
+import type { DispatchBoundary, HostReservation } from './src/host.ts';
 import type { Dispatch, EnvPolicy } from './src/driver.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './src/service/watch.ts';
 import { classifyExitFacts } from './src/task/classify.ts';
@@ -24,7 +24,7 @@ import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
 import { createHarnessRegistry, type HarnessFactsTable } from './src/harness/registry.ts';
 
-export type { Adapter, ImageAttachment, InputSource, RuntimeInput, Runtime } from './src/adapters/types.ts';
+export type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput, Runtime } from './src/adapters/types.ts';
 export type { Harness, Session, ButlerSessionKey } from './src/store.ts';
 export { SessionHost };
 export { isHarness, maxSessionTitle, validId, validTitle } from './src/store.ts';
@@ -86,6 +86,8 @@ export type SessionOptions = {
   state: string;
   workspace: string | (() => string);
   adapters: Record<Harness, Adapter>;
+  /** Station-injected lookup of the next input for a live Step dispatch at a continuable response boundary. */
+  takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
   limits?: TurnLimits | ((id: string) => TurnLimits);
   workspaceFor?(session: Session): string;
@@ -178,6 +180,31 @@ export function sessions(options: SessionOptions) {
   let waiterSeq = 0;
   const lifecycles = new Map<string, SessionLifecycle>();
   const paused = new Map<string, Set<Promise<void>>>();
+  const dispatchNext = new Map<string, NextDispatchInput[]>();
+  const boundary: DispatchBoundary = {
+    async beforeSettle(id, turn) {
+      if (!options.takeNextForDispatch) return 'finish';
+      try {
+        const next = await options.takeNextForDispatch({ id, token: turn.token, ...(turn.dispatch ? { dispatch: turn.dispatch } : {}) });
+        if (!next || typeof next.text !== 'string') return 'finish';
+        const list = dispatchNext.get(turn.token) ?? [];
+        list.push(next);
+        dispatchNext.set(turn.token, list);
+        return 'continue';
+      } catch {
+        return 'finish';
+      }
+    },
+    next(_id, token) {
+      const list = dispatchNext.get(token);
+      const next = list?.shift();
+      if (!list?.length) dispatchNext.delete(token);
+      return next;
+    },
+    requestStarted(id) {
+      watches.get(id)?.requestStarted();
+    },
+  };
   function holdSession(id: string, promise: Promise<void>): void {
     const set = paused.get(id) ?? new Set<Promise<void>>();
     set.add(promise);
@@ -227,6 +254,7 @@ export function sessions(options: SessionOptions) {
     rounds.delete(id);
     if (round.finished) return false;
     round.finished = true;
+    dispatchNext.delete(round.turn.token);
     const lifecycle = lifecycles.get(id);
     if (lifecycle?.ended && !round.internal) {
       let work: Promise<void> | void;
@@ -361,7 +389,7 @@ export function sessions(options: SessionOptions) {
       if (event.type === 'prompt_error') error = String(event.errorMessage ?? 'Prompt failed.');
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => notifyAvailable(id));
+    }, () => notifyAvailable(id), boundary);
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;

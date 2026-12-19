@@ -85,3 +85,18 @@ test('a model waiting for quota gets one reminder after an hour', t => {
   assert.deepEqual(events, ['step.model_wait']);
   watch.close();
 });
+
+test('a continued request restores model waiting without resetting the tracker start or step budget', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('pi', { silenceWindowMs: 5000, stepTimeoutMs: 3000, stallWindowMs: -1 }, (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  t.mock.timers.tick(1000);
+  watch.requestStarted();
+  assert.equal(watch.progress().ageSec, 1);
+  t.mock.timers.tick(1999);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1);
+  assert.equal(events.length, 1);
+  assert.match(events[0]!, /^step\.overtime:step_timeout_/);
+  watch.close();
+});
