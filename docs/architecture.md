@@ -109,6 +109,24 @@ step brief. Repository-local rules are still read by the step inside each
 repository. Global instructions edited in Settings remain for interactive
 sessions and are not read by steps or tasks.
 
+## Session input
+
+`packages/session/index.ts` is the one place that opens a turn: `admit`
+reserves a session's local opening slot synchronously, before any external
+I/O, and answers accepted (a local turn handle, not a persistent address),
+deferred with a structured reason, or refused. User input, Agent messages
+and workflow-system input all pass through it; `prompt`, `deliver`,
+`sessions.turn` and the page's prompt command share the same check. Busy is
+deferred, not failed: drivers wait or keep their own pending input and ask
+again when the session becomes available, while the page's own send queue
+keeps what could not be accepted and permanent refusals stay visible.
+Arbitration is non-preemptive and applies only to requests ready at the
+same opening: workflow-system before user before Agent, arrival order within
+one source. Cancellation, approvals and explicit user interjections remain
+immediate control operations and are not queued. A round's waiter is
+separate from a Step's supervision events; restoration of an ordinary
+session shares one runtime start across concurrent callers.
+
 ## Execution model
 
 1. **Assemble.** The station shares one event bus, session service, mailbox

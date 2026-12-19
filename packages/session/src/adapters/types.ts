@@ -3,6 +3,9 @@ import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { Access } from '../access/index.ts';
 import type { PiExtensionStatus } from '../pi-extensions.ts';
 
+/** Who submitted an input: the arbitration order among simultaneously pending openings is system > user > agent. */
+export type InputSource = 'user' | 'agent' | 'workflow-system';
+
 export interface RuntimeInput {
   dispatch?: import('../driver.ts').Dispatch;
   onRecord?(line: string): void;

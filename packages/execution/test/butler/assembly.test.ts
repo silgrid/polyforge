@@ -48,7 +48,11 @@ test('the scoped session gets the current handbook, frozen lane and unread mail 
   const { id } = await service.start(principal, { harness: 'pi', cwd: workspace, profile: { kind: 'step', env: {} } });
   t.after(() => service.stop(principal, { id }));
   const mailbox = createMailbox({ state: workspace, bus, projectOf: () => scope,
-    deliver: input => service.deliver(principal, input) });
+    async deliver(input) {
+      const result = await service.deliver(principal, input);
+      return result === 'queued' || (typeof result === 'object' && result.accepted === false && result.deferred)
+        ? 'queued' as const : undefined;
+    } });
   const box = mailbox.for({ kind: 'butler' }, scope);
   const comments: { body: string }[] = [];
   let attempts = 0;

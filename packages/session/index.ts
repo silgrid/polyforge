@@ -4,7 +4,7 @@ import { claudeStepEnv } from '@polyforge/contract/host';
 import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
   refreshStepAgentDir, stepAgentDir } from './src/runtime/spawn/index.ts';
 import { unlinkSync } from 'node:fs';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { failure, GoRawJSON, PfError } from '@polyforge/kernel';
 import { backgroundId, matchWorkspace, object, type BackgroundTask } from '@polyforge/contract';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { SessionHost } from './src/host.ts';
@@ -15,7 +15,8 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from './src/pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './src/pi-worktree.ts';
 import { forkSession, rewindSession } from './src/fork.ts';
-import type { Adapter, ImageAttachment } from './src/adapters/types.ts';
+import type { Adapter, ImageAttachment, InputSource } from './src/adapters/types.ts';
+import type { HostReservation } from './src/host.ts';
 import type { Dispatch, EnvPolicy } from './src/driver.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './src/service/watch.ts';
 import { classifyExitFacts } from './src/task/classify.ts';
@@ -23,7 +24,7 @@ import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
 import { createHarnessRegistry, type HarnessFactsTable } from './src/harness/registry.ts';
 
-export type { Adapter, ImageAttachment, RuntimeInput, Runtime } from './src/adapters/types.ts';
+export type { Adapter, ImageAttachment, InputSource, RuntimeInput, Runtime } from './src/adapters/types.ts';
 export type { Harness, Session, ButlerSessionKey } from './src/store.ts';
 export { SessionHost };
 export { isHarness, maxSessionTitle, validId, validTitle } from './src/store.ts';
@@ -117,7 +118,20 @@ export type SessionOptions = {
 type Principal = { readonly kind: string };
 type Ref = { id: string };
 export type Start = { harness: Harness; cwd: string; profile?: EnvPolicy; butler?: Session['butler'] } & SessionInitialOptions;
-export type Delivery = Ref & { text: string; images?: readonly ImageAttachment[]; mode?: 'steer' | 'followUp'; sendId?: string };
+export type Delivery = Ref & { text: string; images?: readonly ImageAttachment[]; mode?: 'steer' | 'followUp'; sendId?: string;
+  source?: InputSource; dispatch?: string };
+export type Turn = {
+  id: string; token: string; source: InputSource; sendId?: string; dispatch?: string;
+  /** Resolves when this local round finishes normally; rejects with its failure or stop cause. */
+  done: Promise<void>;
+  /** Resolves once the initial prompt write was accepted into the runtime (or failed and settled). */
+  submitted: Promise<void>;
+};
+export type AdmitResult =
+  | { outcome: 'accepted'; turn: Turn }
+  | { outcome: 'deferred'; reason: string; detail?: string; status?: number }
+  | { outcome: 'refused'; reason: string; detail?: string; status?: number };
+export type DeliveryResult = 'queued' | { accepted: true } | { accepted: false; deferred: true; reason: string };
 
 export type Task = Pick<Start, 'harness' | 'cwd' | 'requested'> & Pick<Dispatch, 'env' | 'secrets'> & { text: string; maxTokens?: number };
 
@@ -143,10 +157,57 @@ export function sessions(options: SessionOptions) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
-  const turns = new Map<string, (error?: string) => void>();
+  type Round = { turn: Turn; resolve(): void; reject(error: Error): void; finished: boolean };
+  const rounds = new Map<string, Round>();
+  type Waiter = { source: InputSource; seq: number; listener: () => void };
+  const waiters = new Map<string, Waiter[]>();
+  const sourceRank: Record<InputSource, number> = { 'workflow-system': 0, user: 1, agent: 2 };
+  let waiterSeq = 0;
   function clearWatch(id: string) {
     watches.get(id)?.close();
     watches.delete(id);
+  }
+  function notifyAvailable(id: string) {
+    const list = waiters.get(id);
+    if (!list?.length) return;
+    const ordered = [...list].sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
+    for (const waiter of ordered) {
+      if (!waiters.get(id)?.includes(waiter)) continue;
+      try { waiter.listener(); } catch { /* a source retries on its own next wake */ }
+    }
+  }
+  function onAvailable(id: string, source: InputSource, listener: () => void): () => void {
+    const list = waiters.get(id) ?? [];
+    const entry: Waiter = { source, seq: ++waiterSeq, listener };
+    list.push(entry);
+    waiters.set(id, list);
+    return () => {
+      const current = waiters.get(id);
+      if (!current) return;
+      const left = current.filter(waiter => waiter !== entry);
+      if (left.length) waiters.set(id, left); else waiters.delete(id);
+    };
+  }
+  function settleRound(id: string, error?: string): boolean {
+    const round = rounds.get(id);
+    if (!round) return false;
+    rounds.delete(id);
+    if (round.finished) return false;
+    round.finished = true;
+    if (error) round.reject(new PfError('', error)); else round.resolve();
+    notifyAvailable(id);
+    return true;
+  }
+  function admissionDetail(error: unknown): { reason: string; detail: string; status: number } {
+    if (error instanceof PfError) {
+      let reason: string | undefined;
+      try {
+        const parsed = error.extra ? JSON.parse(error.extra.text) as Record<string, unknown> : undefined;
+        if (typeof parsed?.reason === 'string') reason = parsed.reason;
+      } catch { /* no structured reason */ }
+      return { reason: reason ?? 'refused', detail: error.detail, status: error.httpStatus };
+    }
+    return { reason: 'refused', detail: error instanceof Error ? error.message : String(error), status: 500 };
   }
   function session(id: string) {
     const item = store.sessions.get(id);
@@ -166,7 +227,7 @@ export function sessions(options: SessionOptions) {
     if (!host) return stopping.get(id)?.closed ?? Promise.resolve();
     live.delete(id);
     clearWatch(id);
-    turns.get(id)?.('Session stopped.');
+    if (!settleRound(id, 'Session stopped.')) notifyAvailable(id);
     const closed = host.close().finally(() => stopping.delete(id));
     stopping.set(id, { closed, cause });
     return closed;
@@ -235,8 +296,9 @@ export function sessions(options: SessionOptions) {
     const topic = `session/${id}` as const;
     let error: string | undefined;
     function finish(event: Record<string, unknown>, cause?: string) {
-      turns.get(id)?.(error ?? cause);
+      const settledRound = settleRound(id, error ?? cause);
       error = undefined;
+      if (!settledRound) notifyAvailable(id);
       if (watches.has(id)) {
         clearWatch(id);
         options.publish?.(topic, 'step.ended', { ...event, id, cause: cause ?? 'ended_without_result' });
@@ -248,7 +310,7 @@ export function sessions(options: SessionOptions) {
       if (event.type === 'prompt_error') error = String(event.errorMessage ?? 'Prompt failed.');
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    });
+    }, () => notifyAvailable(id));
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
@@ -282,49 +344,117 @@ export function sessions(options: SessionOptions) {
     try { return await resume(principal, { id: staged.id, profile: input.profile }, signal); }
     catch (error) { store.remove(staged.id); throw error; }
   }
-  async function deliver(_principal: Principal, input: Delivery, signal?: AbortSignal) {
+  function ensureStepWatch(item: Session) {
+    if (item.dispatch !== 'step') return;
+    const { id } = item;
+    if (watches.has(id)) return;
+    const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
+    watches.set(id, watchTurn(item.harness, limits ?? {}, (event, cause) => {
+      if (event === 'step.ended') {
+        cause = supervisionCause(id, cause);
+        if (!settleRound(id, cause)) notifyAvailable(id);
+        void close(id, cause);
+      }
+      options.publish?.(`session/${id}`, event, { id, cause });
+    }));
+  }
+  /**
+   * The single opening point for every source. The local slot is reserved synchronously before any external I/O;
+   * an explicit interjection into a running turn stays immediate. Pending requests belong to their sources, which
+   * ask again through onAvailable; the priority order applies only among requests ready at the same opening.
+   */
+  function admit(input: Delivery): Promise<AdmitResult> {
+    const item = store.sessions.get(input.id);
+    if (!item) return Promise.resolve({ outcome: 'refused', reason: 'session-not-found', detail: 'Session not found.', status: 404 });
+    const host = live.get(input.id);
+    if (!host) return Promise.resolve({ outcome: 'refused', reason: 'not-running', detail: 'Session is not running.', status: 409 });
+    const source = input.source ?? 'user';
+    if (input.mode && host.status().running) {
+      return host.deliver(input.text, input.mode, input.images ?? [], input.sendId).then(() => {
+        const current = rounds.get(input.id);
+        const turn: Turn = current?.turn ?? { id: input.id, token: 'interjection', source, ...(input.sendId ? { sendId: input.sendId } : {}),
+          done: Promise.resolve(), submitted: Promise.resolve() };
+        return { outcome: 'accepted' as const, turn };
+      }, error => ({ outcome: 'refused' as const, ...admissionDetail(error) }));
+    }
+    let reservation: HostReservation;
+    try { reservation = host.reserve({ ...input, source }); }
+    catch (error) { return Promise.reject(error); }
+    if (reservation.outcome === 'deferred') return Promise.resolve(reservation);
+    if (reservation.outcome === 'refused') return Promise.resolve({ ...reservation, status: 409 });
+    if (item.dispatch === 'step') ensureStepWatch(item);
+    const done = Promise.withResolvers<void>();
+    void done.promise.catch(() => {});
+    const turn: Turn = { id: input.id, token: reservation.token, source, ...(input.sendId ? { sendId: input.sendId } : {}),
+      ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
+    const round: Round = { turn, resolve: done.resolve, reject: done.reject, finished: false };
+    rounds.set(input.id, round);
+    try { turn.submitted = reservation.start(); }
+    catch (error) {
+      settleRound(input.id, error instanceof Error ? error.message : String(error));
+      return Promise.resolve({ outcome: 'refused' as const, ...admissionDetail(error) });
+    }
+    turn.submitted.catch(error => {
+      if (rounds.get(input.id) === round) settleRound(input.id, error instanceof Error ? error.message : String(error));
+    });
+    return Promise.resolve({ outcome: 'accepted' as const, turn });
+  }
+  /** Waits through deferred openings for the given source, honoring abort; refused openings reject. */
+  function acquire(input: Delivery, signal?: AbortSignal): Promise<{ outcome: 'accepted'; turn: Turn }> {
+    return new Promise((resolve, reject) => {
+      let unsubscribe: (() => void) | undefined;
+      const cleanup = () => { unsubscribe?.(); unsubscribe = undefined; signal?.removeEventListener('abort', aborted); };
+      const aborted = () => {
+        cleanup();
+        try { signal?.throwIfAborted(); } catch (error) { reject(error); }
+      };
+      const attempt = () => {
+        if (signal?.aborted) { aborted(); return; }
+        admit(input).then(result => {
+          if (result.outcome === 'accepted') { cleanup(); resolve(result); return; }
+          if (result.outcome === 'refused') {
+            cleanup();
+            reject(failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason }));
+            return;
+          }
+          if (!unsubscribe) unsubscribe = onAvailable(input.id, input.source ?? 'user', attempt);
+        }, error => { cleanup(); reject(error); });
+      };
+      signal?.addEventListener('abort', aborted, { once: true });
+      attempt();
+    });
+  }
+  async function deliver(_principal: Principal, input: Delivery, signal?: AbortSignal): Promise<DeliveryResult> {
     signal?.throwIfAborted();
     const host = active(input.id);
     const item = session(input.id);
-    if (host.status().running) return host.deliver(input.text, input.mode ?? (item.harness === 'pi' ? 'followUp' : 'steer'), input.images ?? [], input.sendId);
-    // An adapter may settle synchronously, before its prompt acknowledgement resolves.
-    if (item.dispatch === 'step') {
-      const { id } = item;
-      const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
-      watches.set(id, watchTurn(item.harness, limits ?? {}, (event, cause) => {
-        if (event === 'step.ended') {
-          cause = supervisionCause(id, cause);
-          turns.get(id)?.(cause);
-          void close(id, cause);
-        }
-        options.publish?.(`session/${id}`, event, { id, cause });
-      }));
+    const source = input.source ?? 'user';
+    if (host.status().running) {
+      const mode = input.mode ?? (item.harness === 'pi' ? 'followUp' : 'steer');
+      const result = await admit({ ...input, mode, source });
+      if (result.outcome === 'accepted') return 'queued';
+      if (result.outcome === 'deferred') return { accepted: false, deferred: true, reason: result.reason };
+      throw failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
     }
-    try {
-      // A replayed message can start the turn. Its continuation must not race prompt admission.
-      await host.prompt(input.text, input.images, undefined, input.sendId);
-    } catch (error) {
-      clearWatch(item.id);
-      throw error;
+    const result = await admit({ ...input, source });
+    if (result.outcome === 'accepted') {
+      await result.turn.submitted;
+      return { accepted: true };
     }
+    if (result.outcome === 'deferred') return { accepted: false, deferred: true, reason: result.reason };
+    throw failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
   }
   async function turn(principal: Principal, input: Delivery, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const { id } = input;
-    if (turns.has(id) || active(id).status().running) throw new PfError('', 'Session busy.');
-    const done = Promise.withResolvers<void>();
+    const source = input.source ?? 'workflow-system';
     const cancel = () => stop(principal, input);
     signal?.addEventListener('abort', cancel, { once: true });
-    turns.set(id, error => {
-      if (error) done.reject(new PfError('', error));
-      else done.resolve();
-    });
-    try { await Promise.all([deliver(principal, input, signal), done.promise]); }
-    catch (error) { return refusal(error); }
-    finally {
-      signal?.removeEventListener('abort', cancel);
-      turns.delete(id);
-    }
+    try {
+      const admitted = await acquire({ ...input, source }, signal);
+      await admitted.turn.done;
+    } catch (error) { return refusal(error); }
+    finally { signal?.removeEventListener('abort', cancel); }
   }
   function history(_principal: Principal, { id, tail = 100, before }: Ref & { tail?: number; before?: string }) {
     session(id);
@@ -658,9 +788,15 @@ export function sessions(options: SessionOptions) {
           if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
           const rowId = input.editOf;
           await host.edit(message, images, rowId, () => rewindSession(store, session, rowId), verify, sendId);
-        } else if (input.streamingBehavior === undefined) host.prompt(message, images, undefined, sendId);
-        else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
-          await host.deliver(message, input.streamingBehavior, images, sendId);
+        } else if (input.streamingBehavior === undefined) {
+          const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}), source: 'user' });
+          if (result.outcome !== 'accepted') throw failure(result.status ?? 409, result.detail ?? result.reason,
+            { accepted: false, reason: result.reason });
+        } else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
+          const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}),
+            source: 'user', mode: input.streamingBehavior });
+          if (result.outcome !== 'accepted') throw failure(result.status ?? 409, result.detail ?? result.reason,
+            { accepted: false, reason: result.reason });
         } else throw refused(400, 'Invalid prompt delivery mode.', { accepted: false });
         return { success: true };
       }
@@ -675,7 +811,7 @@ export function sessions(options: SessionOptions) {
   }
 
   return {
-    start, stop, resume, history, turn, store, hosts: live, hostFor,
+    start, stop, resume, history, turn, admit, onAvailable, store, hosts: live, hostFor,
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),

@@ -4,7 +4,7 @@ import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, S
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { DeliveryRefused } from './adapters/types.ts';
-import type { AccessCapability, Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
+import type { AccessCapability, Adapter, ImageAttachment, InputSource, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { toolImages } from './history-images.ts';
 import { object as record } from '@polyforge/contract';
@@ -33,7 +33,24 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
 // `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
 // asked for, then when it started (the 调试 panel's, debug()).
-type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply; writing?: Writing; since: number };
+type Turn = {
+  token: string;
+  started: boolean;
+  abortRequested: boolean;
+  tools: Map<string, ToolCall>;
+  queue?: Data;
+  reply?: LiveReply;
+  writing?: Writing;
+  since: number;
+  source: InputSource;
+  sendId?: string;
+  dispatch?: string;
+};
+/** A local opening reservation: the token names this run, never a persistent address. */
+export type HostReservation =
+  | { outcome: 'accepted'; token: string; start(): Promise<void> }
+  | { outcome: 'deferred'; reason: string; detail: string }
+  | { outcome: 'refused'; reason: string; detail: string };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
 /** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
@@ -119,8 +136,10 @@ export class SessionHost {
    * `env`: variables each runtime of this session starts with (RuntimeInput.env).
    */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
-    onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void) {
+    onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
+    onIdle?: () => void) {
     this.onRow = onRow;
+    this.onIdle = onIdle;
     this.store = store;
     this.session = session;
     this.adapter = adapter;
@@ -137,6 +156,7 @@ export class SessionHost {
   private readonly onKilled?: () => void;
   private readonly onBackground?: (task: BackgroundTask) => void;
   private readonly onRow?: (event: Data) => void;
+  private readonly onIdle?: () => void;
   private readonly env?: Readonly<Record<string, string>>;
   private readonly exitWatchers = new Set<() => void>();
 
@@ -466,23 +486,44 @@ export class SessionHost {
     await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
   }
 
-  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {
+  /**
+   * Reserves this session's local opening slot synchronously, before any external I/O. A reservation that is
+   * accepted must be started by the caller; a deferred/refused one changed nothing.
+   */
+  reserve(input: {
+    text: string; images?: readonly ImageAttachment[]; rewound?: { resumeAt: string; cut: string }; sendId?: string;
+    source?: InputSource; dispatch?: string;
+  }): HostReservation {
     this.authorizeCommand();
-    this.rejectDuringFork();
     const slot = this.slot ?? {};
+    const { rewound } = input;
     // A runtime the 「/」 palette's command list is starting is the one this prompt waits for (dispatch).
-    if (this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring || (slot.starting && (rewound || !slot.listing))) {
-      throw this.busy();
+    if (this.forkLock || this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring ||
+        (slot.starting && (rewound || !slot.listing))) {
+      return { outcome: 'deferred', reason: 'session-busy', detail: '会话正在处理另一条命令，请稍后再试。' };
     }
     if (rewound) Object.assign(slot, rewound);
-    this.sends = sendId ? [{ id: sendId }] : [];
+    this.sends = input.sendId ? [{ id: input.sendId }] : [];
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
     this.store.update(this.session, { inFlight: true });
-    const turn: Turn = { started: false, abortRequested: false, tools: new Map(), since: Date.now() };
+    const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(),
+      source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
     this.turn = turn;
     this.dispatching = true;
-    return this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
+    return { outcome: 'accepted', token: turn.token,
+      start: () => this.dispatch(slot, turn, input.text, input.images ?? [], stateDir, wasInterrupted) };
+  }
+
+  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {
+    const reservation = this.reserve({ text, images, ...(rewound ? { rewound } : {}), ...(sendId ? { sendId } : {}) });
+    if (reservation.outcome !== 'accepted') throw this.reservationFailure(reservation);
+    return reservation.start();
+  }
+
+  /** The refusal of a reservation that could not open, in the page's command shape. */
+  reservationFailure(reservation: Exclude<HostReservation, { outcome: 'accepted' }>): PfError {
+    return failure(409, reservation.detail, { accepted: false, reason: reservation.reason });
   }
 
   /**
@@ -569,6 +610,7 @@ export class SessionHost {
       throw failure(502, 'The runtime did not confirm message delivery.');
     } finally {
       this.delivering = false;
+      this.onIdle?.();
     }
   }
 
@@ -621,7 +663,7 @@ export class SessionHost {
     this.slot = slot;
     this.starts++;
     this.runtimeAt = Date.now();
-    slot.starting = this.initialize(slot, stateDir).finally(() => { slot.starting = undefined; });
+    slot.starting = this.initialize(slot, stateDir).finally(() => { slot.starting = undefined; this.onIdle?.(); });
     return slot.starting;
   }
 
@@ -686,6 +728,7 @@ export class SessionHost {
       }
     } finally {
       this.dispatching = false;
+      this.onIdle?.();
     }
   }
 
@@ -773,7 +816,7 @@ export class SessionHost {
           if (!this.turn?.started) {
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
-            this.turn = { started: true, abortRequested: false, tools: new Map(), since: Date.now() };
+            this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), source: 'user' };
             if (queued && !queued.abortRequested) {
               this.publish({ type: 'prompt_error', errorMessage: 'A native turn is already running. The prompt was not sent.' });
             }
