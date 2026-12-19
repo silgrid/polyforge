@@ -7,8 +7,8 @@ import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 
 // 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
-// (and a `claude` or `pi` run in a terminal). Work-item steps and tasks never read it (Claude's --safe-mode, Pi's
-// --no-context-files in its own agent directory), nor do the hosted sessions.
+// (and a `claude` or `pi` run in a terminal). Work-item steps and tasks do not read it: Claude runs under
+// --safe-mode and Pi uses its own agent directory through PI_CODING_AGENT_DIR. Hosted sessions do not read it.
 // - Claude Code: ~/.claude/CLAUDE.md (the station runs on the default config dir: src.ts drops CLAUDE_CONFIG_DIR).
 // - Pi: the first of Pi's own candidates that is a file in ~/.pi/agent (Pi's loadContextFileFromDir reads that one and
 //   no other), else AGENTS.md; editing another would be hidden by it, and creating AGENTS.md beside a CLAUDE.md would

@@ -174,7 +174,7 @@ class PiRuntime implements Runtime {
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
     const agents = bundledPiExtensions.find(extension => extension.id === 'subagents')!;
-    const restricted = ['--no-extensions', '--no-skills', '--no-context-files', '--tools',
+    const restricted = ['--no-extensions', '--no-skills', '--tools',
       ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...agents.tools].join(','),
       '-e', fileURLToPath(new URL('../pi-extensions/subagents/index.ts', import.meta.url)),
       ...(dispatch?.env.PF_STEP_ACCESS ? ['-e', bundledPolicy] : [])];

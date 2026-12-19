@@ -191,13 +191,12 @@ export const POLICY_EXTENSION_PATH = fileURLToPath(new URL('../policy/index.ts',
  * access policy extension when the session runs under one (`policy`).
  */
 export function childArgs(input: {
-  sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string; policy?: string; step?: boolean;
+  sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string; policy?: string;
 }): string[] {
   return [
     '--mode', 'rpc',
     '--session-dir', input.sessionDir, '--session-id', input.agentId,
     '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-mcp', '--no-approve', '--offline',
-    ...(input.step ? ['--no-context-files'] : []),
     ...(input.policy ? ['-e', input.policy] : []),
     '--tools', input.profile.tools.join(','),
     ...(input.model ? ['--model', input.model] : []),
@@ -529,7 +528,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const thinking = childModel ? childModel.thinking : params.childThinking ?? parentThinking();
       const child = spawnChild({
         command: invocation.command,
-        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking, step,
+        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking,
           ...(env[POLICY_ENV] || env.PF_STEP_ACCESS ? { policy: POLICY_EXTENSION_PATH } : {}) })],
         cwd: params.worktree?.cwd ?? ctx.cwd,
         env: childEnv(env, params.worktree?.cwd),

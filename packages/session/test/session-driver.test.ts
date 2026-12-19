@@ -62,7 +62,13 @@ for (const harness of ['pi', 'claude'] as const) {
     assert.equal(step.ambient, undefined);
     assert.equal(step.step, 'build');
     assert.equal(step.owner, harness === 'pi' ? 'explicit' : undefined);
-    assert.ok(step.args.includes(harness === 'pi' ? '--no-context-files' : 'dontAsk'));
+    if (harness === 'pi') {
+      assert.ok(step.args.includes('--no-extensions'));
+      assert.ok(step.args.includes('--no-skills'));
+      assert.equal(step.args.includes('--no-context-files'), false);
+    } else {
+      assert.ok(step.args.includes('dontAsk'));
+    }
     assert.ok(!step.args.includes('--append-system-prompt'));
   });
 
@@ -76,6 +82,7 @@ for (const harness of ['pi', 'claude'] as const) {
     const [task] = launches();
     assert.equal(task.ambient, undefined);
     assert.ok(task.args.includes(harness === 'pi' ? '--no-session' : '--no-session-persistence'));
+    assert.equal(task.args.includes('--no-context-files'), false);
     assert.equal(task.owner, harness === 'pi' ? 'explicit' : undefined);
     assert.equal(eventsForTask(result.rows), 'hello:done');
     assert.equal(task.args[task.args.indexOf('--tools') + 1], harness === 'pi' ? 'read,grep,find,ls,bash' : 'Read,Glob,Grep,Bash,WebSearch,WebFetch');

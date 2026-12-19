@@ -69,6 +69,11 @@ test('an isolated agent edits only its worktree; the parent checkout stays untou
   const result = await call({ description: 'edit', prompt: 'sa4:write child.txt hello from the child', isolation: 'worktree' });
   const details = detailsOf(result);
   const { agentId } = details;
+  const argv = JSON.parse(readFileSync(join(agentDir(agentId), 'argv.json'), 'utf8')) as string[];
+  for (const flag of ['--no-extensions', '--no-skills', '--no-prompt-templates', '--no-mcp', '--no-approve', '--offline']) {
+    assert.ok(argv.includes(flag), flag);
+  }
+  assert.equal(argv.includes('--no-context-files'), false);
   const path = join(root, WORKTREES_DIR, `repo-${agentId.replace(/-/g, '').slice(0, 8)}`);
   // The child ran in the worktree's copy of the parent's cwd (repo/src).
   assert.match(textOf(result), new RegExp(`^wrote child\\.txt in ${path}/src`));

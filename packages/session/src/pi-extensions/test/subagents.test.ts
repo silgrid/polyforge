@@ -58,6 +58,7 @@ test('the child runs in RPC mode with a clean context: no extensions, skills, pr
   for (const flag of ['--no-extensions', '--no-skills', '--no-prompt-templates', '--no-mcp', '--no-approve', '--offline']) {
     assert.ok(args.includes(flag), flag);
   }
+  assert.equal(args.includes('--no-context-files'), false);
   const value = (flag: string) => args[args.indexOf(flag) + 1];
   assert.equal(value('--mode'), 'rpc');
   assert.equal(value('--session-dir'), '/d/s/a');
@@ -151,6 +152,7 @@ test('a foreground Agent streams details the host projection accepts and returns
   // after steering mode `all` and get_state (its session file).
   const argv = argvOf(details.sessionFile);
   for (const flag of ['--no-extensions', '--no-skills', '--no-prompt-templates', '--no-mcp']) assert.ok(argv.includes(flag), flag);
+  assert.equal(argv.includes('--no-context-files'), false);
   assert.equal(argv[argv.indexOf('--mode') + 1], 'rpc');
   assert.equal(argv[argv.indexOf('--model') + 1], 'fixture/station-fixture');
   assert.equal(argv[argv.indexOf('--thinking') + 1], 'off');

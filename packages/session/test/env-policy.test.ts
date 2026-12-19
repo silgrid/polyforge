@@ -38,10 +38,11 @@ test('step profiles share the policy but allow evidence outside read-only reposi
   assert.ok(claudeDispatch(restricted, root).some(arg => arg.includes('WebFetch')));
 });
 
-test('step subagents load only builtins and never load project context', () => {
+test('step subagents load only builtins and keep context-file flags off', () => {
   const catalog = loadProfiles('/unused', true);
   assert.deepEqual(catalog.profiles, BUILTIN_PROFILES);
   assert.equal(catalog.dir, '');
-  const args = childArgs({ sessionDir: '/unused', agentId: 'a', profile: BUILTIN_PROFILES.get('general-purpose')!, step: true });
-  assert.ok(args.includes('--no-context-files'));
+  const args = childArgs({ sessionDir: '/unused', agentId: 'a', profile: BUILTIN_PROFILES.get('general-purpose')! });
+  assert.equal(args.includes('--no-context-files'), false);
+  for (const flag of ['--no-extensions', '--no-skills', '--offline']) assert.ok(args.includes(flag), flag);
 });
