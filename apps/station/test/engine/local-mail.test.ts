@@ -279,6 +279,11 @@ test('station records a parked formal answer for execution without prompting bef
   assert.equal(notifies, beforeNotify);
   assert.equal(ownerAnswers(state, 'wi_1').length, beforeCount);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true })).some(row => row.id === second?.id), true);
+  const normal = await station.mailbox.local({ kind: 'user' }).send({
+    to: 'user:owner@localhost', text: 'normal ticket note', ref: { wi: 'wi_1' }, scope });
+  await assert.rejects(ownerReply(station, scope, normal.id, 'not formal'), { code: 'CORE-404' });
+  assert.equal(notifies, beforeNotify);
+  assert.equal(ownerAnswers(state, 'wi_1').length, beforeCount);
   const reboot = stationServices(opts);
   assert.deepEqual(ownerAnswers(state, 'wi_1').filter(row => row.id === recorded[0]!.id).map(row => [row.text, row.state]),
     [['FORMAL_578', 'pending']]);
@@ -381,22 +386,30 @@ test('a formal answer left unconfirmed when a Step dispatch expires persists for
   const dispatch = { step: 'build', round: 1, session: session.id };
   const run = { wi: 'wi_exp', lane: { project: 'demo', header: { lane: 'fixture' }, marker: 'FROZEN_EXPIRE' },
     status: 'active', awaiting: 'session', session: session.id, step: 'build', round: 1, seq: 2 };
+  const cellRoot = join(state, 'cells', 'demo', 'capsules');
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
   const answer = await station.mailbox.answer({ hub: 'demo', project: 'demo' }, run, 'HANDOFF_FORMAL', 'usr_root');
   const reboot = stationServices(opts);
-  reboot.bindExecutionCell('demo', { root: state, guard: { list: () => [run] } });
-  const answerPath = join(state, 'wi_exp', 'owner-answers.jsonl');
+  reboot.hubs.set('default', { root: join(state, 'cells', 'default', 'capsules'), guard: { list: () => [] },
+    projects: { rows: new Map() }, projectOf: () => undefined } as never);
+  await reboot.mailbox.recover();
+  assert.equal((await reboot.mailbox.message({ hub: 'demo', project: 'demo' }, answer.id))?.status, 'pending');
+  assert.equal(ownerAnswers(state, 'wi_exp').length, 0);
+  assert.equal(ownerAnswers(cellRoot, 'wi_exp').length, 0);
+  reboot.bindExecutionCell('demo', { root: cellRoot, guard: { list: () => [run] } });
+  const answerPath = join(cellRoot, 'wi_exp', 'owner-answers.jsonl');
   await mkdir(answerPath, { recursive: true });
   await assert.rejects(reboot.mailbox.expireDispatch(session.id, 'dispatch-ended', dispatch));
   assert.equal((await reboot.mailbox.message({ hub: 'demo', project: 'demo' }, answer.id))?.status, 'pending');
   await rm(answerPath, { recursive: true, force: true });
   await reboot.mailbox.expireDispatch(session.id, 'dispatch-ended', dispatch);
-  const recorded = ownerAnswers(state, 'wi_exp');
+  const recorded = ownerAnswers(cellRoot, 'wi_exp');
   assert.equal(recorded.length, 1);
   assert.equal(recorded[0]?.id, answer.id);
   assert.equal(recorded[0]?.state, 'pending');
   assert.equal(recorded[0]?.text, 'HANDOFF_FORMAL');
   assert.match(JSON.stringify(recorded[0]?.frozenLane), /FROZEN_EXPIRE/);
+  assert.equal(ownerAnswers(state, 'wi_exp').length, 0);
   assert.equal((await reboot.mailbox.message({ hub: 'demo', project: 'demo' }, answer.id))?.status, 'failed');
   assert.equal((await reboot.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
 });

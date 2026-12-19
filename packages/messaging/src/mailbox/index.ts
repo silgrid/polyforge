@@ -39,7 +39,7 @@ export interface MailboxPorts {
   formalRoute?(input: { scope: Project; run: AnswerTarget }): 'direct' | 'execution' | undefined;
   recordFormal?(input: { scope: Project; message: Message; run?: AnswerTarget; reason?: string }): Promise<void> | void;
   formalState?(input: { scope: Project; message: Message }): 'pending' | 'consumed' | undefined;
-  formalUndelivered?(input: { message: Message; reason: string }): Promise<void> | void;
+  formalUndelivered?(input: { message: Message; reason: string }): Promise<boolean | void> | boolean | void;
   machines?(cell?: string): readonly string[];
 }
 
@@ -220,7 +220,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       clearWaiting(address, message.id);
       if (formalOwner(message)) {
         const failure = formalUndelivered?.({ message, reason });
-        if (failure && typeof (failure as Promise<void>).then === 'function') await failure;
+        const recorded = failure && typeof (failure as Promise<boolean | void>).then === 'function' ? await failure : failure;
+        if (recorded === false) return { outcome: 'deferred', reason: 'execution-cell-not-ready', wait: false };
       }
       if (store.setStatus(address, message.id, 'failed', reason)) {
         publishStatus(address, message.id, 'failed', reason);
@@ -285,7 +286,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         clearWaiting(address, message.id);
         if (formalOwner(message)) {
           const failure = formalUndelivered?.({ message, reason });
-          if (failure && typeof (failure as Promise<void>).then === 'function') await failure;
+          const recorded = failure && typeof (failure as Promise<boolean | void>).then === 'function' ? await failure : failure;
+          if (recorded === false) continue;
         }
         if (store.setStatus(address, message.id, 'failed', reason)) {
           publishStatus(address, message.id, 'failed', reason);

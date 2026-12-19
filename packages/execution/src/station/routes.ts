@@ -88,13 +88,16 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
 
 /** The owner's mail ack: deliver the reply and wake the run that is still waiting on its owner. */
 export async function ownerReply(services: EngineServices, scope: { hub: string; project: string }, id: string, text?: string) {
-  const mail = await services.mailbox.message(scope, id);
+  const ownerBox = services.mailbox.for({ kind: 'user' }, scope);
+  const mail = (await ownerBox.inbox('owner')).find(row => row.id === id && row.to === 'owner' &&
+    row.hub === scope.hub && row.project === scope.project && row.from !== 'owner' &&
+    row.source !== 'system' && !row.notice && row.ref?.wi !== undefined);
   const fresh = mail !== undefined && !mail.read;
-  const formal = fresh && text !== undefined && mail?.ref?.wi !== undefined && services.replyOwnerAnswer !== undefined;
+  const formal = fresh && text !== undefined && services.replyOwnerAnswer !== undefined;
   if (formal) {
     await services.replyOwnerAnswer!({ scope, mail: mail!, text: text! });
-    await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id);
-  } else await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id, text);
+    await ownerBox.ack('owner', id);
+  } else await ownerBox.ack('owner', id, text);
   const wi = mail?.ref?.wi;
   if (fresh && wi && text) {
     const { guard, tools, activityRows } = services.hub(scope.hub);

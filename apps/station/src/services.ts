@@ -117,22 +117,25 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return { text: picked.text, sendId: picked.id, dispatch: key };
   }
   function formalRoot(scope: Project) {
-    return cellFor(scope.hub)?.root ?? options.state;
+    return cellFor(scope.hub)?.root;
   }
   function formalState(scope: Project, message: Message) {
     const wi = message.workItem ?? message.ref?.wi;
-    if (!wi) return undefined;
-    return ownerAnswers(formalRoot(scope), wi).find(answer => answer.id === message.id)?.state;
+    const root = formalRoot(scope);
+    if (!wi || !root) return undefined;
+    return ownerAnswers(root, wi).find(answer => answer.id === message.id)?.state;
   }
   function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
     const { scope, message, run, reason } = input;
     const cell = cellFor(scope.hub);
+    const root = cell?.root;
+    if (!root) return false;
     const wi = run?.wi ?? message.workItem ?? message.ref?.wi;
     if (!wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) {
       throw new PfError('CORE-500', 'Cannot persist the owner answer without a work item.');
     }
     const found = run ?? cell?.guard?.list().find(row => row.wi === wi);
-    const written = recordOwnerAnswer(cell?.root ?? options.state, wi, { id: message.id, wi, project: message.project ?? scope.project,
+    const written = recordOwnerAnswer(root, wi, { id: message.id, wi, project: message.project ?? scope.project,
       text: message.text, ...(message.by && { by: message.by }), at: message.at,
       ...(message.step && { step: message.step }),
       ...(message.dispatch?.round !== undefined && { round: message.dispatch.round }),
@@ -173,6 +176,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return run.status === 'active' && session?.dispatch === 'step' ? 'direct' : 'execution';
     },
     recordFormal({ scope, message, run, reason }) {
+      if (!formalRoot(scope)) throw new PfError('CORE-409', 'Execution cell is not ready.');
       persistFormal({ scope, message, ...(run ? { run } : {}), ...(reason ? { reason } : {}) });
     },
     formalState({ scope, message }) {
@@ -181,7 +185,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     formalUndelivered({ message, reason }) {
       const scope = message.hub && message.project ? { hub: message.hub, project: message.project } : undefined;
       if (!scope) throw new PfError('CORE-500', 'Cannot persist the owner answer without its project.');
-      persistFormal({ scope, message, reason });
+      return persistFormal({ scope, message, reason });
     },
     async deliver(input) {
       const result = await service.deliver(owner, input);
@@ -210,7 +214,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const formal = formalOwner(message);
       if (session.dispatch === 'step') {
         const found = runForSession(id);
-        if (!found && hubs.size === 0) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
+        if (!found) {
+          const hub = message.hub;
+          if (hub !== undefined ? !hubs.has(hub) : hubs.size === 0) {
+            return { outcome: 'deferred', reason: 'connections-starting', wait: false };
+          }
+        }
         if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== id) {
           return { outcome: 'failed', reason: 'dispatch-ended' };
         }
@@ -229,6 +238,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           } catch (error) {
             const detail = error instanceof PfError ? error.detail : errorText(error);
             const transient = transientMail(error);
+            if (/not running/i.test(transient ?? '')) return { outcome: 'failed', reason: 'dispatch-ended' };
             if (transient) return { outcome: 'deferred', reason: transient,
               wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) };
             return { outcome: 'failed', reason: detail };

@@ -247,16 +247,19 @@ no-Step answer is persisted under the ticket's `owner-answers.jsonl` with its me
 id, original text and frozen lane instead of being delivered to the butler mailbox,
 and owner acknowledgement processes only a fresh first consumption question. A Cell
 binds its execution root and guard before startup recovery, so an old Step close can
-write the record before the business connection is registered; the record write must
-succeed before the mailbox message becomes failed, and a failed write leaves it
+write the record before the business connection is registered; an unbound target Cell
+keeps the answer pending without falling back to the Station root, and the record
+write must succeed before the mailbox message becomes failed. A failed write leaves it
 pending for retry. The project Driver reads pending answers on its recovery event,
 includes answer text and frozen lane in one wake, and consumes each record only after
 the butler turn succeeds; failed writes and failed turns stay pending for retry and
 restart. A consumed answer ID stays idempotent: migration skips it without re-notify
 or forwarding an old owner message to a new Step round. Old owner acknowledgement
-with a ticket records the same execution fact instead of sending a private reply and
-resuming separately, and old Step-to-butler mail freezes its source dispatch so a
-same-round reply succeeds while a later round rejects. CLI local verbs pass an
+checks first that the original message is an unread formal owner question of the
+current scope, then records the same execution fact instead of turning an ordinary
+ticket message into a formal answer; a failed check writes and wakes nothing. Old
+Step-to-butler mail freezes its source dispatch so a same-round reply succeeds while a
+later round rejects. CLI local verbs pass an
 explicit `--profile` Cell through, and an explicit cross-machine scope is not replaced
 by another Cell's project lookup. Driver
 processes workflow event batches, merge windows, handbooks and recovery events only;
