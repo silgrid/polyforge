@@ -13,6 +13,7 @@ import type { HubEngine } from '@polyforge/hub/host';
 import { TokenRegistry } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
 import { readConfig } from '@polyforge/settings/service';
+import { butlerAddress } from '@polyforge/messaging';
 import type { Adapter } from '@polyforge/session/service';
 import { workflow } from '@polyforge/workflow';
 import { projectDrivers } from '@polyforge/execution';
@@ -20,7 +21,8 @@ import { stationServices } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
 
 async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true },
-  extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean }) {
+  extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
+    beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
@@ -42,6 +44,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const pi: Adapter = {
     async available() { return true; },
     async start(input) {
+      if (extra?.failStart?.()) throw new Error('fixture start failure');
       const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { cwd: input.cwd, env: {} });
       children.push(child);
       child.on('exit', () => input.onExit());
@@ -51,6 +54,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
           prompts.push(text);
           turns.push(input.cwd);
           input.onEvent({ type: 'agent_start' });
+          await extra?.beforeSettle?.(text, prompts.length);
           if (prompts.length === 1) input.onEvent({ type: 'context_usage', usedTokens: 900, contextWindow: 1000 });
           input.onEvent({ type: 'agent_settled' });
         },
@@ -332,4 +336,86 @@ test('createStation assembled services report no-model without starting a proces
     { claudeAvailable: true, viaCreateStation: true });
   assert.equal(row.view().state, 'no-model');
   assert.equal(children.length, 0);
+});
+
+test('a private mail handover pauses ordinary admission while a system batch waits and keeps the mail delivered once', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const summary = Promise.withResolvers<void>();
+  let held = 0;
+  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_start: false },
+    { beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
+  const scope = { hub: 'local', project: 'demo' };
+  const address = butlerAddress(scope);
+  const oldId = row.view().sessionId!;
+  assert.ok(oldId);
+  t.after(async () => {
+    summary.resolve();
+  });
+  await station.mailbox.for({ kind: 'user' }, scope).send('owner', address, { text: 'private mail' });
+  t.mock.timers.tick(20_000);
+  await t.waitFor(() => assert.ok(prompts.length >= 1));
+  assert.match(prompts[0], /private mail/);
+  await t.waitFor(() => assert.equal(prompts.length, 2));
+  assert.equal(held, 1);
+  assert.match(prompts[1], /请简要记录本轮交接/);
+  const during = await station.sessions.admit({ id: oldId, text: 'during switch', source: 'agent' });
+  assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
+  assert.equal(row.view().sessionId, oldId);
+  assert.equal(row.view().generation, 1);
+  t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
+    claim: { heldBy: '', capabilities: [] } }]);
+  station.sources.submitted('local', 'demo', 'ticket');
+  await projects.rows.get('demo')!.driver.refresh();
+  t.mock.timers.tick(20_000);
+  await setImmediate();
+  assert.equal(prompts.length, 2);
+  summary.resolve();
+  await t.waitFor(() => assert.equal(prompts.length, 4));
+  assert.match(prompts[2], /上一代管家交接/);
+  assert.match(prompts[3], /"kind":"wi.submitted"/);
+  assert.equal(prompts.filter(prompt => prompt.includes('private mail')).length, 1);
+  assert.equal(prompts[3].includes('private mail'), false);
+  assert.equal(row.view().generation, 2);
+  assert.ok(row.view().lastHandoverAt);
+  assert.deepEqual(await station.mailbox.for({ kind: 'butler' }, scope).inbox(address, { unread: true }), []);
+  assert.ok(!logs.includes('demo: fixture start failure'));
+});
+
+test('a failed generation switch retries without losing a pending system batch', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const summary = Promise.withResolvers<void>();
+  let held = 0;
+  let starts = 0;
+  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_start: false },
+    { failStart: () => ++starts === 2, beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
+  t.after(() => summary.resolve());
+  const scope = { hub: 'local', project: 'demo' };
+  const address = butlerAddress(scope);
+  await station.mailbox.for({ kind: 'user' }, scope).send('owner', address, { text: 'trigger handover' });
+  t.mock.timers.tick(20_000);
+  await t.waitFor(() => assert.ok(prompts.length >= 1));
+  assert.match(prompts[0], /trigger handover/);
+  await t.waitFor(() => assert.equal(prompts.length, 2));
+  assert.equal(held, 1);
+  t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
+    claim: { heldBy: '', capabilities: [] } }]);
+  station.sources.submitted('local', 'demo', 'ticket');
+  await projects.rows.get('demo')!.driver.refresh();
+  t.mock.timers.tick(20_000);
+  await setImmediate();
+  assert.equal(prompts.length, 2);
+  summary.resolve();
+  await t.waitFor(() => assert.equal(row.view().state, 'restarting'));
+  assert.match(row.view().reason ?? '', /Could not start the session runtime/);
+  await t.waitFor(() => assert.ok(logs.some(line => line.includes('demo'))));
+  assert.equal(prompts.length, 2);
+  t.mock.timers.tick(5_000);
+  await t.waitFor(() => assert.equal(row.view().state, 'running'));
+  t.mock.timers.tick(20_000);
+  await t.waitFor(() => assert.equal(prompts.length, 3));
+  assert.match(prompts[2], /"kind":"wi.submitted"/);
+  assert.equal(prompts[2].includes('trigger handover'), false);
+  assert.equal(prompts.filter(prompt => prompt.includes('trigger handover')).length, 1);
+  assert.equal(row.view().generation, 2);
+  assert.deepEqual(await station.mailbox.for({ kind: 'butler' }, scope).inbox(address, { unread: true }), []);
 });

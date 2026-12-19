@@ -117,7 +117,20 @@ export type SessionOptions = {
 
 type Principal = { readonly kind: string };
 type Ref = { id: string };
-export type Start = { harness: Harness; cwd: string; profile?: EnvPolicy; butler?: Session['butler'] } & SessionInitialOptions;
+export type LifecycleRound = {
+  id: string; token: string; source: InputSource; sendId?: string; dispatch?: string; text: string; error?: string;
+};
+/**
+ * A session's injected lifecycle: `ended` runs at each normal business round end; when it returns work, ordinary
+ * admission to the session stays paused until that work resolves. `hold` pauses a session from its attach until it
+ * resolves (a new generation waiting for its handover preface).
+ */
+export type SessionLifecycle = {
+  ended?(round: LifecycleRound): Promise<void> | void;
+  hold?: Promise<void>;
+};
+export type Start = { harness: Harness; cwd: string; profile?: EnvPolicy; butler?: Session['butler'];
+  lifecycle?: SessionLifecycle } & SessionInitialOptions;
 export type Delivery = Ref & { text: string; images?: readonly ImageAttachment[]; mode?: 'steer' | 'followUp'; sendId?: string;
   source?: InputSource; dispatch?: string };
 export type Turn = {
@@ -157,12 +170,31 @@ export function sessions(options: SessionOptions) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
-  type Round = { turn: Turn; resolve(): void; reject(error: Error): void; finished: boolean };
+  type Round = { turn: Turn; text: string; internal: boolean; resolve(): void; reject(error: Error): void; finished: boolean };
   const rounds = new Map<string, Round>();
   type Waiter = { source: InputSource; seq: number; listener: () => void };
   const waiters = new Map<string, Waiter[]>();
   const sourceRank: Record<InputSource, number> = { 'workflow-system': 0, user: 1, agent: 2 };
   let waiterSeq = 0;
+  const lifecycles = new Map<string, SessionLifecycle>();
+  const paused = new Map<string, Set<Promise<void>>>();
+  function holdSession(id: string, promise: Promise<void>): void {
+    const set = paused.get(id) ?? new Set<Promise<void>>();
+    set.add(promise);
+    paused.set(id, set);
+    const release = () => {
+      const current = paused.get(id);
+      if (!current || !current.delete(promise)) return;
+      if (!current.size) paused.delete(id);
+      notifyAvailable(id);
+    };
+    void promise.then(release, release);
+  }
+  function installLifecycle(id: string, lifecycle: SessionLifecycle | undefined): void {
+    if (!lifecycle) return;
+    lifecycles.set(id, lifecycle);
+    if (lifecycle.hold) holdSession(id, Promise.resolve(lifecycle.hold).catch(() => {}));
+  }
   function clearWatch(id: string) {
     watches.get(id)?.close();
     watches.delete(id);
@@ -195,6 +227,23 @@ export function sessions(options: SessionOptions) {
     rounds.delete(id);
     if (round.finished) return false;
     round.finished = true;
+    const lifecycle = lifecycles.get(id);
+    if (lifecycle?.ended && !round.internal) {
+      let work: Promise<void> | void;
+      try {
+        work = lifecycle.ended({
+          id: round.turn.id, token: round.turn.token, source: round.turn.source,
+          ...(round.turn.sendId ? { sendId: round.turn.sendId } : {}),
+          ...(round.turn.dispatch ? { dispatch: round.turn.dispatch } : {}),
+          text: round.text, ...(error ? { error } : {}),
+        });
+      } catch (failure) {
+        work = Promise.reject(failure);
+      }
+      if (work && typeof (work as Promise<void>).then === 'function') {
+        holdSession(id, Promise.resolve(work).catch(() => {}));
+      }
+    }
     if (error) round.reject(new PfError('', error)); else round.resolve();
     notifyAvailable(id);
     return true;
@@ -228,6 +277,7 @@ export function sessions(options: SessionOptions) {
     if (!host) return stopping.get(id)?.closed ?? Promise.resolve();
     live.delete(id);
     clearWatch(id);
+    lifecycles.delete(id);
     if (!settleRound(id, 'Session stopped.')) notifyAvailable(id);
     const closed = host.close().finally(() => stopping.delete(id));
     stopping.set(id, { closed, cause });
@@ -321,10 +371,11 @@ export function sessions(options: SessionOptions) {
     });
     return host;
   }
-  async function resume(principal: Principal, { id, profile }: Ref & { profile?: EnvPolicy }, signal?: AbortSignal) {
+  async function resume(principal: Principal, { id, profile, lifecycle }: Ref & { profile?: EnvPolicy; lifecycle?: SessionLifecycle }, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const item = session(id);
     if (stopping.has(id)) await stopping.get(id)!.closed;
+    installLifecycle(id, lifecycle);
     const host = hostFor(item, profile);
     try {
       await host.resume();
@@ -342,7 +393,7 @@ export function sessions(options: SessionOptions) {
     const kind = input.butler && { kind: 'butler' as const, butler: input.butler };
     const staged = store.stage(input.harness, input.cwd, { requested: input.requested, access: dispatch ? undefined : input.access }, kind, dispatch);
     try { staged.publish(); } catch (error) { staged.discard(); throw error; }
-    try { return await resume(principal, { id: staged.id, profile: input.profile }, signal); }
+    try { return await resume(principal, { id: staged.id, profile: input.profile, ...(input.lifecycle ? { lifecycle: input.lifecycle } : {}) }, signal); }
     catch (error) { store.remove(staged.id); throw error; }
   }
   function ensureStepWatch(item: Session) {
@@ -365,11 +416,17 @@ export function sessions(options: SessionOptions) {
    * ask again through onAvailable; the priority order applies only among requests ready at the same opening.
    */
   function admit(input: Delivery): Promise<AdmitResult> {
+    return admitWith(input, false);
+  }
+  function admitWith(input: Delivery, internal: boolean): Promise<AdmitResult> {
     const item = store.sessions.get(input.id);
     if (!item) return Promise.resolve({ outcome: 'refused', reason: 'session-not-found', detail: 'Session not found.', status: 404 });
     const host = live.get(input.id);
     if (!host) return Promise.resolve({ outcome: 'refused', reason: 'not-running', detail: 'Session is not running.', status: 409 });
     const source = input.source ?? 'user';
+    if (!internal && paused.has(input.id)) {
+      return Promise.resolve({ outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
+    }
     if (input.mode && host.status().running) {
       return host.deliver(input.text, input.mode, input.images ?? [], input.sendId).then(() => {
         const current = rounds.get(input.id);
@@ -388,7 +445,7 @@ export function sessions(options: SessionOptions) {
     void done.promise.catch(() => {});
     const turn: Turn = { id: input.id, token: reservation.token, source, ...(input.sendId ? { sendId: input.sendId } : {}),
       ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
-    const round: Round = { turn, resolve: done.resolve, reject: done.reject, finished: false };
+    const round: Round = { turn, text: input.text, internal, resolve: done.resolve, reject: done.reject, finished: false };
     rounds.set(input.id, round);
     try { turn.submitted = reservation.start(); }
     catch (error) {
@@ -401,9 +458,10 @@ export function sessions(options: SessionOptions) {
     return Promise.resolve({ outcome: 'accepted' as const, turn });
   }
   /** Waits through deferred openings for the given source, honoring abort; refused openings reject. */
-  function acquire(input: Delivery, signal?: AbortSignal): Promise<{ outcome: 'accepted'; turn: Turn }> {
+  function acquire(input: Delivery, signal?: AbortSignal, internal = false): Promise<{ outcome: 'accepted'; turn: Turn }> {
     return new Promise((resolve, reject) => {
       let unsubscribe: (() => void) | undefined;
+      let inFlight = false;
       const cleanup = () => { unsubscribe?.(); unsubscribe = undefined; signal?.removeEventListener('abort', aborted); };
       const aborted = () => {
         cleanup();
@@ -411,15 +469,21 @@ export function sessions(options: SessionOptions) {
       };
       const attempt = () => {
         if (signal?.aborted) { aborted(); return; }
-        admit(input).then(result => {
+        if (inFlight) return;
+        inFlight = true;
+        admitWith(input, internal).then(result => {
+          inFlight = false;
           if (result.outcome === 'accepted') { cleanup(); resolve(result); return; }
           if (result.outcome === 'refused') {
             cleanup();
             reject(failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason }));
             return;
           }
-          if (!unsubscribe) unsubscribe = onAvailable(input.id, input.source ?? 'user', attempt);
-        }, error => { cleanup(); reject(error); });
+          if (!unsubscribe) {
+            unsubscribe = onAvailable(input.id, input.source ?? 'user', attempt);
+            attempt();
+          }
+        }, error => { inFlight = false; cleanup(); reject(error); });
       };
       signal?.addEventListener('abort', aborted, { once: true });
       attempt();
@@ -453,6 +517,17 @@ export function sessions(options: SessionOptions) {
     signal?.addEventListener('abort', cancel, { once: true });
     try {
       const admitted = await acquire({ ...input, source }, signal);
+      await admitted.turn.done;
+    } catch (error) { return refusal(error); }
+    finally { signal?.removeEventListener('abort', cancel); }
+  }
+  /** A reserved lifecycle turn: bypasses the paused ordinary admission and does not trigger another end callback. */
+  async function lifecycleTurn(principal: Principal, input: Ref & { text: string }, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const cancel = () => stop(principal, input);
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      const admitted = await acquire({ ...input, source: 'workflow-system' }, signal, true);
       await admitted.turn.done;
     } catch (error) { return refusal(error); }
     finally { signal?.removeEventListener('abort', cancel); }
@@ -524,6 +599,9 @@ export function sessions(options: SessionOptions) {
   function drop(id: string): void {
     live.get(id)?.close();
     live.delete(id);
+    lifecycles.delete(id);
+    paused.delete(id);
+    waiters.delete(id);
     options.onEnd?.(id);
     seenSince.delete(id);
     store.remove(id);
@@ -812,7 +890,7 @@ export function sessions(options: SessionOptions) {
   }
 
   return {
-    start, stop, resume, history, turn, admit, onAvailable, store, hosts: live, hostFor,
+    start, stop, resume, history, turn, lifecycleTurn, admit, onAvailable, store, hosts: live, hostFor,
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),

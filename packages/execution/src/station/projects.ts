@@ -8,6 +8,7 @@ import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { createHarnesses, piCatalog } from '@polyforge/session';
+import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
 import type { workflow } from '@polyforge/workflow';
@@ -52,6 +53,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     let state = 'starting', reason: string | undefined, lastHandoverAt: string | undefined;
     let opening: Promise<string> | undefined, retry: NodeJS.Timeout | undefined;
     let unwatch: (() => void) | undefined, failures = 0;
+    let switching: Promise<void> | undefined;
+    let nextHold: Promise<void> | undefined;
     const source = workflowFor(project);
     const abort = new AbortController();
     function detach() {
@@ -110,13 +113,15 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         throw new Error(reason);
       }
       if (state === 'no-model') state = 'starting';
-      const saved = id && sessions.store.sessions.get(id);
+      const saved = id ? sessions.store.sessions.get(id) : undefined;
       if (!saved || saved.harness !== pick.harness || !sameModel(saved.requested?.model, pick.requested?.model) ||
           saved.requested?.effort !== pick.requested?.effort) id = undefined;
-      token = tokens.mint({ kind: 'butler', cell: hub, project, wi: '', step: '', spawnN: generation, round: 0 });
+      const expectedGeneration = saved?.butler?.generation ?? (generation + 1);
+      token = tokens.mint({ kind: 'butler', cell: hub, project, wi: '', step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
-      const session = id ? await sessions.resume(owner, { id, profile }, abort.signal) :
-        await sessions.start(owner, { ...pick, cwd, profile, butler: { cell: hub, project, generation: generation + 1 } }, abort.signal);
+      const lifecycle = lifecycleFor(nextHold);
+      const session = id ? await sessions.resume(owner, { id, profile, lifecycle }, abort.signal) :
+        await sessions.start(owner, { ...pick, cwd, profile, lifecycle, butler: { cell: hub, project, generation: generation + 1 } }, abort.signal);
       id = session.id;
       generation = session.butler!.generation;
       tokens.bindSession(token, id);
@@ -127,6 +132,47 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     }
     function onError(error: unknown) {
       log(`${hub}/${project}: ${errorText(error)}`);
+    }
+    function lifecycleFor(hold?: Promise<void>): SessionLifecycle {
+      return {
+        ...(hold ? { hold } : {}),
+        ended(round) {
+          if (round.error || abort.signal.aborted) return;
+          const bound = sessions.store.sessions.get(round.id);
+          if (!bound || bound.id !== id || bound.butler?.generation !== generation) return;
+          const captured = bound.butler.generation;
+          const usage = sessions.contextUsage(owner, { id: round.id });
+          if (!usage?.usedTokens || usage.usedTokens < Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8)) return;
+          const work = handover(round.id, captured);
+          switching = work;
+          return work.finally(() => { if (switching === work) switching = undefined; });
+        },
+      };
+    }
+    async function handover(from: string, captured: number) {
+      const bound = sessions.store.sessions.get(from);
+      if (!bound || bound.id !== id || bound.butler?.generation !== captured) return;
+      let release: PromiseWithResolvers<void> | undefined;
+      try {
+        await sessions.lifecycleTurn(owner, { id: from, text: '请简要记录本轮交接、未决事项和下一步。' }, abort.signal);
+        const handoverHistory = sessions.history(owner, { id: from, tail: 8 });
+        await detach();
+        id = undefined;
+        release = Promise.withResolvers<void>();
+        nextHold = release.promise;
+        let nextId: string;
+        try { nextId = await attach(); } finally { nextHold = undefined; }
+        await sessions.lifecycleTurn(owner, { id: nextId, text: `上一代管家交接：${JSON.stringify(handoverHistory)}` }, abort.signal);
+        const nextBound = sessions.store.sessions.get(nextId);
+        if (id === nextId && nextBound?.butler?.generation === generation) {
+          lastHandoverAt = new Date().toISOString();
+        }
+      } catch (error) {
+        nextHold = undefined;
+        if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
+      } finally {
+        release?.resolve();
+      }
     }
     const pendingSubmissions = submissions.get(project) ?? new Set<string>();
     submissions.set(project, pendingSubmissions);
@@ -140,20 +186,12 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           await client.createWorkItemIdempotent({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
         } },
       async turn({ prompt }) {
+        if (switching) await switching;
         let current = await attach();
-        let runtime = sessions.hosts.get(current);
+        if (switching) { await switching; current = await attach(); }
+        const runtime = sessions.hosts.get(current);
         try {
-          await sessions.turn(owner, { id: current, text: prompt }, abort.signal);
-          const usage = sessions.contextUsage(owner, { id: current });
-          if (usage?.usedTokens && usage.usedTokens >= Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8)) {
-            await sessions.turn(owner, { id: current, text: '请简要记录本轮交接、未决事项和下一步。' }, abort.signal);
-            const handover = sessions.history(owner, { id: current, tail: 8 });
-            await detach(); id = undefined;
-            current = await attach();
-            runtime = sessions.hosts.get(current);
-            await sessions.turn(owner, { id: current, text: `上一代管家交接：${JSON.stringify(handover)}` }, abort.signal);
-            lastHandoverAt = new Date().toISOString();
-          }
+          await sessions.turn(owner, { id: current, text: prompt, source: 'workflow-system' }, abort.signal);
           failures = 0;
         } catch (error) {
           if (runtime && sessions.hosts.get(current) === runtime) failed(error);

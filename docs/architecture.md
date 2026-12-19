@@ -125,7 +125,14 @@ same opening: workflow-system before user before Agent, arrival order within
 one source. Cancellation, approvals and explicit user interjections remain
 immediate control operations and are not queued. A round's waiter is
 separate from a Step's supervision events; restoration of an ordinary
-session shares one runtime start across concurrent callers. An input registers
+session shares one runtime start across concurrent callers. A project
+butler's threshold check and generation switch run from the session lifecycle
+end callback after any normal round, not from one driver turn: the round's
+waiter is released while ordinary admission is paused, and the summary and
+new-generation handover preface run serially on the reserved lifecycle channel
+without triggering another check. The generation comes from the bound session
+record, and a pending workflow-system batch waits until the switch succeeds.
+An input registers
 its final text and sendId before writing; runtime echoes arriving while the
 write is in flight wait until acceptance, and only a history user
 `message_end` carrying the matching `requestId` confirms delivery. A failed
