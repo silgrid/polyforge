@@ -31,7 +31,7 @@ function teamHub(pf: Pf, profile: string): TeamHub {
     history: (target, conversation, limit) => call(target, 'msg history', async ctx =>
       jsonOf(await msgMessages(ctx, { conversation, before: 9223372036854775807n, limit })), limit === 1 ? 3000 : 5000),
     ack: (target, conversation, seq) => call(target, 'msg ack', async ctx => jsonOf((await msgAck(ctx, { conversation, seq })).payload)),
-    send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '', reply_to: '' })), 8000),
+    send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '' })), 8000),
     create: (target, input) => call(target, 'msg group create', async ctx => jsonOf(await msgGroupCreate(ctx, input)), 8000),
     remove: (target, conversation) => call(target, 'msg group delete', async ctx => jsonOf(await msgGroupDelete(ctx, { conversation })), 8000),
   };

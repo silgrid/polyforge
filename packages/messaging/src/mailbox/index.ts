@@ -1,7 +1,7 @@
 import { PfError } from '@polyforge/kernel';
 import { parseAddress } from '@polyforge/contract';
 import type { protocol } from '@polyforge/contract/host';
-import { butlerAddress, isRemoteAgentAddress, localAddress, mailStorageAddress, sameProject, sessionIDOf } from './model.ts';
+import { butlerAddress, formalOwner, isRemoteAgentAddress, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
   Address, Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
   MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Project,
@@ -44,7 +44,6 @@ function check(address: string): asserts address is LocalAddress {
 }
 const invalidText = (text: unknown) => typeof text !== 'string' || !text.trim() || text.includes('\0');
 const validInputId = (id: unknown): id is string => typeof id === 'string' && /^[^\s\0]{1,200}$/u.test(id);
-const formalOwner = (m: Message) => m.from === 'owner' && (m.source === undefined || m.source === 'user') && !m.notice;
 function inferredSource(m: Message): MailSource {
   if (m.source) return m.source;
   const from = String(m.from);
@@ -53,10 +52,6 @@ function inferredSource(m: Message): MailSource {
   if (from.startsWith('session:')) return 'agent';
   return 'system';
 }
-const sameDispatch = (a: MailDispatch, b: MailDispatch) =>
-  a.session === b.session && (b.step === undefined || a.step === b.step) &&
-  (b.round === undefined || a.round === b.round) && (b.generation === undefined || a.generation === b.generation);
-
 function normalizeActor(actor: LocalActor) {
   if (actor.kind === 'user') {
     if (actor.address !== undefined && actor.address !== 'user:owner@localhost') {

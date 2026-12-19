@@ -1,4 +1,4 @@
-import { laneOps, op, ownerInbox, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation, type Principal } from '@polyforge/contract';
+import { laneOps, op, ownerInbox, pageLocal, socket, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation, type Principal } from '@polyforge/contract';
 import { LaneError, laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
 import { createDraftService, type DraftChatPort } from '@polyforge/workflow';
 import { json, readJson, requestAborted } from '../http.ts';
@@ -8,8 +8,11 @@ import { LaneRequestError, catalogQuery, laneErrorCode, laneErrorStatus, parseLa
 import { authorize } from '@polyforge/identity';
 import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
-import { butlerAddress, localAddress, type Address, type Content, type LocalAddress,
+import { butlerAddress, createDirectory, localAddress, type Address, type Content, type LocalAddress,
   type MailPrincipal, type Project, type createMailbox } from '@polyforge/messaging';
+import {
+  localFilter, localInbox, localList, localReply, localSelf, localSend, localShow, localStatus, scenarioLocalContext,
+} from '../local.ts';
 import { pollEvents } from '../events.ts';
 
 type Caller = Principal & { session?: string; wi?: string };
@@ -43,6 +46,30 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
   if (bus) bind(op('socket', 'GET /events', ['user']), (_, __, query, signal) => pollEvents(bus, query, signal));
   if (mailbox) {
     const { service, scope } = mailbox;
+    const local = { directory: createDirectory({}), mailbox: service };
+    const context = (p: Caller) => scenarioLocalContext(scope, p);
+    const showInput = (query: URLSearchParams) => ({
+      ...(query.get('to') !== null && { to: query.get('to')! }),
+      ...(query.get('member') !== null && { member: query.get('member')! }),
+      ...(query.get('channel') !== null && { channel: query.get('channel')! }),
+    });
+    bind(socket.agentSelf, async p => localSelf(local, context(p)));
+    bind(socket.agentList, async (p, _, query) => localList(local, context(p), localFilter(query)));
+    bind(socket.agentShow, async (p, _, query) => localShow(local, context(p), showInput(query)));
+    bind(socket.msgLocalSend, (p, body) => localSend(local, context(p), body));
+    bind(socket.msgLocalReply, (p, body) => localReply(local, context(p), body));
+    bind(socket.msgLocalInbox, (p, _, query) => localInbox(local, context(p), {
+      ...(query.get('since') && { since: query.get('since')! }), ...(query.get('unread') === 'true' && { unread: true }),
+    }));
+    bind(socket.msgLocalStatus, (p, _, query) => localStatus(local, context(p), query.get('id') ?? undefined));
+    bind(pageLocal.agents, async p => ({ self: localSelf(local, context(p)), agents: localList(local, context(p), {}) }));
+    bind(pageLocal.show, async (p, _, query) => localShow(local, context(p), showInput(query)));
+    bind(pageLocal.inbox, async (p, _, query) => ({ messages: await localInbox(local, context(p), {
+      ...(query.get('since') && { since: query.get('since')! }), ...(query.get('unread') === 'true' && { unread: true }),
+    }) }));
+    bind(pageLocal.send, (p, body) => localSend(local, context(p), body));
+    bind(pageLocal.reply, (p, body) => localReply(local, context(p), body));
+    bind(pageLocal.status, (p, _, query) => localStatus(local, context(p), query.get('id') ?? undefined));
     function box(p: Caller) {
       let principal: MailPrincipal;
       if (p.kind === 'step' && p.session) principal = { kind: 'step', session: p.session };

@@ -1068,6 +1068,34 @@ message ID. `--option` is repeatable; a send is not a park. The butler
 records a separate decision to wait. Read the inbox before acknowledging
 an item. Do not confuse a mailbox ID with a team conversation's sequence.
 
+## `pf agent` and local messages
+
+```
+pf agent self
+pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>]
+              [--workspace <path>] [--project <name>] [--cell <name>] [--wi <id>]
+              [--harness <name>] [--model <model>] [--state <state>] [--all]
+pf agent show (--to <address> | --member <name> [--channel <channel>])
+pf msg send --to <agent address> | --member <name> [--channel <channel>] --text <text> [--about-wi <wi>]
+pf msg reply <id> --text <text>
+pf msg status <id>
+pf msg inbox --agent [--since <id>] [--unread]
+```
+
+These commands use the station's host-scoped directory and local mailbox and
+need no AIHub or Cell mapping. `pf agent` lists recoverable local agents and
+shows one resolved member; `--to` and `--member` are mutually exclusive, and
+an ambiguous member returns candidates instead of choosing one. Local humans
+receive ordinary mail at `user:owner@localhost`; interactive Agents are
+identified by the active Station session in `PF_STATION_SESSION` and cannot
+send formal owner answers. Steps and butlers address only visible agents of
+their project, read their own local inbox and never gain group or formal
+rights. `pf msg send --to agent:<uuid>@localhost` accepts the canonical agent
+address (or a unique short prefix inside the address form). `reply` answers
+the original sender without changing read state; `status` is visible only to
+the original sender or recipient. Pairing devices keep human team messages
+but may not call local agent controls.
+
 ## `pf msg` — user-to-user messages
 
 `pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]`
@@ -1138,7 +1166,8 @@ each `--json` contact carries `cell` — a user id is one Hub's, so the
 same id under two Cells is two people; every other `msg` verb names no
 project and needs `--profile` there.
 Send/list/members/group/ack/show/contacts are data-plane verbs and are refused inside a
-workflow step; `analyze` is an execution-plane daemon POST and is refused
+workflow step, except the local `msg send` to a visible project agent, `msg reply`,
+`msg status`, `msg inbox --agent` and `pf agent self|list|show`; `analyze` is an execution-plane daemon POST and is refused
 there too. The daemon advances the operator's separate delivery cursor as it
 delivers (group messages included); delivery never clears unread, and none
 of the ack, the delivery, the group routes (create, read one conversation,

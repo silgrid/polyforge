@@ -122,6 +122,13 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `POST /msg/send` | user, step, butler |
 | `GET /msg/inbox` | user, butler |
 | `POST /msg/ack` | user, butler |
+| `GET /agent/self` | user, step, butler |
+| `GET /agent/list` | user, step, butler |
+| `GET /agent/show` | user, step, butler |
+| `POST /msg/local/send` | user, step, butler |
+| `POST /msg/local/reply` | user, step, butler |
+| `GET /msg/local/inbox` | user, step, butler |
+| `GET /msg/local/status` | user, step, butler |
 | `POST /jobs/{wi}/cancel` | user, butler |
 | `POST /ops/pause` | user |
 | `POST /ops/resume` | user |

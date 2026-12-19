@@ -540,7 +540,7 @@ export class Workstation {
       };
       this.active = state;
       if (this.topics.size) this.stream(state);
-      return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses) };
+      return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses), device: api.device === true };
     } finally {
       if (this.pending === api) this.pending = undefined;
       if (this.active?.api !== api) api.close();

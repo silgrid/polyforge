@@ -281,6 +281,18 @@ anything. Deactivation and the hard delete are different moves:
   operational, never data: the v0.2.1 section of
   [upgrade.md](upgrade.md) carries the migration that adds it.
 
+## Local agents and their messages
+
+The message panel has a 本机 tab beside the AIHub team conversations. It lists
+the local agents the station can address (`agent:<uuid>@localhost`, with the
+resolved short instance shown for confirmation), shows incoming local mail
+with a 人类来信 mark, lets you reply to the original message or send a new one,
+and shows each sent message's delivery state. It works without an AIHub login
+or a selected project; a paired phone keeps human team messages but not the
+local agent controls. The same directory and mailbox are available to scripts
+through `pf agent self|list|show` and `pf msg send|reply|inbox --agent|status`
+(see the `pf msg` command reference).
+
 ## Where to find what
 
 | The question | Where the answer lives |

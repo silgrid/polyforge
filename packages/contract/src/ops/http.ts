@@ -55,6 +55,14 @@ export const pageAgent = {
   command: op('http', 'POST /api/agent/{id}', login),
   lease: op('http', 'POST /api/agent/{id}/lease', login),
 };
+export const pageLocal = {
+  agents: op('http', 'GET /api/local-agents', user),
+  show: op('http', 'GET /api/local-agents/show', user),
+  inbox: op('http', 'GET /api/local-messages', user),
+  send: op('http', 'POST /api/local-messages', user),
+  reply: op('http', 'POST /api/local-messages/reply', user),
+  status: op('http', 'GET /api/local-messages/status', user),
+};
 export const pageSessions = {
   list: op('http', 'GET /api/sessions', login),
   read: op('http', 'GET /api/sessions/{id}', login),
@@ -159,6 +167,12 @@ export const httpOps = [
   op('http', 'GET /api/dashboard/live', login),
   op('http', 'GET /api/memory', login),
   op('http', 'GET /api/memory/{id}', login),
+  pageLocal.agents,
+  pageLocal.show,
+  pageLocal.inbox,
+  pageLocal.send,
+  pageLocal.reply,
+  pageLocal.status,
   op('http', 'GET /api/team-messages', login),
   op('http', 'POST /api/team-messages', login),
   op('http', 'GET /api/team-messages/{id}', login),

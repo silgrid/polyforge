@@ -131,3 +131,11 @@ body. A poll reads forward without moving any human read cursor. After restart i
 can reread history: local message ids suppress repeated arrivals. A failed poll can
 be retried on the next tick. These are ordinary group messages, visible to members;
 `to` selects delivery, not group visibility.
+
+The station's Host-scoped local operations expose the same mailbox through the
+directory (`agent:<uuid>@localhost`, unique short lookup and explicit
+candidates) and `send`, `reply`, `inbox` and `status`: a local CLI user
+speaks as `user:owner@localhost`, an interactive Agent must match its active
+Station session, and Step/butler callers keep their verified bound dispatch
+and project scope. Only the original sender or recipient may read status, and
+replies keep their original message link without marking it read.

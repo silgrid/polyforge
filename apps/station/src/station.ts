@@ -56,6 +56,7 @@ import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { host as hostPages } from './faces/host.ts';
+import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
 import { mountedPages, pageFailure, pageKey, pageRows, selectPage } from './faces/http.ts';
@@ -490,6 +491,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots),
+    ...localPages({ directory: services.directory, mailbox: services.mailbox }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state),
     'GET /api/sessions/{id}/images/{name}': image,

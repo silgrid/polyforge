@@ -40,15 +40,26 @@ Ordinary human mail uses `user:owner@localhost` and never the formal `owner`
 address; `--to owner` is the formal question path for the butler. An
 interactive Agent is attributed by its active Station session, not as the
 owner, and a stale marker is refused. A step can only send to its own
-`butler`. Preserve the message ID for an owner decision. A question alone
+`butler` on the formal path; local Step/butler messages address visible agents
+of their project only (`pf msg send --to agent:…` or `--member … [--channel …]`),
+and `pf msg reply/status` plus `pf msg inbox --agent` stay inside their own
+local mailbox. `pf agent self|list|show` reads the same local directory; it
+needs no AIHub or selected project, and `--to` / `--member` are exclusive.
+Preserve the message ID for an owner decision. A question alone
 does not park a run. Distinguish `ack --id` in the mailbox from the
-conversation read cursor below. Delivery status is separate from read
-acknowledgement; failed delivery notifies the sender once. Never invent an
-answer.
+conversation read cursor below; local `reply` sends to the original sender,
+`status` reports delivery state to the original sender or recipient only,
+and an ambiguous member returns candidates rather than picking one. Delivery
+status is separate from read acknowledgement; failed delivery notifies the
+sender once. Never invent an answer.
 
 ## Command
 
 ```
+pf agent self | pf agent list [--channel …] [--role …] [--name …] [--all] | pf agent show (--to … | --member … [--channel …])
+pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]
+pf msg reply <id> --text <text> | pf msg status <id>
+pf msg inbox --agent [--since <id>] [--unread]
 pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
 pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
 pf msg members <conversation>

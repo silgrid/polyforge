@@ -67,7 +67,6 @@ export interface Directory {
 }
 
 type Row = { member: Member; lookup: boolean };
-type Built = { members: Member[]; lookup?: boolean };
 
 const cleanPath = (path: string) => normalize(path);
 const contains = (root: string, path: string) => {
@@ -140,7 +139,7 @@ function dedupeAddress(members: readonly Member[]): Member[] {
   return out;
 }
 
-function buildMembers(input: DirectoryInput, includeArchived: boolean): Built[] {
+function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
   const mappings = input.mappings ?? [];
   const executions = input.executions ?? [];
   const sessions = input.sessions ?? [];
@@ -274,11 +273,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Built[] 
     }
   }
   rows.push(...ticketRows);
-  return rows.map(({ member, lookup }) => ({ members: [member], ...(lookup && { lookup: true }) }));
-}
-
-function flatten(rows: readonly Built[]): Row[] {
-  return rows.flatMap(row => row.members.map(member => ({ member, lookup: row.lookup === true })));
+  return rows;
 }
 
 function matchesFilter(row: Row, filter: MemberFilter): boolean {
@@ -308,7 +303,7 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
   const snapshot = typeof source === 'function' ? source : () => source;
 
   function list(actor: DirectoryActor, filter: MemberFilter = {}): Member[] {
-    const rows = flatten(buildMembers(snapshot(), filter.includeArchived === true))
+    const rows = buildMembers(snapshot(), filter.includeArchived === true)
       .filter(row => visible(actor, row.member));
     const narrowed = filter.channel !== undefined || filter.role !== undefined || filter.project !== undefined ||
       filter.cell !== undefined || filter.member !== undefined || filter.name !== undefined || filter.wi !== undefined ||
@@ -341,7 +336,7 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
         ? { kind: 'address', address: parsed.target.address }
         : { kind: 'member', member: parsed.target.member, ...(parsed.target.channel && { channel: parsed.target.channel }) };
     }
-    const rows = flatten(buildMembers(snapshot(), false)).filter(row => visible(actor, row.member));
+    const rows = buildMembers(snapshot(), false).filter(row => visible(actor, row.member));
 
     if (normalized.kind === 'address') {
       const parsed = parseAddress(normalized.address);

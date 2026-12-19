@@ -60,6 +60,10 @@ const socket = [
     'GET /task/show/{id}',
   ]),
   ...rows('socket', ['host', 'task'], ['GET /jobs/{wi}/artifact', 'GET /jobs/{wi}/transcript']),
+  ...rows('socket', ['host', 'step', 'butler'], [
+    'GET /agent/self', 'GET /agent/list', 'GET /agent/show',
+    'POST /msg/local/send', 'POST /msg/local/reply', 'GET /msg/local/inbox', 'GET /msg/local/status',
+  ]),
   ...rows('socket', ['step'], ['POST /step/call']),
   ...rows('socket', ['task'], [
     'GET /task/memories/search',
@@ -93,6 +97,8 @@ const http = [
   ...rows('http', host, [
     'POST /api/devices/pairing',
     'GET|POST /api/settings/harness-instructions',
+    'GET /api/local-agents', 'GET /api/local-agents/show',
+    'GET|POST /api/local-messages', 'POST /api/local-messages/reply', 'GET /api/local-messages/status',
   ]),
   ...rows('http', host, ['POST /api/settings/harness-env'], 'reveal'),
   ...rows('http', login, [
@@ -235,8 +241,14 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'POST /run/release-object',
     ]),
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
+    ...rows('socket', ['host', 'step', 'butler'], [
+      'GET /agent/self', 'GET /agent/list', 'GET /agent/show',
+      'POST /msg/local/send', 'POST /msg/local/reply', 'GET /msg/local/inbox', 'GET /msg/local/status',
+    ]),
     ...rows('http', login, ['GET /api/inbox', 'POST /api/inbox/ack', 'GET /api/lanes', 'GET /api/lanes/read']),
     ...rows('http', host, [
+      'GET /api/local-agents', 'GET /api/local-agents/show',
+      'GET|POST /api/local-messages', 'POST /api/local-messages/reply', 'GET /api/local-messages/status',
       'GET /api/lanes/seeds', 'GET /api/lanes/catalog', 'GET /api/lanes/drafts',
       'POST /api/lanes/write', 'POST /api/lanes/remove',
       'POST /api/lanes/publish', 'POST /api/lanes/install',

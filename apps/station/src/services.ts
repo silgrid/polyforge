@@ -2,7 +2,7 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
-import { createDirectory, createMailbox, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
+import { createDirectory, createMailbox, formalOwner, sameDispatch, type DirectoryContribution, type MailDispatch, type MailNetwork, type Project } from '@polyforge/messaging';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -82,11 +82,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {
     return `${profile}/${wi}/${step}/${round}/${session}`;
   }
-  function sameDispatch(a: MailDispatch, b: MailDispatch) {
-    return a.session === b.session && (b.step === undefined || a.step === b.step) &&
-      (b.round === undefined || a.round === b.round) && (b.generation === undefined || a.generation === b.generation);
-  }
-  const formalOwner = (m: Message) => m.from === 'owner' && (m.source === undefined || m.source === 'user') && !m.notice;
   async function takeNextForDispatch(input: { id: string; token: string; dispatch?: string }) {
     const found = runForSession(input.id);
     if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== input.id) return undefined;

@@ -582,6 +582,7 @@ export class PageClient {
  */
 export type PageConnection = PageClient & {
   readonly origin: string;
+  readonly device?: boolean;
   authenticate(config: Config): Promise<void>;
   close(): void;
 };

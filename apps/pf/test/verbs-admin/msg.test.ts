@@ -105,6 +105,9 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
       h.stdout,
       'usage: pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
         '       pf msg inbox [--since <id>] [--unread] [--project NAME] | pf msg ack --id <id> [--reply <text>] [--project NAME]\n' +
+        '       pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]\n' +
+        '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
+        '       pf msg inbox --agent [--since <id>] [--unread]\n' +
         '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
         '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
         '       pf msg members <conversation>\n' +
@@ -119,9 +122,9 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
     );
     for (const sub of ['analyze', 'prompt']) {
       const r = await runAt(st, ['msg', sub, 'msg_1']);
-      assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: msg: unknown action (expected send|list|members|group|ack|show|contacts)\n' });
+      assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: msg: unknown action (expected send|list|members|group|inbox|ack|show|contacts|reply|status)\n' });
     }
-    assert.deepEqual(await runAt(st, ['msg']), { code: 1, stdout: '', stderr: 'pf: msg: expected send|list|members|group|ack|show|contacts\n' });
+    assert.deepEqual(await runAt(st, ['msg']), { code: 1, stdout: '', stderr: 'pf: msg: expected send|list|members|group|inbox|ack|show|contacts|reply|status\n' });
     assert.deepEqual(st.hub, []);
     assert.equal(st.profiles, 0);
   } finally {

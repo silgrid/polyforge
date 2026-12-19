@@ -150,7 +150,7 @@ export type Dialog = { id: string; title: string; expiresAt?: number; agent?: st
 export type Answer = { confirmed: boolean } | { value: string } | { cancelled: true };
 export type Availability = 'available' | 'unavailable' | 'unknown';
 /** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
-export type Connection = { key: string; address: string; claude: Availability; list: SessionList };
+export type Connection = { key: string; address: string; claude: Availability; list: SessionList; device?: boolean };
 export type JobRow = {
   wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
   /** The in-flight dispatch's `<harness>:<model>[:<effort>]`. */

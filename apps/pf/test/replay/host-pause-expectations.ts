@@ -9,6 +9,10 @@ export function hostPauseExpectation(run: RunRec): RunRec {
       '  pause          Pause a running WI at the next safe boundary (operator pause: clean_pause on the hub)\n',
       '  pause          Pause a running work item, or pause host admissions with --host\n' +
       '  resume         Reopen host admissions (--host required)\n',
+    ).replace(
+      '  msg            User-to-user messages: direct and group conversations with permanent, server-owned history\n',
+      '  msg            User-to-user messages: direct and group conversations with permanent, server-owned history\n' +
+      '  agent          Local agents: this identity, the visible directory and one member\n',
     );
     return { ...run, stdout: usage(run.stdout), stderr: usage(run.stderr) };
   }

@@ -12,6 +12,10 @@ export type Content = {
 export type MessageState = 'pending' | 'delivered' | 'failed';
 export type MailSource = 'user' | 'agent' | 'step' | 'butler' | 'system';
 export type MailDispatch = { step?: string; round?: number; session?: string; generation?: number };
+export const formalOwner = (m: Message) => m.from === 'owner' && (m.source === undefined || m.source === 'user') && !m.notice;
+export const sameDispatch = (a: MailDispatch, b: MailDispatch) =>
+  a.session === b.session && (b.step === undefined || a.step === b.step) &&
+  (b.round === undefined || a.round === b.round) && (b.generation === undefined || a.generation === b.generation);
 export type Message = Content & {
   id: string;
   from: Address;

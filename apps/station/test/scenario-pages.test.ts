@@ -117,6 +117,27 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.equal((await post('/api/inbox/ack', { id: second.id, reply: 'yes' }, phone)).status, 200);
   assert.deepEqual((await manager.inbox(me)).map(m => m.text), ['continue', 'yes']);
 
+  for (const [method, path, data] of [
+    ['GET', '/api/local-agents'], ['GET', '/api/local-agents/show?to=user:owner@localhost'],
+    ['GET', '/api/local-messages'], ['POST', '/api/local-messages', { to: 'user:owner@localhost', text: 'local' }],
+    ['POST', '/api/local-messages/reply', { id: 'missing', text: 'local' }], ['GET', '/api/local-messages/status?id=missing'],
+  ] as [string, string, unknown?][]) {
+    assert.equal((await request(method, path, data)).status, 401, `unauthenticated ${method} ${path}`);
+    assert.equal((await request(method, path, data, phone)).status, 403, `device ${method} ${path}`);
+  }
+  const localAgents = await request('GET', '/api/local-agents', undefined, cookie);
+  assert.equal(localAgents.status, 200);
+  assert.deepEqual(localAgents.body.self, { kind: 'user', role: 'user', address: 'user:owner@localhost' });
+  assert.deepEqual(localAgents.body.agents, []);
+  const localSent = await request('POST', '/api/local-messages', { to: 'user:owner@localhost', text: 'local hello' }, cookie);
+  assert.equal(localSent.status, 200);
+  assert.equal(localSent.body.from, 'user:owner@localhost');
+  assert.equal(localSent.body.to, 'user:owner@localhost');
+  assert.equal(localSent.body.state, 'delivered');
+  const localInbox = await request('GET', '/api/local-messages', undefined, cookie);
+  assert.equal(localInbox.status, 200);
+  assert.ok(localInbox.body.messages.some((row: { id: string; text: string }) => row.id === localSent.body.id && row.text === 'local hello'));
+
   const selection = { workspace, project: scope.project, profile: scope.hub };
   const selectionQs = new URLSearchParams(selection);
   const mobile = (method: string, path: string, data?: unknown) =>

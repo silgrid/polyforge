@@ -9,11 +9,21 @@ import { PfError } from '@polyforge/kernel';
 import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
+import {
+  localFilter, localInbox, localList, localReply, localSelf, localSend, localShow, localStatus, stationLocalContext,
+  type LocalServices,
+} from '../local.ts';
 import { record, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
 
 type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
+type HostCall = Omit<Call, 'c'>;
+const localServices = (services: StationServices): LocalServices => ({ directory: services.directory, mailbox: services.mailbox });
+function hostRoute(op: Operation, handle: (call: HostCall) => Promise<unknown> | unknown) {
+  return bindSocket<Context>(op, 'host', deps => async req => result(await handle({ services: deps.services,
+    body: input(req.body), query: new URLSearchParams(req.rawQuery), req })));
+}
 const bad = (message: string) => new PfError('DAEMON-400', message);
 function input(body: Uint8Array) {
   if (!body.length) return {};
@@ -76,6 +86,25 @@ function formalBox(call: Call, ctx: MailContext) {
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
+  hostRoute(socket.agentSelf, ({ services, req }) => localSelf(localServices(services), stationLocalContext(services, req.identity, req.headers))),
+  hostRoute(socket.agentList, ({ services, query, req }) => localList(localServices(services),
+    stationLocalContext(services, req.identity, req.headers), localFilter(query))),
+  hostRoute(socket.agentShow, ({ services, query, req }) => localShow(localServices(services),
+    stationLocalContext(services, req.identity, req.headers), {
+      ...(query.get('to') !== null && { to: query.get('to')! }),
+      ...(query.get('member') !== null && { member: query.get('member')! }),
+      ...(query.get('channel') !== null && { channel: query.get('channel')! }),
+    })),
+  hostRoute(socket.msgLocalSend, ({ services, body, req }) => localSend(localServices(services),
+    stationLocalContext(services, req.identity, req.headers), body)),
+  hostRoute(socket.msgLocalReply, ({ services, body, req }) => localReply(localServices(services),
+    stationLocalContext(services, req.identity, req.headers), body)),
+  hostRoute(socket.msgLocalInbox, ({ services, query, req }) => localInbox(localServices(services),
+    stationLocalContext(services, req.identity, req.headers), {
+      ...(query.get('since') && { since: query.get('since')! }), ...(query.get('unread') === 'true' && { unread: true }),
+    })),
+  hostRoute(socket.msgLocalStatus, ({ services, query, req }) => localStatus(localServices(services),
+    stationLocalContext(services, req.identity, req.headers), query.get('id') ?? undefined)),
   route(socket.msgSend, async call => {
     const ctx = mail(call);
     const { to, from } = call.body;

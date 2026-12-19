@@ -31,6 +31,7 @@ const deadlineOf = (signal: AbortSignal | undefined, timeoutMs: number | undefin
 export class PageTransport extends PageClient {
   private readonly lifetime = new AbortController();
   private cookie = '';
+  device = false;
   readonly origin: string;
   private readonly mode: boolean | 'browser';
   private readonly fetchImpl: typeof fetch;
@@ -145,6 +146,7 @@ export class PageTransport extends PageClient {
     if (typeof status.enabled !== 'boolean' || typeof status.authenticated !== 'boolean') {
       throw new Error('主机未返回有效的认证状态。');
     }
+    this.device = Boolean(status.device && typeof status.device === 'object');
     return { enabled: status.enabled, authenticated: status.authenticated };
   }
 
@@ -179,6 +181,7 @@ export class PageTransport extends PageClient {
       return;
     }
     const status = await this.json(pageAuth.read);
+    this.device = Boolean(status.device && typeof status.device === 'object');
     if (typeof status.enabled !== 'boolean' || status.authenticated !== true || (config.auth !== 'none' && !status.enabled)) {
       throw new Error('认证方式不匹配或主机未通过认证。');
     }

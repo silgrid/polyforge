@@ -125,6 +125,7 @@ export const commands: readonly Command[] = [
   row('task', GroupExec, 'exec', "The one-shot task agents over a project's workspace (list, show, cancel)"),
   row('step', GroupExec, 'step', "Hand off, run commands, plan checks, access memories and the hub, record notes and follow-ups or deploy an environment"),
   row('msg', GroupData, 'msg', 'User-to-user messages: direct and group conversations with permanent, server-owned history'),
+  row('agent', GroupData, 'msg', 'Local agents: this identity, the visible directory and one member'),
   row('doctor', GroupDiag, 'doctor', "Check this daemon's health: config, workspace mapping and layout, connectivity, harness setup", true),
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
   row('workflows', GroupMgmt, 'workflows', 'List, show and validate workflow lanes', true),

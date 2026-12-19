@@ -72,6 +72,12 @@ let detailGates: Map<string, Promise<void>>;
 let postGate: Promise<void> | undefined;
 /** Each group create or delete waits for the next gate (in order) before the host answers. */
 let groupGates: Promise<void>[];
+type LocalAgent = { address: string; role: string; channel: string; title: string; workspace: string; harness: string; state: string };
+type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string };
+let localAgents: LocalAgent[];
+let localMail: LocalMail[];
+const localAddressA = 'agent:aaaaaaaa-1111-4111-8111-111111111111@localhost';
+const localAddressB = 'agent:bbbbbbbb-2222-4222-8222-222222222222@localhost';
 
 const toggle = (page: Page) => page.getByRole('button', { name: '团队消息', exact: true });
 const panel = (page: Page) => page.getByRole('complementary', { name: '团队消息', exact: true });
@@ -121,7 +127,8 @@ test.beforeAll(async ({}, testInfo) => {
     const cookie = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
     if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
     const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
-    if (path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
+    const local = path.startsWith('/api/local-');
+    if (!local && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
       fallback.call(https, request, response);
       return;
     }
@@ -134,6 +141,27 @@ test.beforeAll(async ({}, testInfo) => {
     }
     calls.push({ method, path, search, cookie, auth: request.headers.authorization, input });
     if (!cookie) return json(response, { error: '需要登录' }, 401);
+    if (local) {
+      if (path === '/api/local-agents' && method === 'GET') {
+        return json(response, { self: { kind: 'user', role: 'user', address: 'user:owner@localhost' }, agents: localAgents });
+      }
+      if (path === '/api/local-messages' && method === 'GET') return json(response, { messages: localMail });
+      if (path === '/api/local-messages' && method === 'POST') {
+        const sent = { id: `local-sent-${calls.length}`, from: 'user:owner@localhost', to: String((input as { to?: unknown })?.to ?? ''),
+          text: String((input as { text?: unknown })?.text ?? ''), at: at('09:52'), read: false, status: 'delivered' };
+        return json(response, { id: sent.id, state: 'delivered', from: sent.from, to: sent.to });
+      }
+      if (path === '/api/local-messages/reply' && method === 'POST') {
+        const original = localMail.find(row => row.id === (input as { id?: unknown })?.id);
+        return json(response, { id: `local-reply-${calls.length}`, state: 'delivered', from: 'user:owner@localhost',
+          to: original?.from ?? localAddressA });
+      }
+      if (path === '/api/local-messages/status' && method === 'GET') {
+        return json(response, { id: searchParams.get('id') ?? '', state: 'delivered', read: true,
+          from: 'user:owner@localhost', to: localAddressA });
+      }
+      return json(response, { kind: 'unavailable', reason: 'missing-target' });
+    }
     // Every team request names the workspace and one of its Cells.
     if (!workspaceIndex.workspaces.some(row => row.path === searchParams.get('workspace') &&
       row.bindings.some(binding => binding.profile === searchParams.get('profile')))) {
@@ -232,6 +260,12 @@ test.beforeEach(async ({ page }) => {
   detailGates = new Map();
   postGate = undefined;
   groupGates = [];
+  localAgents = [
+    { address: localAddressA, role: 'session', channel: 'default', title: '同名实例', workspace: home, harness: 'pi', state: 'idle' },
+    { address: localAddressB, role: 'session', channel: 'default', title: '同名实例', workspace: home, harness: 'pi', state: 'running' },
+  ];
+  localMail = [{ id: 'local-in-1', from: `session:${localAddressA.slice(6, -10)}`, to: 'user:owner@localhost',
+    text: '来自本机 Agent 的来信', at: at('09:50'), read: false, status: 'delivered' }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
   await page.goto(origin);
 });
@@ -837,4 +871,49 @@ test('a hidden page does not read the inbox; shown again, it reads at once', asy
   await setVisibility(page, 'visible');
   await expect.poll(listReads, { timeout: 3_000 }).toBeGreaterThan(before);
   await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
+});
+
+
+test('local tab selects a unique agent address without project scope, replies to human mail and shows status', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  await panel(page).getByRole('tab', { name: '本机', exact: true }).click();
+  const local = panel(page).getByRole('region', { name: '本机 Agent', exact: true });
+  await expect(local.getByRole('button', { name: new RegExp(localAddressA) })).toBeVisible();
+  await expect(local.getByRole('button', { name: new RegExp(localAddressB) })).toBeVisible();
+  await local.getByRole('button', { name: new RegExp(localAddressA) }).click();
+  const thread = panel(page).getByRole('region', { name: '本机消息', exact: true });
+  await expect(thread.getByRole('heading', { name: '同名实例', exact: true })).toBeVisible();
+  await expect(thread.getByText(localAddressA, { exact: true })).toBeVisible();
+  await expect(thread.getByText('人类来信', { exact: true })).toBeVisible();
+  await expect(thread.getByText('来自本机 Agent 的来信', { exact: true })).toBeVisible();
+  await thread.getByRole('button', { name: '回信', exact: true }).click();
+  await thread.getByRole('textbox', { name: '给 同名实例 的本机消息', exact: true }).fill('收到来信');
+  await thread.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(thread.getByText('收到来信', { exact: true })).toBeVisible();
+  await expect(thread.locator('.team-messages-status')).toHaveText('delivered');
+  const replyCall = calls.find(call => call.path === '/api/local-messages/reply');
+  expect(replyCall?.input).toEqual({ id: 'local-in-1', text: '收到来信' });
+  await thread.getByRole('textbox', { name: '给 同名实例 的本机消息', exact: true }).fill('普通本机消息');
+  await thread.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(thread.getByText('普通本机消息', { exact: true })).toBeVisible();
+  expect(calls.find(call => call.path === '/api/local-messages' && call.method === 'POST')?.input)
+    .toEqual({ to: localAddressA, text: '普通本机消息' });
+  expect(calls.filter(call => call.path.startsWith('/api/local-')).every(call => call.search === '')).toBe(true);
+});
+
+test('paired device keeps team messages and requests no local agent controls', async ({ page, context }) => {
+  await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: origin }]);
+  await page.route('**/api/web-auth', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
+  await page.reload();
+  await expect(toggle(page)).toBeVisible();
+  await toggle(page).click();
+  await expect(row(page, '周遥')).toBeVisible();
+  await expect(panel(page).getByRole('tab', { name: '本机', exact: true })).toHaveCount(0);
+  await panel(page).getByRole('button', { name: '关闭团队消息栏', exact: true }).click();
+  await page.getByRole('button', { name: '文件', exact: true }).click();
+  await toggle(page).click();
+  await expect(row(page, '周遥')).toBeVisible();
+  expect(calls.filter(call => call.path.startsWith('/api/local-'))).toEqual([]);
 });

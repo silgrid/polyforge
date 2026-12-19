@@ -185,6 +185,22 @@ letters or digits, generated once and stored in `daemon-id` when neither a
 persisted nor an explicit id exists; the display name remains separate, and
 existing persisted ids keep priority.
 
+The station serves the directory and local mailbox through its Host-face
+operations (`/agent/self|list|show` and `/msg/local/send|reply|inbox|status`)
+and the host-user page routes under `/api/local-*`; the Engine router keeps
+`bindSocket(..., 'host', ...)` so none of them needs a routed Cell. The host
+identities are verified at that boundary: a local CLI user is the ordinary
+human box, an interactive Agent is the active Station session named by
+`PF_STATION_SESSION`, a Step must match its bound active session, project,
+round and dispatch, and a butler must match its bound project row and
+generation; task tokens and unmatched markers are refused. Steps and butlers
+see only agents of their project for targeted sends and their own inbox, while
+groups and formal answers remain closed. Signed-in host pages show the local
+directory and replies in the message panel independently of AIHub login or a
+selected project; paired devices retain human team messages but the local
+control routes are host-user-only and the client makes no local requests for
+them.
+
 ## Station mailbox switch
 
 Station owns one `createMailbox` instance with banked admission: ordinary stopped

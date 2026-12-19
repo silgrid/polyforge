@@ -116,7 +116,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   }
   const wi = stepWorkItem(env);
   if (wi !== '') {
-    const err = stepRefusal(cmd, env, args[1]);
+    const err = stepRefusal(cmd, env, args.slice(1));
     if (err) {
       renderError(cli, err);
       return exitCode(err);

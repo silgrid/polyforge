@@ -337,7 +337,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             }));
           }} />}
         <TeamMessages key={JSON.stringify(['messages', connection?.key])}
-          open={panelOpen && panel === 'messages'} blocked={dataBlocked} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
+          open={panelOpen && panel === 'messages'} blocked={dataBlocked} local={!connection?.device} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />

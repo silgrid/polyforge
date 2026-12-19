@@ -36,6 +36,23 @@ acknowledgement or snapshot. Unread logical-butler mail migrates by source
 with its original id and idempotent consumption, and remote agent addresses are
 refused.
 
+The Host-face local operations (`src/local.ts`, `src/faces/local.ts`) mount
+`GET /agent/self|list|show` and `POST /msg/local/send|reply` with
+`GET /msg/local/inbox|status` through `bindSocket(..., 'host', ...)`, plus the
+host-user-only pages `GET|POST /api/local-messages`, `POST /api/local-messages/reply`,
+`GET /api/local-messages/status`, `GET /api/local-agents` and
+`GET /api/local-agents/show`. Every call resolves one actor from the verified
+dispatch (local CLI user, active interactive session marker, bound Step
+round/session or bound butler row/generation) before touching the directory or
+mailbox; task tokens, stale markers and cross-project selectors are refused.
+Pages list local agents and the human inbox, send or reply by unique agent
+address and show delivery state; they never need an AIHub login or a selected
+project, and a paired device receives 403 on every local route while keeping
+the human team-message routes. The panel hides the local tab on a device so
+it makes no local requests on mount, tab switch or reconnect. `faces/host.ts`
+passes direct `reply_to` through the team-message send path without forcing an
+empty value.
+
 For a scenario, `src/assemble-scenario.ts` exports `assembleScenario(options,
 {bus, mailbox:{service,scope}, workflow:{workspace,project,hub,factory,version}})`.
 It returns `{tools,face}`. `options` supplies the execution services, `hub` is

@@ -13,12 +13,15 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — `pf workflows`, this host's locally installed lanes and their state (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `agent self`/`list`/`show`, `msg send`/`list`/`members`/`group`/`inbox`/`ack`/`show`/`contacts`/`reply`/`status`, `workflow` — `pf workflows`, this host's locally installed lanes and their state (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
   `Authorization: Bearer <api_key>`); the CLI never dials AIHub itself and
-  never accepts a server or key from request flags. Only `doctor` and
+  never accepts a server or key from request flags. `pf agent` and local
+  `pf msg send --to agent:…`/`--member`, `reply`, `inbox --agent` and `status`
+  stay on the local station's host directory/mailbox and need no AIHub; paired
+  devices keep human team messages only. Only `doctor` and
   `version` ignore inherited server and key variables with a warning.
   With the station down a data-plane verb fails explicitly (`DAEMON-410`) —
   tell the owner to start the station (the host's service manager runs it);

@@ -1,4 +1,5 @@
 import { decode, api, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
+import { parseSendTarget } from '@polyforge/contract';
 import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 
@@ -12,11 +13,16 @@ import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
 
-const actions = 'send|list|members|group|ack|show|contacts';
+const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status';
+
+const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor('', cli.hostSocket()), cli.env));
 
 const msgVerb: Verb = {
   usage: 'pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
     '       pf msg inbox [--since <id>] [--unread] [--project NAME] | pf msg ack --id <id> [--reply <text>] [--project NAME]\n' +
+    '       pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]\n' +
+    '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
+    '       pf msg inbox --agent [--since <id>] [--unread]\n' +
     '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
     '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
     '       pf msg members <conversation>\n' +
@@ -34,7 +40,9 @@ const msgVerb: Verb = {
     switch (sub) {
       case 'send': {
         const f = subFlags(cli, 'msg send');
-        const to = f.string('to', '', 'recipient human user id (its direct conversation)');
+        const to = f.string('to', '', 'recipient address: an agent address, user:owner@localhost, or a user id');
+        const member = f.string('member', '', 'local directory member name (exclusive with --to)');
+        const channel = f.string('channel', '', 'directory channel for --member');
         const conv = f.string('conversation', '', 'conversation id you are a member of (a group\'s address)');
         const text = f.string('text', '', 'message text (<=4096 bytes)');
         const about = f.string('about-wi', '', 'optional work-item anchor (never a route)');
@@ -44,8 +52,29 @@ const msgVerb: Verb = {
         const options = new StringList();
         f.var(options, 'option', 'answer label');
         const left = parseCommandArgs(f, rest);
-        if (cli.step && to.value !== 'butler') throw stepAccessRefusal('msg', cli.env);
+        const parsedTarget = to.value !== '' || member.value !== '' || channel.value !== ''
+          ? parseSendTarget({ to: to.value, member: member.value, channel: channel.value }) : undefined;
+        if (parsedTarget && !parsedTarget.ok) throw new Error(`msg send: ${parsedTarget.message}`);
+        if (member.value !== '' && conv.value !== '') throw new Error('msg send: --member and --conversation are exclusive');
+        const localTarget = member.value.trim() !== '' || to.value.startsWith('agent:') || to.value === 'user:owner@localhost';
+        if (cli.step) {
+          if (conv.value !== '' || (to.value === 'user:owner@localhost') || (!localTarget && to.value !== 'butler')) {
+            throw stepAccessRefusal('msg', cli.env);
+          }
+        }
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
+        if (localTarget) {
+          if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
+            throw new Error('msg send: local send expects --text and one local target');
+          }
+          const raw = await (await localClient(cli))(socket.msgLocalSend, { body: {
+            ...(to.value !== '' && { to: to.value }), ...(member.value !== '' && { member: member.value }),
+            ...(channel.value !== '' && { channel: channel.value }), text: text.value,
+            ...(about.value !== '' && { aboutWi: about.value }),
+          } });
+          return finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
+            cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
+        }
         if (/^(?:owner(?:@|$)|butler(?:$|:)|session:)/.test(to.value)) {
           if (left.length || replyTo.value || !(text.value || title.value)) throw new Error('msg send: expected a message or question');
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
@@ -95,13 +124,38 @@ const msgVerb: Verb = {
         const since = f.string('since', '', 'message cursor');
         const project = f.string('project', '', 'mailbox project');
         const unread = f.bool('unread', false, 'only unread messages');
+        const agent = f.bool('agent', false, 'read the local mailbox');
         if (parseCommandArgs(f, rest).length) throw new Error('msg inbox: no positional arguments');
         const query = new URLSearchParams();
         if (project.value) query.set('project', project.value);
         if (since.value) query.set('since', since.value);
         if (unread.value) query.set('unread', 'true');
+        if (agent.value) {
+          const raw = await (await localClient(cli))(socket.msgLocalInbox, { query });
+          finishRead(cli, raw, JSON.parse, (list: { id: string; from: string; to: string; status?: string; text: string }[]) => {
+            for (const m of list) cli.stdout.write(`${m.id}  ${m.from} -> ${m.to}  [${m.status ?? 'pending'}]  ${msgText(m.text)}\n`);
+          });
+          return;
+        }
         const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgInbox, { query });
         cli.stdout.write(raw.toString() + '\n');
+        return;
+      }
+      case 'reply': {
+        const f = subFlags(cli, 'msg reply');
+        const text = f.string('text', '', 'reply text');
+        const left = parseCommandArgs(f, rest);
+        if (left.length !== 1 || text.value === '') throw new Error('msg reply: expected <id> and --text');
+        const raw = await (await localClient(cli))(socket.msgLocalReply, { body: { id: left[0]!, text: text.value } });
+        finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
+          cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
+        return;
+      }
+      case 'status': {
+        if (rest.length !== 1) throw new Error('msg status: expected exactly one message id');
+        const raw = await (await localClient(cli))(socket.msgLocalStatus, { query: new URLSearchParams({ id: rest[0]! }) });
+        finishRead(cli, raw, JSON.parse, (s: { id: string; state: string; reason?: string; from: string; to: string; read: boolean }) =>
+          cli.stdout.write(`${s.id}  ${s.state}${s.reason ? ` (${s.reason})` : ''}  ${s.from} -> ${s.to}  ${s.read ? 'read' : 'unread'}\n`));
         return;
       }
       case 'ack': {
@@ -222,7 +276,70 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
 }
 
-export const verbs = { msg: msgVerb };
+const agentVerb: Verb = {
+  usage: 'pf agent self\n' +
+    '       pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
+    '                      [--project <name>] [--cell <name>] [--wi <id>] [--harness <name>] [--model <model>] [--state <state>] [--all]\n' +
+    '       pf agent show (--to <address> | --member <name> [--channel <channel>])',
+  setup() {},
+  async run(cli, _fs, args) {
+    if (args.length === 0) throw new Error('agent: expected self|list|show');
+    const [sub, ...rest] = args as [string, ...string[]];
+    switch (sub) {
+      case 'self': {
+        if (rest.length !== 0) throw new Error('agent self: no positional arguments');
+        const raw = await (await localClient(cli))(socket.agentSelf);
+        finishRead(cli, raw, JSON.parse, (s: { kind: string; role: string; address: string }) =>
+          cli.stdout.write(`${s.kind} ${s.role} ${s.address}\n`));
+        return;
+      }
+      case 'list': {
+        const f = subFlags(cli, 'agent list');
+        const keys = ['channel', 'role', 'name', 'workspace', 'project', 'cell', 'wi', 'harness', 'model', 'state'] as const;
+        const flags = Object.fromEntries(keys.map(key => [key, f.string(key, '', `filter by ${key}`)])) as Record<typeof keys[number], ReturnType<typeof f.string>>;
+        const all = f.bool('all', false, 'include archived sessions');
+        if (parseCommandArgs(f, rest).length) throw new Error('agent list: no positional arguments');
+        const query = new URLSearchParams();
+        for (const key of keys) if (flags[key].value !== '') query.set(key, flags[key].value);
+        if (all.value) query.set('all', 'true');
+        const raw = await (await localClient(cli))(socket.agentList, { query });
+        finishRead(cli, raw, JSON.parse, (rows: { channel: string; role: string; address: string; member?: string; title?: string; workspace: string; state: string }[]) => {
+          for (const row of rows) {
+            cli.stdout.write(`${row.channel}  ${row.role}  ${row.address}  ${row.member ?? '-'}  ${row.title ?? '-'}  ${row.workspace}  ${row.state}\n`);
+          }
+        });
+        return;
+      }
+      case 'show': {
+        const f = subFlags(cli, 'agent show');
+        const to = f.string('to', '', 'agent address');
+        const member = f.string('member', '', 'member name');
+        const channel = f.string('channel', '', 'directory channel');
+        if (parseCommandArgs(f, rest).length) throw new Error('agent show: no positional arguments');
+        const parsed = parseSendTarget({ to: to.value, member: member.value, channel: channel.value });
+        if (!parsed.ok) throw new Error(`agent show: ${parsed.message}`);
+        const query = new URLSearchParams();
+        if (to.value !== '') query.set('to', to.value);
+        if (member.value !== '') query.set('member', member.value);
+        if (channel.value !== '') query.set('channel', channel.value);
+        const raw = await (await localClient(cli))(socket.agentShow, { query });
+        finishRead(cli, raw, JSON.parse, (res: { kind: string; member?: { address: string; role: string; channel: string; workspace: string; state: string }; candidates?: { address: string }[]; reason?: string }) => {
+          if (res.kind === 'unique' && res.member) {
+            cli.stdout.write(`${res.member.channel}  ${res.member.role}  ${res.member.address}  ${res.member.workspace}  ${res.member.state}\n`);
+            return;
+          }
+          if (res.kind === 'ambiguous') throw new Error(`agent show: ambiguous (${(res.candidates ?? []).map(c => c.address).join(', ')})`);
+          throw new Error(`agent show: unavailable (${res.reason ?? 'unknown'})`);
+        });
+        return;
+      }
+      default:
+        throw new Error('agent: unknown action (expected self|list|show)');
+    }
+  },
+};
+
+export const verbs = { msg: msgVerb, agent: agentVerb };
 
 /** fmt "%v" of a []string: "[a b c]" ("[]" for nil). */
 function list(v: readonly string[] | null | undefined): string {
