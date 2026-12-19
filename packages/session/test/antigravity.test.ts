@@ -15,6 +15,7 @@ import {
   antigravityFacts, antigravityDefaultMode, createAntigravityAdapter, createAntigravityRegistration,
 } from '../src/harness/antigravity.ts';
 import { AgyTaskParser, AgyTaskTranslator } from '../src/parse/agy-task.ts';
+import { RecSink } from './parse/helpers.ts';
 import { Tracker, judgeTask } from '../src/supervise/index.ts';
 import { StreamParser, supportsUsage } from '../src/parse/usage.ts';
 import { ContextReader } from '../src/sessionjsonl/contextusage.ts';
@@ -363,7 +364,7 @@ test('ACP catalog projects availableModels into a Catalog and returns null witho
   assert.equal(await none.catalog!(fx.cwd), null);
 });
 
-test('agy task parser: real event frames, snake_case usage, response and denied_actions SUCCESS', () => {
+test('agy task parser: real event frames, snake_case usage, response and denied_actions visibility', () => {
   const frames = [
     { event: 'init', conversation_id: 'c1', init: { model: 'gemini-4-neon-low', cwd: '/w', tools: ['read_file'], permission_mode: 'request-review' } },
     { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 1, state: 'done', step_type: 'user_input' } },
@@ -383,21 +384,40 @@ test('agy task parser: real event frames, snake_case usage, response and denied_
   for (const frame of frames) p.feed(JSON.stringify(frame));
   assert.equal(p.tokens(), 15103);
   assert.equal(p.text(), 'real report');
-  assert.equal(p.error(), '');
+  assert.match(p.error(), /write_file/);
   const fallback = new AgyTaskParser();
   fallback.feed(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'fallback',
     usage: { input_tokens: 14877, output_tokens: 226, cache_read_tokens: 10163, total_tokens: 15103 }, denied_actions: [] } }));
   assert.equal(fallback.tokens(), 15103);
   assert.equal(fallback.error(), '');
+  assert.equal(fallback.text(), 'fallback');
+  const deniedOnly = new AgyTaskParser();
+  deniedOnly.feed(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: '',
+    usage: { input_tokens: 12404, output_tokens: 285 }, denied_actions: [{ tool: 'write_file' }, 'run_command',
+      { name: 'write_file' }, { action: 'delete_knowledge' }] } }));
+  assert.equal(deniedOnly.tokens(), 12689);
+  assert.equal(deniedOnly.text(), '');
+  assert.match(deniedOnly.error(), /write_file.*run_command.*delete_knowledge/);
+  const emptyDenied = new AgyTaskParser();
+  emptyDenied.feed(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'ok',
+    usage: { input_tokens: 1, output_tokens: 1 }, denied_actions: [] } }));
+  assert.equal(emptyDenied.text(), 'ok');
+  assert.equal(emptyDenied.error(), '');
   const sp = new StreamParser('antigravity');
   for (const frame of frames) sp.feed(JSON.stringify(frame));
   assert.equal(sp.tokens(), 15103);
   assert.equal(sp.text(), 'real report');
+  assert.match(sp.error(), /write_file/);
   const cr = new ContextReader('antigravity', () => new Date('2026-01-01T00:00:00Z'));
   let folded = null;
   for (const frame of frames.slice(0, 7)) folded = cr.feed(JSON.stringify(frame));
   assert.equal(folded?.tokens, 15103);
   assert.equal(folded?.model, 'gemini-4-neon-low');
+  const sink = new RecSink();
+  const translator = new AgyTaskTranslator(sink);
+  translator.feed(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ tool: 'write_file' }] } }));
+  translator.feed(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'ok', denied_actions: [] } }));
+  assert.deepEqual(sink.log, ['turn_end:false:Antigravity denied actions: write_file', 'turn_end:true:']);
 });
 
 test('agy task parser: two incremental updates, cumulative result once, repeated final ignored, invalid/zero usage and errors', () => {
@@ -510,7 +530,7 @@ echo '{"type":"result","status":"failed","errors":["upstream down"]}'
   }
 });
 
-test('agy task run uses the real stream-json input and event frames without failing denied_actions', async t => {
+test('agy task run keeps report and usage while making denied_actions visible', async t => {
   const work = await tmp(t);
   const stdin = join(work, 'stdin.txt');
   const bin = await fakeAgy(t, `cat > '${stdin}'
@@ -523,7 +543,7 @@ EOF
 `);
   const facts = { ...harnessFacts, antigravity: { ...antigravityFacts, uses: { ...antigravityFacts.uses, task: true } } };
   const run = await agyRunner(bin, facts).run(new AbortController().signal, { ...spec(work, 20_000), prompt: 'real prompt' });
-  assert.equal(run.err, null);
+  assert.match(run.err?.message ?? '', /denied actions: write_file/);
   assert.deepEqual(run.result, { report: 'real report', tokens: 15103, tokenCapped: false });
   assert.equal(await readFile(stdin, 'utf8'), `${JSON.stringify({ event: 'user', message: { content: 'real prompt' } })}\n`);
 });

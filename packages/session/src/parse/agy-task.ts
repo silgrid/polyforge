@@ -32,6 +32,38 @@ export function agyEventPayload(record: Frame, type: string): Frame {
   return isObject(nested) ? nested : record;
 }
 
+/** The readable names of denied actions in a result, deduplicated in input order. */
+export function agyDeniedActions(holder: unknown): string[] {
+  if (!isObject(holder) || !Array.isArray(holder.denied_actions)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const clean = (value: unknown): string => {
+    if (typeof value !== 'string') return '';
+    const text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+    return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+  };
+  for (const raw of holder.denied_actions) {
+    let name = typeof raw === 'string' ? clean(raw) : '';
+    if (!name && isObject(raw)) {
+      for (const key of ['tool', 'tool_name', 'toolName', 'name', 'action']) {
+        name = clean(raw[key]);
+        if (name) break;
+      }
+    }
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+function deniedMessage(holder: unknown): string {
+  const names = agyDeniedActions(holder);
+  if (names.length) return `Antigravity denied actions: ${names.join(', ')}`;
+  const count = isObject(holder) && Array.isArray(holder.denied_actions) ? holder.denied_actions.length : 0;
+  return count > 0 ? `Antigravity denied ${count} action(s)` : '';
+}
+
 function stepText(step: Frame): string {
   let out = '';
   for (const key of ['text_delta', 'delta', 'text']) if (typeof step[key] === 'string') out += step[key];
@@ -85,11 +117,14 @@ export class AgyTaskParser {
       if (response !== '') this.#resultText = response;
       const status = str(result.status) || str(result.subtype);
       const ok = status === '' || ['success', 'ok', 'completed', 'done'].includes(status.toLowerCase());
+      const denied = deniedMessage(result);
+      let failure = '';
       if (result.is_error === true || value.is_error === true || !ok) {
         const errors = Array.isArray(result.errors) ? result.errors.filter((e): e is string => typeof e === 'string') : [];
-        this.#error = goTrimSpace(str(result.error) || str(value.error)) || goTrimSpace(response)
+        failure = goTrimSpace(str(result.error) || str(value.error)) || goTrimSpace(response)
           || goTrimSpace(errors.join('\n')) || status || 'harness reported a failed result';
       }
+      if (failure !== '' || denied !== '') this.#error = [failure, denied].filter(Boolean).join('; ');
       if (!this.#stepUsage) {
         const total = agyUsageTotal(result);
         if (total > 0) { this.#tokens += total; this.#stepUsage = true; }
@@ -135,11 +170,14 @@ export class AgyTaskTranslator implements Translator {
         const result = agyEventPayload(value, type);
         const status = str(result.status) || str(result.subtype);
         const ok = status === '' || ['success', 'ok', 'completed', 'done'].includes(status.toLowerCase());
-        const failed = result.is_error === true || value.is_error === true || !ok;
+        const denied = deniedMessage(result);
+        const failed = result.is_error === true || value.is_error === true || !ok || denied !== '';
         if (failed) {
           const errors = Array.isArray(result.errors) ? result.errors.filter((e): e is string => typeof e === 'string') : [];
-          this.#sink.turnEnded(false, str(result.error) || str(result.response) || str(result.result)
-            || errors.join('\n') || status || 'harness reported a failed result');
+          const failure = result.is_error === true || value.is_error === true || !ok
+            ? str(result.error) || str(result.response) || str(result.result) || errors.join('\n')
+              || status || 'harness reported a failed result' : '';
+          this.#sink.turnEnded(false, [failure, denied].filter(Boolean).join('; '));
         } else this.#sink.turnEnded(true, '');
         return;
       }

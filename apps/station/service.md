@@ -548,8 +548,10 @@ name. The task path uses `--input-format stream-json --output-format stream-json
 `{event:'user',message:{content}}` with EOF, and parses real `event`/`init`/`step_update`/`result`
 frames (keeping the controlled `type` shape compatible). It sums `step_update.usage`
 `input_tokens + output_tokens` increments, uses the accumulated result usage only as a fallback,
-ignores a repeated final frame, and accepts a `SUCCESS` result with `response` and
-`denied_actions`. Task usage, cancellation, over-limit and no-usage behavior remain controlled
+ignores a repeated final frame, and reports a non-empty `result.denied_actions` as a denial:
+`error()` is non-empty and supervision ends the turn as failed, so a denial with no usable body
+cannot succeed and a partial body keeps its report and token usage while the denial stays visible;
+an empty or absent `denied_actions` with `SUCCESS` stays successful. Task usage, cancellation, over-limit and no-usage behavior remain controlled
 checks; Antigravity facts keep task and draft off because tool restriction enforcement is not yet
 verified, draft chat filters the harness out and keeps a manual-edit hint, and 5d remains disabled.
 

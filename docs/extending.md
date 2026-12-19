@@ -111,8 +111,10 @@ requests that need approval to a human, and refuses approvals on unattended surf
 task path (`packages/session/src/parse/agy-task.ts`, `packages/session/src/task/dispatch.ts`)
 sends one JSON-line user input with EOF and parses the real `event`/`init`/`step_update`/`result`
 stream (keeping the controlled `type` shape compatible) with separate token and context folds;
-ACP usage also accepts `cachedReadTokens`/`cachedWriteTokens`, and model config updates preserve
-selected strength model ids. Task and draft stay off in the facts because tool restriction
+non-empty `result.denied_actions` stays visible as an error (no body cannot succeed, a partial body
+keeps its report and usage), while empty denied_actions with SUCCESS remains successful. ACP usage
+also accepts `cachedReadTokens`/`cachedWriteTokens`, and model config updates preserve selected
+strength model ids. Task and draft stay off in the facts because tool restriction
 enforcement is not yet verified, and draft chat skips the harness with a manual-edit hint.
 
 ### Custom workflow bundles

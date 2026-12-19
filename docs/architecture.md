@@ -185,9 +185,12 @@ updates project strength variants from `availableModels` so a selected strength 
 followed by EOF, and its own parser (`packages/session/src/parse/agy-task.ts`) reads the `event`
 frames with nested `init`/`step_update`/`result` payloads as well as the controlled `type` shape:
 `step_update.usage` `input_tokens + output_tokens` increments are summed, the accumulated
-`result.usage` is used only as a fallback and a repeated final frame is ignored; `result.status`
-`SUCCESS` with `response` and `denied_actions` is accepted, while token limits, stuck/cancel
-handling and context folding stay separate and tasks never use the ACP session decoder.
+`result.usage` is used only as a fallback and a repeated final frame is ignored. A non-empty
+`result.denied_actions` is reported as a denial: it makes `error()` non-empty and the supervision
+translator ends the turn as failed; a result with no usable body cannot succeed, while a partial
+body keeps its report and token usage and still makes the denial visible; an empty or absent
+`denied_actions` with `SUCCESS` stays successful. Token limits, stuck/cancel handling and context
+folding stay separate, and tasks never use the ACP session decoder.
 Antigravity facts keep task and draft disabled because tool restriction enforcement is not yet
 verified, and draft chat filters the harness out by the `draft` capability and keeps a
 manual-edit hint; 5d remains disabled and real permission/tool-restriction behavior remains a
