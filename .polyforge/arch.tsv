@@ -13,7 +13,7 @@ files	packages/files/**	3	workspace identity
 session	packages/session/**	3	settings workspace identity
 messaging	packages/messaging/**	4	hub session identity
 execution	packages/execution/**	5	session workflow workitem memory messaging hub workspace settings identity
-host	packages/host/**	5	settings hub session workspace
+host	packages/host/**	5	settings hub workspace
 ui-kit	packages/ui/src/kit/**	6	-
 ui-session	packages/ui/src/session/**	6	ui-kit session/model
 ui-workitem	packages/ui/src/workitem/**	6	ui-kit workitem/model

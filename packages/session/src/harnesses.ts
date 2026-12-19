@@ -6,7 +6,8 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
-import { candidateHarnesses, compareVersions, harnessFacts, isCandidateHarness, satisfiesRange } from '@polyforge/contract';
+import { candidateHarnesses, compareVersions, harnessFacts, isCandidateHarness, minimumAgyVersion, satisfiesRange,
+  type AgyInstallInput, type AgyInstaller, type AgyInstallResult } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { object as record } from '@polyforge/contract';
 import type { Harness } from './store.ts';
@@ -36,8 +37,8 @@ const labels = Object.fromEntries(candidateHarnesses.map(id => [id, harnessFacts
  * are tested from Pi 1.4.0 on, and Claude Code 2.1.326 is the first that answers `get_context_usage`.
  */
 export const minimumHarnessVersions: Readonly<Record<Harness, string>> = { pi: '1.4.0', claude: '2.1.326' };
-/** The minimum release of the internally tested Antigravity command; it is not a public candidate yet. */
-export const minimumAgyVersion = '1.5.31';
+export { minimumAgyVersion };
+export type { AgyInstallInput, AgyInstallResult, AgyInstaller };
 const antigravityId = 'antigravity' as const;
 const agyCommand = 'agy' as const;
 export type AntigravitySource = 'managed' | 'external';
@@ -46,19 +47,6 @@ export type AntigravityRow = {
   state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; source?: AntigravitySource;
   error?: string; detail?: string; updateStatus?: UpdateResult['updateStatus'] | 'updating'; startedAt?: number;
   progress?: { received: number; total?: number };
-};
-/** The internal port the host's controlled installer satisfies; session never imports host. */
-export type AgyInstallInput = {
-  home: string; workspace: string; signal: AbortSignal; currentVersion?: string;
-  registeredWorkspaces?: () => readonly string[];
-  progress?: (received: number, total?: number) => void;
-};
-export type AgyInstallResult = { version: string; changed: boolean };
-export type AgyInstaller = {
-  /** Whether the command at `command` is a link this installer created. */
-  owns(command: string): boolean;
-  /** Installs or updates the selected package; `currentVersion` makes an unchanged release a no-op. */
-  install(input: AgyInstallInput): Promise<AgyInstallResult>;
 };
 /** The registries Settings names; any other choice is an https address of the owner's. */
 export const npmRegistries = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' } as const;

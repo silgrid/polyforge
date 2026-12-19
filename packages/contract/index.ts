@@ -1,4 +1,5 @@
 export * from './src/contract/index.ts';
+export * from './src/agy.ts';
 export * from './src/contract/candidate.ts';
 export type { ContentFacts, LanePin } from './src/contract/gen/api.ts';
 export * from './src/contract/socket.ts';

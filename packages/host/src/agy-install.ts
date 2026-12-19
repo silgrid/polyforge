@@ -1,11 +1,14 @@
 import { readlinkSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
-import { compareVersions, object as record } from '@polyforge/contract';
+import { agyCommandEnv, compareVersions, minimumAgyVersion, object as record,
+  type AgyInstaller, type AgyInstallInput, type AgyInstallResult } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { runFile, StepFailure } from '@polyforge/kernel';
-import { agyCommandEnv, type AgyInstaller, type AgyInstallInput, type AgyInstallResult } from '@polyforge/session/service';
 import { download, fetchBytes, megabytes, redactedTail, runLong, seconds, type Origin } from './tool-install.ts';
+
+export { minimumAgyVersion };
+export type { AgyInstaller };
 
 function fail(message: string, detail?: string): never {
   throw new StepFailure('agy-install', message, detail);
@@ -16,7 +19,6 @@ function fail(message: string, detail?: string): never {
 // the managed directory and ~/.local/bin/agy switch atomically. A failure leaves the previous installation in place.
 // The command is agy; antigravity is the harness id this installer serves internally until the public option exists.
 // The manifest's platform keys are a controlled contract until a real manifest is verified.
-export const minimumAgyVersion = '1.5.31';
 export const agyCommandName = 'agy';
 export const agyManagedLink = '../share/pf-antigravity/current/agy';
 const scratchPrefix = '.pf-agy-';

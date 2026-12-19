@@ -1,3 +1,5 @@
+import { agyCommandEnv as agyCommandEnvFrom, agyManagedEnv, withAgyEnv } from '@polyforge/contract';
+
 // env.ts — the step environment's allow-list.
 // It filters the station's own environment at the one place a step or task process's environment is built
 // (stepenv.ts stepEnv).
@@ -56,21 +58,7 @@ export function daemonEnvAllowed(name: string): boolean {
 
 const allowedNames: ReadonlySet<string> = new Set(daemonEnvNames);
 
-// Antigravity's managed command environment. The daemon allow-list above is deliberately unchanged: these two
-// switches are explicit additions on every managed agy launch (interactive sessions and the butler, steps, tasks,
-// login/status/logout, version probes and the model catalog), never inherited merely because the daemon has them.
-// Antigravity keeps its login in files under the shared HOME, so interactive sessions, the butler, steps and tasks
-// all see the same login and no token is copied; the same HOME also means its global instructions, plugins, hooks
-// and skills are visible to runs, including steps, unless a future release provides a narrower isolation.
-export const agyManagedEnv: Readonly<Record<string, string>> = Object.freeze({
-  AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
-  AGY_CLI_DISABLE_AUTO_UPDATE: '1',
-});
-
-/** Appends the managed agy switches last so an inherited or caller value cannot turn them off. */
-export function withAgyEnv<T extends Record<string, string | undefined>>(env: T): T & Readonly<Record<string, string>> {
-  return { ...env, ...agyManagedEnv };
-}
+export { agyManagedEnv, withAgyEnv };
 
 /**
  * The environment of a directly started managed agy command (login/status/logout, version probe, model catalog):
@@ -78,13 +66,7 @@ export function withAgyEnv<T extends Record<string, string | undefined>>(env: T)
  */
 export function agyCommandEnv(base: NodeJS.ProcessEnv = process.env,
   additions: Readonly<Record<string, string>> = {}): Record<string, string> {
-  const env: NodeJS.ProcessEnv = { ...base };
-  for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'CLAUDECODE']) delete env[name];
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries({ ...env, ...additions })) {
-    if (value !== undefined) out[name] = value;
-  }
-  return Object.assign(out, agyManagedEnv);
+  return agyCommandEnvFrom(base, additions);
 }
 
 /** The sorted, deduplicated variable names of environ (KEY=VALUE entries) — names only, never a value. */
