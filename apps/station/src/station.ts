@@ -250,9 +250,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames,
     engineIssue: config.engineDown, skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const launch = runtime?.launch;
-  const services = stationServices({ state, workspace, adapters,
-    stepAdapters: { ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
-      ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin) }) },
+  const stepAdapters: Partial<Record<Harness, Adapter>> = {
+    ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
+    ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin) }),
+  };
+  const services = stationServices({ state, workspace, adapters, stepAdapters,
     limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
     workspaceFor(session) {
       const refusal = fileReadOnly(session.cwd);

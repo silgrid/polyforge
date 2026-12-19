@@ -2,7 +2,7 @@
 // point, read from and written to the settings package's session-defaults file, projected for the settings page.
 // HttpError became PfError when this moved from the station (placement P7): the route maps by code.
 
-import { claudeEfforts, isCandidateHarness as isHarness, piEfforts, providerLabel, sameModel } from '@polyforge/contract';
+import { candidateHarnesses, harnessFacts, isCandidateHarness as isHarness, providerLabel, sameModel } from '@polyforge/contract';
 import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
 import { loadSessionDefaults, saveSessionDefaults } from '@polyforge/settings/service';
 import { PfError } from '@polyforge/kernel';
@@ -12,7 +12,7 @@ import { permissionChoice, permissionPresets, permissionRefusal, postedAccess, s
 import type { Adapter } from './adapters/types.ts';
 
 type AccessCapability = Awaited<ReturnType<NonNullable<Adapter['accessCapability']>>>;
-const harnesses = ['pi', 'claude'] as const;
+const harnesses = candidateHarnesses;
 const nativeChoice = { value: '', label: '沿用原生默认值' };
 const effortLabels: Readonly<Record<string, string>> = {
   off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
@@ -30,7 +30,7 @@ function modelValue(model: ModelRef): string {
 
 function supportedEfforts(harness: Harness, catalog: Catalog | null, model = catalog?.defaultModel): string[] {
   const levels = model && catalog?.models.find(row => sameModel(row, model))?.efforts;
-  return (harness === 'pi' ? piEfforts : claudeEfforts).filter(level => levels?.includes(level));
+  return [...harnessFacts[harness].efforts].filter(level => levels?.includes(level));
 }
 
 function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
@@ -41,44 +41,56 @@ function unsupportedEffort() {
   return new PfError('HTTP-409', '主机未报告当前模型支持此 Effort。');
 }
 
-function validateRuntimeEfforts(adapters: Record<Harness, Adapter>): Record<Harness, Adapter> {
-  const { pi, claude } = adapters;
-  return {
-    pi: {
-      ...pi,
-      async start(input) {
-        const { model, effort } = input.requested ?? {};
-        if (!effort) return pi.start(input);
-        // A native resume can select a transcript model instead of the catalog default.
-        const runtime = await pi.start({ ...input, requested: model ? { model } : undefined });
-        try {
-          if (!runtime.configure) throw unsupportedEffort();
-          // Pi refreshes its active model and supported levels after an options request.
-          if (!runtime.options?.().efforts) await runtime.configure({});
-          if (!piEfforts.includes(effort) || !runtime.options?.().efforts?.includes(effort)) throw unsupportedEffort();
+function wrapEffort(harness: Harness, adapter: Adapter): Adapter {
+  const timing = harnessFacts[harness].model.effortTiming;
+  switch (timing) {
+    case 'runtime':
+      return {
+        ...adapter,
+        async start(input) {
+          const { model, effort } = input.requested ?? {};
+          if (!effort) return adapter.start(input);
+          // A native resume can select a transcript model instead of the catalog default.
+          const runtime = await adapter.start({ ...input, requested: model ? { model } : undefined });
+          try {
+            if (!runtime.configure) throw unsupportedEffort();
+            // The runtime refreshes its active model and supported levels after an options request.
+            if (!runtime.options?.().efforts) await runtime.configure({});
+            if (!harnessFacts[harness].efforts.includes(effort) || !runtime.options?.().efforts?.includes(effort)) throw unsupportedEffort();
+            input.authorizePermissionApplication?.();
+            await runtime.configure({ effort });
+            return runtime;
+          } catch (error) {
+            runtime.close();
+            throw error;
+          }
+        },
+      };
+    case 'catalog':
+      return {
+        ...adapter,
+        async start(input) {
+          const { model, effort } = input.requested ?? {};
+          if (!effort) return adapter.start(input);
+          const catalog = await readCatalog(adapter, input.cwd);
+          const effectiveModel = model ?? catalog?.defaultModel;
+          if (!effectiveModel || !supportedEfforts(harness, catalog, effectiveModel).includes(effort)) throw unsupportedEffort();
           input.authorizePermissionApplication?.();
-          await runtime.configure({ effort });
-          return runtime;
-        } catch (error) {
-          runtime.close();
-          throw error;
-        }
-      },
-    },
-    claude: {
-      ...claude,
-      async start(input) {
-        const { model, effort } = input.requested ?? {};
-        if (!effort) return claude.start(input);
-        const catalog = await readCatalog(claude, input.cwd);
-        const effectiveModel = model ?? catalog?.defaultModel;
-        if (!effectiveModel || !supportedEfforts('claude', catalog, effectiveModel).includes(effort)) throw unsupportedEffort();
-        input.authorizePermissionApplication?.();
-        // Claude takes Effort at launch. Bind it to the verified model.
-        return claude.start(model ? input : { ...input, requested: { model: effectiveModel, effort } });
-      },
-    },
-  };
+          // This harness takes Effort at launch. Bind it to the verified model.
+          return adapter.start(model ? input : { ...input, requested: { model: effectiveModel, effort } });
+        },
+      };
+    default: {
+      const unhandled: never = timing;
+      throw new Error(`Unhandled effort timing: ${String(unhandled)}`);
+    }
+  }
+}
+
+function validateRuntimeEfforts(adapters: Record<Harness, Adapter>): Record<Harness, Adapter> {
+  const out = {} as Record<Harness, Adapter>;
+  for (const harness of harnesses) out[harness] = wrapEffort(harness, adapters[harness]);
+  return out;
 }
 
 function project(harness: Harness, defaults: Defaults | undefined, { catalog, access }: Capability,
@@ -87,7 +99,7 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
   const effort = defaults?.requested?.effort;
   const nativeModel = catalog?.models.find(row => sameModel(row, catalog.defaultModel));
   const modelLabel = ({ name, id, provider }: ModelRef & { name?: string }) => {
-    const suffix = (harness === 'pi' ? providerLabel(provider, piGatewayNames) : undefined) ?? provider;
+    const suffix = (harnessFacts[harness].model.requiresProvider ? providerLabel(provider, piGatewayNames) : undefined) ?? provider;
     return `${name ?? id}${suffix ? ` · ${suffix}` : ''}`;
   };
   const models = new Map((catalog?.models ?? []).map(row => [modelValue(row), { value: modelValue(row), label: modelLabel(row) }]));

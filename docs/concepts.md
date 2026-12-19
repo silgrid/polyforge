@@ -103,9 +103,13 @@ item that reported it a source).
 
 A unit of work named by a lane. A session step gives a Pi or Claude agent
 the lane, its own brief, previous handoffs and any note from the butler.
-The agent uses its own shell with a restricted environment. A tool step
-calls sync, publish or merge directly. If sync needs help with a conflict,
-the butler can open its conflict brief as a session.
+A session step reads the workspace `AGENTS.md` (Pi directly in its working
+directory; Claude Code through the step brief) and the repository's own
+rules; the global `AGENTS.md` in Settings is for interactive sessions and
+is not read by steps or tasks. The agent uses its own shell with a
+restricted environment. A tool step calls sync, publish or merge directly.
+If sync needs help with a conflict, the butler can open its conflict brief
+as a session.
 
 ### Result delivery
 

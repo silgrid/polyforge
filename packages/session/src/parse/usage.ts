@@ -9,6 +9,7 @@
 //
 // Tokens are numbers (Go int64; exact up to 2^53).
 
+import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
 import { goFits, goShapeFits, goTrimSpace, type GoKind, type GoShape } from './gojson.ts';
 
 const harnessPi = 'pi';
@@ -18,9 +19,9 @@ type Obj = Record<string, unknown>;
 const num = (value: unknown): number => typeof value === 'number' ? value : 0;
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
-/** Go SupportsUsage: whether a harness reports token usage on its streamed output (pi and claude do). */
+/** Go SupportsUsage: whether a harness reports token usage on its streamed output. */
 export function supportsUsage(h: string): boolean {
-  return h === harnessPi || h === harnessClaude;
+  return isCandidateHarness(h) && harnessFacts[h].features.usage;
 }
 
 // Go piUsage: pi reports the per-call components; the fresh part is uncached input, output and newly written cache.
@@ -56,22 +57,29 @@ export class StreamParser {
   #piDeltas = ''; // fallback when no message_end text arrives
 
   constructor(harness: string) {
+    if (harness !== harnessPi && harness !== harnessClaude) throw new Error(`Unsupported usage protocol: ${harness}`);
     this.#harness = harness;
   }
 
   /** The usage seen so far (pi includes the unflushed turn). */
   tokens(): number {
-    return this.#harness === harnessPi ? this.#total + this.#turnMax : this.#total;
+    if (this.#harness === harnessPi) return this.#total + this.#turnMax;
+    if (this.#harness === harnessClaude) return this.#total;
+    return 0;
   }
 
   /** The captured assistant text so far. */
   text(): string {
-    if (this.#harness === harnessPi) {
-      if (this.#piTurns.length > 0) return goTrimSpace(this.#piTurns.join('\n\n'));
-      return goTrimSpace(this.#piDeltas);
+    switch (this.#harness) {
+      case harnessPi:
+        if (this.#piTurns.length > 0) return goTrimSpace(this.#piTurns.join('\n\n'));
+        return goTrimSpace(this.#piDeltas);
+      case harnessClaude:
+        if (goTrimSpace(this.#claudeResult) !== '') return goTrimSpace(this.#claudeResult);
+        return goTrimSpace(this.#claudeAssistant.join('\n\n'));
+      default:
+        return '';
     }
-    if (goTrimSpace(this.#claudeResult) !== '') return goTrimSpace(this.#claudeResult);
-    return goTrimSpace(this.#claudeAssistant.join('\n\n'));
   }
 
   /** Consumes one JSONL record (a malformed one is ignored). */
@@ -80,8 +88,11 @@ export class StreamParser {
     if (text === '' || text[0] !== '{') return;
     let rec: unknown;
     try { rec = JSON.parse(text); } catch { return; }
-    if (this.#harness === harnessPi) this.#feedPi(rec);
-    else this.#feedClaude(rec);
+    switch (this.#harness) {
+      case harnessPi: this.#feedPi(rec); return;
+      case harnessClaude: this.#feedClaude(rec); return;
+      default: return;
+    }
   }
 
   #feedPi(value: unknown): void {

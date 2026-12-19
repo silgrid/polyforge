@@ -5,7 +5,7 @@ import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/exe
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
+import { createClaudeAdapter, createHarnesses, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/service';
 import { piVariables, type Config } from '@polyforge/settings/service';
 import { assembleCalls } from './assemble.ts';
 import { createEngine, EngineRefusal, type EngineHost, type EngineLaunch, type EngineOptions } from './engine/index.ts';
@@ -32,7 +32,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
   const roots = workspaceRootsOf(file);
   const harnesses = createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const piEnv = () => piVariables(config.state);
-  const adapters = {
+  const adapters: Record<Harness, Adapter> = {
     pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv, roots),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };

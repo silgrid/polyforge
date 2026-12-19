@@ -354,8 +354,9 @@ export class ContextReader {
   #fold: PiFold | ClaudeFold;
   readonly #now: () => Date;
 
-  /** A reader for the given harness: "claude", or pi's stream format for anything else. */
+  /** A reader for one stream protocol: "claude" or "pi"; any other harness is refused. */
   constructor(harness: string, now: () => Date = () => new Date()) {
+    if (harness !== 'claude' && harness !== 'pi') throw new Error(`Unsupported context protocol: ${harness}`);
     this.#claude = harness === 'claude';
     this.#fold = this.#claude ? new ClaudeFold() : new PiFold();
     this.#now = now;

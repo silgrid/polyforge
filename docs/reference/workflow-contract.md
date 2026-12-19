@@ -67,6 +67,13 @@ of a return or wisdom of a release rule.
 The session driver launches a step with an allowlisted environment and a
 local dispatch token, not the AIHub key. Use the harness shell for project
 tools. The station does not capture a user's interactive shell environment.
+A session step reads the workspace `AGENTS.md` from its working directory:
+Pi steps load it natively while retaining their independent agent
+directory, skill and tool restrictions; Claude Code steps keep their
+isolation flags and receive the workspace rules once in the step brief.
+Repository-local `AGENTS.md` files are still read by the agent inside each
+repository. Global instructions in Settings are not loaded by steps or
+tasks.
 A step can use `pf step recall`, `pf step remember`, `pf step memory`,
 `pf step note`, `pf step followup`, `pf step env deploy` and the granted
 hub operations in its own scope. Send a question to the project butler,

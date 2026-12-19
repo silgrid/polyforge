@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { candidateString, readCandidate } from '@polyforge/contract';
+import { candidateString, harnessFacts, readCandidate, type CandidateHarness } from '@polyforge/contract';
 import { claudeIsolationEnv } from '@polyforge/contract/host';
 import { PfError, errorText, startErrorText } from '@polyforge/kernel';
 import { launchEnvironment } from './driver.ts';
@@ -14,7 +14,7 @@ export type DraftChatRequest = {
   prompt: string;
   cwd: string;
   signal: AbortSignal;
-  executable(harness: 'pi' | 'claude'): string | undefined;
+  executable(harness: CandidateHarness): string | undefined;
   baseEnv: NodeJS.ProcessEnv;
   state: string;
   variables?: Readonly<Record<string, string>>;
@@ -23,26 +23,39 @@ export type DraftChatRequest = {
 
 export type DraftChatResult = { text: string; candidate: string };
 
-type Candidate = { harness: 'pi' | 'claude'; model: string; effort: string };
+type Candidate = { harness: CandidateHarness; model: string; effort: string };
 const DefaultTimeoutMs = 120_000;
 const TerminateBoundMs = 5_000;
 
 function buildArgs(candidate: Candidate, system: string): string[] {
   const model = ['--model', candidate.model];
   const effort = effortArgs(candidate) ?? [];
-  if (candidate.harness === 'claude') {
-    return ['-p', ...claudeIsolationArgs(), '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
-      ...model, ...effort, ...claudeToolArgs(''), '--system-prompt', system];
+  switch (candidate.harness) {
+    case 'claude':
+      return ['-p', ...claudeIsolationArgs(), '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
+        ...model, ...effort, ...claudeToolArgs(''), '--system-prompt', system];
+    case 'pi':
+      return ['-p', '--mode', 'json', '--no-session', '--offline', '--no-extensions', '--no-approve', '--no-mcp',
+        '--no-skills', '--no-prompt-templates', '--no-tools', '--no-context-files',
+        ...model, ...effort, '--system-prompt', system];
+    default: {
+      const unhandled: never = candidate.harness;
+      throw new Error(`Unsupported draft harness: ${String(unhandled)}`);
+    }
   }
-  return ['-p', '--mode', 'json', '--no-session', '--offline', '--no-extensions', '--no-approve', '--no-mcp',
-    '--no-skills', '--no-prompt-templates', '--no-tools', '--no-context-files',
-    ...model, ...effort, '--system-prompt', system];
 }
 
-function buildEnv(harness: 'pi' | 'claude', baseEnv: NodeJS.ProcessEnv, additions: Record<string, string>,
+function buildEnv(harness: CandidateHarness, baseEnv: NodeJS.ProcessEnv, additions: Record<string, string>,
   variables?: Readonly<Record<string, string>>): Record<string, string> {
   const env = launchEnvironment(harness, { kind: 'task', env: additions, secrets: [] }, baseEnv, variables);
-  return harness === 'claude' ? withEnv(env, claudeIsolationEnv()) : env;
+  switch (harness) {
+    case 'claude': return withEnv(env, claudeIsolationEnv());
+    case 'pi': return env;
+    default: {
+      const unhandled: never = harness;
+      throw new Error(`Unsupported draft harness: ${String(unhandled)}`);
+    }
+  }
 }
 
 type IsolatedState = { additions: Record<string, string>; cleanup(): Promise<void> };
@@ -87,7 +100,7 @@ function contentText(content: unknown): string | undefined {
 }
 
 class OutputParser {
-  readonly harness: 'pi' | 'claude';
+  readonly harness: CandidateHarness;
   mode: 'unknown' | 'json' | 'text' = 'unknown';
   textLines: string[] = [];
   turns: string[] = [];
@@ -99,7 +112,7 @@ class OutputParser {
   turnError: string | null = null;
   malformed: string | null = null;
 
-  constructor(harness: 'pi' | 'claude') {
+  constructor(harness: CandidateHarness) {
     this.harness = harness;
   }
 
@@ -123,8 +136,11 @@ class OutputParser {
       this.malformed = snippet(trimmed);
       return;
     }
-    if (this.harness === 'pi') this.feedPi(value);
-    else this.feedClaude(value);
+    switch (this.harness) {
+      case 'pi': this.feedPi(value); return;
+      case 'claude': this.feedClaude(value); return;
+      default: return;
+    }
   }
 
   feedPi(value: Record<string, unknown>): void {
@@ -191,14 +207,19 @@ class OutputParser {
 
   text(): string {
     if (this.mode === 'text') return this.textLines.join('\n').trim();
-    if (this.harness === 'claude' && this.resultText.trim() !== '') return this.resultText.trim();
-    if (this.harness === 'pi') {
-      const text = this.piTurnEnd ?? this.piMessageEnd ?? this.piAgentEnd;
-      if (text !== null && text.trim() !== '') return text.trim();
-      return this.deltas.trim();
+    switch (this.harness) {
+      case 'claude':
+        if (this.resultText.trim() !== '') return this.resultText.trim();
+        if (this.turns.length > 0) return this.turns.join('\n\n').trim();
+        return this.deltas.trim();
+      case 'pi': {
+        const text = this.piTurnEnd ?? this.piMessageEnd ?? this.piAgentEnd;
+        if (text !== null && text.trim() !== '') return text.trim();
+        return this.deltas.trim();
+      }
+      default:
+        return this.deltas.trim();
     }
-    if (this.turns.length > 0) return this.turns.join('\n\n').trim();
-    return this.deltas.trim();
   }
 
   error(): string | null {
@@ -291,6 +312,10 @@ export async function draftChat(request: DraftChatRequest): Promise<DraftChatRes
         continue;
       }
       const candidate: Candidate = { harness: read.harness, model: read.model, effort: read.effort };
+      if (!harnessFacts[candidate.harness].uses.draft) {
+        failures.push(`${candidateString(candidate)}（harness 不支持草稿对话）`);
+        continue;
+      }
       const label = candidateString(candidate);
       let bin: string | undefined;
       try {

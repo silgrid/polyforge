@@ -23,6 +23,19 @@ Use the project's step settings for model choices. `pf submit --models`
 selects candidates at submission. `pf override` changes an individual
 work item, not the workspace defaults.
 
+### Harness facts and lookup
+
+Harness ids, display names, commands, effort levels, supported uses and
+static capabilities are declared once in `harnessFacts`
+(`packages/contract/src/candidate.ts`). Runtime lookup is
+`resolveHarness` in `packages/session/src/harness/registry.ts`: an unknown
+id, an unsupported use or a missing adapter is refused instead of falling
+back to another harness. The build registers the closed set `pi` and
+`claude`; adding another harness needs its facts, adapters, protocol
+parsers/translators, task and draft implementations, environment and
+permission rules, settings and UI wiring, installation and login support,
+not just a new id. Native protocol details stay in the adapters.
+
 ### Host default chain
 
 Select defaults in Settings when the project has no more specific list.
@@ -45,10 +58,13 @@ itself does not register a workspace.
 The station owns host concurrency and timeout defaults. Use the host
 settings; there is no separate workflow daemon to configure or launch.
 
-### Claude binary
+### Harness installations and Step rules
 
-Configure the Claude Code harness on the host, not in a lane brief. Check
-availability with `pf doctor`.
+Configure Pi and Claude Code installations and their global instructions on
+the host, not in a lane brief. Check availability with `pf doctor`.
+Work-item steps read the workspace `AGENTS.md`; Pi steps do so directly,
+and Claude Code steps receive it once in the step brief while keeping their
+isolation flags. Repository rules remain in each repository's `AGENTS.md`.
 
 ### Custom workflow bundles
 

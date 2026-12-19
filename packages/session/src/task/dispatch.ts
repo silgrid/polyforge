@@ -4,7 +4,8 @@ import { claudeIsolationEnv } from '@polyforge/contract/host';
 import { realpath } from 'node:fs/promises';
 import type { protocol } from '../../../contract/index.ts';
 import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
-import { candidateString, effortArgs, of as harnessOf, type Candidate } from '../harness/index.ts';
+import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
+import { candidateString, effortArgs, type Candidate } from '../harness/index.ts';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import { attachOnce, type Stdio } from '../frame/index.ts';
 import { ClaudeTranslator, PiTranslator, StreamParser, supportsUsage } from '../parse/index.ts';
@@ -21,6 +22,12 @@ import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 /** Go's harness names (common/harness). */
 const harnessClaude = 'claude';
 const harnessPi = 'pi';
+
+function taskHarness(name: string): CandidateHarness {
+  const id = name === '' ? harnessPi : name;
+  if (!isCandidateHarness(id)) throw new PfError('', `Unsupported task harness: ${name}`);
+  return id;
+}
 
 /** Go's cmd.WaitDelay and the teardown bound of a killed run: the group gets SIGTERM, then SIGKILL after this. */
 const terminateBoundMs = 5_000;
@@ -194,11 +201,19 @@ export class ExecRunner implements Runner {
   /** Go bin: the resolved executable of harness h (looked up on the station's PATH). */
   bin(h: string): Promise<string> {
     const path = this.#base().PATH ?? '';
-    if (h === harnessClaude) {
-      const b = this.options.claudeBin?.() ?? '';
-      return resolveBin(b !== '' ? b : harnessClaude, path);
+    const id = taskHarness(h);
+    switch (id) {
+      case harnessClaude: {
+        const b = this.options.claudeBin?.() ?? '';
+        return resolveBin(b !== '' ? b : harnessClaude, path);
+      }
+      case harnessPi:
+        return resolveBin(this.options.piBin !== '' ? this.options.piBin : harnessPi, path);
+      default: {
+        const unhandled: never = id;
+        return Promise.reject(new PfError('', `Unsupported task harness: ${String(unhandled)}`));
+      }
     }
-    return resolveBin(this.options.piBin !== '' ? this.options.piBin : harnessPi, path);
   }
 
   /**
@@ -207,7 +222,7 @@ export class ExecRunner implements Runner {
    * claudeConfigDir rejects; pi: `-p --mode json --no-session --tools <TaskPiTools> --model <m>` and the effort.
    */
   async innerArgv(c: Candidate): Promise<string[]> {
-    const h = harnessOf(c.harness);
+    const h = taskHarness(c.harness);
     const bin = await this.bin(h);
     if (h === harnessClaude) await readClaudeSettingsEnv(this.options.claudeConfigDir);
     return [bin, ...taskArgs(c)];
@@ -231,7 +246,7 @@ export class ExecRunner implements Runner {
     if (o.nodeCompileCacheDir) additions[EnvNodeCompileCache] = o.nodeCompileCacheDir;
     if (o.workspaceRoots) additions.PF_STATION_WORKSPACES = JSON.stringify(o.workspaceRoots());
     const env = taskEnvironment(spec.candidate, this.#base(), additions, o.envSecrets?.(),
-      harnessOf(spec.candidate.harness) === harnessPi ? o.piEnv?.() : undefined);
+      taskHarness(spec.candidate.harness) === harnessPi ? o.piEnv?.() : undefined);
     return { bin: bin!, args, cwd: spec.workDir, env };
   }
 
@@ -241,9 +256,9 @@ export class ExecRunner implements Runner {
    * beside the run) and the context tracker; a cap or a verdict kills the process group.
    */
   async run(signal: AbortSignal, spec: RunSpec, progress?: ((tokens: number) => void) | null): Promise<RunOutcome> {
-    const h = harnessOf(spec.candidate.harness);
     const c = spec.candidate;
-    if (!supportsUsage(h)) {
+    const raw = c.harness === '' ? harnessPi : c.harness;
+    if (!isCandidateHarness(raw) || !supportsUsage(raw)) {
       return { result: noResult(), err: new PfError('', `candidate ${candidateString(c)} cannot report token usage, so a task cannot start on it`) };
     }
     if (signal.aborted) return { result: noResult(), err: new PfError('', 'context canceled') };
@@ -264,22 +279,36 @@ export class ExecRunner implements Runner {
 export function taskArgs(c: Candidate): string[] {
   const model = c.model ? ['--model', c.model] : [];
   const effort = effortArgs(c) ?? [];
-  if (harnessOf(c.harness) === harnessClaude) {
-    return ['-p', ...claudeIsolationArgs(), '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
-      '--include-partial-messages', ...model, ...effort, ...claudeToolArgs(TaskClaudeTools)];
+  const id = taskHarness(c.harness);
+  switch (id) {
+    case harnessClaude:
+      return ['-p', ...claudeIsolationArgs(), '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
+        '--include-partial-messages', ...model, ...effort, ...claudeToolArgs(TaskClaudeTools)];
+    case harnessPi:
+      return ['-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, ...model, ...effort];
+    default: {
+      const unhandled: never = id;
+      throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
+    }
   }
-  return ['-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, ...model, ...effort];
 }
 
 export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Readonly<Record<string, string>>,
   secrets?: readonly string[], variables?: Readonly<Record<string, string>>) {
-  const harness = harnessOf(c.harness) === harnessClaude ? 'claude' : 'pi';
+  const harness = taskHarness(c.harness);
   // The station's own POLYFORGE_CONFIG_DIR reaches the task's pf as an addition: a task's pf loads the
   // configuration and its identity falls back to config.hub, while stepEnv strips every inherited POLYFORGE_*.
   const configDir = base.POLYFORGE_CONFIG_DIR;
   const additions = { ...(configDir ? { POLYFORGE_CONFIG_DIR: configDir } : {}), ...env };
   const filtered = launchEnvironment(harness, { kind: 'task', env: additions, secrets }, base, variables);
-  return harness === 'claude' ? withEnv(filtered, claudeIsolationEnv()) : filtered;
+  switch (harness) {
+    case harnessClaude: return withEnv(filtered, claudeIsolationEnv());
+    case harnessPi: return filtered;
+    default: {
+      const unhandled: never = harness;
+      throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
+    }
+  }
 }
 
 type Attempt = Pick<RunSpec, 'candidate' | 'prompt' | 'maxTokens' | 'taskID' | 'limits' | 'onContext'>;
@@ -287,13 +316,21 @@ type Attempt = Pick<RunSpec, 'candidate' | 'prompt' | 'maxTokens' | 'taskID' | '
 export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCmd,
   progress?: ((tokens: number) => void) | null, classify?: ExecRunnerOptions['classify']): Promise<RunOutcome> {
     const c = spec.candidate;
-    const h = harnessOf(c.harness);
+    const h = taskHarness(c.harness);
     const parser = new StreamParser(h);
     const contexts = new ContextReader(h);
     // the stuck detection: the tracker the step lane's translator feeds, judged beside the run
     const limits = fillDefaults(spec.limits);
     const tracker = new Tracker(1);
-    const translator = h === harnessClaude ? new ClaudeTranslator(tracker) : new PiTranslator(tracker);
+    let translator: ClaudeTranslator | PiTranslator;
+    switch (h) {
+      case harnessClaude: translator = new ClaudeTranslator(tracker); break;
+      case harnessPi: translator = new PiTranslator(tracker); break;
+      default: {
+        const unhandled: never = h;
+        throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
+      }
+    }
     const silenceMs = silenceFor(limits, translator.granularity());
     tracker.begin({
       kind: 'step_started', step: 'task', spawnN: 1, model: c.model, harness: h, startedAt: new Date(),

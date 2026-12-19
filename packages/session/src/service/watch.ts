@@ -26,7 +26,15 @@ export function watchTurn(harness: Harness, limits: TurnLimits, notify: (event: 
       super.modelOutput(kind);
     }
   }(1);
-  const translator = harness === 'pi' ? new PiTranslator(tracker) : new ClaudeTranslator(tracker);
+  let translator: PiTranslator | ClaudeTranslator;
+  switch (harness) {
+    case 'pi': translator = new PiTranslator(tracker); break;
+    case 'claude': translator = new ClaudeTranslator(tracker); break;
+    default: {
+      const unhandled: never = harness;
+      throw new Error(`Unsupported harness protocol: ${String(unhandled)}`);
+    }
+  }
   const silenceMs = silenceFor(defaults, translator.granularity());
   tracker.begin({ kind: 'step_started', step: '', spawnN: 1, harness, thresholds: { silenceMs, toolMs, stepTimeoutMs } });
 

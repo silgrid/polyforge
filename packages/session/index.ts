@@ -21,6 +21,7 @@ import { watchTurn, type TurnLimits, type WatchEvent } from './src/service/watch
 import { classifyExitFacts } from './src/task/classify.ts';
 import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
+import { createHarnessRegistry } from './src/harness/registry.ts';
 
 export type { Adapter, ImageAttachment, RuntimeInput, Runtime } from './src/adapters/types.ts';
 export type { Harness, Session, ButlerSessionKey } from './src/store.ts';
@@ -59,6 +60,7 @@ export { stepEnvVars, reapOrphans } from './src/runtime/proc/index.ts';
 export { claudeConfigDir, stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
 export { type TurnLimits };
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
+export { createHarnessRegistry, resolveHarness } from './src/harness/registry.ts';
 export { stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { journalBytes, journalEvents } from './src/host.ts';
 export { SessionStore } from './src/store.ts';
@@ -135,6 +137,7 @@ export async function cleanupDispatch(wiID: string, env: Dispatch['env']) {
 
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
+  const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters);
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -175,7 +178,9 @@ export function sessions(options: SessionOptions) {
     if ((item.dispatch ?? 'interactive') !== profile.kind) throw new PfError('', 'Session profile required.');
     const current = live.get(id);
     if (current) return current;
-    const adapter = (item.dispatch && options.stepAdapters?.[item.harness]) ?? options.adapters[item.harness];
+    const resolved = harnessRegistry.resolve(item.harness, item.dispatch ? 'step' : butler ? 'butler' : 'interactive');
+    if (!resolved.ok) throw new PfError('', resolved.refusal);
+    const adapter = resolved.adapter;
     let exitCause: string | undefined;
     const driver: Adapter = { ...adapter, async start(input) {
       if (profile.kind === 'interactive') return adapter.start({ ...input, env: butler ? {
@@ -191,15 +196,24 @@ export function sessions(options: SessionOptions) {
       const { commandPath, stationPath, stepAgent } = profile;
       if (commandPath) {
         const pfDir = await harnessDir('pf', stationPath);
-        const binary = (await adapter.taskLaunch?.())?.binary ?? item.harness;
+        const binary = (await adapter.taskLaunch?.())?.binary ?? resolved.facts.command;
         env.PATH = await stepPath({ commandPath, pfDir }, binary, stationPath);
       }
-      if (item.harness === 'pi') {
-        env.PI_CODING_AGENT_DIR = stepAgentDir(stepAgent ?? { harnessRoot: options.state });
-        if (stepAgent) await refreshStepAgentDir(stepAgent);
-        else await mkdir(env.PI_CODING_AGENT_DIR, { recursive: true, mode: 0o700 });
-      } else Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()),
-        Number(env.PF_TOOL_WINDOW_MS) || 0, false)); // A host limit is not a lane override of the default.
+      switch (item.harness) {
+        case 'pi':
+          env.PI_CODING_AGENT_DIR = stepAgentDir(stepAgent ?? { harnessRoot: options.state });
+          if (stepAgent) await refreshStepAgentDir(stepAgent);
+          else await mkdir(env.PI_CODING_AGENT_DIR, { recursive: true, mode: 0o700 });
+          break;
+        case 'claude':
+          Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()),
+            Number(env.PF_TOOL_WINDOW_MS) || 0, false)); // A host limit is not a lane override of the default.
+          break;
+        default: {
+          const unhandled: never = item.harness;
+          throw new PfError('', `Unsupported harness: ${String(unhandled)}`);
+        }
+      }
       return adapter.start({ ...input, dispatch: { ...profile, env }, onRecord: line => watches.get(id)?.feed(line),
         onEvent(event) {
           // A failed provider call can have no content blocks for history to keep.

@@ -79,6 +79,33 @@ components across clients. `apps/station` assembles services and mounts the
 faces. `apps/pf` parses arguments and renders responses. `apps/desktop`
 hosts the client, and `apps/hostop` owns host operations.
 
+### Harnesses and model candidates
+
+Static harness facts live once in `packages/contract/src/candidate.ts`:
+`CandidateHarness` is the closed id set, and `harnessFacts` records each
+harness's display name, command, effort levels, supported uses
+(`interactive`, `step`, `butler`, `task`, `draft`), install and login kind,
+model shape and static features. `readCandidate` remains the single reader
+of `<harness>:<model>[:<effort>]`; `readPicks`, `modelRef`, defaults and
+catalogs take the harness id and consult those facts. Runtime resolution
+lives in `packages/session/src/harness/registry.ts`: callers ask
+`resolve(id, use, adapters, stepAdapters)` and receive the adapter and facts
+or an explicit refusal for an unknown id, unsupported use or missing
+adapter; there is no default-to-Pi or default-to-Claude branch. Native
+protocol details remain in each adapter: Pi RPC with its extensions and
+policy, Claude Code stream-json with its settings and permission rules.
+The session and task pathways select protocol parsers, translators and
+environment tables explicitly rather than treating every non-Claude harness
+as Pi. The current build registers `pi` and `claude` only.
+
+Session steps read the workspace `AGENTS.md` from their working directory;
+Pi steps omit `--no-context-files` (keeping their independent agent
+directory, skill and tool restrictions), while Claude Code steps keep their
+isolation flags and receive the workspace rules once in the step brief.
+Repository-local rules are still read by the step inside each repository.
+Global instructions edited in Settings remain for interactive sessions and
+are not read by steps or tasks.
+
 ## Execution model
 
 1. **Assemble.** The station shares one event bus, session service, mailbox

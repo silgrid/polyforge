@@ -170,8 +170,12 @@ A project uses the serving Cell's loaded config, not another hub's mapping.
 #### Models and parameters
 
 Candidates name the harness, model and optional effort (`<harness>:<model>[:<effort>]`).
-Keep the order and do not repeat candidates. A step uses its own `models`,
-otherwise the project's `models`, otherwise `host.default_models`.
+The registered harness ids and their accepted effort levels come from the
+single facts table (`harnessFacts` in `@polyforge/contract`); currently
+`pi` and `claude` are registered, and an unknown prefix or an effort the
+harness does not accept is refused. Keep the order and do not repeat
+candidates. A step uses its own `models`, otherwise the project's `models`,
+otherwise `host.default_models`.
 `pf submit --models` replaces the project and step lists for that ticket.
 A ticket's explicit `pf override` model list wins for the named step's
 next dispatch. It does not change the model of a running conversation.

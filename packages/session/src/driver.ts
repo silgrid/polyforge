@@ -26,15 +26,30 @@ export type Dispatch = {
 export type EnvPolicy = Dispatch | { kind: 'interactive'; env?: Readonly<Record<string, string>> };
 
 type TaskPolicy = Pick<Dispatch, 'env' | 'secrets'> & { kind: 'task' };
+const interactiveEnvDenied: Readonly<Record<Harness, readonly string[]>> = {
+  pi: ['PF_PI_POLICY', 'PF_PI_POLICY_NONCE'],
+  claude: ['CLAUDECODE', 'NODE_ENV', 'TMUX', 'TMUX_PANE'],
+};
+
 export function launchEnvironment(harness: Harness, profile: TaskPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>): Record<string, string>;
 export function launchEnvironment(harness: Harness, profile: EnvPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>): NodeJS.ProcessEnv;
 export function launchEnvironment(harness: Harness, profile: EnvPolicy | TaskPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>) {
+  let owner: Record<string, string> = {};
+  switch (harness) {
+    case 'pi': owner = ownerEnv(variables); break;
+    case 'claude': break;
+    default: {
+      const unhandled: never = harness;
+      throw new Error(`Unsupported harness environment: ${String(unhandled)}`);
+    }
+  }
   if (profile.kind !== 'interactive') return stepEnv({
-    base, secrets: profile.secrets ?? [], additions: { ...(harness === 'pi' ? ownerEnv(variables) : {}), ...profile.env },
+    base, secrets: profile.secrets ?? [], additions: { ...owner, ...profile.env },
   });
   const env = { ...base };
-  for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR',
-    ...(harness === 'pi' ? ['PF_PI_POLICY', 'PF_PI_POLICY_NONCE'] : ['CLAUDECODE', 'NODE_ENV', 'TMUX', 'TMUX_PANE'])]) delete env[name];
+  const denied = interactiveEnvDenied[harness];
+  if (!denied) throw new Error(`Unsupported harness environment: ${String(harness)}`);
+  for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR', ...denied]) delete env[name];
   return { ...env, ...variables, ...profile.env };
 }
 

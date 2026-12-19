@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { cleanupDispatch, conciseRule, type Dispatch, type Start, type StepAccess } from '@polyforge/session/service';
-import { modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';import type { ProjectSettings as Project } from '@polyforge/settings';
+import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
+import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { Mailbox, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
 import { write } from '@polyforge/kernel';
@@ -48,7 +49,9 @@ function stepCandidate(options: StartOptions, run: Run, step: string, explicit?:
   const picks = candidatePicksOf(candidate);
   if (picks === undefined || !modelRef(picks.requested.model)) throw new Error('Invalid session model candidate');
   if (options.candidate) return options.candidate(name, run, step);
-  if (candidate.harness === 'pi' && picks.requested.model.provider === undefined) throw new Error('Pi candidate requires provider/model');
+  if (harnessFacts[candidate.harness].model.requiresProvider && picks.requested.model.provider === undefined) {
+    throw new Error(`${harnessFacts[candidate.harness].displayName} candidate requires provider/model`);
+  }
   return picks;
 }
 

@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
-import { compareVersions, satisfiesRange } from '@polyforge/contract';
+import { candidateHarnesses, compareVersions, harnessFacts, satisfiesRange } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { object as record } from '@polyforge/contract';
 import type { Harness } from './store.ts';
@@ -28,8 +28,8 @@ import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
 // npm is the host's chosen registry (Settings → Harness → npm 源, kept in <state>/harness-registry.json): npmmirror by
 // default, the official registry, or an https address of the owner's. npm installs the release's spec from the chosen
 // registry and verifies what it downloads against that registry's own integrity.
-const ids = ['pi', 'claude'] as const;
-const labels = { pi: 'Pi', claude: 'Claude Code' } as const;
+const ids = candidateHarnesses;
+const labels = Object.fromEntries(candidateHarnesses.map(id => [id, harnessFacts[id].displayName])) as Readonly<Record<Harness, string>>;
 /**
  * The oldest supported release of each harness, within its major version (Pi 1.x, Claude Code 2.x): the adapters
  * are tested from Pi 1.4.0 on, and Claude Code 2.1.326 is the first that answers `get_context_usage`.

@@ -146,8 +146,8 @@ test('the fold consumes a pi message_end with a message only; anything else on t
   assert.deepEqual(r.feed('{"type":"message_end","message":{"a" : 1}}'), { tokens: 0, tokensKnown: true, model: '', at });
   assert.deepEqual(r.feed('{"type":"message_end","timestamp":5,"message":{}}'), null, 'a record whose timestamp is not a string is refused');
   assert.deepEqual(r.feed('{"type":"assistant","message":{}}'), null, 'a pi assistant record is not a message_end');
-  // anything but claude reads the pi fold
-  assert.deepEqual(new ContextReader('task-other', now).feed('{"type":"message_end","message":{}}')?.at, at);
+  // an unknown protocol is refused instead of being read as pi
+  assert.throws(() => new ContextReader('task-other', now), /Unsupported context protocol/);
 });
 
 test('the fold consumes claude assistant and system records, stamped with their own time or the receive time', T, () => {

@@ -17,7 +17,7 @@
 import { instantNanos as parseRFC3339Nano } from '../record-time.ts';
 import { cli, formatTime } from '../../../contract/index.ts';
 import { PfError, errorText, abortableSleep } from '@polyforge/kernel';
-import { conciseRule, of as harnessOf, parseCandidate, taskProhibitedActions } from '../harness/index.ts';
+import { conciseRule, parseCandidate, taskProhibitedActions } from '../harness/index.ts';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/workspace';
 import { supportsUsage } from '../parse/index.ts';
 import { failover, transientBackoff, transientCause, type Defaults } from '../supervise/index.ts';
@@ -279,7 +279,7 @@ export class Manager {
     const cands = await this.cfg.resolve(spec.project);
     for (const c of cands) {
       const pc = parseCandidate(c);
-      if (!supportsUsage(harnessOf(pc.harness))) throw new PfError('', `task spawn refused: candidate ${c} cannot report token usage`);
+      if (!supportsUsage(pc.harness)) throw new PfError('', `task spawn refused: candidate ${c} cannot report token usage`);
     }
     spec.candidates = cands;
     const dir = await this.cfg.workDir(spec.project);
