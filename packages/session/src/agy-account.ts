@@ -20,7 +20,7 @@ const sensitiveParamRe = /token|secret|password|credential|api_?key/i;
 // account details, echoes or credentials and is otherwise never copied or logged.
 function loginLink(output: string): string | undefined {
   const text = stripVTControlCharacters(output);
-  for (const [candidate] of text.matchAll(/https:\/\/[^\s<>"'\x00-\x1f\x7f]{1,2048}(?=\s|$)/g)) {
+  for (const [candidate] of text.matchAll(/https:\/\/[^\s<>"'\x00-\x1f\x7f]{1,2048}(?=\s)/g)) {
     let url: URL;
     try { url = new URL(candidate); } catch { continue; }
     if (url.protocol !== 'https:' || url.username || url.password || url.hash || !loginHostRe.test(url.hostname)) continue;
@@ -60,6 +60,7 @@ export class AgyAccount {
   private login?: Login;
   private statusRun?: { child: ChildProcess; result: Promise<Data> };
   private logoutRun?: { child: ChildProcess; result: Promise<void> };
+  private statusEpoch = 0;
 
   private readonly ownerActive: (token: string) => boolean;
   private readonly loginTimeoutMs: number;
@@ -76,15 +77,21 @@ export class AgyAccount {
 
   /** Login state comes from `agy login --status` exit status (0 signed in, 1 signed out); stdout is ignored. */
   status(): Promise<Data> {
+    if (this.logoutRun) {
+      const run = this.logoutRun;
+      return run.result.catch(() => {}).then(() => this.status());
+    }
     if (this.statusRun) return this.statusRun.result;
     const binary = this.select();
     if (!binary) return Promise.resolve({ available: false, loggedIn: null, reason: unavailable });
     let child!: ChildProcess;
+    const epoch = this.statusEpoch;
     const result = new Promise<Data>(resolve => {
       child = execFile(binary, ['login', '--status'], {
         env: agyCommandEnv(), timeout: statusTimeoutMs, maxBuffer: maxOutputBytes, killSignal: 'SIGKILL',
       }, error => {
-        this.statusRun = undefined;
+        if (this.statusRun?.child === child) this.statusRun = undefined;
+        if (epoch !== this.statusEpoch) { resolve({ available: true, loggedIn: null, reason: '无法读取 Antigravity 账号状态。' }); return; }
         const code = (error as { code?: number | string | null } | null)?.code;
         if (!error) { resolve({ available: true, loggedIn: true }); return; }
         if (code === 1) { resolve({ available: true, loggedIn: false }); return; }
@@ -138,11 +145,20 @@ export class AgyAccount {
     return snapshot(login);
   }
 
+  private invalidateStatus(): void {
+    this.statusEpoch++;
+    const run = this.statusRun;
+    this.statusRun = undefined;
+    run?.child.kill('SIGKILL');
+  }
+
   private async logout(): Promise<Data> {
     if (this.login && !this.login.exited) throw failure(409, '另一次 Antigravity 登录仍在进行。');
     if (this.logoutRun) throw failure(409, 'Antigravity 正在退出登录。');
     const binary = this.select();
     if (!binary) throw failure(503, unavailable);
+    const staleLogin = this.login;
+    this.invalidateStatus();
     let child!: ChildProcess;
     const result = new Promise<void>((resolve, reject) => {
       child = execFile(binary, ['logout'], {
@@ -156,10 +172,12 @@ export class AgyAccount {
     this.logoutRun = { child, result };
     try { await result; }
     catch { throw failure(502, '无法退出 Antigravity 登录。'); }
+    if (staleLogin && this.login === staleLogin) this.forget(staleLogin);
     return this.status();
   }
 
   private start(owner: string) {
+    if (this.logoutRun) throw failure(409, 'Antigravity 正在退出登录，暂时不能开始登录。');
     const current = this.login;
     if (current && !current.exited) {
       if (current.state === 'running' && current.owner === owner) return snapshot(current);

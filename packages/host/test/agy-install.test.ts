@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -23,12 +23,12 @@ async function scratch(t: TestContext) {
   return { root, home, workspace };
 }
 
-async function packageBytes(root: string, version: string, options: { binary?: string; output?: string } = {}) {
+async function packageBytes(root: string, version: string, options: { binary?: string; output?: string; exit?: number } = {}) {
   const dir = join(root, `pkg-${++serial}`);
   const binary = options.binary ?? 'agy';
   const file = join(dir, binary);
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `#!/bin/sh\nprintf "${options.output ?? version}\\n"\n`, { mode: 0o755 });
+  await writeFile(file, `#!/bin/sh\nprintf "${options.output ?? version}\\n"\n${options.exit !== undefined ? `exit ${options.exit}\n` : ''}`, { mode: 0o755 });
   const archive = join(root, `pkg-${serial}.tar.gz`);
   await run('tar', ['-czf', archive, '-C', dir, binary]);
   return readFile(archive);
@@ -107,4 +107,57 @@ test('selects the controlled manifest package by platform and arch and refuses u
     request: fakeFetch(bytes, { seen }).request });
   assert.equal((await arm64.install({ home: join(root, 'arm64'), workspace, signal: new AbortController().signal })).version, '1.5.31');
   assert.deepEqual(seen.slice(-1), ['https://downloads.example.test/arm64.tgz']);
+});
+
+test('uses the call-time workspace scope for conflicts and keeps the previous install on refusal', async t => {
+  const { root, home, workspace: safe } = await scratch(t);
+  const first = await packageBytes(root, '1.5.31');
+  const second = await packageBytes(root, '1.6.0');
+  let payload = first;
+  let manifest = manifestFor('1.5.31', first);
+  const request = (async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await fakeFetch(payload).request(input, init);
+    return response;
+  }) as typeof fetch;
+  const installer = createAgyInstaller({ workspace: root, home, manifest: () => manifest, request });
+  const allowed = await installer.install({ home, workspace: safe, signal: new AbortController().signal });
+  assert.deepEqual(allowed, { version: '1.5.31', changed: true });
+  const current = join(home, '.local/share/pf-antigravity/current');
+  const oldCurrent = await readlink(current);
+  manifest = manifestFor('1.6.0', second);
+  payload = second;
+  const conflict = await failures(installer.install({ home, workspace: safe,
+    registeredWorkspaces: () => [root], signal: new AbortController().signal }));
+  assert.match(conflict.message, /Antigravity 的安装目录 ~\/\.local 必须在工作空间/);
+  assert.equal(await readlink(current), oldCurrent);
+  assert.equal((await run(join(home, '.local/bin/agy'), ['--version'])).stdout.trim(), '1.5.31');
+  const updated = await installer.install({ home, workspace: safe, registeredWorkspaces: () => [safe],
+    signal: new AbortController().signal });
+  assert.deepEqual(updated, { version: '1.6.0', changed: true });
+  assert.equal((await readdir(join(home, '.local'))).filter(name => name.startsWith('.pf-agy-')).length, 0);
+});
+
+test('refuses a matching version probe that exits non-zero and keeps the previous install usable', async t => {
+  const { root, home, workspace } = await scratch(t);
+  const first = await packageBytes(root, '1.5.31');
+  const bad = await packageBytes(root, '1.6.0', { exit: 1 });
+  let payload = first;
+  let manifest = manifestFor('1.5.31', first);
+  const request = (async (input: string | URL | Request, init?: RequestInit) => fakeFetch(payload).request(input, init)) as typeof fetch;
+  const installer = createAgyInstaller({ workspace, home, manifest: () => manifest, request });
+  assert.deepEqual(await installer.install({ home, workspace, signal: new AbortController().signal }),
+    { version: '1.5.31', changed: true });
+  const current = join(home, '.local/share/pf-antigravity/current');
+  const versions = join(home, '.local/share/pf-antigravity/versions');
+  const oldCurrent = await readlink(current);
+  const countBefore = (await readdir(versions)).length;
+  manifest = manifestFor('1.6.0', bad);
+  payload = bad;
+  const error = await failures(installer.install({ home, workspace, currentVersion: '1.5.31',
+    signal: new AbortController().signal }));
+  assert.match(error.message, /检查 Antigravity 版本失败（退出码 1）/);
+  assert.equal(await readlink(current), oldCurrent);
+  assert.equal((await run(join(home, '.local/bin/agy'), ['--version'])).stdout.trim(), '1.5.31');
+  assert.equal((await readdir(versions)).length, countBefore);
+  assert.equal((await readdir(join(home, '.local'))).filter(name => name.startsWith('.pf-agy-')).length, 0);
 });

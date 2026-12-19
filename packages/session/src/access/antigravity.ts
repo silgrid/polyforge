@@ -38,33 +38,43 @@ function toolArgs(toolCall: Record<string, unknown>): Record<string, unknown> {
   if (isObj(args)) return args;
   if (typeof args === 'string') {
     try { const parsed: unknown = JSON.parse(args); if (isObj(parsed)) return parsed; } catch { /* plain repr */ }
-    const command = /command\s*[:=]\s*['"]([^'"]+)['"]/.exec(args)?.[1] ??
-      /(?:path|file)\s*[:=]\s*['"]([^'"]+)['"]/.exec(args)?.[1];
+    const command = /(?:CommandLine|command|cmd)\s*[:=]\s*['"]([^'"]+)['"]/i.exec(args)?.[1] ??
+      /(?:Path|path|file)\s*[:=]\s*['"]([^'"]+)['"]/i.exec(args)?.[1];
     if (command) return { command };
   }
   return {};
 }
 
 function toolPath(args: Record<string, unknown>): string {
-  for (const key of ['path', 'file_path', 'filePath', 'target_file', 'targetFile', 'file', 'filename', 'dir']) {
+  for (const key of ['Path', 'path', 'file_path', 'filePath', 'target_file', 'targetFile', 'file', 'filename', 'dir']) {
     if (typeof args[key] === 'string' && args[key] !== '') return args[key] as string;
+  }
+  for (const [key, value] of Object.entries(args)) {
+    if (/^(?:path|file_path|filepath|target_file|targetfile|file|filename|dir)$/i.test(key) && typeof value === 'string' && value !== '') return value;
   }
   return '';
 }
 
 function toolCommand(args: Record<string, unknown>): string {
-  for (const key of ['command', 'cmd', 'script']) {
+  for (const key of ['CommandLine', 'command', 'cmd', 'script']) {
     if (typeof args[key] === 'string') return args[key] as string;
     if (Array.isArray(args[key])) return (args[key] as unknown[]).map(str).join(' ');
+  }
+  for (const [key, value] of Object.entries(args)) {
+    if (!/^(?:commandline|command|cmd|script)$/i.test(key)) continue;
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(str).join(' ');
   }
   return '';
 }
 
+function within(root: string, target: string): boolean {
+  return target === root || target.startsWith(root.endsWith('/') ? root : `${root}/`);
+}
+
 function insideWorkspace(cwd: string, target: string): boolean {
   if (target === '') return false;
-  const root = posix.resolve(cwd);
-  const resolved = posix.resolve(cwd, target);
-  return resolved === root || resolved.startsWith(root.endsWith('/') ? root : `${root}/`);
+  return within(posix.resolve(cwd), posix.resolve(cwd, target));
 }
 
 /** How a tool call classifies: read, write, execute, web or unknown. */
@@ -84,6 +94,7 @@ function hit(command: string, actions: readonly Action[]) {
 
 /** Evaluate one permission request against the effective session point or Step declaration. */
 export function agyPermission(ctx: AcpPermissionContext): AcpPermissionDecision {
+  if (ctx.step && (ctx.step.network ?? 'off') !== 'open') return 'deny';
   const ask = (): AcpPermissionDecision => ctx.unattended ? 'deny' : 'confirm';
   const access = ctx.step
     ? { autonomy: 'full' as const, files: ctx.step.files ?? 'any', network: ctx.step.network ?? 'off',
@@ -93,8 +104,13 @@ export function agyPermission(ctx: AcpPermissionContext): AcpPermissionDecision 
   if (kind === 'web') return access.network === 'open' ? 'allow' : 'deny';
   if (kind === 'read') return 'allow';
   if (kind === 'write') {
-    if (access.files === 'read-only') return 'deny';
-    if (access.files === 'workspace' && !insideWorkspace(ctx.cwd, toolPath(toolArgs(ctx.toolCall)))) return 'deny';
+    const target = toolPath(toolArgs(ctx.toolCall));
+    if (access.files === 'read-only') {
+      if (!ctx.step || !insideWorkspace(ctx.cwd, target)) return 'deny';
+      const repos = posix.resolve(ctx.cwd, 'repos');
+      return within(repos, posix.resolve(ctx.cwd, target)) ? 'deny' : 'allow';
+    }
+    if (access.files === 'workspace' && !insideWorkspace(ctx.cwd, target)) return 'deny';
     if (ctx.step) return 'allow';
     return access.autonomy === 'ask' ? ask() : 'allow';
   }

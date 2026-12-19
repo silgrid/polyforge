@@ -106,11 +106,19 @@ export class AgyTaskTranslator implements Translator {
     try { value = JSON.parse(text); } catch { return; }
     if (!isObject(value)) return;
     switch (str(value.type)) {
-      case 'init': case 'step_update': {
+      case 'init': {
+        this.#sink.alive();
+        this.#sink.waitingModel();
+        return;
+      }
+      case 'step_update': {
         const step = stepView(value);
         const chunk = stepText(step);
         if (chunk !== '') this.#sink.modelOutput(OutputText);
-        else this.#sink.alive();
+        else {
+          this.#sink.alive();
+          this.#sink.waitingModel();
+        }
         return;
       }
       case 'result': {

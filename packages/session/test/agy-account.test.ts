@@ -122,6 +122,54 @@ test('login shows only the official URL, accepts one private code, refreshes sta
   assert.equal(logged.some(line => line.includes(secret) || line.includes('fixture-code')), false);
 });
 
+test('chunked login output waits for the complete official URL without exposing a truncated link', async t => {
+  const fx = await fixture(t, 'split-url');
+  const account = accountFor(fx.binary, owner => owner === 'owner');
+  t.after(() => account.close());
+  const started = await account.action('owner', { action: 'start' });
+  const prompted = await waitFor(async () => account.get('owner', started.id), current => String(current.output).includes(link));
+  assert.equal(prompted.output, `请打开 Antigravity 官方链接，把授权码粘贴到这里。\n${link}\n`);
+  assert.doesNotMatch(String(prompted.output), /access_token|fixture-secret|evil\.test/);
+  assert.notEqual(prompted.output, `请打开 Antigravity 官方链接，把授权码粘贴到这里。\n${link.slice(0, link.indexOf('&code_challenge'))}\n`);
+  await account.action('owner', { action: 'cancel', id: started.id });
+});
+
+test('logout rejects a concurrent login, clears the finished login id and keeps status fresh', { timeout: 15_000 }, async t => {
+  const fx = await fixture(t);
+  const account = accountFor(fx.binary, () => true);
+  t.after(() => account.close());
+  await writeFile(join(fx.root, 'state'), 'signed-in\n');
+  const done = await account.action('owner', { action: 'start' });
+  await waitFor(async () => account.get('owner', done.id), current => String(current.output).includes(link));
+  await account.action('owner', { action: 'input', id: done.id, input: 'fixture-code' });
+  await waitFor(async () => account.get('owner', done.id), current => current.state === 'done');
+  fx.mode('logout-slow');
+  const loggingOut = account.action('owner', { action: 'logout' });
+  await assert.rejects(() => account.action('owner', { action: 'start' }), /正在退出登录/);
+  const loggedOut = await loggingOut;
+  assert.deepEqual(loggedOut, { available: true, loggedIn: false });
+  assert.throws(() => account.get('owner', done.id), /未找到此次 Antigravity 登录/);
+  await assert.rejects(() => account.action('owner', { action: 'cancel', id: done.id }), /未找到此次 Antigravity 登录/);
+  fx.mode('');
+  const next = await account.action('owner', { action: 'start' });
+  assert.notEqual(next.id, done.id);
+  await account.action('owner', { action: 'cancel', id: next.id });
+});
+
+test('logout invalidates an in-flight status so it cannot return the previous signed-in state', async t => {
+  const fx = await fixture(t);
+  const account = accountFor(fx.binary);
+  t.after(() => account.close());
+  await writeFile(join(fx.root, 'state'), 'signed-in\n');
+  fx.mode('status-stale');
+  const pending = account.status();
+  await waitFor(async () => (await fx.calls()).some(call => call.opcode === 'status'), Boolean);
+  fx.mode('');
+  assert.deepEqual(await account.action('owner', { action: 'logout' }), { available: true, loggedIn: false });
+  assert.notEqual((await pending).loggedIn, true);
+  assert.deepEqual(await account.status(), { available: true, loggedIn: false });
+});
+
 test('cancel, owner, shutdown, deadline, output limit and startup failure settle the child', { timeout: 15_000 }, async t => {
   const fx = await fixture(t);
   let active = true;

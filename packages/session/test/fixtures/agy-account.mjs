@@ -24,6 +24,14 @@ const link = 'https://antigravity.google/oauth/authorize?response_type=code&clie
 
 if (args.length === 2 && args[0] === 'login' && args[1] === '--status') {
   record('status');
+  if (mode === 'status-stale') {
+    const wasSigned = signedIn();
+    setTimeout(() => {
+      process.stdout.write(`fixture-secret ${wasSigned ? 'signed in' : 'signed out'}\n`);
+      process.exit(wasSigned ? 0 : 1);
+    }, 300);
+    await new Promise(() => {});
+  }
   if (mode === 'invalid-status') {
     process.stdout.write('fixture-secret\n');
     process.exit(2);
@@ -41,6 +49,14 @@ if (args.length === 2 && args[0] === 'login' && args[1] === '--status') {
 }
 if (args.length === 1 && args[0] === 'logout') {
   record('logout');
+  if (mode === 'logout-slow') {
+    setTimeout(() => {
+      rmSync(state, { force: true });
+      process.stdout.write('fixture-secret logged out\n');
+      process.exit(0);
+    }, 250);
+    await new Promise(() => {});
+  }
   if (mode === 'logout-fail') {
     process.stdout.write('fixture-secret\n');
     process.exit(1);
@@ -59,6 +75,12 @@ writeFileSync(process.env.PF_AGY_ACCOUNT_FIXTURE_PID, String(process.pid));
 process.stdout.write(`Bearer fixture-secret\n${link}&access_token=fixture-secret\nhttps://evil.test/login\n`);
 if (mode === 'flood') {
   process.stdout.write('fixture-secret'.repeat(10_000));
+} else if (mode === 'split-url') {
+  const cut = link.indexOf('&code_challenge');
+  process.stdout.write(`Visit: ${link.slice(0, cut)}`);
+  setTimeout(() => {
+    process.stdout.write(`${link.slice(cut)}\nPaste authorization code > `);
+  }, 20);
 } else {
   process.stdout.write(`Visit: \x1b]8;;${link}\x1b\\${link.slice(0, 40)}`);
   setTimeout(() => {

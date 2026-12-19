@@ -4,10 +4,11 @@
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { PfError } from '@polyforge/kernel';
-import type { RuntimeOptions, SessionCommand } from '@polyforge/contract';
+import type { Catalog, CatalogModel, RuntimeOptions, SessionCommand } from '@polyforge/contract';
 import { attachAcp, type AcpFrames, type AcpId, type AcpMessage, type AcpRequest, type AcpResponse } from '../frame/index.ts';
 import {
   acpCommands, acpContentText, acpPromptResult, acpResultUsage, acpTool, acpToolContent, acpUpdateOf, acpUsageUpdate,
@@ -46,6 +47,8 @@ export interface AcpPolicy {
   stepRefusal?(access: StepAccess): string | undefined;
   /** Launch additions when the access point was accepted (vendor rules supplied by registration). */
   launch?(input: RuntimeInput): { args?: readonly string[]; env?: Readonly<Record<string, string>> } | undefined;
+  /** Full child environment for a policy-configured launch; absent keeps the generic merge. */
+  environment?(input: RuntimeInput, extra: Readonly<Record<string, string>>): Record<string, string>;
   /** Extra session/new and session/resume fields (vendor metadata such as system prompt append). */
   sessionParams?(input: RuntimeInput): Record<string, unknown> | undefined;
   /** Default mode applied after the session is established (when the agent advertises modes). */
@@ -141,7 +144,8 @@ function resultObject(method: string, response: AcpResponse): Record<string, unk
   return response.result;
 }
 
-async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapterOptions): Promise<Runtime> {
+async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapterOptions,
+  observe?: (catalog: Catalog | null) => void): Promise<Runtime> {
   const mapping = await readMapping(input.stateDir);
   if (!mapping) {
     if (await hasHistory(input.stateDir)) {
@@ -176,11 +180,14 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   } else {
     activeAccess = input.access ?? allowAll;
   }
+  const unattended = step || input.env?.PF_ACTOR === 'butler';
   const policyLaunch = options.policy?.launch?.(input);
   const policyEnv = policyLaunch?.env ?? {};
-  const env = step
-    ? stepEnv({ base: process.env, secrets: input.dispatch?.secrets ?? [], additions: { ...options.env, ...policyEnv, ...input.dispatch?.env } })
-    : { ...process.env, ...options.env, ...input.env, ...policyEnv };
+  const env = options.policy?.environment
+    ? options.policy.environment(input, options.env ?? {})
+    : step
+      ? stepEnv({ base: process.env, secrets: input.dispatch?.secrets ?? [], additions: { ...options.env, ...policyEnv, ...input.dispatch?.env } })
+      : { ...process.env, ...options.env, ...input.env, ...policyEnv };
   const command = await select();
   if (!command) throw new Error('ACP executable not found.');
   const child = spawn(command, [...(options.args ?? []), ...(policyLaunch?.args ?? [])], { cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -232,6 +239,21 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     }
   }
 
+  function catalogOf(reply: Record<string, unknown>): Catalog | null {
+    const models = isRecord(reply.models) ? reply.models : null;
+    if (!models || !Array.isArray(models.availableModels)) return null;
+    const rows: CatalogModel[] = [];
+    for (const raw of models.availableModels) {
+      if (!isRecord(raw) || typeof raw.modelId !== 'string' || !raw.modelId.trim()) continue;
+      const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name : raw.modelId;
+      rows.push({ id: raw.modelId, name });
+    }
+    if (!rows.length) return null;
+    const current = typeof models.currentModelId === 'string' && rows.some(row => row.id === models.currentModelId)
+      ? models.currentModelId : rows[0]!.id;
+    return { models: rows, defaultModel: { id: current } };
+  }
+
   function applySession(reply: Record<string, unknown>): void {
     modelsSupported = false;
     modesSupported = false;
@@ -246,6 +268,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       if (typeof modes.currentModeId === 'string' && modes.currentModeId) modeId = modes.currentModeId;
     }
     applyConfigOptionsList(reply.configOptions);
+    observe?.(catalogOf(reply));
   }
 
   function emitUsage(): void {
@@ -452,20 +475,20 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       return;
     }
     const toolCall = isRecord(params.toolCall) ? params.toolCall : {};
-    const describe = (kind: string) => parsedOptions.find(o => o.kind.includes(kind)) ?? parsedOptions.find(o => o.name.toLowerCase().includes(kind));
-    const respondWith = (pick: AcpPermissionOption | undefined) => {
-      const result = pick
-        ? { outcome: { outcome: 'selected', optionId: pick.optionId } }
+    const pick = (kind: 'allow_once' | 'reject_once') => parsedOptions.find(o => o.kind === kind);
+    const respondWith = (option: AcpPermissionOption | undefined) => {
+      const result = option
+        ? { outcome: { outcome: 'selected', optionId: option.optionId } }
         : { outcome: { outcome: 'cancelled' } };
       void frames.respond(message.id, result).catch(error => { if (!closing && !exited) fail(error); });
     };
     if (options.policy?.permission) {
       const decision = options.policy.permission({
         access: activeAccess, ...(activeStep ? { step: activeStep } : {}),
-        unattended: step, cwd: input.cwd, toolCall, options: parsedOptions,
+        unattended, cwd: input.cwd, toolCall, options: parsedOptions,
       });
-      if (decision === 'allow') { respondWith(describe('allow')); return; }
-      if (decision === 'deny') { respondWith(describe('reject')); return; }
+      if (decision === 'allow') { respondWith(pick('allow_once')); return; }
+      if (decision === 'deny' || (decision === 'confirm' && unattended)) { respondWith(pick('reject_once')); return; }
     }
     const subject = str(toolCall.title) || str(toolCall.kind) || '工具';
     const id = `acp-permission:${randomUUID()}`;
@@ -762,6 +785,20 @@ export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions =
       refusal: access => sameAccess(access, allowAll) ? undefined : options.policy!.sessionRefusal!(access),
     }) } : {}),
     available: async () => !!await select(),
+    catalog: async cwd => {
+      const dir = await mkdtemp(join(tmpdir(), 'pf-acp-catalog-'));
+      let runtime: Runtime | undefined;
+      let found: Catalog | null = null;
+      try {
+        runtime = await start({ id: 'acp-catalog', cwd, stateDir: join(dir, 'state'), access: allowAll,
+          onEvent() {}, onExit() {} }, select, options, value => { found = value; });
+        return found;
+      } catch { return null; }
+      finally {
+        if (runtime) await Promise.resolve(runtime.close()).catch(() => {});
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
+    },
     start: input => start(input, select, options),
   };
 }

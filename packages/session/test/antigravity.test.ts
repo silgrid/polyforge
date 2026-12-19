@@ -1,6 +1,6 @@
 // Internal Antigravity policy, task stream-json and registration tests: controlled fixtures only, no real agy/account.
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -14,7 +14,8 @@ import {
 import {
   antigravityFacts, antigravityDefaultMode, createAntigravityAdapter, createAntigravityRegistration,
 } from '../src/harness/antigravity.ts';
-import { AgyTaskParser } from '../src/parse/agy-task.ts';
+import { AgyTaskParser, AgyTaskTranslator } from '../src/parse/agy-task.ts';
+import { Tracker, judgeTask } from '../src/supervise/index.ts';
 import { StreamParser, supportsUsage } from '../src/parse/usage.ts';
 import { ContextReader } from '../src/sessionjsonl/contextusage.ts';
 import { ExecRunner, Manager, Store, type RunSpec } from '../src/task/index.ts';
@@ -36,6 +37,13 @@ async function fakeAgy(t: TestContext, body: string): Promise<string> {
   const bin = join(dir, 'agy');
   await writeFile(bin, '#!/bin/sh\n' + body, { mode: 0o755 });
   return bin;
+}
+
+async function acpFixture(t: TestContext) {
+  const root = await tmp(t, 'pf-agy-acp-');
+  const cwd = join(root, 'work'); const bin = join(root, 'acp.mjs'); const log = join(root, 'fixture.jsonl');
+  await mkdir(cwd); await copyFile(fixture, bin); await chmod(bin, 0o755);
+  return { root, cwd, bin, log };
 }
 
 function spec(workDir: string, maxTokens = 1000, extra: Partial<RunSpec> = {}): RunSpec {
@@ -103,6 +111,58 @@ test('access policy: network off refused for session and default Step; explicit 
   assert.equal(agyPermission({ ...ctx(guard, { kind: 'execute', rawInput: { command: 'pf step' } }), ...step }), 'allow');
 });
 
+test('agy permission reads real tool fields and limits read-only Step writes to capsule artifacts', () => {
+  const guard = presets.guard;
+  const check = (kind: string, rawInput: Record<string, unknown>, files: 'workspace' | 'read-only' = 'workspace') =>
+    agyPermission({ access: guard, step: { network: 'open', files }, cwd: '/caps', options: [], unattended: true,
+      toolCall: { kind, rawInput } });
+  assert.equal(check('execute', { CommandLine: 'pf step note' }), 'allow');
+  assert.equal(check('edit', { Path: '/caps/artifacts/a.txt', Content: 'fixture' }), 'allow');
+  assert.equal(check('edit', { path: 'artifacts/a.txt' }, 'read-only'), 'allow');
+  assert.equal(check('edit', { Path: '/caps/artifacts/a.txt' }, 'read-only'), 'allow');
+  assert.equal(check('edit', { path: 'repos/app/a.txt' }, 'read-only'), 'deny');
+  assert.equal(check('edit', { Path: '/caps/repos/app/a.txt' }, 'read-only'), 'deny');
+  assert.equal(check('edit', { path: '../outside.txt' }, 'read-only'), 'deny');
+  assert.equal(check('edit', { path: '/outside.txt' }, 'read-only'), 'deny');
+  assert.equal(agyPermission({ access: guard, step: { network: 'open', files: 'workspace', deny: ['push'] },
+    cwd: '/caps', options: [], unattended: true, toolCall: { kind: 'execute', rawInput: { CommandLine: 'git push' } } }), 'deny');
+  const session = (access: Parameters<typeof agyPermission>[0]['access'], rawInput: Record<string, unknown>, kind = 'edit') =>
+    agyPermission({ access, cwd: '/caps', options: [], unattended: false, toolCall: { kind, rawInput } });
+  assert.equal(session(normalize({ files: 'read-only' }), { Path: '/caps/artifacts/a.txt' }), 'deny');
+  assert.equal(session(normalize({ network: 'off' }), {}, 'search_web'), 'deny');
+  assert.equal(check('execute', { CommandLine: 'pf step note' }, 'workspace'), 'allow');
+  assert.equal(agyPermission({ access: guard, step: { network: 'off', files: 'read-only' }, cwd: '/caps',
+    options: [], unattended: true, toolCall: { kind: 'edit', rawInput: { Path: '/caps/artifacts/a.txt' } } }), 'deny');
+  assert.match(agyStepRefusal({ network: 'off', files: 'read-only' }) ?? '', /network: off/);
+});
+
+test('agy task supervision: init and usage-only updates wait for the model and silence becomes model_hung', () => {
+  for (const frame of [{ type: 'init' }, { type: 'step_update', usage: { input: 12, output: 2 } }]) {
+    const now = new Date(100000);
+    const tr = new Tracker(1, () => now);
+    tr.begin({ kind: 'step_started', step: 'test', spawnN: 1, harness: 'antigravity', thresholds: { silenceMs: 100, toolMs: 1000 } });
+    new AgyTaskTranslator(tr).feed(JSON.stringify(frame));
+    const end = new Date(now.getTime() + 5000);
+    const snap = tr.snapshot(end);
+    assert.equal(snap.waiting, true);
+    assert.equal(judgeTask(snap, end)?.cause, 'model_hung');
+  }
+  let now = new Date(100000);
+  const tr = new Tracker(1, () => now);
+  tr.begin({ kind: 'step_started', step: 'test', spawnN: 1, harness: 'antigravity', thresholds: { silenceMs: 100, toolMs: 1000 } });
+  const tl = new AgyTaskTranslator(tr);
+  tl.feed(JSON.stringify({ type: 'init' }));
+  now = new Date(100050);
+  tl.feed(JSON.stringify({ type: 'step_update', text_delta: 'working' }));
+  const snap = tr.snapshot(now);
+  assert.equal(snap.waiting, true);
+  assert.equal(judgeTask(snap, now), null);
+  now = new Date(now.getTime() + 60);
+  tl.feed(JSON.stringify({ type: 'step_update', text_delta: 'still' }));
+  const later = tr.snapshot(now);
+  assert.equal(judgeTask(later, now), null);
+});
+
 test('ACP adapter enforces policy at start and permission request: off refused even on resume; explicit open Step runs', async t => {
   const root = await tmp(t);
   const cwd = join(root, 'work'); const stateDir = join(root, 'state'); const bin = join(root, 'acp.mjs');
@@ -140,6 +200,112 @@ test('ACP adapter enforces policy at start and permission request: off refused e
   assert.ok(step.events.some(e => e.type === 'message_end' && String(e.message?.content?.[0]?.text).includes('reject_once')));
   assert.ok(!step.events.some(e => e.type === 'extension_ui_request'));
   await step.runtime.close();
+});
+
+test('agy ACP permission picks only once-options and cancels persistent-only offers without a dialog', async t => {
+  const fx = await acpFixture(t);
+  const savedLog = process.env.S4_ACP_FIXTURE_LOG;
+  process.env.S4_ACP_FIXTURE_LOG = fx.log;
+  t.after(() => { if (savedLog === undefined) delete process.env.S4_ACP_FIXTURE_LOG; else process.env.S4_ACP_FIXTURE_LOG = savedLog; });
+  const adapter = createAntigravityAdapter(() => fx.bin);
+  const launched: { close(): unknown }[] = [];
+  t.after(async () => { for (const runtime of launched) await Promise.resolve(runtime.close()).catch(() => {}); });
+  const settle = async (runtime: { options?(): { busy?: boolean } }, events: Record<string, any>[]) => {
+    for (let i = 0; i < 300; i++) {
+      if (!runtime.options?.().busy || events.some(e => e.type === 'extension_ui_request')) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  const run = async (scenario: string, over: Record<string, unknown> = {}) => {
+    const events: Record<string, any>[] = [];
+    const runtime = await adapter.start({ id: `agy-${scenario}`, cwd: fx.cwd, stateDir: join(fx.root, `state-${scenario}`),
+      access: presets['allow-all'], onEvent: e => events.push(e as Record<string, any>), onExit() {}, ...over });
+    launched.push(runtime);
+    await runtime.prompt(scenario);
+    await settle(runtime, events);
+    await runtime.close();
+    return events;
+  };
+  const step = (deny: readonly string[] = []) => ({ dispatch: {
+    kind: 'step', env: { S4_ACP_FIXTURE_LOG: fx.log }, access: { network: 'open', files: 'workspace', deny }, capsuleDir: fx.cwd,
+  } });
+  const allow = await run('permission-allow', step());
+  assert.ok(allow.some(e => e.type === 'message_end' && String(e.message?.content?.[0]?.text).includes('permission allow_once')));
+  assert.ok(!allow.some(e => e.type === 'extension_ui_request'));
+  const deny = await run('permission', step());
+  assert.ok(deny.some(e => e.type === 'message_end' && String(e.message?.content?.[0]?.text).includes('permission reject_once')));
+  assert.ok(!deny.some(e => e.type === 'extension_ui_request'));
+  for (const [scenario, denied] of [['permission-persistent', []], ['permission-persistent-deny', ['push']]] as const) {
+    const events = await run(scenario, step(denied));
+    assert.ok(events.some(e => e.type === 'message_end' && String(e.message?.content?.[0]?.text).includes('permission cancelled')), scenario);
+    assert.ok(!events.some(e => e.type === 'extension_ui_request'));
+  }
+  const butler = await run('permission', { access: presets.guard, env: { PF_ACTOR: 'butler' } });
+  assert.ok(butler.some(e => e.type === 'message_end' && String(e.message?.content?.[0]?.text).includes('permission reject_once')));
+  assert.ok(!butler.some(e => e.type === 'extension_ui_request'));
+  const log = (await readFile(fx.log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(log.some(entry => entry.kind === 'recv' && entry.message?.result?.outcome?.optionId === 'allow_always'), false);
+  assert.equal(log.some(entry => entry.kind === 'recv' && entry.message?.result?.outcome?.optionId === 'reject_always'), false);
+});
+
+test('agy ACP spawn environment filters station secrets, keeps the Step whitelist and forces managed switches', async t => {
+  const fx = await acpFixture(t);
+  const keys = ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR',
+    'ACP_POLICY_MARKER', 'UNLISTED_BASE_MARKER', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', 'AGY_CLI_DISABLE_AUTO_UPDATE',
+    'S4_ACP_FIXTURE_LOG'];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  Object.assign(process.env, {
+    PF_STATION_PASSWORD: 'fixture-station', PI_WEB_PASSWORD: 'fixture-web', PI_CODING_AGENT_DIR: '/fixture/pi',
+    CLAUDE_CONFIG_DIR: '/fixture/claude', ACP_POLICY_MARKER: 'base-marker', UNLISTED_BASE_MARKER: 'base-only',
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0', S4_ACP_FIXTURE_LOG: fx.log,
+  });
+  t.after(() => { for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  } });
+  const adapter = createAntigravityAdapter(() => fx.bin);
+  const launches = async () => (await readFile(fx.log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
+    .map(line => JSON.parse(line) as Record<string, any>).filter(entry => entry.kind === 'launch');
+  const launch = async (state: string, over: Record<string, unknown> = {}) => {
+    const runtime = await adapter.start({ id: `agy-env-${state}`, cwd: fx.cwd, stateDir: join(fx.root, state),
+      access: presets['allow-all'], onEvent() {}, onExit() {}, ...over });
+    await runtime.close();
+    return (await launches()).at(-1)!;
+  };
+  const forbidden = ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR'];
+  const interactive = await launch('interactive');
+  assert.ok(interactive.envKeys.includes('ACP_POLICY_MARKER'));
+  assert.ok(interactive.envKeys.includes('UNLISTED_BASE_MARKER'));
+  for (const key of forbidden) assert.equal(interactive.envKeys.includes(key), false, key);
+  assert.equal(interactive.agyForce, '1'); assert.equal(interactive.agyUpdate, '1');
+  const butler = await launch('butler', { env: { PF_ACTOR: 'butler', AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0' } });
+  assert.ok(butler.envKeys.includes('PF_ACTOR'));
+  for (const key of forbidden) assert.equal(butler.envKeys.includes(key), false, key);
+  assert.equal(butler.agyForce, '1'); assert.equal(butler.agyUpdate, '1');
+  const step = await launch('step', { dispatch: { kind: 'step', capsuleDir: fx.cwd,
+    access: { network: 'open', files: 'workspace' }, env: {
+      S4_ACP_FIXTURE_LOG: fx.log, PF_STEP: 'verify', PF_WI_ID: 'wi_fixture',
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0',
+    } } });
+  assert.equal(step.PF_STEP, 'verify');
+  assert.ok(step.envKeys.includes('PF_WI_ID'));
+  for (const key of [...forbidden, 'ACP_POLICY_MARKER', 'UNLISTED_BASE_MARKER']) {
+    assert.equal(step.envKeys.includes(key), false, key);
+  }
+  assert.equal(step.agyForce, '1'); assert.equal(step.agyUpdate, '1');
+});
+
+test('ACP catalog projects availableModels into a Catalog and returns null without models', async t => {
+  const fx = await acpFixture(t);
+  const adapter = createAntigravityAdapter(() => fx.bin);
+  assert.deepEqual(await adapter.catalog!(fx.cwd), {
+    models: [
+      { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
+      { id: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
+    ],
+    defaultModel: { id: 'acp-fixture-model' },
+  });
+  const none = createAcpAdapter(() => fx.bin, { args: ['--no-models'] });
+  assert.equal(await none.catalog!(fx.cwd), null);
 });
 
 test('agy task parser: two incremental updates, cumulative result once, repeated final ignored, invalid/zero usage and errors', () => {

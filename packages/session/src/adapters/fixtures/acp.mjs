@@ -86,7 +86,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (['rich', 'cancel', 'cancel-late', 'ignore-cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'cancel-late', 'ignore-cancel', 'permission', 'permission-allow', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -197,21 +197,29 @@ function main() {
       finishPrompt({ stopReason: 'end_turn' });
       return;
     }
-    if (scenario === 'permission') {
+    if (scenario === 'permission' || scenario === 'permission-allow' || scenario.startsWith('permission-persistent')) {
       activePermission = `perm-${++permissionSeq}`;
       pendingPrompt = id;
       activePrompt = { id, scenario };
+      const rawInput = scenario === 'permission-allow' || scenario === 'permission-persistent'
+        ? { CommandLine: 'pf step note' } : scenario === 'permission-persistent-deny' ? { CommandLine: 'git push' } : undefined;
       send({
         id: activePermission,
         method: 'session/request_permission',
         params: {
           sessionId,
-          toolCall: { toolCallId: `tool-${permissionSeq}`, title: 'Run fixture command', kind: 'execute', status: 'pending' },
-          options: [
-            { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
-            { optionId: 'allow_always', name: 'Allow always', kind: 'allow_always' },
-            { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' },
-          ],
+          toolCall: { toolCallId: `tool-${permissionSeq}`, title: 'Run fixture command', kind: 'execute', status: 'pending',
+            ...(rawInput ? { rawInput } : {}) },
+          options: scenario.startsWith('permission-persistent')
+            ? [
+                { optionId: 'allow_always', name: 'Allow always', kind: 'allow_always' },
+                { optionId: 'reject_always', name: 'Reject always', kind: 'reject_always' },
+              ]
+            : [
+                { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                { optionId: 'allow_always', name: 'Allow always', kind: 'allow_always' },
+                { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' },
+              ],
         },
       });
       return;
@@ -390,6 +398,8 @@ function main() {
     envKeys: Object.keys(process.env).sort(),
     PF_STEP: process.env.PF_STEP ?? null,
     ACP_POLICY_MARKER: process.env.ACP_POLICY_MARKER ?? null,
+    agyForce: process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE ?? null,
+    agyUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null,
   });
 }
 

@@ -141,7 +141,9 @@ export function createAgyInstaller(options: AgyInstallerOptions): AgyInstaller {
     const home = homeOf(input);
     const prefix = join(home, '.local');
     const commandPath = join(prefix, 'bin', agyCommandName);
-    const conflict = isAbsolute(home) ? conflictingWorkspace(prefix, registeredWorkspaces ? registeredWorkspaces() : [workspace]) : undefined;
+    const roots = input.registeredWorkspaces ? input.registeredWorkspaces()
+      : registeredWorkspaces ? registeredWorkspaces() : [input.workspace || workspace];
+    const conflict = isAbsolute(home) ? conflictingWorkspace(prefix, roots) : undefined;
     if (!isAbsolute(home) || conflict) {
       fail(`Antigravity 的安装目录 ~/.local 必须在工作空间${conflict ? ` ${conflict} ` : ''}之外。`);
     }
@@ -195,6 +197,11 @@ export function createAgyInstaller(options: AgyInstallerOptions): AgyInstaller {
       signal.throwIfAborted();
       const reported = reportedVersion(checked.stdout);
       if (checked.timedOut) fail(`检查 Antigravity 版本超过 ${seconds(timeouts.probeMs)}没有完成。`);
+      if (checked.code !== 0) {
+        fail(checked.code !== null ? `检查 Antigravity 版本失败（退出码 ${checked.code}）。`
+          : `检查 Antigravity 版本失败（${checked.error ?? '没有退出'}）。`,
+        redactedTail(`${checked.stdout}\n${checked.stderr}`, [], [[scratch, '<临时目录>'], [home, '~']]));
+      }
       if (reported !== selected.version) {
         fail(reported ? `下载的 Antigravity 报告版本 ${reported}，不是 ${selected.version}，已拒绝安装。`
           : `下载的 Antigravity 不能运行（${checked.code !== null ? `退出码 ${checked.code}` : checked.error ?? '没有退出'}）。`,
