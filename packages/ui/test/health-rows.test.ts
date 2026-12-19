@@ -232,7 +232,7 @@ test('Harness rows: installed, missing (去安装), all missing is 需要处理'
   const unreported = agy(undefined, 'Antigravity 的命令没有报告受支持的版本。');
   assert.deepEqual([unreported.status, unreported.detail], ['warn', 'Antigravity 的命令没有报告受支持的版本。']);
   const supported = agy('1.5.31');
-  assert.deepEqual([supported.status, supported.summary, supported.detail], ['pass', '已安装 1.5.31', undefined]);
+  assert.deepEqual([supported.status, supported.summary, supported.detail, supported.title], ['pass', '已安装 1.5.31', undefined, 'Harness：Antigravity']);
 });
 
 test('the state and install disks: above 70% 提醒, from 95% 需要处理', () => {

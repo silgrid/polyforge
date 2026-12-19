@@ -83,7 +83,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
             field={textarea} actions={actions} tools={<>
-              <SessionModelControls options={sessionOptions} harness={harness} onManageConnections={onManageConnections}
+              <SessionModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
                 harnessChoice={unstarted ? harnessChoice : undefined}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}

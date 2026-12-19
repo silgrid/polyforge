@@ -288,12 +288,10 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
     wasSettingsOpen.current = settingsOpen;
   }, [settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const claude = connected && effectiveClaude(connected.claude, harnessSetup.rows);
-  const antigravity = connected && effectiveHarness('antigravity', connected.antigravity ?? 'unknown', harnessSetup.rows);
+  const antigravity = connected && effectiveHarness('antigravity', 'unknown', harnessSetup.rows);
   const harnesses = harnessSetup.rows;
-  const connection = connected && ((claude && claude !== connected.claude) || (antigravity && antigravity !== connected.antigravity)
-      || (harnesses && harnesses !== connected.harnesses))
-    ? { ...connected, ...(claude ? { claude } : {}), ...(antigravity ? { antigravity } : {}), ...(harnesses ? { harnesses } : {}) }
-    : connected;
+  const connection = connected && ((claude && claude !== connected.claude) || (harnesses && harnesses !== connected.harnesses))
+    ? { ...connected, ...(claude ? { claude } : {}), ...(harnesses ? { harnesses } : {}) } : connected;
   const installationBlock = (id: Harness) => {
     if (harnessSetup.pending?.includes(id)) return installationLabels.installing;
     if (harnessSetup.installErrors?.[id]) return installationLabels.failed;
@@ -307,7 +305,7 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
     antigravity: installationBlock('antigravity'),
   };
   const claudeDisabled = Boolean(harnessBlocks.claude || connection?.claude !== 'available');
-  const agyDisabled = Boolean(harnessBlocks.antigravity || connection?.antigravity !== 'available');
+  const agyDisabled = Boolean(harnessBlocks.antigravity || antigravity !== 'available');
   /** The Harness a new session starts with: pi, else Claude Code, else Antigravity when only it can run. */
   const startHarness: Harness | undefined = !harnessBlocks.pi ? 'pi' : !claudeDisabled ? 'claude' : !agyDisabled ? 'antigravity' : undefined;
   const harnessOptions = candidateHarnesses.map(id => ({
@@ -574,8 +572,7 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
   // A deleted workspace's session is read-only, as an archived one: nothing is quoted or referenced into it.
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const quoteTarget = connection && session && !readOnlySession && onConversationPage
-    && !runtimeCapability(session.harness,
-      session.harness === 'antigravity' ? connection.antigravity ?? 'unknown' : connection.claude, connection.harnesses) ? session : undefined;
+    && !runtimeCapability(session.harness, connection.claude, connection.harnesses) ? session : undefined;
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const openWorkItem = dataBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
   // A reply's `project#N` opens that work item on the work page, as a team message's link does.

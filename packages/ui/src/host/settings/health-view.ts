@@ -1,5 +1,6 @@
 import { doctorPresentation } from './health.ts';
 import { formatBytes } from '@polyforge/ui/kit/browser';
+import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
 import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, TailscaleHealth, UnitHealth } from './health-client.ts';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 
@@ -57,7 +58,7 @@ const actions = {
 
 const statusOrder: Record<HealthStatus, number> = { fail: 0, warn: 1, pass: 2, skip: 3 };
 const groupOrder = Object.keys(healthGroups) as HealthGroup[];
-const harnessNames: Record<string, string> = { pi: 'Pi', claude: 'Claude Code', antigravity: 'Antigravity' };
+const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
 const originTitles: Record<HealthOrigin['id'], string> = { npm: 'npm 源', github: 'GitHub' };
 /** doctor's words with 连接 for `Cell` (a page never says Cell). */
 const pageWords = (text: string) => text.replace(/\bCells?\b/g, '连接');
@@ -112,7 +113,7 @@ function harnessRows(report: HealthReport): HealthRow[] {
   const none = entries.length > 0 && entries.every(([, harness]) => !harness.found);
   return entries.map(([name, harness]) => {
     const install = open('去安装', 'models', { harness: name as SettingsTarget['harness'], section: 'install' });
-    const title = `Harness：${harnessNames[name] ?? name}`;
+    const title = `Harness：${harnessName(name)}`;
     if (!harness.found) return { id: `harness:${name}`, group: 'host', title, status: none ? 'fail' : 'warn',
       summary: none ? '没有安装：会话和工单都需要至少一个 Harness。' : '没有安装。', action: install };
     if (harness.version_error) return { id: `harness:${name}`, group: 'host', title, status: 'warn', summary: '版本不符合要求，见原文。',
@@ -128,7 +129,7 @@ function harnessRows(report: HealthReport): HealthRow[] {
 function harnessNodeRow(found: HarnessNodeHealth): HealthRow {
   const base = { id: 'harness-node', group: 'host' as const, title: 'Harness 用的 Node.js' };
   const install = ' 请按 Node.js 官方说明安装或更新。';
-  const wants = found.requirements.map(item => `${harnessNames[item.harness] ?? item.harness} 要 ${item.range}`).join('，');
+  const wants = found.requirements.map(item => `${harnessName(item.harness)} 要 ${item.range}`).join('，');
   if (!found.node || !found.version) {
     const why = found.node ? found.error ?? `${found.node} 不能运行。` : 'PATH 上没有 Node.js。';
     return { ...base, status: found.requirements.length ? 'fail' : 'warn',
@@ -138,7 +139,7 @@ function harnessNodeRow(found: HarnessNodeHealth): HealthRow {
   const unmet = found.requirements.filter(item => item.ok === false);
   if (unmet.length) {
     return { ...base, status: 'fail', summary: `PATH 上的 Node.js 是 ${where}，${unmet.map(item =>
-      `${harnessNames[item.harness] ?? item.harness} 要 ${item.range}`).join('，')}。${install}` };
+      `${harnessName(item.harness)} 要 ${item.range}`).join('，')}。${install}` };
   }
   if (found.requirements.some(item => item.ok === undefined)) return { ...base, status: 'warn', summary: `Node.js ${where}；${wants}，有的范围读不懂。${install}` };
   if (!found.npm) return { ...base, status: 'warn', summary: `Node.js ${where}：装或更新 Harness 要用 npm。${install}` };

@@ -5,7 +5,7 @@ import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompi
   refreshStepAgentDir, stepAgentDir } from './src/runtime/spawn/index.ts';
 import { unlinkSync } from 'node:fs';
 import { failure, GoRawJSON, PfError } from '@polyforge/kernel';
-import { backgroundId, matchWorkspace, object, type BackgroundTask } from '@polyforge/contract';
+import { backgroundId, harnessFacts, matchWorkspace, object, type BackgroundTask } from '@polyforge/contract';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { SessionHost } from './src/host.ts';
 import { SessionStore, isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionInitialOptions } from './src/store.ts';
@@ -972,7 +972,7 @@ export function sessions(options: SessionOptions) {
       case 'set_harness_options':
         return await host.configureHarness(input.change, verify);
       case 'fork': {
-        if (session.harness === 'antigravity') throw refused(400, 'Antigravity does not support fork.', { accepted: false });
+        if (!harnessFacts[session.harness].features.fork) throw refused(400, `${harnessFacts[session.harness].displayName} does not support fork.`, { accepted: false });
         const { entryId } = input;
         if (!validId(entryId)) throw refused(400, 'Invalid fork point.', { accepted: false });
         const pending = host.fork(forkVerify => forkSession(store, session, entryId as string, () => {
@@ -991,7 +991,7 @@ export function sessions(options: SessionOptions) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
         }
         if (input.editOf !== undefined) {
-          if (session.harness === 'antigravity') throw refused(400, 'Antigravity does not support message edit.', { accepted: false });
+          if (!harnessFacts[session.harness].features.fork) throw refused(400, `${harnessFacts[session.harness].displayName} does not support message edit.`, { accepted: false });
           if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
           const rowId = input.editOf;
           await host.edit(message, images, rowId, () => rewindSession(store, session, rowId), verify, sendId);

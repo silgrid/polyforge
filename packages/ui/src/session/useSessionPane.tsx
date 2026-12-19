@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
-import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '@polyforge/contract';
+import { AnswerLost, CommandOutcomeUnknown, errorText, harnessFacts, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '@polyforge/contract';
 import type { Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
@@ -207,8 +207,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   label = '当前会话', showLocation = true }: PanelProps) {
   const { id } = session;
   const { key } = connection;
-  const unavailable = runtimeCapability(session.harness,
-    session.harness === 'antigravity' ? connection.antigravity ?? 'unknown' : connection.claude, connection.harnesses);
+  const unavailable = runtimeCapability(session.harness, connection.claude, connection.harnesses);
   // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
   const [cached] = useState(() => cachedHistory(`${key}:${id}`));
   const [history, setHistory] = useState<History>(cached ?? empty);
@@ -1234,7 +1233,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const free = !pending && !queuedMessages.length;
   const canSend = canCompose && !status.running;
   const canOperate = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
-  const canFork = canOperate && session.harness !== 'antigravity';
+  const forkAllowed = session.harness !== 'unknown' && harnessFacts[session.harness].features.fork;
+  const canFork = canOperate && forkAllowed;
   const canDeliver = canCompose && status.running;
   const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
   // The page's own commands (slash-commands.ts): /new and /model act here, /compact goes as the message it is — the host
@@ -1711,8 +1711,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
       final={final} quietTime={quiet?.has(message)} actions={messageActions}
-      edit={user && session.harness !== 'antigravity' ? editing === entryId ? 'editing' : 'ready' : undefined}
-      fork={user && session.harness !== 'antigravity' && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
+      edit={user && forkAllowed ? editing === entryId ? 'editing' : 'ready' : undefined}
+      fork={user && forkAllowed && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
   }
 
   /** The sent message's state under it, with what can be done about it (pending-send.ts). */

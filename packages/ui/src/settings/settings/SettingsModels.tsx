@@ -224,7 +224,8 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   section?: string;
 }) {
   const [harness, setHarness] = useState<Harness>(initial);
-  const tabs = harness === 'antigravity' ? harnessTabs.filter(row => row.id !== 'subagents') : harnessTabs;
+  const subagents = harnessFacts[harness].features.subagents;
+  const tabs = subagents ? harnessTabs : harnessTabs.filter(row => row.id !== 'subagents');
   const [tab, setTab] = usePageTab<HarnessTab>(tabs, section);
   const phone = usePhone();
   // A tab's sections show while it is picked; a phone shows them all.
@@ -278,7 +279,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   function selectHarness(next: Harness) {
     if (next === harness) return;
     setHarness(next);
-    if (next === 'antigravity' && tab === 'subagents') setTab('setup');
+    if (!harnessFacts[next].features.subagents && tab === 'subagents') setTab('setup');
     setPicking(undefined);
     test.clearError();
   }
@@ -434,7 +435,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
         page.current?.querySelector<HTMLElement>('[data-settings-section="auth"]')?.scrollIntoView({ block: 'start' });
       }} />
       </div>
-      {!anti && <div role="tabpanel" hidden={!shows('subagents')}>
+      {subagents && <div role="tabpanel" hidden={!shows('subagents')}>
         <HarnessSubagents props={props} harness={harness} active={active && (phone ? !level.list : tab === 'subagents')}
           onOpenDefaultChain={() => goTo('default-chain')} />
       </div>}
@@ -628,7 +629,7 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
  * Claude Code has no such setting: a session picks its level among the model's levels (its Effort).
  */
 function thinkingLabel(model: SettingsModel, harness: Harness) {
-  if (harness === 'antigravity') return '无独立思考档位';
+  if (!harnessFacts[harness].effortFlag) return '无独立思考档位';
   if (harness === 'claude') return model.efforts?.length ? '思考档位按会话选择' : model.efforts ? '不支持思考档位' : '未报告思考档位';
   if (model.reasoning === undefined) return `思考：${harnessLabel(harness)} 默认`;
   if (!model.reasoning) return '未开启思考';
@@ -652,7 +653,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links }:
   const runtime = harnessLabel(harness);
   const thinking = thinkingLabel(model, harness);
   // Claude Code's catalog may report nothing more about a model (a gateway's own ID): then there is no list at all.
-  const showsEfforts = harness !== 'antigravity' && (harness !== 'claude' || model.efforts !== undefined);
+  const showsEfforts = harnessFacts[harness].effortFlag !== null && (harness !== 'claude' || model.efforts !== undefined);
   const reported = showsEfforts || [model.contextTokens, model.imageInput, model.inputPrice, model.outputPrice].some(value => value !== undefined);
   const reportedEfforts = model.reasoning === false ? undefined : model.efforts;
   const toggle = setEnabled && (async (next: boolean) => {

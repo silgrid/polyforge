@@ -1,22 +1,7 @@
-import { hostJson } from '@polyforge/ui/kit/browser';
+import { request, type AccountStatus, type LoginAction, type LoginState } from './account-client.ts';
 
-export type ClaudeAccountStatus = {
-  available: boolean;
-  loggedIn: boolean | null;
-  authMethod?: string;
-  reason?: string;
-};
-
-export type ClaudeLoginStatus = {
-  id: string;
-  state: 'running' | 'done' | 'failed' | 'cancelled';
-  output: string;
-};
-
-type LoginAction = { action: 'start' } | { action: 'input'; id: string; input: string } | { action: 'cancel'; id: string };
-
-const request = (path: string, signal?: AbortSignal, body?: LoginAction) =>
-  hostJson(path, { signal, ...(body ? { method: 'POST', body } : {}) });
+export type ClaudeAccountStatus = AccountStatus & { authMethod?: string };
+export type ClaudeLoginStatus = { id: string; state: LoginState; output: string };
 
 export async function readClaudeAccount(signal?: AbortSignal): Promise<ClaudeAccountStatus> {
   const { available, loggedIn, authMethod, reason } = await request('/api/settings/claude-account', signal);

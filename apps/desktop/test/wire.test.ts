@@ -205,6 +205,7 @@ test('runtimeCapability never borrows Claude availability for an unknown harness
   assert.ok(unsupported);
   assert.match(unsupported, /未知 Harness/);
   assert.doesNotMatch(unsupported, /Claude Code/);
+  assert.match(runtimeCapability('antigravity', 'available') ?? '', /无法确认 Antigravity/);
   assert.match(runtimeCapability('antigravity', 'unavailable', [{ id: 'antigravity', state: 'failed' }]) ?? '', /没有可用的 Antigravity/);
   assert.match(runtimeCapability('antigravity', 'unknown', [{ id: 'antigravity', state: 'missing' }]) ?? '', /没有可用的 Antigravity/);
   assert.equal(runtimeCapability('antigravity', 'available', [{ id: 'antigravity', state: 'ready', version: '1.6.1' }]), null);

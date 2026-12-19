@@ -1,7 +1,7 @@
 // The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
 // Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
 // reaches none of them.
-import { record } from '@polyforge/contract';
+import { record, type Harness } from '@polyforge/contract';
 import { isoTime, validStep } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { client, ownerInbox } from '@polyforge/contract';
@@ -16,7 +16,7 @@ export type ButlerPending = {
 export type ButlerRow = {
   cell: string; project: string; state: ButlerState; reason?: string;
   /** The butler's host session: not a row of the session list, opened by id. */
-  sessionId?: string; harness?: 'pi' | 'claude' | 'antigravity'; model?: string;
+  sessionId?: string; harness?: Harness; model?: string;
   /** The session's generation: a handover starts the next one. */
   generation: number;
   context?: { used: number; threshold: number };

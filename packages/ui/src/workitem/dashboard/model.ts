@@ -2,6 +2,7 @@
 // cannot have yet and when they come, and how a page of rows is counted, sorted and grouped. No React, no request —
 // the page's own module, moved with it from kit/dashboard (the tab ids the client state keeps stayed there).
 import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/contract';
+import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
 import { formatDuration } from '../../kit/format.ts';
 
 /**
@@ -92,11 +93,11 @@ export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
   stale: '持有机器已失联', parked: '搁置', throttled: '限流中', paused: '暂停',
 };
 
-const harnessNames: Readonly<Record<string, string>> = { pi: 'Pi', claude: 'Claude Code', antigravity: 'Antigravity' };
+const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
 /** A live face's harness and model, `Claude Code · claude-opus-5-5`; the harness alone runs its default model. */
 export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
   if (!live?.harness && !live?.model) return;
-  const harness = live.harness ? harnessNames[live.harness] ?? live.harness : '';
+  const harness = live.harness ? harnessName(live.harness) : '';
   return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
 }
 
@@ -160,7 +161,7 @@ export function groupValue(row: Row, by: Exclude<Grouping, 'none'>, label: (step
     case 'bundle': return row.bundle;
     case 'machine': return machineLabel(row);
     case 'step': return row.live?.step ? label(row.live.step) : undefined;
-    case 'harness': return row.live?.harness ? harnessNames[row.live.harness] ?? row.live.harness : undefined;
+    case 'harness': return row.live?.harness ? harnessName(row.live.harness) : undefined;
     case 'model': return modelText(row.live);
   }
 }

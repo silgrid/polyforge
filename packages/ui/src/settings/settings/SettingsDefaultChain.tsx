@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { effortLabel } from '@polyforge/contract';
+import { candidateHarnesses, effortLabel } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
 import { InlineAdd, useInlineGroup } from '../../kit/settings/inline.tsx';
@@ -16,7 +16,7 @@ import { Button, Empty, failureDetail, Help, LearnMore, Section, useSettingsActi
  * order when neither its lane nor the workspace names its own. The capability tier is gone: the host lists and writes
  * this one row (settings-service.ts), and the page edits its ordered candidates in place.
  */
-const candidatePattern = /^(pi|claude|codex|antigravity):\S+$/;
+const candidatePattern = new RegExp(`^(?:${candidateHarnesses.join('|')}):\\S+$`);
 const keyMoves: Record<string, (from: number, last: number) => number> = {
   ArrowUp: from => from - 1, ArrowDown: from => from + 1, Home: () => 0, End: (_, last) => last,
 };

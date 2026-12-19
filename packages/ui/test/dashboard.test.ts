@@ -93,6 +93,7 @@ test('a current step past 60 minutes is overdue, exactly 60 is not; its start is
 
 test('dev.31 live faces: model and step words, why a row has none, and 现在在跑 per model', { timeout: 10_000 }, () => {
   assert.equal(modelText(live({ harness: 'claude', model: 'claude-opus-5-5' })), 'Claude Code · claude-opus-5-5');
+  assert.equal(modelText(live({ harness: 'antigravity', model: 'gemini-4-neon-low' })), 'Antigravity · gemini-4-neon-low');
   assert.equal(modelText(live({ model: '' })), 'Pi · 默认模型');
   assert.equal(modelText(undefined), undefined);
   assert.equal(stepText(live({ step: 'build', round: 2 }), step => `「${step}」`), '「build」（第 2 轮）');

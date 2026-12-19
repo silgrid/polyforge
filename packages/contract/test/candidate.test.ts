@@ -31,6 +31,8 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
   assert.equal(harnessFacts.antigravity.login, 'agy-account');
   assert.equal(harnessFacts.antigravity.uses.task, false);
   assert.equal(harnessFacts.antigravity.uses.draft, false);
+  assert.deepEqual([harnessFacts.antigravity.features.fork, harnessFacts.antigravity.features.subagents, harnessFacts.antigravity.effortFlag],
+    [false, false, null]);
   assert.deepEqual([...harnessEfforts.antigravity], []);
 });
 

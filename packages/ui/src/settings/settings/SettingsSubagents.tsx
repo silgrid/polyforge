@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { harnessLabel } from '@polyforge/contract';
+import { harnessFacts, harnessLabel } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { effortLabel } from '@polyforge/contract';
 import { connectionLost, HostError, hostJson } from '../../kit/host-login.ts';
@@ -143,7 +143,7 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
         </>}
     </Section>
     {snapshot?.types && !blocked && <Section id="types" title="可用类型" scope="host">
-      <SubagentTypesSection types={snapshot.types} harness={harness === 'antigravity' ? 'claude' : harness} save={saveType} />
+      <SubagentTypesSection types={snapshot.types} harness={harnessFacts[harness].features.subagents && harness === 'pi' ? 'pi' : 'claude'} save={saveType} />
       {phone && <Help>在电脑上编辑自定义类型。</Help>}
     </Section>}
   </>;

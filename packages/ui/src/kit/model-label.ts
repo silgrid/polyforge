@@ -1,4 +1,4 @@
-import { effortLabel, isEffort } from '@polyforge/contract';
+import { candidateHarnesses, effortLabel, harnessFacts, isCandidateHarness, isEffort } from '@polyforge/contract';
 import type { CatalogModel, ModelRef, Harness } from '@polyforge/contract';
 
 /** A model as 设置 shows it: its catalog names, prices and context (a connection's models list, the host's catalogs). */
@@ -56,8 +56,6 @@ export function candidateEffort(candidate: string) {
 /** A candidate's model without its effort: `pi:prov/model:high` → `pi:prov/model`; `pi:prov/qwen3:32b` stays whole. */
 export const candidateModel = (candidate: string) => candidateEffort(candidate) ? candidate.slice(0, candidate.lastIndexOf(':')) : candidate;
 
-const harnessNames: Record<string, string> = { claude: 'Claude Code', antigravity: 'Antigravity', codex: 'Codex' };
-
 /** A Pi provider as a page names it: a managed connection by its name (the host's providerName), else its own key. */
 export const connectionName = (provider: string, providerName?: string) => providerName ?? (internalProvider(provider) ? 'Pi' : provider);
 
@@ -66,14 +64,11 @@ export type ConnectedModel = { model: string; candidate: string; name: string; c
 
 /** The models the host's connections offer (its Harness catalogs): Pi's by connection or provider, then Claude Code's. */
 export function connectedModels(catalogs: SettingsHarnessCatalogs | undefined): ConnectedModel[] {
-  return [
-    ...(catalogs?.pi ?? []).flatMap(model => model.provider ? [{ model: model.id, candidate: `pi:${model.provider}/${model.id}`,
-      name: model.name || model.id, connection: connectionName(model.provider, model.providerName) }] : []),
-    ...(catalogs?.claude ?? []).map(model => ({ model: model.id, candidate: `claude:${model.id}`, name: model.name || model.id,
-      connection: harnessNames.claude })),
-    ...(catalogs?.antigravity ?? []).map(model => ({ model: model.id, candidate: `antigravity:${model.id}`,
-      name: model.name || model.id, connection: harnessNames.antigravity })),
-  ];
+  return candidateHarnesses.flatMap(harness => (catalogs?.[harness] ?? []).flatMap(model =>
+    harness !== 'pi' ? [{ model: model.id, candidate: `${harness}:${model.id}`, name: model.name || model.id,
+      connection: harnessFacts[harness].displayName }]
+      : model.provider ? [{ model: model.id, candidate: `pi:${model.provider}/${model.id}`, name: model.name || model.id,
+        connection: connectionName(model.provider, model.providerName) }] : []));
 }
 
 /** How a candidate reads; `listed`: the host's catalogs have its model. */
@@ -89,10 +84,10 @@ export function candidateName(candidate: string, catalogs?: SettingsHarnessCatal
   const model = candidateModel(candidate);
   const listed = connectedModels(catalogs).find(row => row.candidate === model);
   const harness = model.slice(0, model.indexOf(':'));
-  const own = harness === 'pi' || harnessNames[harness] ? model.slice(harness.length + 1) : model;
+  const own = isCandidateHarness(harness) ? model.slice(harness.length + 1) : model;
   const slash = own.indexOf('/');
   const id = slash > 0 && (harness === 'pi' || internalProvider(own.slice(0, slash))) ? own.slice(slash + 1) : own;
-  const connection = listed?.connection ?? harnessNames[harness];
+  const connection = listed?.connection ?? (harness !== 'pi' && isCandidateHarness(harness) ? harnessFacts[harness].displayName : undefined);
   return { name: listed?.name ?? id, ...(connection ? { connection } : {}), ...(effort ? { effort } : {}), listed: Boolean(listed) };
 }
 

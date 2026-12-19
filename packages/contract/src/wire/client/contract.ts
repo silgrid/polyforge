@@ -151,7 +151,7 @@ export type Dialog = { id: string; title: string; expiresAt?: number; agent?: st
 export type Answer = { confirmed: boolean } | { value: string } | { cancelled: true };
 export type Availability = 'available' | 'unavailable' | 'unknown';
 /** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
-export type Connection = { key: string; address: string; claude: Availability; antigravity?: Availability;
+export type Connection = { key: string; address: string; claude: Availability;
   harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };
 export type JobRow = {
   wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
@@ -423,17 +423,14 @@ export function runtimeCapability(harness: Session['harness'], claude: Availabil
   harnesses?: readonly HarnessInstallation[]): string | null {
   switch (harness) {
     case 'pi': return null;
-    case 'claude': {
-      const state = harnesses ? effectiveHarness('claude', claude, harnesses) : claude;
-      return state === 'available' ? null : state === 'unavailable'
-        ? '主机没有可用的 Claude Code，仅支持查看历史。'
-        : '无法确认 Claude Code 是否可用，仅支持查看历史。';
-    }
+    case 'claude':
     case 'antigravity': {
-      const state = harnesses ? effectiveHarness('antigravity', claude, harnesses) : claude;
+      const facts = harnessFacts[harness];
+      const known = harness === 'claude' ? claude : 'unknown';
+      const state = harnesses ? effectiveHarness(harness, known, harnesses) : known;
       return state === 'available' ? null : state === 'unavailable'
-        ? '主机没有可用的 Antigravity，仅支持查看历史。'
-        : '无法确认 Antigravity 是否可用，仅支持查看历史。';
+        ? `主机没有可用的 ${facts.displayName}，仅支持查看历史。`
+        : `无法确认 ${facts.displayName} 是否可用，仅支持查看历史。`;
     }
     case 'unknown': return '未知 Harness，仅支持查看历史。';
     default: {

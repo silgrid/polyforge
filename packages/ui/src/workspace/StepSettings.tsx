@@ -38,7 +38,7 @@ export type StepModelControls = (props: {
     saving: boolean; catalogLoading: boolean; noModels?: boolean;
     loadCatalog: () => unknown; change: (picks: HarnessPicks) => unknown;
   };
-  disabled: boolean; harness: string;
+  disabled: boolean; harness: string; harnessId: Harness | 'unknown';
   harnessChoice?: { current: Harness; options: readonly { id: Harness; label: string; blocked?: string }[]; busy?: boolean; choose: (id: Harness) => void };
 }) => ReactNode;
 
@@ -76,7 +76,7 @@ function CandidatePicker({ candidate, models, disabled, onChange, controls }: {
     },
   };
   const Controls = controls;
-  return <Controls options={source} disabled={disabled} harness={harnessFacts[harness].displayName}
+  return <Controls options={source} disabled={disabled} harness={harnessFacts[harness].displayName} harnessId={harness}
     harnessChoice={{ current: harness, options: harnessOptions, choose: id => onChange({ harness: id, model: '' }) }} />;
 
 }

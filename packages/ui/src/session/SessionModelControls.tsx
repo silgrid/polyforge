@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { effortLabel, sameModel } from '@polyforge/contract';
+import { effortLabel, harnessFacts, sameModel } from '@polyforge/contract';
 import type { CatalogModel, HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import './session-model-controls.css';
@@ -41,8 +41,8 @@ export type ModelPickerSource = {
   change: (picks: HarnessPicks) => unknown;
 };
 
-export function SessionModelControls({ options, disabled, harness, harnessChoice, onManageConnections }: {
-  options: ModelPickerSource; disabled: boolean; harness: string; harnessChoice?: HarnessChoice;
+export function SessionModelControls({ options, disabled, harness, harnessId, harnessChoice, onManageConnections }: {
+  options: ModelPickerSource; disabled: boolean; harness: string; harnessId: Harness | 'unknown'; harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
 }) {
   const [open, setOpen] = useState<Picker>();
@@ -111,6 +111,7 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
     key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose(id); },
   }));
   const harnessName = harnessChoice?.options.find(item => item.id === harnessChoice.current)?.label ?? harness;
+  const effortOffered = harnessId === 'unknown' || harnessFacts[harnessId].effortFlag !== null;
 
   function picker(kind: Picker, name: string, caption: string, title: string, heading: string, rows: Row[], selected?: string) {
     const expanded = kind === open;
@@ -167,7 +168,7 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
       harnessChoice.current)}
     {picker('model', '选择模型', modelLabel, [`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；'),
       '选择模型', modelRows, active && modelKey(active))}
-    {harness.toLowerCase() !== 'antigravity' && picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
+    {effortOffered && picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
       !efforts?.length && catalog ? '此模型不支持 Effort' : `调整 Effort，当前为${effort ? effortName(effort) : '未设置'}`,
       `${harness} · ${modelLabel} · Effort`, effortRows, effort)}
   </div>;

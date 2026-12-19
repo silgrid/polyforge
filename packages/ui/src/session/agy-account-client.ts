@@ -1,21 +1,7 @@
-import { hostJson } from '@polyforge/ui/kit/browser';
+import { request, type AccountStatus, type LoginAction, type LoginState } from './account-client.ts';
 
-export type AgyAccountStatus = {
-  available: boolean;
-  loggedIn: boolean | null;
-  reason?: string;
-};
-
-export type AgyLoginStatus = {
-  id: string;
-  state: 'running' | 'done' | 'failed' | 'cancelled';
-  output: string;
-};
-
-type LoginAction = { action: 'start' } | { action: 'input'; id: string; input: string } | { action: 'cancel'; id: string };
-
-const request = (path: string, signal?: AbortSignal, body?: LoginAction | { action: 'logout' }) =>
-  hostJson(path, { signal, ...(body ? { method: 'POST', body } : {}) });
+export type AgyAccountStatus = AccountStatus;
+export type AgyLoginStatus = { id: string; state: LoginState; output: string };
 
 /** Same-version host answers are projected directly as their contract types. */
 export const readAgyAccount = (signal?: AbortSignal) =>

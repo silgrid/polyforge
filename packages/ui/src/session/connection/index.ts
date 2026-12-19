@@ -8,7 +8,7 @@ import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/reques
 import { onHostNotice, PageStream, terminalEvent } from '@polyforge/ui/kit/browser';
 import type { ChannelListener } from '@polyforge/ui/kit/browser';
 import type { Cursor as TopicCursor, Message } from '@polyforge/events';
-import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, effectiveHarness, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
+import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Session, TerminalCommand, WorkspaceBinding } from '@polyforge/contract';
 import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
 import type { PageConnection } from '@polyforge/contract';
@@ -293,14 +293,13 @@ export class Workstation {
       return this.openTerminal(state, session, input);
     }
     const claude = effectiveClaude('unknown', state.harnesses);
-    const antigravity = effectiveHarness('antigravity', 'unknown', state.harnesses);
     if (action === 'create') {
       const harness = input.harness as Harness;
       const installation = state.harnesses?.find(row => row.id === harness);
       if (installation && !harnessUsable(installation)) {
         throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
       }
-      const unsupported = runtimeCapability(harness, harness === 'antigravity' ? antigravity : claude, state.harnesses);
+      const unsupported = runtimeCapability(harness, claude, state.harnesses);
       if (unsupported) throw new Error(unsupported);
       const cwd = required(input.cwd, 4096, '工作目录').trim();
       if (!cwd.startsWith('/') && !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd)) throw new Error('请输入主机上的绝对路径。');
@@ -345,7 +344,7 @@ export class Workstation {
       await state.api.updateSession(session.id, { seenAt: input.at as number });
       return;
     }
-    const unsupported = runtimeCapability(session.harness, session.harness === 'antigravity' ? antigravity : claude, state.harnesses);
+    const unsupported = runtimeCapability(session.harness, claude, state.harnesses);
     if (unsupported) throw new Error(unsupported);
     if (action === 'fork') {
       if (session.archived || session.harness === 'unknown') throw new Error('只读会话无法创建分支。');
@@ -541,8 +540,7 @@ export class Workstation {
       };
       this.active = state;
       if (this.topics.size) this.stream(state);
-      return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses), harnesses,
-        antigravity: effectiveHarness('antigravity', 'unknown', harnesses), device: api.device === true };
+      return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses), harnesses, device: api.device === true };
     } finally {
       if (this.pending === api) this.pending = undefined;
       if (this.active?.api !== api) api.close();

@@ -191,12 +191,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
   const devices = createDevices({ state, password: config.password, auth, primary: config.origin,
-    ...(config.native?.tls && { ownCertPem: () => readFileSync(config.native!.tls!.cert, 'utf8') }), revoked: () => {
-    claudeAccount.revokeInactive();
-    agyAccount.revokeInactive();
-    workspaceShell.revokeInactive();
-    events.revokeInactive();
-  } });
+    ...(config.native?.tls && { ownCertPem: () => readFileSync(config.native!.tls!.cert, 'utf8') }), revoked: () => { revokeInactive(); } });
   // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace, registeredWorkspaces: roots });
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), {
@@ -289,6 +284,36 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const events = createEventStreams({ bus: services.bus, active: token => auth.active(token), session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
+  function revokeInactive(eventsToo = true) {
+    claudeAccount.revokeInactive();
+    agyAccount.revokeInactive();
+    workspaceShell.revokeInactive();
+    if (eventsToo) events.revokeInactive();
+  }
+  function accountLogin(account: ClaudeAccount | AgyAccount, maxBytes: number) {
+    async function status(call: PageCall) {
+      const { res, token } = call;
+      if (call.operation.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+      const status = await account.status();
+      authorizeRequest(token);
+      return json(res, 200, status);
+    }
+    async function login(call: PageCall) {
+      const { req, res, url, token } = call;
+      const method = call.operation.method;
+      if (method === 'GET') {
+        const login = account.get(token, url.searchParams.get('id'));
+        return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
+      }
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      const body = await readJson(req, maxBytes);
+      authorizeRequest(token);
+      return json(res, 200, catalogsChanged(await account.action(token, body)));
+    }
+    return { status, login };
+  }
+  const { status: account, login } = accountLogin(claudeAccount, maxClaudeLoginRequestBytes);
+  const { status: agyAccountStatus, login: agyLogin } = accountLogin(agyAccount, maxAgyLoginRequestBytes);
   services.disabled = path => workspaces.disabledAt(path);
   services.handbook = butlerPf(pf).handbook;
   // Mapping, model and Harness changes all arrive as writes: each one lets the butlers line up with them again.
@@ -746,49 +771,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     throw new HttpError(405, 'Method not allowed.');
   }
 
-  async function account(call: PageCall) {
-    const { res, token } = call;
-    const method = call.operation.method;
-    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-    const status = await claudeAccount.status();
-    authorizeRequest(token);
-    return json(res, 200, status);
-  }
-
-  async function login(call: PageCall) {
-    const { req, res, url, token } = call;
-    const method = call.operation.method;
-    if (method === 'GET') {
-      const login = claudeAccount.get(token, url.searchParams.get('id'));
-      return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
-    }
-    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    const body = await readJson(req, maxClaudeLoginRequestBytes);
-    authorizeRequest(token);
-    return json(res, 200, catalogsChanged(await claudeAccount.action(token, body)));
-  }
-
-  async function agyAccountStatus(call: PageCall) {
-    const { res, token } = call;
-    if (call.operation.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-    const status = await agyAccount.status();
-    authorizeRequest(token);
-    return json(res, 200, status);
-  }
-
-  async function agyLogin(call: PageCall) {
-    const { req, res, url, token } = call;
-    const method = call.operation.method;
-    if (method === 'GET') {
-      const login = agyAccount.get(token, url.searchParams.get('id'));
-      return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
-    }
-    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    const body = await readJson(req, maxAgyLoginRequestBytes);
-    authorizeRequest(token);
-    return json(res, 200, catalogsChanged(await agyAccount.action(token, body)));
-  }
-
   async function webAuth(call: PageCall) {
     const { req, res, origin, token } = call;
     const method = call.operation.method;
@@ -803,10 +785,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     }
     if (method === 'DELETE') {
       auth.logout(req, res, origin);
-      claudeAccount.revokeInactive();
-      agyAccount.revokeInactive();
-      workspaceShell.revokeInactive();
-      events.revokeInactive();
+      revokeInactive();
       return json(res, 200, { ok: true });
     }
     if (method === 'POST') {
@@ -820,9 +799,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       const { password } = await readJson(req);
       checkLimit();
       if (!auth.login(req, res, password, origin)) throw new HttpError(401, 'Incorrect workstation password.');
-      claudeAccount.revokeInactive();
-      agyAccount.revokeInactive();
-      workspaceShell.revokeInactive();
+      revokeInactive(false);
       return json(res, 200, { ok: true });
     }
     throw new HttpError(405, 'Method not allowed.');

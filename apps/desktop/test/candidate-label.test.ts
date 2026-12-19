@@ -8,6 +8,7 @@ const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: managed, providerName: 'gmi-sub2' },
     { id: 'sol', name: 'Sol', provider: 'gw' }],
   claude: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }],
+  antigravity: [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }],
 };
 const text = (candidate: string, known?: typeof catalogs) => candidateText(candidateName(candidate, known));
 
@@ -21,6 +22,8 @@ test('a chain candidate reads as its model, its connection and its effort, never
   assert.equal(text('pi:polyforge-b6857920-1111-4222-8333-444455556666/gpt-6.2-sol', catalogs), 'gpt-6.2-sol');
   assert.equal(text('pi:gw/sol'), 'sol');
   assert.equal(text('claude:claude-opus-5-5'), 'claude-opus-5-5 · Claude Code');
+  assert.equal(text('antigravity:gemini-4-neon-low', catalogs), 'Gemini 4 Neon Low · Antigravity');
+  assert.equal(text('antigravity:gemini-4-neon-low'), 'gemini-4-neon-low · Antigravity');
   // A model ID with a colon that is no effort stays whole; anything else reads as it is.
   assert.equal(text('pi:ollama/qwen3:32b'), 'qwen3:32b');
   assert.equal(text('glm-5.3'), 'glm-5.3');
