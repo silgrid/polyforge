@@ -146,6 +146,7 @@ for (const harness of ['pi', 'claude'] as const) {
           },
           deliver(text) {
             input.onEvent(userEcho(text));
+            input.onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'reply' }] } });
             input.onEvent(markTurn({ type: 'prompt_done' }, token));
             if (failNext) { failNext = false; return Promise.reject(new Error('delivery refused')); }
             const gate = Promise.withResolvers<void>();
@@ -163,14 +164,18 @@ for (const harness of ['pi', 'claude'] as const) {
       publish: (_topic, kind) => { events.push(kind); } });
     const { id } = await service.start(principal, { harness, cwd: state, profile: { kind: 'step', env: {} } });
     t.after(() => service.stop(principal, { id }));
-    const subscribe = service.hosts.get(id)!.subscribe(() => {}, false);
+    const roles: string[] = [];
+    const subscribe = service.hosts.get(id)!.subscribe(event => { if (event.type === 'message_end') roles.push(String((event.message as { role?: string })?.role)); }, false);
     await service.deliver(principal, { id, text: 'base', sendId: 'base-1' });
     const ok = service.deliver(principal, { id, text: 'early-ok', mode: 'steer', sendId: 'steer-ok' });
     await tick();
+    assert.deepEqual(roles, ['user']);
     assert.equal(events.filter(kind => kind === 'step.ended').length, 0);
     gates.get('early-ok')!.resolve();
     assert.equal(await ok, 'queued');
     await tick();
+    assert.deepEqual(roles, ['user', 'user', 'assistant']);
+    assert.deepEqual(messageRows(service, id).map(row => row.kind === 'message' && row.message.role), ['user', 'user', 'assistant']);
     assert.equal(messageRows(service, id).filter(row => row.kind === 'message' && row.message.requestId === 'steer-ok').length, 1);
     assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
     subscribe();

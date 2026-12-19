@@ -61,7 +61,7 @@ type Turn = {
 };
 /** A local opening reservation: the token names this run, never a persistent address. */
 export type HostReservation =
-  | { outcome: 'accepted'; token: string; start(): Promise<void> }
+  | { outcome: 'accepted'; token: string; start(onCommitted?: () => void): Promise<void> }
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
@@ -115,7 +115,7 @@ export class SessionHost {
    * message has taken yet: the page matches its own copy of a message to the runtime's by it.
    */
   private sends: { id: string; text?: string; prompt?: true }[] = [];
-  /** A delivery's user echo can arrive before the runtime acknowledges it; hold it until success. */
+  /** Events arriving while a delivery is in flight are held until it confirms or fails. */
   private echoBuffered: Data[] = [];
   /** The token of the just-finished turn: its trailing duplicate settlement may publish without settling again. */
   private lastTurnToken?: string;
@@ -541,7 +541,7 @@ export class SessionHost {
     this.turn = turn;
     this.dispatching = true;
     return { outcome: 'accepted', token: turn.token,
-      start: () => this.dispatch(slot, turn, input.text, input.images ?? [], stateDir, wasInterrupted) };
+      start: onCommitted => this.dispatch(slot, turn, input.text, input.images ?? [], stateDir, wasInterrupted, onCommitted) };
   }
 
   prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {
@@ -722,16 +722,13 @@ export class SessionHost {
           const killed = killedExit.test(error?.message ?? '');
           this.lastExit = { at: Date.now(), killed };
           if (killed) this.onKilled?.();
-          const own = this.slot === slot && !slot.retiring;
+          const current = this.slot === slot, own = current && !slot.retiring;
           if (own) this.exiting = true;
           try {
             this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
             if (own) for (const listener of this.exitWatchers) listener();
           } finally {
-            if (own) {
-              this.exiting = false;
-              this.onIdle?.();
-            }
+            if (own) this.exiting = false; if (current) this.onIdle?.();
           }
         },
       });
@@ -752,7 +749,8 @@ export class SessionHost {
     return runtime;
   }
 
-  private async dispatch(slot: RuntimeSlot, turn: Turn, text: string, images: readonly ImageAttachment[], stateDir: string, wasInterrupted: boolean): Promise<void> {
+  private async dispatch(slot: RuntimeSlot, turn: Turn, text: string, images: readonly ImageAttachment[], stateDir: string,
+    wasInterrupted: boolean, onCommitted?: () => void): Promise<void> {
     turn.writePending = true;
     turn.buffered = [];
     try {
@@ -768,6 +766,7 @@ export class SessionHost {
       if (this.session.dispatch === 'step' && runtime.continuable === true) this.boundaryPort?.requestStarted?.(this.session.id);
       await runtime.prompt(text, images, turn.token);
       turn.writePending = false;
+      onCommitted?.();
       this.flushBuffered(slot, turn);
     } catch (error) {
       turn.writePending = false;
@@ -813,7 +812,7 @@ export class SessionHost {
     try {
       const runtime = slot?.runtime ?? await slot?.starting;
       if (this.slot === slot && this.turn === turn) await runtime?.abort();
-      if (slot && this.slot === slot && this.turn === turn && turn.boundary) this.settleBoundaryAborted(slot, turn);
+      if (slot && this.slot === slot && this.turn === turn && turn.boundary) this.settleAborted(slot, turn);
     } catch {
       turn.abortRequested = false;
       throw failure(502, 'Runtime did not confirm abort.');
@@ -870,8 +869,7 @@ export class SessionHost {
       (this.turn.buffered ??= []).push(event);
       return;
     }
-    if (this.delivering && (event.type === 'agent_settled' || event.type === 'prompt_done' ||
-        (event.type === 'message_end' && record(event.message)?.role === 'user'))) {
+    if (this.delivering) {
       this.echoBuffered.push(event);
       return;
     }
@@ -995,7 +993,9 @@ export class SessionHost {
   }
 
   private settleEvent(slot: RuntimeSlot, turn: Turn, event: Data): boolean {
-    const settled = turn.abortRequested || event.aborted === true || event.interrupted === true;
+    const aborted = event.aborted === true || event.interrupted === true;
+    if (turn.abortRequested && !aborted) { this.settleAborted(slot, turn); return false; }
+    const settled = turn.abortRequested || aborted;
     if (turn.boundary && !settled) return false;
     const continuable = this.session.dispatch === 'step' && slot.runtime?.continuable === true && this.boundaryPort !== undefined &&
       !settled && !turn.hasError && !turn.abortRequested && !this.closed && !slot.retiring;
@@ -1027,15 +1027,19 @@ export class SessionHost {
         { token: turn.token, ...(turn.dispatch ? { dispatch: turn.dispatch } : {}) });
     } catch { next = undefined; }
     if (!this.turnCurrent(slot, turn)) return;
-    if (!next || turn.abortRequested || turn.hasError || this.boundaryPort!.stopped?.(this.session.id)) { finish(); return; }
+    if (turn.abortRequested) { this.settleAborted(slot, turn); return; }
+    if (!next || turn.hasError || this.boundaryPort!.stopped?.(this.session.id)) { finish(); return; }
     const runtime = slot.runtime;
     if (!runtime) { finish(); return; }
+    this.boundaryPort!.requestStarted?.(this.session.id);
+    if (!this.turnCurrent(slot, turn)) return;
+    if (turn.abortRequested) { this.settleAborted(slot, turn); return; }
+    if (turn.hasError || this.boundaryPort!.stopped?.(this.session.id)) { finish(); return; }
     if (next.sendId) this.sends.push({ id: next.sendId, text: next.text });
     turn.hasError = false;
     turn.writePending = true;
     turn.buffered = [];
     turn.boundary = false;
-    this.boundaryPort!.requestStarted?.(this.session.id);
     try {
       await runtime.prompt(next.text, next.images ?? [], turn.token);
       turn.writePending = false;
@@ -1049,14 +1053,15 @@ export class SessionHost {
     }
   }
 
-  /** Finishes a continuable boundary directly as aborted when runtime.abort sends no terminal event. */
-  private settleBoundaryAborted(slot: RuntimeSlot, turn: Turn): void {
-    if (!this.turnCurrent(slot, turn) || !turn.boundary) return;
+  /** Settles the current turn once as aborted without publishing a normal terminal event. */
+  private settleAborted(slot: RuntimeSlot, turn: Turn): boolean {
+    if (!this.turnCurrent(slot, turn) || this.turn !== turn) return false;
     turn.boundary = false;
     const token = turn.token;
     if (turn.started) this.finish();
     this.settledBoundaryToken = token;
     this.publish({ type: 'prompt_done', aborted: true });
+    return true;
   }
 
   /**

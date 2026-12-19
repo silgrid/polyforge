@@ -16,6 +16,7 @@ type FakeOptions = {
   failText?: string;
   abortToken?: () => string | undefined;
   abortSilent?: boolean;
+  abortGate?: Promise<void>;
   quiet?: boolean;
 };
 
@@ -39,8 +40,9 @@ function fakeRuntime(t: TestContext, options: FakeOptions = {}) {
           if (!options.quiet) queueMicrotask(() => { if (!closed) input.onEvent(markTurn({ type: 'prompt_done' }, token)); });
         },
         async abort() {
+          if (options.abortGate) await options.abortGate;
           if (options.abortSilent) return;
-          const token = options.abortToken?.();
+          const token = options.abortToken ? options.abortToken() : tokens.at(-1);
           input.onEvent(markTurn({ type: 'prompt_done', aborted: true }, token));
         },
         close() { closed = true; },
@@ -217,25 +219,58 @@ test('cancelling a boundary whose runtime sends no terminal settles aborted once
   off();
 });
 
-test('a busy-boundary step overtime event never sends the late next input', { timeout }, async t => {
-  const fake = fakeRuntime(t, { quiet: true });
-  const gate = Promise.withResolvers<NextDispatchInput | undefined>();
-  const state = mkdtempSync(join(tmpdir(), 'boundary-overtime-'));
-  t.after(() => rmSync(state, { recursive: true, force: true }));
-  const events: string[] = [];
-  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
-    limits: { silenceWindowMs: 600_000, stepTimeoutMs: 50, stallWindowMs: -1 },
-    publish: (_topic, kind) => { events.push(kind); },
-    takeNextForDispatch: async () => gate.promise,
+for (const sync of [false, true]) {
+  test(`a busy-boundary step overtime ${sync ? 'found when the next request starts' : 'event'} never sends the late next input`, { timeout }, async t => {
+    const fake = fakeRuntime(t, { quiet: true });
+    const gate = Promise.withResolvers<NextDispatchInput | undefined>();
+    const state = mkdtempSync(join(tmpdir(), `boundary-overtime-${sync}-`));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    const events: string[] = [];
+    const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+      limits: { silenceWindowMs: 600_000, stepTimeoutMs: 50, stallWindowMs: -1 },
+      publish: (_topic, kind) => { events.push(kind); },
+      takeNextForDispatch: async () => gate.promise,
+    });
+    const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+    t.after(() => service.stop(principal, { id }));
+    const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+    await t.waitFor(() => assert.equal(fake.prompts.length, 1));
+    fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
+    if (sync) { const base = Date.now(); while (Date.now() - base < 70) {} }
+    else await t.waitFor(() => assert.ok(events.includes('step.overtime')));
+    gate.resolve({ text: 'late-next' });
+    await running;
+    assert.equal(fake.prompts.length, 1);
+    assert.ok(events.includes('step.overtime'));
+    assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
   });
-  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
-  t.after(() => service.stop(principal, { id }));
-  const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
-  await t.waitFor(() => assert.equal(fake.prompts.length, 1));
-  fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
-  await t.waitFor(() => assert.ok(events.includes('step.overtime')));
-  gate.resolve({ text: 'late-next' });
-  await running;
-  assert.equal(fake.prompts.length, 1);
-  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+}
+
+test('a delayed abort ack and early normal terminal settle a boundary aborted once', { timeout }, async t => {
+  for (const mode of ['next-first', 'normal-first'] as const) {
+    const abortGate = Promise.withResolvers<void>(), next = Promise.withResolvers<NextDispatchInput | undefined>();
+    const fake = fakeRuntime(t, { abortGate: abortGate.promise });
+    const state = mkdtempSync(join(tmpdir(), `boundary-abort-late-${mode}-`));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    const events: string[] = [], settled: Record<string, unknown>[] = [];
+    let waiting = false;
+    const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+      publish: (_topic, kind) => { events.push(kind); },
+      takeNextForDispatch: async () => { waiting = true; return next.promise; } });
+    const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile }); t.after(() => service.stop(principal, { id }));
+    service.subscribe(principal, { id }, event => { if (event.type === 'prompt_done' || event.type === 'agent_settled') settled.push(event); });
+    const outcome = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' })
+      .then(() => 'normal', (error: Error) => error.message);
+    await t.waitFor(() => assert.equal(waiting, true));
+    const normal = () => fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
+    const abort = service.hosts.get(id)!.abort();
+    if (mode === 'next-first') { next.resolve({ text: 'late-next' }); await tick(); normal(); }
+    else { normal(); next.resolve({ text: 'late-next' }); }
+    assert.match(await outcome, /aborted/);
+    abortGate.resolve(); await abort; normal(); await tick();
+    assert.equal(fake.prompts.length, 1);
+    assert.equal(settled.length, 1);
+    assert.equal(settled[0]!.aborted, true);
+    assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+  }
 });

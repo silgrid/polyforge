@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { setImmediate as tick } from 'node:timers/promises';
 import { harnessFacts } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { sessions, type Adapter, type RuntimeInput } from '@polyforge/session/service';
@@ -441,4 +442,40 @@ test('control operations release queued waiters after their own settlement', asy
     off();
     assert.ok(token);
   }
+});
+
+test('a retiring slot exit admits the waiting turn and a late old exit leaves the new turn running', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-retire-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const inputs: RuntimeInput[] = [], prompts: string[] = [];
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      inputs.push(input);
+      return { async prompt(text) { prompts.push(text); input.onEvent({ type: 'agent_start' }); if (text === 'active') throw new Error('write failed'); },
+        async abort() {}, close() {} };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => service.stop(principal, { id }));
+  const active = service.admit({ id, text: 'active', source: 'user' });
+  assert.equal(active instanceof Promise, false);
+  if (active instanceof Promise || active.outcome !== 'accepted') return;
+  await assert.rejects(active.turn.submitted, /Runtime could not complete/);
+  await assert.rejects(active.turn.done, /Runtime could not complete/);
+  const waiting = service.turn(principal, { id, text: 'waiting', source: 'workflow-system' });
+  await tick();
+  assert.deepEqual(prompts, ['active']);
+  inputs[0]!.onExit(new Error('retiring exit'));
+  await tick();
+  assert.deepEqual(prompts, ['active', 'waiting']);
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  inputs[0]!.onExit(new Error('late exit'));
+  inputs[0]!.onEvent({ type: 'prompt_done' });
+  await tick();
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  inputs[1]!.onEvent({ type: 'prompt_done' });
+  await waiting;
+  assert.equal(service.hosts.get(id)?.status().running, false);
 });

@@ -515,6 +515,7 @@ export function sessions(options: SessionOptions) {
       }, error => ({ outcome: 'refused' as const, ...admissionDetail(error) }));
     }
     const prepared = internal ? undefined : prefaces.get(input.id);
+    const lifecycle = prepared ? lifecycles.get(input.id) : undefined;
     const preface = prepared ? [source === 'workflow-system' ? undefined : prepared.handbooks, prepared.handover]
       .filter(Boolean).join('\n\n') : '';
     const reservation = host.reserve({ ...input, ...(preface ? { text: `${preface}\n\n${input.text}` } : {}), source });
@@ -527,11 +528,11 @@ export function sessions(options: SessionOptions) {
       ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
     const round: Round = { turn, text: input.text, internal, resolve: done.resolve, reject: done.reject, finished: false };
     rounds.set(input.id, round);
-    if (prepared) {
+    try { turn.submitted = reservation.start(() => {
+      if (!prepared || prefaces.get(input.id) !== prepared) return;
       prefaces.delete(input.id);
-      lifecycles.get(input.id)?.consumed?.();
-    }
-    try { turn.submitted = reservation.start(); }
+      lifecycle?.consumed?.();
+    }); }
     catch (error) {
       settleRound(input.id, error instanceof PfError ? error.detail : error instanceof Error ? error.message : String(error));
       return { outcome: 'refused' as const, ...admissionDetail(error) };

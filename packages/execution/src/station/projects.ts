@@ -191,8 +191,14 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       const bound = sessions.store.sessions.get(from);
       if (!bound || bound.id !== id || bound.butler?.generation !== captured) return;
       try {
+        const mark = sessions.store.history(from, 1).entryIds.at(-1);
         await sessions.lifecycleTurn(owner, { id: from, text: '请简要记录本轮交接、未决事项和下一步。' }, abort.signal);
-        pendingHandover = `上一代管家交接：${JSON.stringify(sessions.history(owner, { id: from, tail: 8 }))}`;
+        let page = sessions.store.history(from, 100);
+        if (mark && !page.entryIds.includes(mark)) page = sessions.store.history(from, Number.MAX_SAFE_INTEGER);
+        const at = mark ? page.entryIds.lastIndexOf(mark) : -1;
+        const rows = page.messages.flatMap((message, i) => i > at && (message as { role?: string } | null)?.role === 'assistant'
+          ? [{ kind: 'message', message: { ...(message as Record<string, unknown>), entryId: page.entryIds[i] } }] : []);
+        pendingHandover = `上一代管家交接：${JSON.stringify({ rows, hasMore: false })}`;
         consumingHandover = false;
         await detach();
         id = undefined;
