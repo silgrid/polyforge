@@ -1,4 +1,4 @@
-// carries: claude.ts pi.ts fixtures/claude.mjs fixtures/pi.mjs fixtures/harness-parity.claude.json fixtures/harness-parity.pi.json
+// carries: claude.ts pi.ts acp.ts fixtures/claude.mjs fixtures/pi.mjs fixtures/acp.mjs fixtures/harness-parity.claude.json fixtures/harness-parity.pi.json
 // Parity of the adapters across the shared harness package: the stdout
 // records decoded by packages/session/src/parse, the stdio framed by packages/session/src/frame, Claude's usage folded by
 // its ClaudeContextUsage). The same scripted sessions against the fixture CLIs give, event for event, what the adapters
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { presets } from '../access/index.ts';
 import type { Adapter, Runtime } from './types.ts';
+import { createAcpAdapter } from './acp.ts';
 
 type Frame = Record<string, any>;
 const record = process.env.PF_HARNESS_PARITY_RECORD === '1';
@@ -316,4 +317,36 @@ test('parity (Pi): an exit reports its status and the end of stderr', opts, asyn
   await step(log, s.events, 'prompt exit', () => s.runtime.prompt('exit').catch((error: Error) => `rejected: ${error.message}`));
   await step(log, s.events, 'exit', async () => (await s.exit)?.message);
   await golden('harness-parity.pi-exit.json', normalized(log, s.root, s.id));
+});
+
+// ---------------- ACP ----------------
+
+test('parity (ACP): the test-injected fixture adapter handshakes and cancels by protocol', opts, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-harness-parity-acp-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const executable = join(root, 'acp.mjs');
+  await copyFile(new URL('./fixtures/acp.mjs', import.meta.url), executable);
+  await chmod(executable, 0o700);
+  const cwd = join(root, 'work');
+  const stateDir = join(root, 'state');
+  const log = join(root, 'fixture.jsonl');
+  await mkdir(cwd);
+  await mkdir(stateDir);
+  const adapter = createAcpAdapter(() => executable, { env: { PF_ACP_FIXTURE_LOG: log } });
+  const events: Frame[] = [];
+  const exit = Promise.withResolvers<Error | undefined>();
+  const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir, access: undefined,
+    onEvent: event => events.push(event), onExit: exit.resolve });
+  const idle = async () => { while (runtime.options!().busy) await pause(10); };
+  await runtime.prompt('hello');
+  await idle();
+  await runtime.prompt('cancel');
+  await runtime.abort();
+  await idle();
+  runtime.close();
+  assert.equal(await exit.promise, undefined);
+  assert.deepEqual(events, []);
+  const received = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Frame)
+    .filter(entry => entry.kind === 'recv').map(entry => entry.message.method);
+  assert.deepEqual(received, ['initialize', 'session/new', 'session/prompt', 'session/prompt', 'session/cancel']);
 });

@@ -36,7 +36,12 @@ harness whose facts allow `butler`. The build registers the closed set `pi` and
 `claude`; adding another harness needs its facts, adapters, protocol
 parsers/translators, task and draft implementations, environment and
 permission rules, settings and UI wiring, installation and login support,
-not just a new id. Native protocol details stay in the adapters.
+not just a new id. Native protocol details stay in the adapters. The generic
+ACP adapter (`packages/session/src/adapters/acp.ts`) is assembled only through
+explicit test injection; it is not a registered candidate, and its
+`session/new` / `session/resume` id mapping and initialize capability
+negotiation do not expose a product harness option. Fork and rollback are not
+supported by it.
 
 ### Host default chain
 

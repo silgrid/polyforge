@@ -96,7 +96,14 @@ protocol details remain in each adapter: Pi RPC with its extensions and
 policy, Claude Code stream-json with its settings and permission rules.
 The session and task pathways select protocol parsers, translators and
 environment tables explicitly rather than treating every non-Claude harness
-as Pi. The current build registers `pi` and `claude` only.
+as Pi. The current build registers `pi` and `claude` only. A generic Agent
+Client Protocol adapter (`packages/session/src/adapters/acp.ts`, frames in
+`packages/session/src/frame/acp.ts`) exists only for explicit test injection
+with a real subprocess fixture (`adapters/fixtures/acp.mjs`): it negotiates
+`initialize` capabilities, opens `session/new` or `session/resume`, keeps the
+protocol session id in `<stateDir>/acp-session.json`, and never calls
+`session/load` to replay history. It is not a product candidate, and fork and
+rollback stay unavailable through it.
 
 Session steps read the workspace `AGENTS.md` mapped to their project, even
 when the capsule working directory lives under the station data directory.

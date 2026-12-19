@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+// Deterministic ACP agent subprocess for frame and adapter tests. It never calls a model or an external tool.
+import { appendFileSync, closeSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+export function acpConfig(argv = process.argv.slice(2), env = process.env) {
+  const flags = new Map(argv.map(arg => arg.replace(/^--/, '').split(/=/)));
+  const flag = name => flags.has(name) ? (flags.get(name) || '1') : undefined;
+  return {
+    log: env.PF_ACP_FIXTURE_LOG,
+    scenario: flag('scenario') ?? env.PF_ACP_FIXTURE_SCENARIO ?? '',
+    resume: flag('resume') ?? env.PF_ACP_FIXTURE_RESUME ?? 'ok',
+    protocol: Number(flag('protocol') ?? env.PF_ACP_FIXTURE_PROTOCOL ?? '1'),
+    initError: flag('init-error') ?? env.PF_ACP_FIXTURE_INIT_ERROR ?? '',
+    resumeCap: !['0', 'false', 'no'].includes(String(flags.has('no-resume-cap') ? '0' : env.PF_ACP_FIXTURE_RESUME_CAP ?? '1')),
+    lateMs: Number(flag('late-ms') ?? env.PF_ACP_FIXTURE_LATE_MS ?? '0'),
+    closeStdin: (flag('close-stdin') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN) === '1',
+    closeAfter: flag('close-stdin-after') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
+  };
+}
+
+function main() {
+  const config = acpConfig();
+  const log = entry => {
+    if (config.log) appendFileSync(config.log, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
+  };
+  const send = message => {
+    log({ kind: 'send', message });
+    process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  };
+  const sendChunked = message => {
+    log({ kind: 'send', message, chunked: true });
+    const text = `${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`;
+    const cut = Math.floor(text.length / 2);
+    process.stdout.write(text.slice(0, cut));
+    setTimeout(() => process.stdout.write(text.slice(cut)), 5);
+  };
+  const sendBatch = messages => {
+    for (const message of messages) log({ kind: 'send', message, batched: true });
+    process.stdout.write(messages.map(message => `${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`).join(''));
+  };
+  const error = (id, code, message) => send({ id, error: { code, message } });
+  const update = (sessionId, value) => ({ method: 'session/update', params: { sessionId, update: value } });
+
+  const models = [
+    { modelId: 'acp-fixture-model', name: 'ACP Fixture Model' },
+    { modelId: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
+  ];
+  const modes = [
+    { id: 'default', name: 'Default' },
+    { id: 'accept-edits', name: 'Accept edits' },
+    { id: 'plan', name: 'Plan' },
+  ];
+  let currentModelId = models[0].modelId;
+  let currentModeId = modes[0].id;
+  let sessionId = '';
+  let created = 0;
+  let activePrompt;
+  let pendingPrompt;
+  let permissionSeq = 0;
+  let activePermission;
+  let cancelled = 0;
+
+  const sessionMeta = id => ({
+    sessionId: id,
+    models: { currentModelId, availableModels: models },
+    modes: { currentModeId, availableModes: modes },
+    configOptions: [{ id: 'mode', name: 'Mode', type: 'select', currentValue: currentModeId, options: modes }],
+  });
+
+  function finishPrompt(result) {
+    const id = activePrompt?.id ?? pendingPrompt;
+    activePrompt = undefined;
+    pendingPrompt = undefined;
+    activePermission = undefined;
+    if (id !== undefined) send({ id, result });
+  }
+
+  function promptScenario(params) {
+    const blocks = Array.isArray(params.prompt) ? params.prompt : [];
+    const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
+      .map(block => block.text).join('');
+    const trimmed = text.trim();
+    if (['rich', 'cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit'].includes(trimmed)) return trimmed;
+    return config.scenario || 'normal';
+  }
+
+  function cancel() {
+    cancelled++;
+    log({ kind: 'cancel', sessionId });
+    if (activePrompt) finishPrompt({ stopReason: 'cancelled' });
+  }
+
+  function runPrompt(id, params) {
+    if (!sessionId || params.sessionId !== sessionId) {
+      error(id, -32004, 'session not found');
+      return;
+    }
+    const scenario = promptScenario(params);
+    activePrompt = { id, scenario, params };
+    if (scenario === 'exit') {
+      log({ kind: 'exit', scenario });
+      setTimeout(() => process.exit(3), 5);
+      return;
+    }
+    if (scenario === 'cancel') {
+      send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'waiting for cancel' } }));
+      return;
+    }
+    if (scenario === 'permission') {
+      activePermission = `perm-${++permissionSeq}`;
+      pendingPrompt = id;
+      activePrompt = { id, scenario };
+      send({
+        id: activePermission,
+        method: 'session/request_permission',
+        params: {
+          sessionId,
+          toolCall: { toolCallId: `tool-${permissionSeq}`, title: 'Run fixture command', kind: 'execute', status: 'pending' },
+          options: [
+            { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+            { optionId: 'allow_always', name: 'Allow always', kind: 'allow_always' },
+            { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' },
+          ],
+        },
+      });
+      return;
+    }
+    if (scenario === 'unknown-request') {
+      pendingPrompt = id;
+      activePrompt = { id, scenario };
+      send({ id: `unknown-${id}`, method: 'fixture/unknown', params: { sessionId, detail: 'probe' } });
+      return;
+    }
+    if (scenario === 'chunked') {
+      sendChunked(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'chunk one' } }));
+      setTimeout(() => {
+        sendChunked({ id, result: { stopReason: 'end_turn' } });
+        activePrompt = undefined;
+      }, 20);
+      return;
+    }
+    if (scenario === 'batch') {
+      sendBatch([
+        update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'batch one' } }),
+        update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'batch thought' } }),
+        { id, result: { stopReason: 'end_turn' } },
+      ]);
+      activePrompt = undefined;
+      return;
+    }
+    if (scenario === 'rich') {
+      sendChunked(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'rich text' } }));
+      setTimeout(() => {
+        send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'rich thought' } }));
+        send(update(sessionId, {
+          sessionUpdate: 'tool_call', toolCallId: 'tool-rich', title: 'Read fixture', kind: 'read', status: 'pending',
+          content: [{ type: 'content', content: { type: 'text', text: 'before' } }],
+        }));
+        send(update(sessionId, {
+          sessionUpdate: 'tool_call_update', toolCallId: 'tool-rich', status: 'completed',
+          content: [{ type: 'content', content: { type: 'text', text: 'after' } }],
+        }));
+        send(update(sessionId, { sessionUpdate: 'usage_update', used: 42, size: 1048576 }));
+        send(update(sessionId, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review', description: 'Review' }] }));
+        send(update(sessionId, { sessionUpdate: 'current_mode_update', currentModeId }));
+        send(update(sessionId, { sessionUpdate: 'config_option_update', configOptions: [{ id: 'mode', currentValue: currentModeId }] }));
+        send(update(sessionId, { sessionUpdate: 'session_info_update', title: 'Fixture session' }));
+        send({ id, result: { stopReason: 'end_turn', _meta: { usage: { inputTokens: 12, outputTokens: 4 } } } });
+        activePrompt = undefined;
+      }, 20);
+      return;
+    }
+    send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixture reply' } }));
+    finishPrompt({ stopReason: 'end_turn' });
+  }
+
+  function receive(message) {
+    log({ kind: 'recv', message });
+    const { id, method, params } = message;
+    if (message.error || (message.result !== undefined && !method)) {
+      if (activePermission && String(id) === activePermission) {
+        const outcome = message.error ? 'client-error'
+          : message.result?.outcome?.outcome === 'selected' ? String(message.result.outcome.optionId) : 'cancelled';
+        activePermission = undefined;
+        send(update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 'tool-perm', title: 'Permission', status: 'completed' }));
+        send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'tool-perm', status: 'completed', rawOutput: outcome }));
+        send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `permission ${outcome}` } }));
+        finishPrompt({ stopReason: 'end_turn' });
+        return;
+      }
+      if (pendingPrompt !== undefined && activePrompt?.scenario === 'unknown-request' && String(id) === `unknown-${pendingPrompt}`) {
+        const outcome = message.error ? `error ${message.error.code}` : 'accepted';
+        send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `unknown ${outcome}` } }));
+        finishPrompt({ stopReason: 'end_turn' });
+        return;
+      }
+      return;
+    }
+    if (method === 'initialize') {
+      if (config.initError) { error(id, -32000, 'fixture initialize refused'); return; }
+      send({
+        id,
+        result: {
+          protocolVersion: config.protocol,
+          agentCapabilities: {
+            loadSession: true,
+            promptCapabilities: { image: true, audio: false, embeddedContext: false },
+            sessionCapabilities: { resume: config.resumeCap, close: true, load: true, list: false, fork: true },
+          },
+          agentInfo: { name: 'acp-fixture', version: '1.0.0' },
+          authMethods: [],
+        },
+      });
+      if (config.closeStdin) {
+        setTimeout(() => { try { closeSync(0); } catch { /* closed */ } setInterval(() => {}, 1000); }, 5);
+      }
+      return;
+    }
+    if (method === 'session/new') {
+      if (typeof params?.cwd !== 'string' || !Array.isArray(params?.mcpServers)) { error(id, -32602, 'invalid session/new params'); return; }
+      sessionId = `acp-fixture-${process.pid}-${++created}`;
+      send({ id, result: sessionMeta(sessionId) });
+      if (config.closeAfter === 'session/new' || config.closeAfter === 'initialize') {
+        setTimeout(() => { try { closeSync(0); } catch { /* closed */ } setInterval(() => {}, 1000); }, 5);
+      }
+      return;
+    }
+    if (method === 'session/resume') {
+      if (!params || typeof params.sessionId !== 'string' || !params.sessionId) { error(id, -32602, 'missing session id'); return; }
+      if (config.resume === 'reject') { error(id, -32002, 'fixture resume refused'); return; }
+      if (config.resume === 'unknown') { error(id, -32001, 'fixture session not found'); return; }
+      sessionId = params.sessionId;
+      send({ id, result: sessionMeta(sessionId) });
+      return;
+    }
+    if (method === 'session/load') {
+      error(id, -32601, 'session/load is not available');
+      return;
+    }
+    if (method === 'session/prompt') { runPrompt(id, params ?? {}); return; }
+    if (method === 'session/cancel') { cancel(); return; }
+    if (method === 'session/set_model') {
+      const next = typeof params?.modelId === 'string' ? models.find(model => model.modelId === params.modelId) : undefined;
+      if (!next) { error(id, -32602, 'unknown model'); return; }
+      currentModelId = next.modelId;
+      send({ id, result: { modelId: currentModelId } });
+      return;
+    }
+    if (method === 'session/set_mode') {
+      const next = typeof params?.modeId === 'string' ? modes.find(mode => mode.id === params.modeId) : undefined;
+      if (!next) { error(id, -32602, 'unknown mode'); return; }
+      currentModeId = next.id;
+      send({ id, result: { modeId: currentModeId } });
+      return;
+    }
+    if (method === 'session/set_config_option') {
+      send({ id, result: { configOptions: sessionMeta(sessionId).configOptions } });
+      return;
+    }
+    if (id !== undefined) { error(id, -32601, `Method not found: ${method}`); return; }
+  }
+
+  let buffer = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => {
+    buffer += chunk;
+    for (let end; (end = buffer.indexOf('\n')) !== -1; buffer = buffer.slice(end + 1)) {
+      const line = buffer.slice(0, end).trim();
+      if (!line) continue;
+      let message;
+      try { message = JSON.parse(line); } catch { continue; }
+      if (message && typeof message === 'object') receive(message);
+    }
+  });
+  process.stdin.on('end', () => {
+    if (config.lateMs > 0) {
+      setTimeout(() => {
+        if (sessionId) send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late frame' } }));
+        else send({ method: 'fixture/late', params: {} });
+        process.exit(0);
+      }, config.lateMs);
+      return;
+    }
+    process.exit(0);
+  });
+  process.stdin.on('error', () => process.exit(0));
+  log({ kind: 'launch', args: process.argv.slice(2), cwd: process.cwd(), cancelled });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
