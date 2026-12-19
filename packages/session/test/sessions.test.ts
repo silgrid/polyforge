@@ -136,7 +136,7 @@ test('simultaneous sources open in system, user, agent order once each and cance
     };
     barrier.promise.then(tryOpen, reject);
   });
-  const waiting = [source('workflow-system', 'sys'), source('user', 'human'), source('agent', 'mail')];
+  const waiting = [source('agent', 'mail'), source('user', 'human'), source('workflow-system', 'sys')];
   barrier.resolve();
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(accepted.length, 0);
@@ -318,4 +318,127 @@ test('a lifecycle pause keeps ordinary waiters unnotified while internal turns r
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(notified, 1);
   off();
+});
+
+
+test('cancelling a waiting turn removes only its waiter and leaves the active turn running', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-cancel-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const prompts: string[] = [];
+  let runtimeInput!: RuntimeInput;
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      runtimeInput = input;
+      return {
+        async prompt(text) {
+          prompts.push(text);
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+        },
+        async abort() {}, close() {},
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => service.stop(principal, { id }));
+  const active = service.admit({ id, text: 'active', source: 'user' });
+  assert.equal(active instanceof Promise, false);
+  if (active instanceof Promise || active.outcome !== 'accepted') return;
+  await active.turn.submitted;
+  let activeSettled = false;
+  void active.turn.done.then(() => { activeSettled = true; }, () => { activeSettled = true; });
+  const controller = new AbortController();
+  const waiting = service.turn(principal, { id, text: 'waiting', source: 'workflow-system' }, controller.signal);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(waiting, (error: Error) => error.name === 'AbortError');
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(activeSettled, false);
+  assert.equal(service.hosts.has(id), true);
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  assert.deepEqual(prompts, ['active']);
+  runtimeInput.onEvent({ type: 'prompt_done' });
+  await active.turn.done;
+  assert.equal(service.hosts.get(id)?.status().running, false);
+});
+
+test('an old runtime exit finishes its cleanup before the waiting turn is admitted', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-exit-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const inputs: RuntimeInput[] = [];
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      inputs.push(input);
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'agent_start' });
+          if (text === 'waiting') input.onEvent({ type: 'agent_settled' });
+        },
+        async abort() {}, close() {},
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => service.stop(principal, { id }));
+  const active = service.admit({ id, text: 'active', source: 'user' });
+  assert.equal(active instanceof Promise, false);
+  if (active instanceof Promise || active.outcome !== 'accepted') return;
+  await active.turn.submitted;
+  const waiting = service.turn(principal, { id, text: 'waiting', source: 'workflow-system' });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  inputs[0]!.onExit(new Error('old runtime exited'));
+  await assert.rejects(active.turn.done, /exited/i);
+  await waiting;
+  assert.equal(inputs.length, 2);
+  assert.equal(service.hosts.get(id)?.status().running, false);
+});
+
+test('control operations release queued waiters after their own settlement', async t => {
+  for (const mode of ['abort', 'answer'] as const) {
+    const state = mkdtempSync(join(tmpdir(), `sessions-control-${mode}-`));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    let runtimeInput!: RuntimeInput;
+    let token: string | undefined;
+    const dialog = Promise.withResolvers<string>();
+    const adapter: Adapter = {
+      available: async () => true,
+      async start(input) {
+        runtimeInput = input;
+        return {
+          async prompt(text, _images, turnId) {
+            token = turnId;
+            input.onEvent({ type: 'agent_start' });
+            if (text === 'ask') input.onEvent({ type: 'extension_ui_request', id: 'native-1', method: 'confirm', title: 'ok?', message: 'ok?' });
+            if (text === 'waiting') input.onEvent({ type: 'agent_settled' });
+          },
+          async abort() { input.onEvent({ type: 'prompt_done', aborted: true }); },
+          async answer() { input.onEvent({ type: 'prompt_done' }); },
+          close() {},
+        };
+      },
+    };
+    const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+    const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+    t.after(() => service.stop(principal, { id }));
+    const off = service.hosts.get(id)!.subscribe(event => {
+      if (event.type === 'extension_ui_request' && typeof event.id === 'string') dialog.resolve(event.id);
+    }, false);
+    const active = service.admit({ id, text: mode === 'answer' ? 'ask' : 'active', source: 'user' });
+    assert.equal(active instanceof Promise, false);
+    if (active instanceof Promise || active.outcome !== 'accepted') return;
+    await active.turn.submitted;
+    const waiting = service.turn(principal, { id, text: 'waiting', source: 'workflow-system' });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    if (mode === 'abort') await service.hosts.get(id)!.abort();
+    else await service.hosts.get(id)!.answer(await dialog.promise, { confirmed: true });
+    await waiting;
+    if (mode === 'abort') await assert.rejects(active.turn.done, /aborted/);
+    else await active.turn.done;
+    off();
+    assert.ok(token);
+  }
 });

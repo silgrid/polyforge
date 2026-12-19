@@ -22,7 +22,7 @@ import { createStation } from '../../src/station.ts';
 
 async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true },
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
-    beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean }) {
+    beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
@@ -35,7 +35,7 @@ async function setup(t: TestContext, models: string[], ready = false, butler = {
 require('node:fs').appendFileSync('probes', process.cwd() + '\\n');
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const { type: command, id } = JSON.parse(line);
-  const data = command === 'get_available_models' ? { models: [{ provider: 'local', id: 'small' }] } : {};
+  const data = command === 'get_available_models' ? { models: [{ provider: 'local', id: 'small' }, { provider: 'local', id: 'other' }] } : {};
   console.log(JSON.stringify({ type: 'response', command, id, success: true, data }));
 });`, { mode: 0o700 });
   const old = process.env.PF_STATION_PI;
@@ -54,6 +54,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
           prompts.push(text);
           turns.push(input.cwd);
           input.onEvent({ type: 'agent_start' });
+          if (extra?.echoUser) input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
           await extra?.beforeSettle?.(text, prompts.length);
           if (prompts.length === 1) input.onEvent({ type: 'context_usage', usedTokens: 900, contextWindow: 1000 });
           input.onEvent({ type: 'agent_settled' });
@@ -89,8 +90,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (mapping.disabled) throw new PfError('DAEMON-412', 'unmapped');
     return { models, butler: { ...butler }, task: { models: [mapping.task] } };
   };
-  const projects = projectDrivers(c, station, guard, new TokenRegistry(), root,
+  const tokens = new TokenRegistry();
+  const projects = projectDrivers(c, station, guard, tokens, root,
     () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings);
+  station.handbook = { read: async () => ({ text: '项目专属手册' }) } as unknown as typeof station.handbook;
   t.after(async () => {
     await projects.stop();
     await guard.close();
@@ -103,7 +106,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   });
   await projects.reconcile();
   const row = projects.rows.get('demo')!;
-  return { row, projects, station, guard, children, prompts, cwd, client: c.hub, logs, mapping, settings, turns };
+  return { row, projects, station, guard, children, prompts, cwd, client: c.hub, logs, mapping, settings, turns, tokens };
 }
 
 for (const repair of [true, false]) {
@@ -270,20 +273,41 @@ test('manual restart reopens the current conversation without a handover or mode
   assert.deepEqual(prompts, []);
 });
 
-test('ready discovery passes auto_start to the project turn and records a completed handover', async t => {
+test('ready discovery passes auto_start and hands the next generation its handbooks and handover on direct input', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { row, prompts, guard } = await setup(t, ['pi:local/small'], true);
+  const { row, station, prompts, guard } = await setup(t, ['pi:local/small'], true);
   assert.equal(prompts.length, 0);
   t.mock.timers.tick(20_000);
-  await t.waitFor(() => assert.equal(prompts.length, 3));
+  await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.match(prompts[0], /"auto_start":true/);
   assert.match(prompts[0], /"kind":"wi.ready","wi":"ticket"/);
-  assert.match(prompts[2], /上一代管家交接/);
+  for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[0]!.split(manual).length - 1, 1);
+  assert.match(prompts[1], /请简要记录本轮交接/);
+  const nextId = row.view().sessionId!;
   assert.equal(row.view().generation, 2);
+  assert.equal(row.view().lastHandoverAt, undefined);
+  const first = station.sessions.admit({ id: nextId, text: 'first direct mail', source: 'agent' });
+  assert.equal(first instanceof Promise, false);
+  if (first instanceof Promise || first.outcome !== 'accepted') return;
+  await first.turn.submitted;
+  await first.turn.done;
+  await t.waitFor(() => assert.equal(prompts.length, 3));
+  const handoverPrompt = prompts[2]!;
+  assert.match(handoverPrompt, /first direct mail/);
+  assert.match(handoverPrompt, /上一代管家交接/);
+  for (const part of ['项目手册', '项目专属手册', '上一代管家交接：']) {
+    assert.equal(handoverPrompt.split(part).length - 1, 1, part);
+  }
   assert.ok(row.view().lastHandoverAt);
+  const second = station.sessions.admit({ id: nextId, text: 'second direct mail', source: 'agent' });
+  assert.equal(second instanceof Promise, false);
+  if (second instanceof Promise || second.outcome !== 'accepted') return;
+  await second.turn.submitted;
+  await second.turn.done;
+  await t.waitFor(() => assert.equal(prompts.length, 4));
+  assert.equal(prompts[3], 'second direct mail');
   assert.deepEqual(guard.list(), []);
 });
-
 
 test('butler selection skips a candidate whose harness facts deny butler use', async t => {
   const facts = {
@@ -338,27 +362,29 @@ test('createStation assembled services report no-model without starting a proces
   assert.equal(children.length, 0);
 });
 
-test('a private mail handover pauses ordinary admission while a system batch waits and keeps the mail delivered once', async t => {
+test('a direct session private mail handover pauses ordinary admission while a system batch waits and keeps each handbook once', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const summary = Promise.withResolvers<void>();
   let held = 0;
   const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_start: false },
     { beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   const scope = { hub: 'local', project: 'demo' };
-  const address = butlerAddress(scope);
   const oldId = row.view().sessionId!;
   assert.ok(oldId);
   t.after(async () => {
     summary.resolve();
   });
-  await station.mailbox.for({ kind: 'user' }, scope).send('owner', address, { text: 'private mail' });
-  t.mock.timers.tick(20_000);
-  await t.waitFor(() => assert.ok(prompts.length >= 1));
-  assert.match(prompts[0], /private mail/);
+  const first = station.sessions.admit({ id: oldId, text: 'private mail', source: 'agent' });
+  assert.equal(first instanceof Promise, false);
+  if (first instanceof Promise || first.outcome !== 'accepted') return;
+  await first.turn.submitted;
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(held, 1);
+  assert.match(prompts[0], /private mail/);
+  for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[0]!.split(manual).length - 1, 1);
   assert.match(prompts[1], /请简要记录本轮交接/);
-  const during = await station.sessions.admit({ id: oldId, text: 'during switch', source: 'agent' });
+  const during = station.sessions.admit({ id: oldId, text: 'during switch', source: 'agent' });
+  assert.equal(during instanceof Promise, false);
   assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
   assert.equal(row.view().sessionId, oldId);
   assert.equal(row.view().generation, 1);
@@ -370,18 +396,22 @@ test('a private mail handover pauses ordinary admission while a system batch wai
   await setImmediate();
   assert.equal(prompts.length, 2);
   summary.resolve();
-  await t.waitFor(() => assert.equal(prompts.length, 4));
-  assert.match(prompts[2], /上一代管家交接/);
-  assert.match(prompts[3], /"kind":"wi.submitted"/);
+  await t.waitFor(() => assert.equal(prompts.length, 3));
+  const batch = prompts[2]!;
+  assert.ok(batch.indexOf('上一代管家交接') >= 0);
+  assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
+  for (const manual of ['项目手册', '项目专属手册']) assert.equal(batch.split(manual).length - 1, 1, manual);
   assert.equal(prompts.filter(prompt => prompt.includes('private mail')).length, 1);
-  assert.equal(prompts[3].includes('private mail'), false);
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
-  assert.deepEqual(await station.mailbox.for({ kind: 'butler' }, scope).inbox(address, { unread: true }), []);
+  assert.ok(station.sessions.history({ kind: 'user' }, { id: oldId }).rows);
+  await assert.rejects(station.sessions.resume({ kind: 'user' }, { id: oldId,
+    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'bound' } } }), /退役|项目管家/);
+  assert.equal(station.sessions.hosts.has(oldId), false);
   assert.ok(!logs.includes('demo: fixture start failure'));
 });
 
-test('a failed generation switch retries without losing a pending system batch', async t => {
+test('a failed generation switch retains the handover and puts it before the next generation business batch', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const summary = Promise.withResolvers<void>();
   let held = 0;
@@ -389,12 +419,11 @@ test('a failed generation switch retries without losing a pending system batch',
   const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_start: false },
     { failStart: () => ++starts === 2, beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   t.after(() => summary.resolve());
-  const scope = { hub: 'local', project: 'demo' };
-  const address = butlerAddress(scope);
-  await station.mailbox.for({ kind: 'user' }, scope).send('owner', address, { text: 'trigger handover' });
-  t.mock.timers.tick(20_000);
-  await t.waitFor(() => assert.ok(prompts.length >= 1));
-  assert.match(prompts[0], /trigger handover/);
+  const oldId = row.view().sessionId!;
+  const first = station.sessions.admit({ id: oldId, text: 'trigger handover', source: 'agent' });
+  assert.equal(first instanceof Promise, false);
+  if (first instanceof Promise || first.outcome !== 'accepted') return;
+  await first.turn.submitted;
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(held, 1);
   t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
@@ -413,9 +442,67 @@ test('a failed generation switch retries without losing a pending system batch',
   await t.waitFor(() => assert.equal(row.view().state, 'running'));
   t.mock.timers.tick(20_000);
   await t.waitFor(() => assert.equal(prompts.length, 3));
-  assert.match(prompts[2], /"kind":"wi.submitted"/);
-  assert.equal(prompts[2].includes('trigger handover'), false);
-  assert.equal(prompts.filter(prompt => prompt.includes('trigger handover')).length, 1);
+  const batch = prompts[2]!;
+  assert.match(batch, /"kind":"wi.submitted"/);
+  assert.ok(batch.indexOf('上一代管家交接') >= 0);
+  assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
+  for (const manual of ['项目手册', '项目专属手册']) assert.equal(batch.split(manual).length - 1, 1, manual);
   assert.equal(row.view().generation, 2);
-  assert.deepEqual(await station.mailbox.for({ kind: 'butler' }, scope).inbox(address, { unread: true }), []);
+  assert.ok(row.view().lastHandoverAt);
+});
+
+test('direct agent input gets each handbook once on first and restored attach', async t => {
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_start: false });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const id = row.view().sessionId!;
+  const admit = async (text: string) => {
+    const result = station.sessions.admit({ id, text, source: 'agent' });
+    assert.equal(result instanceof Promise, false);
+    if (result instanceof Promise || result.outcome !== 'accepted') return assert.fail('admit not accepted');
+    assert.equal(result.turn.source, 'agent');
+    await result.turn.submitted;
+    await result.turn.done;
+  };
+  await admit('first direct');
+  for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[0]!.split(manual).length - 1, 1);
+  await admit('second direct');
+  assert.equal(prompts[1], 'second direct');
+  await row.restart();
+  await admit('restored direct');
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[2], /restored direct/);
+  for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[2]!.split(manual).length - 1, 1);
+});
+
+test('a stopped butler session cannot start through an ordinary profile while history stays readable and attach works', async t => {
+  const { row, station } = await setup(t, ['pi:local/small'], false, { auto_start: false });
+  const id = row.view().sessionId!;
+  await station.sessions.stop({ kind: 'user' }, { id });
+  assert.equal(station.sessions.hosts.has(id), false);
+  assert.ok(station.sessions.history({ kind: 'user' }, { id }).rows);
+  await assert.rejects(station.sessions.resume({ kind: 'user' }, { id }), /项目管家启动/);
+  assert.equal(station.sessions.hosts.has(id), false);
+  const session = station.sessions.store.sessions.get(id)!;
+  await assert.rejects(station.sessions.command({ kind: 'user' }, {
+    session, input: { type: 'resume' }, images: [], verify() {}, admitWrite() {},
+  }), /项目管家启动/);
+  assert.equal(station.sessions.hosts.has(id), false);
+  await row.restart();
+  assert.equal(station.sessions.hosts.has(id), true);
+  assert.equal(row.view().state, 'running');
+});
+
+test('changing a butler model starts the next generation with the next token generation', async t => {
+  const models = ['pi:local/small'];
+  const { row, projects, tokens } = await setup(t, models, false, { auto_start: false });
+  const mint = t.mock.method(tokens, 'mint');
+  const oldId = row.view().sessionId!;
+  const oldGeneration = row.view().generation;
+  models[0] = 'pi:local/other';
+  await projects.reconcile();
+  const next = projects.rows.get('demo')!;
+  assert.notEqual(next.view().sessionId, oldId);
+  assert.equal(next.view().generation, oldGeneration + 1);
+  const claims = mint.mock.calls.map(call => call.arguments[0] as { spawnN?: number });
+  assert.equal(claims.at(-1)?.spawnN, oldGeneration + 1);
 });

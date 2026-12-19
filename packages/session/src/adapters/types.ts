@@ -8,8 +8,14 @@ export type InputSource = 'user' | 'agent' | 'workflow-system';
 
 /** Non-enumerable round marker on settlement events: host-side correlation, never part of the published wire shape. */
 export const turnMark = Symbol('polyforge.turn');
+export const usageReadyMark = Symbol('polyforge.usageReady');
 export function markTurn<T extends Record<string, unknown>>(event: T, turnId?: string): T {
   if (turnId) Object.defineProperty(event, turnMark, { value: turnId, enumerable: false });
+  return event;
+}
+/** Carries the round's asynchronous usage completion without adding it to the published event shape. */
+export function markUsageReady<T extends Record<string, unknown>>(event: T, ready: Promise<void>): T {
+  Object.defineProperty(event, usageReadyMark, { value: ready, enumerable: false });
   return event;
 }
 

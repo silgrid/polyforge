@@ -36,7 +36,10 @@ const deliveryRefusals: Record<string, string> = {
   'turn-starting': '这一轮还在启动，暂不能插话；这一轮结束后自动发送。',
   'turn-stopping': '这一轮正在停止；停止后自动发送。',
   'turn-busy': '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。',
+  'session-busy': '会话正在处理另一条命令，请稍后再试。',
+  'lifecycle': '会话正在切换；可用后自动发送。',
 };
+const availabilityRefusals = new Set(['session-busy', 'lifecycle']);
 
 /** The host service answered, but not with what the request asked for: `status` and its JSON answer. */
 export class HttpError extends Error {
@@ -546,7 +549,7 @@ export class PageClient {
         // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
         const code = string(error.payload.reason);
         const reason = deliveryRefusals[code];
-        if (reason) throw new TurnRefused(reason);
+        if (reason) throw new TurnRefused(reason, availabilityRefusals.has(code));
         // Another refusal the host names (a busy session, an edit that cannot run now) changed nothing: it reads as the
         // host's own words, not as a status.
         const words = string(error.payload.error).slice(0, 2000);

@@ -304,3 +304,29 @@ test('a row not sent yet can be put back into the composer (编辑) or taken bac
   await expect(state(page)).toHaveText('空闲');
   expect(sends.filter(item => item.as === 'prompt' && item.text !== '先跑一轮')).toEqual([]);
 });
+
+test('a lifecycle refusal keeps the message queued and retries after an idle status sync without spinning', async ({ page, request }) => {
+  await open(page, /^Pi 历史/, 'Pi 历史回答');
+  const sends = watchSends(page, 'seed-pi');
+  let attempts = 0;
+  await page.route(/\/api\/agent\/seed-pi$/, async route => {
+    if (route.request().postDataJSON()?.type !== 'prompt') return route.fallback();
+    attempts++;
+    if (attempts === 1) {
+      return route.fulfill({ status: 409, json: { error: '会话正在切换；可用后自动发送。', accepted: false, reason: 'lifecycle' } });
+    }
+    return route.fallback();
+  });
+  await composer(page).fill('切换后再发');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(row(page, '切换后再发')).toHaveAttribute('data-state', 'held');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.waitForTimeout(600);
+  expect(attempts).toBe(1);
+  await expect(copies(page, '切换后再发')).toHaveCount(1, { timeout: 8_000 });
+  await expect(list(page)).toHaveCount(0);
+  expect(attempts).toBe(2);
+  await release(request, 'seed-pi');
+  await expect(state(page)).toHaveText('空闲');
+  expect(sends.filter(item => item.text === '切换后再发').map(item => item.as)).toEqual(['prompt', 'prompt']);
+});

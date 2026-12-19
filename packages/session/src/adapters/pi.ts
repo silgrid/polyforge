@@ -12,7 +12,7 @@ import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/co
 import { classifyExitFacts } from '../task/classify.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
-import { compactionNotice, DeliveryRefused, markTurn } from './types.ts';
+import { compactionNotice, DeliveryRefused, markTurn, markUsageReady } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '@polyforge/settings/service';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
@@ -520,26 +520,34 @@ class PiRuntime implements Runtime {
     }
     if (event.type === 'message_start' && record(event.message)?.role === 'assistant') for (const frame of this.calls.clear()) this.input.onEvent(frame);
     if (event.type === 'agent_settled') this.calls.clear();
+    // Release the native admission before telling session: its end callback may open the next request at once.
+    const completed = event.type === 'agent_settled' && turn?.accepted ? turn : undefined;
+    if (completed) this.turn = undefined;
+    const usage = event.type === 'agent_settled' ? this.refreshUsage(completed?.token ?? turn?.token) : undefined;
     const out = event.type === 'agent_end' ? { type: 'agent_end' } : event.type === 'message_update' ? this.callUpdate(event)
       : projectMessageEvent(event, this.save);
-    if (out && !unread(event)) this.input.onEvent(event.type === 'agent_settled' ? markTurn(out, turn?.token) : out);
+    if (out && !unread(event)) {
+      let emitted = event.type === 'agent_settled' ? markTurn(out, turn?.token) : out;
+      if (usage) emitted = markUsageReady(emitted, usage);
+      this.input.onEvent(emitted);
+    }
     // A compaction that took place (not cancelled, not refused as needless) leaves a notice row, as Claude's does.
     if (event.type === 'compaction_end' && event.aborted !== true && record(event.result)) {
       this.input.onEvent({ type: 'message_end', message: compactionNotice() });
     }
-    // A listener can submit a new prompt as soon as an independent run settles.
-    if (event.type === 'agent_settled' && turn?.accepted) this.finishPrompt(turn, event.aborted === true);
-    if (event.type === 'agent_settled' || event.type === 'compaction_end') this.refreshUsage();
+    // A listener can submit a new prompt as soon as an independent run settles; the old token still finishes once.
+    if (completed) this.promptDone(completed, event.aborted === true);
+    if (event.type === 'compaction_end') this.refreshUsage();
   }
 
   // Pi reports the context of the active branch, the session's running totals (sub-sessions and compaction summaries
   // included, rebuilt from its entries) and its compaction switch only on request. A settled run and a finished
   // compaction are the points they change.
-  private refreshUsage(): void {
-    if (this.closing) return;
+  private refreshUsage(turnId?: string): Promise<void> {
+    if (this.closing) return Promise.resolve();
     const state = this.request('get_state').catch(() => undefined);
-    void Promise.all([this.request('get_session_stats'), state]).then(async ([response, stateResponse]) => {
-      const data = record(response.data);
+    return Promise.all([this.request('get_session_stats').catch(() => undefined), state]).then(async ([response, stateResponse]) => {
+      const data = record(response?.data);
       const usage = record(data?.contextUsage);
       const tokens = record(data?.tokens);
       const counts = (['input', 'output', 'cacheRead', 'cacheWrite'] as const).map(key => tokens?.[key]);
@@ -570,20 +578,24 @@ class PiRuntime implements Runtime {
         ...(model?.provider ? { model: `${model.provider}/${model.id}` } : {}),
         ...(autoCompact !== undefined ? { autoCompact } : {}), ...(totals ? { totals } : {}),
       };
-      this.input.onEvent({
+      this.input.onEvent(markTurn({
         type: 'context_usage',
         ...(typeof usage?.tokens === 'number' && Number.isFinite(usage.tokens) ? { usedTokens: Math.round(usage.tokens) } : {}),
         ...(typeof usage?.contextWindow === 'number' ? { contextWindow: usage.contextWindow } : {}),
         ...(Object.keys(stats).length ? { stats } : {}),
-      });
-    }, () => undefined);
+      }, turnId));
+    }, () => undefined).then(() => undefined, () => undefined);
+  }
+
+  private promptDone(turn: Turn, aborted = false) {
+    this.input.onEvent(markTurn({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) }, turn.token));
   }
 
   private finishPrompt(turn: Turn, aborted = false) {
     if (this.turn !== turn) return;
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
-    this.input.onEvent(markTurn({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) }, turn.token));
+    this.promptDone(turn, aborted);
   }
 
   private openDialog(event: RecordValue) {

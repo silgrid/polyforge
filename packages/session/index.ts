@@ -15,6 +15,7 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from './src/pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './src/pi-worktree.ts';
 import { forkSession, rewindSession } from './src/fork.ts';
+import { usageReadyMark } from './src/adapters/types.ts';
 import type { Adapter, ImageAttachment, InputSource, NextDispatchInput } from './src/adapters/types.ts';
 import type { DispatchBoundary, HostReservation } from './src/host.ts';
 import type { Dispatch, EnvPolicy } from './src/driver.ts';
@@ -121,13 +122,19 @@ type Principal = { readonly kind: string };
 type Ref = { id: string };
 export type LifecycleRound = {
   id: string; token: string; source: InputSource; sendId?: string; dispatch?: string; text: string; error?: string;
+  /** The round's asynchronous usage refresh, when the adapter exposes one. */
+  usage?: Promise<void>;
 };
+/** Text prepared at attach for the first accepted business input; handbooks are skipped for workflow-system input. */
+export type SessionPreface = { handbooks?: string; handover?: string };
 /**
- * A session's injected lifecycle: `ended` runs at each normal business round end; when it returns work, ordinary
- * admission to the session stays paused until that work resolves. `hold` pauses a session from its attach until it
- * resolves (a new generation waiting for its handover preface).
+ * A session's injected lifecycle: `prepare` builds the attach's first-input preface (consumed once on acceptance);
+ * `ended` runs at each normal business round end and may hold ordinary admission with its returned work; `hold` pauses
+ * a session from attach until it resolves.
  */
 export type SessionLifecycle = {
+  prepare?(): Promise<SessionPreface | undefined> | SessionPreface | undefined;
+  consumed?(): void;
   ended?(round: LifecycleRound): Promise<void> | void;
   hold?: Promise<void>;
 };
@@ -180,31 +187,34 @@ export function sessions(options: SessionOptions) {
   let waiterSeq = 0;
   const lifecycles = new Map<string, SessionLifecycle>();
   const paused = new Map<string, Set<Promise<void>>>();
-  const dispatchNext = new Map<string, NextDispatchInput[]>();
+  const prefaces = new Map<string, SessionPreface>();
+  const watchStops = new Map<string, { promise: Promise<void>; stop(): void; stopped: boolean }>();
   const boundary: DispatchBoundary = {
-    async beforeSettle(id, turn) {
-      if (!options.takeNextForDispatch) return 'finish';
-      try {
-        const next = await options.takeNextForDispatch({ id, token: turn.token, ...(turn.dispatch ? { dispatch: turn.dispatch } : {}) });
-        if (!next || typeof next.text !== 'string') return 'finish';
-        const list = dispatchNext.get(turn.token) ?? [];
-        list.push(next);
-        dispatchNext.set(turn.token, list);
-        return 'continue';
-      } catch {
-        return 'finish';
-      }
+    beforeSettle(id, turn) {
+      if (!options.takeNextForDispatch) return Promise.resolve(undefined);
+      const fetch = Promise.resolve()
+        .then(() => options.takeNextForDispatch!({ id, token: turn.token, ...(turn.dispatch ? { dispatch: turn.dispatch } : {}) }))
+        .then(next => next && typeof next.text === 'string' ? next : undefined, () => undefined);
+      const stopped = watchStops.get(id);
+      if (!stopped) return fetch;
+      return Promise.race([fetch, stopped.promise.then(() => undefined)]);
     },
-    next(_id, token) {
-      const list = dispatchNext.get(token);
-      const next = list?.shift();
-      if (!list?.length) dispatchNext.delete(token);
-      return next;
+    stopped(id) {
+      return watchStops.get(id)?.stopped === true;
     },
     requestStarted(id) {
       watches.get(id)?.requestStarted();
     },
   };
+  function stopWatch(id: string) {
+    const entry = watchStops.get(id);
+    if (!entry) return;
+    entry.stopped = true;
+    entry.stop();
+  }
+  function clearWatchStops(id: string) {
+    watchStops.delete(id);
+  }
   function holdSession(id: string, promise: Promise<void>): void {
     const set = paused.get(id) ?? new Set<Promise<void>>();
     set.add(promise);
@@ -217,14 +227,22 @@ export function sessions(options: SessionOptions) {
     };
     void promise.then(release, release);
   }
-  function installLifecycle(id: string, lifecycle: SessionLifecycle | undefined): void {
+  async function installLifecycle(id: string, lifecycle: SessionLifecycle | undefined, signal?: AbortSignal): Promise<void> {
     if (!lifecycle) return;
     lifecycles.set(id, lifecycle);
+    prefaces.delete(id);
+    if (lifecycle.prepare) {
+      let prepared: SessionPreface | undefined;
+      try { prepared = await lifecycle.prepare(); } catch { prepared = undefined; }
+      signal?.throwIfAborted();
+      if (prepared && (prepared.handbooks || prepared.handover)) prefaces.set(id, prepared);
+    }
     if (lifecycle.hold) holdSession(id, Promise.resolve(lifecycle.hold).catch(() => {}));
   }
   function clearWatch(id: string) {
     watches.get(id)?.close();
     watches.delete(id);
+    clearWatchStops(id);
   }
   function notifyWaiters(id: string, select: (waiter: Waiter) => boolean) {
     const list = waiters.get(id);
@@ -256,13 +274,12 @@ export function sessions(options: SessionOptions) {
       if (left.length) waiters.set(id, left); else waiters.delete(id);
     };
   }
-  function settleRound(id: string, error?: string): boolean {
+  function settleRound(id: string, error?: string, usage?: Promise<void>): boolean {
     const round = rounds.get(id);
     if (!round) return false;
     rounds.delete(id);
     if (round.finished) return false;
     round.finished = true;
-    dispatchNext.delete(round.turn.token);
     if (error) round.reject(new PfError('', error)); else round.resolve();
     const lifecycle = lifecycles.get(id);
     if (lifecycle?.ended && !round.internal) {
@@ -272,7 +289,7 @@ export function sessions(options: SessionOptions) {
           id: round.turn.id, token: round.turn.token, source: round.turn.source,
           ...(round.turn.sendId ? { sendId: round.turn.sendId } : {}),
           ...(round.turn.dispatch ? { dispatch: round.turn.dispatch } : {}),
-          text: round.text, ...(error ? { error } : {}),
+          text: round.text, ...(error ? { error } : {}), ...(usage ? { usage } : {}),
         });
       } catch (failure) {
         work = Promise.reject(failure);
@@ -283,6 +300,13 @@ export function sessions(options: SessionOptions) {
     }
     notifyAvailable(id);
     return true;
+  }
+  function admissionFailure(result: Extract<AdmitResult, { outcome: 'refused' }>): PfError {
+    const status = result.status ?? 409;
+    return failure(status, result.detail ?? result.reason, status >= 500 ? undefined : { accepted: false, reason: result.reason });
+  }
+  function admissionDeferredFailure(result: Extract<AdmitResult, { outcome: 'deferred' }>): PfError {
+    return failure(409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
   }
   function admissionDetail(error: unknown): { reason: string; detail: string; status: number } {
     if (error instanceof PfError) {
@@ -314,6 +338,7 @@ export function sessions(options: SessionOptions) {
     live.delete(id);
     clearWatch(id);
     lifecycles.delete(id);
+    prefaces.delete(id);
     if (!settleRound(id, 'Session stopped.')) notifyAvailable(id);
     const closed = host.close().finally(() => stopping.delete(id));
     stopping.set(id, { closed, cause });
@@ -328,6 +353,16 @@ export function sessions(options: SessionOptions) {
     if ((item.dispatch ?? 'interactive') !== profile.kind) throw new PfError('', 'Session profile required.');
     const current = live.get(id);
     if (current) return current;
+    if (item.kind === 'butler' || item.butler) {
+      if (profile.kind !== 'interactive' || !profile.env?.PF_BUTLER_TOKEN) {
+        throw failure(409, '管家会话只能由项目管家启动。', { accepted: false });
+      }
+      const key = item.butler;
+      const latest = key ? [...store.sessions.values()]
+        .filter(row => row.kind === 'butler' && row.butler?.cell === key.cell && row.butler?.project === key.project)
+        .sort((a, b) => b.butler!.generation - a.butler!.generation)[0] : undefined;
+      if (latest && latest.id !== item.id) throw failure(409, '管家会话已退役。', { accepted: false });
+    }
     const resolved = harnessRegistry.resolve(item.harness, item.dispatch ? 'step' : butler ? 'butler' : 'interactive');
     if (!resolved.ok) throw new PfError('', resolved.refusal);
     const adapter = resolved.adapter;
@@ -383,7 +418,8 @@ export function sessions(options: SessionOptions) {
     const topic = `session/${id}` as const;
     let error: string | undefined;
     function finish(event: Record<string, unknown>, cause?: string) {
-      const settledRound = settleRound(id, error ?? cause);
+      const ready = (event as Record<symbol, unknown>)[usageReadyMark];
+      const settledRound = settleRound(id, error ?? cause, ready instanceof Promise ? ready as Promise<void> : undefined);
       error = undefined;
       if (!settledRound) notifyAvailable(id);
       if (watches.has(id)) {
@@ -411,7 +447,8 @@ export function sessions(options: SessionOptions) {
     signal?.throwIfAborted();
     const item = session(id);
     if (stopping.has(id)) await stopping.get(id)!.closed;
-    installLifecycle(id, lifecycle);
+    try { await installLifecycle(id, lifecycle, signal); }
+    catch (error) { prefaces.delete(id); return refusal(error); }
     const host = hostFor(item, profile);
     try {
       await host.resume();
@@ -437,11 +474,16 @@ export function sessions(options: SessionOptions) {
     const { id } = item;
     if (watches.has(id)) return;
     const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
+    const decided = Promise.withResolvers<void>();
+    watchStops.set(id, { promise: decided.promise, stop: decided.resolve, stopped: false });
     watches.set(id, watchTurn(item.harness, limits ?? {}, (event, cause) => {
       if (event === 'step.ended') {
         cause = supervisionCause(id, cause);
+        stopWatch(id);
         if (!settleRound(id, cause)) notifyAvailable(id);
         void close(id, cause);
+      } else if (event === 'step.overtime') {
+        stopWatch(id);
       }
       options.publish?.(`session/${id}`, event, { id, cause });
     }));
@@ -472,7 +514,10 @@ export function sessions(options: SessionOptions) {
         return { outcome: 'accepted' as const, turn };
       }, error => ({ outcome: 'refused' as const, ...admissionDetail(error) }));
     }
-    const reservation = host.reserve({ ...input, source });
+    const prepared = internal ? undefined : prefaces.get(input.id);
+    const preface = prepared ? [source === 'workflow-system' ? undefined : prepared.handbooks, prepared.handover]
+      .filter(Boolean).join('\n\n') : '';
+    const reservation = host.reserve({ ...input, ...(preface ? { text: `${preface}\n\n${input.text}` } : {}), source });
     if (reservation.outcome === 'deferred') return reservation;
     if (reservation.outcome === 'refused') return { ...reservation, status: 409 };
     if (item.dispatch === 'step') ensureStepWatch(item);
@@ -482,13 +527,17 @@ export function sessions(options: SessionOptions) {
       ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
     const round: Round = { turn, text: input.text, internal, resolve: done.resolve, reject: done.reject, finished: false };
     rounds.set(input.id, round);
+    if (prepared) {
+      prefaces.delete(input.id);
+      lifecycles.get(input.id)?.consumed?.();
+    }
     try { turn.submitted = reservation.start(); }
     catch (error) {
-      settleRound(input.id, error instanceof Error ? error.message : String(error));
+      settleRound(input.id, error instanceof PfError ? error.detail : error instanceof Error ? error.message : String(error));
       return { outcome: 'refused' as const, ...admissionDetail(error) };
     }
     turn.submitted.catch(error => {
-      if (rounds.get(input.id) === round) settleRound(input.id, error instanceof Error ? error.message : String(error));
+      if (rounds.get(input.id) === round) settleRound(input.id, error instanceof PfError ? error.detail : error instanceof Error ? error.message : String(error));
     });
     return { outcome: 'accepted' as const, turn };
   }
@@ -508,7 +557,7 @@ export function sessions(options: SessionOptions) {
         if (result.outcome === 'accepted') { cleanup(); resolve(result); return; }
         if (result.outcome === 'refused') {
           cleanup();
-          reject(failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason }));
+          reject(admissionFailure(result));
           return;
         }
         if (!unsubscribe) {
@@ -543,7 +592,7 @@ export function sessions(options: SessionOptions) {
       const result = await admit({ ...input, mode, source });
       if (result.outcome === 'accepted') return 'queued';
       if (result.outcome === 'deferred') return { accepted: false, deferred: true, reason: result.reason };
-      throw failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
+      throw admissionFailure(result);
     }
     const { mode: _mode, ...opening } = input;
     const result = await admit({ ...opening, source });
@@ -552,16 +601,18 @@ export function sessions(options: SessionOptions) {
       return { accepted: true };
     }
     if (result.outcome === 'deferred') return { accepted: false, deferred: true, reason: result.reason };
-    throw failure(result.status ?? 409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
+    throw admissionFailure(result);
   }
   async function turn(principal: Principal, input: Delivery, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const { id } = input;
     const source = input.source ?? 'workflow-system';
-    const cancel = () => stop(principal, input);
+    let admitted: { turn: Turn } | undefined;
+    const cancel = () => { if (admitted) void stop(principal, input); };
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const admitted = await acquire({ ...input, source }, signal);
+      admitted = await acquire({ ...input, source }, signal);
+      if (signal?.aborted) { void stop(principal, input); signal.throwIfAborted(); }
       await admitted.turn.done;
     } catch (error) { return refusal(error); }
     finally { signal?.removeEventListener('abort', cancel); }
@@ -569,10 +620,12 @@ export function sessions(options: SessionOptions) {
   /** A reserved lifecycle turn: bypasses the paused ordinary admission and does not trigger another end callback. */
   async function lifecycleTurn(principal: Principal, input: Ref & { text: string }, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    const cancel = () => stop(principal, input);
+    let admitted: { turn: Turn } | undefined;
+    const cancel = () => { if (admitted) void stop(principal, input); };
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const admitted = await acquire({ ...input, source: 'workflow-system' }, signal, true);
+      admitted = await acquire({ ...input, source: 'workflow-system' }, signal, true);
+      if (signal?.aborted) { void stop(principal, input); signal.throwIfAborted(); }
       await admitted.turn.done;
     } catch (error) { return refusal(error); }
     finally { signal?.removeEventListener('abort', cancel); }
@@ -645,8 +698,10 @@ export function sessions(options: SessionOptions) {
     live.get(id)?.close();
     live.delete(id);
     lifecycles.delete(id);
+    prefaces.delete(id);
     paused.delete(id);
     waiters.delete(id);
+    clearWatchStops(id);
     options.onEnd?.(id);
     seenSince.delete(id);
     store.remove(id);
@@ -914,13 +969,13 @@ export function sessions(options: SessionOptions) {
           await host.edit(message, images, rowId, () => rewindSession(store, session, rowId), verify, sendId);
         } else if (input.streamingBehavior === undefined) {
           const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}), source: 'user' });
-          if (result.outcome !== 'accepted') throw failure(result.status ?? 409, result.detail ?? result.reason,
-            { accepted: false, reason: result.reason });
+          if (result.outcome === 'deferred') throw admissionDeferredFailure(result);
+          if (result.outcome === 'refused') throw admissionFailure(result);
         } else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
           const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}),
             source: 'user', mode: input.streamingBehavior });
-          if (result.outcome !== 'accepted') throw failure(result.status ?? 409, result.detail ?? result.reason,
-            { accepted: false, reason: result.reason });
+          if (result.outcome === 'deferred') throw admissionDeferredFailure(result);
+          if (result.outcome === 'refused') throw admissionFailure(result);
         } else throw refused(400, 'Invalid prompt delivery mode.', { accepted: false });
         return { success: true };
       }

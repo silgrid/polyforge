@@ -91,6 +91,7 @@ for (const harness of ['pi', 'claude'] as const) {
 }
 
 const butler = { cell: 'test', project: 'proj', generation: 1 };
+const butlerProfile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: 'fixture-butler' } };
 
 test('a separate step binary cannot select the butler adapter or inherit its credentials', { timeout }, async t => {
   const { options, cwd, launches } = fixture(t);
@@ -109,7 +110,7 @@ test('a separate step binary cannot select the butler adapter or inherit its cre
 for (const harness of ['pi', 'claude'] as const) {
   test(`${harness} shares one page host and resumes the project generation until rotation`, { timeout }, async t => {
     const { options, cwd, service, launches, events } = fixture(t);
-    const { id } = await service.start(principal, { harness, cwd, butler });
+    const { id } = await service.start(principal, { harness, cwd, butler, profile: butlerProfile });
     const next = sessions.bind(null, options);
     try {
       assert.deepEqual(service.list(principal)[0]?.butler, butler);
@@ -120,10 +121,10 @@ for (const harness of ['pi', 'claude'] as const) {
       assert.equal(service.hosts.has(id), false);
     } finally { service.stop(principal, { id }); }
     const resumed = next();
-    assert.deepEqual((await resumed.resume(principal, { id })).butler, butler);
+    assert.deepEqual((await resumed.resume(principal, { id, profile: butlerProfile })).butler, butler);
     try { await resumed.turn(principal, { id, text: 'continue' }); }
     finally { resumed.stop(principal, { id }); }
-    const fresh = await resumed.start(principal, { harness, cwd, butler: { ...butler, generation: 2 } });
+    const fresh = await resumed.start(principal, { harness, cwd, butler: { ...butler, generation: 2 }, profile: butlerProfile });
     resumed.stop(principal, fresh);
     assert.notEqual(fresh.id, id);
     assert.deepEqual(resumed.list(principal).map(s => s.butler?.generation).sort(), [1, 2]);
@@ -312,7 +313,7 @@ test('a settlement in the prompt acknowledgement batch ends the step once and pe
 
 test('a failed model turn is not acknowledged and a stopped turn rejects even without a final frame', { timeout }, async t => {
   const { service, cwd } = fixture(t);
-  const { id } = await service.start(principal, { harness: 'pi', cwd, butler });
+  const { id } = await service.start(principal, { harness: 'pi', cwd, butler, profile: butlerProfile });
   try {
     await assert.rejects(service.turn(principal, { id, text: 'error' }), /failed/);
     const entered = Promise.withResolvers<void>();
@@ -386,4 +387,44 @@ test('SIGKILL during a real child turn keeps the partial record and a fresh serv
     assert.deepEqual(next.history(principal, { id }).rows.map(row => row.kind === 'message' && row.message.text), ['interrupt', 'continue', 'done']);
     assert.equal(next.list(principal)[0]?.inFlight, false);
   } finally { next.stop(principal, { id }); }
+});
+
+test('a delayed Pi settlement admits the waiting turn without a busy refusal', { timeout }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'session-pi-delay-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const errors: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select) },
+    publish: (_topic, kind, data) => { if (kind === 'session.row' && (data as { type?: string }).type === 'prompt_error') errors.push(String(data)); },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => service.stop(principal, { id }));
+  const active = service.admit({ id, text: 'delayed', source: 'user' });
+  assert.equal(active instanceof Promise, false);
+  if (active instanceof Promise || active.outcome !== 'accepted') return;
+  await active.turn.submitted;
+  const waiting = service.turn(principal, { id, text: 'waiting-system' });
+  await active.turn.done;
+  await waiting;
+  assert.deepEqual(errors, []);
+  assert.deepEqual(service.history(principal, { id }).rows.filter(row => row.kind === 'message' && row.message.role === 'user')
+    .map(row => row.kind === 'message' && row.message.text), ['delayed', 'waiting-system']);
+});
+
+test('a Pi round exposes its usage refresh before the lifecycle threshold check', { timeout }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'session-pi-usage-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const checked = Promise.withResolvers<void>();
+  const seen: unknown[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select) } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, lifecycle: {
+    async ended(round) {
+      await round.usage;
+      seen.push(service.contextUsage(principal, { id: round.id }));
+      checked.resolve();
+    },
+  } });
+  t.after(() => service.stop(principal, { id }));
+  await service.turn(principal, { id, text: 'delayed usage', source: 'workflow-system' });
+  await checked.promise;
+  assert.deepEqual(seen.at(-1), { usedTokens: 900, contextWindow: 1000 });
 });

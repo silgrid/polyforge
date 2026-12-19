@@ -163,11 +163,23 @@ test('a steer the runtime or the host refuses until its turn ends reads as such,
   for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。'],
     ['claude-steer-not-ready', 'Claude 还没准备好接收插话；这一轮结束后自动发送。'], ['pi-compacting', '正在压缩上下文；压缩结束后自动发送。'],
     ['turn-ended', '这一轮刚结束；接着作为下一条消息自动发送。'], ['turn-starting', '这一轮还在启动，暂不能插话；这一轮结束后自动发送。'],
-    ['turn-stopping', '这一轮正在停止；停止后自动发送。'], ['turn-busy', '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。']]) {
+    ['turn-stopping', '这一轮正在停止；停止后自动发送。'], ['turn-busy', '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。'],
+    ['session-busy', '会话正在处理另一条命令，请稍后再试。'],
+    ['lifecycle', '会话正在切换；可用后自动发送。']]) {
     const api = new PageTransport('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
     await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
-      (error: Error) => error instanceof TurnRefused && error.message === text);
+      (error: Error) => error instanceof TurnRefused && error.message === text
+        && error.waitAvailability === (reason === 'session-busy' || reason === 'lifecycle'));
   }
+});
+
+test('a temporary availability refusal keeps its waiting flag through the transport reply', async () => {
+  const replying = (reply: object) => ({ call: async () => reply }) as unknown as Transport;
+  const send = { key: 'k', id: 's1', watch: 'w', text: '插话', images: [] };
+  await assert.rejects(call(replying({ ok: false, error: '等可用', outcome: 'refused', afterTurn: true, waitAvailability: true }), 'send', send),
+    (error: Error) => error instanceof TurnRefused && error.message === '等可用' && error.waitAvailability);
+  await assert.rejects(call(replying({ ok: false, error: '等这一轮', outcome: 'refused', afterTurn: true }), 'send', send),
+    (error: Error) => error instanceof TurnRefused && !error.waitAvailability);
 });
 
 test('a refusal until the turn ends crosses the page\'s transport as one', { timeout: 5_000 }, async () => {

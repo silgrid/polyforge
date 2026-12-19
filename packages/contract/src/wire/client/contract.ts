@@ -365,7 +365,7 @@ export type Output<A extends Action> = Operations[A][1];
  * TurnRefused); `unknown` — it may have taken effect (`answerLost`: because its answer never came, AnswerLost);
  * `unavailable`: the request never got the host service's answer (HostUnavailable, or its own time ran out).
  */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; unavailable?: true };
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; waitAvailability?: true; unavailable?: true };
 export class CommandOutcomeUnknown extends Error {}
 /**
  * A write whose answer never came (no connection, a proxy that could not reach the host, a timeout): it may have run. Sent
@@ -375,7 +375,14 @@ export class AnswerLost extends CommandOutcomeUnknown {}
 /** A write the workstation refused (`outcome: 'refused'`): nothing was written; the message is its reason. */
 export class WriteRefused extends Error {}
 /** A message the runtime takes no message into until its current turn ends (`afterTurn`): it can go once that turn ended. */
-export class TurnRefused extends WriteRefused {}
+export class TurnRefused extends WriteRefused {
+  /** The session was temporarily unavailable (busy/lifecycle), so the page waits for the next status read before trying. */
+  readonly waitAvailability: boolean;
+  constructor(message: string, waitAvailability = false) {
+    super(message);
+    this.waitAvailability = waitAvailability;
+  }
+}
 /**
  * No answer from the host service itself: the connection was refused or reset, or a proxy in front of the host (Caddy,
  * tailscale serve) answered 502/503/504 without the host's JSON — the network, or the host restarting. A read may go

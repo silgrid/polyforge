@@ -3,7 +3,7 @@ import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } fr
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
-import { DeliveryRefused, turnMark } from './adapters/types.ts';
+import { DeliveryRefused, turnMark, usageReadyMark } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, InputSource, NextDispatchInput, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { toolImages } from './history-images.ts';
@@ -34,10 +34,10 @@ type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: Tool
 // `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
 // asked for, then when it started (the 调试 panel's, debug()).
 export type DispatchBoundary = {
-  /** Decides before a continuable Step's normal response settles; `continue` leaves the next input ready. */
-  beforeSettle(id: string, turn: { token: string; dispatch?: string }): Promise<'continue' | 'finish'>;
-  /** Takes the next input registered by beforeSettle. */
-  next(id: string, token: string): NextDispatchInput | undefined;
+  /** Returns at most the next input for a continuable Step's normal response boundary; undefined settles. */
+  beforeSettle(id: string, turn: { token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
+  /** Whether the Step's local watch has already ended (timeout/overtime), so no continuation may be sent. */
+  stopped?(id: string): boolean;
   /** Restores the tracker's model wait for the continued request without resetting step start or budget. */
   requestStarted?(id: string): void;
 };
@@ -119,10 +119,12 @@ export class SessionHost {
   private echoBuffered: Data[] = [];
   /** The token of the just-finished turn: its trailing duplicate settlement may publish without settling again. */
   private lastTurnToken?: string;
+  private settledBoundaryToken?: string;
   private catalogRead?: { result: Promise<Catalog | null>; expiresAt: number };
   private commandRead?: { result: Promise<SessionCommand[] | null>; expiresAt: number };
   private forkLock?: { changed: boolean };
   private closed = false;
+  private exiting = false;
   private readonly listeners = new Set<Listener>();
   /** Names this host's journal: a seq of another epoch (a restarted service, a host made again) means nothing here. */
   readonly epoch = randomUUID();
@@ -204,7 +206,7 @@ export class SessionHost {
   /** Whether a synchronous opening reservation could succeed right now (no workspace authorization check). */
   openingAvailable(): boolean {
     const slot = this.slot;
-    return !this.forkLock && !this.turn && !this.dispatching && !this.delivering && !this.controlling &&
+    return !this.exiting && !this.forkLock && !this.turn && !this.dispatching && !this.delivering && !this.controlling &&
       !slot?.retiring && !(slot?.starting && !slot.listing);
   }
 
@@ -545,7 +547,7 @@ export class SessionHost {
   prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {
     const reservation = this.reserve({ text, images, ...(rewound ? { rewound } : {}), ...(sendId ? { sendId } : {}) });
     if (reservation.outcome !== 'accepted') throw this.reservationFailure(reservation);
-    return reservation.start();
+    return reservation.start().catch(() => undefined);
   }
 
   /** The refusal of a reservation that could not open, in the page's command shape. */
@@ -578,7 +580,7 @@ export class SessionHost {
       this.authorizeCommand();
       ({ resumeAt } = await rewind());
     } finally { this.controlling = false; }
-    this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId);
+    void this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId).catch(() => undefined);
   }
 
   /**
@@ -636,8 +638,13 @@ export class SessionHost {
       this.delivering = false;
       for (const event of buffered) this.onEvent(slot, event);
     } catch (error) {
+      const buffered = this.echoBuffered;
       this.echoBuffered = [];
+      this.delivering = false;
       if (send) this.sends = this.sends.filter(item => item !== send);
+      for (const event of buffered) {
+        if (!(event.type === 'message_end' && record(event.message)?.role === 'user')) this.onEvent(slot, event);
+      }
       // Refused before anything was written: nothing to check, the page keeps the draft and says why.
       if (error instanceof DeliveryRefused) throw failure(409, error.message, { accepted: false, reason: error.reason });
       throw failure(502, 'The runtime did not confirm message delivery.');
@@ -716,8 +723,16 @@ export class SessionHost {
           this.lastExit = { at: Date.now(), killed };
           if (killed) this.onKilled?.();
           const own = this.slot === slot && !slot.retiring;
-          this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
-          if (own) for (const listener of this.exitWatchers) listener();
+          if (own) this.exiting = true;
+          try {
+            this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
+            if (own) for (const listener of this.exitWatchers) listener();
+          } finally {
+            if (own) {
+              this.exiting = false;
+              this.onIdle?.();
+            }
+          }
         },
       });
     } catch (error) {
@@ -758,16 +773,22 @@ export class SessionHost {
       turn.writePending = false;
       turn.buffered = [];
       this.sends = [];
+      const detail = turn.started ? 'Runtime could not complete the prompt.'
+        : (error instanceof PfError ? error : startFailure()).detail;
+      const rejection = turn.started ? failure(502, detail)
+        : error instanceof PfError ? failure(error.httpStatus, detail, error.httpStatus < 500 ? { accepted: false } : undefined)
+          : failure(502, detail);
       if (this.turn === turn) {
-        if (turn.started) this.interrupt(slot, 'Runtime could not complete the prompt.');
+        if (turn.started) this.interrupt(slot, detail);
         else {
           // Recording the end can fail too (a full disk, a removed session directory): the turn still ends, unrecorded,
           // rather than leave a rejection nobody handles.
           try { this.finish(wasInterrupted); } catch { this.turn = undefined; }
-          this.publish({ type: 'prompt_error', errorMessage: (error instanceof PfError ? error : startFailure()).detail });
+          this.publish({ type: 'prompt_error', errorMessage: detail });
           this.publish({ type: 'prompt_done', aborted: true, interrupted: wasInterrupted });
         }
       }
+      throw rejection;
     } finally {
       this.dispatching = false;
       this.onIdle?.();
@@ -792,10 +813,14 @@ export class SessionHost {
     try {
       const runtime = slot?.runtime ?? await slot?.starting;
       if (this.slot === slot && this.turn === turn) await runtime?.abort();
+      if (slot && this.slot === slot && this.turn === turn && turn.boundary) this.settleBoundaryAborted(slot, turn);
     } catch {
       turn.abortRequested = false;
       throw failure(502, 'Runtime did not confirm abort.');
-    } finally { this.controlling = false; }
+    } finally {
+      this.controlling = false;
+      this.onIdle?.();
+    }
   }
 
   async answer(id: string, input: Data): Promise<void> {
@@ -815,7 +840,10 @@ export class SessionHost {
     this.closeDialog(id);
     try { await runtime.answer(dialog.nativeId, answer); }
     catch { throw failure(502, 'Runtime did not confirm the input response.'); }
-    finally { this.controlling = false; }
+    finally {
+      this.controlling = false;
+      this.onIdle?.();
+    }
   }
 
   async close(): Promise<void> {
@@ -842,7 +870,8 @@ export class SessionHost {
       (this.turn.buffered ??= []).push(event);
       return;
     }
-    if (this.delivering && event.type === 'message_end' && record(event.message)?.role === 'user') {
+    if (this.delivering && (event.type === 'agent_settled' || event.type === 'prompt_done' ||
+        (event.type === 'message_end' && record(event.message)?.role === 'user'))) {
       this.echoBuffered.push(event);
       return;
     }
@@ -907,6 +936,8 @@ export class SessionHost {
           if (this.turn) this.turn.hasError = true;
           break;
         case 'context_usage': {
+          const marker = (event as Record<symbol, unknown>)[turnMark];
+          if (typeof marker === 'string' && this.turn && this.turn.token !== marker) return;
           // Each report replaces the last one whole: usage and statistics are one snapshot, which meta.json keeps under
           // two keys (store.ts Session.usageStats).
           const { stats, ...counts } = contextUsage(event) ?? {};
@@ -956,6 +987,7 @@ export class SessionHost {
         if (turn.token !== token) return false;
         return this.settleEvent(slot, turn, event);
       }
+      if (token === this.settledBoundaryToken) return false;
       return token === this.lastTurnToken;
     }
     if (turn) return this.settleEvent(slot, turn, event);
@@ -989,16 +1021,15 @@ export class SessionHost {
       if (turn.started) this.finish();
       this.publish(event);
     };
-    let decision: 'continue' | 'finish' = 'finish';
+    let next: NextDispatchInput | undefined;
     try {
-      decision = await this.boundaryPort!.beforeSettle(this.session.id,
+      next = await this.boundaryPort!.beforeSettle(this.session.id,
         { token: turn.token, ...(turn.dispatch ? { dispatch: turn.dispatch } : {}) });
-    } catch { decision = 'finish'; }
+    } catch { next = undefined; }
     if (!this.turnCurrent(slot, turn)) return;
-    if (decision !== 'continue' || turn.abortRequested || turn.hasError) { finish(); return; }
-    const next = this.boundaryPort!.next(this.session.id, turn.token);
+    if (!next || turn.abortRequested || turn.hasError || this.boundaryPort!.stopped?.(this.session.id)) { finish(); return; }
     const runtime = slot.runtime;
-    if (!next || !runtime) { finish(); return; }
+    if (!runtime) { finish(); return; }
     if (next.sendId) this.sends.push({ id: next.sendId, text: next.text });
     turn.hasError = false;
     turn.writePending = true;
@@ -1016,6 +1047,16 @@ export class SessionHost {
       this.sends = [];
       this.interrupt(slot, 'Runtime could not complete the prompt.');
     }
+  }
+
+  /** Finishes a continuable boundary directly as aborted when runtime.abort sends no terminal event. */
+  private settleBoundaryAborted(slot: RuntimeSlot, turn: Turn): void {
+    if (!this.turnCurrent(slot, turn) || !turn.boundary) return;
+    turn.boundary = false;
+    const token = turn.token;
+    if (turn.started) this.finish();
+    this.settledBoundaryToken = token;
+    this.publish({ type: 'prompt_done', aborted: true });
   }
 
   /**

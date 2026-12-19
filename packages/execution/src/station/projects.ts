@@ -54,7 +54,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     let opening: Promise<string> | undefined, retry: NodeJS.Timeout | undefined;
     let unwatch: (() => void) | undefined, failures = 0;
     let switching: Promise<void> | undefined;
-    let nextHold: Promise<void> | undefined;
+    let pendingHandover: string | undefined;
+    let consumingHandover = false;
     const source = workflowFor(project);
     const abort = new AbortController();
     function detach() {
@@ -114,13 +115,14 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       }
       if (state === 'no-model') state = 'starting';
       const saved = id ? sessions.store.sessions.get(id) : undefined;
-      if (!saved || saved.harness !== pick.harness || !sameModel(saved.requested?.model, pick.requested?.model) ||
-          saved.requested?.effort !== pick.requested?.effort) id = undefined;
-      const expectedGeneration = saved?.butler?.generation ?? (generation + 1);
+      const resuming = Boolean(saved && saved.harness === pick.harness && sameModel(saved.requested?.model, pick.requested?.model) &&
+        saved.requested?.effort === pick.requested?.effort);
+      if (!resuming) id = undefined;
+      const expectedGeneration = resuming ? saved!.butler!.generation : generation + 1;
       token = tokens.mint({ kind: 'butler', cell: hub, project, wi: '', step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
-      const lifecycle = lifecycleFor(nextHold);
-      const session = id ? await sessions.resume(owner, { id, profile, lifecycle }, abort.signal) :
+      const lifecycle = lifecycleFor();
+      const session = resuming ? await sessions.resume(owner, { id: saved!.id, profile, lifecycle }, abort.signal) :
         await sessions.start(owner, { ...pick, cwd, profile, lifecycle, butler: { cell: hub, project, generation: generation + 1 } }, abort.signal);
       id = session.id;
       generation = session.butler!.generation;
@@ -133,17 +135,53 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     function onError(error: unknown) {
       log(`${hub}/${project}: ${errorText(error)}`);
     }
-    function lifecycleFor(hold?: Promise<void>): SessionLifecycle {
+    const readProjectHandbook = async () => (await station.handbook?.read(pair))?.text;
+    function waitUsage(ready: Promise<void>, ms = 2_000): Promise<void> {
+      return new Promise(resolve => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        timer.unref?.();
+        ready.then(finish, finish);
+      });
+    }
+    function lifecycleFor(): SessionLifecycle {
       return {
-        ...(hold ? { hold } : {}),
+        async prepare() {
+          const [general, projectText] = await Promise.all([
+            source.handbook.read().catch(() => undefined), readProjectHandbook().catch(() => undefined),
+          ]);
+          const handbooks = [general, projectText].filter((text): text is string => typeof text === 'string' && text.length > 0)
+            .join('\n\n');
+          if (pendingHandover) consumingHandover = true;
+          return { ...(handbooks ? { handbooks } : {}), ...(pendingHandover ? { handover: pendingHandover } : {}) };
+        },
+        consumed() {
+          if (!consumingHandover) return;
+          consumingHandover = false;
+          pendingHandover = undefined;
+          lastHandoverAt = new Date().toISOString();
+        },
         ended(round) {
           if (round.error || abort.signal.aborted) return;
-          const bound = sessions.store.sessions.get(round.id);
-          if (!bound || bound.id !== id || bound.butler?.generation !== generation) return;
-          const captured = bound.butler.generation;
-          const usage = sessions.contextUsage(owner, { id: round.id });
-          if (!usage?.usedTokens || usage.usedTokens < Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8)) return;
-          const work = handover(round.id, captured);
+          const decide = () => {
+            if (abort.signal.aborted) return;
+            const bound = sessions.store.sessions.get(round.id);
+            if (!bound || bound.id !== id || bound.butler?.generation !== generation) return;
+            const captured = bound.butler.generation;
+            const usage = sessions.contextUsage(owner, { id: round.id });
+            if (!usage?.usedTokens || usage.usedTokens < Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8)) return;
+            const work = handover(round.id, captured);
+            switching = work;
+            return work.finally(() => { if (switching === work) switching = undefined; });
+          };
+          if (!round.usage) return decide();
+          const work = waitUsage(round.usage).then(decide);
           switching = work;
           return work.finally(() => { if (switching === work) switching = undefined; });
         },
@@ -152,32 +190,21 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     async function handover(from: string, captured: number) {
       const bound = sessions.store.sessions.get(from);
       if (!bound || bound.id !== id || bound.butler?.generation !== captured) return;
-      let release: PromiseWithResolvers<void> | undefined;
       try {
         await sessions.lifecycleTurn(owner, { id: from, text: '请简要记录本轮交接、未决事项和下一步。' }, abort.signal);
-        const handoverHistory = sessions.history(owner, { id: from, tail: 8 });
+        pendingHandover = `上一代管家交接：${JSON.stringify(sessions.history(owner, { id: from, tail: 8 }))}`;
+        consumingHandover = false;
         await detach();
         id = undefined;
-        release = Promise.withResolvers<void>();
-        nextHold = release.promise;
-        let nextId: string;
-        try { nextId = await attach(); } finally { nextHold = undefined; }
-        await sessions.lifecycleTurn(owner, { id: nextId, text: `上一代管家交接：${JSON.stringify(handoverHistory)}` }, abort.signal);
-        const nextBound = sessions.store.sessions.get(nextId);
-        if (id === nextId && nextBound?.butler?.generation === generation) {
-          lastHandoverAt = new Date().toISOString();
-        }
+        await attach();
       } catch (error) {
-        nextHold = undefined;
         if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
-      } finally {
-        release?.resolve();
       }
     }
     const pendingSubmissions = submissions.get(project) ?? new Set<string>();
     submissions.set(project, pendingSubmissions);
     const driver = projectButler({ ...scope, machine, root, bus, guard, pendingSubmissions, settings: config.butler, handbook: source.handbook,
-      projectHandbook: async () => (await station.handbook?.read(pair))?.text,
+      projectHandbook: readProjectHandbook,
       mailbox: { address: butlerAddress(scope), box: mailbox.for({ kind: 'butler' }, scope) },
       queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
       filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,

@@ -254,6 +254,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // What the stream's handlers read of the composer (its effect does not restart for it): the message waiting for its
   // echo, and how many user messages the conversation shows that the history does not hold yet.
   const pendingNow = useRef(pending);
+  const retryWaiting = useRef(false);
+  const retryAt = useRef(0);
   // 已暂停 lives in the composer state App.tsx keeps per session, so it survives the remount of a tab switch.
   const paused = Boolean(composer.paused);
   const composerUpdate = useRef(updateComposer);
@@ -630,7 +632,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
     /** The status read is due: 2.5 s after the last one while the session runs, 30 s otherwise. */
     function syncDue() {
-      return Date.now() - lastSync >= (current.running ? 2_500 : 30_000);
+      const retryDue = retryWaiting.current && Date.now() >= retryAt.current;
+      return Date.now() - lastSync >= (current.running ? 2_500 : retryWaiting.current ? (retryDue ? 0 : 2_500) : 30_000);
     }
 
     /**
@@ -795,7 +798,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           void readHistory();
         }
         if (watched(value) && attach && !opening && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
-        if (!recovering) void flush();
+        if (!recovering && (!retryWaiting.current || Date.now() >= retryAt.current)) void flush();
         return value;
       } catch (failure) {
         if (closed || serial !== revision) return;
@@ -988,6 +991,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
      */
     async function flush() {
       if (closed || opening || flushing || streamFailed || retryInFlight || unavailable || !leased) return;
+      if (retryWaiting.current && Date.now() < retryAt.current) return;
+      retryWaiting.current = false;
       const entry = nextToSend(outbox.list(id));
       const end = pendingNow.current;
       if (!entry || (end && end.phase !== 'sent')) return;
@@ -1019,7 +1024,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         else if (failure instanceof AnswerLost) requeue({ went: mode });
         else if (failure instanceof HostUnavailable || streamFailed || closed) requeue({});
         // Refused into the running turn: it goes once the session is idle. Nothing ran under its request ID.
-        else if (failure instanceof TurnRefused) requeue({ afterTurn: true, went: undefined });
+        else if (failure instanceof TurnRefused) {
+          requeue({ afterTurn: true, went: undefined });
+          if (failure.waitAvailability) {
+            retryWaiting.current = true;
+            retryAt.current = Date.now() + 1_000;
+            next = false;
+          }
+        }
         // The session moved on since it was read: it goes as the session takes it now.
         else if (failure instanceof StateChanged) requeue({ went: undefined });
         else {
@@ -1343,12 +1355,18 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (failure instanceof AnswerLost) requeue({ went: 'prompt' });
       else if (failure instanceof HostUnavailable) requeue({});
       // A turn started meanwhile: it goes as the session takes it once the queue reaches it.
-      else if (failure instanceof TurnRefused) requeue({ afterTurn: true });
+      else if (failure instanceof TurnRefused) {
+        requeue({ afterTurn: true });
+        if (failure.waitAvailability) {
+          retryWaiting.current = true;
+          retryAt.current = Date.now() + 1_000;
+        }
+      }
       else if (failure instanceof StateChanged) requeue({});
       // Whether it ran is read back from the history (刷新核对).
       else if (failure instanceof CommandOutcomeUnknown) mark({ phase: 'unknown' });
       else mark({ phase: 'failed', error: errorText(failure) });
-      void api.current?.flush();
+      if (!(failure instanceof TurnRefused && failure.waitAvailability)) void api.current?.flush();
     }
   }
 

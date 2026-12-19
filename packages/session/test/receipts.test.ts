@@ -64,7 +64,14 @@ for (const harness of ['pi', 'claude'] as const) {
     runtimeInput.onEvent({ type: 'prompt_done' });
     await tick();
     fail = true;
-    await f.service.deliver(principal, { id, text: 'lost', sendId: 'req-lost' });
+    const lost = f.service.admit({ id, text: 'lost', sendId: 'req-lost', source: 'agent' });
+    assert.equal(lost instanceof Promise, false);
+    if (lost instanceof Promise || lost.outcome !== 'accepted') return assert.fail('admit not accepted');
+    await assert.rejects(lost.turn.submitted, /Runtime could not complete/);
+    await assert.rejects(lost.turn.done, /Runtime could not complete/);
+    const retry = await f.service.deliver(principal, { id, text: 'lost again', sendId: 'req-lost-2', source: 'agent' })
+      .then(value => value, error => error);
+    assert.notEqual((retry as { accepted?: boolean }).accepted, true);
     await tick();
     assert.equal(f.events.some(event => event.type === 'message_end'
       && (event.message as { requestId?: string })?.requestId === 'req-lost'), false);
@@ -120,6 +127,68 @@ for (const harness of ['pi', 'claude'] as const) {
     assert.equal(messageRows(f.service, id).filter(row => row.kind === 'message' && row.message.requestId === 'steer-ok').length, 1);
     runtimeInput.onEvent({ type: 'prompt_done' });
     await tick();
+  });
+
+  test(`${harness} holds an early delivery echo and settlement together until delivery succeeds or fails`, { timeout }, async t => {
+    let runtimeInput!: RuntimeInput;
+    let token = '';
+    const gates = new Map<string, PromiseWithResolvers<void>>();
+    let failNext = false;
+    const adapter: Adapter = {
+      available: async () => true,
+      async start(input) {
+        runtimeInput = input;
+        return {
+          async prompt(text, _images, turnId) {
+            token = turnId ?? '';
+            input.onEvent({ type: 'agent_start' });
+            input.onEvent(userEcho(text));
+          },
+          deliver(text) {
+            input.onEvent(userEcho(text));
+            input.onEvent(markTurn({ type: 'prompt_done' }, token));
+            if (failNext) { failNext = false; return Promise.reject(new Error('delivery refused')); }
+            const gate = Promise.withResolvers<void>();
+            gates.set(text, gate);
+            return gate.promise;
+          },
+          async abort() {}, close() {},
+        };
+      },
+    };
+    const state = mkdtempSync(join(tmpdir(), 'receipts-early-settle-'));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    const events: string[] = [];
+    const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter },
+      publish: (_topic, kind) => { events.push(kind); } });
+    const { id } = await service.start(principal, { harness, cwd: state, profile: { kind: 'step', env: {} } });
+    t.after(() => service.stop(principal, { id }));
+    const subscribe = service.hosts.get(id)!.subscribe(() => {}, false);
+    await service.deliver(principal, { id, text: 'base', sendId: 'base-1' });
+    const ok = service.deliver(principal, { id, text: 'early-ok', mode: 'steer', sendId: 'steer-ok' });
+    await tick();
+    assert.equal(events.filter(kind => kind === 'step.ended').length, 0);
+    gates.get('early-ok')!.resolve();
+    assert.equal(await ok, 'queued');
+    await tick();
+    assert.equal(messageRows(service, id).filter(row => row.kind === 'message' && row.message.requestId === 'steer-ok').length, 1);
+    assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+    subscribe();
+    const stateFail = mkdtempSync(join(tmpdir(), 'receipts-early-fail-'));
+    t.after(() => rmSync(stateFail, { recursive: true, force: true }));
+    const eventsFail: string[] = [];
+    const failed = sessions({ state: stateFail, workspace: stateFail, adapters: { pi: adapter, claude: adapter },
+      publish: (_topic, kind) => { eventsFail.push(kind); } });
+    const { id: failId } = await failed.start(principal, { harness, cwd: stateFail, profile: { kind: 'step', env: {} } });
+    t.after(() => failed.stop(principal, { id: failId }));
+    await failed.deliver(principal, { id: failId, text: 'base', sendId: 'base-f' });
+    failNext = true;
+    await assert.rejects(failed.deliver(principal, { id: failId, text: 'early-bad', mode: 'steer', sendId: 'steer-bad' }),
+      /did not confirm/);
+    await tick();
+    assert.equal(messageRows(failed, failId).filter(row => row.kind === 'message' && row.message.requestId === 'steer-bad').length, 0);
+    assert.equal(eventsFail.filter(kind => kind === 'step.ended').length, 1);
+    void runtimeInput;
   });
 
   test(`${harness} pairs same-text send IDs in registration order and drops unclaimed sends at turn end`, { timeout }, async t => {

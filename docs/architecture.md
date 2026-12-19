@@ -142,11 +142,20 @@ earlier runtime never closes a newer round; Claude's synthetic user echo is
 emitted only after the write succeeds and a queued steer is not treated as
 started until the runtime reports it started. A continuable Step runtime (not
 Pi or Claude) checks `beforeSettle` at a normal response boundary: the session
-asks the Station-injected `takeNextForDispatch` for the next minimal input of
+asks the Station-injected `takeNextForDispatch` for at most one next input of
 the live dispatch, registers its sendId and writes it on the same runtime, or
-settles once when none is available or the dispatch closed. The tracker's
-model wait restores per request while step start, budget and occupancy stay
-unchanged.
+settles once when none is available, the dispatch closed, the local watch
+overtook or the turn was cancelled. The tracker's model wait restores per
+request while step start, budget and occupancy stay unchanged. A Pi round
+releases its native turn before the session admits the next input and carries
+its usage refresh to the butler threshold check without delaying ordinary
+turns; a settled write failure rejects `submitted` and `done` together rather
+than reporting acceptance, while a post-write unconfirmed 502 stays
+non-refusal for request IDs. The butler attach prepares each generation's
+first input preface (general and project handbooks once, system input only
+its handover), retains a failed switch's handover for the next attach, and a
+stopped or retired butler session starts only through its bound project
+attach profile.
 
 ## Execution model
 

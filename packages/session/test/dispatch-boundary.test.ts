@@ -15,6 +15,7 @@ const tick = () => setImmediate();
 type FakeOptions = {
   failText?: string;
   abortToken?: () => string | undefined;
+  abortSilent?: boolean;
   quiet?: boolean;
 };
 
@@ -38,6 +39,7 @@ function fakeRuntime(t: TestContext, options: FakeOptions = {}) {
           if (!options.quiet) queueMicrotask(() => { if (!closed) input.onEvent(markTurn({ type: 'prompt_done' }, token)); });
         },
         async abort() {
+          if (options.abortSilent) return;
           const token = options.abortToken?.();
           input.onEvent(markTurn({ type: 'prompt_done', aborted: true }, token));
         },
@@ -178,4 +180,62 @@ test('a step silence timeout while the boundary waits settles once and sends not
   gate.resolve({ text: 'late-next' });
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(fake.prompts.length, 1);
+});
+
+
+test('cancelling a boundary whose runtime sends no terminal settles aborted once and ignores late results', { timeout }, async t => {
+  const fake = fakeRuntime(t, { abortSilent: true });
+  const gate = Promise.withResolvers<NextDispatchInput | undefined>();
+  const state = mkdtempSync(join(tmpdir(), 'boundary-abort-silent-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const events: string[] = [];
+  const settled: Record<string, unknown>[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+    publish: (_topic, kind) => { events.push(kind); },
+    takeNextForDispatch: async () => gate.promise,
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  const off = service.subscribe(principal, { id }, event => {
+    if (event.type === 'prompt_done' || event.type === 'agent_settled') settled.push(event);
+  });
+  const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  await t.waitFor(() => assert.equal(fake.tokens.length, 1));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await service.hosts.get(id)!.abort();
+  await assert.rejects(running, /aborted/);
+  assert.equal(service.hosts.get(id)?.status().running, false);
+  assert.equal(settled.length, 1);
+  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+  gate.resolve({ text: 'late-next' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
+  fake.input().onEvent(markTurn({ type: 'agent_settled', aborted: false }, fake.tokens[0]));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(fake.prompts.length, 1);
+  assert.equal(settled.length, 1);
+  off();
+});
+
+test('a busy-boundary step overtime event never sends the late next input', { timeout }, async t => {
+  const fake = fakeRuntime(t, { quiet: true });
+  const gate = Promise.withResolvers<NextDispatchInput | undefined>();
+  const state = mkdtempSync(join(tmpdir(), 'boundary-overtime-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const events: string[] = [];
+  const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
+    limits: { silenceWindowMs: 600_000, stepTimeoutMs: 50, stallWindowMs: -1 },
+    publish: (_topic, kind) => { events.push(kind); },
+    takeNextForDispatch: async () => gate.promise,
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  await t.waitFor(() => assert.equal(fake.prompts.length, 1));
+  fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
+  await t.waitFor(() => assert.ok(events.includes('step.overtime')));
+  gate.resolve({ text: 'late-next' });
+  await running;
+  assert.equal(fake.prompts.length, 1);
+  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
 });

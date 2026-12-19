@@ -32,13 +32,13 @@ const adapter: Adapter = {
   },
 };
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, selected: Adapter = adapter) {
   const root = await mkdtemp(join(tmpdir(), 'request-ids-test-'));
   const workspace = join(root, 'workspace');
   await mkdir(workspace);
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation(config, { pi: selected, claude: selected });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');
@@ -184,4 +184,36 @@ test(`the table keeps the newest ${maxKeptAnswers} answers within ${maxKeptBytes
   const huge = await table(t);
   await huge.send('/ok?size=70000', 'h');
   assert.equal((await huge.send('/ok?size=70000', 'h')).replayed, false);
+});
+
+
+test('a 502 that may have reached the runtime is kept for its request ID instead of being marked unrun', async t => {
+  let delivers = 0;
+  const failing: Adapter = {
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
+          if (text !== 'hold') input.onEvent({ type: 'agent_settled' });
+        },
+        async deliver() { delivers++; throw new Error('write may have reached the runtime'); },
+        async abort() {}, close() {},
+      };
+    },
+  };
+  const f = await fixture(t, failing);
+  const cookie = await f.login();
+  const id = await f.session(cookie);
+  const start = await f.post(`/api/agent/${id}`, { type: 'prompt', message: 'hold' }, cookie);
+  assert.equal(start.status, 200);
+  const key = crypto.randomUUID();
+  const first = await f.post(`/api/agent/${id}`, { type: 'prompt', message: '插话', streamingBehavior: 'steer' }, cookie, key);
+  assert.equal(first.status, 502);
+  assert.equal(((await first.json()) as { accepted?: boolean }).accepted, undefined);
+  const again = await f.post(`/api/agent/${id}`, { type: 'prompt', message: '插话', streamingBehavior: 'steer' }, cookie, key);
+  assert.equal(again.status, 502);
+  assert.equal(again.headers.get('idempotent-replayed'), 'true');
+  assert.equal(delivers, 1);
 });
