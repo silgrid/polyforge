@@ -1,7 +1,7 @@
 // carries: acp.ts fixtures/acp.mjs ../frame/acp.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -23,7 +23,7 @@ async function environment(t: TestContext) {
   const executable = join(root, 'acp.mjs');
   const log = join(root, 'fixture.jsonl');
   await mkdir(cwd);
-  await mkdir(stateDir);
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const active: Runtime[] = [];
@@ -131,6 +131,31 @@ test('initialize negotiates capabilities, session/new persists its id and resume
   assert.deepEqual(methods(secondEntries, secondPid), ['initialize', 'session/resume', 'session/prompt']);
   assert.ok(!methods(secondEntries, secondPid).includes('session/load'));
   assert.equal(JSON.parse(await readFile(join(h.stateDir, acpStateName), 'utf8')).sessionId, saved.sessionId);
+});
+
+test('mapping writes are atomic 0600 files under a 0700 state directory and keep an exclusive established marker', opts, async t => {
+  const h = await environment(t);
+  const first = await h.launch();
+  const mappingPath = join(h.stateDir, acpStateName);
+  const marker = join(h.stateDir, 'acp-established');
+  const mode = async (path: string) => (await stat(path)).mode & 0o777;
+  assert.deepEqual([await mode(h.stateDir), await mode(mappingPath), await mode(marker)], [0o700, 0o600, 0o600]);
+  assert.deepEqual((await readdir(h.stateDir)).filter(name => name.endsWith('.tmp')), []);
+  const sessionId = JSON.parse(await readFile(mappingPath, 'utf8')).sessionId;
+  await first.runtime.close();
+  assert.equal(await first.exit, undefined);
+  await writeFile(marker, 'sentinel');
+  const second = await h.launch();
+  await second.runtime.prompt('rich');
+  await waitIdle(second.runtime);
+  assert.equal(await readFile(marker, 'utf8'), 'sentinel');
+  assert.deepEqual(JSON.parse(await readFile(mappingPath, 'utf8')), {
+    version: 1, sessionId, totals: { input: 12, output: 4, cacheRead: 0, cacheWrite: 0 },
+  });
+  assert.deepEqual([await mode(h.stateDir), await mode(mappingPath)], [0o700, 0o600]);
+  assert.deepEqual((await readdir(h.stateDir)).filter(name => name.endsWith('.tmp')), []);
+  await second.runtime.close();
+  assert.equal(await second.exit, undefined);
 });
 
 test('resume refusal, unknown id, missing capability, bad mapping and bad protocol fail clearly without new or load', opts, async t => {

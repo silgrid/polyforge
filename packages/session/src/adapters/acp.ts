@@ -4,10 +4,10 @@
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { PfError } from '@polyforge/kernel';
+import { PfError, writeAsync } from '@polyforge/kernel';
 import type { Catalog, CatalogModel, RuntimeOptions, SessionCommand } from '@polyforge/contract';
 import { attachAcp, type AcpFrames, type AcpId, type AcpMessage, type AcpRequest, type AcpResponse } from '../frame/index.ts';
 import {
@@ -129,9 +129,7 @@ async function hasEstablished(stateDir: string): Promise<boolean> {
 async function saveMapping(stateDir: string, sessionId: string, totals?: AcpTotals): Promise<void> {
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   const path = join(stateDir, acpStateName);
-  const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(temporary, JSON.stringify({ version: 1, sessionId, ...(totals ? { totals } : {}) }), { mode: 0o600 });
-  await rename(temporary, path);
+  await writeAsync(path, Buffer.from(JSON.stringify({ version: 1, sessionId, ...(totals ? { totals } : {}) })), 0o600);
   await writeFile(join(stateDir, establishedName), '1', { mode: 0o600, flag: 'wx' })
     .catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
 }
