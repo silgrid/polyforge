@@ -5,6 +5,7 @@ import type { Operation } from '../../op.ts';
 import { client } from '../../client.ts';
 import { pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces } from '../../ops/http.ts';
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../index.ts';
+import { isCandidateHarness } from '../../candidate.ts';
 import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex } from '../../index.ts';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused } from '../../index.ts';
 import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
@@ -167,7 +168,7 @@ export class PageClient {
     const sessions = rows.map(({ id, name, cwd, harness, archived, workspace, general, deletedWorkspace, modified,
       lastMessageAt, seenAt }): Session => ({ id, title: name || '未命名会话', cwd,
       // The host names its own harnesses; anything else it may name is an unknown one, read only (M12's rule).
-      harness: harness === 'pi' || harness === 'claude' ? harness : 'unknown', archived: archived === true,
+      harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true,
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(seenAt !== undefined && { seenAt }) }));
@@ -350,7 +351,7 @@ export class PageClient {
 
   async create(harness: Harness, cwd: string): Promise<Session> {
     const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', harness, cwd } });
-    if (response.success !== true || !validId(response.sessionId) || (harness === 'claude' && response.harness !== 'claude')) {
+    if (response.success !== true || !validId(response.sessionId) || response.harness !== harness) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }
     // The list places a session by its cwd; until the next list the shell places it the same way.
@@ -362,7 +363,9 @@ export class PageClient {
     const rows = await this.json(pageButler.rows);
     const row = (Array.isArray(rows.rows) ? rows.rows : []).map(record).find(item => item.cell === cell && item.project === project);
     if (!row || !validId(row.sessionId) || typeof row.cwd !== 'string' || !row.cwd.trim()) throw new Error('主机没有这个项目的管家会话。');
-    return { id: row.sessionId, harness: row.harness === 'claude' ? 'claude' : 'pi', cwd: row.cwd, title: `${project} 的管家`, archived: false,
+    const harness = isCandidateHarness(row.harness) ? row.harness : undefined;
+    if (!harness) throw new Error('主机没有这个项目的管家会话。');
+    return { id: row.sessionId, harness, cwd: row.cwd, title: `${project} 的管家`, archived: false,
       workspace: null, general: false };
   }
 

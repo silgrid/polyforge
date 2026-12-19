@@ -549,7 +549,7 @@ class PiRuntime implements Runtime {
         ? { input, output, cacheRead, cacheWrite, ...(priced ? { cost } : {}) } : undefined;
       if (!usage && !totals) return;
       const native = record(stateResponse?.data);
-      const model = modelRef(native?.model, true) ?? this.observed.model;
+      const model = modelRef(native?.model, 'pi') ?? this.observed.model;
       const size = usage?.contextWindow ?? record(native?.model)?.contextWindow;
       const contextWindow = isCount(size) && size > 0 ? size : undefined;
       // Owner ruling: with compaction settings in the project directory neither the threshold nor 「已关闭」 is shown,

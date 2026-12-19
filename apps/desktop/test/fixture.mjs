@@ -1238,7 +1238,7 @@ export function createFixture({ tls, assets } = {}) {
           const id = `fixture-${++next}`;
           const now = Date.now();
           rows.set(id, { id, harness: input.harness, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
-          return json(response, { success: true, sessionId: id, ...(input.harness === 'claude' ? { harness: 'claude' } : {}) });
+          return json(response, { success: true, sessionId: id, harness: input.harness });
         }
         if (streamRoute(response, method, pathname, input)) return;
         // The host's routes for Pi background work (pi-extensions/PROTOCOL.md §7): a log excerpt like `bg_output` (at most

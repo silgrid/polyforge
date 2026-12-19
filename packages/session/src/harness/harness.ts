@@ -1,7 +1,8 @@
 // harness.ts — the closed harness set's
 // normalization and a candidate's effort argv.
 
-import { Claude, Pi, type Candidate } from '@polyforge/contract/host';
+import { harnessFacts, type CandidateHarness } from '@polyforge/contract';
+import { Pi, type Candidate } from '@polyforge/contract/host';
 
 /** Go: Of — an absent harness ("") is pi. */
 export function of(name: string | undefined | null): string {
@@ -14,11 +15,6 @@ export function of(name: string | undefined | null): string {
  */
 export function effortArgs(c: Candidate): string[] | null {
   if (c.effort === '') return null;
-  switch (c.harness) {
-    case Claude:
-      return ['--effort', c.effort];
-    case Pi:
-      return ['--thinking', c.effort];
-  }
-  return null;
+  const flag = harnessFacts[c.harness as CandidateHarness]?.effortFlag;
+  return flag ? [flag, c.effort] : null;
 }

@@ -16,7 +16,7 @@ export function claudeCatalog(value: unknown): Catalog | null {
   const seen = new Set<string>();
   for (const value of rows as unknown[]) {
     const row = record(value);
-    const ref = modelRef({ id: row?.value }, false);
+    const ref = modelRef({ id: row?.value }, 'claude');
     if (!row || !ref || seen.has(ref.id)) continue;
     seen.add(ref.id);
     const levels = row.supportedEffortLevels;

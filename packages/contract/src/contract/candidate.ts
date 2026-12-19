@@ -1,14 +1,14 @@
 // candidate.ts — a model candidate `<harness>:<model>[:<effort>]`, read by @polyforge/contract's readCandidate (the
 // one reading pf, the host service and the page share); this module gives pf's names and the Go refusal texts.
 
-import { candidateString, harnessEfforts, readCandidate, type CandidateHarness, type CandidateRead } from '../candidate.ts';
+import { candidateHarnesses, candidateString, harnessEfforts, readCandidate, type CandidateHarness, type CandidateRead } from '../candidate.ts';
 import { diagnosticString } from '@polyforge/kernel';
 
-export { candidateString };
+export { candidateString, type CandidateHarness };
 
 /** The closed harness set. */
-export const Pi = 'pi';
-export const Claude = 'claude';
+export const Pi = candidateHarnesses[0];
+export const Claude = candidateHarnesses[1];
 
 /** One parsed model candidate. */
 export interface Candidate {
@@ -19,7 +19,7 @@ export interface Candidate {
 }
 
 /** PrefixHint: the shape every refusal of an unprefixed candidate names. */
-export const PrefixHint = 'pi:… or claude:…';
+export const PrefixHint = candidateHarnesses.map(harness => `${harness}:…`).join(' or ');
 
 /** A refused candidate: `.message` is the Go refusal's text. */
 export class CandidateError extends Error {

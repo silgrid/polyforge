@@ -5,7 +5,7 @@ import { useNow } from '../../kit/session-time.ts';
 import { ErrorDetail } from '../../kit/ui/index.ts';
 import { installationLabels } from '../../kit/useHarnessSetup.ts';
 import { internalProvider } from '../../kit/model-label.ts';
-import { errorText, harnessLabel } from '@polyforge/contract';
+import { candidateHarnesses, errorText, harnessLabel } from '@polyforge/contract';
 import { effortLabel } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
@@ -26,7 +26,7 @@ import { HarnessEnv } from './HarnessEnv.tsx';
 import { HarnessInstructions } from './HarnessInstructions.tsx';
 import { HarnessSubagents } from './SettingsSubagents.tsx';
 
-export const harnesses: readonly Harness[] = ['pi', 'claude'];
+export const harnesses: readonly Harness[] = candidateHarnesses;
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
 const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];

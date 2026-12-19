@@ -1,4 +1,4 @@
-import { object as record, readCandidate } from '@polyforge/contract';
+import { harnessFacts, object as record, readCandidate } from '@polyforge/contract';
 import type { HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Pair } from '@polyforge/workspace';
 import type { Harness } from '@polyforge/session/service';
@@ -8,9 +8,9 @@ import type { WorkContext } from '@polyforge/contract/host';
 import { jsonOf, type PfCallOptions, type PfHub } from '@polyforge/contract/host';
 export const maxHandbookBytes = 256 * 1024;
 
-/** One parsed candidate's model reference: pi's provider/model split, or the bare model. */
+/** One parsed candidate's model reference: a provider/model split when the harness requires a provider, or the bare model. */
 function candidateModelRef({ harness, model }: { harness: Harness; model: string }): { provider?: string; id: string } {
-  const slash = harness === 'pi' ? model.indexOf('/') : -1;
+  const slash = harnessFacts[harness]?.model.requiresProvider ? model.indexOf('/') : -1;
   return slash < 0 ? { id: model } : { provider: model.slice(0, slash), id: model.slice(slash + 1) };
 }
 

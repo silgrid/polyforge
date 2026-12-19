@@ -33,7 +33,7 @@ export function piCatalog(result: { models: unknown; state: unknown } | undefine
   const seen = new Set<string>();
   for (const value of result.models as unknown[]) {
     const row = record(value);
-    const model = modelRef(row, true);
+    const model = modelRef(row, 'pi');
     if (!row || !model?.provider) continue;
     const key = JSON.stringify([model.provider, model.id]);
     if (seen.has(key)) continue;
@@ -55,7 +55,7 @@ export function piCatalog(result: { models: unknown; state: unknown } | undefine
       ...(outputPrice === undefined ? {} : { outputPrice }),
     });
   }
-  return { models, defaultModel: modelRef(record(result.state)?.model, true) };
+  return { models, defaultModel: modelRef(record(result.state)?.model, 'pi') };
 }
 
 const piDefaultReserve = 16_384;
@@ -92,7 +92,7 @@ export async function piReserveTokens(agentDir: string, model: { provider: strin
 
 export function piRuntimeOptions(value: unknown): RuntimeOptions {
   const state = record(value);
-  const model = modelRef(state?.model, true);
+  const model = modelRef(state?.model, 'pi');
   const effort = label(state?.thinkingLevel);
   return { model, effort, busy: state?.isStreaming === true || state?.isCompacting === true };
 }

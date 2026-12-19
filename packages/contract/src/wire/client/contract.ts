@@ -3,8 +3,9 @@ import type {
   SubagentWorktree,
   ToolArgs, ToolDiff, Workspace, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex,
 } from '../../index.ts';
+import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
 
-export type Harness = 'pi' | 'claude';
+export type Harness = CandidateHarness;
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
 /**
  * `error`: why the install or the last update failed, one line; `detail`: the rest the host reported (step, error, npm
@@ -184,7 +185,7 @@ export type JobDetail = {
   context?: ContextUsage;
   updatedAt?: string;
 };
-export type JobCandidate = { harness: 'pi' | 'claude'; model: string; effort?: string };
+export type JobCandidate = { harness: Harness; model: string; effort?: string };
 /** One step of `pf override <wi>`: the overlay aspects and what its next dispatch takes. */
 export type JobDispatchStep = {
   id: string; status?: string; skippable: boolean; canOverrideModels: boolean;
@@ -392,7 +393,8 @@ export interface Transport {
   setHarnessRegistry(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
 }
 
-export const harnessLabel = (harness: Session['harness']) => harness === 'pi' ? 'Pi' : harness === 'claude' ? 'Claude Code' : '未知';
+export const harnessLabel = (harness: Session['harness']) =>
+  harness === 'unknown' ? '未知' : harnessFacts[harness]?.displayName ?? '未知';
 
 /** A harness sessions can run on: installed, also while an update runs beside it (the host reports that as installing). */
 export const harnessUsable = (row: HarnessInstallation) => row.state === 'ready' || row.updateStatus === 'updating';

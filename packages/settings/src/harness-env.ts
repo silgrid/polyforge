@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { secretLikeName } from '@polyforge/contract';
+import { isCandidateHarness, secretLikeName, type CandidateHarness } from '@polyforge/contract';
 import { claudeManagedSettingsEnv, claudeSignInEnv, claudeStepEnv } from '@polyforge/contract/host';
 import { object as record } from '@polyforge/contract';
 type Data = Record<string, unknown>;
@@ -23,7 +23,7 @@ import type { NativeFile } from './model-connections.ts';
 // cookie, which a step agent never holds, so a step agent can neither read the list nor change it; the values
 // themselves reach every session and step of the harness, as the page says.
 
-export type EnvHarness = 'pi' | 'claude';
+export type EnvHarness = CandidateHarness;
 /**
  * `gateway`: 授权状态's gateway pair; `signin`: a Claude sign-in variable the owner wrote by hand (授权状态 leaves that
  * file to the owner too), never revealed, set or deleted here; `reserved`: a name polyforge sets, which a hand edit may
@@ -51,7 +51,7 @@ const piNames = new Set(['PI_CODING_AGENT_SESSION_DIR']);
 
 const invalid = (message: string) => new PfError('HTTP-400', message);
 const changed = () => new PfError('HTTP-409', '环境变量已变更，请刷新后重试。');
-const isHarness = (value: unknown): value is EnvHarness => value === 'pi' || value === 'claude';
+const isHarness = (value: unknown): value is EnvHarness => isCandidateHarness(value);
 
 /** Why `name` cannot be set for `harness` here; undefined when it can. */
 export function refusedName(harness: EnvHarness, name: string): string | undefined {
@@ -76,8 +76,16 @@ function variables(file: NativeFile, key: string): Record<string, string> {
 type Side = { file: NativeFile; vars: Record<string, string>; key: string };
 
 function load(harness: EnvHarness, state: string): Side {
-  const file = readNative(harness === 'claude' ? claudePath() : piPath(state));
-  const key = harness === 'claude' ? 'env' : 'pi';
+  let file: NativeFile;
+  let key: string;
+  switch (harness) {
+    case 'claude': file = readNative(claudePath()); key = 'env'; break;
+    case 'pi': file = readNative(piPath(state)); key = 'pi'; break;
+    default: {
+      const unhandled: never = harness;
+      throw invalid(`不支持的 Harness：${String(unhandled)}`);
+    }
+  }
   return { file, key, vars: variables(file, key) };
 }
 

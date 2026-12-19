@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import { matchWorkspace } from '@polyforge/contract';
+import { candidateHarnesses, matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '@polyforge/contract';
 import type { Connection, Harness, Session, TaskRow } from '@polyforge/contract';
@@ -296,15 +296,17 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
     // An update runs beside the installed Harness (the host reports it as installing): sessions still start.
     return row && !harnessUsable(row) ? installationLabels[row.state] : undefined;
   };
-  const piBlock = installationBlock('pi');
-  const claudeBlock = installationBlock('claude');
-  const claudeDisabled = Boolean(claudeBlock || connection?.claude !== 'available');
+  const harnessBlocks: Readonly<Record<Harness, string | undefined>> = {
+    pi: installationBlock('pi'),
+    claude: installationBlock('claude'),
+  };
+  const claudeDisabled = Boolean(harnessBlocks.claude || connection?.claude !== 'available');
   /** The Harness a new session starts with: pi, else Claude Code when only it can run. */
-  const startHarness: Harness | undefined = !piBlock ? 'pi' : !claudeDisabled ? 'claude' : undefined;
-  const harnessOptions = [
-    { id: 'pi', label: 'pi', blocked: piBlock },
-    { id: 'claude', label: harnessLabel('claude'), blocked: claudeBlock ?? (claudeDisabled ? '不可用' : undefined) },
-  ] as const;
+  const startHarness: Harness | undefined = !harnessBlocks.pi ? 'pi' : !claudeDisabled ? 'claude' : undefined;
+  const harnessOptions = candidateHarnesses.map(id => ({
+    id, label: harnessLabel(id),
+    blocked: harnessBlocks[id] ?? (id === 'claude' && claudeDisabled ? '不可用' : undefined),
+  }));
 
   const activateConnection = useCallback((result: Connection) => {
     currentConnectionKey.current = result.key;

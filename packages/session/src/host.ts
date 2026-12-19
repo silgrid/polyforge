@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/contract';
-import type { BackgroundTask, Catalog, DebugSessionRow, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
+import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { DeliveryRefused } from './adapters/types.ts';
@@ -66,8 +66,8 @@ const noHarnessCommands = '工作流编写会话和管家会话不提供扩展�
 const startFailure = () => failure(502, 'Could not start the session runtime.', { accepted: false });
 
 /** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */
-function selection(value: unknown, pi: boolean): HarnessPicks {
-  const picks = readPicks(value, pi);
+function selection(value: unknown, harness: Harness): HarnessPicks {
+  const picks = readPicks(value, harness);
   if (!picks || Boolean(picks.model) === Boolean(picks.effort)) {
     throw failure(400, '请选择一个有效的模型或 Effort。', { accepted: false });
   }
@@ -373,7 +373,7 @@ export class SessionHost {
       verify();
     }
     if (this.optionsSnapshot().locked) throw this.busy();
-    const change = selection(input, this.session.harness === 'pi');
+    const change = selection(input, this.session.harness);
     this.controlling = true;
     try {
       const catalog = await this.catalog();

@@ -1,9 +1,9 @@
 import { join } from 'node:path';
-import { object as record, readPicks, type Harness, type HarnessPicks, type ModelRef } from '@polyforge/contract';
+import { candidateHarnesses, object as record, readPicks, type Harness, type HarnessPicks, type ModelRef } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
-const harnesses = ['pi', 'claude'] as const;
+const harnesses = candidateHarnesses;
 const fileName = 'session-defaults.json';
 const saveFailure = '无法保存主机的会话默认值。';
 type SavedDefaults = Partial<Record<Harness, { requested?: HarnessPicks; access?: unknown }>>;
@@ -37,7 +37,7 @@ export function loadSessionDefaults(state: string): SavedDefaults {
   for (const harness of harnesses) {
     if (!Object.hasOwn(data, harness)) continue;
     const row = record(data[harness]);
-    const requested = row?.requested === undefined ? undefined : readPicks(row.requested, harness === 'pi');
+    const requested = row?.requested === undefined ? undefined : readPicks(row.requested, harness);
     if (!row || (row.requested !== undefined && !requested)) return {};
     saved[harness] = { requested, access: row.access };
   }

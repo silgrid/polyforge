@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, readPicks, usageStats } from '@polyforge/contract';
-import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/contract';
+import { contextUsage, isCandidateHarness, readPicks, usageStats } from '@polyforge/contract';
+import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { isProfile, isProject } from '@polyforge/workspace';
@@ -17,7 +17,7 @@ import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
 
-export type Harness = 'pi' | 'claude';
+export type Harness = CandidateHarness;
 export type Session = {
   id: string;
   harness: Harness;
@@ -170,7 +170,7 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 // The names this store's mkdtempSync calls give their hidden directories: the prefix and six letters or digits.
 // stage() publishes a session from a staging directory; remove() empties a session through a trash directory.
 const leftoverNames = [['trash', /^\.removed-[A-Za-z0-9]{6}$/], ['staging', /^\.new-[A-Za-z0-9]{6}$/]] as const;
-export const isHarness = (value: unknown): value is Harness => value === 'pi' || value === 'claude';
+export const isHarness = (value: unknown): value is Harness => isCandidateHarness(value);
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 /** A message's content as the native transcripts (pi-fork.ts, claude-fork.ts) know it: an image by its marker alone. */
 const marked = (message: MessageProjection): MessageProjection =>
@@ -222,12 +222,13 @@ export class SessionStore {
       let value: Data | undefined;
       try { value = record(JSON.parse(readFileSync(join(this.root, entry.name, 'meta.json'), 'utf8'))); }
       catch { /* skipped below */ }
+      const harness = value && isHarness(value.harness) ? value.harness : undefined;
       // A session this version cannot read (a newer one wrote a value it does not know, say) is left out and left as it
       // is, so that version still finds it whole.
-      if (!value || value.id !== entry.name || !isHarness(value.harness) || typeof value.cwd !== 'string' || !isAbsolute(value.cwd) ||
+      if (!value || !harness || value.id !== entry.name || typeof value.cwd !== 'string' || !isAbsolute(value.cwd) ||
           typeof value.createdAt !== 'number' || typeof value.inFlight !== 'boolean' ||
           (value.firstMessage !== undefined && typeof value.firstMessage !== 'string') ||
-          (value.requested !== undefined && !readPicks(value.requested, value.harness === 'pi')) ||
+          (value.requested !== undefined && !readPicks(value.requested, harness)) ||
           (value.contextUsage !== undefined && (JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage) ||
             record(value.contextUsage)?.stats !== undefined)) ||
           (value.kind === undefined ? value.butler !== undefined : value.kind !== 'butler' || !validButlerKey(value.butler))) {

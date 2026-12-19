@@ -1,9 +1,7 @@
 import { allowAll, enforcement, normalize, presetIds, presetOf, presets, sameAccess } from './access/index.ts';
-import type { Access, AccessStrengths, Action, PresetId } from './access/index.ts';
+import type { Access, AccessStrengths, Action, Harness, PresetId } from './access/index.ts';
 import type { AccessCapability } from './adapters/types.ts';
 import { failure } from '@polyforge/kernel';
-
-type Harness = 'pi' | 'claude';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // What the pages show of a point (GET/POST /api/sessions/<id>/permissions, /api/settings/session-defaults): the host

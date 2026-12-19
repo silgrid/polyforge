@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { harnessEfforts } from '@polyforge/contract';
-import type { CatalogModel, HarnessOptions, HarnessPicks } from '@polyforge/contract';
+import { candidateHarnesses, harnessEfforts, harnessFacts } from '@polyforge/contract';
+import type { CatalogModel, Harness, HarnessOptions, HarnessPicks } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import type { JobCandidate, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
 import { parseCandidate } from '@polyforge/contract';
 import { writeRefused } from '@polyforge/ui/kit/browser';
 import './step-settings.css';
 
-const harnessOptions = [{ id: 'pi', label: 'Pi' }, { id: 'claude', label: 'Claude Code' }] as const;
+const harnessOptions: readonly { id: Harness; label: string }[] = candidateHarnesses.map(id => ({ id, label: harnessFacts[id].displayName }));
 
 /** A work item's dispatch settings, read and written through the workstation: ui/workitem's dispatchClient is one. */
 export type StepClient = {
@@ -39,7 +39,7 @@ export type StepModelControls = (props: {
     loadCatalog: () => unknown; change: (picks: HarnessPicks) => unknown;
   };
   disabled: boolean; harness: string;
-  harnessChoice?: { current: 'pi' | 'claude'; options: readonly { id: 'pi' | 'claude'; label: string; blocked?: string }[]; busy?: boolean; choose: (id: 'pi' | 'claude') => void };
+  harnessChoice?: { current: Harness; options: readonly { id: Harness; label: string; blocked?: string }[]; busy?: boolean; choose: (id: Harness) => void };
 }) => ReactNode;
 
 /** Where a step's next-dispatch chain comes from, as pf names it (config compose), in the page's words. */
@@ -76,8 +76,8 @@ function CandidatePicker({ candidate, models, disabled, onChange, controls }: {
     },
   };
   const Controls = controls;
-  return <Controls options={source} disabled={disabled} harness={harness === 'claude' ? 'Claude Code' : 'Pi'}
-    harnessChoice={{ current: harness, options: harnessOptions, choose: id => onChange({ harness: id === 'claude' ? 'claude' : 'pi', model: '' }) }} />;
+  return <Controls options={source} disabled={disabled} harness={harnessFacts[harness].displayName}
+    harnessChoice={{ current: harness, options: harnessOptions, choose: id => onChange({ harness: id, model: '' }) }} />;
 
 }
 

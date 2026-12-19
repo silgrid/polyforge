@@ -53,7 +53,7 @@ export type MaintenanceHold = { item: HostHold } | { item: 'session'; sessionId:
 /** A session the host holds a runtime host for (used since the service started); `id` only, never its title. */
 export type DebugSessionRow = {
   id: string;
-  harness: 'pi' | 'claude';
+  harness: import('./candidate.ts').CandidateHarness;
   kind: 'chat';
   runtime: 'none' | 'starting' | 'ready' | 'retiring';
   /** When `runtime` took its value; null while `none`. */

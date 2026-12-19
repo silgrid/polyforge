@@ -229,13 +229,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
               composer={composers?.sessions.get(row.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, row.id, update)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
-              harnessChoice={placed(row).workspace || placed(row).general ? {
-                current: row.harness === 'claude' ? 'claude' : 'pi', options: harnessOptions, busy: creating,
+              harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
+                current: row.harness, options: harnessOptions, busy: creating,
                 // 「打开 Harness 设置」 under a Harness that cannot run: that one's install (S7).
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
-              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })}
+              onManageConnections={() => openSettings('models', { harness: row.harness === 'unknown' ? 'pi' : row.harness, section: 'auth' })}
               onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>

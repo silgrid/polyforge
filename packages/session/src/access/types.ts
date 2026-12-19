@@ -5,8 +5,10 @@
 // into each harness's own arguments; the capability matrix says how each value is enforced there. Everything here is
 // data: no process, no I/O.
 
+import type { CandidateHarness } from '@polyforge/contract';
+
 /** The harnesses a point compiles to. */
-export type Harness = 'claude' | 'pi';
+export type Harness = CandidateHarness;
 
 /** full: act directly; edits: edit files directly, ask before a command; ask: ask before an edit or a command (reads never ask). */
 export type Autonomy = 'full' | 'edits' | 'ask';

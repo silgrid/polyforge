@@ -1,5 +1,6 @@
 // A session's model and Effort: what the host service reads from the harnesses and the page shows and changes
 // (/api/sessions/:id/options; the session defaults and sub-agent settings carry the same picks).
+import { harnessFacts, isCandidateHarness, type CandidateHarness } from './candidate.ts';
 
 export type ModelRef = { id: string; provider?: string };
 export type HarnessPicks = { model?: ModelRef; effort?: string };
@@ -14,8 +15,6 @@ export type HarnessOptions = {
   locked: boolean;
   catalog?: Catalog | null;
 };
-export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** A thinking level's name on every page (CU2: one list; minimal is 最低); a level not listed reads as itself. */
 const effortNames = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' }));
 export const effortLabel = (level: string) => effortNames.get(level) ?? level;
@@ -48,15 +47,16 @@ export function label(value: unknown): string | undefined {
 }
 
 /**
- * A model reference: an id not starting with `-`, and a provider for Pi (`pi` true) and none for Claude Code (`pi`
- * false); either when the harness is not known (the page reading the host's answer).
+ * A model reference: an id not starting with `-`, with a provider when the harness requires one and none when it
+ * forbids one; either when the harness is not known (the page reading the host's answer).
  */
-export function modelRef(value: unknown, pi?: boolean): ModelRef | undefined {
+export function modelRef(value: unknown, harness?: CandidateHarness): ModelRef | undefined {
   const row = object(value);
   const id = label(row.id);
   if (!id || id.startsWith('-')) return;
-  if (row.provider === undefined) return pi === true ? undefined : { id };
-  if (pi === false) return;
+  const requiresProvider = harness ? harnessFacts[harness]?.model.requiresProvider : undefined;
+  if (row.provider === undefined) return requiresProvider === true ? undefined : { id };
+  if (requiresProvider === false) return;
   const provider = label(row.provider);
   if (provider) return { id, provider };
 }
@@ -71,14 +71,16 @@ export function catalogModel(catalog: Catalog | null, model: ModelRef | undefine
 }
 
 /** Picks as the host takes them: only `model` and `effort`, a model of the harness and one of its Effort levels. */
-export function readPicks(value: unknown, pi: boolean): HarnessPicks | undefined {
+export function readPicks(value: unknown, harness: CandidateHarness): HarnessPicks | undefined {
+  if (!isCandidateHarness(harness)) return;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   const row = object(value);
   if (Object.keys(row).some(key => key !== 'model' && key !== 'effort')) return;
-  const model = row.model === undefined ? undefined : modelRef(row.model, pi);
+  const facts = harnessFacts[harness];
+  const model = row.model === undefined ? undefined : modelRef(row.model, harness);
   const effort = row.effort;
   if (row.model !== undefined && !model) return;
-  if (effort !== undefined && (typeof effort !== 'string' || !(pi ? piEfforts : claudeEfforts).includes(effort))) return;
+  if (effort !== undefined && (typeof effort !== 'string' || !facts.efforts.includes(effort))) return;
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 

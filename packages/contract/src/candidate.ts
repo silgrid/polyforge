@@ -1,15 +1,59 @@
 // A model candidate `<harness>:<model>[:<effort>]`: pf's grammar (Go internal/common/harness ParseCandidate, the TS
 // pf's packages/session/src/harness), read here once for pf, the host service and the page.
 // conformance/tables/candidate-vectors.json pins every reading below, and the Go parse, to the same cases.
-import { claudeEfforts, piEfforts } from './harness-options.ts';
 import { trimSpace } from './whitespace.ts';
 
-export type CandidateHarness = 'pi' | 'claude';
+export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-/** The closed harness set and the efforts each accepts; pi's list is the whole closed effort set. */
-export const harnessEfforts: Readonly<Record<CandidateHarness, readonly string[]>> = { pi: piEfforts, claude: claudeEfforts };
+/** The closed harness set. */
+export const candidateHarnesses = ['pi', 'claude'] as const;
+export type CandidateHarness = (typeof candidateHarnesses)[number];
 
-export const isCandidateHarness = (value: unknown): value is CandidateHarness => value === 'pi' || value === 'claude';
+/** The purposes a harness can serve; each table keyed by this must list every purpose. */
+export type HarnessUse = 'interactive' | 'step' | 'butler' | 'task' | 'draft';
+
+/** Static facts about one harness, keyed by the closed harness set. */
+export type HarnessFacts = {
+  readonly displayName: string;
+  readonly command: string;
+  readonly efforts: readonly string[];
+  readonly effortFlag: string | null;
+  readonly uses: Readonly<Record<HarnessUse, boolean>>;
+  readonly install: 'npm' | 'external';
+  readonly login: 'pi-auth' | 'claude-account' | 'none';
+  readonly model: { readonly requiresProvider: boolean; readonly effortTiming: 'runtime' | 'catalog' };
+  readonly features: {
+    readonly fork: boolean;
+    readonly resume: boolean;
+    readonly backgroundTasks: boolean;
+    readonly subagents: boolean;
+    readonly usage: boolean;
+  };
+};
+
+const allUses: Readonly<Record<HarnessUse, boolean>> = { interactive: true, step: true, butler: true, task: true, draft: true };
+const baseFeatures = { fork: true, resume: true, backgroundTasks: true, subagents: true, usage: true } as const;
+
+/** The one static table of harness facts. */
+export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
+  pi: {
+    displayName: 'Pi', command: 'pi', efforts: piEfforts, effortFlag: '--thinking', uses: allUses,
+    install: 'npm', login: 'pi-auth', model: { requiresProvider: true, effortTiming: 'runtime' }, features: baseFeatures,
+  },
+  claude: {
+    displayName: 'Claude Code', command: 'claude', efforts: claudeEfforts, effortFlag: '--effort', uses: allUses,
+    install: 'npm', login: 'claude-account', model: { requiresProvider: false, effortTiming: 'catalog' }, features: baseFeatures,
+  },
+} satisfies Record<CandidateHarness, HarnessFacts>;
+
+/** The closed harness set's effort lists, derived from {@link harnessFacts}. */
+export const harnessEfforts: Readonly<Record<CandidateHarness, readonly string[]>> = {
+  pi: harnessFacts.pi.efforts, claude: harnessFacts.claude.efforts,
+};
+
+export const isCandidateHarness = (value: unknown): value is CandidateHarness =>
+  typeof value === 'string' && (candidateHarnesses as readonly string[]).includes(value);
 
 /** A word of the closed effort set. */
 export const isEffort = (value: string): boolean => piEfforts.includes(value);

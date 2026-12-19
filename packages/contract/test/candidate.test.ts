@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { candidateString, harnessEfforts, isCandidateParts, readCandidate } from '../src/candidate.ts';
+import { candidateHarnesses, candidateString, harnessEfforts, harnessFacts, isCandidateHarness, isCandidateParts, readCandidate } from '../src/candidate.ts';
 import type { CandidateRead } from '../src/candidate.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
@@ -16,6 +16,17 @@ const parts = (read: CandidateRead): Parts => read.ok ? { harness: read.harness,
 
 test('the effort sets are the shared cases\' own', { timeout: 5_000 }, () => {
   assert.deepEqual({ pi: [...harnessEfforts.pi], claude: [...harnessEfforts.claude] }, doc.efforts);
+});
+
+test('harness facts cover every closed id and every use', { timeout: 5_000 }, () => {
+  assert.deepEqual([...candidateHarnesses], ['pi', 'claude']);
+  for (const id of candidateHarnesses) {
+    assert.equal(isCandidateHarness(id), true);
+    assert.equal(harnessFacts[id].displayName.length > 0, true);
+    assert.equal(Object.values(harnessFacts[id].uses).length, 5);
+    assert.deepEqual([...harnessEfforts[id]], [...harnessFacts[id].efforts]);
+  }
+  assert.equal(isCandidateHarness('codex'), false);
 });
 
 test('pf\'s reading, the butler\'s and the lenient one give each shared case its pinned parts', { timeout: 5_000 }, () => {

@@ -6,10 +6,10 @@ import { harnessChange, modelRef, parseHarnessOptions, providerLabel, readPicks 
 test('modelRef: Pi needs a provider, Claude Code has none, the page takes either', { timeout: 10_000 }, () => {
   const pi = { id: 'gpt', provider: 'openai' };
   const claude = { id: 'opus' };
-  assert.deepEqual(modelRef(pi, true), pi);
-  assert.equal(modelRef(claude, true), undefined);
-  assert.deepEqual(modelRef(claude, false), claude);
-  assert.equal(modelRef(pi, false), undefined);
+  assert.deepEqual(modelRef(pi, 'pi'), pi);
+  assert.equal(modelRef(claude, 'pi'), undefined);
+  assert.deepEqual(modelRef(claude, 'claude'), claude);
+  assert.equal(modelRef(pi, 'claude'), undefined);
   assert.deepEqual(modelRef(pi), pi);
   assert.deepEqual(modelRef(claude), claude);
   for (const bad of [{ id: '-x' }, { id: ' ' }, { id: 'a\nb' }, { id: 'x'.repeat(257) }, { id: 'x', provider: '' }, 'x', null]) {
@@ -18,11 +18,12 @@ test('modelRef: Pi needs a provider, Claude Code has none, the page takes either
 });
 
 test('readPicks takes only model and effort, of the harness; harnessChange one of the two', { timeout: 10_000 }, () => {
-  assert.deepEqual(readPicks({ model: { id: 'gpt', provider: 'openai' }, effort: 'minimal' }, true), { model: { id: 'gpt', provider: 'openai' }, effort: 'minimal' });
-  assert.equal(readPicks({ effort: 'minimal' }, false), undefined);
-  assert.equal(readPicks({ model: { id: 'opus' }, extra: 1 }, false), undefined);
-  assert.equal(readPicks([], false), undefined);
-  assert.deepEqual(readPicks({}, false), {});
+  assert.deepEqual(readPicks({ model: { id: 'gpt', provider: 'openai' }, effort: 'minimal' }, 'pi'), { model: { id: 'gpt', provider: 'openai' }, effort: 'minimal' });
+  assert.equal(readPicks({ effort: 'minimal' }, 'claude'), undefined);
+  assert.equal(readPicks({ model: { id: 'opus' }, extra: 1 }, 'claude'), undefined);
+  assert.equal(readPicks([], 'claude'), undefined);
+  assert.equal(readPicks({}, 'codex' as never), undefined);
+  assert.deepEqual(readPicks({}, 'claude'), {});
   assert.deepEqual(harnessChange({ model: { id: 'opus' } }), { model: { id: 'opus' } });
   assert.deepEqual(harnessChange({ effort: 'high' }), { effort: 'high' });
   assert.equal(harnessChange({ model: { id: 'opus' }, effort: 'high' }), undefined);
