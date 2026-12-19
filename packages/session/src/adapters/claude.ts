@@ -6,7 +6,7 @@ import { ClaudeContextUsage, claudeReportedModel } from '../parse/index.ts';
 import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/contract';
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/contract';
 import { CallProgress } from './call-progress.ts';
-import { compactionNotice, DeliveryRefused, roundMark } from './types.ts';
+import { compactionNotice, DeliveryRefused, markTurn, roundMark } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
@@ -100,6 +100,7 @@ type Turn = {
   /** A turn Claude started by itself (wake): it has no input of ours to track a steer against. */
   own?: true;
   error?: string;
+  token?: string;
 };
 
 function userInput(text: string, images: readonly ImageAttachment[]) {
@@ -1053,13 +1054,14 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (interrupt && !interrupt.acknowledged) return;
     const aborted = !!interrupt;
     const error = turn.error;
+    const token = turn.token;
     turn = undefined;
     // A background sub-agent still running reports on after its turn: its frames, its end (subagentTask).
     for (const [id, agent] of agents) if (!agent.background || agent.status !== 'running') agents.delete(id);
     interrupt = undefined;
     clearTimeout(interruptTimer);
     if (error && !aborted) emit({ type: 'prompt_error', errorMessage: error });
-    emit({ type: 'agent_settled', aborted });
+    emit(markTurn({ type: 'agent_settled', aborted }, token));
   }
 
   function lifecycle(raw: Frame): void {
@@ -1068,14 +1070,14 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (!command) return;
     // 2.1.319 emits queued/started/completed for each UUID. An absorbed command
     // can complete before its result, while a standalone command completes after it.
-    if (raw.state === 'queued' && command.state === 'sent') {
-      command.state = 'queued';
+    if (raw.state === 'queued') {
+      if (command.state === 'sent') command.state = 'queued';
       if (command.receipt) {
         clearTimeout(command.receipt.timer);
         command.receipt.resolve();
         command.receipt = undefined;
       }
-    } else if (raw.state === 'started' && command.state === 'queued') {
+    } else if (raw.state === 'started' && (command.state === 'sent' || command.state === 'queued')) {
       if (!turn.nativeActive && interrupt) {
         fail(new Error('Claude started a queued steer after interrupt'));
         return;
@@ -1344,18 +1346,17 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         effort = picks.effort;
       }
     },
-    async prompt(text, images = []) {
+    async prompt(text, images = [], turnId) {
       if (turn) throw new Error('Claude is already processing a prompt');
       if (closing || exited || !child.stdin.writable) throw new Error('Claude process is closed');
       const { frame, summary } = userInput(text, images);
       turn = {
         commands: new Map([[frame.uuid, { state: 'sent', inResult: false }]]),
-        nativeActive: true, canSteer: false, steered: false,
+        nativeActive: true, canSteer: false, steered: false, ...(turnId ? { token: turnId } : {}),
       };
-      const sent = write(frame);
+      await write(frame).catch(error => { fail(error); throw error; });
       emit({ type: 'agent_start' });
       echoUser(summary);
-      await sent.catch(error => { fail(error); throw error; });
     },
     async deliver(text, mode, images = []) {
       if (mode !== 'steer') throw new Error('Claude does not support native followUp delivery');

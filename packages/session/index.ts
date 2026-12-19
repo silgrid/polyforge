@@ -170,6 +170,7 @@ export function sessions(options: SessionOptions) {
   function notifyAvailable(id: string) {
     const list = waiters.get(id);
     if (!list?.length) return;
+    if (rounds.has(id) || live.get(id)?.openingAvailable() === false) return;
     const ordered = [...list].sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
     for (const waiter of ordered) {
       if (!waiters.get(id)?.includes(waiter)) continue;

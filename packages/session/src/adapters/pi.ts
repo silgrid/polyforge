@@ -12,7 +12,7 @@ import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/co
 import { classifyExitFacts } from '../task/classify.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
-import { compactionNotice, DeliveryRefused } from './types.ts';
+import { compactionNotice, DeliveryRefused, markTurn } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '@polyforge/settings/service';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
@@ -33,7 +33,7 @@ type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
   'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats' | 'compact';
 // `compact`: the turn is a manual compaction (/compact), which takes no steer or follow-up.
-type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean; compact?: boolean };
+type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean; compact?: boolean; token?: string };
 type Dialog = { expiresAt?: number; timer?: NodeJS.Timeout };
 
 const executable = () => {
@@ -296,10 +296,10 @@ class PiRuntime implements Runtime {
     if (picks.model && !sameModel(picks.model, this.observed.model)) throw new Error('Pi did not report the selected model');
   }
 
-  async prompt(text: string, images?: readonly ImageAttachment[]): Promise<void> {
+  async prompt(text: string, images?: readonly ImageAttachment[], turnId?: string): Promise<void> {
     if (this.closing) throw new Error('Pi RPC is closed');
     if (this.turn || this.running || this.stop) throw new Error('Pi session is busy');
-    const turn: Turn = { accepted: false, cancelRequested: false };
+    const turn: Turn = { accepted: false, cancelRequested: false, ...(turnId ? { token: turnId } : {}) };
     this.turn = turn;
     this.assistantError = undefined;
     const compact = images?.length ? null : /^\/compact(?:\s+([\s\S]*))?$/.exec(text.trim());
@@ -333,7 +333,7 @@ class PiRuntime implements Runtime {
     await turn.admission;
   }
 
-  async deliver(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[]): Promise<void> {
+  async deliver(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[], _turnId?: string): Promise<void> {
     if (this.closing) throw new Error('Pi RPC is closed');
     if (this.stop) throw new Error('Pi session is stopping');
     // Pi runs no agent turn while it compacts: a steer or follow-up would not be taken in. Nothing is written.
@@ -522,7 +522,7 @@ class PiRuntime implements Runtime {
     if (event.type === 'agent_settled') this.calls.clear();
     const out = event.type === 'agent_end' ? { type: 'agent_end' } : event.type === 'message_update' ? this.callUpdate(event)
       : projectMessageEvent(event, this.save);
-    if (out && !unread(event)) this.input.onEvent(out);
+    if (out && !unread(event)) this.input.onEvent(event.type === 'agent_settled' ? markTurn(out, turn?.token) : out);
     // A compaction that took place (not cancelled, not refused as needless) leaves a notice row, as Claude's does.
     if (event.type === 'compaction_end' && event.aborted !== true && record(event.result)) {
       this.input.onEvent({ type: 'message_end', message: compactionNotice() });
@@ -583,7 +583,7 @@ class PiRuntime implements Runtime {
     if (this.turn !== turn) return;
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
-    this.input.onEvent({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) });
+    this.input.onEvent(markTurn({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) }, turn.token));
   }
 
   private openDialog(event: RecordValue) {

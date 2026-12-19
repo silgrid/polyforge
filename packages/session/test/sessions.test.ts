@@ -94,14 +94,11 @@ test('simultaneous sources open in system, user, agent order once each and cance
     available: async () => true,
     async start(input) {
       return {
-        prompt(text) {
+        async prompt(text) {
           prompts.push(text);
           input.onEvent({ type: 'agent_start' });
           if (text === 'block') input.onEvent({ type: 'extension_ui_request', id: 'native-1', method: 'confirm', title: 'ok?', message: 'ok?' });
-          return new Promise<void>(resolve => gates.push(() => {
-            input.onEvent({ type: 'prompt_done' });
-            resolve();
-          }));
+          gates.push(() => input.onEvent({ type: 'prompt_done' }));
         },
         async answer() { answers++; },
         async abort() { aborts++; },
@@ -163,18 +160,16 @@ test('busy admission is deferred structured and abort still reaches the running 
   t.after(() => rmSync(state, { recursive: true, force: true }));
   const aborted = Promise.withResolvers<void>();
   const prompts: string[] = [];
-  let release!: () => void;
   let calls = 0;
   const adapter: Adapter = {
     available: async () => true,
     async start(input) {
       return {
-        prompt(text) {
+        async prompt(text) {
           calls++; prompts.push(text);
           input.onEvent({ type: 'agent_start' });
-          return text === 'hold' && calls === 1 ? new Promise<void>(resolve => { release = resolve; }) : Promise.resolve();
         },
-        async abort() { input.onEvent({ type: 'prompt_done', aborted: true }); aborted.resolve(); release?.(); },
+        async abort() { input.onEvent({ type: 'prompt_done', aborted: true }); aborted.resolve(); },
         close() {},
       };
     },

@@ -125,7 +125,15 @@ same opening: workflow-system before user before Agent, arrival order within
 one source. Cancellation, approvals and explicit user interjections remain
 immediate control operations and are not queued. A round's waiter is
 separate from a Step's supervision events; restoration of an ordinary
-session shares one runtime start across concurrent callers.
+session shares one runtime start across concurrent callers. An input registers
+its final text and sendId before writing; runtime echoes arriving while the
+write is in flight wait until acceptance, and only a history user
+`message_end` carrying the matching `requestId` confirms delivery. A failed
+write discards the held events and leaves no history row. Settlement events
+carry a local round marker, so a duplicate end or a late callback from an
+earlier runtime never closes a newer round; Claude's synthetic user echo is
+emitted only after the write succeeds and a queued steer is not treated as
+started until the runtime reports it started.
 
 ## Execution model
 

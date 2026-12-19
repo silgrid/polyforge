@@ -6,6 +6,13 @@ import type { PiExtensionStatus } from '../pi-extensions.ts';
 /** Who submitted an input: the arbitration order among simultaneously pending openings is system > user > agent. */
 export type InputSource = 'user' | 'agent' | 'workflow-system';
 
+/** Non-enumerable round marker on settlement events: host-side correlation, never part of the published wire shape. */
+export const turnMark = Symbol('polyforge.turn');
+export function markTurn<T extends Record<string, unknown>>(event: T, turnId?: string): T {
+  if (turnId) Object.defineProperty(event, turnMark, { value: turnId, enumerable: false });
+  return event;
+}
+
 export interface RuntimeInput {
   dispatch?: import('../driver.ts').Dispatch;
   onRecord?(line: string): void;
@@ -69,8 +76,8 @@ export interface Runtime {
    * the names of Claude's last init frame). Undefined while it has not learned them.
    */
   commands?(): Promise<SessionCommand[] | undefined>;
-  prompt(text: string, images?: readonly ImageAttachment[]): Promise<void>;
-  deliver?(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[]): Promise<void>;
+  prompt(text: string, images?: readonly ImageAttachment[], turnId?: string): Promise<void>;
+  deliver?(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[], turnId?: string): Promise<void>;
   abort(): Promise<void>;
   answer?(id: string, value: Record<string, unknown>): Promise<void>;
   /** Claude: the tail of background shell task `taskId`'s output (at most its last 8 KiB), read with no turn. */

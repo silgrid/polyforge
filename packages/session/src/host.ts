@@ -3,7 +3,7 @@ import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } fr
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
-import { DeliveryRefused } from './adapters/types.ts';
+import { DeliveryRefused, turnMark } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, InputSource, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { toolImages } from './history-images.ts';
@@ -36,6 +36,9 @@ type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: Tool
 type Turn = {
   token: string;
   started: boolean;
+  /** The initial or continued prompt write is in flight: runtime events wait in `buffered` until it succeeds. */
+  writePending?: boolean;
+  buffered?: Data[];
   abortRequested: boolean;
   tools: Map<string, ToolCall>;
   queue?: Data;
@@ -101,7 +104,11 @@ export class SessionHost {
    * The page's request IDs (its Idempotency-Key) of the prompt and the messages delivered into this turn that no user
    * message has taken yet: the page matches its own copy of a message to the runtime's by it.
    */
-  private sends: { id: string; text?: string }[] = [];
+  private sends: { id: string; text?: string; prompt?: true }[] = [];
+  /** A delivery's user echo can arrive before the runtime acknowledges it; hold it until success. */
+  private echoBuffered: Data[] = [];
+  /** The token of the just-finished turn: its trailing duplicate settlement may publish without settling again. */
+  private lastTurnToken?: string;
   private catalogRead?: { result: Promise<Catalog | null>; expiresAt: number };
   private commandRead?: { result: Promise<SessionCommand[] | null>; expiresAt: number };
   private forkLock?: { changed: boolean };
@@ -181,6 +188,13 @@ export class SessionHost {
 
   /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
   get held(): boolean { return this.holds().length > 0; }
+
+  /** Whether a synchronous opening reservation could succeed right now (no workspace authorization check). */
+  openingAvailable(): boolean {
+    const slot = this.slot;
+    return !this.forkLock && !this.turn && !this.dispatching && !this.delivering && !this.controlling &&
+      !slot?.retiring && !(slot?.starting && !slot.listing);
+  }
 
   /**
    * What holds the session now, read synchronously from this host's fields and the runtime's options() (an in-memory
@@ -503,7 +517,8 @@ export class SessionHost {
       return { outcome: 'deferred', reason: 'session-busy', detail: '会话正在处理另一条命令，请稍后再试。' };
     }
     if (rewound) Object.assign(slot, rewound);
-    this.sends = input.sendId ? [{ id: input.sendId }] : [];
+    this.sends = input.sendId ? [{ id: input.sendId, text: input.text, prompt: true }] : [];
+    this.echoBuffered = [];
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
     this.store.update(this.session, { inFlight: true });
@@ -594,22 +609,29 @@ export class SessionHost {
     const notNow = !turn ? 'turn-ended' : !turn.started ? 'turn-starting'
       : turn.abortRequested || slot?.retiring ? 'turn-stopping'
       : this.delivering || this.controlling || this.status().awaitingInput ? 'turn-busy' : undefined;
-    if (notNow || !runtime?.deliver) {
+    if (!turn || !slot || !runtime?.deliver || notNow) {
       throw failure(409, 'The session cannot accept a message during this turn.', { accepted: false, ...(notNow && { reason: notNow }) });
     }
     this.delivering = true;
+    this.echoBuffered = [];
     // Registered before it goes: a runtime may echo it before it confirms the delivery.
     const send = sendId === undefined ? undefined : { id: sendId, text };
     if (send) this.sends.push(send);
     try {
-      await runtime.deliver(text, mode, images);
+      await runtime.deliver(text, mode, images, turn.token);
+      const buffered = this.echoBuffered;
+      this.echoBuffered = [];
+      this.delivering = false;
+      for (const event of buffered) this.onEvent(slot, event);
     } catch (error) {
+      this.echoBuffered = [];
       if (send) this.sends = this.sends.filter(item => item !== send);
       // Refused before anything was written: nothing to check, the page keeps the draft and says why.
       if (error instanceof DeliveryRefused) throw failure(409, error.message, { accepted: false, reason: error.reason });
       throw failure(502, 'The runtime did not confirm message delivery.');
     } finally {
       this.delivering = false;
+      if (!this.turn) this.sends = [];
       this.onIdle?.();
     }
   }
@@ -704,6 +726,8 @@ export class SessionHost {
   }
 
   private async dispatch(slot: RuntimeSlot, turn: Turn, text: string, images: readonly ImageAttachment[], stateDir: string, wasInterrupted: boolean): Promise<void> {
+    turn.writePending = true;
+    turn.buffered = [];
     try {
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       if (this.slot !== slot || this.turn !== turn) return;
@@ -714,8 +738,13 @@ export class SessionHost {
       }
       turn.started = true;
       turn.since = Date.now();
-      await runtime.prompt(text, images);
+      await runtime.prompt(text, images, turn.token);
+      turn.writePending = false;
+      this.flushBuffered(slot, turn);
     } catch (error) {
+      turn.writePending = false;
+      turn.buffered = [];
+      this.sends = [];
       if (this.turn === turn) {
         if (turn.started) this.interrupt(slot, 'Runtime could not complete the prompt.');
         else {
@@ -730,6 +759,13 @@ export class SessionHost {
       this.dispatching = false;
       this.onIdle?.();
     }
+  }
+
+  /** Replays the events held while the prompt write was in flight, in arrival order. */
+  private flushBuffered(slot: RuntimeSlot, turn: Turn): void {
+    const pending = turn.buffered ?? [];
+    turn.buffered = [];
+    for (const event of pending) this.onEvent(slot, event);
   }
 
   async abort(): Promise<void> {
@@ -776,6 +812,8 @@ export class SessionHost {
     this.progress.clear();
     const slot = this.slot;
     this.slot = undefined;
+    this.sends = [];
+    this.echoBuffered = [];
     this.dialogs.clear();
     for (const task of this.background.values()) this.onBackground?.({ ...task, status: 'stopped' });
     this.background.clear();
@@ -787,6 +825,14 @@ export class SessionHost {
 
   private onEvent(slot: RuntimeSlot, event: Data): void {
     if (this.slot !== slot || slot.retiring || typeof event.type !== 'string') return;
+    if (this.turn?.writePending) {
+      (this.turn.buffered ??= []).push(event);
+      return;
+    }
+    if (this.delivering && event.type === 'message_end' && record(event.message)?.role === 'user') {
+      this.echoBuffered.push(event);
+      return;
+    }
     if (this.forkLock && ['agent_start', 'message_end', 'extension_ui_request', 'tool_execution_start',
       'tool_execution_update', 'tool_execution_end', 'subagent_update'].includes(event.type)) this.forkLock.changed = true;
     try {
@@ -872,13 +918,33 @@ export class SessionHost {
           break;
         case 'agent_settled':
         case 'prompt_done':
-          if (this.turn?.started) this.finish();
+          if (!this.settlementFor(event)) return;
           break;
       }
       this.publish(event);
     } catch {
       this.interrupt(slot, 'Session could not record runtime output.');
     }
+  }
+
+  /**
+   * A settlement belongs to the round whose marker it carries. A stale round never closes the one now running; the
+   * trailing duplicate a runtime may send after settling publishes without settling again.
+   */
+  private settlementFor(event: Data): boolean {
+    const marker = (event as Record<symbol, unknown>)[turnMark];
+    const token = typeof marker === 'string' ? marker : undefined;
+    const turn = this.turn;
+    if (token !== undefined) {
+      if (turn) {
+        if (turn.token !== token) return false;
+        if (turn.started) this.finish();
+        return true;
+      }
+      return token === this.lastTurnToken;
+    }
+    if (turn?.started) this.finish();
+    return true;
   }
 
   /**
@@ -893,11 +959,12 @@ export class SessionHost {
     return { ...event, message: { ...message, entryId, ...(sendId ? { requestId: sendId } : {}) } };
   }
 
-  /** The prompt's echo is the first user message after it (Pi expands a skill command); a delivered one has its text. */
+  /** A send is claimed by its own text in registration order; an expanded skill prompt matches the prompt's own first. */
   private claimSend(message: Record<string, unknown>): string | undefined {
     const text = (typeof message.content === 'string' ? [message.content] : Array.isArray(message.content) ? message.content
       .flatMap(block => record(block)?.type === 'text' && typeof record(block)?.text === 'string' ? [record(block)!.text as string] : []) : []).join('\n');
-    const at = this.sends.findIndex(send => send.text === undefined || send.text === text);
+    let at = this.sends.findIndex(send => send.text !== undefined && send.text === text);
+    if (at < 0) at = this.sends.findIndex(send => send.prompt === true);
     return at < 0 ? undefined : this.sends.splice(at, 1)[0].id;
   }
 
@@ -1073,6 +1140,7 @@ export class SessionHost {
 
   private finish(inFlight = false): void {
     this.store.update(this.session, { inFlight });
+    if (this.turn) this.lastTurnToken = this.turn.token;
     // The turn's sub-agents that can report on after it (subagentEvent).
     for (const [id, call] of this.turn?.tools ?? []) {
       const agent = call.saved.agent;
@@ -1081,7 +1149,7 @@ export class SessionHost {
       if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
     }
     this.turn = undefined;
-    this.sends = [];
+    if (!this.delivering) this.sends = [];
     for (const id of this.dialogs.keys()) this.closeDialog(id);
   }
 
@@ -1097,7 +1165,9 @@ export class SessionHost {
       this.runtimeAt = Date.now();
     }
     const running = this.turn !== undefined;
+    if (this.turn) this.lastTurnToken = this.turn.token;
     this.turn = undefined;
+    this.sends = [];
     for (const id of this.dialogs.keys()) this.closeDialog(id);
     this.endBackground();
     if (retiring) this.closeRuntime(retiring);
