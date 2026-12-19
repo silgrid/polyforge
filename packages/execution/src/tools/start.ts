@@ -4,7 +4,7 @@ import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
-import type { Mailbox, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
+import type { Mailbox, MailDispatch, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
 import { write } from '@polyforge/kernel';
 import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
@@ -36,7 +36,7 @@ export type StartOptions = {
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
     resume(id: string, kind?: 'formal' | 'ordinary'): Promise<unknown>;
-    expireDispatch?(id: string, reason?: string): Promise<unknown> | void;
+    expireDispatch?(id: string, reason?: string, dispatch?: MailDispatch, opts?: { retainFormal?: boolean }): Promise<unknown> | void;
     for(principal: MailPrincipal, scope: MailScope): Mailbox;
   };
   dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
@@ -207,7 +207,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     jobs.set(wi, pending);
     return pending;
   }
-  async function close(session: string) {
+  async function close(session: string, cause?: string) {
     cleanup(session);
     const entry = issued.get(session);
     issued.delete(session);
@@ -215,14 +215,14 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     entry?.dispatch.revoke();
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
-      await options.mailbox?.expireDispatch?.(session, 'dispatch-ended');
+      await options.mailbox?.expireDispatch?.(session, 'dispatch-ended', undefined, { retainFormal: cause === 'station_restart' });
       if (entry) await cleanupDispatch(entry.wi, entry.dispatch.env);
     }
   }
   async function ended(session: string, cause?: string) {
     const run = guard.list().find(r => r.session === session);
     if (!run) return;
-    await close(session);
+    await close(session, cause);
     if (guard.get(run.wi).session === session) await guard.apply(run.wi, { kind: 'step.ended', session, cause });
   }
   async function stop({ wi }: ToolInputs['/run/stop']) {

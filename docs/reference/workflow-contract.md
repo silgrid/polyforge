@@ -195,8 +195,15 @@ merge from a green-looking paragraph.
 current step and round, settings, recent results and open questions.
 `pf run step <wi> <step> [--note TEXT] [--resume] [--model MODEL]` starts a
 session asynchronously. A resumed Step replays a formal owner answer before its
-brief; ordinary mail waits until the brief is accepted and never opens the first
-round ahead of it. On wake, reread the run and check the handoff.
+brief. After a station restart, the Guard ledger's direct continuation of the
+same session and step (`step.ended` with `station_restart`, immediately followed
+by `step.started`) replays one matching formal owner answer with its original
+id and text before the brief unless history already echoes it, in which case it
+is only marked delivered. Ordinary mail, other dispatches, and answers whose
+Step was not directly resumed are not forwarded; they keep their ordinary
+failure or execution `formalUndelivered` handling, and neither `--per-owner` nor
+`sameDispatch` is relaxed. Ordinary mail waits until the brief is accepted and
+never opens the first round ahead of it. On wake, reread the run and check the handoff.
 `pf run stop <wi>` stops the session; it does not cancel the ticket.
 
 Record one decision with `pf run decide <wi> --expect <step>@<round>

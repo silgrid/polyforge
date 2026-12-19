@@ -1,7 +1,7 @@
 import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, ownerAnswers, recordOwnerAnswer, type Guard, type runTools } from '@polyforge/execution';
+import { Slots, ownerAnswers, recordOwnerAnswer, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
 import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
 import type { TeamSendRequest } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
@@ -37,6 +37,36 @@ function transientMail(error: unknown): string | undefined {
   const text = `${error instanceof Error ? error.message : String(error)} ${refusal?.detail ?? ''} ${refusal?.extra?.text ?? ''}`;
   const match = /claude-steer-not-ready|claude-self-started|steer-not-ready|self-started|turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|compacting|not running|换代/i.exec(text);
   return match?.[0];
+}
+
+function restartChain(guard: Guard, wi: string, session: string, step: string) {
+  const changes = guard.ledger(wi).map(entry => entry.change).filter(change => change.kind !== 'run.settings');
+  let i = changes.length - 1;
+  let starts = 0;
+  let ended = false;
+  const last = changes[i] as LedgerEntry['change'] | undefined;
+  if (last?.kind === 'step.ended' && last.session === session && last.cause === 'station_restart') {
+    ended = true;
+    i--;
+  }
+  while (i >= 0) {
+    const start = changes[i];
+    if (start?.kind !== 'step.started' || start.session !== session || start.step !== step) break;
+    starts++;
+    i--;
+    const prev = changes[i];
+    if (prev?.kind === 'step.ended' && prev.session === session && prev.cause === 'station_restart') { i--; continue; }
+    break;
+  }
+  return starts > 0 ? { starts, ended } : undefined;
+}
+function restartResume(guard: Guard, run: Run, message: Message, session: string) {
+  if (!formalOwner(message) || !message.toDispatch || !run.step) return undefined;
+  const dispatch = message.toDispatch;
+  if (dispatch.session !== session || dispatch.step !== run.step || dispatch.round === undefined) return undefined;
+  const chain = restartChain(guard, run.wi, session, run.step);
+  if (!chain) return undefined;
+  return dispatch.round >= run.round - chain.starts + 1 && dispatch.round <= run.round ? chain : undefined;
 }
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
@@ -228,13 +258,24 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
             return { outcome: 'deferred', reason: 'connections-starting', wait: false };
           }
         }
+        const waiting = found ?? (formal && message.toDispatch ? (() => {
+          const wi = message.workItem ?? message.ref?.wi;
+          const scope = message.hub !== undefined && message.project !== undefined
+            ? { hub: message.hub, project: message.project } : message.scope;
+          return wi && scope ? runForWi(scope, wi) : undefined;
+        })() : undefined);
         if (!service.hosts.has(id) || !found || found.run.status !== 'active' ||
             found.run.awaiting !== 'session' || found.run.session !== id) {
+          if (formal && waiting && waiting.run.status === 'active' && waiting.run.awaiting === 'butler' &&
+              restartResume(waiting.connection.guard, waiting.run, message, id)?.ended) {
+            return { outcome: 'deferred', reason: 'dispatch-restart', wait: false };
+          }
           return { outcome: 'failed', reason: 'dispatch-ended' };
         }
         const current: MailDispatch = { step: found.run.step, round: found.run.round, session: id };
         if (message.toDispatch && !sameDispatch(message.toDispatch, current)) {
-          return { outcome: 'failed', reason: 'dispatch-ended' };
+          const chain = restartResume(found.connection.guard, found.run, message, id);
+          if (!chain || chain.ended) return { outcome: 'failed', reason: 'dispatch-ended' };
         }
         if (boundaryOnly) return { outcome: 'deferred', reason: 'dispatch-boundary', wait: false };
         if (formal) {
@@ -310,7 +351,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (!address.startsWith('session:')) return false;
       try {
         const page = service.history(owner, { id: address.slice('session:'.length), tail: 1000 });
-        return page.rows.some(row => row.kind === 'message' && row.message.role === 'user' && row.message.requestId === message.id);
+        return page.rows.some(row => row.kind === 'message' && row.message.role === 'user' &&
+          row.message.requestId === message.id && (!formalOwner(message) || row.message.text === message.text));
       } catch { return false; }
     },
     validateReply({ target }) {
@@ -362,8 +404,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   });
   const sources = bindEventSources(bus, { guard: profile => hub(profile).guard, slots, sessions: service, principal: owner });
   async function reconcile() {
-    await mailbox.recover().catch(error => log(errorText(error)));
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
+    await mailbox.recover().catch(error => log(errorText(error)));
   }
   return { bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },

@@ -140,54 +140,143 @@ func relaySession(t *testing.T, dir, wi string) string {
 }
 
 type relayMail struct {
-	ID, Ack, From, To, By, Text, At, Project, Hub string
-	Ref                                           struct{ WI, Step string }
+	ID, Ack, From, To, By, Text, At, Project, Hub, Status, State string
+	Ref                                                          struct{ WI, Step string }
+}
+
+type relayStatus struct{ Status, State, At, Reason string }
+type relayAck struct{ Ack string }
+type relayNotice struct{ FailureNotice string }
+type relayRows struct {
+	mail   []relayMail
+	status []relayStatus
+	ack    []relayAck
+	notice []relayNotice
+}
+
+type relayEcho struct {
+	RequestID string
+	Message   struct {
+		Role    string
+		Content []struct{ Type, Text string }
+	}
 }
 
 func relayMailbox(d *v1Daemon, session string) string {
 	return filepath.Join(d.dataDir, "station", "mailbox", "session%3A"+session+".jsonl")
 }
 
-// A mailbox ack alone cannot prove the queued message reached the model.
+func relayMailboxRows(t *testing.T, path string) relayRows {
+	t.Helper()
+	var rows relayRows
+	for _, raw := range committedRows[json.RawMessage](t, path) {
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case keys["ack"] != nil:
+			appendRelayRow(t, raw, &rows.ack)
+		case keys["failureNotice"] != nil:
+			appendRelayRow(t, raw, &rows.notice)
+		case keys["to"] != nil && keys["from"] != nil && keys["text"] != nil:
+			appendRelayRow(t, raw, &rows.mail)
+		case keys["status"] != nil && keys["state"] != nil:
+			appendRelayRow(t, raw, &rows.status)
+		default:
+			t.Fatalf("unrecognized mailbox row: %s", raw)
+		}
+	}
+	return rows
+}
+
+func appendRelayRow[T any](t *testing.T, raw json.RawMessage, dst *[]T) {
+	var row T
+	if err := json.Unmarshal(raw, &row); err != nil {
+		t.Fatal(err)
+	}
+	*dst = append(*dst, row)
+}
+
+func relayHistoryEchoes(t *testing.T, history string) []relayEcho {
+	t.Helper()
+	var echoes []relayEcho
+	for _, row := range committedRows[relayEcho](t, history) {
+		if row.RequestID != "" {
+			echoes = append(echoes, row)
+		}
+	}
+	return echoes
+}
+
+func relayEchoMatches(row relayEcho, id string) bool {
+	return row.RequestID == id && row.Message.Role == "user" && len(row.Message.Content) == 1 &&
+		row.Message.Content[0].Type == "text" && row.Message.Content[0].Text == v26dReply
+}
+
+func validateOwnerMailbox(rows relayRows, echoes []relayEcho, wi, session string) (relayMail, error) {
+	if len(rows.ack) != 0 || len(rows.notice) != 0 {
+		return relayMail{}, fmt.Errorf("unexpected ack or failure notice rows: %+v %+v", rows.ack, rows.notice)
+	}
+	if len(rows.mail) != 1 {
+		return relayMail{}, fmt.Errorf("expected one owner message, got %+v", rows.mail)
+	}
+	msg := rows.mail[0]
+	if msg.ID == "" || msg.Status != "pending" || msg.From != "owner" || msg.By != "usr_root" || msg.To != "session:"+session || msg.Text != v26dReply || msg.Ref.WI != wi || msg.Ref.Step != "fix" || msg.Project != v1Project || msg.Hub != "default" || msg.At == "" {
+		return msg, fmt.Errorf("owner message identity or body: %+v", msg)
+	}
+	hasPending, hasDelivered := false, false
+	for _, row := range rows.status {
+		if row.Status != msg.ID || row.At == "" || row.Reason != "" {
+			return msg, fmt.Errorf("status row for another message or with a reason: %+v", row)
+		}
+		switch {
+		case row.State == "pending" && !hasPending && !hasDelivered:
+			hasPending = true
+		case row.State == "delivered" && !hasDelivered:
+			hasDelivered = true
+		default:
+			return msg, fmt.Errorf("invalid status transition: %+v", rows.status)
+		}
+	}
+	if !hasDelivered {
+		return msg, fmt.Errorf("expected one delivered status for %s, got %+v", msg.ID, rows.status)
+	}
+	if len(echoes) != 1 || !relayEchoMatches(echoes[0], msg.ID) {
+		return msg, fmt.Errorf("expected one completed user message for %s, got %+v", msg.ID, echoes)
+	}
+	return msg, nil
+}
+
+// A delivered status alone cannot prove the queued message reached the model.
 func checkOwnerDelivery(t *testing.T, d *v1Daemon, wi, session string) {
 	t.Helper()
 	path := relayMailbox(d, session)
-	type entry struct {
-		RequestID string
-		Message   struct {
-			Role    string
-			Content []struct{ Type, Text string }
-		}
-	}
 	history := filepath.Join(d.dataDir, "station", "sessions", session, "history.jsonl")
-	var messages []relayMail
-	var echoes []entry
+	var rows relayRows
+	var echoes []relayEcho
 	premature := false
 	waitDeadline(t, 30*time.Second, func() string {
-		return fmt.Sprintf("the delivery ack and completed owner message: mailbox rows=%d, request echoes=%d", len(messages), len(echoes))
+		return fmt.Sprintf("the delivered status and completed owner message: mailbox rows=%+v, request echoes=%d", rows, len(echoes))
 	}, func() bool {
-		messages = committedRows[relayMail](t, path)
-		echoes = nil
-		for _, row := range committedRows[entry](t, history) {
-			if row.RequestID != "" {
-				echoes = append(echoes, row)
+		rows = relayMailboxRows(t, path)
+		echoes = relayHistoryEchoes(t, history)
+		delivered := ""
+		for _, row := range rows.status {
+			if row.State == "delivered" {
+				delivered = row.Status
+				break
 			}
 		}
-		if len(messages) >= 2 && len(echoes) == 0 && !premature {
+		matched := len(echoes) == 1 && relayEchoMatches(echoes[0], delivered)
+		if delivered != "" && !matched && !premature {
 			premature = true
-			t.Errorf("mailbox acknowledged %s before the user frame completed", messages[0].ID)
+			t.Errorf("mailbox delivered %s before the matching user frame completed", delivered)
 		}
-		return len(messages) >= 2 && len(echoes) > 0
+		return len(rows.mail) > 0 && delivered != "" && matched
 	})
-	if len(messages) != 2 || messages[0].ID == "" || messages[0].Ack != "" || messages[1].Ack != messages[0].ID {
-		t.Fatalf("mailbox: expected one owner message then its ack, got %+v", messages)
-	}
-	msg := messages[0]
-	if msg.From != "owner" || msg.By != "usr_root" || msg.To != "session:"+session || msg.Text != v26dReply || msg.Ref.WI != wi || msg.Ref.Step != "fix" || msg.Project != v1Project || msg.Hub != "default" || msg.At == "" {
-		t.Errorf("owner message identity or body: %+v", msg)
-	}
-	if len(echoes) != 1 || echoes[0].RequestID != msg.ID || echoes[0].Message.Role != "user" || len(echoes[0].Message.Content) != 1 || echoes[0].Message.Content[0].Type != "text" || echoes[0].Message.Content[0].Text != v26dReply {
-		t.Fatalf("expected one completed user message for %s, got %+v", msg.ID, echoes)
+	if _, err := validateOwnerMailbox(rows, echoes, wi, session); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -275,7 +364,7 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
 	}
 	deadline := time.After(20 * time.Second)
 	waitUntil(t, 20*time.Second, "the owner message to commit", func() bool {
-		return len(committedRows[relayMail](t, path)) > 0
+		return len(relayMailboxRows(t, path).mail) > 0
 	})
 	if err := d.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -290,14 +379,19 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
 	if err := cmd.Wait(); err == nil {
 		t.Fatal("pf answer succeeded although the daemon died at the crash point")
 	}
-	before := committedRows[relayMail](t, path)
-	if len(before) != 1 || before[0].Text != v26dReply || before[0].ID == "" || before[0].Ack != "" {
+	history := filepath.Join(d.dataDir, "station", "sessions", session, "history.jsonl")
+	before := relayMailboxRows(t, path)
+	if len(before.mail) != 1 || before.mail[0].Text != v26dReply || before.mail[0].ID == "" || before.mail[0].Status != "pending" ||
+		len(before.ack) != 0 || len(before.notice) != 0 {
 		t.Fatalf("expected one unacknowledged owner message before restart: %+v", before)
 	}
-	for _, row := range committedRows[struct{ RequestID string }](t, filepath.Join(d.dataDir, "station", "sessions", session, "history.jsonl")) {
-		if row.RequestID != "" {
-			t.Fatal("confirmed delivery before the interrupted process read the message")
+	for _, st := range before.status {
+		if len(before.status) != 1 || st.Status != before.mail[0].ID || st.State != "pending" || st.At == "" || st.Reason != "" {
+			t.Fatalf("expected only one pending status before restart: %+v", before.status)
 		}
+	}
+	if len(relayHistoryEchoes(t, history)) != 0 {
+		t.Fatal("confirmed delivery before the interrupted process read the message")
 	}
 
 	d2 := restartSameDaemon(t, d, "daemon2.log")
@@ -320,8 +414,12 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	checkRecoveryRounds(t, capDir, "fix", "station_restart")
 	time.Sleep(time.Second)
-	if after := committedRows[relayMail](t, path); len(after) != 2 || !reflect.DeepEqual(after[:1], before) || after[1].Ack != before[0].ID {
+	after := relayMailboxRows(t, path)
+	if len(after.mail) != 1 || !reflect.DeepEqual(after.mail, before.mail) {
 		t.Fatalf("the restart rewrote the record: %+v, was %+v", after, before)
+	}
+	if _, err := validateOwnerMailbox(after, relayHistoryEchoes(t, history), wi, session); err != nil {
+		t.Fatalf("after restart: %v", err)
 	}
 	count := 0
 	for _, row := range committedRows[struct{ T, Text string }](t, first["session"].(string)) {

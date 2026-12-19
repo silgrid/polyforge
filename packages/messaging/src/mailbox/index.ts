@@ -280,13 +280,14 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       return structuredClone(pick);
     });
   }
-  async function expireDispatch(id: string, reason = 'dispatch-ended', dispatch?: MailDispatch) {
+  async function expireDispatch(id: string, reason = 'dispatch-ended', dispatch?: MailDispatch, opts?: { retainFormal?: boolean }) {
     const address = `session:${id}` as const;
     await serialized(address, async () => {
       for (const message of store.inbox(address)) {
         if (message.toDispatch?.session !== id || message.notice) continue;
         if (dispatch && !sameDispatch(message.toDispatch, dispatch)) continue;
         if (store.status(address, message.id)?.state !== 'pending') continue;
+        if (opts?.retainFormal && formalOwner(message)) continue;
         claimed.delete(message.id);
         clearWaiting(address, message.id);
         if (formalOwner(message)) {

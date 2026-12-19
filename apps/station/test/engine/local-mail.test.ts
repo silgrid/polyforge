@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
@@ -475,4 +475,92 @@ test('a formal answer left unconfirmed when a Step dispatch expires persists for
   assert.equal(ownerAnswers(state, 'wi_exp').length, 0);
   assert.equal((await reboot.mailbox.message({ hub: 'demo', project: 'demo' }, answer.id))?.status, 'failed');
   assert.equal((await reboot.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
+});
+
+
+const restartLane = { project: 'demo', header: { lane: 'fixture', steps: [{ id: 'fix', run: 'session' }, { id: 'review', run: 'session' }] } };
+function restartMail(session: string, id: string, text: string, from: 'owner' | 'user:owner@localhost' = 'owner') {
+  const dispatch = { step: 'fix', round: 1, session };
+  return { id, from, to: `session:${session}` as const, text, at: '2026-01-01T00:00:00.000Z', read: false, status: 'pending' as const,
+    hub: 'demo', project: 'demo', scope: { hub: 'demo', project: 'demo' }, workItem: 'wi', step: 'fix', source: 'user' as const, dispatch, toDispatch: dispatch };
+}
+async function stepWorld(t: TestContext, name: string) {
+  const prompts: string[] = [];
+  const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
+    return {
+      async prompt(text) {
+        prompts.push(text);
+        onEvent({ type: 'agent_start' });
+        onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+        onEvent({ type: 'agent_settled' });
+      },
+      async deliver(text) { prompts.push(text); }, async abort() {}, close() {},
+    };
+  } };
+  const state = await mkdtemp(join(tmpdir(), `station-${name}-`));
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const session = station.sessions.store.stage('pi', state, undefined, undefined, 'step').publish();
+  const root = join(state, 'cell');
+  const guard = new Guard({ root, hub: 'demo', bus: station.bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
+    stepTimeoutMs: 60_000, stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
+  t.after(async () => { station.sessions.stop(owner, { id: session.id }); await guard.close(); await rm(state, { recursive: true, force: true }); });
+  return { prompts, state, station, session, root, guard };
+}
+
+test('station restart replays one directly resumed formal answer before brief, keeps ordinary mail failed and is idempotent', async t => {
+  const { prompts, state, station, session, root, guard } = await stepWorld(t, 'restart-formal');
+  await guard.open('wi', restartLane, {});
+  await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+  await station.mailbox.ingest(restartMail(session.id, 'formal-one', 'FORMAL_ONE'));
+  await station.mailbox.ingest(restartMail(session.id, 'ordinary-one', 'ORDINARY_ONE', 'user:owner@localhost'));
+  await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
+  station.bindExecutionCell('demo', { root });
+  station.hubs.set('demo', { root, guard, projects: { rows: new Map() }, projectOf: () => undefined, turnLimits: () => ({}) } as never);
+  await station.mailbox.expireDispatch(session.id, 'dispatch-ended', undefined, { retainFormal: true });
+  await station.mailbox.recover();
+  assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'formal-one'))?.status, 'pending');
+  assert.equal((await station.mailbox.local({ kind: 'user' }).status('ordinary-one')).state, 'failed');
+  await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+  await station.sessions.resume(owner, { id: session.id, profile: { kind: 'step', env: {} } });
+  await station.mailbox.resume(session.id, 'formal');
+  assert.deepEqual(prompts, ['FORMAL_ONE']);
+  assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'formal-one'))?.status, 'delivered');
+  const before = await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'formal-one');
+  await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
+  await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+  await station.mailbox.expireDispatch(session.id, 'dispatch-ended', undefined, { retainFormal: true });
+  await station.mailbox.resume(session.id, 'formal');
+  await station.mailbox.recover();
+  assert.deepEqual(prompts, ['FORMAL_ONE']);
+  const after = await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'formal-one');
+  assert.deepEqual([after?.id, after?.text, after?.dispatch, after?.toDispatch, after?.at], [before?.id, before?.text, before?.dispatch, before?.toDispatch, before?.at]);
+  assert.equal(ownerAnswers(root, 'wi').length, 0);
+  assert.equal((await station.mailbox.local({ kind: 'user' }).status('ordinary-one')).reason, 'dispatch-ended');
+  await appendFile(join(state, 'sessions', session.id, 'history.jsonl'),
+    JSON.stringify({ id: 'echo-entry', message: { role: 'user', content: [{ type: 'text', text: 'FORMAL_ECHO' }] }, requestId: 'formal-echo' }) + '\n');
+  await station.mailbox.ingest(restartMail(session.id, 'formal-echo', 'FORMAL_ECHO'));
+  assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'formal-echo'))?.status, 'delivered');
+  assert.deepEqual(prompts, ['FORMAL_ONE']);
+});
+
+test('formal answers for an ended or changed Step stay with execution without an ordinary failure notice', async t => {
+  for (const [i, decision] of [
+    { action: 'next' as const, target: 'review', why: 'next' },
+    { action: 'done' as const, why: 'done' },
+  ].entries()) {
+    const { prompts, station, session, root, guard } = await stepWorld(t, `formal-end-${i}`);
+    await guard.open('wi', restartLane, {});
+    await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+    const id = `formal-end-${i}`;
+    await station.mailbox.ingest(restartMail(session.id, id, 'FORMAL_END'));
+    await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
+    await guard.apply('wi', { ...decision, kind: 'decision' }, guard.get('wi'));
+    station.bindExecutionCell('demo', { root });
+    station.hubs.set('demo', { root, guard, projects: { rows: new Map() }, projectOf: () => undefined, turnLimits: () => ({}) } as never);
+    await station.mailbox.recover();
+    assert.deepEqual(ownerAnswers(root, 'wi').map(a => [a.id, a.text, a.state]), [[id, 'FORMAL_END', 'pending']]);
+    assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'failed');
+    assert.equal((await station.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
+    assert.deepEqual(prompts, []);
+  }
 });

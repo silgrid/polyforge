@@ -20,7 +20,7 @@ export interface GuardOptions {
   slots: Slots;
   stepTimeoutMs: number;
   deadlineCause?(session: string, budgetMs: number): string | undefined;
-  stop(wi: string, session: string): Promise<void>;
+  stop(wi: string, session: string, cause?: string): Promise<void>;
   /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
   landing?: LandingOptions;
@@ -334,7 +334,7 @@ export class Guard {
       : await this.#recoverClaim(run);
     if (claimed) run = claimed;
     else if (run.session) {
-      if (!takeover) await this.#options.stop(wi, run.session);
+      if (!takeover) await this.#options.stop(wi, run.session, 'station_restart');
       this.#options.crashpoint?.('afterStop', wi, 'step.ended');
       run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
     } else if (run.tool) {

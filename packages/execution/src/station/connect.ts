@@ -145,7 +145,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     deadlineCause: sessions.deadlineCause,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
-    stop: (_, id) => tools.close(id),
+    stop: (_, id, cause) => tools.close(id, cause),
   });
   const held = () => guard.list().filter(active);
   const pausedFingerprints = new Map<string, string>();

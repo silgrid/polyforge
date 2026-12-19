@@ -26,7 +26,9 @@ not yet accepted; `resume(id, 'formal')` replays formal owner answers before the
 and `resume(id)` releases the held ordinary queue. For a continuable Step, execution
 validates the live dispatch and calls `takeForDispatch(id, dispatch)`; a claimed input is
 excluded from flush until its echo confirms it, and `expireDispatch` fails anything still
-pending when the dispatch closes; a formal owner answer goes to `recordFormal` /
+pending when the dispatch closes, except that station-restart cleanup retains a pending
+formal owner answer for a directly resumed Step to replay once before the brief (already
+echoed only becomes delivered; ordinary mail still expires); a formal owner answer goes to `recordFormal` /
 `formalUndelivered` (execution's consumed per-ticket record) before the message
 turns failed, so a write failure stays pending for retry, instead of an ordinary
 sender notice. `formalRoute` keeps a non-active Step answer out of direct session
