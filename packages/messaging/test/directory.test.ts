@@ -155,3 +155,27 @@ test('old butler generations stay hidden; archived and disabled spaces remove th
   assert.equal(dir.list(user, { project: 'other' }).length, 0);
   assert.equal(dir.list({ kind: 'butler', cell: 'alpha', project: 'demo' }, { role: 'butler' }).length, 1);
 });
+
+
+test('a Step query maps an ordinary session by workspace and active project without an execution row', () => {
+  const dir = createDirectory({
+    sessions: [
+      { id: idA, harness: 'pi', cwd: `${wsOne}/capsule`, workspace: wsOne, dispatch: 'step' },
+      { id: idB, harness: 'pi', cwd: `${wsOne}/repo`, workspace: wsOne, title: 'helper' },
+      { id: idC, harness: 'pi', cwd: `${wsTwo}/repo`, workspace: wsTwo, title: 'other' },
+    ],
+    mappings: [
+      { cell: 'alpha', workspace: wsOne, projects: ['demo'] },
+      { cell: 'beta', workspace: wsTwo, projects: ['demo'] },
+    ],
+    executions: [
+      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'review', round: 1, session: idA, ledger: opened() },
+    ],
+  });
+  const stepActor = { kind: 'step' as const, id: idA, cell: 'alpha', project: 'demo' };
+  const listed = dir.list(stepActor, { role: 'session' });
+  assert.deepEqual(listed.map(m => m.address), [`agent:${idB}@localhost`]);
+  assert.equal(listed[0]!.scope.project, 'demo');
+  const resolved = dir.resolve(stepActor, `agent:${idB}@localhost`);
+  assert.equal(resolved.kind, 'unique');
+});

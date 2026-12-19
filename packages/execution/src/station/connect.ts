@@ -464,6 +464,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (controller.signal.aborted) return;
     await catalogue();
     await projects.reconcile();
+    if (controller.signal.aborted) return;
+    await station.mailbox.recover().catch(error => log(errorText(error)));
+    if (controller.signal.aborted) return;
     station.directReplies?.attach(hub, client);
     if (!poll) {
       const run = () => void mail().catch(error => log(errorText(error)));

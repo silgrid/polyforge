@@ -43,7 +43,7 @@ test('station test wiring admits local agent mail and records delivery and statu
   for (let i = 0; i < 50 && (await user.status(sent.id)).state !== 'delivered'; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(sent.state, 'delivered');
   assert.equal((await user.status(sent.id)).state, 'delivered');
-  assert.equal(prompts.includes('local hello'), true);
+  assert.equal(prompts.some(prompt => prompt.includes('local hello') && prompt.includes(sent.id) && prompt.includes('source=user')), true);
   assert.equal((await user.status(sent.id)).read, false);
   assert.equal(kinds.every(kind => (mailboxEventKinds as readonly string[]).includes(kind)), true);
   assert.equal(kinds.includes('msg.status'), true);
@@ -51,7 +51,7 @@ test('station test wiring admits local agent mail and records delivery and statu
   await new Promise(resolve => setTimeout(resolve, 10));
   const later = await user.send({ to: `agent:${session.id}@localhost`, text: 'later' });
   assert.equal(later.state, 'delivered');
-  assert.equal(prompts.includes('later'), true);
+  assert.equal(prompts.some(prompt => prompt.includes('later') && prompt.includes(later.id)), true);
   assert.equal(station.sessions.store.sessions.has(session.id), true);
 });
 
@@ -117,7 +117,9 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
   await running;
   for (let i = 0; i < 50 && (await user.status(sent.id)).state !== 'delivered'; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await user.status(sent.id)).state, 'delivered');
-  assert.deepEqual(prompts, ['hold', 'later']);
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[0], 'hold');
+  assert.equal(prompts[1].includes('later') && prompts[1].includes('source=user'), true);
   settle();
 });
 
@@ -145,12 +147,12 @@ test('station direct replies deliver to the exact agent mailbox and notify a mis
   };
   station.directReplies.attach('demo', { listMessages: async (conv, after) => Buffer.from(JSON.stringify({ messages: after === 1 ? pages[conv] ?? [] : [] })) });
   await station.directReplies.poll('demo');
-  const delivered = (await station.mailbox.local({ kind: 'agent', address: agent }).inbox()).find(row => row.id === 'reply:msg_reply');
+  const delivered = (await station.mailbox.local({ kind: 'agent', address: agent }).inbox()).find(row => row.id === 'reply:demo:me:msg_reply');
   assert.equal(delivered?.from, 'user:peer@aihub');
   assert.equal(delivered?.source, 'user');
   assert.equal(delivered?.replyTo, 'msg_orig');
   const notices = await station.mailbox.local({ kind: 'user' }).inbox();
-  assert.equal(notices.some(row => row.id === 'direct-reply-failure:demo:msg_reply2' && row.text.includes('自动回投失败')), true);
+  assert.equal(notices.some(row => row.id === 'direct-reply-failure:demo:me:msg_reply2' && row.text.includes('自动回投失败')), true);
 });
 
 test('the message route sends an interactive Agent summary through the Station team operation', async t => {
@@ -182,4 +184,45 @@ test('the message route sends an interactive Agent summary through the Station t
   assert.equal(captured?.agent, canonicalAgentAddress(session.id));
   assert.equal(captured?.body.to, 'peer');
   assert.equal(captured?.body.text, `summary\n\n${AgentInviteNotice}`);
+});
+
+
+test('station local mail keeps a missing logical butler pending, targets an explicit local Machine and refuses an archived restart', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-recover-'));
+  const prompts: string[] = [];
+  const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
+    return {
+      async prompt(text) {
+        prompts.push(text);
+        onEvent({ type: 'agent_start' });
+        onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+        onEvent({ type: 'agent_settled' });
+      },
+      async deliver() {}, async abort() {}, close() {},
+    };
+  } };
+  const opts = { state, workspace: state, adapters: { pi: adapter, claude: adapter } };
+  const station = stationServices(opts);
+  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
+  const user = station.mailbox.local({ kind: 'user' });
+  assert.equal((await user.send({ to: 'butler:local/missing', text: 'later' })).state, 'pending');
+  station.hubs.set('local', { machine: 'm-local', guard: { list: () => [] } } as never);
+  const sent = await user.send({ to: `session:${session.id}@m-local`, text: 'local machine' });
+  assert.equal((await user.status(sent.id)).state, 'delivered');
+  assert.equal(prompts.some(prompt => prompt.includes(sent.id) && prompt.includes('local machine')), true);
+  const pending = await user.send({ to: `agent:${session.id}@m-remote`, text: 'remote' }).catch(error => error);
+  assert.equal(pending.code, 'CORE-409');
+  station.sessions.stop(owner, { id: session.id });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await station.sessions.patch(owner, { id: session.id, archived: true });
+  const archived = await user.send({ to: `agent:${session.id}@localhost`, text: 'archive me' });
+  assert.equal(archived.state, 'failed');
+  const before = prompts.length;
+  const reboot = stationServices(opts);
+  await reboot.reconcile();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(prompts.length, before);
+  assert.equal(prompts.some(prompt => prompt.includes('archive me')), false);
+  assert.equal((await user.status(sent.id)).state, 'delivered');
 });

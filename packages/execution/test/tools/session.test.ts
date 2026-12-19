@@ -115,6 +115,34 @@ test('claim freezes the pin, repos and settings; resume delivers mail before new
   assert.equal(guard.get(wi).awaiting, 'butler');
 });
 
+test('a deferred brief waits for availability before ordinary mail and keeps the resumed formal order', async t => {
+  const w = world(t, header);
+  await w.start();
+  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
+  w.calls.length = 0;
+  w.ordinary.length = 0;
+  const sessions = w.options.sessions!;
+  let wake: (() => void) | undefined;
+  let attempts = 0;
+  const deliver = sessions.deliver;
+  sessions.onAvailable = (_id, _source, listener) => { wake = listener; return () => { wake = undefined; }; };
+  sessions.deliver = async (p, input, signal) => {
+    attempts++;
+    if (attempts === 1) return { accepted: false, deferred: true, reason: 'steer-not-ready' };
+    return deliver(p, input, signal);
+  };
+  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', resume: true });
+  assert.equal(attempts, 1);
+  assert.equal(w.calls.includes(`mail s:formal`), true);
+  assert.deepEqual(w.ordinary, []);
+  wake?.();
+  for (let i = 0; i < 10 && w.ordinary.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(attempts, 2);
+  assert.equal(w.ordinary.at(-1), 's');
+  await w.tools.ended('s', 'crash');
+});
+
 test('one session records a failed command and a handoff; a changed head invalidates both', async t => {
   const w = world(t, header);
   const { tools, wi, owner, worker, dir, repo } = w;

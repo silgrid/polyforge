@@ -133,6 +133,20 @@ export function mailboxStore(state: string) {
       msg.read = true;
       return true;
     },
+    pending() {
+      const out: { address: LocalAddress; id: string }[] = [];
+      for (const file of readdirSync(dir)) {
+        if (!file.endsWith('.jsonl')) continue;
+        const address = decodeURIComponent(file.slice(0, -6));
+        if (!localAddress(address)) continue;
+        const current = box(address);
+        for (const message of current.messages.values()) {
+          if (message.notice || message.source === 'system' || message.read) continue;
+          if ((current.states.get(message.id)?.state ?? message.status) === 'pending') out.push({ address, id: message.id });
+        }
+      }
+      return out;
+    },
     inbox(address: LocalAddress, { since, unread }: Query = {}) {
       const rows = [...box(address).messages.values()];
       const start = since ? rows.findIndex(m => m.id === since) + 1 : 0;

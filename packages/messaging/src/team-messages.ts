@@ -421,7 +421,8 @@ function createTeamCell(hub: TeamHub) {
           [contacts, conversations] = await Promise.all([readContacts(target, owner), readConversations(target, owner)]);
           verify();
           existing = conversations?.find(c => c.kind === 'direct' && c.peer === input.to);
-          if (!existing && !contacts?.some(contact => contact.id === input.to)) {
+          const isContact = contacts?.some(contact => contact.id === input.to) === true;
+          if ((!existing || agent) && !isContact) {
             if (!contacts || !conversations) throw new PfError('HTTP-503', '无法核实收件人。');
             throw new PfError('HTTP-403', '只能向联系人或已有私聊的对方发送消息。');
           }

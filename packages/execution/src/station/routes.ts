@@ -88,9 +88,10 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
 /** The owner's mail ack: deliver the reply and wake the run that is still waiting on its owner. */
 export async function ownerReply(services: EngineServices, scope: { hub: string; project: string }, id: string, text?: string) {
   const mail = await services.mailbox.message(scope, id);
+  const fresh = mail !== undefined && !mail.read;
   await services.mailbox.for({ kind: 'user' }, scope).ack('owner', id, text);
   const wi = mail?.ref?.wi;
-  if (wi && text) {
+  if (fresh && wi && text) {
     const { guard, tools, activityRows } = services.hub(scope.hub);
     const run = guard.list().find(run => run.wi === wi && run.lane.project === scope.project);
     // A reply delivers the words but cannot reclaim a released ticket.

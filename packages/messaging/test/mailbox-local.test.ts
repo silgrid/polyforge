@@ -185,7 +185,8 @@ test('restart recovers each crash stage, checking a valid echo before re-admitti
 test('a held dispatch keeps ordinary mail until release, lets a formal answer through first and claims one input at a boundary', async t => {
   const seen: string[] = [];
   const dispatch = { step: 'work', round: 1, session: idA };
-  let admit: MailboxPorts['admitMail'] = ({ message }) => { seen.push(message.text); return { outcome: 'accepted' }; };
+  let admit: MailboxPorts['admitMail'] = ({ message }) => { seen.push(message.text);
+    return message.from === 'owner' ? { outcome: 'accepted' } : { outcome: 'deferred', reason: 'busy', wait: false }; };
   const f = fixture(t, {
     dispatchOf: id => id === idA ? dispatch : undefined,
     admitMail: input => admit!(input),
@@ -259,4 +260,55 @@ test('a logical butler address resolves to its ready bound session before delive
   const sent = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'ask' });
   assert.equal(sent.state, 'pending');
   assert.equal(rows(f.state, `session:${idB}`).some(row => row.id === sent.id && row.from === `session:${idA}`), true);
+});
+
+
+test('accepted mail stays claimed until echo, missing butlers stay pending and recovery retries pending once', async t => {
+  const dispatch = { step: 'review', round: 1, session: idA };
+  const f = fixture(t, { dispatchOf: id => id === idA ? dispatch : undefined });
+  f.admit = () => ({ outcome: 'accepted', queued: true });
+  const stepBox = f.service.local(stepA);
+  const sent = await stepBox.send({ to: agentA, text: 'held' });
+  assert.equal(sent.state, 'pending');
+  assert.equal(await f.service.takeForDispatch(idA, dispatch), undefined);
+  f.service.sessionRow(idA, { type: 'message_end', message: { role: 'user', requestId: sent.id } });
+  assert.equal((await stepBox.status(sent.id)).state, 'delivered');
+  const missing = await f.service.local(user).send({ to: 'butler:red/missing', text: 'wait' });
+  assert.equal(missing.state, 'pending');
+  let attempts = 0;
+  const g = fixture(t, { admitMail: () => { attempts++; return { outcome: 'deferred', reason: 'busy', wait: false }; } });
+  const pending = await g.service.local(user).send({ to: agentA, text: 'retry' });
+  assert.equal(pending.state, 'pending');
+  const reboot = g.start();
+  await reboot.recover();
+  assert.equal(attempts, 2);
+  await reboot.recover();
+  assert.equal(attempts, 3);
+});
+
+test('formal answers to a closing Step stay with execution without an ordinary failure notice', async t => {
+  const recorded: { id: string; reason: string }[] = [];
+  const f = fixture(t, { formalUndelivered: ({ message, reason }) => { recorded.push({ id: message.id, reason }); } });
+  f.admit = () => ({ outcome: 'accepted', queued: true });
+  const answer = await f.service.answer(scope, { wi: 'wi_1', lane: { project: 'demo' }, step: 'work', round: 1,
+    status: 'active', session: idA }, 'formal', 'owner');
+  await f.service.expireDispatch(idA, 'dispatch-ended', { step: 'work', round: 1, session: idA });
+  assert.deepEqual(recorded, [{ id: answer.id, reason: 'dispatch-ended' }]);
+  assert.equal((await f.service.local(user).inbox()).some(m => m.notice), false);
+});
+
+test('replies keep the original dispatch, local Machine IDs deliver locally and remote agents stay refused', async t => {
+  const dispatch = { step: 'review', round: 1, session: idA };
+  const f = fixture(t, { dispatchOf: id => id === idA ? dispatch : undefined });
+  const from = await f.service.local(user).send({ to: agentA, text: 'one' });
+  dispatch.round = 2;
+  const second = await f.service.local(user).send({ to: agentA, text: 'two' });
+  await assert.rejects(f.service.local(user).reply(from.id, { text: 'old' }), { code: 'CORE-409' });
+  assert.equal((await f.service.local(stepA).inbox()).some(m => m.id === from.id), true);
+  assert.equal((await f.service.local(stepA).status(second.id)).state, 'pending');
+  const local = fixture(t, { machines: () => ['m-local'] });
+  const sent = await local.service.local(user).send({ to: `session:${idB}@m-local`, text: 'on machine' });
+  assert.equal(sent.to, `session:${idB}`);
+  assert.equal((await local.service.local(stepA).inbox()).length, 0);
+  await assert.rejects(local.service.local(user).send({ to: `agent:${idB}@m-remote`, text: 'no' }), { code: 'CORE-409' });
 });

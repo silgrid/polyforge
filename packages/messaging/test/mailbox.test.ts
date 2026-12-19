@@ -180,7 +180,7 @@ test('a step wakes its project butler with a durable question and no access to o
   assert.equal(unread.length, 1);
   assert.equal(unread[0]!.id, id);
   assert.deepEqual(unread[0]!.ref, body.ref);
-  assert.deepEqual(events.map(e => e.kind), ['msg.received', 'msg.status']);
+  assert.deepEqual(events.map(e => e.kind), ['msg.received']);
   assert.deepEqual((events[0]!.data as Message).id, id);
   assert.deepEqual(await sources.get('mailbox')!(`mailbox/${me}`), unread);
   for (const to of [peer, 'owner', 'session:task'] as const) {

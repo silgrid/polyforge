@@ -68,19 +68,26 @@ export function createDirectReplies(opts: {
     entries: DirectReplyEntry[]): Promise<void> {
     const key = cursorKey(profile, owner, conversationId);
     let after = current.cursors[key] ?? Math.min(...entries.map(entry => entry.seq));
-    const byMessage = new Map(entries.map(entry => [entry.messageId, entry]));
     for (;;) {
+      after = Math.min(after, current.cursors[key] ?? after);
+      const requestedAfter = after;
       const raw = await client.listMessages(conversationId, after, 0, pageSize);
       if (!raw) throw new Error('Missing AIHub response.');
+      const lowered = current.cursors[key];
+      if (lowered !== undefined && lowered < requestedAfter) { after = lowered; continue; }
       const page = JSON.parse(raw.toString()) as { messages?: unknown[] };
       const rows = Array.isArray(page.messages) ? page.messages : [];
       if (rows.length === 0) break;
       let advanced = false;
+      let restart = false;
       for (const value of rows) {
         const row = value as { id?: unknown; seq?: unknown; sender_id?: unknown; reply_to?: unknown; text?: unknown; created_at?: unknown };
         const seq = typeof row.seq === 'number' && Number.isSafeInteger(row.seq) && row.seq > after ? row.seq : undefined;
         if (seq === undefined) continue;
-        const entry = typeof row.reply_to === 'string' ? byMessage.get(row.reply_to) : undefined;
+        const entry = typeof row.reply_to === 'string' ? Object.values(current.entries).find(candidate =>
+          candidate.profile === profile && candidate.owner === owner && candidate.conversationId === conversationId &&
+          candidate.messageId === row.reply_to) : undefined;
+        let keepCursor = seq;
         if (entry && typeof row.id === 'string' && row.id && row.sender_id === entry.recipient && row.sender_id !== entry.owner &&
             typeof row.text === 'string' && typeof row.created_at === 'string') {
           const seenKey = JSON.stringify([profile, entry.owner, row.id]);
@@ -91,16 +98,24 @@ export function createDirectReplies(opts: {
             if (outcome === 'failed') {
               try { await opts.failed?.(record); } catch { /* the local notice is best effort */ }
             }
-            save({ ...current, seen: { ...current.seen, [seenKey]: true }, cursors: { ...current.cursors, [key]: seq } });
+            const now = current.cursors[key];
+            if (now !== undefined && now < after) keepCursor = now;
+            save({ ...current, seen: { ...current.seen, [seenKey]: true }, cursors: { ...current.cursors, [key]: keepCursor } });
           } else {
-            setCursor(profile, owner, conversationId, seq);
+            const now = current.cursors[key];
+            if (now !== undefined && now < after) keepCursor = now;
+            setCursor(profile, owner, conversationId, keepCursor);
           }
         } else {
-          setCursor(profile, owner, conversationId, seq);
+          const now = current.cursors[key];
+          if (now !== undefined && now < after) keepCursor = now;
+          setCursor(profile, owner, conversationId, keepCursor);
         }
-        after = seq;
+        after = keepCursor;
+        if (keepCursor < seq) { restart = true; break; }
         advanced = true;
       }
+      if (restart) continue;
       if (!advanced || rows.length < pageSize) break;
     }
   }

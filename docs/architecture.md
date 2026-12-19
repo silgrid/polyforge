@@ -170,17 +170,29 @@ exclusive. Local mail keeps concrete `session:<id>` JSONL boxes, separates
 `pending -> delivered | failed` status lines apart from read acknowledgements;
 stable input ids dedupe retries, ordinary replies get fresh ids while formal
 questions keep one reply, and explicit failures notify the original sender
-once without recursion. Recovery checks an existing history echo before
-re-writing an unconfirmed pending input. New remote agent addresses are
-refused rather than posted to the legacy project group. `packages/messaging/src/directory.ts` lists and resolves local
+once without recursion. Delivered prompts for ordinary Agent or human mail
+carry the source, message ID and an explicit reply-by-id line; formal owner
+words stay verbatim. Admission occupies a message until its own user echo or
+explicit failure, so flush and boundary draft pickup cannot double-deliver,
+and a failed prompt becomes a visible failed state with one sender notice.
+Recovery checks an existing history echo before re-writing an unconfirmed
+pending input, actively retries pending ordinary mail on station rebuild, and
+never revives an archived session, disabled workspace or closed dispatch. A
+missing logical butler stays pending instead of being marked delivered. New
+remote agent addresses are refused rather than posted to the legacy project
+group; an explicit connected local Machine ID delivers locally while a legacy
+`session:<id>@<machine>` keeps the old cross-machine route. `packages/messaging/src/directory.ts` lists and resolves local
 members: the default channel holds recoverable ordinary sessions (not
 archived, disabled or deleted workspaces, Step history, butler history or
 non-session agents), ticket channels are keyed by Cell, project, work item
 and the Guard ledger's opened or reclaim anchor, and Step members carry
 `step+round+session` while butlers carry their bound generation. Project
-membership is the intersection of the workspace mapping and current
-execution records; ambiguous names or multiple candidates return candidates
-instead of choosing one. A default Machine ID is `m-` plus 12 lowercase
+membership is the intersection of the workspace mapping and active project
+specializations, so a Step query sees an ordinary session in its workspace and
+project even when that session has no execution row, while Step history and
+unmapped workspaces stay hidden; ambiguous names or multiple candidates return
+candidates instead of choosing one. Replies validate and preserve the original
+dispatch, target instance and generation instead of rebinding the latest round. A default Machine ID is `m-` plus 12 lowercase
 letters or digits, generated once and stored in `daemon-id` when neither a
 persisted nor an explicit id exists; the display name remains separate, and
 existing persisted ids keep priority.
@@ -209,10 +221,13 @@ conversations with local index rows are read, with `after` pagination and one
 in-flight task per conversation. Replies whose sender is the conversation
 peer and whose `reply_to` matches an index row are delivered to the exact
 original Agent mailbox, deduplicated by identity domain and reply ID and
-persisted locally before the independent cursor advances; human read cursors
-and unindexed chats are never touched, page failures are not skipped, and a
-missing or archived target yields a local failure notice without moving the
-entry to another domain or a same-named session.
+persisted locally before the independent cursor advances; the index is re-read
+during in-flight pages so concurrent registration cannot be skipped, restart
+reuses stored delivery state at both persistence and cursor breakpoints, the
+reply mailbox ID carries its identity domain, human read cursors and unindexed
+chats are never touched, page failures are not skipped, and a missing or
+archived target yields a local failure notice without moving the entry to
+another domain or a same-named session.
 
 ## Station mailbox switch
 
@@ -222,10 +237,15 @@ project driver, and a Step accepts input only for the current bound, active,
 non-handed-off dispatch. Deferred pending mail waits on the session service's
 `onAvailable`; no caller pre-reads busy. A Step holds ordinary mail until its brief is
 accepted, while a formal owner answer may open the first round and the brief remains a
-required input ahead of ordinary mail. A continuable Step's normal response boundary
-asks execution to validate the live dispatch and messaging to claim one matching
-pending input; the claim excludes concurrent flush and a closed dispatch expires
-remaining input without crossing into another round. Driver processes workflow event
+required input ahead of ordinary mail; a transient steer or lifecycle refusal keeps the
+brief pending and the ordinary queue held until the instance can accept it. A
+continuable Step's normal response boundary asks execution to validate the live
+dispatch and messaging to claim one matching pending input; the claim excludes
+concurrent flush and a closed dispatch expires remaining input without crossing into
+another round. A pending formal owner answer closed by handoff is kept as an execution
+record in that ticket's `owner-answers.jsonl` with its frozen lane rather than sent as
+an ordinary failure notice, and owner acknowledgement processes only a fresh first
+consumption question. Driver processes workflow event
 batches, merge windows, handbooks and recovery events only; it holds no mailbox
 subscription, snapshot or acknowledgement. The socket message route derives sender
 identity from the verified active interactive session, step or butler dispatch, or the

@@ -31,12 +31,20 @@ export type Message = Content & {
   source?: MailSource;
   dispatch?: MailDispatch;
   toDispatch?: MailDispatch;
+  toGeneration?: number;
   workItem?: string;
   step?: string;
   generation?: number;
   notice?: boolean;
 };
 export type Query = { since?: string; unread?: boolean };
+
+/** The prompt/history text of a delivered local message: formal owner words stay verbatim; ordinary mail names its id and sender. */
+export function deliveryText(message: Message): string {
+  if (formalOwner(message)) return message.text;
+  const source = message.source ? ` source=${message.source}` : '';
+  return `[local message id=${message.id} from=${String(message.from)}${source}]\n${message.text}\n\nReply with id ${message.id} (pf msg reply ${message.id} --text <text>, or 回信 in the UI).`;
+}
 export interface Mailbox {
   send(from: LocalAddress, to: Address, content: Content): Promise<{ id: string }>;
   inbox(address: LocalAddress, query?: Query): Promise<Message[]>;

@@ -27,7 +27,8 @@ export function teamHub(pf: Pf, profile: string, remember?: (entry: TeamSendReme
       return 'me' in result ? { owner: result.me.id } : { reason: 'missing' in result ? whoamiUnsupported : undefined };
     },
     contacts: target => call(target, 'msg contacts', async (ctx, cli) =>
-      wire(api.ProjectMemberContacts, await msgContacts(ctx, { projects: (await cli.routedCellMapping()).plan.projects() }))),
+      wire(api.ProjectMemberContacts, await msgContacts(ctx, { projects: target.projects.length > 0
+        ? [...target.projects] : (await cli.routedCellMapping()).plan.projects() }))),
     conversations: target => call(target, 'msg list', async ctx => jsonOf(await msgConversations(ctx))),
     project: (target, project) => call(target, 'projects get', async ctx => jsonOf(await projectsGet(ctx, { project }))),
     history: (target, conversation, limit) => call(target, 'msg history', async ctx =>

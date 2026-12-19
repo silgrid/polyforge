@@ -11,7 +11,7 @@ import {
 } from '@polyforge/messaging';
 import type { StationServices } from './services.ts';
 
-export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox> };
+export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; machines?: () => readonly string[] };
 
 export type LocalActorContext = {
   kind: 'user' | 'session' | 'step' | 'butler';
@@ -251,9 +251,11 @@ async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: 
     const resolution = svc.directory.resolve(ctx.directoryActor, parsed.target);
     return resolutionError(resolution).address;
   }
-  const to = parsed.target.address;
+  let to = parsed.target.address;
   if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
   if (to.startsWith('agent:')) {
+    const target = parseAddress(to);
+    if (target?.kind === 'agent' && target.remote && (svc.machines?.() ?? []).includes(target.machine)) to = `agent:${target.id}@localhost`;
     return resolutionError(svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to })).address;
   }
   if (to.startsWith('butler:')) return butlerTarget(to, ctx);

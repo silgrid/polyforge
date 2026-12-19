@@ -307,7 +307,8 @@ function LocalMessages({ open }: { open: boolean }) {
                 return <li key={message.id} className="team-messages-bubble" data-mine={mine} data-state={message.status}>
                   <div className="team-messages-meta"><strong>{mine ? '你' : localAgentTitle(active)}</strong>
                     <time dateTime={message.at} title={message.at}>{timeLabel(message.at)}</time>
-                    {!mine && <span className="team-messages-human-mail">人类来信</span>}</div>
+                    {!mine && <span className="team-messages-human-mail">人类来信</span>}
+                    <small className="team-messages-local-id" title={`${message.from} · ${message.id}`}>{message.id}</small></div>
                   <p>{message.text}</p>
                   <div className="team-messages-actions">
                     {mine && <small className="team-messages-status">{message.status ?? 'pending'}</small>}

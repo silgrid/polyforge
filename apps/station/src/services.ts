@@ -2,7 +2,9 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
-import { createDirectory, createDirectReplies, createMailbox, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
 import type { TeamSendRequest } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import type { HarnessUse } from '@polyforge/contract';
@@ -12,6 +14,8 @@ import { bindEventSources } from './events.ts';
 
 export const owner = { kind: 'user' } as const;
 export interface Connected {
+  root: string;
+  machine: string;
   guard: Guard;
   turnLimits(): TurnLimits;
   projects: ReturnType<typeof projectDrivers>;
@@ -22,6 +26,13 @@ export interface Connected {
   directory(): DirectoryContribution;
   reconcile(): Promise<void>;
   stop(): Promise<void>;
+}
+
+function transientMail(error: unknown): string | undefined {
+  const refusal = error instanceof PfError ? error : undefined;
+  const text = `${error instanceof Error ? error.message : String(error)} ${refusal?.detail ?? ''} ${refusal?.extra?.text ?? ''}`;
+  const match = /claude-steer-not-ready|claude-self-started|steer-not-ready|self-started|turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|compacting|not running|换代/i.exec(text);
+  return match?.[0];
 }
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
@@ -110,8 +121,28 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     },
     dispatchOf(id) {
       const found = runForSession(id);
-      if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== id) return undefined;
-      return { step: found.run.step, round: found.run.round, session: id };
+      if (found && found.run.status === 'active' && found.run.awaiting === 'session' && found.run.session === id) {
+        return { step: found.run.step, round: found.run.round, session: id };
+      }
+      const session = service.store.sessions.get(id);
+      if (session?.butler) {
+        const current = butlerSessionFor({ hub: session.butler.cell, project: session.butler.project });
+        const row = hubs.get(session.butler.cell)?.projects.rows.get(session.butler.project);
+        if (current?.id === id && row?.view().sessionId === id) return { session: id, generation: session.butler.generation };
+      }
+      return undefined;
+    },
+    machines: () => [...hubs.values()].map(connection => connection.machine),
+    formalUndelivered({ message, reason }) {
+      const connection = message.hub ? hubs.get(message.hub) : undefined;
+      const wi = message.workItem ?? message.ref?.wi;
+      if (!connection || !wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) return;
+      const run = connection.guard.list().find(row => row.wi === wi);
+      const dir = join(connection.root, wi);
+      mkdirSync(dir, { recursive: true, mode: 0o755 });
+      appendFileSync(join(dir, 'owner-answers.jsonl'), JSON.stringify({ id: message.id, wi, project: message.project,
+        step: message.step, round: message.dispatch?.round, session: message.dispatch?.session, text: message.text,
+        by: message.by, at: message.at, reason, frozenLane: run?.lane ?? null }) + '\n', { mode: 0o600, flush: true });
     },
     async deliver(input) {
       const result = await service.deliver(owner, input);
@@ -144,6 +175,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const formal = formalOwner(message);
       if (session.dispatch === 'step') {
         const found = runForSession(id);
+        if (!found && hubs.size === 0) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
         if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== id) {
           return { outcome: 'failed', reason: 'dispatch-ended' };
         }
@@ -161,13 +193,14 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
             }
           } catch (error) {
             const detail = error instanceof PfError ? error.detail : errorText(error);
-            if (/not running|lifecycle|换代/i.test(detail)) return { outcome: 'deferred', reason: detail, wait: false };
+            const transient = transientMail(error);
+            if (transient) return { outcome: 'deferred', reason: transient, wait: false };
             return { outcome: 'failed', reason: detail };
           }
         } else {
           const source = message.source === 'user' ? 'user' : 'agent';
           const mode = session.harness === 'pi' ? 'followUp' : 'steer';
-          const result = await service.admit({ id, text: message.text, sendId: message.id, source, mode });
+          const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source, mode });
           if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
           if (result.outcome === 'deferred') return { outcome: 'deferred', reason: result.reason, wait: false };
           if (/turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|steer-not-ready|self-started|compacting/i.test(result.reason)) {
@@ -177,7 +210,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         }
       }
       if (session.butler) {
-        if (message.generation !== undefined && message.generation !== session.butler.generation) {
+        const targetGeneration = message.toGeneration ?? message.toDispatch?.generation ?? message.generation;
+        if (targetGeneration !== undefined && targetGeneration !== session.butler.generation) {
           return { outcome: 'failed', reason: 'stale-generation' };
         }
         const row = hubs.get(session.butler.cell)?.projects.rows.get(session.butler.project);
@@ -195,8 +229,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       }
       try {
         const source = message.source === 'user' ? 'user' : 'agent';
-        const result = await service.admit({ id, text: message.text, sendId: message.id, source });
-        if (result.outcome === 'accepted') return { outcome: 'accepted' };
+        const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source });
+        if (result.outcome === 'accepted') {
+          try { await result.turn.submitted; } catch (error) { return { outcome: 'failed', reason: errorText(error) }; }
+          return { outcome: 'accepted' };
+        }
         if (result.outcome === 'deferred') {
           return { outcome: 'deferred', reason: result.reason,
             wait: result.reason === 'session-busy' || result.reason === 'lifecycle' };
@@ -204,7 +241,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         return { outcome: 'failed', reason: result.reason };
       } catch (error) {
         const detail = error instanceof PfError ? error.detail : errorText(error);
-        if (/not running|session-busy|lifecycle|换代/i.test(detail)) return { outcome: 'deferred', reason: detail };
+        if (transientMail(error)) return { outcome: 'deferred', reason: detail };
         return { outcome: 'failed', reason: detail };
       }
     },
@@ -215,30 +252,24 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         return page.rows.some(row => row.kind === 'message' && row.message.role === 'user' && row.message.requestId === message.id);
       } catch { return false; }
     },
-    validateReply({ original, target }) {
+    validateReply({ target }) {
       if (!target.startsWith('session:')) return;
       const id = target.slice('session:'.length);
       if (!service.store.sessions.has(id)) throw new PfError('CORE-404', 'Reply target instance not found.');
-      if (original.dispatch?.session !== undefined && original.dispatch.session !== id) {
-        throw new PfError('CORE-409', 'Reply target dispatch is stale.');
-      }
-      if (original.generation !== undefined && original.dispatch?.generation !== undefined && original.generation !== original.dispatch.generation) {
-        throw new PfError('CORE-409', 'Reply target dispatch is stale.');
-      }
     } });
   const directReplies = createDirectReplies({ state: options.state, log,
     async deliver(record) {
       const id = sessionIDOf(record.agent);
       if (!id) return 'failed';
       const scope = projectOf(id);
-      const message: Message = { id: `reply:${record.replyId}`, from: `user:${record.recipient}@aihub`,
+      const message: Message = { id: `reply:${record.profile}:${record.owner}:${record.replyId}`, from: `user:${record.recipient}@aihub`,
         to: `session:${id}`, text: record.text, at: record.at, read: false, status: 'pending', source: 'user', replyTo: record.originalId,
         ...(scope && { hub: scope.hub, project: scope.project, scope }) };
       const outcome = await mailbox.ingest(message);
       return outcome === 'delivered' ? 'delivered' : outcome === 'resume' ? 'pending' : 'failed';
     },
     async failed(record) {
-      await mailbox.ingest({ id: `direct-reply-failure:${record.profile}:${record.replyId}`, from: 'user:owner@localhost',
+      await mailbox.ingest({ id: `direct-reply-failure:${record.profile}:${record.owner}:${record.replyId}`, from: 'user:owner@localhost',
         to: 'user:owner@localhost', text: `自动回投失败：${record.agent} 不可用`, at: record.at,
         read: false, status: 'pending', source: 'system', notice: true });
     } });
@@ -254,7 +285,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         inFlight: session.inFlight,
         ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
         ...(workspace && { workspace }),
-        ...(workspace && { workspaceState: state }),
+        workspaceState: state,
         ...(session.butler && { butler: session.butler }),
         ...(session.dispatch && { dispatch: session.dispatch }),
         ...(session.kind && { kind: session.kind }),
@@ -270,6 +301,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   });
   const sources = bindEventSources(bus, { guard: profile => hub(profile).guard, slots, sessions: service, principal: owner });
   async function reconcile() {
+    await mailbox.recover().catch(error => log(errorText(error)));
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
   }
   return { bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,

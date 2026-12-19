@@ -1,7 +1,8 @@
 # Agent mailboxes
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
-deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf, formal})`.
+deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
+resolveButler, formal, formalUndelivered, machines})`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. `admitMail` is the Station's admission
 of one stored message: it resumes a stopped ordinary session through its interactive
@@ -10,7 +11,10 @@ the session service's `admit` (never pre-reading busy); accepted, deferred and e
 failure stay distinct. `available` subscribes to the session service's `onAvailable` so
 a deferred pending message retries when that instance can accept input. `echoed` checks
 the session history before an unconfirmed pending input is written again. A failed
-message sends one system notice to the original sender and never recurses.
+message sends one system notice to the original sender and never recurses. Ordinary
+delivery wraps the model prompt with the source, message id and reply-by-id line;
+formal owner text is kept verbatim. `recover()` rechecks pending ordinary mail without
+reviving archived objects, and an unresolved logical butler stays pending.
 
 Forward `session.row` events to `service.sessionRow(sessionId, event)`: only a user
 `message_end` whose `requestId` matches a stored input confirms delivery, setting
@@ -19,7 +23,10 @@ not yet accepted; `resume(id, 'formal')` replays formal owner answers before the
 and `resume(id)` releases the held ordinary queue. For a continuable Step, execution
 validates the live dispatch and calls `takeForDispatch(id, dispatch)`; a claimed input is
 excluded from flush until its echo confirms it, and `expireDispatch` fails anything still
-pending when the dispatch closes.
+pending when the dispatch closes; a formal owner answer goes to `formalUndelivered`
+(execution's per-ticket record) instead of an ordinary sender notice. `machines()`
+identifies local Machine IDs for local single delivery while legacy session@machine
+addresses keep the cross-machine transport.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
@@ -74,10 +81,11 @@ Delivery is written to JSONL before any attempt and adds status rows
 `pending -> delivered | failed`: temporary unavailability stays pending,
 explicit failure becomes failed and is never retried. A user `message_end` echo
 with the matching request id sets `delivered` without marking the message read;
-`read` is a separate acknowledgement. Recovery (`resume`) checks the injected
-`echoed` history predicate before writing an unconfirmed pending input again.
-Explicit failure notifies the original sender once with a system notice that
-never triggers another failure notification.
+`read` is a separate acknowledgement. Recovery checks the injected `echoed`
+history predicate before writing an unconfirmed pending input again and actively
+rechecks pending ordinary mail on station rebuild without reviving archived
+sessions or closed dispatches. Explicit failure notifies the original sender once
+with a system notice that never triggers another failure notification.
 
 `local.reply(id, {text, inputId?})` looks up the original message's concrete
 sender instance and source dispatch, rejects missing or stale targets, and

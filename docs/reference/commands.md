@@ -1093,8 +1093,12 @@ their project, read their own local inbox and never gain group or formal
 rights. `pf msg send --to agent:<uuid>@localhost` accepts the canonical agent
 address (or a unique short prefix inside the address form). `reply` answers
 the original sender without changing read state; `status` is visible only to
-the original sender or recipient. Pairing devices keep human team messages
-but may not call local agent controls.
+the original sender or recipient. Delivered ordinary local prompts include
+the message id, sender source and a reply-by-id command; formal owner answers
+remain verbatim. A connected local Machine ID address delivers locally, the
+legacy `session:<id>@<machine>` route stays cross-machine, and remote agent
+addresses are refused. Pairing devices keep human team messages but may not
+call local agent controls.
 
 ## `pf msg` — user-to-user messages
 
@@ -1121,7 +1125,8 @@ with `--reply-to` is refused `HTTP-400`, and normal sends, other text in the
 same chat, group messages, read acknowledgements and quoting into a session
 draft never carry it. An interactive Agent's summary to
 `--to user:<uid>@aihub --project P` goes through the Station team-message
-operation: the recipient must be the connection's contact, the text includes
+operation: the recipient must be a contact of the selected project even when
+another project already has a private chat, the text includes
 the Agent-sent notice within the 4096-byte limit, and the Station records the
 returned conversation/message ID and sequence before success. When that local
 index cannot be written the send still reports success with

@@ -142,3 +142,33 @@ test('direct replies route reverse and repeated replies by exact agent, domain a
   const broken = createDirectReplies({ state: join(blocker, 'state'), deliver: () => 'delivered' });
   await assert.rejects(broken.remember({ profile: 'x', owner: 'me', conversationId: 'conv_x', messageId: 'msg_x', recipient: 'peer', agent: agent1, seq: 1 }));
 });
+
+
+test('direct replies register during an in-flight page and restart at the persisted cursor', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'direct-replies-inflight-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const delivered: DirectReplyRecord[] = [];
+  const manager = createDirectReplies({ state: dir, intervalMs: 60_000, log: () => {}, deliver: record => {
+    delivered.push(record); return 'delivered';
+  } });
+  const agent = 'agent:11111111-1111-4111-8111-111111111111@localhost';
+  const record = { profile: 'p', owner: 'me', conversationId: 'conv', messageId: 'old', recipient: 'peer', agent, seq: 1 };
+  await manager.remember(record);
+  const gate = Promise.withResolvers<void>();
+  const afters: number[] = [];
+  manager.attach('p', { listMessages: async (_conv, after) => {
+    afters.push(after);
+    await gate.promise;
+    const all = [
+      { id: 'new', seq: 2, sender_id: 'me', text: 'sent', created_at: stamp },
+      { id: 'reply', seq: 3, sender_id: 'peer', text: 'answer', created_at: stamp, reply_to: 'new' },
+    ];
+    return Buffer.from(JSON.stringify({ messages: all.filter(row => row.seq > after) }));
+  } });
+  await manager.remember({ ...record, messageId: 'new', seq: 2 });
+  gate.resolve();
+  await manager.poll('p');
+  await manager.detach('p');
+  assert.equal(delivered.some(row => row.replyId === 'reply'), true);
+  assert.equal(Math.min(...afters), 1);
+});

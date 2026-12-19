@@ -17,7 +17,8 @@ import type { StationServices } from '../services.ts';
 type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
 type HostCall = Omit<Call, 'c'>;
-const localServices = (services: StationServices): LocalServices => ({ directory: services.directory, mailbox: services.mailbox });
+const localServices = (services: StationServices): LocalServices => ({ directory: services.directory, mailbox: services.mailbox,
+  machines: () => [...services.hubs.values()].map(connection => connection.machine) });
 function hostRoute(op: Operation, handle: (call: HostCall) => Promise<unknown> | unknown) {
   return bindSocket<Context>(op, 'host', deps => async req => result(await handle({ services: deps.services,
     body: input(req.body), query: new URLSearchParams(req.rawQuery), req })));

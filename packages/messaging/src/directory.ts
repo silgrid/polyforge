@@ -154,13 +154,13 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
     const ws = sessionWorkspace(session);
     return mappings.some(mapping => (mapping.disabled || mapping.deleted) && cleanPath(mapping.workspace) === ws);
   };
-  const projectForSession = (session: DirectorySession, ws: string): { cell: string; project: string } | undefined => {
+  const projectForSession = (_session: DirectorySession, ws: string): { cell: string; project: string } | undefined => {
     const matches = new Map<string, { cell: string; project: string }>();
     for (const execution of executions) {
-      if (execution.session !== session.id || !openRun(execution.status)) continue;
+      if (!openRun(execution.status)) continue;
       const mapping = mappingFor(mappings, execution.cell, execution.project);
       if (!mappingAvailable(mapping)) continue;
-      if (cleanPath(mapping.workspace) !== ws) continue;
+      if (!mapping.projects.includes(execution.project) || !contains(mapping.workspace, ws)) continue;
       matches.set(`${execution.cell}\0${execution.project}`, { cell: execution.cell, project: execution.project });
     }
     return matches.size === 1 ? [...matches.values()][0] : undefined;

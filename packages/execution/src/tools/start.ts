@@ -31,6 +31,7 @@ export type StartOptions = {
     resume(p: ToolPrincipal, input: { id: string; profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
     deliver(p: ToolPrincipal, input: { id: string; text: string; dispatch?: string }, signal?: AbortSignal): Promise<unknown>;
     stop(p: ToolPrincipal, input: { id: string }): void | Promise<void>;
+    onAvailable?(id: string, source: 'user' | 'agent', listener: () => void): () => void;
   };
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
@@ -125,7 +126,7 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
 
 export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
   const { root, hub, guard, sessions } = options;
-  const issued = new Map<string, { wi: string; dispatch: Issued }>();
+  const issued = new Map<string, { wi: string; dispatch: Issued; stopBrief?: () => void }>();
   const jobs = new Map<string, Promise<Run & { lane: Snapshot }>>();
   const key = (wi: string) => `${hub}/${wi}`;
   const release = (wi: string) => guard.slots.release('job', key(wi));
@@ -210,6 +211,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     cleanup(session);
     const entry = issued.get(session);
     issued.delete(session);
+    entry?.stopBrief?.();
     entry?.dispatch.revoke();
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
@@ -282,10 +284,37 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       if (resume) await options.mailbox?.resume(id, 'formal');
       // A resumed conversation already has its original language instruction.
       const instruction = language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.';
-      await sessions.deliver(p, { id, text: resume || !language ? text : `${instruction}\n\n${text}`,
-        dispatch: `${hub}/${wi}/${step}/${active.round}/${id}` }, signal);
-      await options.mailbox?.resume(id);
-      return { session: id, step, round: active.round };
+      const sessionId = id;
+      const brief = { id: sessionId, text: resume || !language ? text : `${instruction}\n\n${text}`,
+        dispatch: `${hub}/${wi}/${step}/${active.round}/${sessionId}` };
+      const deferred = (result: unknown) => result !== null && typeof result === 'object' &&
+        (result as { accepted?: unknown }).accepted === false && (result as { deferred?: unknown }).deferred === true;
+      const transient = (error: unknown) => /session-busy|steer|not ready|turn-|lifecycle|closing|compact|self-started/i.test(
+        `${error instanceof Error ? error.message : String(error)} ${(error as { detail?: string }).detail ?? ''} ${(error as { extra?: { text?: string } }).extra?.text ?? ''}`);
+      const deliverBrief = async (): Promise<boolean> => {
+        try {
+          const result = await sessions.deliver(p, brief, signal);
+          return !deferred(result);
+        } catch (error) {
+          if (transient(error)) return false;
+          throw error;
+        }
+      };
+      if (await deliverBrief()) await options.mailbox?.resume(sessionId);
+      else if (sessions.onAvailable) {
+        const stop = sessions.onAvailable(sessionId, 'user', () => {
+          void deliverBrief().then(ok => {
+            if (!ok) return;
+            stop();
+            const current = issued.get(sessionId);
+            if (current) current.stopBrief = undefined;
+            void Promise.resolve(options.mailbox?.resume(sessionId)).catch(() => {});
+          });
+        });
+        const entry = issued.get(sessionId);
+        if (entry) entry.stopBrief = stop;
+      }
+      return { session: sessionId, step, round: active.round };
     } catch (error) {
       if (id && guard.get(wi).session === id) await ended(id, startupExit ?? 'delivery failed');
       else if (id) await close(id);
