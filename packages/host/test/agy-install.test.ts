@@ -108,4 +108,3 @@ test('selects the controlled manifest package by platform and arch and refuses u
   assert.equal((await arm64.install({ home: join(root, 'arm64'), workspace, signal: new AbortController().signal })).version, '1.5.31');
   assert.deepEqual(seen.slice(-1), ['https://downloads.example.test/arm64.tgz']);
 });
-
