@@ -18,7 +18,7 @@ import { readPi } from '@polyforge/settings/service';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { POLICY_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
-import { WORKSPACES_ENV } from '../pi-extensions/common.ts';
+import { STEP_WORKSPACE_RULES_ENV, WORKSPACES_ENV, workspaceRulesArgs } from '../pi-extensions/common.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
 import { object as record } from '@polyforge/contract';
 import { withUserBin } from '@polyforge/kernel';
@@ -182,6 +182,7 @@ class PiRuntime implements Runtime {
       '--mode', 'rpc', '--session-dir', stateDir, '--session-id', input.id,
       '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
       ...(dispatch ? restricted : native),
+      ...(dispatch ? workspaceRulesArgs(input.cwd, input.dispatch?.env[STEP_WORKSPACE_RULES_ENV]) : []),
     ] };
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text } : {};
     // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables

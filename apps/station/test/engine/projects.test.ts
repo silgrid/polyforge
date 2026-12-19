@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { Guard } from '@polyforge/execution';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -16,7 +17,8 @@ import { workflow } from '@polyforge/workflow';
 import { projectDrivers } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 
-async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true }) {
+async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true },
+  extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
@@ -60,8 +62,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     },
   };
   const logs: string[] = [];
-  const station = stationServices({ state: root, workspace: cwd, adapters: { pi, claude: { ...pi, available: async () => false } } },
-    undefined, line => logs.push(line));
+  const station = stationServices({ state: root, workspace: cwd, adapters: { pi, claude: { ...pi, available: async () => extra?.claudeAvailable === true } },
+    ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
   const c = { profile: 'local', cfg: { machineID: 'here', socketPath: join(root, 's') },
@@ -266,4 +268,27 @@ test('ready discovery passes auto_start to the project turn and records a comple
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
   assert.deepEqual(guard.list(), []);
+});
+
+
+test('butler selection skips a candidate whose harness facts deny butler use', async t => {
+  const facts = {
+    ...harnessFacts,
+    pi: { ...harnessFacts.pi, uses: { ...harnessFacts.pi.uses, butler: false } },
+  };
+  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_start: false }, { facts, claudeAvailable: true });
+  assert.equal(row.view().harness, 'claude');
+});
+
+test('the butler reports no-model when no candidate supports butler use', async t => {
+  const facts = {
+    ...harnessFacts,
+    pi: { ...harnessFacts.pi, uses: { ...harnessFacts.pi.uses, butler: false } },
+    claude: { ...harnessFacts.claude, uses: { ...harnessFacts.claude.uses, butler: false } },
+  };
+  const { row, children, projects } = await setup(t, ['pi:local/small', 'claude:local/small'], false,
+    { auto_start: false }, { facts, claudeAvailable: true });
+  assert.equal(row.view().state, 'no-model');
+  assert.equal(children.length, 0);
+  assert.equal(projects.rows.size, 1);
 });

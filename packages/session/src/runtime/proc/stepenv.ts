@@ -53,6 +53,7 @@ export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
   'PF_TASK_ID', EnvScratchDir, EnvScratchRawDir,
   EnvStepToken, EnvTaskToken, EnvStepAccess, EnvCommitTrailer, 'POLYFORGE_CONFIG_DIR', 'PF_STATION_WORKSPACES',
+  'PF_STEP_WORKSPACE_RULES',
 ]);
 
 /** A step param's variable prefix (common/spawn EnvParamPrefix, K0's): PF_PARAM_ + the name upper-cased. */

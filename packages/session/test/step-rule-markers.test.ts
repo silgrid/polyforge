@@ -20,6 +20,7 @@ type ProbeLaunch = {
   cwd: string;
   env: Record<string, string | null>;
   markers: Record<string, string | null>;
+  appendSystemPrompt: { value?: string; content: string | null }[];
 };
 
 function setupMarkers(t: TestContext) {
@@ -29,22 +30,32 @@ function setupMarkers(t: TestContext) {
   const homePi = join(home, '.pi', 'agent');
   const homeClaude = join(home, '.claude');
   const workspace = join(root, 'workspace');
-  const capsule = join(workspace, 'capsules', 'wi');
+  const otherWorkspace = join(root, 'other-workspace');
+  const capsule = join(root, 'station', 'cells', 'local', 'capsules', 'wi');
   const repo = join(capsule, 'repos', 'repo');
-  for (const dir of [homePi, homeClaude, repo]) mkdirSync(dir, { recursive: true });
-  writeFileSync(join(homePi, 'AGENTS.md'), 'HOME_MARKER\n');
+  const ancestor = join(root, 'ancestor-workspace');
+  const ancestorCapsule = join(ancestor, 'capsules', 'wi');
+  const ancestorRepo = join(ancestorCapsule, 'repos', 'repo');
+  for (const dir of [homePi, homeClaude, workspace, otherWorkspace, repo, ancestorRepo]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(homePi, 'AGENTS.md'), 'HOME_RULE_X\n');
   writeFileSync(join(homePi, 'auth.json'), '{"fixture":true}\n');
-  writeFileSync(join(homeClaude, 'CLAUDE.md'), 'CLAUDE_HOME_MARKER\n');
-  writeFileSync(join(workspace, 'AGENTS.md'), 'WS_MARKER\n');
-  writeFileSync(join(capsule, 'AGENTS.md'), 'CAPSULE_MARKER\n');
-  writeFileSync(join(repo, 'AGENTS.md'), 'REPO_MARKER\n');
+  writeFileSync(join(homeClaude, 'CLAUDE.md'), 'CLAUDE_HOME_RULE_X\n');
+  writeFileSync(join(workspace, 'AGENTS.md'), 'WORKSPACE_RULE_A\n');
+  writeFileSync(join(otherWorkspace, 'AGENTS.md'), 'OTHER_WORKSPACE_RULE_B\n');
+  writeFileSync(join(ancestor, 'AGENTS.md'), 'ANCESTOR_WORKSPACE_RULE_C\n');
+  writeFileSync(join(repo, 'AGENTS.md'), 'REPO_RULE_R\n');
+  writeFileSync(join(ancestorRepo, 'AGENTS.md'), 'ANCESTOR_REPO_RULE_S\n');
   const harnessRoot = join(root, 'harness-root');
   const stepAgent = join(harnessRoot, 'step-agent');
   const state = join(root, 'state');
   mkdirSync(state, { recursive: true });
   const probeBin = join(root, 'probe-pi.mjs');
   writeFileSync(probeBin, `#!${process.execPath}\nimport ${JSON.stringify(pathToFileURL(fixtureSource).href)};\n`, { mode: 0o755 });
-  return { root, home, homePi, homeClaude, workspace, capsule, repo, harnessRoot, stepAgent, state, probeBin };
+  return {
+    root, home, homePi, homeClaude, workspace, otherWorkspace, capsule, repo, ancestor, ancestorCapsule, ancestorRepo,
+    harnessRoot, stepAgent, state, probeBin, workspaceRules: join(workspace, 'AGENTS.md'),
+    otherWorkspaceRules: join(otherWorkspace, 'AGENTS.md'), ancestorRules: join(ancestor, 'AGENTS.md'),
+  };
 }
 
 const logPath = (cwd: string) => join(cwd, '.pi-rule-probe.jsonl');
@@ -59,11 +70,15 @@ function assertNoContextExclusion(argv: string[]) {
   for (const flag of ['--no-extensions', '--no-skills', '--offline']) assert.ok(argv.includes(flag), flag);
 }
 
-function assertMarkersReadable(launch: ProbeLaunch, repo: string) {
-  assert.equal(launch.cwd, repo);
-  assert.equal(launch.markers['AGENTS.md'], 'REPO_MARKER');
-  assert.equal(launch.markers['../../AGENTS.md'], 'CAPSULE_MARKER');
-  assert.equal(launch.markers['../../../../AGENTS.md'], 'WS_MARKER');
+/** The text Pi would use as context: native ancestor markers plus appended system prompt sources. */
+function contextText(launch: ProbeLaunch): string {
+  const native = Object.values(launch.markers).filter((value): value is string => typeof value === 'string').join('\n');
+  const appended = launch.appendSystemPrompt.map(entry => entry.content ?? entry.value ?? '').join('\n');
+  return `${native}\n${appended}`;
+}
+
+function markerCount(launch: ProbeLaunch, marker: string): number {
+  return contextText(launch).split(marker).length - 1;
 }
 
 function assertNoMarkerInTree(dir: string, marker: string) {
@@ -77,7 +92,12 @@ function assertNoMarkerInTree(dir: string, marker: string) {
   if (existsSync(dir)) walk(dir);
 }
 
-test('Pi step sessions read workspace rules while interactive launches stay unrestricted', { timeout: 15_000 }, async t => {
+function assertWorkspaceRuleOnce(launch: ProbeLaunch, marker: string) {
+  assert.equal(markerCount(launch, marker), 1);
+  for (const other of ['HOME_RULE_X', 'CLAUDE_HOME_RULE_X']) assert.equal(markerCount(launch, other), 0, other);
+}
+
+test('Pi step sessions receive mapped workspace rules once from a production capsule cwd while interactive stays unrestricted', { timeout: 15_000 }, async t => {
   const fx = setupMarkers(t);
   const oldHome = process.env.HOME;
   const oldAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -94,54 +114,91 @@ test('Pi step sessions read workspace rules while interactive launches stay unre
     adapters: { pi: createPiAdapter(() => fx.probeBin), claude: createClaudeAdapter(() => fx.probeBin) },
   });
   const principal = { kind: 'butler' };
+  const profile = {
+    kind: 'step' as const,
+    env: { PF_STEP: 'build', PF_STEP_WORKSPACE_RULES: fx.workspaceRules },
+    stepAgent: { harnessRoot: fx.harnessRoot, operatorAgentDir: fx.homePi },
+  };
 
   clearLog(fx.repo);
-  const step = await service.start(principal, {
-    harness: 'pi', cwd: fx.repo,
-    profile: { kind: 'step', env: { PF_STEP: 'build' }, stepAgent: { harnessRoot: fx.harnessRoot, operatorAgentDir: fx.homePi } },
-  });
+  const step = await service.start(principal, { harness: 'pi', cwd: fx.repo, profile });
   await service.stop(principal, step);
   const [stepLaunch] = probeLaunches(fx.repo);
   assert.ok(stepLaunch);
   assertNoContextExclusion(stepLaunch.argv);
+  assert.equal(stepLaunch.cwd, fx.repo);
   assert.equal(stepLaunch.argv[stepLaunch.argv.indexOf('--mode') + 1], 'rpc');
   assert.ok(stepLaunch.argv.some((arg, index, all) => arg === '-e' && all[index + 1]?.endsWith('/pi-extensions/subagents/index.ts')));
   assert.equal(stepLaunch.env.PF_STEP, 'build');
+  assert.equal(stepLaunch.env.PF_STEP_WORKSPACE_RULES, fx.workspaceRules);
   assert.equal(stepLaunch.env.PI_CODING_AGENT_DIR, fx.stepAgent);
   assert.notEqual(stepLaunch.env.PI_CODING_AGENT_DIR, fx.homePi);
   assert.equal(stepLaunch.env.HOME, fx.home);
-  assertMarkersReadable(stepLaunch, fx.repo);
-  assert.equal(readFileSync(join(fx.homePi, 'AGENTS.md'), 'utf8').trim(), 'HOME_MARKER');
-  assertNoMarkerInTree(fx.stepAgent, 'HOME_MARKER');
+  assert.ok(stepLaunch.appendSystemPrompt.some(entry => entry.value === fx.workspaceRules));
+  assertWorkspaceRuleOnce(stepLaunch, 'WORKSPACE_RULE_A');
+  assert.equal(markerCount(stepLaunch, 'OTHER_WORKSPACE_RULE_B'), 0);
+  assert.ok(contextText(stepLaunch).includes('REPO_RULE_R'));
+  assert.equal(readFileSync(join(fx.homePi, 'AGENTS.md'), 'utf8').trim(), 'HOME_RULE_X');
+  assertNoMarkerInTree(fx.stepAgent, 'HOME_RULE_X');
   assert.equal(existsSync(join(fx.stepAgent, 'AGENTS.md')), false);
 
   clearLog(fx.repo);
-  const chat = await service.start(principal, { harness: 'pi', cwd: fx.repo });
+  await service.resume(principal, { id: step.id, profile });
+  await service.stop(principal, step);
+  const [resumed] = probeLaunches(fx.repo);
+  assert.ok(resumed);
+  assert.ok(resumed.appendSystemPrompt.some(entry => entry.value === fx.workspaceRules));
+  assertWorkspaceRuleOnce(resumed, 'WORKSPACE_RULE_A');
+
+  clearLog(fx.ancestorRepo);
+  const ancestorStep = await service.start(principal, {
+    harness: 'pi', cwd: fx.ancestorRepo, profile: { ...profile, env: { PF_STEP: 'build', PF_STEP_WORKSPACE_RULES: fx.ancestorRules } },
+  });
+  await service.stop(principal, ancestorStep);
+  const [ancestorLaunch] = probeLaunches(fx.ancestorRepo);
+  assert.ok(ancestorLaunch);
+  assert.equal(ancestorLaunch.appendSystemPrompt.some(entry => entry.value === fx.ancestorRules), false);
+  assertWorkspaceRuleOnce(ancestorLaunch, 'ANCESTOR_WORKSPACE_RULE_C');
+
+  clearLog(fx.repo);
+  const otherStep = await service.start(principal, {
+    harness: 'pi', cwd: fx.repo, profile: { ...profile, env: { PF_STEP: 'build', PF_STEP_WORKSPACE_RULES: fx.otherWorkspaceRules } },
+  });
+  await service.stop(principal, otherStep);
+  const [otherLaunch] = probeLaunches(fx.repo);
+  assert.ok(otherLaunch);
+  assertWorkspaceRuleOnce(otherLaunch, 'OTHER_WORKSPACE_RULE_B');
+  assert.equal(markerCount(otherLaunch, 'WORKSPACE_RULE_A'), 0);
+
+  clearLog(fx.workspace);
+  const chat = await service.start(principal, { harness: 'pi', cwd: fx.workspace });
   await service.stop(principal, chat);
-  const [chatLaunch] = probeLaunches(fx.repo);
+  const [chatLaunch] = probeLaunches(fx.workspace);
   assert.ok(chatLaunch);
   for (const flag of ['--no-extensions', '--no-skills', '--no-context-files']) {
     assert.equal(chatLaunch.argv.includes(flag), false, flag);
   }
   assert.ok(chatLaunch.argv.includes('--append-system-prompt'));
   assert.equal(chatLaunch.env.PI_CODING_AGENT_DIR, null);
-  assertMarkersReadable(chatLaunch, fx.repo);
+  assert.equal(chatLaunch.env.PF_STEP_WORKSPACE_RULES, null);
+  assert.equal(chatLaunch.appendSystemPrompt.some(entry => entry.value === fx.workspaceRules), false);
+  assertWorkspaceRuleOnce(chatLaunch, 'WORKSPACE_RULE_A');
 });
 
-test('Pi step and ordinary subagents keep isolation flags without the context-file exclusion', { timeout: 15_000 }, async t => {
+test('Pi managed subagents receive the mapped workspace rules once without HOME rules', { timeout: 15_000 }, async t => {
   const fx = setupMarkers(t);
   const path = process.env.PATH ?? '/usr/bin:/bin';
-  const runAgent = async (name: string, env: Record<string, string | undefined>) => {
+  const runAgent = async (name: string, env: Record<string, string | undefined>, cwd = fx.repo) => {
     const dataRoot = join(fx.root, name);
     mkdirSync(dataRoot, { recursive: true });
-    clearLog(fx.repo);
+    clearLog(cwd);
     const fake = fakePi();
     const agents = registerSubagents(fake.pi, {
-      root: dataRoot, workspaceRoot: fx.repo, env,
+      root: dataRoot, workspaceRoot: cwd, env,
       invocation: { command: process.execPath, args: [fixtureSource] },
       graceMs: 2_000, wakePollMs: 10, inboxScanMs: 50, hostEnv: {},
     })!;
-    const ctx = fake.ctx('session-1', fx.repo);
+    const ctx = fake.ctx('session-1', cwd);
     await fake.emit('session_start', ctx);
     try {
       const result = await fake.tools.get('Agent')!.execute('tool-1',
@@ -151,28 +208,36 @@ test('Pi step and ordinary subagents keep isolation flags without the context-fi
       await fake.emit('session_shutdown', ctx);
       await agents.settled();
     }
-    const launches = probeLaunches(fx.repo);
+    const launches = probeLaunches(cwd);
     assert.equal(launches.length, 1);
     return launches[0];
   };
 
   const stepLaunch = await runAgent('step-agent', {
-    PATH: path, HOME: fx.home, PI_CODING_AGENT_DIR: fx.stepAgent, PF_STEP: 'build',
+    PATH: path, HOME: fx.home, PI_CODING_AGENT_DIR: fx.stepAgent, PF_STEP: 'build', PF_STEP_WORKSPACE_RULES: fx.workspaceRules,
   });
   assertNoContextExclusion(stepLaunch.argv);
   for (const flag of ['--no-prompt-templates', '--no-mcp', '--no-approve']) assert.ok(stepLaunch.argv.includes(flag), flag);
   assert.equal(stepLaunch.env.PF_STEP, 'build');
+  assert.equal(stepLaunch.env.PF_STEP_WORKSPACE_RULES, fx.workspaceRules);
   assert.equal(stepLaunch.env.PI_CODING_AGENT_DIR, fx.stepAgent);
   assert.equal(stepLaunch.env[SUBAGENT_ENV], '1');
-  assertMarkersReadable(stepLaunch, fx.repo);
-  assertNoMarkerInTree(fx.stepAgent, 'HOME_MARKER');
+  assert.ok(stepLaunch.appendSystemPrompt.some(entry => entry.value === fx.workspaceRules));
+  assertWorkspaceRuleOnce(stepLaunch, 'WORKSPACE_RULE_A');
+  assertNoMarkerInTree(fx.stepAgent, 'HOME_RULE_X');
 
   const ordinaryLaunch = await runAgent('ordinary-agent', { PATH: path, HOME: fx.home });
   assertNoContextExclusion(ordinaryLaunch.argv);
   for (const flag of ['--no-prompt-templates', '--no-mcp', '--no-approve']) assert.ok(ordinaryLaunch.argv.includes(flag), flag);
   assert.equal(ordinaryLaunch.env.PF_STEP, null);
   assert.equal(ordinaryLaunch.env[SUBAGENT_ENV], '1');
-  assertMarkersReadable(ordinaryLaunch, fx.repo);
+  assert.equal(markerCount(ordinaryLaunch, 'WORKSPACE_RULE_A'), 0);
+
+  const ancestorLaunch = await runAgent('ancestor-agent', {
+    PATH: path, HOME: fx.home, PI_CODING_AGENT_DIR: fx.stepAgent, PF_STEP: 'build', PF_STEP_WORKSPACE_RULES: fx.ancestorRules,
+  }, fx.ancestorRepo);
+  assert.equal(ancestorLaunch.appendSystemPrompt.some(entry => entry.value === fx.ancestorRules), false);
+  assertWorkspaceRuleOnce(ancestorLaunch, 'ANCESTOR_WORKSPACE_RULE_C');
 });
 
 test('Pi task omits the context-file exclusion while Pi draft keeps it', { timeout: 15_000 }, async t => {
@@ -195,7 +260,8 @@ test('Pi task omits the context-file exclusion while Pi draft keeps it', { timeo
   assert.deepEqual(taskLaunch.argv, taskArgs(parseCandidate('pi:m')));
   assert.equal(taskLaunch.argv.includes('--no-context-files'), false);
   assert.equal(taskLaunch.env.PI_CODING_AGENT_DIR, fx.stepAgent);
-  assertMarkersReadable(taskLaunch, fx.repo);
+  assert.equal(taskLaunch.env.PF_STEP_WORKSPACE_RULES, null);
+  assert.equal(markerCount(taskLaunch, 'WORKSPACE_RULE_A'), 0);
 
   clearLog(fx.repo);
   const result = await draftChat({
@@ -209,5 +275,6 @@ test('Pi task omits the context-file exclusion while Pi draft keeps it', { timeo
   assert.deepEqual(draftLaunch.argv, ['-p', '--mode', 'json', '--no-session', '--offline', '--no-extensions',
     '--no-approve', '--no-mcp', '--no-skills', '--no-prompt-templates', '--no-tools', '--no-context-files',
     '--model', 'm', '--system-prompt', 'system']);
-  assertMarkersReadable(draftLaunch, fx.repo);
+  assert.equal(draftLaunch.env.PF_STEP_WORKSPACE_RULES, null);
+  assert.equal(markerCount(draftLaunch, 'WORKSPACE_RULE_A'), 0);
 });

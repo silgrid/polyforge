@@ -406,11 +406,18 @@ export function effectiveClaude(known: Availability, harnesses?: readonly Harnes
 }
 
 export function runtimeCapability(harness: Session['harness'], claude: Availability): string | null {
-  if (harness === 'pi' || (harness === 'claude' && claude === 'available')) return null;
-  if (harness === 'unknown') return '未知 Harness，仅支持查看历史。';
-  return claude === 'unavailable'
-    ? '主机没有可用的 Claude Code，仅支持查看历史。'
-    : '无法确认 Claude Code 是否可用，仅支持查看历史。';
+  switch (harness) {
+    case 'pi': return null;
+    case 'claude': return claude === 'available' ? null : claude === 'unavailable'
+      ? '主机没有可用的 Claude Code，仅支持查看历史。'
+      : '无法确认 Claude Code 是否可用，仅支持查看历史。';
+    case 'unknown': return '未知 Harness，仅支持查看历史。';
+    default: {
+      const unhandled: never = harness;
+      void unhandled;
+      return '未知 Harness，仅支持查看历史。';
+    }
+  }
 }
 
 export function errorText(error: unknown): string {

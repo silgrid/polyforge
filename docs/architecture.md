@@ -98,13 +98,16 @@ The session and task pathways select protocol parsers, translators and
 environment tables explicitly rather than treating every non-Claude harness
 as Pi. The current build registers `pi` and `claude` only.
 
-Session steps read the workspace `AGENTS.md` from their working directory;
+Session steps read the workspace `AGENTS.md` mapped to their project, even
+when the capsule working directory lives under the station data directory.
 Pi steps omit `--no-context-files` (keeping their independent agent
-directory, skill and tool restrictions), while Claude Code steps keep their
-isolation flags and receive the workspace rules once in the step brief.
-Repository-local rules are still read by the step inside each repository.
-Global instructions edited in Settings remain for interactive sessions and
-are not read by steps or tasks.
+directory, skill and tool restrictions) and append the mapped workspace
+rules path to the system prompt when Pi's native ancestor loader does not
+already read it; managed Pi subagents do the same once. Claude Code steps
+keep their isolation flags and receive the workspace rules once in the
+step brief. Repository-local rules are still read by the step inside each
+repository. Global instructions edited in Settings remain for interactive
+sessions and are not read by steps or tasks.
 
 ## Execution model
 

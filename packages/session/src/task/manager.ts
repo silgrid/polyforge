@@ -18,6 +18,7 @@ import { instantNanos as parseRFC3339Nano } from '../record-time.ts';
 import { cli, formatTime } from '../../../contract/index.ts';
 import { PfError, errorText, abortableSleep } from '@polyforge/kernel';
 import { conciseRule, parseCandidate, taskProhibitedActions } from '../harness/index.ts';
+import { useRefusal, type HarnessFactsTable } from '../harness/registry.ts';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/workspace';
 import { supportsUsage } from '../parse/index.ts';
 import { failover, transientBackoff, transientCause, type Defaults } from '../supervise/index.ts';
@@ -132,6 +133,8 @@ export class Slots {
 export interface Config {
   store: Store;
   runner: Runner;
+  /** Test-injected harness facts; production uses the closed set from @polyforge/contract. */
+  facts?: HarnessFactsTable;
   /** Go Resolve: the project's task candidates read LIVE (workspace yaml); rejects for an unmapped project or none declared */
   resolve: (project: string) => Promise<string[]>;
   /** Go WorkDir: the project's workspace (the harness's cwd); rejects (DAEMON-412) for an unmapped project */
@@ -277,9 +280,12 @@ export class Manager {
     validateDuration(spec.max_duration_ns / 1e6);
     validateTokens(spec.max_tokens);
     const cands = await this.cfg.resolve(spec.project);
+    const facts = this.cfg.facts;
     for (const c of cands) {
       const pc = parseCandidate(c);
-      if (!supportsUsage(pc.harness)) throw new PfError('', `task spawn refused: candidate ${c} cannot report token usage`);
+      const taskRefusal = useRefusal(pc.harness, 'task', facts);
+      if (taskRefusal) throw new PfError('', `task spawn refused: candidate ${c}: ${taskRefusal}`);
+      if (!supportsUsage(pc.harness, facts)) throw new PfError('', `task spawn refused: candidate ${c} cannot report token usage`);
     }
     spec.candidates = cands;
     const dir = await this.cfg.workDir(spec.project);

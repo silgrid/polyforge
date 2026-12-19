@@ -4,7 +4,8 @@ import { claudeIsolationEnv } from '@polyforge/contract/host';
 import { realpath } from 'node:fs/promises';
 import type { protocol } from '../../../contract/index.ts';
 import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
-import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
+import { harnessFacts, isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
+import { useRefusal, type HarnessFactsTable } from '../harness/registry.ts';
 import { candidateString, effortArgs, type Candidate } from '../harness/index.ts';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import { attachOnce, type Stdio } from '../frame/index.ts';
@@ -137,6 +138,8 @@ export async function resolveBin(bin: string, path: string = process.env.PATH ??
 export interface ExecRunnerOptions {
   /** --pi-bin; "" = `pi` on the station's PATH */
   piBin: string;
+  /** Test-injected harness facts; production uses the closed set from @polyforge/contract. */
+  facts?: HarnessFactsTable;
   /** the live --claude-bin; null or "" = `claude` on the station's PATH */
   claudeBin?: (() => string) | null;
   /** the claude config dir whose settings.json a claude run pre-checks (D1c claudeConfigDir()) */
@@ -258,8 +261,14 @@ export class ExecRunner implements Runner {
   async run(signal: AbortSignal, spec: RunSpec, progress?: ((tokens: number) => void) | null): Promise<RunOutcome> {
     const c = spec.candidate;
     const raw = c.harness === '' ? harnessPi : c.harness;
-    if (!isCandidateHarness(raw) || !supportsUsage(raw)) {
+    const facts = this.options.facts ?? harnessFacts;
+    const known = typeof raw === 'string' && Object.hasOwn(facts, raw);
+    if (!known || !supportsUsage(raw, facts)) {
       return { result: noResult(), err: new PfError('', `candidate ${candidateString(c)} cannot report token usage, so a task cannot start on it`) };
+    }
+    const taskRefusal = useRefusal(raw, 'task', facts);
+    if (taskRefusal) {
+      return { result: noResult(), err: new PfError('', `candidate ${candidateString(c)}: ${taskRefusal}`) };
     }
     if (signal.aborted) return { result: noResult(), err: new PfError('', 'context canceled') };
     const o = this.options;

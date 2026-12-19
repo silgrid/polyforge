@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
-import { candidateHarnesses, compareVersions, harnessFacts, satisfiesRange } from '@polyforge/contract';
+import { candidateHarnesses, compareVersions, harnessFacts, isCandidateHarness, satisfiesRange } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { object as record } from '@polyforge/contract';
 import type { Harness } from './store.ts';
@@ -34,7 +34,7 @@ const labels = Object.fromEntries(candidateHarnesses.map(id => [id, harnessFacts
  * The oldest supported release of each harness, within its major version (Pi 1.x, Claude Code 2.x): the adapters
  * are tested from Pi 1.4.0 on, and Claude Code 2.1.326 is the first that answers `get_context_usage`.
  */
-export const minimumHarnessVersions = { pi: '1.4.0', claude: '2.1.326' } as const;
+export const minimumHarnessVersions: Readonly<Record<Harness, string>> = { pi: '1.4.0', claude: '2.1.326' };
 /** The registries Settings names; any other choice is an https address of the owner's. */
 export const npmRegistries = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' } as const;
 const registryFile = 'harness-registry.json';
@@ -147,12 +147,21 @@ function npmFailure(error: unknown, spec: string, paths: readonly [string | unde
 type Package = { name: string; binary: string };
 const piPackage: Package = { name: '@earendil-works/pi-coding-agent', binary: 'dist/bundle/cli.js' };
 function packageFor(id: Harness): Package | undefined {
-  if (id === 'pi') return piPackage;
-  // The workstation runtime is Linux/glibc. Use the native package directly so
-  // the wrapper's postinstall script is unnecessary; it declares no command, so
-  // the service links ~/.local/bin/claude itself.
-  if (process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64')) {
-    return { name: `@anthropic-ai/claude-code-linux-${process.arch}`, binary: 'claude' };
+  switch (id) {
+    case 'pi': return piPackage;
+    case 'claude':
+      // The workstation runtime is Linux/glibc. Use the native package directly so
+      // the wrapper's postinstall script is unnecessary; it declares no command, so
+      // the service links ~/.local/bin/claude itself.
+      if (process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64')) {
+        return { name: `@anthropic-ai/claude-code-linux-${process.arch}`, binary: 'claude' };
+      }
+      return undefined;
+    default: {
+      const unhandled: never = id;
+      void unhandled;
+      return undefined;
+    }
   }
 }
 
@@ -181,10 +190,13 @@ type Installer = (target: { spec: string; registry: string; npm: string; path: s
 /** A release on the chosen registry: its version and the Node it asks for (engines.node). */
 type Release = { version: string; engines?: string };
 
-/** A stable release of the harness's major version (Pi 1.x, Claude Code 2.x). */
+const releaseMajor: Readonly<Record<Harness, string>> = { pi: '1', claude: '2' };
+
+/** A stable release of the harness's own major version (Pi 1.x, Claude Code 2.x); unknown ids are refused. */
 function releaseVersion(id: Harness, version: unknown): version is string {
-  return typeof version === 'string' && /^(1|2)\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/.test(version) &&
-    version.startsWith(id === 'pi' ? '1.' : '2.');
+  const major = releaseMajor[id];
+  if (!major || typeof version !== 'string') return false;
+  return new RegExp(`^${major}\\.(0|[1-9]\\d{0,3})\\.(0|[1-9]\\d{0,3})$`).test(version);
 }
 
 function supportedVersion(id: Harness, version: unknown): version is string {
@@ -231,8 +243,10 @@ function executableFile(candidate: string): string | undefined {
 }
 
 /** PF_STATION_PI / PF_STATION_CLAUDE name a harness the workstation does not manage (tests, development). */
+const overrideEnv: Readonly<Record<Harness, string>> = { pi: 'PF_STATION_PI', claude: 'PF_STATION_CLAUDE' };
 function overrideOf(id: Harness): string | undefined {
-  return (id === 'pi' ? process.env.PF_STATION_PI : process.env.PF_STATION_CLAUDE)?.trim() || undefined;
+  const name = overrideEnv[id];
+  return name ? process.env[name]?.trim() || undefined : undefined;
 }
 
 function overrideExecutable(override: string): string | undefined {
@@ -260,7 +274,16 @@ function cleanEnv(home: string, path = toolPath()): NodeJS.ProcessEnv {
     DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 }
 
-const versionArgs = (id: Harness) => id === 'pi' ? ['--offline', '--version'] : ['--version'];
+function versionArgs(id: Harness): readonly string[] {
+  switch (id) {
+    case 'pi': return ['--offline', '--version'];
+    case 'claude': return ['--version'];
+    default: {
+      const unhandled: never = id;
+      throw new Error(`Unsupported harness: ${String(unhandled)}`);
+    }
+  }
+}
 type VersionReply = { stdout: string } | { error: unknown };
 
 async function versionReply(id: Harness, bin: string, home: string, signal?: AbortSignal, timeoutMs = probeTimeoutMs,
@@ -273,7 +296,13 @@ async function versionReply(id: Harness, bin: string, home: string, signal?: Abo
 }
 
 function replyVersion(id: Harness, reply: VersionReply): string | undefined {
-  const version = /^(\d+\.\d+\.\d+)(?: \(Claude Code\))?$/.exec('stdout' in reply ? reply.stdout.trim() : '')?.[1];
+  const text = 'stdout' in reply ? reply.stdout.trim() : '';
+  let version: string | undefined;
+  switch (id) {
+    case 'pi': version = /^(\d+\.\d+\.\d+)$/.exec(text)?.[1]; break;
+    case 'claude': version = /^(\d+\.\d+\.\d+)(?: \(Claude Code\))?$/.exec(text)?.[1]; break;
+    default: return undefined;
+  }
   // A release older than the minimum is reported as such; anything else is no harness.
   return releaseVersion(id, version) ? version : undefined;
 }
@@ -506,6 +535,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   const separate = () => isAbsolute(home) && !conflictOf(prefix);
 
   const executable: HarnessExecutable = id => {
+    if (!isCandidateHarness(id)) return undefined;
     const override = overrideOf(id);
     if (override) return overrideExecutable(override);
     const bin = executableFile(command(id));
@@ -623,7 +653,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   function unmanaged(id: Harness) {
-    if (overrideOf(id)) return `This harness is set by ${id === 'pi' ? 'PF_STATION_PI' : 'PF_STATION_CLAUDE'}; manage it outside the workstation.`;
+    if (overrideOf(id)) return `This harness is set by ${overrideEnv[id]}; manage it outside the workstation.`;
     if (foreign(id)) return foreignInstall(id);
   }
 

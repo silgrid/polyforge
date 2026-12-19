@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { harnessFacts } from '@polyforge/contract';
 import { candidateString, conciseRule, taskProhibitedActions } from '../../src/harness/index.ts';
 import { ScratchDir, ScratchRawDir, ScratchTasksDir } from '@polyforge/workspace';
 import {
@@ -671,4 +672,14 @@ test('a wall cap with any non-transient outcome, or one reached while a model an
   }), ['pi:p/a', 'pi:p/b'], { sleep: async () => {} });
   const done2 = await waitState(m2, (await m2.spawn({ project: 'p', prompt: 'hi', max_duration_ns: 300e6 })).id, StateCapped);
   assert.equal(done2.error ?? '', '');
+});
+
+test('a task refuses a candidate whose harness facts deny task use', opts, async (t) => {
+  const facts = {
+    ...harnessFacts,
+    pi: { ...harnessFacts.pi, uses: { ...harnessFacts.pi.uses, task: false } },
+  };
+  const { m, terms } = await newTestManager(t, fakeRunner(() => ({ report: 'must not run', tokens: 1 })), ['pi:a/b'], { facts });
+  await assert.rejects(m.spawn({ project: 'p', prompt: 'hi' }), /does not support task/);
+  assert.equal(terms.length, 0);
 });

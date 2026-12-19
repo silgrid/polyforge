@@ -1,3 +1,4 @@
+import { harnessFacts } from '@polyforge/contract';
 import { claudeIsolationEnv } from '@polyforge/contract/host';
 // dispatch.ts: the runner half of the dispatch cases, judged against fake harness scripts
 // (never a real model), plus gate G6 (the task
@@ -10,6 +11,7 @@ import { claudeIsolationEnv } from '@polyforge/contract/host';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -440,4 +442,16 @@ test('TestTaskAgentHasNoControllingTerminal (the station on a pty: `script` give
   assert.ok(m, r.stdout);
   assert.notEqual(Number(m[1]), 0, 'precondition: the station runs on a terminal');
   assert.equal(Number(m[2]), 0, 'the task agent holds the station\'s controlling terminal');
+});
+
+test('a task refuses a harness whose facts deny task use before starting the process', opts, async (t) => {
+  const marker = join(await tempDir(t), 'ran');
+  const facts = {
+    ...harnessFacts,
+    pi: { ...harnessFacts.pi, uses: { ...harnessFacts.pi.uses, task: false } },
+  };
+  const r = await fakePi(t, `echo ran > '${marker}'\n`, { facts });
+  const out = await r.run(never, await piSpec(t, 100));
+  assert.match(out.err?.message ?? '', /does not support task/);
+  assert.equal(existsSync(marker), false);
 });

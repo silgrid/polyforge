@@ -65,6 +65,15 @@ test('the registered workspace list travels as an addition only', { timeout: 10_
   assert.deepEqual(env, { PATH: '/usr/bin', PF_STATION_WORKSPACES: '["/workspace/osp-ws"]' });
 });
 
+test('the workspace rules path travels as an addition only', { timeout: 10_000 }, () => {
+  assert.ok(isStepEnvPfName('PF_STEP_WORKSPACE_RULES'));
+  const env = stepEnv({
+    base: { PATH: '/usr/bin', PF_STEP_WORKSPACE_RULES: '/stale/AGENTS.md' },
+    additions: { PF_STEP_WORKSPACE_RULES: '/workspace/AGENTS.md' }, secrets: [],
+  });
+  assert.deepEqual(env, { PATH: '/usr/bin', PF_STEP_WORKSPACE_RULES: '/workspace/AGENTS.md' });
+});
+
 test('a task agent carries its scratch pair; an inherited copy never passes', { timeout: 10_000 }, () => {
   for (const name of ['PF_SCRATCH_DIR', 'PF_SCRATCH_RAW_DIR']) assert.ok(isStepEnvPfName(name), name);
   const env = stepEnv({

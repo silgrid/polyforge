@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { LaneHeader } from '@polyforge/contract';
+import type { HarnessUse, LaneHeader } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -11,7 +11,7 @@ import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox } from '@polyforge/messaging';
 import { configFile, UnmappedError } from '@polyforge/settings';
-import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Sessions, type TaskSlots } from '@polyforge/session/service';
+import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
@@ -49,7 +49,7 @@ export interface StationWiring {
     progress(hub: string, wi: string, data: unknown): unknown;
   };
   disabled(cwd: string): boolean;
-  available(harness: 'pi' | 'claude'): Promise<boolean>;
+  available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   threshold(): number;
   handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
 }

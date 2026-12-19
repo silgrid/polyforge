@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  appendEntrySafe, isPathSegment, pathUnder, polyforgeDataRoot, sameProcess, sessionIdOf, utf8Truncate, wakeSession,
+  appendEntrySafe, isPathSegment, pathUnder, polyforgeDataRoot, sameProcess, sessionIdOf, STEP_WORKSPACE_RULES_ENV, utf8Truncate,
+  wakeSession, workspaceRulesArgs,
 } from '../common.ts';
 import type { PiApi, PiContext, ToolResult, WakeTarget } from '../common.ts';
 import { GUARD_LINE_LIMIT, spawnGuarded } from './guard.ts';
@@ -192,6 +193,7 @@ export const POLICY_EXTENSION_PATH = fileURLToPath(new URL('../policy/index.ts',
  */
 export function childArgs(input: {
   sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string; policy?: string;
+  workspaceRules?: readonly string[];
 }): string[] {
   return [
     '--mode', 'rpc',
@@ -202,6 +204,7 @@ export function childArgs(input: {
     ...(input.model ? ['--model', input.model] : []),
     ...(input.thinking ? ['--thinking', input.thinking] : []),
     '--append-system-prompt', input.profile.systemPrompt,
+    ...(input.workspaceRules ?? []),
   ];
 }
 
@@ -526,11 +529,13 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     const launch = (childModel: SubagentModel | undefined): GuardedChild => {
       const model = childModel?.model ?? parentModel;
       const thinking = childModel ? childModel.thinking : params.childThinking ?? parentThinking();
+      const childCwd = params.worktree?.cwd ?? ctx.cwd;
+      const workspaceRules = workspaceRulesArgs(childCwd, env[STEP_WORKSPACE_RULES_ENV]);
       const child = spawnChild({
         command: invocation.command,
-        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking,
+        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking, workspaceRules,
           ...(env[POLICY_ENV] || env.PF_STEP_ACCESS ? { policy: POLICY_EXTENSION_PATH } : {}) })],
-        cwd: params.worktree?.cwd ?? ctx.cwd,
+        cwd: childCwd,
         env: childEnv(env, params.worktree?.cwd),
         graceMs: options.graceMs,
         onLine: line => run.rpc?.line(line),

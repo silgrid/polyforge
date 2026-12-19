@@ -9,7 +9,7 @@
 //
 // Tokens are numbers (Go int64; exact up to 2^53).
 
-import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
+import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { goFits, goShapeFits, goTrimSpace, type GoKind, type GoShape } from './gojson.ts';
 
 const harnessPi = 'pi';
@@ -20,8 +20,8 @@ const num = (value: unknown): number => typeof value === 'number' ? value : 0;
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
 /** Go SupportsUsage: whether a harness reports token usage on its streamed output. */
-export function supportsUsage(h: string): boolean {
-  return isCandidateHarness(h) && harnessFacts[h].features.usage;
+export function supportsUsage(h: string, facts: Readonly<Record<string, HarnessFacts>> = harnessFacts): boolean {
+  return Object.hasOwn(facts, h) && facts[h]?.features.usage === true;
 }
 
 // Go piUsage: pi reports the per-call components; the fresh part is uncached input, output and newly written cache.

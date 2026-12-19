@@ -67,13 +67,19 @@ of a return or wisdom of a release rule.
 The session driver launches a step with an allowlisted environment and a
 local dispatch token, not the AIHub key. Use the harness shell for project
 tools. The station does not capture a user's interactive shell environment.
-A session step reads the workspace `AGENTS.md` from its working directory:
-Pi steps load it natively while retaining their independent agent
-directory, skill and tool restrictions; Claude Code steps keep their
-isolation flags and receive the workspace rules once in the step brief.
-Repository-local `AGENTS.md` files are still read by the agent inside each
-repository. Global instructions in Settings are not loaded by steps or
-tasks.
+A session step reads the workspace `AGENTS.md` mapped to its project, not
+from the capsule working directory: the capsule lives under the station's
+data directory while the workspace is a separate mapped directory. Pi
+steps receive that file as an appended system prompt when Pi's native
+ancestor context loader does not already load it (avoiding duplicates),
+while retaining their independent agent directory, skill and tool
+restrictions; managed Pi subagents receive the same rules once. Claude
+Code steps keep their isolation flags and receive the workspace rules once
+in the step brief. Repository-local `AGENTS.md` files are still read by
+the agent inside each repository. Global instructions in Settings are not
+loaded by steps or tasks. Missing or empty workspace rules are skipped;
+an unreadable or over-limit workspace rules file fails visibly instead of
+being ignored.
 A step can use `pf step recall`, `pf step remember`, `pf step memory`,
 `pf step note`, `pf step followup`, `pf step env deploy` and the granted
 hub operations in its own scope. Send a question to the project butler,
@@ -91,6 +97,7 @@ header keys.
 | `PF_STEP` | Step ID. |
 | `PF_ROUND` | Dispatch round. |
 | `PF_STATION_WORKSPACES` | Registered workspace paths (JSON array) for sub-agent worktree isolation. |
+| `PF_STEP_WORKSPACE_RULES` | Absolute path of the mapped workspace `AGENTS.md`; a Pi step and its managed subagents append it when the native ancestor loader does not already read it. |
 | `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. |
 
 The deploy procedure uses the connection's protocol names (Cell means hub).

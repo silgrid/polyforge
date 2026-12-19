@@ -359,3 +359,11 @@ test('a failure\'s detail keeps the last 40 lines with credentials and private p
     'Authorization: Bearer ***', 'npm_*** in text', 'at ~/.local/lib and <临时目录>/cache',
   ].join('\n'));
 });
+
+test('an unknown harness id resolves to no executable instead of borrowing another harness', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'harness-unknown-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const harnesses = createHarnesses({ workspace: dir });
+  t.after(() => harnesses.close());
+  assert.equal(harnesses.executable('antigravity' as never), undefined);
+});

@@ -15,15 +15,47 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
 /** The host protocol version both extensions speak (PROTOCOL.md). */
 export const PROTOCOL_VERSION = 2;
 /** The registered workspace paths the host hands Pi, as a JSON array, for worktree isolation. */
 export const WORKSPACES_ENV = 'PF_STATION_WORKSPACES';
+/** The workspace AGENTS.md path a Pi step and its subagents append when the native loader does not already see it. */
+export const STEP_WORKSPACE_RULES_ENV = 'PF_STEP_WORKSPACE_RULES';
+const CONTEXT_CANDIDATES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'] as const;
+
+/** Whether Pi's native context-file loader walking up from `cwd` would read `rulesPath`. */
+export function piLoadsContextFile(cwd: string, rulesPath: string): boolean {
+  const target = resolve(rulesPath);
+  let dir = resolve(cwd);
+  while (true) {
+    let found: string | undefined;
+    for (const name of CONTEXT_CANDIDATES) {
+      const file = join(dir, name);
+      try {
+        if (statSync(file).isFile()) { found = resolve(file); break; }
+      } catch { /* absent candidate */ }
+    }
+    if (found === target) return true;
+    const parent = dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
+/** Pi arguments that deliver the workspace rules once without duplicating natively loaded ancestor files. */
+export function workspaceRulesArgs(cwd: string, rulesPath: string | undefined): string[] {
+  if (!rulesPath) return [];
+  const target = resolve(rulesPath);
+  try {
+    if (!statSync(target).isFile()) return [];
+  } catch { return []; }
+  return piLoadsContextFile(cwd, target) ? [] : ['--append-system-prompt', target];
+}
 /** The extensions' own version, reported in the handshake. */
 export const EXTENSION_VERSION = '2.0.0';
 

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitStderr, runGit } from '../taskrepo/index.ts';
-import { cleanupDispatch, conciseRule, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
+import { cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { Mailbox, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
@@ -42,20 +42,28 @@ export type StartOptions = {
   sessionHarness?(id: string): Harness | undefined;
 };
 
+type WorkspaceRules = { readonly path: string; readonly content: string };
 const maxWorkspaceRulesBytes = 256 * 1024;
 
-/** The workspace AGENTS.md delivered once in a Claude step brief; absent, unreadable or oversized files add nothing. */
-function workspaceRules(options: StartOptions, project: string, harness: Harness | undefined): string | undefined {
-  if (harness !== 'claude') return undefined;
+/** Reads the mapped workspace AGENTS.md: absent or blank rules are skipped; read failures and oversize files are visible errors. */
+function workspaceRules(options: StartOptions, project: string): WorkspaceRules | undefined {
   const workspace = options.workspaceOf?.(project);
   if (!workspace) return undefined;
   const path = join(workspace, 'AGENTS.md');
-  try {
-    const stat = statSync(path);
-    if (!stat.isFile() || stat.size === 0 || stat.size > maxWorkspaceRulesBytes) return undefined;
-    const content = readFileSync(path, 'utf8').trim();
-    return content ? `# Workspace rules (${path})\n\n${content}` : undefined;
-  } catch { return undefined; }
+  let info;
+  try { info = statSync(path); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new Error(`Cannot read workspace rules ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!info.isFile()) throw new Error(`Workspace rules ${path} is not a regular file`);
+  if (info.size > maxWorkspaceRulesBytes) throw new Error(`Workspace rules ${path} exceeds ${maxWorkspaceRulesBytes} bytes`);
+  if (info.size === 0) return undefined;
+  let content: string;
+  try { content = readFileSync(path, 'utf8'); } catch (error) {
+    throw new Error(`Cannot read workspace rules ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!content.trim()) return undefined;
+  return { path, content };
 }
 function stepCandidate(options: StartOptions, run: Run, step: string, explicit?: string): Pick<Start, 'harness' | 'requested'> {
   const project: ProjectSettings = run.settings;
@@ -232,8 +240,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (resume && model !== undefined) throw new Error('Cannot set --model on --resume');
     const candidate = resume ? undefined : stepCandidate(options, run, step, model);
     const selectedHarness = resume ? options.sessionHarness?.(previous!) : candidate!.harness;
-    const rules = workspaceRules(options, run.lane.project, selectedHarness);
-    const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), rules, `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
+    const rules = workspaceRules(options, run.lane.project);
+    const ruleText = selectedHarness === 'claude' && rules ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
+    const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), ruleText, `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
     const settings = (run.settings as ProjectSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     const access = sessionAccess(spec.access);
@@ -241,7 +250,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const dispatch = options.dispatch(wi, step, run.round + 1, spec.hub ?? { verbs: [] });
     const { commandPath, stationPath, stepAgent, language } = dispatch;
     const profile: Dispatch = { kind: 'step', access, capsuleDir: cwd, commandPath, stationPath, stepAgent, env: {
-      ...dispatch.env, PF_WI_ID: wi, PF_CAPSULE: cwd, PF_LANE_DIR: lane, PF_STEP: step,
+      ...dispatch.env, ...(selectedHarness === 'pi' && rules ? { [STEP_WORKSPACE_RULES_ENV]: rules.path } : {}),
+      PF_WI_ID: wi, PF_CAPSULE: cwd, PF_LANE_DIR: lane, PF_STEP: step,
       PF_ROUND: String(run.round + 1), ...Object.fromEntries(params),
     } };
     let startupExit: string | undefined;

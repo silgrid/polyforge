@@ -21,7 +21,7 @@ import { watchTurn, type TurnLimits, type WatchEvent } from './src/service/watch
 import { classifyExitFacts } from './src/task/classify.ts';
 import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
-import { createHarnessRegistry } from './src/harness/registry.ts';
+import { createHarnessRegistry, type HarnessFactsTable } from './src/harness/registry.ts';
 
 export type { Adapter, ImageAttachment, RuntimeInput, Runtime } from './src/adapters/types.ts';
 export type { Harness, Session, ButlerSessionKey } from './src/store.ts';
@@ -38,7 +38,7 @@ export { piOutputLimit, piTranscriptRows, removePiBackground } from './src/pi-ba
 export { steerMessage } from './src/pi-steer.ts';
 export { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './src/pi-worktree.ts';
 export { linkSessionSkills, skillIssue } from './src/session-skills.ts';
-export { polyforgeDataRoot } from './src/pi-extensions/common.ts';
+export { polyforgeDataRoot, STEP_WORKSPACE_RULES_ENV } from './src/pi-extensions/common.ts';
 export type { Dispatch } from './src/driver.ts';
 export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
@@ -60,7 +60,7 @@ export { stepEnvVars, reapOrphans } from './src/runtime/proc/index.ts';
 export { claudeConfigDir, stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
 export { type TurnLimits };
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
-export { createHarnessRegistry, resolveHarness } from './src/harness/registry.ts';
+export { createHarnessRegistry, resolveHarness, useRefusal } from './src/harness/registry.ts';
 export { stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { journalBytes, journalEvents } from './src/host.ts';
 export { SessionStore } from './src/store.ts';
@@ -91,6 +91,8 @@ export type SessionOptions = {
   onKilled?(): void;
   onBackground?(session: Session, task: BackgroundTask): void;
   publish?(topic: `session/${string}`, kind: 'session.row' | WatchEvent, data: Record<string, unknown>): void;
+  /** Test-injected harness facts table; the production table is the closed set from @polyforge/contract. */
+  facts?: HarnessFactsTable;
   /** The workspace registry facts the session routes check (placement P17; the station passes its registry). */
   workspaces?: {
     of(cwd: string): string | undefined;
@@ -137,7 +139,7 @@ export async function cleanupDispatch(wiID: string, env: Dispatch['env']) {
 
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
-  const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters);
+  const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -332,7 +334,9 @@ export function sessions(options: SessionOptions) {
   async function run(_principal: Principal, input: Task, signal = new AbortController().signal) {
     const { harness, cwd, requested, text, maxTokens = 0 } = input;
     signal.throwIfAborted();
-    const launch = await options.adapters[harness].taskLaunch?.();
+    const resolved = harnessRegistry.resolve(harness, 'task');
+    if (!resolved.ok) throw new PfError('', resolved.refusal);
+    const launch = await resolved.adapter.taskLaunch?.();
     if (!launch?.binary) throw new PfError('', 'Task harness unavailable.');
     const model = requested?.model;
     const candidate = { harness, model: model?.provider ? `${model.provider}/${model.id}` : model?.id ?? '', effort: requested?.effort ?? '' };

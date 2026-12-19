@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { harnessFacts } from '@polyforge/contract';
 import { sessions, type Adapter, type RuntimeInput } from '@polyforge/session/service';
 
 const principal = { kind: 'butler' } as const;
@@ -59,4 +60,23 @@ test('a step delivers and resumes on one durable timeline without persisting its
   assert.match(JSON.stringify(page.rows), /continued/);
   assert.match(JSON.stringify(next.history(principal, { id, before: page.before })), /first/);
   next.stop(principal, { id });
+});
+
+test('task admission refuses a harness whose facts deny task use before taskLaunch', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-task-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let launches = 0;
+  const adapter: Adapter = {
+    available: async () => true,
+    taskLaunch: async () => { launches++; return { binary: process.execPath }; },
+    async start() { throw new Error('task admission should refuse before start'); },
+  };
+  const facts = {
+    ...harnessFacts,
+    claude: { ...harnessFacts.claude, uses: { ...harnessFacts.claude.uses, task: false } },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter }, facts });
+  await assert.rejects(service.tasks.run(principal, { harness: 'claude', cwd: state, env: {}, text: 'x' }),
+    /does not support task/);
+  assert.equal(launches, 0);
 });

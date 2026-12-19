@@ -30,7 +30,9 @@ static capabilities are declared once in `harnessFacts`
 (`packages/contract/src/candidate.ts`). Runtime lookup is
 `resolveHarness` in `packages/session/src/harness/registry.ts`: an unknown
 id, an unsupported use or a missing adapter is refused instead of falling
-back to another harness. The build registers the closed set `pi` and
+back to another harness. Task admission checks the `task` use and usage
+facts before starting a task process, and butler selection only chooses a
+harness whose facts allow `butler`. The build registers the closed set `pi` and
 `claude`; adding another harness needs its facts, adapters, protocol
 parsers/translators, task and draft implementations, environment and
 permission rules, settings and UI wiring, installation and login support,

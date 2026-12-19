@@ -186,3 +186,10 @@ test('a message keeps the history row it names, and a user message the send it e
   assert.deepEqual(message({ role: 'assistant', content: '好', entryId: 'row-2', requestId: 'send-1' }), { role: 'assistant', text: '好', entryId: 'row-2' });
   assert.deepEqual(message({ role: 'user', content: '看一下', entryId: '../x', requestId: 'a'.repeat(129) }), { role: 'user', text: '看一下' });
 });
+
+test('runtimeCapability never borrows Claude availability for an unknown harness', () => {
+  const unsupported = runtimeCapability('antigravity' as never, 'unavailable');
+  assert.ok(unsupported);
+  assert.match(unsupported, /未知 Harness/);
+  assert.doesNotMatch(unsupported, /Claude Code/);
+});

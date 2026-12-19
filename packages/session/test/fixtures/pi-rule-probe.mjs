@@ -2,7 +2,7 @@
 // A Node stand-in for Pi that records the launch facts this suite checks (argv, selected environment, cwd and
 // readable marker files) and speaks the small RPC, task and draft protocols the host expects. It never contacts a
 // provider or reads credentials.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -22,9 +22,17 @@ for (const path of ['AGENTS.md', '../../AGENTS.md', '../../../../AGENTS.md']) {
   try { markers[path] = readFileSync(resolve(cwd, path), 'utf8').trim(); }
   catch { markers[path] = null; }
 }
-const envNames = ['HOME', 'PI_CODING_AGENT_DIR', 'PF_STEP', 'POLYFORGE_SUBAGENT', 'PF_STATION_SESSION', 'CLAUDE_CONFIG_DIR'];
+const appendSystemPrompt = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] !== '--append-system-prompt') continue;
+  const value = args[i + 1];
+  let content = null;
+  try { if (value && existsSync(resolve(value))) content = readFileSync(resolve(value), 'utf8'); } catch { /* literal text */ }
+  appendSystemPrompt.push({ value, content });
+}
+const envNames = ['HOME', 'PI_CODING_AGENT_DIR', 'PF_STEP', 'PF_STEP_WORKSPACE_RULES', 'POLYFORGE_SUBAGENT', 'PF_STATION_SESSION', 'CLAUDE_CONFIG_DIR'];
 const env = Object.fromEntries(envNames.map(name => [name, process.env[name] ?? null]));
-appendFileSync(join(cwd, '.pi-rule-probe.jsonl'), JSON.stringify({ argv: args, cwd, env, markers }) + '\n');
+appendFileSync(join(cwd, '.pi-rule-probe.jsonl'), JSON.stringify({ argv: args, cwd, env, markers, appendSystemPrompt }) + '\n');
 
 const oneShot = args.includes('-p') && args.includes('--no-session');
 if (oneShot) {

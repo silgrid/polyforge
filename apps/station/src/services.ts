@@ -3,7 +3,8 @@ import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, type Guard, type runTools } from '@polyforge/execution';
 import { createMailbox, type MailNetwork, type Project } from '@polyforge/messaging';
-import { sessions, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
+import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
+import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
 import { bindEventSources } from './events.ts';
@@ -66,7 +67,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   return { bus, sessions: service, slots, mailbox, hub, hubs, sources, reconcile, log,
     disabled: (_cwd: string) => false, threshold: () => 600_000,
-    available: (harness: Harness) => options.adapters[harness].available(),
+    available: async (harness: Harness, use: HarnessUse = 'butler') => {
+      if (useRefusal(harness, use, options.facts)) return false;
+      return await options.adapters[harness]?.available() ?? false;
+    },
     handbook: undefined as ReturnType<typeof butlerPf>['handbook'] | undefined };
 }
 export type StationServices = ReturnType<typeof stationServices>;

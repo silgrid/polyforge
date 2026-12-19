@@ -63,11 +63,11 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return stopped;
     }
     async function select() {
-      if (!config.models?.length) return await station.available('pi') ? { harness: 'pi' as const, requested: undefined } : undefined;
+      if (!config.models?.length) return await station.available('pi', 'butler') ? { harness: 'pi' as const, requested: undefined } : undefined;
       let catalog: ReturnType<typeof piCatalog> | undefined;
       for (const candidate of config.models) {
         const pick = candidatePicks(candidate);
-        if (!pick || !await station.available(pick.harness).catch(() => false)) continue;
+        if (!pick || !await station.available(pick.harness, 'butler').catch(() => false)) continue;
         if (pick.harness === 'pi') {
           if (catalog === undefined) catalog = piCatalog(await readPi(cwd, createHarnesses({ workspace: cwd }).executable('pi')));
           const model = pick.requested.model!;
