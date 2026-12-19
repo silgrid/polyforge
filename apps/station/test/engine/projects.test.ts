@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
+import { harnessFacts, type Catalog, type HarnessFacts } from '@polyforge/contract';
 import { Guard } from '@polyforge/execution';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -24,6 +24,7 @@ async function setup(t: TestContext, models: string[], ready = false, butler = {
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
     beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean;
     piAvailable?: boolean; antigravityAvailable?: boolean;
+    antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>);
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
@@ -74,8 +75,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     },
   };
   const logs: string[] = [];
+  const antigravityCatalog = extra?.antigravityCatalog;
   const adapters = { pi, claude: { ...pi, available: async () => extra?.claudeAvailable === true },
-    antigravity: { ...pi, available: async () => extra?.antigravityAvailable === true } };
+    antigravity: { ...pi, available: async () => extra?.antigravityAvailable === true,
+      ...(antigravityCatalog !== undefined ? { catalog: async (): Promise<Catalog | null> =>
+        typeof antigravityCatalog === 'function' ? await antigravityCatalog() : antigravityCatalog } : {}) } };
   let served: ReturnType<typeof createStation> | undefined;
   const station = extra?.viaCreateStation
     ? (served = createStation(readConfig({
@@ -225,15 +229,42 @@ test('project startup skips unavailable candidates and matches provider in the w
   assert.equal(children.length, 1);
 });
 
-test('no chain keeps the Pi default, and an unavailable Antigravity candidate does not block later ones', async t => {
-  const none = await setup(t, [], false, { auto_start: false }, { piAvailable: false, claudeAvailable: true });
+test('no chain keeps the Pi default only when Pi is available, and an unavailable Antigravity candidate does not block later ones', async t => {
+  const unavailable = await setup(t, [], false, { auto_start: false }, { piAvailable: false, claudeAvailable: true });
+  assert.equal(unavailable.row.view().state, 'no-model');
+  assert.equal(unavailable.row.view().sessionId, undefined);
+  assert.equal(unavailable.station.sessions.store.sessions.size, 0);
+  assert.equal(unavailable.children.length, 0);
+  const none = await setup(t, [], false, { auto_start: false }, { piAvailable: true, claudeAvailable: true });
   assert.equal(none.row.view().harness, 'pi');
   assert.equal(none.row.view().state, 'running');
+  assert.equal(none.children.length, 1);
   const chain = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_start: false },
     { antigravityAvailable: false });
   assert.equal(chain.row.view().harness, 'pi');
   assert.equal(chain.row.view().model, 'local/small');
   assert.equal(chain.row.view().state, 'running');
+});
+
+test('project startup skips a delisted Antigravity model, keeps a listed one, and treats an unreadable catalog as unknown', async t => {
+  const models = [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }];
+  const skipped = await setup(t, ['antigravity:gemini-removed', 'pi:local/small'], false, { auto_start: false },
+    { antigravityAvailable: true, antigravityCatalog: { models } });
+  assert.equal(skipped.row.view().harness, 'pi');
+  assert.equal(skipped.row.view().model, 'local/small');
+  assert.equal(skipped.row.view().state, 'running');
+  assert.equal(skipped.children.length, 1);
+  const listed = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_start: false },
+    { antigravityAvailable: true, antigravityCatalog: { models } });
+  assert.equal(listed.row.view().harness, 'antigravity');
+  assert.equal(listed.row.view().model, 'gemini-4-neon-low');
+  assert.equal(listed.row.view().state, 'running');
+  assert.equal(listed.children.length, 1);
+  const temporary = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_start: false },
+    { antigravityAvailable: true, antigravityCatalog: () => { throw new Error('catalog probe temporarily unavailable'); } });
+  assert.equal(temporary.row.view().harness, 'antigravity');
+  assert.equal(temporary.row.view().state, 'running');
+  assert.equal(temporary.children.length, 1);
 });
 
 test('project shutdown waits for the butler process to exit', async t => {

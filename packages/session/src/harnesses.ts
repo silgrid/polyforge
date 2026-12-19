@@ -329,6 +329,9 @@ function supportedAgyVersion(version: unknown): version is string {
     compareVersions(version, minimumAgyVersion) >= 0;
 }
 
+const agyTooOld = (version: string) => `已安装的 Antigravity ${version} 低于最低支持版本 ${minimumAgyVersion}。`;
+const agyUnreported = 'Antigravity 的命令没有报告受支持的版本。';
+
 function replyVersion(id: Harness, reply: VersionReply): string | undefined {
   const text = 'stdout' in reply ? reply.stdout.trim() : '';
   let version: string | undefined;
@@ -756,8 +759,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     }
     const present = Boolean(bin) || Boolean(lstatSync(agyCommandPath(), { throwIfNoEntry: false })) ||
       lookPathSync(agyCommand, env.PATH ?? '') !== null;
-    const failure = agyFailure ?? (version ? { error: `已安装的 Antigravity ${version} 低于最低支持版本 ${minimumAgyVersion}。` }
-      : present ? { error: 'Antigravity 的命令没有报告受支持的版本。' } : undefined);
+    const failure = agyFailure ?? (version ? { error: agyTooOld(version) } : present ? { error: agyUnreported } : undefined);
     return failure ? { id: antigravityId, command: agyCommand, state: 'failed', ...(source ? { source } : {}), ...failure }
       : { id: antigravityId, command: agyCommand, state: 'missing', ...(source ? { source } : {}) };
   }
@@ -991,8 +993,10 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     const agyPath = executable(antigravityId);
     if (agyPath) {
       const version = await agyVersionOf(agyPath);
-      Object.assign(agy, { found: true, path: agyPath, ...(version ? { version } : {}),
-        min_version: minimumAgyVersion, verified: supportedAgyVersion(version) });
+      const supported = supportedAgyVersion(version);
+      const versionError = supported ? undefined : version ? agyTooOld(version) : agyUnreported;
+      Object.assign(agy, { found: true, path: agyPath, ...(version ? { version } : {}), min_version: minimumAgyVersion,
+        verified: supported, ...(versionError ? { version_error: versionError } : {}) });
     }
     return { pi: omitEmpty(pi), claude: omitEmpty(cl), antigravity: omitEmpty(agy) };
   }

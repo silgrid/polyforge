@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { sameModel } from '@polyforge/contract';
+import { sameModel, type Catalog } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -66,8 +66,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return stopped;
     }
     async function select() {
-      if (!config.models?.length) return { harness: 'pi' as const, requested: undefined };
+      if (!config.models?.length) return await station.available('pi', 'butler') ? { harness: 'pi' as const, requested: undefined } : undefined;
       let catalog: ReturnType<typeof piCatalog> | undefined;
+      let agyCatalog: Catalog | null | undefined;
       for (const candidate of config.models) {
         const pick = candidatePicks(candidate);
         if (!pick || !await station.available(pick.harness, 'butler').catch(() => false)) continue;
@@ -75,6 +76,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           if (catalog === undefined) catalog = piCatalog(await readPi(cwd, createHarnesses({ workspace: cwd }).executable('pi')));
           const model = pick.requested.model!;
           if (catalog && !catalog.models.some(m => m.id === model.id && (!model.provider || m.provider === model.provider))) continue;
+        }
+        if (pick.harness === 'antigravity') {
+          if (agyCatalog === undefined) agyCatalog = station.catalog ? await station.catalog(pick.harness, cwd).catch(() => null) : null;
+          if (agyCatalog && !agyCatalog.models.some(m => sameModel(m, pick.requested.model))) continue;
         }
         return pick;
       }

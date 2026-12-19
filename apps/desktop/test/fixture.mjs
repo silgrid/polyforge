@@ -329,7 +329,7 @@ export function createFixture({ tls, assets } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
   let projectsHub; // 设置 → 项目 (createProjectsHub)
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
-  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
+  let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
@@ -365,6 +365,7 @@ export function createFixture({ tls, assets } = {}) {
     for (const page of streams?.values() ?? []) page.response.end();
     eventFailures = 0;
     offline = false;
+    outageRejected = [];
     streams = new Map();
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
@@ -1065,8 +1066,10 @@ export function createFixture({ tls, assets } = {}) {
         projectsHub.mutate(input ?? {});
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/outage' && method === 'GET') return json(response, { offline, rejected: outageRejected });
       if (pathname === '/__fixture/outage' && method === 'POST') {
         offline = input.offline;
+        if (offline) outageRejected = [];
         if (input.missedText) rows.get(input.id).context.push(assistant(input.missedText));
         return json(response, { ok: true });
       }
@@ -1076,7 +1079,12 @@ export function createFixture({ tls, assets } = {}) {
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
-        if (offline) return json(response, { error: 'Fixture workstation unavailable' }, 503);
+        if (offline) {
+          outageRejected.push(`${method} ${pathname}`);
+          response.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
+          response.end('Fixture workstation unavailable');
+          return;
+        }
         // The workstation's browser login (service/station.ts, auth.ts): only the session cookie authenticates.
         const auth = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
         if (pathname === '/api/version') return json(response, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' });

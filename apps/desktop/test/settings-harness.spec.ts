@@ -195,7 +195,8 @@ test('paired device: Antigravity mounts and switches with zero agy account/login
     antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
   await page.goto('/');
   await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: new URL(page.url()).origin }]);
-  await page.route('**/api/web-auth', route => route.request().method() === 'GET'
+  let offline = false;
+  await page.route('**/api/web-auth', route => route.request().method() === 'GET' && !offline
     ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
   const forbidden: string[] = [];
   await page.route(url => ['/api/settings/agy-account', '/api/settings/agy-login'].includes(url.pathname), route => {
@@ -225,10 +226,22 @@ test('paired device: Antigravity mounts and switches with zero agy account/login
   await harnessButton(page, 'Antigravity').click();
   await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
     .toContainText('请在主机电脑上操作 Antigravity 登录');
-  // A host outage and recovery without a reload keeps the page silent on agy account/login/install/update.
+  // A host outage the page actually meets: refresh fails, the connection bar reports the outage, the probe reconnects
+  // when the host is back, and a refresh reads again — no reload, no agy account/login/install/update request.
+  offline = true;
   expect((await page.request.post('/__fixture/outage', { data: { offline: true } })).ok()).toBe(true);
-  expect((await page.request.post('/__fixture/outage', { data: { offline: false } })).ok()).toBe(true);
   await pageRefresh(page).click();
+  await expect.poll(async () => (await (await page.request.get('/__fixture/outage')).json()).rejected)
+    .toContain('GET /api/harnesses');
+  await expect(detail(page).getByText('无法读取 Harness 安装状态。')).toBeVisible();
+  await expect(page.locator('.connection-bar[data-phase="down"]')).toContainText('网络断开，正在重连…', { timeout: 12_000 });
+  offline = false;
+  expect((await page.request.post('/__fixture/outage', { data: { offline: false } })).ok()).toBe(true);
+  await expect(page.locator('.connection-bar[data-phase="restored"]')).toContainText('已重新连接', { timeout: 10_000 });
+  await expect(pageRefresh(page)).toBeEnabled({ timeout: 10_000 });
+  await pageRefresh(page).click();
+  await expect(detail(page).getByText('无法读取 Harness 安装状态。')).toHaveCount(0);
+  await expect(pageRefresh(page)).not.toHaveAttribute('aria-busy', 'true');
   await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
     .toContainText('请在主机电脑上操作 Antigravity 登录');
   expect(forbidden).toEqual([]);

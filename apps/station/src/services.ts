@@ -383,6 +383,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (useRefusal(harness, use, options.facts)) return false;
       try { return await options.adapters[harness]?.available() ?? false; } catch { return false; }
     },
+    catalog: async (harness: Harness, cwd: string) => {
+      try { return await options.adapters[harness]?.catalog?.(cwd) ?? null; } catch { return null; }
+    },
     handbook: undefined as ReturnType<typeof butlerPf>['handbook'] | undefined };
 }
 export type StationServices = ReturnType<typeof stationServices>;

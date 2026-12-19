@@ -398,6 +398,7 @@ test('Antigravity override, PATH minimum and adapter availability share one effe
   const workspace = join(root, 'workspace');
   const home = join(root, 'home');
   const pathBin = join(root, 'path-bin');
+  const cell = { piBin: '/nonexistent/pi', claudeBin: '/nonexistent/claude', harnessRoot: join(root, 'harness-root'), profile: '' };
   await Promise.all([mkdir(workspace), mkdir(home), mkdir(pathBin)]);
   await writeFile(join(pathBin, 'agy'), '#!/bin/sh\nprintf "1.5.30\\n"\n', { mode: 0o755 });
   const old = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: pathBin } });
@@ -407,6 +408,9 @@ test('Antigravity override, PATH minimum and adapter availability share one effe
   assert.equal(await old.ready('antigravity'), false);
   const oldAdapter = createAntigravityAdapter(() => old.executable('antigravity'), () => old.ready('antigravity'));
   assert.equal(await oldAdapter.available(), false);
+  const oldFacts = (await old.statuses(cell)).antigravity;
+  assert.deepEqual([oldFacts.found, oldFacts.version, oldFacts.version_error, oldFacts.verified, oldFacts.min_version],
+    [true, '1.5.30', '已安装的 Antigravity 1.5.30 低于最低支持版本 1.5.31。', undefined, '1.5.31']);
   await assert.rejects(oldAdapter.start({ id: 'old', cwd: workspace, stateDir: join(root, 'old-state'), access: undefined,
     onEvent() {}, onExit() {} }), /not available/);
 
@@ -422,8 +426,33 @@ test('Antigravity override, PATH minimum and adapter availability share one effe
   assert.equal(await overridden.ready('antigravity'), true);
   const adapter = createAntigravityAdapter(() => overridden.executable('antigravity'), () => overridden.ready('antigravity'));
   assert.equal(await adapter.available(), true);
+  const overrideFacts = (await overridden.statuses(cell)).antigravity;
+  assert.deepEqual([overrideFacts.version, overrideFacts.verified, overrideFacts.version_error], ['1.5.40', true, undefined]);
   await overridden.update('antigravity', () => {});
   const updated = await overridden.antigravity.status();
   assert.equal(updated.updateStatus, 'failed');
   assert.match(updated.error ?? '', /PF_STATION_AGY/);
+  const lowOverride = join(root, 'override-1.5.30');
+  await writeFile(lowOverride, '#!/bin/sh\nprintf "agy 1.5.30\\n"\n', { mode: 0o755 });
+  process.env.PF_STATION_AGY = lowOverride;
+  const oldOverride = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: pathBin } });
+  t.after(() => oldOverride.close());
+  assert.deepEqual(await oldOverride.antigravity.status(), { id: 'antigravity', command: 'agy', state: 'failed',
+    source: 'external', error: '已安装的 Antigravity 1.5.30 低于最低支持版本 1.5.31。' });
+  assert.equal(await oldOverride.ready('antigravity'), false);
+  const oldOverrideAdapter = createAntigravityAdapter(() => oldOverride.executable('antigravity'), () => oldOverride.ready('antigravity'));
+  assert.equal(await oldOverrideAdapter.available(), false);
+  const lowFacts = (await oldOverride.statuses(cell)).antigravity;
+  assert.deepEqual([lowFacts.found, lowFacts.version, lowFacts.version_error, lowFacts.verified],
+    [true, '1.5.30', '已安装的 Antigravity 1.5.30 低于最低支持版本 1.5.31。', undefined]);
+  const broken = join(root, 'broken-agy');
+  await writeFile(broken, '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+  process.env.PF_STATION_AGY = broken;
+  const unreadable = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: pathBin } });
+  t.after(() => unreadable.close());
+  assert.equal((await unreadable.antigravity.status()).state, 'failed');
+  assert.equal(await unreadable.ready('antigravity'), false);
+  const badFacts = (await unreadable.statuses(cell)).antigravity;
+  assert.deepEqual([badFacts.found, badFacts.version, badFacts.version_error],
+    [true, undefined, 'Antigravity 的命令没有报告受支持的版本。']);
 });

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { harnessFacts, type HarnessUse, type LaneHeader } from '@polyforge/contract';
+import { harnessFacts, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -51,6 +51,8 @@ export interface StationWiring {
   disabled(cwd: string): boolean;
   workspaceState?(cwd: string): 'active' | 'disabled' | 'deleted';
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
+  /** The harness's reported model catalog, when its adapter can probe one (null: unavailable right now). */
+  catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
   directReplies?: DirectReplies;
   threshold(): number;
   handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
