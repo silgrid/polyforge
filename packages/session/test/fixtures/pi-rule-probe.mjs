@@ -79,4 +79,3 @@ for await (const line of lines) {
     respond({});
   }
 }
-
