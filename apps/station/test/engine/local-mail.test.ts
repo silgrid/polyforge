@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
-import { Guard, Slots, ownerAnswers, ownerReply } from '@polyforge/execution';
+import { Guard, Slots, consumeOwnerAnswer, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
 import { localAction, localUserContext } from '../../src/local.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -501,10 +501,15 @@ async function stepWorld(t: TestContext, name: string) {
   const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = station.sessions.store.stage('pi', state, undefined, undefined, 'step').publish();
   const root = join(state, 'cell');
-  const guard = new Guard({ root, hub: 'demo', bus: station.bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
-    stepTimeoutMs: 60_000, stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
+  function fresh() {
+    const guard: Guard = new Guard({ root, hub: 'demo', bus: station.bus, slots: station.slots,
+      stepTimeoutMs: 60_000, stop: async (_, id, cause) => tools.close(id, cause), pendingwrites: { enqueue: async () => {} } });
+    const tools = runTools({ root, hub: 'demo', guard, sessions: station.sessions, mailbox: station.mailbox });
+    return guard;
+  }
+  const guard = fresh();
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await guard.close(); await rm(state, { recursive: true, force: true }); });
-  return { prompts, state, station, session, root, guard };
+  return { prompts, state, station, session, root, guard, fresh };
 }
 
 test('station restart replays one directly resumed formal answer before brief, keeps ordinary mail failed and is idempotent', async t => {
@@ -547,6 +552,8 @@ test('formal answers for an ended or changed Step stay with execution without an
   for (const [i, decision] of [
     { action: 'next' as const, target: 'review', why: 'next' },
     { action: 'done' as const, why: 'done' },
+    { action: 'park' as const, why: 'park' },
+    undefined,
   ].entries()) {
     const { prompts, station, session, root, guard } = await stepWorld(t, `formal-end-${i}`);
     await guard.open('wi', restartLane, {});
@@ -554,13 +561,62 @@ test('formal answers for an ended or changed Step stay with execution without an
     const id = `formal-end-${i}`;
     await station.mailbox.ingest(restartMail(session.id, id, 'FORMAL_END'));
     await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
-    await guard.apply('wi', { ...decision, kind: 'decision' }, guard.get('wi'));
     station.bindExecutionCell('demo', { root });
     station.hubs.set('demo', { root, guard, projects: { rows: new Map() }, projectOf: () => undefined, turnLimits: () => ({}) } as never);
     await station.mailbox.recover();
+    assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'pending');
+    if (decision) await guard.apply('wi', { ...decision, kind: 'decision' }, guard.get('wi'));
+    else await guard.apply('wi', { kind: 'step.started', step: 'fix', session: 'new-instance' });
     assert.deepEqual(ownerAnswers(root, 'wi').map(a => [a.id, a.text, a.state]), [[id, 'FORMAL_END', 'pending']]);
     assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'failed');
     assert.equal((await station.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
     assert.deepEqual(prompts, []);
+  }
+});
+
+test('a recorded answer completes the interrupted close without a second Step delivery', async t => {
+  const { prompts, station, session, root, guard } = await stepWorld(t, 'recorded');
+  await guard.open('wi', restartLane, {});
+  await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+  for (const id of ['pending', 'consumed']) {
+    const mail = restartMail(session.id, id, id);
+    await station.mailbox.ingest(mail);
+    recordOwnerAnswer(root, 'wi', { ...mail, wi: 'wi' });
+  }
+  consumeOwnerAnswer(root, 'wi', 'consumed');
+  station.hubs.set('demo', { root, guard, turnLimits: () => ({}) } as never);
+  await guard.recover();
+  await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+  await station.sessions.resume(owner, { id: session.id, profile: { kind: 'step', env: {} } });
+  await station.mailbox.resume(session.id, 'formal');
+  assert.deepEqual(prompts, []);
+  assert.deepEqual(ownerAnswers(root, 'wi').map(a => a.state), ['pending', 'consumed']);
+  for (const id of ['pending', 'consumed']) assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'failed');
+});
+
+test('losing the claim seals old mail before quarantine even before Guard recovery', async t => {
+  for (const startup of [true, false]) {
+    const { prompts, station, session, root, guard, fresh } = await stepWorld(t, 'lost-claim');
+    await guard.open('wi', restartLane, {});
+    await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+    await station.mailbox.ingest(restartMail(session.id, 'old', 'OLD'));
+    const current = startup ? fresh() : guard;
+    station.bindExecutionCell('demo', { root, guard: current });
+    if (!startup) await current.recover();
+    const check = revalidation({ root, guard: current, log() {}, claims: { sessionID: () => 'old', forget() {} },
+      verify: async () => ({ matches: false, status: 'ready' }) });
+    assert.equal(await check.verify(['wi'], startup), 1);
+    const old = (await readdir(root)).find(name => name.startsWith('wi.quarantined.'))!;
+    assert.deepEqual(ownerAnswers(root, old).map(a => [a.id, a.frozenLane]), [['old', restartLane]]);
+    assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'old'))?.status, 'failed');
+    await mkdir(join(root, 'wi'));
+    await copyFile(join(root, old, 'ledger.jsonl'), join(root, 'wi', 'ledger.jsonl'));
+    await current.open('wi', restartLane, {});
+    await current.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+    station.hubs.set('demo', { root, guard: current, turnLimits: () => ({}) } as never);
+    await station.sessions.resume(owner, { id: session.id, profile: { kind: 'step', env: {} } });
+    await station.mailbox.resume(session.id, 'formal');
+    assert.deepEqual(prompts, []);
+    await current.close();
   }
 });

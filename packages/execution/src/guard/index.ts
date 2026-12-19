@@ -100,6 +100,25 @@ export class Guard {
     });
   }
 
+  readonly #dispatches = new Map<string, { session: string; firstRound: number; ended: boolean }>();
+  #expire?: (session: string) => Promise<unknown> | void;
+  onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
+
+  restartDispatch(wi: string, session: string, round: number) {
+    const chain = this.#dispatches.get(wi);
+    return chain?.session === session && round >= chain.firstRound ? { ended: chain.ended } : undefined;
+  }
+
+  #nextDispatch(run: Run, prev: Run | undefined, change: LedgerEntry['change']) {
+    const chain = this.#dispatches.get(run.wi);
+    if (change.kind === 'run.settings') return chain;
+    if (change.kind === 'step.started') {
+      const continued = chain?.ended && chain.session === change.session && run.step === prev?.step;
+      return { session: change.session, firstRound: continued ? chain.firstRound : run.round, ended: false };
+    }
+    if (chain && change.kind === 'step.ended' && change.cause === 'station_restart') return { ...chain, ended: true };
+  }
+
   #retryClaim?: (run: Run) => Promise<FrozenSettings | undefined>;
   onReclaim(retry: (run: Run) => Promise<FrozenSettings | undefined>) { this.#retryClaim = retry; }
 
@@ -190,8 +209,13 @@ export class Guard {
       }
     }
     const point = (p: Crashpoint) => this.#options.crashpoint?.(p, wi, change.kind);
+    const interrupted = this.#dispatches.get(wi);
+    const next = this.#nextDispatch(run, prev, change);
+    if (interrupted?.ended && interrupted.firstRound !== next?.firstRound) await this.#expire?.(interrupted.session);
     point('beforeAppend');
     this.#store.append(wi, entry);
+    if (next) this.#dispatches.set(wi, next);
+    else this.#dispatches.delete(wi);
     point('afterAppend');
     this.#runs.set(wi, run);
     this.#store.snapshot(run);
@@ -281,8 +305,14 @@ export class Guard {
       this.#sync.delete(wi);
       const session = this.#runs.get(wi)?.session;
       if (session) await this.#options.stop(wi, session);
+      else if (this.#expire) {
+        // Startup verifies the claim before replay has populated #runs.
+        const last = this.ledger(wi).findLast(e => e.change.kind === 'step.started')?.change;
+        if (last?.kind === 'step.started') await this.#expire(last.session);
+      }
       await this.landing.leave(wi);
       quarantine();
+      this.#dispatches.delete(wi);
       this.#capsules.delete(wi);
       this.#runs.delete(wi);
       this.slots.release('job', `${this.#options.hub}/${wi}`);
@@ -320,6 +350,9 @@ export class Guard {
     for (const entry of this.ledger(wi)) {
       const prev = run;
       run = project(wi, prev, entry);
+      const next = this.#nextDispatch(run, prev, entry.change);
+      if (next) this.#dispatches.set(wi, next);
+      else this.#dispatches.delete(wi);
       if (prev) this.#comment(prev, entry);
     }
     if (!run) return;

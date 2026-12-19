@@ -13,7 +13,7 @@ import { bindEventSources } from './events.ts';
 export const owner = { kind: 'user' } as const;
 export type FormalCell = {
   root: string;
-  guard?: { list(): Array<{ wi: string; lane?: unknown }> };
+  guard?: { list(): Array<{ wi: string; lane?: unknown }>; ledger?(wi: string): LedgerEntry[] };
   ownerAnswerRecorded?(wi: string): void;
 };
 export interface Connected {
@@ -39,34 +39,11 @@ function transientMail(error: unknown): string | undefined {
   return match?.[0];
 }
 
-function restartChain(guard: Guard, wi: string, session: string, step: string) {
-  const changes = guard.ledger(wi).map(entry => entry.change).filter(change => change.kind !== 'run.settings');
-  let i = changes.length - 1;
-  let starts = 0;
-  let ended = false;
-  const last = changes[i] as LedgerEntry['change'] | undefined;
-  if (last?.kind === 'step.ended' && last.session === session && last.cause === 'station_restart') {
-    ended = true;
-    i--;
-  }
-  while (i >= 0) {
-    const start = changes[i];
-    if (start?.kind !== 'step.started' || start.session !== session || start.step !== step) break;
-    starts++;
-    i--;
-    const prev = changes[i];
-    if (prev?.kind === 'step.ended' && prev.session === session && prev.cause === 'station_restart') { i--; continue; }
-    break;
-  }
-  return starts > 0 ? { starts, ended } : undefined;
-}
 function restartResume(guard: Guard, run: Run, message: Message, session: string) {
-  if (!formalOwner(message) || !message.toDispatch || !run.step) return undefined;
+  if (!formalOwner(message) || !message.toDispatch || !run.step || (message.workItem ?? message.ref?.wi) !== run.wi) return undefined;
   const dispatch = message.toDispatch;
   if (dispatch.session !== session || dispatch.step !== run.step || dispatch.round === undefined) return undefined;
-  const chain = restartChain(guard, run.wi, session, run.step);
-  if (!chain) return undefined;
-  return dispatch.round >= run.round - chain.starts + 1 && dispatch.round <= run.round ? chain : undefined;
+  return dispatch.round <= run.round ? guard.restartDispatch(run.wi, session, dispatch.round) : undefined;
 }
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
@@ -143,6 +120,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const current: MailDispatch = { step: found.run.step, round: found.run.round, session: input.id };
     const key = dispatchKey(found.profile, found.run.wi, current.step!, current.round!, current.session!);
     if (input.dispatch !== undefined && input.dispatch !== key) return undefined;
+    const brief = found.connection.tools.takeBrief(input.id, key);
+    if (brief) return brief;
     const picked = await mailbox.takeForDispatch(input.id, current);
     if (!picked) return undefined;
     const after = runForSession(input.id);
@@ -172,15 +151,16 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       throw new PfError('CORE-500', 'Cannot persist the owner answer without a work item.');
     }
     const found = run ?? cell?.guard?.list().find(row => row.wi === wi);
+    const opened = !found && cell?.guard?.ledger?.(wi)[0]?.change;
     const written = recordOwnerAnswer(root, wi, { id: message.id, wi, project: message.project ?? scope.project,
       text: message.text, ...(message.by && { by: message.by }), at: message.at,
       ...(message.step && { step: message.step }),
       ...(message.dispatch?.round !== undefined && { round: message.dispatch.round }),
       ...(message.dispatch?.session && { session: message.dispatch.session }),
       ...(message.dispatch && { dispatch: message.dispatch }),
-      ...(reason && { reason }), frozenLane: found?.lane ?? null });
+      ...(reason && { reason }), frozenLane: found?.lane ?? (opened && opened.kind === 'run.opened' ? opened.lane : null) });
     if (written) cell?.ownerAnswerRecorded?.(wi);
-    return written;
+    return true;
   }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     network: scope => hubs.get(scope.hub)?.network(scope.project),
@@ -240,7 +220,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
         workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
     },
-    async admitMail({ address, message }) {
+    async admitMail({ address, message, onBoundary }) {
       if (!address.startsWith('session:')) return { outcome: 'failed', reason: 'not-a-session' };
       const id = address.slice('session:'.length);
       const session = service.store.sessions.get(id);
@@ -276,6 +256,18 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         if (message.toDispatch && !sameDispatch(message.toDispatch, current)) {
           const chain = restartResume(found.connection.guard, found.run, message, id);
           if (!chain || chain.ended) return { outcome: 'failed', reason: 'dispatch-ended' };
+          if (boundaryOnly && onBoundary) {
+            const dispatch = dispatchKey(found.profile, found.run.wi, found.run.step, found.run.round, id);
+            const opening = service.admit({ id, text: message.text, sendId: message.id, source: 'user', dispatch });
+            const result = opening instanceof Promise ? await opening : opening;
+            if (result.outcome === 'accepted') {
+              // Arm the brief before a synchronous response can reach beforeSettle.
+              onBoundary();
+              await result.turn.submitted;
+              return { outcome: 'accepted' };
+            }
+            if (result.outcome === 'refused') return { outcome: 'failed', reason: result.reason };
+          }
         }
         if (boundaryOnly) return { outcome: 'deferred', reason: 'dispatch-boundary', wait: false };
         if (formal) {

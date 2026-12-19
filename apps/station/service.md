@@ -31,7 +31,9 @@ profile, attaching a bound butler, validating an active Step dispatch) and
 signal); `echoed` and `validateReply` check history and source dispatch. Mailbox
 events are `msg.received`, `msg.status` and `msg.ack`; buffered Step mail passes
 through `hold`, formal owner answers replay before the brief, and ordinary mail opens
-only after the brief is accepted. Formal answers without an active Step are persisted
+only after the brief is accepted. On direct ACP recovery the retained answer opens
+the turn and execution supplies the brief at its first supervised response boundary;
+ordinary mail is eligible only at subsequent boundaries. Formal answers without an active Step are persisted
 for execution's `owner-answers.jsonl`; a Cell binds its execution root before recovery
 so the record can be written before the connection is registered, and it is written
 before the mailbox message turns failed. The project Driver reads pending records on

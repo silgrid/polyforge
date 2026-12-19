@@ -27,7 +27,7 @@ export interface MailboxPorts {
   network?(scope: Project): MailNetwork | undefined;
   projectOf(session: string, machine?: string): Project | undefined;
   deliver(input: { id: string; text: string; sendId: string }): Promise<'queued' | void>;
-  admitMail?(input: { address: LocalAddress; message: Message }): Promise<MailAdmitResult> | MailAdmitResult;
+  admitMail?(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
   validateReply?(input: { actor: LocalAddress; original: Message; target: LocalAddress }): Promise<void> | void;
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
@@ -184,7 +184,19 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     store.claimFailureNotice(address, message.id);
     try { await notifyFailure?.({ message, notice }); } catch { /* the durable notice is already kept */ }
   }
-  async function attemptDelivery(address: LocalAddress, message: Message): Promise<MailAdmitResult> {
+  async function fail(address: LocalAddress, message: Message, reason: string, recorded = false): Promise<MailAdmitResult> {
+    claimed.delete(message.id);
+    clearWaiting(address, message.id);
+    if (formalOwner(message) && !recorded && await formalUndelivered?.({ message, reason }) === false) {
+      return { outcome: 'deferred', reason: 'execution-cell-not-ready', wait: false };
+    }
+    if (store.setStatus(address, message.id, 'failed', reason)) {
+      publishStatus(address, message.id, 'failed', reason);
+      if (!formalOwner(message)) await noticeFailure(address, message, reason);
+    }
+    return { outcome: 'failed', reason };
+  }
+  async function attemptDelivery(address: LocalAddress, message: Message, onBoundary?: () => void): Promise<MailAdmitResult> {
     const current = store.status(address, message.id);
     if (current && current.state !== 'pending') return { outcome: current.state === 'delivered' ? 'accepted' : 'failed', reason: current.reason };
     if (message.notice || message.source === 'system') return { outcome: 'accepted' };
@@ -201,10 +213,15 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       clearWaiting(address, message.id);
       return { outcome: 'accepted' };
     }
+    if (formalOwner(message)) {
+      const { hub, project } = message;
+      const scope = hub && project ? { hub, project } : message.scope;
+      if (scope && formalState?.({ scope, message })) return fail(address, message, 'dispatch-ended', true);
+    }
     claimed.add(message.id);
     let result: MailAdmitResult;
     try {
-      if (admitMail) result = await admitMail({ address, message });
+      if (admitMail) result = await admitMail({ address, message, onBoundary });
       else {
         const id = sessionIDOf(address);
         if (!id) result = { outcome: 'failed', reason: 'not-a-session' };
@@ -219,20 +236,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       result = /not running|session-busy|lifecycle|换代|steer-not-ready|self-started|turn-|compacting/i.test(`${detail} ${extra}`)
         ? { outcome: 'deferred', reason: detail } : { outcome: 'failed', reason: detail };
     }
-    if (result.outcome === 'failed') {
-      const reason = result.reason ?? 'delivery-failed';
-      claimed.delete(message.id);
-      clearWaiting(address, message.id);
-      if (formalOwner(message)) {
-        const failure = formalUndelivered?.({ message, reason });
-        const recorded = failure && typeof (failure as Promise<boolean | void>).then === 'function' ? await failure : failure;
-        if (recorded === false) return { outcome: 'deferred', reason: 'execution-cell-not-ready', wait: false };
-      }
-      if (store.setStatus(address, message.id, 'failed', reason)) {
-        publishStatus(address, message.id, 'failed', reason);
-        if (!formalOwner(message)) await noticeFailure(address, message, reason);
-      }
-    } else if (result.outcome === 'accepted') {
+    if (result.outcome === 'failed') return fail(address, message, result.reason ?? 'delivery-failed');
+    if (result.outcome === 'accepted') {
       clearWaiting(address, message.id);
       if (store.status(address, message.id)?.state !== 'pending') claimed.delete(message.id);
     } else {
@@ -241,7 +246,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
     return result;
   }
-  function flush(address: LocalAddress, opts: { formal?: boolean; legacy?: boolean } = {}) {
+  function flush(address: LocalAddress, opts: { formal?: boolean; legacy?: boolean; onBoundary?: () => void } = {}) {
     return serialized(address, async () => {
       const id = sessionIDOf(address);
       for (const message of store.inbox(address)) {
@@ -253,18 +258,18 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         if (state === undefined) {
           if (!opts.legacy || message.read) continue;
         }
-        await attemptDelivery(address, message);
+        await attemptDelivery(address, message, opts.onBoundary);
       }
     });
   }
   async function hold(id: string) { held.add(id); }
-  async function resume(id: string, kind: 'formal' | 'ordinary' = 'ordinary') {
+  async function resume(id: string, kind: 'formal' | 'ordinary' = 'ordinary', onBoundary?: () => void) {
     const address = `session:${id}` as const;
     if (kind === 'ordinary') {
       held.delete(id);
       await flush(address, { legacy: true });
     } else {
-      await flush(address, { formal: true, legacy: true });
+      await flush(address, { formal: true, legacy: true, onBoundary });
     }
   }
   async function takeForDispatch(id: string, dispatch: MailDispatch): Promise<Message | undefined> {
@@ -288,17 +293,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         if (dispatch && !sameDispatch(message.toDispatch, dispatch)) continue;
         if (store.status(address, message.id)?.state !== 'pending') continue;
         if (opts?.retainFormal && formalOwner(message)) continue;
-        claimed.delete(message.id);
-        clearWaiting(address, message.id);
-        if (formalOwner(message)) {
-          const failure = formalUndelivered?.({ message, reason });
-          const recorded = failure && typeof (failure as Promise<boolean | void>).then === 'function' ? await failure : failure;
-          if (recorded === false) continue;
-        }
-        if (store.setStatus(address, message.id, 'failed', reason)) {
-          publishStatus(address, message.id, 'failed', reason);
-          if (!formalOwner(message)) await noticeFailure(address, message, reason);
-        }
+        if (formalOwner(message) && await echoed?.({ address, message })) {
+          claimed.delete(message.id);
+          clearWaiting(address, message.id);
+          if (store.setStatus(address, message.id, 'delivered')) publishStatus(address, message.id, 'delivered');
+        } else await fail(address, message, reason);
       }
     });
   }

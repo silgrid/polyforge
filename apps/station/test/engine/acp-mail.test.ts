@@ -1,12 +1,12 @@
 // Real Station mailbox and session service over the test-injected ACP fixture.
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { createAcpAdapter } from '@polyforge/session/service';
-import { ownerAnswers } from '@polyforge/execution';
+import { Guard, ownerAnswers, runTools } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
 
 type Frame = Record<string, any>;
@@ -36,7 +36,7 @@ async function setup(t: TestContext, delayMs = 200) {
   let ended = 0;
   let run: Frame | undefined;
   station.hubs.set('local', {
-    root: state, guard: { list: () => run ? [run] : [] }, tools: { async ended() { ended++; } },
+    root: state, guard: { list: () => run ? [run] : [] }, tools: { takeBrief() {}, async ended() { ended++; } },
     turnLimits: () => ({ stepTimeoutMs: 5000 }), projectOf: () => 'demo',
   } as never);
   const a = await station.sessions.start(owner, { cwd: state, harness: 'pi', profile: { kind: 'step', env: { PF_STEP: 'build' } } });
@@ -104,6 +104,39 @@ test('a formal owner answer to an ACP Step keeps its exact text at the boundary'
   const users = h.station.sessions.history(owner, { id: h.a.id, tail: 30 }).rows
     .filter(row => row.kind === 'message' && row.message.role === 'user');
   assert.equal(users.filter(row => row.kind === 'message' && row.message.requestId === answer.id).length, 1);
+});
+
+test('an immediate ACP reply continues with the resumed brief before ordinary mail', opts, async t => {
+  const h = await setup(t, 0);
+  const { station, state: root, a } = h;
+  const scope = { hub: 'local', project: 'demo' };
+  const lane = join(root, 'wi1', 'lane');
+  await mkdir(lane, { recursive: true });
+  await writeFile(join(lane, 'LANE.md'), 'LANE');
+  const guard: Guard = new Guard({ root, hub: 'local', slots: station.slots, bus: station.bus, stepTimeoutMs: 5000,
+    stop: (_, id, cause) => tools.close(id, cause), pendingwrites: { async enqueue() {} } });
+  const tools = runTools({ root, hub: 'local', guard, sessions: station.sessions, mailbox: station.mailbox,
+    dispatch: () => ({ env: {}, revoke() {} }) });
+  station.hubs.set('local', { root, guard, tools, projectOf: () => 'demo', turnLimits: () => ({}) } as never);
+  await guard.open('wi1', { project: 'demo', header: { lane: 'demo', steps: [{ id: 'build', run: 'session', brief: 'LANE.md' }] } }, {});
+  const run = await guard.apply('wi1', { kind: 'step.started', step: 'build', session: a.id });
+  const answer = await station.mailbox.answer(scope, run, 'FORMAL_FIRST');
+  await guard.recover();
+  await station.mailbox.recover();
+  guard.onProgress(async active => {
+    if (active.session) await h.sender.send({ to: `session:${a.id}`, text: 'ORDINARY_LAST' });
+  });
+  await tools.call(owner, '/run/step', { wi: 'wi1', step: 'build', resume: true });
+  await eventually(() => !guard.get('wi1').session, 'one step end');
+  const entries = await h.entries();
+  const prompts = await promptsFor(entries, entries.findLast(e => e.kind === 'launch')!.pid);
+  assert.equal(prompts.length, 3);
+  assert.equal(prompts[0], 'FORMAL_FIRST');
+  assert.match(prompts[1]!, /wi1 · build@2/);
+  assert.match(prompts[2]!, /ORDINARY_LAST/);
+  assert.equal((await station.mailbox.message(scope, answer.id))?.status, 'delivered');
+  assert.deepEqual(ownerAnswers(root, 'wi1'), []);
+  await guard.close();
 });
 
 test('a handoff before the ACP Step boundary sends no continuation and expires pending mail', opts, async t => {

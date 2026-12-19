@@ -35,7 +35,7 @@ export type StartOptions = {
   };
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
-    resume(id: string, kind?: 'formal' | 'ordinary'): Promise<unknown>;
+    resume(id: string, kind?: 'formal' | 'ordinary', onBoundary?: () => void): Promise<unknown>;
     expireDispatch?(id: string, reason?: string, dispatch?: MailDispatch, opts?: { retainFormal?: boolean }): Promise<unknown> | void;
     for(principal: MailPrincipal, scope: MailScope): Mailbox;
   };
@@ -126,7 +126,16 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
 
 export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
   const { root, hub, guard, sessions } = options;
-  const issued = new Map<string, { wi: string; dispatch: Issued; stopBrief?: () => void }>();
+  type Entry = { wi: string; dispatch: Issued; stopBrief?: () => void; brief?: { text: string; dispatch: string } };
+  const issued = new Map<string, Entry>();
+  guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
+  function takeBrief(id: string, key: string) {
+    const entry = issued.get(id);
+    if (entry?.brief?.dispatch !== key) return;
+    const brief = entry.brief;
+    entry.brief = undefined;
+    return brief;
+  }
   const jobs = new Map<string, Promise<Run & { lane: Snapshot }>>();
   const key = (wi: string) => `${hub}/${wi}`;
   const release = (wi: string) => guard.slots.release('job', key(wi));
@@ -279,17 +288,22 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         }
       }
       dispatch.bind?.(id);
-      issued.set(id, { wi, dispatch });
+      const entry: Entry = { wi, dispatch };
+      issued.set(id, entry);
       await options.mailbox?.hold?.(id);
       const selected = resume && last?.kind === 'step.started' ? last.model : model ?? (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
       const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
       if (startupExit) throw failure;
-      if (resume) await options.mailbox?.resume(id, 'formal');
       // A resumed conversation already has its original language instruction.
       const instruction = language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.';
       const sessionId = id;
       const brief = { id: sessionId, text: resume || !language ? text : `${instruction}\n\n${text}`,
         dispatch: `${hub}/${wi}/${step}/${active.round}/${sessionId}` };
+      let atBoundary = false;
+      if (resume) await options.mailbox?.resume(id, 'formal', () => {
+        atBoundary = true;
+        entry.brief = brief;
+      });
       const deferred = (result: unknown) => result !== null && typeof result === 'object' &&
         (result as { accepted?: unknown }).accepted === false && (result as { deferred?: unknown }).deferred === true;
       const transient = (error: unknown) => /session-busy|steer|not ready|turn-|lifecycle|closing|compact|self-started/i.test(
@@ -303,7 +317,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
           throw error;
         }
       };
-      if (await deliverBrief()) await options.mailbox?.resume(sessionId);
+      if (atBoundary || await deliverBrief()) await options.mailbox?.resume(sessionId);
       else if (sessions.onAvailable) {
         let waiting = true;
         const stop = sessions.onAvailable(sessionId, 'user', () => {
@@ -336,5 +350,5 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       throw error;
     }
   }
-  return { start, step, stop, ended, close, release };
+  return { start, step, stop, ended, close, release, takeBrief };
 }
