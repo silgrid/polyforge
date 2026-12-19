@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import { candidateHarnesses, matchWorkspace } from '@polyforge/contract';
+import { candidateHarnesses, harnessFacts, matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '@polyforge/contract';
 import type { Connection, Harness, Session, TaskRow } from '@polyforge/contract';
@@ -304,7 +304,7 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
   /** The Harness a new session starts with: pi, else Claude Code when only it can run. */
   const startHarness: Harness | undefined = !harnessBlocks.pi ? 'pi' : !claudeDisabled ? 'claude' : undefined;
   const harnessOptions = candidateHarnesses.map(id => ({
-    id, label: harnessLabel(id),
+    id, label: harnessFacts[id].pickerName,
     blocked: harnessBlocks[id] ?? (id === 'claude' && claudeDisabled ? '不可用' : undefined),
   }));
 

@@ -16,6 +16,7 @@ export type HarnessUse = 'interactive' | 'step' | 'butler' | 'task' | 'draft';
 /** Static facts about one harness, keyed by the closed harness set. */
 export type HarnessFacts = {
   readonly displayName: string;
+  readonly pickerName: string;
   readonly command: string;
   readonly efforts: readonly string[];
   readonly effortFlag: string | null;
@@ -38,11 +39,11 @@ const baseFeatures = { fork: true, resume: true, backgroundTasks: true, subagent
 /** The one static table of harness facts. */
 export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   pi: {
-    displayName: 'Pi', command: 'pi', efforts: piEfforts, effortFlag: '--thinking', uses: allUses,
+    displayName: 'Pi', pickerName: 'pi', command: 'pi', efforts: piEfforts, effortFlag: '--thinking', uses: allUses,
     install: 'npm', login: 'pi-auth', model: { requiresProvider: true, effortTiming: 'runtime' }, features: baseFeatures,
   },
   claude: {
-    displayName: 'Claude Code', command: 'claude', efforts: claudeEfforts, effortFlag: '--effort', uses: allUses,
+    displayName: 'Claude Code', pickerName: 'Claude Code', command: 'claude', efforts: claudeEfforts, effortFlag: '--effort', uses: allUses,
     install: 'npm', login: 'claude-account', model: { requiresProvider: false, effortTiming: 'catalog' }, features: baseFeatures,
   },
 } satisfies Record<CandidateHarness, HarnessFacts>;
