@@ -34,7 +34,7 @@ async function environment(t: TestContext) {
   function adapter(config: { args?: readonly string[]; env?: Record<string, string>; policy?: AcpPolicy } = {}) {
     return createAcpAdapter(() => executable, {
       args: config.args,
-      env: { PF_ACP_FIXTURE_LOG: log, ...config.env },
+      env: { S4_ACP_FIXTURE_LOG: log, ...config.env },
       policy: config.policy,
     });
   }
@@ -162,6 +162,7 @@ test('resume refusal, unknown id, missing capability, bad mapping and bad protoc
   assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, before);
 
   await rm(join(h.stateDir, acpStateName));
+  await rm(join(h.stateDir, 'acp-established'));
   await assert.rejects(h.launch({ args: ['--protocol=2'] }), /Unsupported ACP protocol version: 2/);
   entries = await h.entries();
   lastPid = entries.filter(entry => entry.kind === 'launch').at(-1)!.pid;
@@ -222,6 +223,28 @@ test('cancel sends session/cancel, settles the turn and lets the next prompt con
   const afterCancel = live.events.findLast(event => event.type === 'agent_settled');
   assert.equal(afterCancel?.aborted, undefined);
   assert.equal(countType(live.events, 'agent_settled'), 2);
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
+});
+
+test('cancel waits for the old terminal, keeps a legal late update on the old round and blocks it from the next', opts, async t => {
+  const h = await environment(t);
+  const live = await h.launch();
+  await live.runtime.prompt('cancel-late');
+  await pause(20);
+  await live.runtime.abort();
+  assert.equal(live.runtime.options!().busy, false);
+  await live.runtime.prompt('hello');
+  await waitIdle(live.runtime);
+  const settles = settled(live.events);
+  assert.equal(settles.length, 2);
+  assert.equal(settles[0]?.aborted, true);
+  assert.equal(settles[1]?.aborted, undefined);
+  const assistant = live.events.filter(event => event.type === 'message_end' && event.message?.role === 'assistant')
+    .map(event => event.message.content.map((block: Entry) => block.text ?? '').join(''));
+  assert.ok(assistant.includes('late tail'));
+  assert.equal(assistant.at(-1), 'fixture reply');
+  assert.ok(assistant.every(text => !(text.includes('late tail') && text.includes('fixture reply'))));
   await live.runtime.close();
   assert.equal(await live.exit, undefined);
 });
@@ -452,6 +475,15 @@ test('step launches keep the step environment allow-list and access policies are
   assert.equal(await step.exit, undefined);
 
   const before = (await h.entries()).filter(entry => entry.kind === 'launch').length;
+  const overridden = await h.launch({ dispatch: { kind: 'step', env: { PF_STEP: 'build' } }, env: { PF_STEP: 'evil' } });
+  await overridden.runtime.close();
+  assert.equal(await overridden.exit, undefined);
+  const overriddenLaunch = (await h.entries()).filter(entry => entry.kind === 'launch').at(-1)!;
+  assert.equal(overriddenLaunch.PF_STEP, 'build');
+  const rejectedCount = (await h.entries()).filter(entry => entry.kind === 'launch').length;
+  await assert.rejects(h.launch({ dispatch: { kind: 'step', env: { PF_STEP: 'build' } }, env: { PF_S4_NOT_ALLOWED: '1' } }),
+    /not a step environment name/);
+  assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, rejectedCount);
   await assert.rejects(h.launch({ access: presets.ask }), /does not support this permission point/);
   await assert.rejects(h.launch({ dispatch: { kind: 'step', env: { PF_STEP: 'build' }, access: { network: 'off' } } }),
     /does not support step access points/);
@@ -459,7 +491,7 @@ test('step launches keep the step environment allow-list and access policies are
     /does not support this permission point/);
   await assert.rejects(h.launch({ dispatch: { kind: 'step', env: {}, access: { files: 'read-only' } },
     policy: { sessionRefusal: () => undefined } }), /does not support step access points/);
-  assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, before);
+  assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, rejectedCount);
 
   const stepPolicy: AcpPolicy = {
     stepRefusal: access => access.network === 'off' ? undefined : 'network policy refused',
@@ -521,6 +553,25 @@ test('standard resume capability objects apply requested models and a missing ma
   await writeFile(join(fresh.root, 'history.jsonl'), '{"type":"message"}\n');
   await assert.rejects(fresh.launch(), /mapping is missing for a session with history/);
   assert.deepEqual(await fresh.entries(), []);
+
+  const uncounted = await environment(t);
+  const established = await uncounted.launch();
+  await established.runtime.close();
+  assert.equal(await established.exit, undefined);
+  await rm(join(uncounted.stateDir, acpStateName));
+  const establishedLaunches = (await uncounted.entries()).filter(entry => entry.kind === 'launch').length;
+  await assert.rejects(uncounted.launch(), /mapping is missing for an established session/);
+  assert.equal((await uncounted.entries()).filter(entry => entry.kind === 'launch').length, establishedLaunches);
+
+  const noModels = await environment(t);
+  const capped = await noModels.launch({ args: ['--no-models'] });
+  await assert.rejects(capped.runtime.configure!({ model: { id: 'acp-fixture-alt' } }), /does not advertise models/);
+  await assert.rejects(noModels.launch({ args: ['--no-models'], requested: { model: { id: 'acp-fixture-alt' } } }),
+    /does not advertise models/);
+  const cappedEntries = await noModels.entries();
+  assert.ok(cappedEntries.every(entry => entry.kind !== 'recv' || entry.message?.method !== 'session/set_model'));
+  await capped.runtime.close();
+  assert.equal(await capped.exit, undefined);
 });
 
 test('ACP projection keeps completed-first and late tool results together with mixed assistant images', opts, async t => {
@@ -538,17 +589,35 @@ test('ACP projection keeps completed-first and late tool results together with m
   assert.deepEqual(complete[0]!.result, { content: [{ type: 'text', text: 'complete' }] });
   assert.equal(complete[0]!.isError, false);
 
-  const beforeResult = live.events.length;
-  await live.runtime.prompt('tool-result-first');
+  for (let round = 0; round < 2; round++) {
+    const beforeResult = live.events.length;
+    await live.runtime.prompt('tool-result-first');
+    await waitIdle(live.runtime);
+    const resultEvents = live.events.slice(beforeResult);
+    assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_start').map(event => event.toolName), ['Result first']);
+    assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_update').map(event => event.partialResult),
+      [{ content: [{ type: 'text', text: 'partial result' }] }]);
+    assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_end').map(event => [event.toolName, event.result]),
+      [['Result first', { content: [{ type: 'text', text: 'partial result' }] }]]);
+  }
+
+  const beforeReplace = live.events.length;
+  await live.runtime.prompt('tool-replace');
   await waitIdle(live.runtime);
-  const resultEvents = live.events.slice(beforeResult);
-  assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_start').map(event => event.toolName), ['Result first']);
-  assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_update').map(event => event.partialResult),
-    [{ content: [{ type: 'text', text: 'partial result' }] }]);
-  assert.deepEqual(resultEvents.filter(event => event.type === 'tool_execution_end').map(event => [event.toolName, event.result]),
-    [['Result first', { content: [{ type: 'text', text: 'partial result' }] }]]);
+  const replaceEvents = live.events.slice(beforeReplace);
+  const assistantBefore = replaceEvents.findIndex(event => event.type === 'message_end' && event.message?.role === 'assistant' &&
+    event.message.content[0]?.text === 'before tool');
+  const firstStart = replaceEvents.findIndex(event => event.type === 'tool_execution_start' && event.toolCallId === 'tool-x');
+  assert.ok(assistantBefore >= 0 && firstStart > assistantBefore);
+  const replaced = replaceEvents.find(event => event.type === 'tool_execution_end' && event.toolCallId === 'tool-x');
+  assert.deepEqual(replaced?.result, { content: [{ type: 'text', text: 'replaced result' }] });
+  assert.equal(replaced?.images, undefined);
+  const kept = replaceEvents.find(event => event.type === 'tool_execution_end' && event.toolCallId === 'tool-keep');
+  assert.deepEqual(kept?.result, { content: [{ type: 'text', text: 'kept result' }] });
+  assert.equal(kept?.images, undefined);
 
   const beforeImage = live.events.length;
+  const savedBefore = saved.length;
   await live.runtime.prompt('assistant-image');
   await waitIdle(live.runtime);
   const end = live.events.slice(beforeImage).find(event => event.type === 'message_end' && event.message?.role === 'assistant')!;
@@ -557,7 +626,7 @@ test('ACP projection keeps completed-first and late tool results together with m
     { type: 'image', sha256: 'c'.repeat(64), mimeType: 'image/gif', size: 5 },
     { type: 'text', text: 'after' },
   ]);
-  assert.equal(saved.length, 1);
+  assert.equal(saved.length, savedBefore + 1);
   assert.ok(!JSON.stringify(live.events).includes('R0lGOD'));
   await live.runtime.close();
   assert.equal(await live.exit, undefined);
@@ -590,9 +659,14 @@ test('ACP usage totals persist across processes and cancellation releases a sile
   assert.equal(countType(third.events, 'agent_settled'), 1);
   assert.equal(third.events.findLast(event => event.type === 'agent_settled')?.aborted, true);
   assert.equal(countType(third.events, 'prompt_error'), 0);
-  await third.runtime.prompt('hello');
-  await waitIdle(third.runtime);
-  assert.equal(countType(third.events, 'agent_settled'), 2);
+  await assert.rejects(third.runtime.prompt('hello'), /ACP process is closed/);
   await third.runtime.close();
-  assert.equal(await third.exit, undefined);
+  const fourth = await h.launch();
+  await fourth.runtime.prompt('hello');
+  await waitIdle(fourth.runtime);
+  assert.equal(countType(fourth.events, 'agent_settled'), 1);
+  const fourthPid = await h.pidOfLaunch(3);
+  assert.deepEqual(methods(await h.entries(), fourthPid).slice(0, 2), ['initialize', 'session/resume']);
+  await fourth.runtime.close();
+  assert.equal(await fourth.exit, undefined);
 });

@@ -6,19 +6,20 @@ import { pathToFileURL } from 'node:url';
 export function acpConfig(argv = process.argv.slice(2), env = process.env) {
   const flags = new Map(argv.map(arg => arg.replace(/^--/, '').split(/=/)));
   const flag = name => flags.has(name) ? (flags.get(name) || '1') : undefined;
-  const resumeMode = flags.has('no-resume-cap') ? 'none' : (flag('resume-cap') ?? env.PF_ACP_FIXTURE_RESUME_CAP ?? 'true');
+  const resumeMode = flags.has('no-resume-cap') ? 'none' : (flag('resume-cap') ?? env.S4_ACP_FIXTURE_RESUME_CAP ?? 'true');
   return {
-    log: env.PF_ACP_FIXTURE_LOG,
-    scenario: flag('scenario') ?? env.PF_ACP_FIXTURE_SCENARIO ?? '',
-    resume: flag('resume') ?? env.PF_ACP_FIXTURE_RESUME ?? 'ok',
-    protocol: Number(flag('protocol') ?? env.PF_ACP_FIXTURE_PROTOCOL ?? '1'),
-    initError: flag('init-error') ?? env.PF_ACP_FIXTURE_INIT_ERROR ?? '',
+    log: env.S4_ACP_FIXTURE_LOG,
+    scenario: flag('scenario') ?? env.S4_ACP_FIXTURE_SCENARIO ?? '',
+    resume: flag('resume') ?? env.S4_ACP_FIXTURE_RESUME ?? 'ok',
+    protocol: Number(flag('protocol') ?? env.S4_ACP_FIXTURE_PROTOCOL ?? '1'),
+    initError: flag('init-error') ?? env.S4_ACP_FIXTURE_INIT_ERROR ?? '',
     resumeCap: resumeMode === 'object' ? {} : !['0', 'false', 'no', 'none', ''].includes(String(resumeMode)),
-    lateMs: Number(flag('late-ms') ?? env.PF_ACP_FIXTURE_LATE_MS ?? '0'),
-    closeStdin: (flag('close-stdin') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN) === '1',
-    closeAfter: flag('close-stdin-after') ?? env.PF_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
-    imageCap: !['0', 'false', 'no'].includes(String(flags.has('no-image-cap') ? '0' : env.PF_ACP_FIXTURE_NO_IMAGE_CAP ?? '1')),
-    delayMs: Number(flag('delay-ms') ?? env.PF_ACP_FIXTURE_DELAY_MS ?? '0'),
+    models: !flags.has('no-models'),
+    lateMs: Number(flag('late-ms') ?? env.S4_ACP_FIXTURE_LATE_MS ?? '0'),
+    closeStdin: (flag('close-stdin') ?? env.S4_ACP_FIXTURE_CLOSE_STDIN) === '1',
+    closeAfter: flag('close-stdin-after') ?? env.S4_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
+    imageCap: !['0', 'false', 'no'].includes(String(flags.has('no-image-cap') ? '0' : env.S4_ACP_FIXTURE_NO_IMAGE_CAP ?? '1')),
+    delayMs: Number(flag('delay-ms') ?? env.S4_ACP_FIXTURE_DELAY_MS ?? '0'),
   };
 }
 
@@ -66,7 +67,7 @@ function main() {
 
   const sessionMeta = id => ({
     sessionId: id,
-    models: { currentModelId, availableModels: models },
+    ...(config.models ? { models: { currentModelId, availableModels: models } } : {}),
     modes: { currentModeId, availableModes: modes },
     configOptions: [{ id: 'mode', name: 'Mode', type: 'select', currentValue: currentModeId, options: modes }],
   });
@@ -84,7 +85,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (['rich', 'cancel', 'ignore-cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'assistant-image'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'cancel-late', 'ignore-cancel', 'permission', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -92,6 +93,13 @@ function main() {
     cancelled++;
     log({ kind: 'cancel', sessionId });
     if (activePrompt?.scenario === 'ignore-cancel') return;
+    if (activePrompt?.scenario === 'cancel-late') {
+      setTimeout(() => {
+        send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late tail' } }));
+        finishPrompt({ stopReason: 'cancelled' });
+      }, 90);
+      return;
+    }
     if (activePrompt) finishPrompt({ stopReason: 'cancelled' });
   }
 
@@ -116,7 +124,7 @@ function main() {
       finishPrompt({ stopReason: 'refusal' });
       return;
     }
-    if (scenario === 'cancel') {
+    if (scenario === 'cancel' || scenario === 'cancel-late') {
       send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'waiting for cancel' } }));
       return;
     }
@@ -157,6 +165,24 @@ function main() {
       }));
       send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'tool-r', status: 'completed' }));
       send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'tool result done' } }));
+      finishPrompt({ stopReason: 'end_turn' });
+      return;
+    }
+    if (scenario === 'tool-replace') {
+      send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'before tool' } }));
+      send(update(sessionId, {
+        sessionUpdate: 'tool_call_update', toolCallId: 'tool-x', title: 'Replace', status: 'in_progress',
+        content: [{ type: 'content', content: { type: 'image', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', mimeType: 'image/gif' } }],
+      }));
+      send(update(sessionId, {
+        sessionUpdate: 'tool_call_update', toolCallId: 'tool-x', status: 'completed',
+        content: [{ type: 'content', content: { type: 'text', text: 'replaced result' } }],
+      }));
+      send(update(sessionId, {
+        sessionUpdate: 'tool_call_update', toolCallId: 'tool-keep', title: 'Keep', status: 'in_progress',
+        content: [{ type: 'content', content: { type: 'text', text: 'kept result' } }],
+      }));
+      send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'tool-keep', status: 'completed' }));
       finishPrompt({ stopReason: 'end_turn' });
       return;
     }

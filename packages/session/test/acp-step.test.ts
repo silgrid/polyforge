@@ -31,7 +31,7 @@ async function setup(t: TestContext, config: {
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const adapter = createAcpAdapter(() => executable, {
-    args: config.args, env: { PF_ACP_FIXTURE_LOG: log },
+    args: config.args, env: { S4_ACP_FIXTURE_LOG: log },
   });
   const published: Frame[] = [];
   const service = sessions({
@@ -192,15 +192,16 @@ test('cancelling an active ACP step sends session/cancel and releases a silent a
   t.after(() => off());
   const running = h.service.turn(principal, { id, text: 'ignore-cancel', dispatch: 'wi/demo/fix', source: 'workflow-system' });
   await waitFor(() => seen.some(event => event.type === 'message_update'), 'cancel turn output');
+  const rejected = assert.rejects(running, /aborted|stopped/i);
   await h.service.hosts.get(id)!.abort();
-  await assert.rejects(running, /aborted|stopped/i);
+  await rejected;
   assert.equal(h.kind('step.ended').length, 1);
   const settled = seen.filter(event => event.type === 'agent_settled');
   assert.equal(settled.length, 1);
   assert.equal(settled[0]!.aborted, true);
   const log = await h.entries();
   assert.ok(methods(log).includes('session/cancel'));
-  assert.equal(h.service.hosts.get(id)?.status().running, false);
+  assert.notEqual(h.service.hosts.get(id)?.status().running, true);
 });
 
 test('a tool ending into model silence is supervised as model_hung on the same step clock', opts, async t => {

@@ -332,7 +332,7 @@ test('parity (ACP): the test-injected fixture translates, answers permission and
   const log = join(root, 'fixture.jsonl');
   await mkdir(cwd);
   await mkdir(stateDir);
-  const adapter = createAcpAdapter(() => executable, { env: { PF_ACP_FIXTURE_LOG: log } });
+  const adapter = createAcpAdapter(() => executable, { env: { S4_ACP_FIXTURE_LOG: log } });
   const events: Frame[] = [];
   const exit = Promise.withResolvers<Error | undefined>();
   const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir, access: undefined,

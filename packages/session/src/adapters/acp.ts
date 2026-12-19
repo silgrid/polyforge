@@ -26,6 +26,8 @@ const maxFrame = 32 * 1024 * 1024;
 const defaultHandshakeMs = 10_000;
 const defaultOptionMs = 5_000;
 const permissionTimeout = 30 * 60_000;
+const cancelWaitMs = 500;
+const establishedName = 'acp-established';
 
 export interface AcpPolicy {
   /** Refusal reason for a session access point; undefined supports it. */
@@ -51,7 +53,7 @@ interface Mapping {
   totals?: AcpTotals;
 }
 
-type Turn = { token?: string; cancelled: boolean; controller?: AbortController };
+type Turn = { token?: string; cancelled: boolean; settled: boolean; done: Promise<void>; resolveDone(): void };
 type SegmentBlock = { kind: 'text'; text: string } | { kind: 'thinking'; thinking: string } | { kind: 'image'; image: Record<string, unknown> };
 type Segment = { kind?: 'text' | 'thinking'; blocks: SegmentBlock[] };
 type ToolState = { name: string; args?: unknown; ended: boolean; result?: unknown; images?: HistoryImage[] };
@@ -99,12 +101,18 @@ async function hasHistory(stateDir: string): Promise<boolean> {
   } catch { return false; }
 }
 
+async function hasEstablished(stateDir: string): Promise<boolean> {
+  try { return (await stat(join(stateDir, establishedName))).isFile(); } catch { return false; }
+}
+
 async function saveMapping(stateDir: string, sessionId: string, totals?: AcpTotals): Promise<void> {
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   const path = join(stateDir, acpStateName);
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(temporary, JSON.stringify({ version: 1, sessionId, ...(totals ? { totals } : {}) }), { mode: 0o600 });
   await rename(temporary, path);
+  await writeFile(join(stateDir, establishedName), '1', { mode: 0o600, flag: 'wx' })
+    .catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
 }
 
 function failure(method: string, error: { code: number; message: string }): Error {
@@ -119,8 +127,13 @@ function resultObject(method: string, response: AcpResponse): Record<string, unk
 
 async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapterOptions): Promise<Runtime> {
   const mapping = await readMapping(input.stateDir);
-  if (!mapping && await hasHistory(input.stateDir)) {
-    throw new PfError('', 'ACP session mapping is missing for a session with history; refusing to create a new session');
+  if (!mapping) {
+    if (await hasHistory(input.stateDir)) {
+      throw new PfError('', 'ACP session mapping is missing for a session with history; refusing to create a new session');
+    }
+    if (await hasEstablished(input.stateDir)) {
+      throw new PfError('', 'ACP session mapping is missing for an established session; refusing to create a new session');
+    }
   }
   const step = input.dispatch?.kind === 'step';
   let activeAccess: Access = allowAll;
@@ -147,7 +160,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   const policyLaunch = options.policy?.launch?.(input);
   const policyEnv = policyLaunch?.env ?? {};
   const env = step
-    ? { ...stepEnv({ base: process.env, secrets: input.dispatch?.secrets ?? [], additions: { ...input.dispatch?.env, ...policyEnv } }), ...options.env }
+    ? stepEnv({ base: process.env, secrets: input.dispatch?.secrets ?? [], additions: { ...options.env, ...policyEnv, ...input.dispatch?.env } })
     : { ...process.env, ...options.env, ...input.env, ...policyEnv };
   const command = await select();
   if (!command) throw new Error('ACP executable not found.');
@@ -303,6 +316,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
           const projected = projectImageBlocks(content, save, false);
           state.result = { content: projected.content };
           if (projected.images.length) state.images = projected.images;
+          else delete state.images;
         }
         tools.set(tool.id, state);
         emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
@@ -322,6 +336,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         if (known?.ended) return;
         let state = known;
         if (!state) {
+          flushSegment();
           state = { name, args: tool.args, ended: false };
           tools.set(tool.id, state);
           emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
@@ -331,6 +346,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
           const projected = projectImageBlocks(content, save, false);
           state.result = { content: projected.content };
           if (projected.images.length) state.images = projected.images;
+          else delete state.images;
         }
         if (tool.status === 'completed' || tool.status === 'failed') {
           state.ended = true;
@@ -430,6 +446,8 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   async function finishTurn(response: AcpResponse): Promise<void> {
     if (!turn) return;
     const current = turn;
+    if (current.settled) return;
+    current.settled = true;
     const parsed = acpPromptResult(response);
     flushSegment();
     clearApprovals(current, true);
@@ -443,13 +461,24 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         cacheWrite: (totals?.cacheWrite ?? 0) + usage.cacheWrite,
       };
       await saveMapping(input.stateDir, sessionId, totals);
-      if (closing || exited || turn !== current) return;
+      if (closing || exited || turn !== current) { current.resolveDone(); return; }
       emitUsage();
     }
     emit({ type: 'agent_end' });
     turn = undefined;
     const aborted = current.cancelled || parsed.stopReason === 'cancelled';
     emit(markTurn({ type: 'agent_settled', ...(aborted ? { aborted: true } : {}) }, current.token));
+    current.resolveDone();
+  }
+
+  function settleAborted(current: Turn): void {
+    if (current.settled) return;
+    current.settled = true;
+    if (turn === current) turn = undefined;
+    flushSegment();
+    emit({ type: 'agent_end' });
+    emit(markTurn({ type: 'agent_settled', aborted: true }, current.token));
+    current.resolveDone();
   }
 
   function exitReported(info: { code: number; signal: string; stderrTail: string }): void {
@@ -458,6 +487,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     exited = true;
     clearTimers();
     const active = turn !== undefined;
+    if (turn) turn.resolveDone();
     turn = undefined;
     segment = undefined;
     const error = failureText ?? (!closing && (info.code !== 0 || active) ? new Error(`ACP exited (${info.signal || info.code})`) : undefined);
@@ -490,6 +520,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     if (closing || exited) return;
     clearApprovals(undefined, false);
     closing = true;
+    if (turn) turn.resolveDone();
     turn = undefined;
     segment = undefined;
     frames.closeInput();
@@ -559,16 +590,19 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       applySession(created);
     }
     const wantedModel = input.requested?.model?.id;
-    if (wantedModel) {
-      const reply = await call('session/set_model', { sessionId, modelId: wantedModel }, options.optionTimeoutMs ?? defaultOptionMs);
-      if (typeof reply.modelId === 'string' && reply.modelId && reply.modelId !== wantedModel) {
-        throw new Error(`ACP session did not apply requested model ${wantedModel}: ${reply.modelId}`);
-      }
-      modelId = typeof reply.modelId === 'string' && reply.modelId ? reply.modelId : wantedModel;
-    }
+    if (wantedModel) await applyModel(wantedModel);
   } catch (error) {
     await stopProcess();
     throw error;
+  }
+
+  async function applyModel(id: string): Promise<void> {
+    if (!modelsSupported) throw new Error('ACP session does not advertise models');
+    const reply = await call('session/set_model', { sessionId, modelId: id }, options.optionTimeoutMs ?? defaultOptionMs);
+    if (typeof reply.modelId !== 'string' || !reply.modelId || reply.modelId !== id) {
+      throw new Error(`ACP session did not apply requested model ${id}${typeof reply.modelId === 'string' && reply.modelId ? `: ${reply.modelId}` : ''}`);
+    }
+    modelId = reply.modelId;
   }
 
   started = true;
@@ -595,13 +629,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         const reply = await call('session/set_mode', { sessionId, modeId: mode }, options.optionTimeoutMs ?? defaultOptionMs);
         modeId = typeof reply.modeId === 'string' && reply.modeId ? reply.modeId : mode;
       }
-      if (picks.model) {
-        if (!modelsSupported) throw new Error('ACP session does not advertise models');
-        const reply = await call('session/set_model', {
-          sessionId, modelId: picks.model.id,
-        }, options.optionTimeoutMs ?? defaultOptionMs);
-        modelId = typeof reply.modelId === 'string' && reply.modelId ? reply.modelId : picks.model.id;
-      }
+      if (picks.model) await applyModel(picks.model.id);
     },
     async prompt(text: string, images: readonly ImageAttachment[] = [], turnId?: string) {
       if (turn) throw new Error('ACP session is busy');
@@ -610,14 +638,17 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       const prompt: Record<string, unknown>[] = [];
       if (text) prompt.push({ type: 'text', text });
       for (const image of images) prompt.push({ type: 'image', data: image.data, mimeType: image.mimeType });
-      const controller = new AbortController();
-      const current: Turn = { ...(turnId ? { token: turnId } : {}), cancelled: false, controller };
+      tools.clear();
+      const { promise: done, resolve: resolveDone } = Promise.withResolvers<void>();
+      const current: Turn = { ...(turnId ? { token: turnId } : {}), cancelled: false, settled: false, done, resolveDone };
       turn = current;
-      const pending = frames.request('session/prompt', { sessionId, prompt }, { signal: controller.signal });
+      const pending = frames.request('session/prompt', { sessionId, prompt });
       try { await pending.written; }
       catch (error) {
         void pending.response.catch(() => {});
+        current.settled = true;
         if (turn === current) turn = undefined;
+        current.resolveDone();
         if (!closing && !exited) fail(error);
         throw error;
       }
@@ -626,9 +657,11 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         void finishTurn(response).catch(error => fail(error));
       }, () => {
         if (closing || exited || turn !== current) return;
+        current.settled = true;
         turn = undefined;
         emit(markTurn({ type: 'prompt_error', errorMessage: 'ACP session/prompt failed before a response' }, current.token));
         emit(markTurn({ type: 'agent_settled' }, current.token));
+        current.resolveDone();
       });
       emit({ type: 'agent_start' });
       echoUser(text, images);
@@ -636,17 +669,24 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     async abort() {
       if (!turn || closing || exited) return;
       const current = turn;
-      if (current.cancelled) return;
+      if (current.cancelled) { await current.done; return; }
       current.cancelled = true;
       clearApprovals(current, true);
       try { await frames.notify('session/cancel', { sessionId }); }
       catch (error) { fail(error); throw error; }
       if (closing || exited || turn !== current) return;
       flushSegment();
-      turn = undefined;
-      current.controller?.abort();
-      emit({ type: 'agent_end' });
-      emit(markTurn({ type: 'agent_settled', aborted: true }, current.token));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<'timeout'>(resolve => {
+        timer = setTimeout(() => resolve('timeout'), cancelWaitMs);
+        timer.unref();
+      });
+      const outcome = await Promise.race([current.done.then(() => 'done' as const), timeout]);
+      if (timer) clearTimeout(timer);
+      if (outcome === 'done' || current.settled || turn !== current || closing || exited) return;
+      settleAborted(current);
+      close();
+      await frames.exited;
     },
     async answer(id, value) {
       const approval = approvals.get(id);

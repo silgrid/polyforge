@@ -222,13 +222,14 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (session.dispatch === 'step') {
         const boundaryOnly = protocolOf(session) === 'acp';
         const found = runForSession(id);
-        if (!found) {
+        if (!found && !service.hosts.has(id)) {
           const hub = message.hub;
           if (hub !== undefined ? !hubs.has(hub) : hubs.size === 0) {
             return { outcome: 'deferred', reason: 'connections-starting', wait: false };
           }
         }
-        if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== id) {
+        if (!service.hosts.has(id) || !found || found.run.status !== 'active' ||
+            found.run.awaiting !== 'session' || found.run.session !== id) {
           return { outcome: 'failed', reason: 'dispatch-ended' };
         }
         const current: MailDispatch = { step: found.run.step, round: found.run.round, session: id };

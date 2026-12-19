@@ -58,6 +58,25 @@ test('AcpTranslator maps chunks, tools, usage, permission and prompt results to 
     'waiting', 'noise', 'alive', 'noise', 'noise', 'noise', 'noise', 'alive',
     'turn_end:true:', 'turn_end:true:', 'turn_end:false:ACP stopReason=refusal', 'noise', 'error:boom', 'noise', 'noise', 'exit:3',
   ]);
+
+  const rounds = new RecSink();
+  const nextTurn = new AcpTranslator(rounds);
+  const resultFirst = { method: 'session/update', params: { sessionId: 's1', update: {
+    sessionUpdate: 'tool_call_update', toolCallId: 'same', title: 'Same', status: 'in_progress',
+  } } };
+  nextTurn.feed(line(resultFirst));
+  nextTurn.feed(line({ method: 'session/update', params: { sessionId: 's1', update: {
+    sessionUpdate: 'tool_call_update', toolCallId: 'same', status: 'completed',
+  } } }));
+  nextTurn.feed(line({ id: 'p1', result: { stopReason: 'end_turn' } }));
+  nextTurn.feed(line(resultFirst));
+  nextTurn.feed(line({ method: 'session/update', params: { sessionId: 's1', update: {
+    sessionUpdate: 'tool_call_update', toolCallId: 'same', status: 'completed',
+  } } }));
+  assert.deepEqual(rounds.log, [
+    'tool_start:Same:', 'tool_active:same', 'tool_end:Same', 'waiting', 'turn_end:true:',
+    'tool_start:Same:', 'tool_active:same', 'tool_end:Same', 'waiting',
+  ]);
   assert.deepEqual(sink.ids, ['t1', 't1']);
 
   const first = new RecSink();

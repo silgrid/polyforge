@@ -154,6 +154,7 @@ export class AcpTranslator implements Translator {
       return;
     }
     if (message.kind === 'response') {
+      this.#tools.clear();
       if (message.error) {
         if (message.error.message) sink.errorSeen(message.error.message);
         else sink.noise();

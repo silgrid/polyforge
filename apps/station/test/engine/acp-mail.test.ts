@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { createAcpAdapter } from '@polyforge/session/service';
+import { ownerAnswers } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
 
 type Frame = Record<string, any>;
@@ -29,7 +30,7 @@ async function setup(t: TestContext, delayMs = 200) {
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const adapter = createAcpAdapter(() => process.execPath, {
-    args: [executable, `--delay-ms=${delayMs}`], env: { PF_ACP_FIXTURE_LOG: log },
+    args: [executable, `--delay-ms=${delayMs}`], env: { S4_ACP_FIXTURE_LOG: log },
   });
   const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   let ended = 0;
@@ -124,4 +125,24 @@ test('a handoff before the ACP Step boundary sends no continuation and expires p
   const late = await h.sender.send({ to: `session:${h.a.id}`, text: 'after-end' });
   await eventually(async () => (await h.sender.status(late.id)).state === 'failed', 'late mail failed');
   assert.equal((await h.sender.status(late.id)).reason, 'dispatch-ended');
+});
+
+test('an ended ACP Step fails ordinary mail in the cleanup window and records a formal answer for execution', opts, async t => {
+  const h = await setup(t);
+  const run = h.activeRun();
+  const cellRoot = join(h.root, 'cells', 'local', 'capsules');
+  h.station.bindExecutionCell('local', { root: cellRoot, guard: { list: () => [run as { wi: string }] } });
+  await h.station.sessions.deliver(owner, { id: h.a.id, text: 'brief', dispatch: h.dispatch() });
+  await h.station.sessions.stop(owner, { id: h.a.id });
+  const ordinary = await h.sender.send({ to: `session:${h.a.id}`, text: 'cleanup-window' });
+  assert.equal(ordinary.state, 'failed');
+  assert.equal((await h.sender.status(ordinary.id)).reason, 'dispatch-ended');
+  const scope = { hub: 'local', project: 'demo' };
+  const answer = await h.station.mailbox.answer(scope, run as never, 'OWNER_CLEANUP_WINDOW', 'usr_root');
+  assert.equal(answer.disposition, 'failed');
+  assert.equal((await h.station.mailbox.message(scope, answer.id))?.status, 'failed');
+  const recorded = ownerAnswers(cellRoot, 'wi1');
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]?.text, 'OWNER_CLEANUP_WINDOW');
+  assert.equal(recorded[0]?.reason, 'dispatch-ended');
 });
