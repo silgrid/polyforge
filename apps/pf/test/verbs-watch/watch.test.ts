@@ -15,6 +15,7 @@ import type { EngineRequest } from '@polyforge/contract/host';
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '@polyforge/execution';
 import { fakeStation, golden, runPf } from '../verbs-step/station.ts';
+import { deadSocketPath } from '../isolation.ts';
 
 const T = { timeout: 15_000 };
 
@@ -141,11 +142,11 @@ test('a flag error lists the usage without -all and -demand, -json without decis
     const want = recorded(test, run);
     assert.match(want.stderr, /\n {4}\tmachine-readable output for --once \/ --transcript\n/);
     assert.doesNotMatch(want.stderr, /^ {2}-(all|demand)$|decisions|dismiss/m);
-    assert.deepEqual(await runPf(want.argv, { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }), { code: want.exit, stdout: '', stderr: want.stderr });
+    assert.deepEqual(await runPf(want.argv, { PF_DAEMON_SOCKET: deadSocketPath() }), { code: want.exit, stdout: '', stderr: want.stderr });
   }
   // and the deleted flags themselves are unknown
   for (const flag of ['--all', '--demand']) {
-    const r = await runPf(['watch', 'wi_1', '--once', flag], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
+    const r = await runPf(['watch', 'wi_1', '--once', flag], { PF_DAEMON_SOCKET: deadSocketPath() });
     assert.equal(r.code, 2);
     assert.ok(r.stderr.startsWith(`flag provided but not defined: -${flag.slice(2)}\n`), r.stderr);
   }

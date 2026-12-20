@@ -1069,7 +1069,7 @@ test('an installed host opens the connect screen with only its four details and 
       const setClientOld = Reflect.get(window, 'setClientOld') as (value: boolean) => void; setFailing(false); setClientOld(true); });
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await trustConnection(dialog);
-    await expect(dialog.getByText('请用开发版重新构建客户端（需要 0.3.0-rc.9 或更新版本）。')).toBeVisible();
+    await expect(dialog.getByText('请用开发版重新构建应用（需要 0.3.0-rc.9 或更新版本）。')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '升级主机' })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeDisabled();
     await dialog.getByRole('button', { name: '返回' }).click();

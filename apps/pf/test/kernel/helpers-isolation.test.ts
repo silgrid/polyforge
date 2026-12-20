@@ -21,7 +21,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isolationDefects } from '../isolation.ts';
+import { deadSocketPath, isolationDefects } from '../isolation.ts';
 import { runPf as kernelRun } from './helpers.ts';
 import { runPf as adminRun } from '../verbs-admin/helpers.ts';
 import { runPf as stepRun } from '../verbs-step/station.ts';
@@ -110,7 +110,7 @@ test('the check: the machine\'s home, a socket under it, an unswapped process.en
     const good = { PATH: '/usr/bin', HOME: join(t, 'home'), XDG_CONFIG_HOME: join(t, 'xdg') };
     swap(good);
     assert.deepEqual(isolationDefects(good, 'good'), []);
-    const dead = { ...good, PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
+    const dead = { ...good, PF_DAEMON_SOCKET: deadSocketPath() };
     swap(dead);
     assert.deepEqual(isolationDefects(dead, 'dead socket'), []);
     const cases: [string, Record<string, string>, RegExp][] = [

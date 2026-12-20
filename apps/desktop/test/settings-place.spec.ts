@@ -196,7 +196,7 @@ test.describe('in the Mac app with another host saved', () => {
       .toHaveAttribute('aria-pressed', 'true');
     const detail = settings(page).getByRole('region', { name: '办公室 Linux', exact: true });
     await expect(detail.getByRole('heading', { name: /^办公室 Linux/ })).toHaveText('办公室 Linux离线');
-    await expect(detail.getByLabel('密钥', { exact: true })).toBeFocused();
+    await expect(detail.getByLabel('主机密钥', { exact: true })).toBeFocused();
     // An offline host is mended or removed here: 从这台 Mac 移除 on its 连接.
     await expect(detail.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toBeVisible();
     await detail.getByRole('button', { name: '返回此主机', exact: true }).click();

@@ -95,10 +95,7 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   };
   walk(WORKSTATION_COPY);
   assert.ok(texts.length > 80);
-  // The client update sentence names the client explicitly; every other sentence names hosts only through TERM.
-  const clientUpdate = [WORKSTATION_COPY.wizard.clientUpdate('名称', true), WORKSTATION_COPY.wizard.clientUpdate('名称', false),
-    WORKSTATION_COPY.wizard.installedIncompatibleLine('名称'), WORKSTATION_COPY.version.client];
-  for (const text of texts) if (!clientUpdate.includes(text)) assert.doesNotMatch(text, /工作站|客户端|Cell|宿主机/, text);
+  for (const text of texts) assert.doesNotMatch(text, /工作站|客户端|Cell|宿主机/, text);
   assert.equal(WORKSTATION_COPY.dialog.httpHint, 'HTTP 会明文传输主机密钥，只适合内网或 VPN。');
   assert.equal('http' in WORKSTATION_COPY.err, false);
   assert.equal(WORKSTATION_COPY.menu.add, `添加${TERM.remote}`);
@@ -130,8 +127,8 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
     ssh.authKey, ssh.publicKey, ssh.regenerated, ssh.copyKey, ssh.keyNotOnServer, ssh.passwordRejected, ssh.hostKeyPathHint,
     ssh.fail['password-not-allowed'], settings.link, settings.removeHelp, settings.removeBody[0], settings.signOutHelp, settings.signOutBody,
     manage.publicKey]) assert.doesNotMatch(text, /应用公钥|主机密码/);
-  assert.equal(wizard.clientUpdate('0.3.0-rc.6', true), '请用开发版重新构建客户端（需要 0.3.0-rc.6 或更新版本）。');
-  assert.equal(wizard.clientUpdate('0.3.0-rc.6', false), '请先更新客户端（需要 0.3.0-rc.6 或更新版本）。');
+  assert.equal(wizard.clientUpdate('0.3.0-rc.6', true), '请用开发版重新构建应用（需要 0.3.0-rc.6 或更新版本）。');
+  assert.equal(wizard.clientUpdate('0.3.0-rc.6', false), '请先更新应用（需要 0.3.0-rc.6 或更新版本）。');
 });
 
 const sandbox = mkdtempSync(join(tmpdir(), 'pf-ssh-contract-'));

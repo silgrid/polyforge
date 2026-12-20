@@ -47,7 +47,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   const trigger = rail(page).locator('.shell-brand-button');
   // A click on the session area, on the toolbar, and on another panel's button.
   await open(page, trigger);
-  await expect(row(page, '客户端版本')).toHaveCount(0);
+  await expect(row(page, '应用版本')).toHaveCount(0);
   await expect(row(page, '当前主机版本').locator('code')).toHaveText('0.3.0-dev.19');
   await page.getByRole('heading', { name: '选择会话' }).click();
   await closed(page, trigger);
@@ -146,10 +146,10 @@ test('in the Mac app the popover shows the app\'s version and the host\'s, each 
   await expect(panel(page).getByRole('link', { name: '查看发布' })).toHaveCount(0);
   await expect(panel(page).getByRole('button', { name: '安装…', exact: true })).toHaveCount(0);
   await expect(panel(page).getByText('Polyforge 应用 0.3.0-beta.2 可以安装了', { exact: true })).toHaveCount(0);
-  await expect(row(page, '客户端版本').locator('code')).toHaveText('1.4.0');
+  await expect(row(page, '应用版本').locator('code')).toHaveText('1.4.0');
   await expect(row(page, '当前主机版本').locator('code')).toHaveText('0.3.0-dev.19');
-  await row(page, '客户端版本').getByRole('button', { name: '复制客户端版本', exact: true }).click();
-  await expect(row(page, '客户端版本').getByRole('status')).toHaveText('已复制');
+  await row(page, '应用版本').getByRole('button', { name: '复制应用版本', exact: true }).click();
+  await expect(row(page, '应用版本').getByRole('status')).toHaveText('已复制');
   await row(page, '当前主机版本').getByRole('button', { name: '复制当前主机版本', exact: true }).click();
   await expect(row(page, '当前主机版本').getByRole('status')).toHaveText('已复制');
   expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual(['1.4.0', '0.3.0-dev.19']);

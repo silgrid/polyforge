@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot, runPf } from '../verbs-step/station.ts';
+import { deadSocketPath } from '../isolation.ts';
 
 test('the doctor verb doc shows --json before the verb', () => {
   const p = 'skills/polyforge/verbs/doctor.md';
@@ -19,6 +20,6 @@ test('the lane authoring skill directs validation of the editable header and bri
 });
 
 test('no station: a lane named by name is refused without release fallback', async () => {
-  const r = await runPf(['workflows', 'show', 'develop'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
+  const r = await runPf(['workflows', 'show', 'develop'], { PF_DAEMON_SOCKET: deadSocketPath() });
   assert.deepEqual(r, { code: 1, stdout: '', stderr: "pf: workflows show: no lane set — the station does not answer or names no workflows dir; start the station (the host's service manager runs it)\n" });
 });

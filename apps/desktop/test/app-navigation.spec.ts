@@ -1217,7 +1217,7 @@ test('the brand names the connected host\'s version and opens its version popove
   await trigger.click();
   const panel = page.getByRole('dialog', { name: 'Polyforge', exact: true });
   const versionRow = (label: string) => panel.locator('.pf-version-row').filter({ hasText: label });
-  await expect(versionRow('客户端版本')).toHaveCount(0);
+  await expect(versionRow('应用版本')).toHaveCount(0);
   await expect(versionRow('当前主机版本').locator('code')).toHaveText('0.3.0-dev.18');
   await expect(panel.getByRole('link', { name: '查看发布' })).toHaveCount(0);
   await expect(brand.locator('.shell-brand-news')).toHaveCount(0);

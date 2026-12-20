@@ -13,26 +13,28 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot, runPf } from './helpers.ts';
 import { hostPauseExpectation } from '../replay/host-pause-expectations.ts';
+import { deadSocketPath } from '../isolation.ts';
 
-const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
+const DEAD = deadSocketPath();
+const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: DEAD };
 const stepRefused = (verb: string) =>
   `pf ${verb} refused inside a workflow step: step agents hold no aihub access — a step's one entry is \`pf step\` (\`pf step recall\`, \`pf step memory show\`, \`pf step remember\`, \`pf step hub\`), which the daemon mediates (step mode: PF_WI_ID=wi_st and PF_DAEMON_ID=m-test are set — unset both if this is not a workflow step)`;
 
 test('run: the station socket missing → the DAEMON-410 envelope under --json, exit 1, nothing sent', { timeout: 10_000 }, async () => {
-  const r = await runPf(['--json', 'pause', 'wi_x'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }, { table: probeTable });
+  const r = await runPf(['--json', 'pause', 'wi_x'], { PF_DAEMON_SOCKET: DEAD }, { table: probeTable });
   assert.equal(r.code, 1);
   assert.equal(r.stdout, '');
   assert.equal(
     r.stderr,
     envelopeLine({
       code: 'DAEMON-410',
-      detail: `the Host's effective workspace index could not be read (GET /profiles: Get "http://daemon/profiles": dial unix /nonexistent/polyforge.sock: connect: no such file or directory), so this command's Cell is unknown and nothing was sent — start or repair the station (the host's service manager runs it) and retry, or name the Cell with --profile; pf doctor works without it`,
+      detail: `the Host's effective workspace index could not be read (GET /profiles: Get "http://daemon/profiles": dial unix ${DEAD}: connect: no such file or directory), so this command's Cell is unknown and nothing was sent — start or repair the station (the host's service manager runs it) and retry, or name the Cell with --profile; pf doctor works without it`,
     }),
   );
   // --profile skips the index: the /aihub proxy's own dial failure is the DAEMON-410
-  const p = await runPf(['--profile', 'alpha', 'cancel', 'wi_x'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }, { table: probeTable });
+  const p = await runPf(['--profile', 'alpha', 'cancel', 'wi_x'], { PF_DAEMON_SOCKET: DEAD }, { table: probeTable });
   assert.equal(p.code, 1);
-  assert.equal(p.stderr, "pf: DAEMON-410: the daemon does not answer (dial unix /nonexistent/polyforge.sock: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it\n");
+  assert.equal(p.stderr, `pf: DAEMON-410: the daemon does not answer (dial unix ${DEAD}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it\n`);
 });
 
 test('run: inside a step every data/management verb, doctor, and --profile are refused before any wire call', { timeout: 10_000 }, async () => {
@@ -50,7 +52,7 @@ test('run: inside a step every data/management verb, doctor, and --profile are r
 });
 
 test('run: a task agent runs its reads, `task queue` and `task analysis-write` only', { timeout: 10_000 }, async () => {
-  const env = { PF_TASK_ID: 'task_1', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
+  const env = { PF_TASK_ID: 'task_1', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: DEAD };
   const r = await runPf(['file', 'show', 'wi_x'], env);
   assert.deepEqual(r, {
     code: 1,
@@ -91,7 +93,7 @@ test('run: a verb whose lane has not landed answers exit 2, naming the verb', { 
     t.skip('every verb lane has landed');
     return;
   }
-  const r = await runPf([missing], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
+  const r = await runPf([missing], { PF_DAEMON_SOCKET: DEAD });
   assert.deepEqual(r, { code: 2, stdout: '', stderr: `pf: ${missing}: not in this build of the TS pf yet\n` });
 });
 

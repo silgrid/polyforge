@@ -308,7 +308,7 @@ export const WORKSTATION_COPY = {
     /** The folded app key block: what a server still without it needs done. */
     publicKeySummary: '还没授权？把 SSH 公钥（本应用）加到服务器的 ~/.ssh/authorized_keys',
     appendTitle: '追加到 authorized_keys',
-    clientUpdate: (need: string, dev: boolean) => dev ? `请用开发版重新构建客户端（需要 ${need} 或更新版本）。` : `请先更新客户端（需要 ${need} 或更新版本）。`,
+    clientUpdate: (need: string, dev: boolean) => dev ? `请用开发版重新构建应用（需要 ${need} 或更新版本）。` : `请先更新应用（需要 ${need} 或更新版本）。`,
     connect: '登录服务器',
     connectBlocked: '请先填写有效的服务器地址和端口。',
     connecting: '正在通过 SSH 连接…',
@@ -683,7 +683,7 @@ export const WORKSTATION_COPY = {
   },
   /** The brand's version popover (renderer/settings/SettingsVersionPopover.tsx): the version rows and their copy. */
   version: {
-    client: '客户端版本',
+    client: '应用版本',
     host: '当前主机版本',
     unknown: '未知',
     copy: '复制',

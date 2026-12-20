@@ -527,7 +527,7 @@ test('HTTPS rejects TLS and incompatibility before reading the key; an unreadabl
   const f = fixture();
   const flow = new NativeRemote(f.deps);
   f.deps.version = async () => ({ version, minClient: '0.3.0-rc.6' });
-  await assert.rejects(flow.connect('fixture'), /先更新客户端/);
+  await assert.rejects(flow.connect('fixture'), /先更新应用/);
   f.deps.version = async () => ({ version: '0.3.0-rc.3', minClient: '0.3.0-rc.3' });
   await assert.rejects(flow.connect('fixture'), /先升级主机/);
   f.deps.version = async () => { throw Object.assign(new Error(), { kind: 'tls' }); };
@@ -814,9 +814,9 @@ test('an outdated client is told to rebuild when it is a dev build, else to upda
   const f = fixture();
   f.deps.version = async () => ({ version: '0.3.0-dev.20261215.2', minClient: '0.3.1-rc.1' });
   f.deps.clientVersion = '0.3.0-dev.20261211.1';
-  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建客户端（需要 0\.3\.1-rc\.1 或更新版本）。/);
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建应用（需要 0\.3\.1-rc\.1 或更新版本）。/);
   f.deps.clientVersion = '0.3.0-rc.5';
-  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请先更新客户端（需要 0\.3\.1-rc\.1 或更新版本）。/);
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请先更新应用（需要 0\.3\.1-rc\.1 或更新版本）。/);
 });
 
 test('a development client meets minClient by its base release', async () => {
@@ -825,7 +825,7 @@ test('a development client meets minClient by its base release', async () => {
   f.deps.version = async () => ({ version: '0.3.0-dev.20261215.2', minClient: '0.3.0-rc.6' });
   assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version: '0.3.0-dev.20261215.2' });
   f.deps.version = async () => ({ version: '0.3.0-dev.20261215.2', minClient: '0.3.1-rc.1' });
-  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建客户端/);
+  await assert.rejects(new NativeRemote(f.deps).connect('fixture'), /请用开发版重新构建应用/);
 });
 
 test('connect preflight reads only connection info and never runs install-only commands', async () => {

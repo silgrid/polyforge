@@ -11,11 +11,12 @@
 //   XDG_DATA_HOME    inside the temp root (unset: $HOME/.local/share);
 //   POLYFORGE_DATA_DIR (when set) inside the temp root;
 //   PF_DAEMON_SOCKET inside the temp root (unset: <data dir>/daemon.sock), or a dead path — one whose
-//                    parent directory does not exist, so nothing can listen there (`/nonexistent/…`);
+//                    parent directory does not exist, so nothing can listen there (`deadSocketPath()`);
 // none of them under the machine's home (os.userInfo().homedir: getpwuid, whatever $HOME says) or equal to
 // the value the test process inherited; and process.env carries the same four values for the run (so
 // os.homedir() inside the run answers the run's HOME, never the machine's).
 
+import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -27,6 +28,11 @@ export const ISOLATED = ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'PF_DAEMON_
 const inherited: Record<string, string | undefined> = Object.fromEntries(
   [...ISOLATED, 'POLYFORGE_DATA_DIR'].map((k) => [k, process.env[k]]),
 );
+
+/** A socket path whose unique parent directory does not exist and is never created. */
+export function deadSocketPath(): string {
+  return join(tmpdir(), `pf-test-dead-${process.pid}-${randomUUID()}`, 'polyforge.sock');
+}
 
 /** The temp root (realpath: /tmp may be a link). */
 function tempRoot(): string[] {
