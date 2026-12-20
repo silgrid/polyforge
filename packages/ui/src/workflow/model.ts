@@ -1,6 +1,9 @@
-import type { LaneStep } from '@polyforge/contract';
+import type { LaneEntry, LaneStep } from '@polyforge/contract';
 import type { WorkflowModels } from './types.ts';
 export const RUNS: readonly LaneStep['run'][] = ['session', 'tool:sync', 'tool:publish', 'tool:merge'];
+/** A lane installed from the factory is built-in and read-only; a workspace copy or a flagged built-in is not. */
+export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>
+  entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
 export const runText: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 export const stepUsesSession = (step: LaneStep) => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief);
 export type StepModel = { kind: 'tool' } | { kind: 'unset' } | { kind: 'unknown'; text: string } | { kind: 'models'; source: string; models: readonly string[] };

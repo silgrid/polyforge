@@ -1,6 +1,6 @@
 export { TopicContext, type TopicSource } from './kit/index.ts';
 export {
-  WorkflowCreateDialog, WorkflowDraftEditor, WorkflowEditor, LaneGraph,
+  WorkflowCreateDialog, WorkflowDraftEditor, WorkflowEditor, LaneGraph, isBuiltin, runText, stepModel,
   type WorkflowCreateDialogProps, type WorkflowDraftEditorProps, type WorkflowEditorProps, type WorkflowModels,
 } from './workflow/index.ts';
 // The work-item display vocabulary and the dispatch-settings client every layer shares: the work page's own package

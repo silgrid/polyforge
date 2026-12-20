@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
-import { LaneGraph, type WorkflowModels } from '@polyforge/ui';
+import { LaneGraph, isBuiltin, runText, stepModel, type WorkflowModels } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { hostJson } from '@polyforge/ui/kit/browser';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
@@ -38,13 +38,12 @@ export function useWorkflowModels(workspace: string | undefined, project: string
     }); return () => controller.abort();
   }, [workspace, project, revision]); return models;
 }
-const runNames: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
-const usesModel = (step: LaneStep) => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief);
 function modelText(step: LaneStep, models?: WorkflowModels) {
-  if (!usesModel(step)) return '工具步骤不调用模型'; if (!models) return '未知（模型配置读取中）';
-  if (models.error) return `未知（${models.error}）`; const own = models.steps?.[step.id];
-  if (own?.length) return `${own.join(' → ')}（步骤设置）`; if (models.project?.length) return `${models.project.join(' → ')}（项目默认）`;
-  if (models.host.length) return `${models.host.join(' → ')}（主机默认）`; return '未知（未配置，请在 设置 › Harness 配置主机默认回退链）';
+  const found = stepModel(step, models);
+  if (found.kind === 'tool') return '工具步骤不调用模型';
+  if (found.kind === 'unset') return '未知（未配置，请在 设置 › Harness 配置主机默认回退链）';
+  if (found.kind === 'unknown') return models?.error ? found.text : '未知（模型配置读取中）';
+  return `${found.models.join(' → ')}（${found.source}）`;
 }
 function owesText(step: LaneStep) {
   if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
@@ -73,7 +72,7 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
 }) {
   const [confirming, setConfirming] = useState<'update' | 'delete'>(); const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
-  const builtin = entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
+  const builtin = isBuiltin(entry);
   const updateLabel = entry.update?.versionLabel ?? detail.read?.update?.versionLabel; const label = versionText(detail.read?.versionLabel || entry.versionLabel
     || (entry.hash ? `sha256:${entry.hash.replace(/^sha256:/, '').slice(0, 12)}` : ''));
   const header = detail.read?.header; const files = detail.read?.files ?? {};
@@ -123,7 +122,7 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
                 <th scope="col">返工到</th><th scope="col">本机模型链</th><th scope="col">交付要求</th></tr></thead>
               <tbody>{header.steps.map((step, index) => <tr key={`${index}-${step.id}`}>
                 <td>{index + 1}</td><td><code>{step.id}</code></td>
-                <td>{runNames[step.run]}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
+                <td>{runText[step.run]}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
                 <td>{step.budget || '主机默认'}</td>
                 <td>{step.back?.join('、') || '—'}</td>
                 <td>{modelText(step, models)}</td>
