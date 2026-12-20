@@ -1,4 +1,4 @@
-import { contextUsage, isCandidateParts, readCandidate } from '../../index.ts';
+import { contextUsage, hubNamePattern, isCandidateParts, readCandidate } from '../../index.ts';
 import type {
   JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
   JobRow, ListFailure, NoteKind, Output, TaskRow,
@@ -6,7 +6,7 @@ import type {
 import { isCount, record } from './wire.ts';
 
 export const validWorkItem = (value: unknown): value is string => typeof value === 'string' && /^wi_[A-Za-z0-9]{1,64}$/.test(value);
-export const validProfile = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(value);
+export const validProfile = (value: unknown): value is string => typeof value === 'string' && hubNamePattern.test(value);
 const line = (value: unknown, max = 256): value is string =>
   typeof value === 'string' && value.length <= max && value.trim() !== '' && !/[\u0000-\u001f\u007f]/.test(value);
 const words = (value: unknown, max: number): value is string =>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
+import { hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
 import { FailureReason } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
@@ -13,7 +14,8 @@ import type { ProjectList } from './SettingsProjects.tsx';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
 import { HubManagement } from './HubManagement.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
+import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
+import { builtinName } from '../kit/aihub-label.ts';
 import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
@@ -296,7 +298,7 @@ function CellAddFields() {
   const { draft } = useInlineGroup<CellDraft>();
   return <>
     <GroupField name="id" label="AIHub ID" placeholder="例如 team-dev" mono validate={id =>
-      !/^[a-z0-9][a-z0-9-]{0,31}$/.test(id) || id === 'default'
+      !hubNamePattern.test(id) || id === 'default'
         ? '小写字母、数字或 -，最多 32 位，不能用 default。' : undefined} />
     <GroupField name="server" label="AIHub 地址" placeholder="https://hub.example.com" inputMode="url" mono
       description={draft.server.trim().toLowerCase().startsWith('http://') ? 'HTTP 连接不加密。' : undefined}

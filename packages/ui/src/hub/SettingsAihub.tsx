@@ -5,12 +5,11 @@ import type { ReactNode } from 'react';
 import type { BuiltinState } from '@polyforge/contract';
 import { EmptyState } from '@polyforge/ui/kit/components';
 import { Button, Help, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
-import { builtinBadge } from '../kit/aihub-label.ts';
+import { builtinBadge, builtinName } from '../kit/aihub-label.ts';
 import './settings-aihub.css';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
-export const builtinName = '内置 AIHub';
 const builtinAddress = '仅主机内部';
 
 /** The row at the top of the AIHub list. */

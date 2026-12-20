@@ -8,7 +8,7 @@ import { newProjectName, takenProjects } from '@polyforge/contract';
 import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex } from '@polyforge/contract';
 import type { BindingResult, ProjectCandidates } from '@polyforge/contract';
 import { errorText, validProjectName } from '@polyforge/contract';
-import { aihubName, builtinBadge, mappedProjects, suggestedProject } from '@polyforge/ui/kit/browser';
+import { aihubName, builtinBadge, cellName, mappedProjects, suggestedProject } from '@polyforge/ui/kit/browser';
 import { InitResults, takenText } from './WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from '@polyforge/ui/kit/components';
@@ -351,7 +351,7 @@ function CellBinding({ props, index, workspace, cell, builtin, readOnly, createP
       setTypedKey(key => key + 1);
     });
   });
-  const name = builtin ? '内置 AIHub' : `AIHub ${cell.profile}`;
+  const name = cellName(cell);
   const badge = builtin ? builtinBadge(builtin) : cell.state === 'degraded' ? { text: '降级', tone: 'amber' as const } : undefined;
   return <section className="pf-settings-card pf-settings-binding" aria-label={name} data-builtin-down={down ? true : undefined}>
     <h4 className="pf-settings-binding-head">{name}{badge && <StatusBadge label={badge.text} tone={badge.tone} />}</h4>
