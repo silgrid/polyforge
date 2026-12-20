@@ -23,7 +23,7 @@ import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } fro
 import { object as record } from '@polyforge/contract';
 import { withUserBin } from '@polyforge/kernel';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
-import { SESSION_RULES } from './session-rules.ts';
+import { SESSION_RULES, sessionRules } from './session-rules.ts';
 import { argumentDiff, boundToolResult, toolTexts } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
@@ -58,8 +58,8 @@ const piMissing = '需要已安装的 Pi 1.x（不低于 1.4.0）。';
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
 // It also gets the host's session rules (session-rules.ts), with or without the extensions: Pi rebuilds its system
 // prompt for every run, so a compaction never drops them.
-const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools) => [
-  '--tools', [...builtins, ...(extensions?.tools ?? [])].join(','), '--append-system-prompt', SESSION_RULES, ...(extensions?.args ?? [])];
+const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools, rules: string = SESSION_RULES) => [
+  '--tools', [...builtins, ...(extensions?.tools ?? [])].join(','), '--append-system-prompt', rules, ...(extensions?.args ?? [])];
 // A soft point other than 全部放行 (auth-model §2.2) runs the native Pi under the access policy extension
 // (pi-extensions/policy, PROTOCOL.md §12): the compiled built-in tools (read-only drops edit and write), `-e` the
 // policy after the Bundle's extensions, and the policy text in the environment (not a credential). No new
@@ -171,7 +171,8 @@ class PiRuntime implements Runtime {
     this.input = input;
     if (input.saveImage) this.save = image => input.saveImage!(image);
     this.policy = policy;
-    const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
+    const rules = sessionRules(input.kind);
+    const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins, rules), '-e', this.policy.extension] : nativeArgs(extensions, nativeTools, rules);
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
     const agents = bundledPiExtensions.find(extension => extension.id === 'subagents')!;
     const restricted = ['--no-extensions', '--no-skills', '--tools',

@@ -15,7 +15,7 @@ import type { Runtime, RuntimeInput } from './types.ts';
 import { allowAll, compileClaudeSession, presets } from '../access/index.ts';
 import type { Access } from '../access/index.ts';
 import { projectNotice } from '../store.ts';
-import { SESSION_RULES } from './session-rules.ts';
+import { SESSION_RULES, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 type Frame = Record<string, any>;
 const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
@@ -64,10 +64,10 @@ async function environment(t: TestContext, replay = '', permission = '', thinkin
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const id = randomUUID();
-  async function launch(access?: Access, saveImage?: RuntimeInput['saveImage']) {
+  async function launch(access?: Access, saveImage?: RuntimeInput['saveImage'], kind?: RuntimeInput['kind']) {
     const events: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id, cwd, stateDir, access, onEvent: event => events.push(event), onExit,
+    const runtime = await claude.start({ id, cwd, stateDir, access, ...(kind ? { kind } : {}), onEvent: event => events.push(event), onExit,
       ...(saveImage ? { saveImage } : {}) });
     children.push({ runtime, exit });
     const event = async (type: string, from = 0) => {
@@ -190,6 +190,20 @@ test('every native start, confirm too, appends the host\'s session rules to Clau
     assert.deepEqual(args.slice(at, at + 2), ['--append-system-prompt', SESSION_RULES]);
     assert.equal(args.lastIndexOf('--append-system-prompt'), at);
   }
+});
+
+test('a workflow kind Claude start appends the workflow contract notice beside the host session rules', testOptions, async t => {
+  const h = await environment(t);
+  const live = await h.launch(undefined, undefined, 'workflow');
+  await live.runtime.prompt('hello');
+  await live.event('agent_settled');
+  await live.close();
+  const launch = (await h.records()).filter(row => row.kind === 'launch').at(-1)!;
+  const args: string[] = launch.args;
+  const at = args.indexOf('--append-system-prompt');
+  assert.equal(args[at + 1], sessionRules('workflow'));
+  assert.ok(args[at + 1]!.includes(SESSION_RULES) && args[at + 1]!.includes(WORKFLOW_RULES));
+  assert.equal(args.lastIndexOf('--append-system-prompt'), at);
 });
 
 test('a sub-agent\'s permission request names the sub-agent as the running list does', testOptions, async t => {

@@ -225,6 +225,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const id = address.slice('session:'.length);
       const session = service.store.sessions.get(id);
       if (!session) return { outcome: 'failed', reason: 'session-not-found' };
+      if (session.kind === 'workflow') return { outcome: 'failed', reason: 'session-workflow' };
       if (session.archived) return { outcome: 'failed', reason: 'session-archived' };
       const workspace = workspaceState(session.cwd);
       if (workspace !== 'active') return { outcome: 'failed', reason: `workspace-${workspace}` };
@@ -350,7 +351,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     validateReply({ target }) {
       if (!target.startsWith('session:')) return;
       const id = target.slice('session:'.length);
-      if (!service.store.sessions.has(id)) throw new PfError('CORE-404', 'Reply target instance not found.');
+      const session = service.store.sessions.get(id);
+      if (!session || session.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
     } });
   const directReplies = createDirectReplies({ state: options.state, log,
     async deliver(record) {

@@ -25,6 +25,8 @@ export interface RuntimeInput {
   id: string;
   cwd: string;
   stateDir: string;
+  /** The persistent session kind whose rules the runtime appends to its system prompt. */
+  kind?: 'butler' | 'workflow';
   requested?: HarnessPicks;
   /**
    * The session's authorization point (packages/session/src/access; the host's permissions.ts), taken at launch.

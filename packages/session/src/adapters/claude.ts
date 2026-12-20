@@ -14,7 +14,7 @@ import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { withUserBin } from '@polyforge/kernel';
-import { SESSION_RULES } from './session-rules.ts';
+import { sessionRules } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
@@ -279,7 +279,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     ...claudeOptionArgs(input.requested),
     ...(input.dispatch ? claudeDispatch(input.dispatch, cwd) : [
       ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
-      '--append-system-prompt', SESSION_RULES,
+      '--append-system-prompt', sessionRules(input.kind),
       ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
     ]),
     resume ? '--resume' : '--session-id', resume ?? input.id,

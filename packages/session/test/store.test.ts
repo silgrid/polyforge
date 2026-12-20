@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { allowAll, presets } from '../src/access/index.ts';
 import { SessionStore } from '../src/store.ts';
+import { workflowAccess } from '../src/workflow.ts';
 
 async function stateDir(t: TestContext) {
   const state = await realpath(await mkdtemp(join(tmpdir(), 'pf-store-')));
@@ -176,4 +177,56 @@ test('a butler session keeps its project and generation; a butler key that does 
   assert.equal(store.sessions.get(made.id)?.kind, 'butler');
   assert.equal(store.sessions.has(bad.id), false);
   assert.match(reports.join(''), new RegExp(bad.id));
+});
+
+test('a workflow session keeps its binding and locks its file and network point across a reload', async t => {
+  const state = await stateDir(t);
+  const first = new SessionStore(state);
+  const key = { workspace: '/work/ws', id: 'wf_0123456789abcdef' };
+  const created = first.create('claude', '/work/ws/.polyforge/workflows/_drafts/wf_0123456789abcdef', { access: presets.ask },
+    { kind: 'workflow', workflow: key });
+  assert.equal(created.kind, 'workflow');
+  assert.deepEqual(created.workflow, key);
+  assert.deepEqual(created.access, workflowAccess('ask'));
+  const written = await meta(state, created.id);
+  assert.deepEqual([written.kind, written.workflow, written.access], ['workflow', key, workflowAccess('ask')]);
+
+  const { store, reports } = start(t, state);
+  assert.deepEqual(reports, []);
+  const loaded = store.sessions.get(created.id)!;
+  assert.deepEqual([loaded.kind, loaded.workflow, loaded.access], ['workflow', key, workflowAccess('ask')]);
+  store.update(loaded, { access: allowAll });
+  assert.deepEqual(loaded.access, workflowAccess('full'));
+
+  // A stored point with a wider file or network scope still runs locked.
+  const metaFile = join(state, 'sessions', created.id, 'meta.json');
+  await writeFile(metaFile, JSON.stringify({ ...written, access: allowAll }));
+  const second = new SessionStore(state);
+  assert.deepEqual(second.sessions.get(created.id)?.access, workflowAccess('full'));
+});
+
+test('a workflow row with a bad binding is skipped and its files stay untouched, as an unknown kind is', async t => {
+  const state = await stateDir(t);
+  const ids = ['00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000012',
+    '00000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-000000000014'];
+  const store = new SessionStore(state);
+  const base = store.create('pi', '/work/ws/.polyforge/workflows/_drafts/wf_0123456789abcdef');
+  const template = await meta(state, base.id);
+  const workflow = { workspace: '/work/ws', id: 'wf_0123456789abcdef' };
+  const rows = [
+    { ...template, id: ids[0], kind: 'workflow', workflow: { workspace: 'relative', id: workflow.id } },
+    { ...template, id: ids[1], kind: 'workflow', workflow: { workspace: workflow.workspace, id: 'wf_not_hex' } },
+    { ...template, id: ids[2], kind: 'workflow', workflow: { ...workflow, extra: true } },
+    { ...template, id: ids[3], kind: 'future', workflow },
+  ];
+  for (const row of rows) {
+    await mkdir(join(state, 'sessions', row.id));
+    await writeFile(join(state, 'sessions', row.id, 'meta.json'), JSON.stringify(row));
+  }
+  const { store: again, reports } = start(t, state);
+  for (const row of rows) {
+    assert.equal(again.sessions.has(row.id), false, row.id);
+    assert.equal(await readFile(join(state, 'sessions', row.id, 'meta.json'), 'utf8'), JSON.stringify(row));
+    assert.match(reports.join(''), new RegExp(row.id));
+  }
 });

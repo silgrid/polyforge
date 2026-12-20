@@ -385,6 +385,9 @@ export class SessionHost {
   async configurePermissions(access: Access, verify: () => void) {
     verify();
     this.authorizeCommand();
+    if (this.session.kind === 'workflow') {
+      throw failure(409, '工作流会话的权限已锁定，不能更改。', { accepted: false, reason: 'workflow-permissions-locked' });
+    }
     const slot = this.slot;
     const runtime = slot?.runtime;
     const picks = this.session.requested;
@@ -716,6 +719,7 @@ export class SessionHost {
     try {
       runtime = await this.adapter.start({
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
+        ...(this.session.kind ? { kind: this.session.kind } : {}),
         access: this.session.access, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         ...(this.env ? { env: this.env } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),

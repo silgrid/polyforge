@@ -281,7 +281,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   };
   // An install or update ends after its request: the catalogs change with the harness binary.
   harnesses.onSettled(() => catalogsChanged(undefined));
-  const events = createEventStreams({ bus: services.bus, active: token => auth.active(token), session: id => store.sessions.get(id),
+  const events = createEventStreams({ bus: services.bus, active: token => auth.active(token),
+    device: token => devices.sessionDevice(token) !== undefined, session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   function revokeInactive(eventsToo = true) {
@@ -832,6 +833,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     const session = store.sessions.get(params.id);
     if (!session) throw new HttpError(404, 'Session not found.');
+    if (method === 'POST' && session.kind === 'workflow') {
+      throw refused(409, '工作流会话的权限已锁定，不能更改。', { accepted: false, reason: 'workflow-permissions-locked' });
+    }
     const host = hostFor(session);
     if (method === 'GET') {
       authorizeRequest(token);
@@ -1021,6 +1025,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       if (path === '/api/devices/pairing') throw refused(403, '只有用主机密钥登录的页面能添加手机。', { code: 'pairing-needs-host-key' });
       if (path === '/api/settings/harness-instructions') throw new HttpError(403, 'AGENTS.md 请在电脑上编辑。');
       throw refused(403, '请用主机密钥登录。');
+    }
+    if (principal.kind === 'device' && typeof params.id === 'string' && store.sessions.get(params.id)?.kind === 'workflow') {
+      throw refused(403, '工作流会话只能在主机上打开。', { code: 'workflow-session-host-only' });
     }
     const run = () => handler({ operation, principal, params, req, res, url, origin, home: previewOf, token, verify: () => authorizeRequest(token), admitWrite });
     let writing: { route: string; since: number } | undefined;
