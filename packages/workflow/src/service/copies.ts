@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LaneCopyKind, LaneFiles, LaneHeader } from '@polyforge/contract';
-export type { LaneCopyKind };
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { LaneError } from './errors.ts';
 import { parse } from 'yaml';

@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import type { LaneStep } from '@polyforge/contract';
 import { modelLine, runText, stepUsesSession } from './model.ts';
 import type { WorkflowModels } from './types.ts';
+import './graph.css';
 export type LaneGraphProps = { steps: LaneStep[]; selected?: number; onSelect?: (index: number) => void; models?: WorkflowModels };
 export function LaneGraph({ steps, selected, onSelect, models }: LaneGraphProps) {
   const arrow = useId();

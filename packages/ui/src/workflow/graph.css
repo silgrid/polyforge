@@ -1,0 +1,3 @@
+.wf-graph-scroll{overflow-x:auto;max-width:100%;border:1px solid #e4e6ea;border-radius:8px;padding:8px 6px;background:#fbfbfc}.wf-graph-scroll svg{display:block;margin:auto;font-family:var(--pf-font-mono);color:#232832}.wf-graph-box{fill:#fff;stroke:#9db3e3}.wf-graph-node.selectable{cursor:pointer}
+.wf-graph-node.selectable:focus-visible{outline:2px solid #83a7de;outline-offset:2px}.wf-graph-node[aria-pressed=true] .wf-graph-box{stroke:#275bb6;stroke-width:2;fill:#e8f1ff}.wf-graph-mark{fill:#275bb6}.wf-graph-edge,.wf-graph-back{fill:none;stroke:#275bb6;stroke-width:1.4}.wf-graph-back{stroke:#b27417}
+.wf-graph-scroll>small{display:block;color:#686e78;font-size:calc(12px * var(--pf-ui-scale, 1));margin-top:4px}

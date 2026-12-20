@@ -533,6 +533,33 @@ test('save and remove keep old-name directories owned by another lane', async t 
   assert.equal(existsSync(join(local, 'keep/LANE.md')), true); assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).lanes.keep.id, keepId);
 });
 
+test('a lane copy carrying its own _shared brief wins over the workspace shared root in read, versions, discard, list and validate', async t => {
+  const { lanes, local } = await setup(t);
+  await mkdir(join(local, '_shared/steps'), { recursive: true });
+  await writeFile(join(local, '_shared/steps/sync.md'), 'workspace shared\n');
+  const copy = await withValidNewCopy(lanes, 'local-shared');
+  const expected = contentHash(validNewCopyFiles('local-shared'));
+  const saved = await lanes.saveCopy(copy.id);
+  assert.equal(saved.hash, expected);
+  assert.equal(saved.files['_shared/steps/sync.md'], 'sync shared\n');
+  const read = await lanes.read('local-shared');
+  assert.equal(read.hash, expected);
+  assert.equal(read.files['_shared/steps/sync.md'], 'sync shared\n');
+  const versions = await lanes.versions('local-shared');
+  assert.equal(versions.at(-1)?.hash, expected);
+  assert.equal(versions.at(-1)?.current, true);
+  const row = (await lanes.list()).find(entry => entry.name === 'local-shared');
+  assert.deepEqual([row?.hash, row?.pending], [expected, undefined]);
+  assert.equal((await readLaneDirectory(join(local, 'local-shared'))).hash, expected);
+  assert.equal((await readLaneDirectory(join(local, '_drafts', copy.id))).files['_shared/steps/sync.md'], 'sync shared\n');
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'local-shared' });
+  await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'changed\n' });
+  await lanes.discardCopy(edit.id);
+  const reset = await lanes.readCopy(edit.id);
+  assert.equal(reset.hash, expected);
+  assert.equal(reset.files['_shared/steps/sync.md'], 'sync shared\n');
+});
+
 test('readLaneDirectory validates a draft by its LANE.md header and resolves _shared from the workspace workflows root', async t => {
   const { local } = await setup(t);
   const shared = laneFiles('shared-check');

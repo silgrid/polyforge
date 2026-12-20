@@ -29,14 +29,14 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: false, entries: [] });
   const [selectedName, setSelectedName] = useState<string>(); const [detail, setDetail] = useState<DetailState>({ loading: false });
   const [readTick, setReadTick] = useState(0); const [installOpen, setInstallOpen] = useState(false);
-  const [analysisName, setAnalysisName] = useState<string>(); const [pageError, setPageError] = useState('');
+  const [analysisName, setAnalysisName] = useState<string>();
   const loadedKey = useRef('');
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
   useEffect(() => {
     if (!client) { setList({ loading: false, entries: [] }); return; }
     const changed = loadedKey.current !== scope.key; if (changed) {
-      loadedKey.current = scope.key; setList({ loading: true, entries: [] }); setSelectedName(undefined); setDetail({ loading: false }); setReadTick(0); setInstallOpen(false); setAnalysisName(undefined); setPageError('');
+      loadedKey.current = scope.key; setList({ loading: true, entries: [] }); setSelectedName(undefined); setDetail({ loading: false }); setReadTick(0); setInstallOpen(false); setAnalysisName(undefined);
     }
     let active = true; setList(previous => ({ ...previous, loading: true, error: undefined }));
     client.list().then(entries => {
@@ -76,7 +76,6 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
   }
   const page = <main className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
     <div className="work-content wf-content">
-      {pageError && <p className="wf-error wf-page-error" role="alert">{pageError}</p>}
       {blocked ? <EmptyState actions={actions.configure && <Button onClick={actions.configure.run}>{actions.configure.label}</Button>}>{blocked}</EmptyState>
         : scope.status.kind === 'empty' && scope.status.need === 'workspace'
           ? <EmptyState actions={actions.addWorkspace && <Button onClick={actions.addWorkspace}>添加工作空间</Button>}>
@@ -105,7 +104,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
                     if (!list.entries.length) return <p className="wf-empty">还没有工作流：从下方安装入口重装内置工作流。</p>;
                     if (!filtered.length) return <p className="wf-empty">没有匹配的工作流：换个关键词，或从下方安装入口重装内置工作流。</p>;
                     return filtered.map(entry => <button key={entry.name} type="button" className="wf-item"
-                      aria-pressed={selectedName === entry.name} onClick={() => { setSelectedName(entry.name); setPageError(''); }}>
+                      aria-pressed={selectedName === entry.name} onClick={() => setSelectedName(entry.name)}>
                       <span className="wf-item-top"><strong>{entry.name}</strong>
                         {isBuiltin(entry) && <small className="wf-badge">内置</small>}
                         {entry.update && <small className="wf-badge wf-update">可更新</small>}</span>

@@ -153,7 +153,7 @@ const group = (page: Page, _name: string) => list(page).getByRole('region', { na
 const detail = (page: Page) => page.getByRole('region', { name: '工作流详情' });
 const webLane = { name: 'web-only', source: 'workspace', version: 0, builtin: false, versionLabel: '1', hash: `sha256:${'3'.repeat(64)}`,
   header: { format: 1, lane: 'web-only', summary: 'web', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } };
-test('a host with no installed lane: the empty list guides to new or installing built-in seeds', async ({ page }) => {
+test('a host with no installed lane: the empty list points to the install entry for built-in seeds', async ({ page }) => {
   await fakeHost(page, { noLanes: true });
   await page.goto(url);
   await expect(group(page, '已安装')).toContainText('还没有工作流：从下方安装入口重装内置工作流。');
@@ -172,7 +172,12 @@ test('search, in-place detail with real model chain, explicit update and ifHash 
   await search.fill('');
   await list(page).getByRole('button', { name: /^develop/ }).click();
   await expect(detail(page).getByText('内置 · 只读')).toBeVisible();
-  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  const graph = detail(page).getByRole('img', { name: '主路径与返工' });
+  await expect(graph).toBeVisible();
+  const box = graph.locator('.wf-graph-box').first();
+  await expect(graph.getByText('build', { exact: true })).toBeVisible();
+  expect(await box.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
+  expect(await box.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(157, 179, 227)');
   const steps = detail(page).getByRole('region', { name: '步骤表' });
   await expect(steps).toContainText('工具 · 合入');
   await expect(steps).toContainText('pi:step/model（步骤设置）');

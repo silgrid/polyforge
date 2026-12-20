@@ -1,4 +1,4 @@
-import { laneOps, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
+import { laneOps, type CandidateHarness, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
 import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow';
 
 export class LaneRequestError extends Error {
@@ -11,7 +11,7 @@ export class LaneRequestError extends Error {
 export type LaneScopeQuery = { workspace: string; project: string; profile?: string };
 export type LaneBody = Record<string, unknown>;
 export type LaneRouteHooks = {
-  ensureSession?: (input: { id: string; harness: import('@polyforge/contract').CandidateHarness }) => Promise<unknown>;
+  ensureSession?: (input: { id: string; harness: CandidateHarness }) => Promise<unknown>;
   workflowSessions?: (query: URLSearchParams) => Promise<unknown> | unknown;
 };
 
@@ -179,7 +179,7 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.ensureSession: {
       const p = payload();
       if (!hooks?.ensureSession) throw new LaneError('lane-not-found', 'Workflow sessions are unavailable');
-      return await hooks.ensureSession({ id: name(p.id), harness: name(p.harness) as import('@polyforge/contract').CandidateHarness });
+      return await hooks.ensureSession({ id: name(p.id), harness: name(p.harness) as CandidateHarness });
     }
     case laneOps.sessions: {
       if (!hooks?.workflowSessions) throw new LaneError('lane-not-found', 'Workflow sessions are unavailable');

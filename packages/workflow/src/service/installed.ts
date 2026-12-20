@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LaneFiles, LaneHeader, LaneVersionRecord } from '@polyforge/contract';
-export type { LaneVersionRecord };
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
@@ -69,7 +68,7 @@ export async function loadLane(dir: string, name: string, shared?: string): Prom
     if (!brief) continue;
     const local = join(dir, brief);
     const sharedPath = shared && brief.startsWith('_shared/') ? join(shared, brief) : undefined;
-    const path = sharedPath && (existsSync(sharedPath) || !existsSync(local)) ? sharedPath : local;
+    const path = sharedPath && !existsSync(local) ? sharedPath : local;
     files[brief] = await readFile(path, 'utf8');
   }
   return files;

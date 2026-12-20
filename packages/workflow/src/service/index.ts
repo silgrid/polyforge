@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneStep, LaneVersion, LaneVersionContentView, LaneVersionView } from '@polyforge/contract';
+import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneStep, LaneVersion, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
 import { formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
 import {
   checkCopyId, copyDir, copyMetaExists, draftsRoot, listCopyMetas, newCopyId, parseCopyFiles, readCopyFilesRaw, readCopyMeta,
-  removeCopyDir, removeCopyMeta, requireCopyMeta, writeCopyMeta, writeCopyTree, type LaneCopyKind, type LaneCopyMeta,
+  removeCopyDir, removeCopyMeta, requireCopyMeta, writeCopyMeta, writeCopyTree, type LaneCopyMeta,
 } from './copies.ts';
 import { LaneError } from './errors.ts';
 import {
@@ -14,17 +14,16 @@ import {
   localRoot, manifestFile, nextVersionLabel, readContent, readContentFiles, readLaneManifest, readManifest, readPackageSeed,
   recoverCustomDirs, removeCustomDir, seedNames, shortHash, validateLaneFiles, versionLabelForHash, writeContent, writeCustomDir,
   writeLaneManifest, writeManifest, type InstalledManifest, type LaneManifest, type LaneManifestEntry, type LaneSourceMeta,
-  type LaneVersionRecord, type ManifestBuiltin, type PackageSeed,
+  type ManifestBuiltin, type PackageSeed,
 } from './installed.ts';
 import { withWorkspaceWrite } from './queue.ts';
 
 export { LaneError, type LaneErrorCode } from './errors.ts';
 export { withWorkspaceWrite, workspaceKey } from './queue.ts';
 export { initializeWorkspace, contentHash, shortHash, readLaneManifest, writeLaneManifest, lanesManifestFile, nextVersionLabel, versionLabelForHash } from './installed.ts';
-export type { LaneCopyKind, LaneCopyMeta } from './copies.ts';
-export type { LaneCopySummary, LaneCopyView, LaneOpenCopyInput, LaneVersionContentView, LaneVersionView } from '@polyforge/contract';
+export type { LaneCopyMeta } from './copies.ts';
 export { copyMetaExists as laneCopyExists } from './copies.ts';
-export type { LaneManifest, LaneManifestEntry, LaneSourceMeta, LaneVersionRecord } from './installed.ts';
+export type { LaneManifest, LaneManifestEntry, LaneSourceMeta } from './installed.ts';
 
 /** The session port station wires for a workspace lane's bound workflow session. */
 export type LaneSessionPort = {

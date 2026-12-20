@@ -111,7 +111,7 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
 
 export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLabels, panelIcons, directoryLabel, workspaceTags };
 
-export function useDesktop({ transport, beforeLeave }: { transport: BrowserTransport; beforeLeave?: () => Promise<boolean> }) {
+export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
@@ -209,7 +209,7 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
     workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel,
   };
   const [centerPage, setCenterPageState] = useState<CenterPage>('conversation');
-  async function setCenterPage(next: CenterPage) { if (centerPage === 'workflows' && next !== 'workflows' && beforeLeave && !(await beforeLeave())) return false; setCenterPageState(next); return true; }
+  async function setCenterPage(next: CenterPage) { setCenterPageState(next); return true; }
   const conversations = useRef<HTMLDivElement>(null);
   const focusNewSession = useRef<string>(undefined);
   const stationMenu = useRef<HTMLDetailsElement>(null);
