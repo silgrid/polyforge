@@ -432,6 +432,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     let historyShown = Boolean(cached);
     let pagePending = false;
     let lastSync = 0;
+    let recordEnded = false;
     let streamFailed = false;
     let suspended = false;
     let connectedAt = 0;
@@ -635,10 +636,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       scheduleRecovery();
     }
 
-    /** The status read is due: 2.5 s after the last one while the session runs (a record view also checks an idle Step), 30 s otherwise. */
+    /** The status read is due: 2.5 s after the last one while the session runs (a record view also checks an idle Step until a run ends), 30 s otherwise. */
     function syncDue() {
       const retryDue = retryWaiting.current && Date.now() >= retryAt.current;
-      return Date.now() - lastSync >= (current.running || record ? 2_500 : retryWaiting.current ? (retryDue ? 0 : 2_500) : 30_000);
+      return Date.now() - lastSync >= (current.running || (record && !recordEnded) ? 2_500 : retryWaiting.current ? (retryDue ? 0 : 2_500) : 30_000);
     }
 
     /** Ends the watch without reporting a stream failure (a Step's record view falls back to history). */
@@ -809,7 +810,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           settledSeen = false;
           void readHistory();
         }
-        if (finished && record) detachWatch();
+        if (record && (finished || watcher && !watched(value))) { recordEnded = true; detachWatch(); }
         if (finished && !recovering) {
           modelHeard();
           staleStream = true;

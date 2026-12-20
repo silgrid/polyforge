@@ -573,19 +573,28 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
 });
 
 test('a Step session outside the list allows history, status and watch; every interactive action stays refused', async t => {
-  const { ws, connect, streams, packets, posts, commands, mock } = fixture();
+  const { ws, connect, streams, packets, posts, closes, commands, mock } = fixture();
   t.after(() => ws.close());
   const key = await connect();
   const id = 'step-1';
   assert.deepEqual(await ws.call('history', { key, id }),
     { ok: true, value: { messages: [], tools: [], entryIds: [], hasMore: false, before: undefined } });
-  // A host that has not opened the Step yet answers 404-distinct not-running: the view reads it as idle history.
+  // A host that has not opened the Step yet answers 409 not-running: only that status and code read as idle.
+  mock.statusResponse = target => target === id ? Response.json({ error: 'Session is not running.' }, { status: 409 }) : undefined;
+  rejected(await ws.call('status', { key, id }), /Session is not running/);
   mock.statusResponse = target => target === id ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;
   assert.deepEqual(await ws.call('status', { key, id }), { ok: true, value: { running: false, awaiting: false } });
   mock.statusResponse = () => undefined;
   assert.deepEqual(await ws.call('watch', { key, id, watch: 'step-view' }), watched);
   await settle();
   assert.deepEqual(posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]), [['step-view', id]]);
+  // A lease that turns not-running closes the open watch channel and tells the view to fall back to history.
+  mock.statusResponse = target => target === id ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;
+  assert.deepEqual(await ws.call('status', { key, id }), { ok: true, value: { running: false, awaiting: false } });
+  await settle();
+  assert.ok(closes().includes('step-view'));
+  assert.deepEqual(packets.at(-1), { watch: 'step-view', event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } });
+  mock.statusResponse = () => undefined;
   // The watch refused for a not-running Step is not a stream failure; watching again later is allowed.
   mock.reply = post => post.body.channel === 'not-live'
     ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;

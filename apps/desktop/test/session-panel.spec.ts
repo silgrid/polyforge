@@ -123,7 +123,7 @@ test('record mode opens a Step session the list omits, watches once it runs, and
     { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
   let down = true;
   await page.route('**/api/agent/step-1/lease', route => down
-    ? route.fulfill({ status: 409, json: { error: 'Session is not running.' } })
+    ? route.fulfill({ status: 409, json: { error: 'Session is not running.', code: 'not-running' } })
     : route.continue());
   await page.goto(`${origin}/?session=step-1&record=1`);
   const region = panel(page);
@@ -150,4 +150,59 @@ test('record mode opens a Step session the list omits, watches once it runs, and
   // The settled turn folds its earlier reply; opening it shows the same row once from history.
   await region.getByRole('button', { name: /1 条消息/ }).click();
   await expect(region.getByText('实时新行')).toHaveCount(1);
+});
+
+test('record mode closes its watch when the lease answers not-running, then polls less often', async ({ page, request }) => {
+  expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
+    { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
+  let leaseCalls = 0;
+  let refused = false;
+  await page.route('**/api/agent/step-1/lease', route => {
+    leaseCalls++;
+    return refused ? route.fulfill({ status: 409, json: { error: 'Session is not running.', code: 'not-running' } }) : route.continue();
+  });
+  await page.goto(`${origin}/?session=step-1&record=1`);
+  const region = panel(page);
+  await expect(region.getByText('步骤会话')).toBeVisible();
+  const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; session?: string }[];
+  const watches = async () => (await trace()).filter(entry => /\/watch$/.test(entry.pathname ?? '') && entry.session === 'step-1').length;
+  const closes = async () => (await trace()).filter(entry => /\/close$/.test(entry.pathname ?? '')).length;
+  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  await expect.poll(watches, { timeout: 8_000 }).toBeGreaterThan(0);
+  refused = true;
+  await expect.poll(closes, { timeout: 8_000 }).toBeGreaterThan(0);
+  const count = leaseCalls;
+  const opened = await watches();
+  await page.waitForTimeout(3_200);
+  expect(leaseCalls).toBe(count);
+  expect(await watches()).toBe(opened);
+});
+
+test('record mode hides sub-agent detail and worktree interactions', async ({ page, request }) => {
+  expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
+    { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
+  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  await page.goto(`${origin}/?session=step-1&record=1`);
+  const region = panel(page);
+  await expect(region.getByText('步骤会话')).toBeVisible();
+  const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string }[];
+  await expect.poll(async () => (await trace()).filter(entry => /\/watch$/.test(entry.pathname ?? '')).length, { timeout: 8_000 }).toBeGreaterThan(0);
+  const toolKey = '00000000-0000-4000-8000-000000000901';
+  const identity = { toolCallId: 'call-1', toolName: 'Agent', toolKey };
+  await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'tool_execution_start', ...identity,
+    args: { description: '隔离改动', prompt: '改 src/app.ts', isolation: 'worktree' } } } });
+  await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'tool_execution_end', ...identity, isError: false,
+    agent: { status: 'completed', toolCount: 0, tools: [], agentId: '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' },
+    worktree: { agentId: '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', path: '/workspace/.polyforge-worktrees/app-7a1b2c3d',
+      branch: 'polyforge/agent-7a1b2c3d', state: 'kept' } } } });
+  const card = region.locator(`details[data-tool-key="${toolKey}"]`);
+  await expect(card).toBeVisible();
+  // No 查看详情 in record mode: the sub-agent drawer and its relay/stop/detach controls cannot be opened.
+  await expect(card.getByRole('button', { name: '查看详情' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '子 Agent 详情' })).toHaveCount(0);
+  await card.locator('summary').click();
+  const worktree = card.getByRole('region', { name: '隔离 worktree' });
+  await expect(worktree).toBeVisible();
+  await expect(worktree.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
+  expect((await trace()).filter(entry => /\/worktree$/.test(entry.pathname ?? ''))).toEqual([]);
 });

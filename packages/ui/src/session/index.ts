@@ -1,4 +1,4 @@
-import { createElement, Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { HistoryTool, HistoryNotice, Message } from '@polyforge/contract';
 
 export type RowRenderers = {

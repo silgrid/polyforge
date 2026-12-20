@@ -72,10 +72,7 @@ function promptImages(value: ImageAttachment[] | undefined): ImageAttachment[] {
 
 /** A Step session whose host is not live yet: the host answers 409 not-running (not the 404 of an unknown id). */
 function notRunning(error: unknown): boolean {
-  if (!(error instanceof HttpError) || error.status === 404) return false;
-  const payload = error.payload;
-  const text = `${String(payload.code ?? '')} ${String(payload.reason ?? '')} ${String(payload.error ?? '')} ${error.message}`;
-  return /not[- ]running|not running|未运行/i.test(text);
+  return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
 }
 
 /** A terminal channel's command: its keystrokes (at most 16 KiB a write) or its new size. */
@@ -331,7 +328,13 @@ export class Workstation {
     if (action === 'status') {
       if (session) return state.api.status(session.id);
       try { return await state.api.status(id); }
-      catch (error) { if (notRunning(error)) return { running: false, awaiting: false }; throw error; }
+      catch (error) {
+        if (!notRunning(error)) throw error;
+        const watch = state.watches.get(id);
+        if (watch) { state.watches.delete(id); watch.stream.close(watch.token);
+          this.emit({ watch: watch.token, event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } }); }
+        return { running: false, awaiting: false };
+      }
     }
     if (action === 'watch') {
       const token = input.watch as string;
