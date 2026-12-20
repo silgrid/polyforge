@@ -69,7 +69,7 @@ export async function loadLane(dir: string, name: string, shared?: string): Prom
     if (!brief) continue;
     const local = join(dir, brief);
     const sharedPath = shared && brief.startsWith('_shared/') ? join(shared, brief) : undefined;
-    const path = sharedPath && !existsSync(local) && existsSync(sharedPath) ? sharedPath : local;
+    const path = sharedPath && (existsSync(sharedPath) || !existsSync(local)) ? sharedPath : local;
     files[brief] = await readFile(path, 'utf8');
   }
   return files;

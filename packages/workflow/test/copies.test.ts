@@ -559,4 +559,9 @@ test('readLaneDirectory validates a draft by its LANE.md header and resolves _sh
   await assert.rejects(readLaneDirectory(dir), /_shared\/steps\/sync\.md|ENOENT/);
   await writeFile(join(local, '_shared/steps/sync.md'), shared['_shared/steps/sync.md']!);
   assert.equal((await readLaneDirectory(dir)).header.lane, 'draft-name');
+  const plain = await temp(t, 'plain-');
+  await mkdir(join(plain, 'notes/steps'), { recursive: true });
+  await writeFile(join(plain, 'notes/LANE.md'), files['LANE.md']!.replace('lane: draft-name', 'lane: notes'));
+  await writeFile(join(plain, 'notes/steps/work.md'), shared['steps/work.md']!);
+  await assert.rejects(readLaneDirectory(join(plain, 'notes')), (err: unknown) => String(err).includes(join(plain, '_shared/steps/sync.md')));
 });
