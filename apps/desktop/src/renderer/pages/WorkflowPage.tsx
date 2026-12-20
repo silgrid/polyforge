@@ -122,7 +122,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
     try {
       const copy = isBuiltin(entry)
         ? await client.openCopy({ kind: 'clone', name: freshName(`${entry.name}-copy`), source: entry.name })
-        : await client.openCopy({ kind: 'edit', name: entry.name });
+        : await client.openCopy({ kind: 'edit', name: entry.name, source: entry.name });
       const session = await ensureSession({ workspace, project, ...(profile ? { profile } : {}), id: copy.id, harness: 'pi' });
       const prompt = improvementPrompt(suggestions);
       updateComposer(session.id, current => ({ ...current, draft: current.draft.trim() ? `${current.draft}\n\n${prompt}` : prompt }));
