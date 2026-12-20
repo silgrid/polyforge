@@ -572,19 +572,19 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
         await sessions?.close(id);
         lastSavedName = (await readCopyMeta(workspace, id))?.lastSavedName;
       }
+      const oldNames = [...new Set([name, ...(lastSavedName ? [lastSavedName] : []), ...Object.keys(doc.lanes).filter(key => id && doc.lanes[key]?.id === id)])].filter(oldName => {
+        try { laneName(oldName); } catch { return false; }
+        return oldName === name || !doc.lanes[oldName] || doc.lanes[oldName]!.id === id;
+      });
       if (oldFiles) await writeContent(workspace, oldFiles);
+      for (const oldName of oldNames) if (oldName !== name && existsSync(customDir(oldName))) try {
+        await writeContent(workspace, await loadLane(customDir(oldName), oldName, local));
+      } catch { /* unreadable residue is not archived */ }
       if (id) {
         await removeCopyMeta(workspace, id);
         await removeCopyDir(workspace, id);
       }
-      const deleteNames = new Set<string>([name]);
-      if (lastSavedName) deleteNames.add(lastSavedName);
-      for (const key of Object.keys(doc.lanes)) if (id && doc.lanes[key]?.id === id) deleteNames.add(key);
-      for (const oldName of deleteNames) {
-        try { laneName(oldName); } catch { continue; }
-        if (doc.lanes[oldName] && doc.lanes[oldName]!.id !== id) continue; if (oldName !== name && existsSync(customDir(oldName))) try { await writeContent(workspace, await loadLane(customDir(oldName), oldName, local)); } catch { /* unreadable residue is not archived */ }
-        await removeCustomDir(workspace, oldName);
-      }
+      for (const oldName of oldNames) await removeCustomDir(workspace, oldName);
       const ownedKeys = Object.keys(doc.lanes).filter(key => key === name || (!!id && doc.lanes[key]?.id === id));
       if (ownedKeys.length) {
         for (const key of ownedKeys) delete doc.lanes[key];
@@ -753,7 +753,11 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
       }
       if (input.kind === 'edit') {
         const sourceName = checkedLaneName(input.source ?? input.name);
-        let entry = doc.lanes[sourceName]; if (entry && copyMetaExists(workspace, entry.id)) { if (manifest?.builtins[sourceName]?.state === 'installed') throw conflictInstalledCustom(manifest, sourceName) ? conflictError(sourceName) : new LaneError('lane-readonly', `built-in lane ${sourceName} is read-only`); return copyView(entry.id); }
+        let entry = doc.lanes[sourceName];
+        if (entry && copyMetaExists(workspace, entry.id)) {
+          if (manifest?.builtins[sourceName]?.state === 'installed') throw conflictInstalledCustom(manifest, sourceName) ? conflictError(sourceName) : new LaneError('lane-readonly', `built-in lane ${sourceName} is read-only`);
+          return copyView(entry.id);
+        }
         const row = await readUnpinned(sourceName, manifest);
         if (row.builtin || row.readonly) throw new LaneError('lane-readonly', `built-in lane ${sourceName} is read-only`);
         if (!entry) {
@@ -794,7 +798,11 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
         try { formalFiles = await loadLane(customDir(formalName), formalName, local); } catch (err) { throw new LaneError('lane-invalid', `lane ${formalName}: ${errorText(err)}`, { cause: err }); }
         if (latest && latest.hash !== contentHash(formalFiles)) throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
       } else if (meta.lastSavedName && existsSync(customDir(meta.lastSavedName))) { formalName = meta.lastSavedName; try { formalFiles = await loadLane(customDir(formalName), formalName, local); } catch (err) { throw new LaneError('lane-invalid', `lane ${formalName}: ${errorText(err)}`, { cause: err }); }
-      } if (formalName && formalFiles) { await writeCopyTree(workspace, id, formalFiles, { kind: meta.kind, baseHash: contentHash(formalFiles), lastSavedName: formalName, createdAt: meta.createdAt }); return; }
+      }
+      if (formalName && formalFiles) {
+        await writeCopyTree(workspace, id, formalFiles, { kind: meta.kind, baseHash: contentHash(formalFiles), lastSavedName: formalName, createdAt: meta.createdAt });
+        return;
+      }
       await sessions?.close(id);
       await removeCopyMeta(workspace, id);
       await removeCopyDir(workspace, id);
@@ -814,7 +822,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
       try { header = parseHeader(md); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const name = header.lane;
-      const files: LaneFiles = { 'LANE.md': md }; for (const { brief } of header.steps) if (brief) files[brief] = raw[brief]!;
+      const files: LaneFiles = { 'LANE.md': md }; for (const { brief } of header.steps) if (brief && raw[brief] !== undefined) files[brief] = raw[brief]!;
       try { validateLaneFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const doc = laneManifest ?? emptyLaneManifest();
@@ -843,7 +851,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
         await removeCustomDir(workspace, old);
       }
       await writeCopyMeta(workspace, id, {
-        kind: meta.kind, baseHash: newHash, lastSavedName: name, createdAt: meta.createdAt,
+        kind: meta.kind, baseHash: contentHash(raw), lastSavedName: name, createdAt: meta.createdAt,
       });
       return makeRead(files, { name, source: 'workspace', version: 0 }, undefined, {
         builtin: false, readonly: false, versionLabel: versionLabelForHash(updated, newHash) ?? shortHash(newHash),

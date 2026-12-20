@@ -203,6 +203,9 @@ test('clone copies a lane under a new identity; save validates the snapshot and 
   await assert.rejects(lanes.saveCopy(broken.id), isCode('lane-invalid'));
   assert.equal((await lanes.readCopy(broken.id)).files['LANE.md'], broken.files['LANE.md']);
   assert.equal((await lanes.listCopies()).some(row => row.id === broken.id), true);
+  const missing = await lanes.openCopy({ kind: 'new', name: 'missing-brief', summary: 's' });
+  await lanes.writeCopy(missing.id, { path: 'LANE.md', content: validNewCopyFiles('missing-brief')['LANE.md']! });
+  await assert.rejects(lanes.saveCopy(missing.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-invalid' && /缺少 steps\/work\.md/.test(err.message));
   // Another copy with the same header name conflicts without overwriting either copy.
   const other = await lanes.openCopy({ kind: 'new', name: 'other-name', summary: 's' });
   const files = validNewCopyFiles('broken-save');
@@ -406,6 +409,8 @@ test('delete closes the session, archives, removes old lastSavedName directories
   const meta = JSON.parse(await readFile(metaPath, 'utf8'));
   await writeFile(metaPath, JSON.stringify({ ...meta, lastSavedName: 'old-left' }));
   const current = await lanes.read('custom');
+  const oldLeftContent = join(local, '_installed/content', contentHash(laneFiles('old-left')).slice(7));
+  assert.equal(existsSync(oldLeftContent), false);
   port.setBusy(edit.id, true);
   await assert.rejects(lanes.remove('custom', { ifHash: current.hash }), isCode('lane-conflict'));
   assert.equal(port.calls.length, 0);
@@ -413,7 +418,7 @@ test('delete closes the session, archives, removes old lastSavedName directories
   await lanes.remove('custom', { ifHash: current.hash });
   assert.equal(existsSync(join(local, 'custom')), false);
   assert.equal(existsSync(join(local, 'old-left')), false);
-  assert.equal(existsSync(join(local, '_installed/content', contentHash(laneFiles('old-left')).slice(7))), true);
+  assert.equal(existsSync(oldLeftContent), true);
   assert.equal(existsSync(join(local, `_drafts/${edit.id}`)), false);
   assert.equal(existsSync(metaPath), false);
   const doc = JSON.parse(await readFile(manifestPath, 'utf8'));
@@ -503,6 +508,7 @@ test('save copies only LANE.md and referenced briefs; extra copy files are ignor
   assert.equal(view.files['notes.md'], 'ai notes'); assert.equal(view.hash, contentHash({ ...expected, 'notes.md': 'ai notes' }));
   assert.equal(saved.hash, contentHash(expected)); assert.equal(existsSync(join(local, 'subset/notes.md')), false);
   assert.equal((await lanes.list()).find(row => row.name === 'subset')?.pending, undefined); assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).lanes.subset.versions[0].hash, contentHash(expected));
+  assert.equal((await lanes.readCopy(copy.id)).baseHash, view.hash); assert.equal(JSON.parse(await readFile(join(local, `_drafts/${copy.id}.json`), 'utf8')).baseHash, view.hash);
 });
 
 test('discard refuses a saved copy whose latest version does not match the formal directory', async t => {
