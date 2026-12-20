@@ -205,7 +205,7 @@ test('overrideRequest: Go verbs_override.go checks and the one change it builds'
   assert.equal(overrideRequest({ wi: 'w' }, 'u'), null);
   assert.throws(() => overrideRequest({ wi: 'w', skip: true }, 'u'), /^Error: override: --step is required for every action$/);
   assert.throws(() => overrideRequest({ wi: 'w', step: 's', skip: true, unskip: true }, 'u'), /exactly one action per call/);
-  assert.throws(() => overrideRequest({ wi: 'w', step: 's', models: 'no-prefix' }, 'u'), { message: 'override: --models: "no-prefix" needs a harness prefix (pi:… or claude:…)' });
+  assert.throws(() => overrideRequest({ wi: 'w', step: 's', models: 'no-prefix' }, 'u'), { message: 'override: --models: "no-prefix" needs a harness prefix (pi:… or claude:… or antigravity:…)' });
   assert.throws(() => overrideRequest({ wi: 'w', step: 's', param: '=x' }, 'u'), /^Error: override: --param takes <name>=<value>, got "=x"$/);
   assert.deepEqual(overrideRequest({ wi: 'w', step: 's', param: 'image=a=b' }, 'u'), { step: 's', operator: 'u', param: { name: 'image', value: 'a=b' } });
   assert.deepEqual(overrideRequest({ wi: 'w', step: 's', unskip: true, by: 'op' }, 'u'), { step: 's', operator: 'op', skip: false });

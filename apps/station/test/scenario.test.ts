@@ -37,7 +37,7 @@ test('mailbox delivery, owner reads and acknowledgements share the page event bu
   const topic = topics.mailbox('owner');
   const query = new URLSearchParams({ topics: topic, wait: '0s' });
   const reset = await face.call(user, events, { query });
-  assert.deepEqual(reset, [{ reset: true, snapshot: { [topic]: [] }, epoch: bus.epoch, seq: 2 }]);
+  assert.deepEqual(reset, [{ reset: true, snapshot: { [topic]: [] }, epoch: bus.epoch, seq: 1 }]);
   await face.call(butler, send, { body: { to: 'owner', text: 'approve?' } });
   const [asked] = await service.for(user, scope).inbox('owner');
   const owner = new URLSearchParams('for=owner');

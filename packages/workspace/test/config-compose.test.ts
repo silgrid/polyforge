@@ -18,7 +18,7 @@ test('TestNormalizeModels', () => {
     'empty id': [['pi:a', ''], 'empty candidate'],
     'blank id': [['pi:a', '  '], 'empty candidate'],
     duplicate: [['pi:a', 'pi:b', ' pi: a'], 'repeats "pi:a"'],
-    'no prefix': [['example-gateway/model-a'], '"example-gateway/model-a" needs a harness prefix (pi:… or claude:…)'],
+    'no prefix': [['example-gateway/model-a'], '"example-gateway/model-a" needs a harness prefix (pi:… or claude:… or antigravity:…)'],
     'unknown prefix': [['codex:gpt-6'], 'unknown harness prefix "codex"'],
     'empty model': [['claude:'], 'names no model'],
     'claude effort': [['pi:a:off', 'claude:m:off'], 'effort "off" is not accepted by claude'],
