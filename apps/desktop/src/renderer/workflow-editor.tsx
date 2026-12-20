@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, type Harness, type LaneClient, type LaneRead, type Session } from '@polyforge/contract';
 import { WorkflowCopyEditor } from '@polyforge/ui';
+import { registerRefreshParticipant } from './refresh-check.ts';
 
 export type WorkflowEditorPlace = { copyId: string; title?: string; harness: Harness };
 export type WorkflowSessionRequest = { workspace: string; project: string; profile?: string; id: string; harness: Harness };
 export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise<Session>;
-export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (busy: boolean) => void) => ReactNode;
+export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (busy: boolean) => void, statusTick?: number) => ReactNode;
 
 /**
  * The workflow edit page shell: it opens the copy's session through the connection and puts the panel in the right
@@ -20,8 +21,22 @@ export function WorkflowEditor({ copyId, title, harness, workspace, project, pro
 }) {
   const [state, setState] = useState<{ busy: boolean; session?: Session; error?: string }>({ busy: true });
   const [sessionBusy, setSessionBusy] = useState(false);
+  const [statusTick, setStatusTick] = useState(0);
+  const copyDirtyRef = useRef(false);
+  const sessionBusyRef = useRef(sessionBusy);
   const ensure = useRef(ensureSession);
   useLayoutEffect(() => { ensure.current = ensureSession; });
+  sessionBusyRef.current = sessionBusy;
+  useEffect(() => {
+    const offCopy = registerRefreshParticipant({ id: 'workflow-copy', dirty: () => copyDirtyRef.current });
+    const offSession = registerRefreshParticipant({ id: 'workflow-session', dirty: () => sessionBusyRef.current });
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!copyDirtyRef.current && !sessionBusyRef.current) return;
+      event.preventDefault(); event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => { offCopy(); offSession(); window.removeEventListener('beforeunload', onBeforeUnload); };
+  }, []);
   useEffect(() => {
     let active = true;
     setState({ busy: true });
@@ -45,13 +60,14 @@ export function WorkflowEditor({ copyId, title, harness, workspace, project, pro
     <div className="wf-editor-body">
       <article className="wf-editor-main" aria-label="编辑内容">
         {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy}
+          onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
           onSaved={read => onSavedRef.current?.(read)} onDiscarded={() => onDiscardedRef.current?.()} />
           : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
       </article>
       <aside className="wf-editor-session" aria-label="工作流会话">
         {state.busy ? <p className="wf-muted" role="status">正在打开工作流会话…</p>
           : state.error ? <p className="wf-error" role="alert">{state.error}</p>
-          : state.session && renderSession ? renderSession(state.session, copyId, setSessionBusy) : null}
+          : state.session && renderSession ? renderSession(state.session, copyId, setSessionBusy, statusTick) : null}
       </aside>
     </div>
   </section>;

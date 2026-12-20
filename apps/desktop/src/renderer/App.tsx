@@ -52,9 +52,16 @@ const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadS
 /** The work-item display vocabulary the panels receive (WorkLabels): ui/execution cannot import ui/workitem's. */
 const workLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 const workflowSessionTitle = '工作流编辑会话';
-function WorkflowSessionSlot({ onBusy, onRefresh, onList, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
-  const read = () => void call(props.transport, 'status', { key: props.connection.key, id: props.session.id }).then(value => onBusy(Boolean(value.running || value.awaiting || (value.background ?? 0) > 0)), () => onBusy(false));
-  useEffect(() => { read(); }, [props.connection.key, props.session.id]);
+function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
+  const serial = useRef(0);
+  const read = () => {
+    const seq = ++serial.current;
+    void call(props.transport, 'status', { key: props.connection.key, id: props.session.id }).then(
+      value => { if (seq === serial.current) onBusy(Boolean(value.running || value.awaiting || (value.background ?? 0) > 0)); },
+      () => { if (seq === serial.current) onBusy(false); },
+    );
+  };
+  useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);
   return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList(); }} />;
 }
@@ -298,8 +305,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
             revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             updateComposer={connection ? (sessionId, update) => updateSessionComposer(connection.key, sessionId, update) : undefined}
-            renderSession={(session, _copyId, onBusy) => connection && <WorkflowSessionSlot transport={transport} connection={connection} session={session} composer={composers?.sessions.get(session.id) ?? emptyComposer}
-              updateComposer={update => updateSessionComposer(connection.key, session.id, update)} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onBusy={onBusy}
+            renderSession={(session, _copyId, onBusy, statusTick) => connection && <WorkflowSessionSlot transport={transport} connection={connection} session={session} composer={composers?.sessions.get(session.id) ?? emptyComposer}
+              updateComposer={update => updateSessionComposer(connection.key, session.id, update)} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} statusTick={statusTick} onBusy={onBusy}
               onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} onManageConnections={() => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' })} />} />
         </div>}
         {aihubOpen && <div className="shell-center-page">

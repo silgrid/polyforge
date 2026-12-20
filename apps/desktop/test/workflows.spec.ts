@@ -659,6 +659,8 @@ test('workflow copy entries: built-in only clone; new raw view; edit autosaves; 
   expect(String(put.body.content)).toContain('新检查');
   expect(put.body.ifHash).toBeTruthy();
   await expect(editor(page).getByText('有未保存改动')).toBeVisible();
+  expect(await page.evaluate(async () => (window as unknown as { __wfPrepareRefresh: () => Promise<unknown> }).__wfPrepareRefresh())).toMatchObject({ ok: false, reason: expect.stringContaining('工作流副本有未保存改动') });
+  expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   const saveDialog = page.getByRole('dialog');
   await expect(saveDialog).toContainText('保存前确认副本相对正式版本的差异');
@@ -709,6 +711,8 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   await expect.poll(reads).toBe(1); await page.waitForTimeout(900); expect(await reads()).toBe(1);
   await setStatus(page, { running: true });
   await expect(editor(page).getByText('工作流会话回复中 · 编辑已锁定')).toBeVisible();
+  expect(await page.evaluate(async () => (window as unknown as { __wfPrepareRefresh: () => Promise<unknown> }).__wfPrepareRefresh())).toMatchObject({ ok: false, reason: expect.stringContaining('工作流会话回复中') });
+  expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
   await expect(summary).toBeDisabled();
   await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   const beforeReads = copyReads;
@@ -774,6 +778,14 @@ test('pending edits survive busy and rewrite with ifHash after the reply ends', 
   expect(put.body).toMatchObject({ path: 'LANE.md', ifHash: expect.any(String) });
   expect(String(put.body.content)).toContain('忙中修改');
   await expect(summary).toHaveValue('忙中修改');
+});
+
+test('unmount flushes a pending copy edit', async ({ page }) => {
+  const { bodies } = await fakeHost(page); await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' }); await expect(summary).toHaveValue('检查');
+  await summary.fill('离开前写'); await editor(page).getByRole('button', { name: '‹ 工作流' }).click();
+  await expect.poll(() => bodies.some(item => item.method === 'PUT' && String(item.body.content).includes('离开前写'))).toBe(true);
 });
 
 test('narrow desktop width is read-only: no edit entries, no openCopy or ensureSession', async ({ page }) => {
@@ -872,6 +884,14 @@ test('an installed lane waiting to finish saving shows 待完成保存 and resav
   await expect.poll(() => bodies.filter(item => item.path === '/api/lanes/copies/wf_1111111111111111/save').length).toBe(1);
   await expect(row).not.toContainText('待完成保存');
   await expect(row.getByRole('button', { name: /^team-review/ })).toContainText('20261220.2');
+});
+
+test('history refreshes when resave changes the lane entry', async ({ page }) => {
+  const host = await fakeHost(page, { pendingLane: true, versions: { 'team-review': [] } }); await page.goto(url);
+  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  const reads = () => host.requests.filter(item => item.path === '/api/lanes/versions').length; await expect.poll(reads).toBeGreaterThan(0); const before = reads();
+  await list(page).locator('.wf-item-row').filter({ hasText: 'team-review' }).getByRole('button', { name: '重存' }).click();
+  await expect.poll(reads).toBeGreaterThan(before);
 });
 
 test('历史版本: latest label for a repeated hash, view content, compare with current and start editing', async ({ page }) => {

@@ -679,11 +679,12 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
       Menu.buildFromTemplate([{ role: 'copy', label: '复制' }]).popup({ window: current.window, ...(params.frame && { frame: params.frame }) });
     }
   });
-  // A host page asks before it goes while the page holds unsaved changes (files panel, workflow drafts, ordinary
-  // composers): Electron shows no question of its own, so the app asks, and the page goes only on 离开.
+  // A host page asks before it goes while the page holds unsaved changes or a workflow session is still replying
+  // (files panel, workflow copy editor, workflow session): Electron shows no question of its own, so the app asks,
+  // and the page goes only on 离开.
   contents.on('will-prevent-unload', event => {
     const options = { type: 'warning' as const, buttons: ['离开', '留下'], defaultId: 1, cancelId: 1,
-      message: '此页有未保存的改动', detail: '离开或刷新此页会丢掉这些改动。' };
+      message: '此页有未保存的改动或工作流会话正在回复', detail: '离开或刷新此页前请确认：文件栏或工作流副本的改动已保存，工作流会话的回复已结束。' };
     const choice = alive(current.window) ? dialog.showMessageBoxSync(current.window, options) : dialog.showMessageBoxSync(options);
     if (choice === 0) event.preventDefault();
   });

@@ -13,14 +13,15 @@ function headerOf(md: string): LaneHeader | null {
   try { return parseHeader(md); } catch { return null; }
 }
 function replaceBody(md: string, body: string) {
-  try { const old = splitLane(md).body; return md.slice(0, md.length - old.length) + body; }
-  catch { const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(md); return match ? match[0] + body : body; }
+  const old = splitLane(md).body;
+  return md.slice(0, md.length - old.length) + body;
 }
 const runningError = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && (/running/i.test(String(caught.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(caught))); const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningError(caught);
 
 /** The edit-copy editor: LANE.md head form, step graph, Markdown body and brief files, debounced per-file writes. */
-export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded }: {
+export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded }: {
   client: LaneClient; copyId: string; busy: boolean;
+  onDirty?: (dirty: boolean) => void; onRunning?: () => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void;
 }) {
   const [copy, setCopy] = useState<LaneCopyView>();
@@ -48,16 +49,21 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flushingRef = useRef<Promise<void> | null>(null);
   const prevBusy = useRef(busy);
+  const onDirtyRef = useRef(onDirty);
   busyRef.current = busy;
   filesRef.current = files;
+  onDirtyRef.current = onDirty;
+  const dirty = Boolean(copy && (copy.hash !== copy.baseHash || pendingRef.current.size > 0));
 
   function setConflict(value: string) { conflictRef.current = Boolean(value); setConflictState(value); }
   function clearTimer() { if (timerRef.current !== undefined) { clearTimeout(timerRef.current); timerRef.current = undefined; } }
 
   useEffect(() => {
     alive.current = true;
-    return () => { clearTimer(); if (pendingRef.current.size) void doFlush(false); alive.current = false; };
+    return () => { clearTimer(); if (pendingRef.current.size) void doFlush(false); onDirtyRef.current?.(false); alive.current = false; };
   }, []);
+
+  useEffect(() => { onDirtyRef.current?.(dirty); }, [dirty]);
 
   useEffect(() => {
     let activeLoad = true;
@@ -107,7 +113,12 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
         } catch (caught) {
           if (!alive.current) return;
           const text = errorText(caught);
-          if (runningError(caught)) { setError(''); return; } if (laneConflict(caught)) setConflict(text); else setError(text);
+          if (runningError(caught)) {
+            setError('');
+            if (!busyRef.current) { if (onRunning) onRunning(); else scheduleFlush(); }
+            return;
+          }
+          if (laneConflict(caught)) setConflict(text); else setError(text);
           return;
         }
       }
@@ -144,11 +155,14 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
 
   async function openSave() {
     if (busy || saving) return;
-    setSaving(true); setSaveError(''); setSavePending(false);
+    setSaving(true); setSaveError(''); setSavePending(false); setError('');
     try {
       clearTimer();
       await doFlush(false);
-      if (conflictRef.current || pendingRef.current.size) return;
+      if (conflictRef.current || pendingRef.current.size) {
+        if (!conflictRef.current && pendingRef.current.size) setError('还有改动尚未写入副本，请等待写入完成或会话回复结束后再保存。');
+        return;
+      }
       const local = filesRef.current;
       const header = headerOf(local['LANE.md'] ?? '');
       if (!header) {
@@ -208,7 +222,6 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
   const invalidHeader = copy.header === null && !headerDraft.current;
   const laneMd = files['LANE.md'] ?? '';
   const liveHeader = headerOf(laneMd), header = liveHeader ?? headerDraft.current ?? copy.header;
-  const dirty = copy.hash !== copy.baseHash || pendingRef.current.size > 0;
   const paths = Object.keys(files).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
   const locked = busy || saving || discardBusy || Boolean(conflict);
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => edit(path, event.target.value);

@@ -136,13 +136,13 @@ test('the running card shows step, countdown and bar, then the committed card cl
 test('a page-started upgrade flushes its workflow participant and reloads once on committed', async ({ page }) => {
   await setup(page, { check: { ok: true, prepared }, polls: [committed] });
   await expect(card(page, '主机有新版本')).toBeVisible();
-  await control(page, 'addParticipant', 'workflow-draft', { dirty: true, flush: 'ok' });
+  await control(page, 'addParticipant', 'workflow-copy', { dirty: true, flush: 'ok' });
   await page.getByRole('button', { name: '更新' }).click();
   await expect(card(page, '主机更新')).toBeVisible();
   await page.clock.fastForward(2000);
   await expect(page.getByText('主机已更新。')).toBeVisible();
   await expect.poll(() => reloads(page)).toBe(1);
-  expect(await flushCalls(page)).toEqual(['workflow-draft']);
+  expect(await flushCalls(page)).toEqual(['workflow-copy']);
 });
 test('resuming a running upgrade reloads once even when committed polls repeat', async ({ page }) => {
   const { calls } = await setup(page, { initialPoll: running, polls: [committed, committed] });
@@ -187,10 +187,10 @@ test('unsaved work blocks auto refresh, shows the reason and manual refresh work
 });
 test('a failed flush blocks auto refresh and manual refresh retries the check', async ({ page }) => {
   await setup(page, { initialPoll: running, polls: [committed] });
-  await control(page, 'addParticipant', 'workflow-draft', { dirty: true, flush: 'fail' });
+  await control(page, 'addParticipant', 'files', { dirty: true, flush: 'fail' });
   await page.clock.fastForward(2000);
-  await expect(page.getByText(/无法保存工作流草稿.*手动刷新/)).toBeVisible();
-  expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual(['workflow-draft']);
+  await expect(page.getByText(/无法保存文件栏.*手动刷新/)).toBeVisible();
+  expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual(['files']);
   expect(await page.getByText(/workflow-draft|dr_|files/).count()).toBe(0);
   await page.getByRole('button', { name: '手动刷新' }).click();
   await expect.poll(() => flushCalls(page)).toHaveLength(2);

@@ -4,6 +4,7 @@ import { installMobileShell } from '@polyforge/ui/kit/browser';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { WorkflowPage } from '../src/renderer/pages/WorkflowPage.tsx';
 import type { WorkflowSessionRequest } from '../src/renderer/workflow-editor.tsx';
+import { prepareRefresh } from '../src/renderer/refresh-check.ts';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
@@ -17,18 +18,18 @@ const sessionStatus: SessionStatus = { running: false, awaiting: false, backgrou
 let sessionEvent: (kind: 'activity' | 'settled') => void = () => {};
 const w = window as unknown as {
   __wfSetSessionStatus?: (next: SessionStatus) => void; __wfSessionEvent?: (kind: 'activity' | 'settled') => void;
-  __wfStatusReads?: () => number; __wfEnsureCalls?: WorkflowSessionRequest[];
+  __wfStatusReads?: () => number; __wfEnsureCalls?: WorkflowSessionRequest[]; __wfPrepareRefresh?: () => ReturnType<typeof prepareRefresh>;
 };
 w.__wfSetSessionStatus = next => { Object.assign(sessionStatus, { running: false, awaiting: false, background: 0 }, next); };
-w.__wfSessionEvent = kind => sessionEvent(kind); w.__wfStatusReads = () => statusReads;
-function FixtureSession({ copyId, onBusy, draft }: { copyId: string; onBusy: (busy: boolean) => void; draft: string }) {
+w.__wfSessionEvent = kind => sessionEvent(kind); w.__wfStatusReads = () => statusReads; w.__wfPrepareRefresh = () => prepareRefresh();
+function FixtureSession({ copyId, onBusy, draft, tick }: { copyId: string; onBusy: (busy: boolean) => void; draft: string; tick?: number }) {
   useEffect(() => {
     const read = () => { statusReads++; onBusy(Boolean(sessionStatus.running || sessionStatus.awaiting || (sessionStatus.background ?? 0) > 0)); };
     const handlers = { activity: read, settled: read };
     sessionEvent = kind => handlers[kind]();
     read();
     return () => { sessionEvent = () => {}; };
-  }, [onBusy]);
+  }, [onBusy, tick]);
   return <div data-session-slot="wf-session-1" data-copy={copyId}>
     <span>会话插槽 wf-session-1 {copyId}</span>
     <textarea aria-label="消息" readOnly value={draft}/></div>;
@@ -56,7 +57,7 @@ function Fixture() {
             harness: request.harness, archived: false, workspace: request.workspace, general: false, kind: 'workflow' };
         }}
         updateComposer={updateComposer}
-        renderSession={(_session, copyId, onBusy) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} />}
+        renderSession={(_session, copyId, onBusy, tick) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} tick={tick} />}
         addWorkspace={() => undefined} />
     </div></div></div>
     <ToastHost />
