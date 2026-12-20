@@ -1,7 +1,7 @@
 import { version } from '../../package.json';
 import type { Root } from 'react-dom/client';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { copyText, createAction } from '@polyforge/ui/kit/browser';
+import { copyText, createAction, formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
 import type { WorkstationFailure } from '../shared/client-app-bridge.ts';
@@ -140,16 +140,6 @@ const localLabel = { absent: '安装', stopped: '启动', running: '打开' } as
 const legacyMark = '旧版主机，需要迁移';
 const legacyRemove = '删除此条目';
 
-/** The time the operation has taken so far, from its start; the ticker walks it once a second. */
-function elapsedSince(iso: string): string {
-  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  const minutes = Math.floor(seconds / 60);
-  return minutes > 0 ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
-}
-
-/** The download's byte counts as the row shows them. */
-const size = (n: number) => n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : n >= 1_024 ? `${(n / 1_024).toFixed(1)} KB` : `${n} B`;
-
 /** The local row's progress line: the download or step in Chinese while the operation runs, one sentence for each end state. */
 function localOpText(): string {
   const view = localOp!;
@@ -157,11 +147,11 @@ function localOpText(): string {
   if (!view.done) {
     if (view.download) {
       const { received, total } = view.download;
-      return text.download(size(received), total !== undefined ? size(total) : undefined);
+      return text.download(formatBytes(received), total !== undefined ? formatBytes(total) : undefined);
     }
     const steps = WORKSTATION_COPY.install.step;
     const step = view.step ? steps[view.step as keyof typeof steps] ?? view.step : text.starting;
-    const running = text.running(step, elapsedSince(view.startedAt));
+    const running = text.running(step, formatDuration(Date.now() - Date.parse(view.startedAt)));
     return view.version && view.kind !== 'uninstall' ? `${text.installing(view.version)}，${running}` : running;
   }
   if (view.done === 'committed') return text.committed;
