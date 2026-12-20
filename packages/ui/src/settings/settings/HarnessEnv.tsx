@@ -3,13 +3,13 @@ import { secretLikeName } from '@polyforge/contract';
 import { errorText, harnessLabel } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { object } from '@polyforge/contract';
-import { connectionLost, HostError, hostJson } from '../../kit/host-login.ts';
+import { HostError, hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { ConfirmDialog } from '../../kit/ui/index.ts';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '../../kit/settings/inline.tsx';
 import { Button, Help, LearnMore, ReadState, Section, StatusBadge } from '../../kit/settings/ui.tsx';
 import './settings-harness-env.css';
-import { useReadAgain } from '../../kit/after-outage.ts';
+import { useHarnessRead } from '../harness-read.ts';
 
 /*
  * 设置 › Harness › Pi / Claude Code › 环境变量: the variables every process of that harness the host starts
@@ -73,27 +73,12 @@ const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」�
  */
 export function HarnessEnv({ harness, active, disabled }: { harness: Harness; active: boolean; disabled: boolean }) {
   const phone = usePhone();
-  const [load, setLoad] = useState<{ snapshot?: HarnessEnvSnapshot; error?: string; unsupported?: boolean }>();
-  // Counts reads asked for: 「重试」, and every refused write.
-  const [revision, setRevision] = useState(0);
+  const { load, setLoad, retry } = useHarnessRead(path, readHarnessEnv, active, { skip: harness === 'antigravity', basis: harness });
   const [shown, setShown] = useState<Record<string, string>>({});
   const [revealError, setRevealError] = useState('');
   const [removing, setRemoving] = useState<string>();
   const [removeError, setRemoveError] = useState('');
   const [busy, setBusy] = useState(false);
-  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
-  const lost = useReadAgain(() => setRevision(value => value + 1));
-  useEffect(() => {
-    if (!active || phone || harness === 'antigravity') return;
-    const controller = new AbortController();
-    hostJson(path, { signal: controller.signal }).then(data => setLoad({ snapshot: readHarnessEnv(data) }), error => {
-      if (controller.signal.aborted) return;
-      if (connectionLost(error)) return lost();
-      setLoad(previous => error instanceof HostError && error.status === 404 ? { unsupported: true }
-        : { snapshot: previous?.snapshot, error: errorText(error) });
-    });
-    return () => controller.abort();
-  }, [active, phone, harness, revision, lost]);
   // Another Harness's list shows, or the tab is left: what was revealed hides again and leaves the page.
   useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);
@@ -106,7 +91,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
     try { return await hostJson(path, { method: 'POST', body }); }
     catch (error) {
       if (error instanceof HostError && error.status === 404) throw new NotSupported('此主机版本没有环境变量设置，请先升级主机。');
-      setRevision(value => value + 1);
+      retry();
       throw error;
     }
   }
@@ -146,11 +131,11 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
     <p className="pf-settings-muted" role="note">这些值对 {label} 的所有会话和步骤可见，包括密钥。</p>
     {!load ? <ReadState loading what="环境变量" />
       : load.unsupported ? <Help>此主机版本没有环境变量设置，请先升级主机。</Help> : <>
-        <ReadState error={load.error && '无法读取环境变量。'} detail={load.error} onRetry={() => setRevision(value => value + 1)} />
+        <ReadState error={load.error && '无法读取环境变量。'} detail={load.error} onRetry={retry} />
         {side?.error && <div className="pf-settings-env-broken">
           <p className="pf-settings-error" role="alert">{harness === 'claude' ? '无法读取 ~/.claude/settings.json' : '无法读取主机保存的 Pi 环境变量'}：{side.error}
             此页不会改动这个文件，请先修好它。</p>
-          <Button size="small" onClick={() => setRevision(value => value + 1)}>重新读取</Button>
+          <Button size="small" onClick={retry}>重新读取</Button>
         </div>}
         {side && !side.error && (side.rows.length ? <ul className="pf-settings-env-list" aria-label={`${label} 环境变量`}>
           {side.rows.map(row => <li key={row.name} className="pf-settings-card pf-settings-env-row" data-env={row.name}>

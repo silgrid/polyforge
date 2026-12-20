@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
-import { FeedbackContext, HostError, copyText } from '@polyforge/ui/kit/browser';
+import { FeedbackContext, HostError, copyText, formatBytes } from '@polyforge/ui/kit/browser';
 import type { FeedbackSeed } from '@polyforge/ui/kit/browser';
 import { issueLink, readDraft } from './feedback-client.ts';
 import type { FeedbackDraft, FeedbackIssue, FeedbackItem } from './feedback-client.ts';
@@ -14,7 +14,6 @@ const labels: Record<string, string> = {
   chat: '聊天内容', code: '代码改动',
 };
 const itemLabel = (item: FeedbackItem) => labels[item.id] ?? (item.id.startsWith('log') ? '日志尾部' : item.label);
-const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(bytes < 10_240 ? 1 : 0)} KB`;
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
 type Phase = { kind: 'loading' } | { kind: 'ready' } | { kind: 'sending' } | { kind: 'done'; issue: FeedbackIssue; copied: boolean };
@@ -156,7 +155,7 @@ function FeedbackItemRow({ item, kept, disabled, onKeep, onRemove }: {
   return <li className="feedback-item" data-kept={kept || undefined}>
     <div className="feedback-item-head">
       <label><input type="checkbox" checked={kept} disabled={disabled} onChange={event => onKeep(event.target.checked)} />{label}</label>
-      <small>{size(item.bytes ?? bytesOf(item.content))}</small>
+      <small>{formatBytes(item.bytes ?? bytesOf(item.content))}</small>
       <Button kind="plain" size="small" disabled={disabled} aria-label={`删除 ${label}`} onClick={onRemove}>删除</Button>
     </div>
     <details><summary>查看</summary><pre>{item.content}</pre></details>

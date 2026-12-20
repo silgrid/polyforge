@@ -21,7 +21,7 @@ function host() {
     pi: {},
   };
   const state = { version: 1, gets: 0, refuse: undefined as string | undefined, broken: undefined as string | undefined,
-    managed: {} as Record<string, Row['managed']> };
+    notFound: false, managed: {} as Record<string, Row['managed']> };
   const posts: Record<string, unknown>[] = [];
   const side = (harness: string): Side => ({
     version: `v${state.version}`,
@@ -36,8 +36,10 @@ function host() {
     await page.route('**/api/settings/harness-env', async route => {
       if (route.request().method() === 'GET') {
         state.gets++;
+        if (state.notFound) return route.fulfill({ status: 404, json: { error: 'Not found.' } });
         return route.fulfill({ json: snapshot() });
       }
+      if (state.notFound) return route.fulfill({ status: 404, json: { error: 'Not found.' } });
       const body = route.request().postDataJSON() as Record<string, string>;
       posts.push(body);
       if (state.refuse) return route.fulfill({ status: 409, json: { error: state.refuse } });
@@ -121,6 +123,25 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await own.getByLabel('OWN_SECRET', { exact: true }).press('Enter');
   await expect(own).toContainText('环境变量已变更，请刷新后重试。');
   await expect.poll(() => fixture.state.gets).toBeGreaterThan(gets);
+});
+
+test('an older host without 环境变量 settings says to upgrade, on a read and on a write', async ({ page }) => {
+  const fixture = host();
+  fixture.state.notFound = true;
+  await fixture.install(page);
+  await openEnv(page, 'Claude Code');
+  await expect(section(page)).toContainText('此主机版本没有环境变量设置，请先升级主机。');
+});
+
+test('a host that answers 404 to an environment write says to upgrade', async ({ page }) => {
+  const fixture = host();
+  await fixture.install(page);
+  await openEnv(page, 'Claude Code');
+  fixture.state.notFound = true;
+  const own = section(page).locator('[data-env="OWN_SECRET"]');
+  await own.getByLabel('OWN_SECRET', { exact: true }).fill('replaced');
+  await own.getByLabel('OWN_SECRET', { exact: true }).press('Enter');
+  await expect(own).toContainText('此主机版本没有环境变量设置，请先升级主机。');
 });
 
 test('a settings.json the host cannot read is only reported, never edited; 重新读取 reads it again', async ({ page }) => {

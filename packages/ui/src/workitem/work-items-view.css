@@ -165,28 +165,21 @@
 .work-execution > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .work-execution-body { display: grid; gap: 16px; padding: 16px; }
 /* Comments: a thread under the steps, each comment's head (author, time), the comment a reply answers, then its text. */
-.work-comments > header { display: flex; align-items: baseline; gap: 8px; min-height: 42px; padding: 9px 11px; border-bottom: 1px solid var(--line);
+/* Run notes: one card above the comments, each note's kind, title and state, where and when, its text and evidence, then
+   the wrap's mark and a person's conclusion. */
+.work-comments > header, .work-run-notes > header { display: flex; align-items: baseline; gap: 8px; min-height: 42px; padding: 9px 11px; border-bottom: 1px solid var(--line);
   background: var(--sub); border-radius: 4px 4px 0 0; }
-.work-comments > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
-.work-comments > header small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.work-comments ol { display: grid; margin: 0; padding: 0; list-style: none; }
-.work-comment { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; }
-.work-comment + .work-comment { border-top: 1px solid var(--line); }
+.work-comments > header h2, .work-run-notes > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.work-comments > header small, .work-run-notes > header small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-comments ol, .work-run-notes ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.work-comment, .work-run-note { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; }
+.work-comment + .work-comment, .work-run-note + .work-run-note { border-top: 1px solid var(--line); }
 .work-comment-head { display: flex; align-items: baseline; gap: 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .work-comment-head strong { font-weight: var(--pf-ui-medium, 500); }
 .work-comment-head time { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-comment-reply { margin: 0; padding: 4px 10px; border-inline-start: 2px solid var(--line); color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-comment-reply strong { font-weight: var(--pf-ui-medium, 500); }
-/* Run notes: one card above the comments, each note's kind, title and state, where and when, its text and evidence, then
-   the wrap's mark and a person's conclusion. */
-.work-run-notes > header { display: flex; align-items: baseline; gap: 8px; min-height: 42px; padding: 9px 11px; border-bottom: 1px solid var(--line);
-  background: var(--sub); border-radius: 4px 4px 0 0; }
-.work-run-notes > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
-.work-run-notes > header small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.work-run-notes ol { display: grid; margin: 0; padding: 0; list-style: none; }
-.work-run-note { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; }
-.work-run-note + .work-run-note { border-top: 1px solid var(--line); }
 .work-run-note-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .work-run-note-head strong { flex: 1 1 12em; min-width: 0; font-weight: var(--pf-ui-medium, 500); overflow-wrap: anywhere; }
 .work-run-note-kind { flex: none; padding: 0 6px; border-radius: 6px; color: var(--amber); background: var(--amber-bg);
