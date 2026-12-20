@@ -118,7 +118,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(detail).toContainText('执行人 你 · 本机');
   const graph = detail.getByRole('img', { name: '主路径与返工' });
   await expect(graph).toContainText('review → build');
-  await expect(graph).toContainText('session');
+  await expect(graph).toContainText('会话');
 
   const table = detail.getByRole('region', { name: '步骤设置' }).getByRole('table');
   await expect(table.getByRole('row')).toHaveCount(7);

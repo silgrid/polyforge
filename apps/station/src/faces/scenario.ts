@@ -128,7 +128,6 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
             throw error;
           }
         };
-        const scope = { workspace, project, profile: laneQuery.profile ?? selectedProfile ?? '' };
         try {
           return await laneAnswer(row, {
             lanes, payload, name, copyId: params.id ?? '', query,

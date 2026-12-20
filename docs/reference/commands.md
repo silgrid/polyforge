@@ -1651,8 +1651,9 @@ values and sources on one ticket.
 the format 1 header in `LANE.md` and reads the referenced briefs. Pass
 explicit directories to check them without a station; a path under
 `.polyforge/workflows/_drafts/<wf_id>` is judged as an edit copy, taking the
-lane name from its `LANE.md` header (not the id) and resolving `_shared/` from
-`.polyforge/workflows/_shared`. With no directories,
+lane name from its `LANE.md` header (not the id) and preferring the copy's or
+lane's own `_shared/…`, falling back to `.polyforge/workflows/_shared` when it is
+absent. With no directories,
 it checks the installed lane set of `--workspace` or the mapped workspace
 containing the working directory. This needs the station's package root and
 does not initialize or write the workspace; an uninitialized workspace or an

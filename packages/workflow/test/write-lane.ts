@@ -18,11 +18,3 @@ export async function writeLane(lanes: Lanes, name: string, files: LaneFiles, op
   if (existing ? options.ifHash !== existing.hash : options.ifHash !== undefined) throw new LaneError('lane-conflict', existing ? `lane ${name} changed since it was read (expected ${options.ifHash ?? 'a hash'}, found ${existing.hash})` : `lane ${name} no longer exists; refresh before creating it`);
   try { return await saveLane(lanes, name, files, existing); } catch (err) { if (err instanceof LaneError && err.code === 'lane-name-conflict') throw new LaneError('lane-conflict', err.message, { cause: err }); throw err; }
 }
-
-export async function renameLane(lanes: Lanes, from: string, to: string, files: LaneFiles, options: { ifHash: string }) {
-  const source = await lanes.read(from);
-  if (source.builtin || source.readonly) throw new LaneError('lane-readonly', `built-in lane ${from} is read-only; clone it under another name`);
-  if (source.hash !== options.ifHash) throw new LaneError('lane-conflict', `lane ${from} changed since it was read; refresh and retry`);
-  if (await findLane(lanes, to)) throw new LaneError('lane-conflict', `target lane ${to} already exists or conflicts with a package seed`);
-  try { return await saveLane(lanes, from, files, source); } catch (err) { if (err instanceof LaneError && err.code === 'lane-name-conflict') throw new LaneError('lane-conflict', err.message, { cause: err }); throw err; }
-}

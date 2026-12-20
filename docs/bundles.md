@@ -91,7 +91,8 @@ pf --json workflows show .polyforge/workflows/notes
 
 To check an edit copy offline, pass its path under
 `.polyforge/workflows/_drafts/<wf_id>`: validation reads the name from its
-`LANE.md` header and resolves `_shared/` from `.polyforge/workflows/_shared`.
+`LANE.md` header and prefers the copy's or lane's own `_shared/…`, falling
+back to `.polyforge/workflows/_shared` when it is absent.
 Validation reads the header and checks the brief references. Try spelling
 `draft` as `drafft` in `back`: that target is absent, so validation fails.
 It will **not** object to an impractical order, a vague brief or a missing

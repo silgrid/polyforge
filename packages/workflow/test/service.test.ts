@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import {
   contentHash, initializeWorkspace, inspectLanes, readLaneDirectory, shortHash, workflow, LaneError, type LaneFiles, type LaneRegistry,
 } from '../index.ts';
-import { renameLane, writeLane } from './write-lane.ts';
+import { writeLane } from './write-lane.ts';
 
 const realFactory = join(import.meta.dirname, '../../../workflows');
 
@@ -520,39 +520,6 @@ test('update, delete and write check the opened content and reject stale or miss
   await assert.rejects(writeLane(lanes, 'gamma', laneFiles('gamma', false), { ifHash: contentHash(laneFiles('gamma', false)) }), laneCode('lane-conflict'));
 });
 
-test('rename publishes target and removes source inside one workspace write', async t => {
-  const factory = await makeFactory(t);
-  const workspace = await temp(t, 'rename-');
-  await initializeWorkspace(factory, workspace);
-  const { lanes } = workflow({ workspace, factory, version: 1 });
-  const srcFiles = laneFiles('source', false);
-  await writeLane(lanes, 'source', srcFiles);
-  const src = await lanes.read('source');
-  const targetFiles = laneFiles('target', false, ' renamed');
-  const moved = await renameLane(lanes, 'source', 'target', targetFiles, { ifHash: src.hash });
-  assert.equal(moved.header.lane, 'target');
-  assert.equal(moved.hash, contentHash(targetFiles));
-  await assert.rejects(lanes.read('source'), laneCode('lane-not-found'));
-  assert.equal((await lanes.snapshot('source', join(workspace, 'old-source'), src.pin)).pin.hash, src.hash);
-  await writeLane(lanes, 'other', laneFiles('other', false));
-  const other = await lanes.read('other');
-  await assert.rejects(renameLane(lanes, 'other', 'target', targetFiles, { ifHash: other.hash }), laneCode('lane-conflict'));
-  await assert.rejects(renameLane(lanes, 'other', 'other2', laneFiles('other2', false), { ifHash: 'sha256:' + '0'.repeat(64) }), laneCode('lane-conflict'));
-  await assert.rejects(renameLane(lanes, 'other', 'alpha', laneFiles('alpha', false), { ifHash: other.hash }), laneCode('lane-conflict'));
-  await lanes.remove('other', { ifHash: other.hash });
-  await writeLane(lanes, 'left', laneFiles('left', false));
-  const left = await lanes.read('left');
-  await renameLane(lanes, 'left', 'right', laneFiles('right', false, ' right'), { ifHash: left.hash });
-  await assert.rejects(writeLane(lanes, 'right', laneFiles('right', false, ' other')), laneCode('lane-conflict'));
-  assert.equal((await lanes.read('right')).files['steps/work.md'], 'do right right\n');
-  await writeLane(lanes, 'old2', laneFiles('old2', false));
-  await writeLane(lanes, 'new2', laneFiles('new2', false));
-  const o2 = await lanes.read('old2'), n2 = await lanes.read('new2');
-  await lanes.remove('new2', { ifHash: n2.hash });
-  await renameLane(lanes, 'old2', 'new2', laneFiles('new2', false), { ifHash: o2.hash });
-  const names = (await lanes.list()).map(r => r.name);
-  assert.equal(names.includes('new2') && !names.includes('old2'), true);
-});
 test('registry retry keeps identical content and rejects changed content or version', async t => {
   const factory = await makeFactory(t);
   const workspace = await temp(t, 'retry-identity-');

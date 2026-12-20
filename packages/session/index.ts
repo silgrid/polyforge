@@ -28,10 +28,10 @@ import { workflowDraftCwd } from './src/workflow.ts';
 import { agyNetworkRefusal } from './src/access/antigravity.ts';
 
 export type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput, Runtime } from './src/adapters/types.ts';
-export type { Harness, Session, ButlerSessionKey, WorkflowSessionKey, SessionKind } from './src/store.ts';
+export type { Harness, Session, ButlerSessionKey, WorkflowSessionKey } from './src/store.ts';
 export type { WorkflowSessionView } from '@polyforge/contract';
 export { SessionHost };
-export { isHarness, maxSessionTitle, validId, validTitle, validWorkflowKey } from './src/store.ts';
+export { isHarness, maxSessionTitle, validId, validTitle } from './src/store.ts';
 export { forkSession, rewindSession } from './src/fork.ts';
 export { createHarnessInstructions, maxInstructionsRequestBytes } from './src/harness-instructions.ts';
 export { createSessionDefaults } from './src/session-defaults.ts';

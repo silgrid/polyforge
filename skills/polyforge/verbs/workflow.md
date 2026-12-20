@@ -23,8 +23,9 @@ Built-ins are read-only in place: clone under a new name to edit, and only
 editing; review decisions and evidence requirements separately with the user.
 Pass a directory such as `./notes` for an offline check that never initializes
 or writes a workspace; passing `.polyforge/workflows/_drafts/<wf_id>` checks
-that edit copy, reading the lane name from its `LANE.md` header and resolving
-`_shared/` from `.polyforge/workflows/_shared`. A name selects an installed
+that edit copy, reading the lane name from its `LANE.md` header and preferring
+the copy's or lane's own `_shared/…`, falling back to `.polyforge/workflows/_shared`
+when it is absent. A name selects an installed
 lane through the station; validation does not run steps or call the registry.
 
 The 工作流 page opens create/edit/clone as a persistent workflow session bound
