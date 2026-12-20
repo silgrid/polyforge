@@ -68,7 +68,9 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal((await call('GET', '/api/inbox?for=owner')).body.length, 1);
   assert.equal((await call('POST', '/api/inbox/ack', { id }, null)).status, 403);
   assert.equal((await call('POST', '/api/inbox/ack', { id, reply: '继续' })).status, 200);
-  assert.equal((await box.inbox(address))[0].text, '继续');
+  const sessionId = a.projects.rows.get('alpha')!.view().sessionId!;
+  const reply = (await services.mailbox.for({ kind: 'user' }, scope).inbox(`session:${sessionId}`)).find(m => m.id === `reply:${id}`);
+  assert.equal(reply?.text, '继续');
   assert.equal((await call('PUT', '/api/butler/settings', { handoverThreshold: 10 })).status, 400);
   assert.equal((await call('PUT', '/api/butler/settings', { handoverThreshold: 300000 })).status, 200);
   assert.equal((await call('GET', '/api/butler')).body.handoverThreshold, 300000);

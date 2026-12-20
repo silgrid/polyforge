@@ -1,7 +1,7 @@
 {
-  "commit": "290441aa76b0a4fe865510fd1dc5a1ef4fcc8322",
-  "describe": "290441a",
-  "pf_under_test": "unified configuration and retained CLI at 290441aa7",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestAihubServerVerbHelpOnlyExitGoldens,TestConnectionOverridesAreRefused,TestDaemonFaceVerbExitCodeGoldens,TestDaemonUnreachableExits1,TestFileCreateAcceptanceCarrierDaemonUnreachable,TestFileCreateInferenceNestedWorkspacesAskForFlag,TestFileCreateInferenceOutsideKeepsRequiredFlagError,TestHelpExtensionsIndexesTheExtendingSubsections,TestHelpRegistryListsTheExtensionsTopic,TestOverrideTierCLI,TestRetiredWatchFacesAreGone,TestUsageErrors,TestVerbFileCreateProjectContract,TestVerbRecallRememberMappingValidated,TestW17DefaultOnlyProjectRefusedOnTheRoutedCell,TestW17NamedCellRequiredFlagErrorNamesItsFile,TestW17UnknownNamedCellRefusedBeforeTheWire,TestW18QueueEmptyMappingNamesTheRoutedFile,TestW18WorkflowsListsTheRoutedCellsMapping,TestW286BoundCellKeepsTheMappingRule,TestW286UnboundCellPlacesAnyNamedProject,TestW291SharedCwdRoutesByProject,TestW350UnreadableIndexFailsBusinessClosed,TestW78OverrideParamFlags,TestW79ParamsVerbView,TestWrapNoBundleClosesAtHub",
-  "recorded_at": "2026-12-13T17:02:37.323Z"
+  "commit": "a717904f4b3fb84e83c907725f1f5aa0cfd32ef9",
+  "describe": "v0.3.0-rc.5-393-ga717904f4",
+  "pf_under_test": "this tree's pf",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestFollowUpResolvesLikeAnyCellCommand,TestMailboxArgumentBoundaries,TestPF25OverrideVerbViewAndActions,TestVerbSubmitModels,TestW291SharedCwdRoutesByProject",
+  "recorded_at": "2026-12-20T00:17:24.126Z"
 }
