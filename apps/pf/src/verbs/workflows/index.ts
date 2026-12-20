@@ -60,8 +60,9 @@ async function validate(cli: CliContext, paths: string[], workspace: string) {
       continue;
     }
     const errors: string[] = [];
-    try { await readDir(dir); } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
-    lanes.push({ name: basename(dir), dir, errors, ok: !errors.length });
+    let laneName = basename(dir);
+    try { laneName = (await readDir(dir)).header.lane; } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
+    lanes.push({ name: laneName, dir, errors, ok: !errors.length });
   }
   const rows = [...lanes, ...rehearsals];
   const ok = rows.every(l => l.ok);

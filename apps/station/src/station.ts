@@ -47,7 +47,7 @@ import { serveApp } from './static.ts';
 import { isHarness, validId } from '@polyforge/session/service';
 import type { Harness, Session } from '@polyforge/session/service';
 import { executionPages } from './faces/execution.ts';
-import { butlerPf } from '@polyforge/execution';
+import { butlerPf, laneCopyBinding } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
@@ -229,6 +229,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin) }),
   };
   const services = stationServices({ state, workspace, adapters, stepAdapters,
+    workflowBinding: laneCopyBinding,
     limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
     workspaceFor(session) {
       const refusal = fileReadOnly(session.cwd);

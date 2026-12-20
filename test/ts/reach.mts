@@ -76,13 +76,17 @@ hub = "default"
     const scenarioPorts = { bus, mailbox: { service, scope },
       workflow: { workspace: scenarioWorkspace, factory, project: scope.project, version: 1, hub, profile: 'default' } };
     const { fixture, measured } = await reachTools(scenarioPorts);
+    const copyId = 'wf_0000000000000000';
     const laneBody = (method: string, path: string): Record<string, unknown> => {
       if (method === 'GET') return {};
-      if (path === '/api/lanes/write') return { name: 'reach-write', files };
       if (path === '/api/lanes/remove') return { name: 'reach-write', ifHash: 'sha256:' + '0'.repeat(64) };
       if (path === '/api/lanes/publish') return { name: 'sample' };
       if (path === '/api/lanes/install') return { name: 'sample', version: 1 };
       if (path === '/api/lanes/builtin') return { name: 'sample', seedHash: contentHash(files), expect: 'installed', ifHash: contentHash(files) };
+      if (path === '/api/lanes/copies') return { kind: 'new', name: 'reach-open' };
+      if (path === '/api/lanes/copies/{id}') return { path: 'LANE.md', content: files['LANE.md'] };
+      if (path === '/api/lanes/copies/{id}/save') return {};
+      if (path === '/api/lanes/versions/start') return { name: 'sample', version: '1' };
       return {};
     };
     const scenarios = [];
@@ -97,11 +101,12 @@ hub = "default"
         try {
           const address = kind === 'butler' ? to : 'owner';
           const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s',
-            workspace: scenarioWorkspace, project: scope.project, profile: 'default', name: 'sample' });
+            workspace: scenarioWorkspace, project: scope.project, profile: 'default', name: 'sample', version: '1' });
           let body: Record<string, unknown>;
           let params: Record<string, string> | undefined;
           if (row.path.startsWith('/api/lanes')) {
             body = laneBody(row.method, row.path);
+            if (row.path.includes('{id}')) params = { id: copyId };
           } else {
             body = { to, text: 'fixture', name: 'sample', target: 'copy', files, version: 1 };
           }

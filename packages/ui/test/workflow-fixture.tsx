@@ -47,10 +47,14 @@ const client: LaneClient = {
     return { files: clone(stored.files), header: clone(stored.header), pin: { source: entry.source, name, version: entry.version, hash: entry.hash! },
       hash: entry.hash!, builtin: entry.builtin!, readonly: entry.readonly!, versionLabel: entry.versionLabel! };
   },
-  async write() { throw new Error('unused'); },
   async publish() { throw new Error('unused'); }, async install() { throw new Error('unused'); }, async seeds() { return []; },
   async catalog() { return []; }, async catalogRead() { throw new Error('unused'); },
   async remove() { throw new Error('unused'); }, async installBuiltin() { throw new Error('unused'); },
+  async copies() { return []; }, async openCopy() { throw new Error('unused'); }, async readCopy() { throw new Error('unused'); },
+  async writeCopy() { throw new Error('unused'); }, async discardCopy() { throw new Error('unused'); },
+  async saveCopy() { throw new Error('unused'); }, async versions() { return []; },
+  async versionContent() { throw new Error('unused'); }, async startFromVersion() { throw new Error('unused'); },
+  async ensureWorkflowSession() { throw new Error('unused'); }, async workflowSessions() { return []; },
   async drafts() { return [...drafts.values()].map(draft => ({ id: draft.id, kind: draft.kind, name: draft.name, summary: draft.summary,
     revision: draft.revision, updatedAt: draft.updatedAt, inputPending: draft.input.length > 0 })); },
   async openDraft(open: LaneDraftOpen) {

@@ -1,3 +1,5 @@
+import type { WorkflowSessionView } from './workflow-session.ts';
+
 export const LANE_FORMAT = 1;
 
 export type LaneOwe = { file: string } | { evidence: string } | { handoff: string }
@@ -126,10 +128,39 @@ export type LaneDraftUpdate = {
 };
 export type LaneChatInput = { ifRevision: number; message?: string; retryLast?: boolean };
 
+export type LaneCopyKind = 'new' | 'edit' | 'clone';
+export type LaneCopyView = {
+  id: string;
+  kind: LaneCopyKind;
+  baseHash: string;
+  lastSavedName?: string;
+  createdAt: string;
+  files: LaneFiles;
+  header: LaneHeader | null;
+  errors: string[];
+  name?: string;
+  summary?: string;
+  hash?: string;
+};
+export type LaneCopySummary = {
+  id: string;
+  kind: LaneCopyKind;
+  baseHash: string;
+  lastSavedName?: string;
+  createdAt: string;
+  name?: string;
+  summary?: string;
+  hash?: string;
+  errors?: string[];
+};
+export type LaneOpenCopyInput = { kind: LaneCopyKind; name: string; source?: string; summary?: string };
+export type LaneVersionRecord = { label: string; hash: string; savedAt: string };
+export type LaneVersionView = LaneVersionRecord & { current?: boolean };
+export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; header: LaneHeader };
+
 export interface LaneClient {
   list(): Promise<LaneEntry[]>;
   read(name: string): Promise<LaneRead>;
-  write(name: string, files: LaneFiles, options?: { ifHash?: string }): Promise<void>;
   publish(name: string): Promise<LaneVersion>;
   install(name: string, version: number): Promise<{ name: string; version: number; registered: boolean }>;
   seeds(): Promise<LaneSeedEntry[]>;
@@ -137,6 +168,17 @@ export interface LaneClient {
   catalogRead(name: string, version: number): Promise<LaneCatalogDetail>;
   remove(name: string, options: { ifHash: string }): Promise<void>;
   installBuiltin(name: string, expected: { seedHash: string; expect: 'installed' | 'absent'; ifHash?: string }): Promise<LaneEntry>;
+  copies(): Promise<LaneCopySummary[]>;
+  openCopy(open: LaneOpenCopyInput): Promise<LaneCopyView>;
+  readCopy(id: string): Promise<LaneCopyView>;
+  writeCopy(id: string, input: { path: string; content: string; ifHash?: string }): Promise<LaneCopyView>;
+  discardCopy(id: string): Promise<void>;
+  saveCopy(id: string): Promise<LaneRead>;
+  versions(name: string): Promise<LaneVersionView[]>;
+  versionContent(name: string, version: string): Promise<LaneVersionContentView>;
+  startFromVersion(name: string, version: string): Promise<LaneCopyView>;
+  ensureWorkflowSession(input: { id: string; harness: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;
+  workflowSessions(options?: { id?: string }): Promise<WorkflowSessionView[]>;
   drafts(): Promise<LaneDraftSummary[]>;
   openDraft(open: LaneDraftOpen): Promise<LaneDraft>;
   readDraft(id: string): Promise<LaneDraft>;

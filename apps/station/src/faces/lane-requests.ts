@@ -1,5 +1,5 @@
-import { laneOps, type LaneFiles, type Operation } from '@polyforge/contract';
-import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow';
+import { laneOps, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
+import type { LaneErrorCode, workflow } from '@polyforge/workflow';
 
 export class LaneRequestError extends Error {
   constructor(message: string) {
@@ -10,6 +10,10 @@ export class LaneRequestError extends Error {
 
 export type LaneScopeQuery = { workspace: string; project: string; profile?: string };
 export type LaneBody = Record<string, unknown>;
+export type LaneRouteHooks = {
+  ensureSession?: (input: { id: string; harness: string }) => Promise<unknown>;
+  workflowSessions?: (query: URLSearchParams) => Promise<unknown> | unknown;
+};
 
 export function parseLaneQuery(params: URLSearchParams): LaneScopeQuery {
   const workspace = params.get('workspace');
@@ -54,25 +58,10 @@ const integer = (value: unknown, key: string, min = 0): number => {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min) throw new LaneRequestError(`Expected ${key}`);
   return value;
 };
-const filesOf = (data: LaneBody): LaneFiles => {
-  const files = data.files;
-  if (!files || typeof files !== 'object' || Array.isArray(files)) throw new LaneRequestError('Expected lane files');
-  const out: LaneFiles = {};
-  for (const [path, value] of Object.entries(files as Record<string, unknown>)) {
-    if (typeof value !== 'string') throw new LaneRequestError(`Expected text for ${path}`);
-    out[path] = value;
-  }
-  return out;
-};
 
-export function parseLaneBody(row: Operation, body: unknown): LaneBody {
+export function parseLaneBody(row: Operation, body: unknown, _query: URLSearchParams): LaneBody {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LaneRequestError('Expected a JSON object');
   const data = body as LaneBody;
-  if (row.method === 'POST' && row.path === '/api/lanes/write') {
-    allowed(data, ['name', 'files', 'ifHash']);
-    const ifHash = text(data, 'ifHash', false);
-    return { name: text(data, 'name'), files: filesOf(data), ...(ifHash !== undefined ? { ifHash } : {}) };
-  }
   if (row.method === 'POST' && row.path === '/api/lanes/remove') {
     allowed(data, ['name', 'ifHash']);
     return { name: text(data, 'name'), ifHash: text(data, 'ifHash') };
@@ -93,25 +82,49 @@ export function parseLaneBody(row: Operation, body: unknown): LaneBody {
     return { name: text(data, 'name'), seedHash: text(data, 'seedHash'), expect,
       ...(ifHash !== undefined ? { ifHash } : {}) };
   }
+  if (row.method === 'POST' && row.path === '/api/lanes/copies') {
+    allowed(data, ['kind', 'name', 'summary', 'source']);
+    const kind = data.kind;
+    if (kind !== 'new' && kind !== 'edit' && kind !== 'clone') throw new LaneRequestError('Expected copy kind');
+    const summary = text(data, 'summary', false);
+    const source = text(data, 'source', false);
+    const open: LaneOpenCopyInput = { kind, name: text(data, 'name')!, ...(summary !== undefined ? { summary } : {}), ...(source !== undefined ? { source } : {}) };
+    return open as unknown as LaneBody;
+  }
+  if (row.method === 'PUT' && row.path === '/api/lanes/copies/{id}') {
+    allowed(data, ['path', 'content', 'ifHash']);
+    if (typeof data.content !== 'string') throw new LaneRequestError('Expected content');
+    const ifHash = text(data, 'ifHash', false);
+    return { path: text(data, 'path'), content: data.content, ...(ifHash !== undefined ? { ifHash } : {}) };
+  }
+  if (row.method === 'DELETE' && row.path === '/api/lanes/copies/{id}') {
+    allowed(data, []);
+    return {};
+  }
+  if (row.method === 'POST' && row.path === '/api/lanes/copies/{id}/save') {
+    allowed(data, []);
+    return {};
+  }
+  if (row.method === 'POST' && row.path === '/api/lanes/versions/start') {
+    allowed(data, ['name', 'version']);
+    return { name: text(data, 'name'), version: text(data, 'version') };
+  }
+  if (row.method === 'POST' && row.path === '/api/lanes/sessions') {
+    allowed(data, ['id', 'harness']);
+    return { id: text(data, 'id'), harness: text(data, 'harness') };
+  }
   throw new LaneRequestError(`Unsupported lane request: ${row.method} ${row.path}`);
-}
-
-async function writeLane(lanes: ReturnType<typeof workflow>['lanes'], name: string, files: LaneFiles, ifHash?: string) {
-  const existing = await lanes.read(name).catch((err: unknown) => { if (err instanceof LaneError && err.code === 'lane-not-found') return undefined; throw err; });
-  if (existing?.builtin || existing?.readonly) throw new LaneError('lane-readonly', `built-in lane ${name} is read-only; clone it under another name`);
-  if (existing ? ifHash !== existing.hash : ifHash !== undefined) throw new LaneError('lane-conflict', existing ? `lane ${name} changed since it was read (expected ${ifHash ?? 'a hash'}, found ${existing.hash})` : `lane ${name} no longer exists; refresh before creating it`);
-  const copy = await lanes.openCopy(existing ? { kind: 'edit', name } : { kind: 'new', name, summary: '' });
-  try { for (const [path, content] of Object.entries(files)) await lanes.writeCopy(copy.id, { path, content }); await lanes.saveCopy(copy.id); } catch (err) { if (!existing) await lanes.discardCopy(copy.id).catch(() => {}); throw err; }
 }
 
 export async function laneAnswer(row: Operation, input: {
   lanes: ReturnType<typeof workflow>['lanes'];
-  scope: { workspace: string; project: string; profile: string };
   payload: () => LaneBody;
   name: (value: unknown) => string;
+  copyId: string;
   query: URLSearchParams;
+  hooks?: LaneRouteHooks;
 }): Promise<unknown> {
-  const { lanes, scope, payload, name, query } = input;
+  const { lanes, payload, name, copyId, query, hooks } = input;
   switch (row) {
     case laneOps.list: return { lanes: await lanes.list() };
     case laneOps.read: return await lanes.read(name(query.get('name')));
@@ -121,11 +134,6 @@ export async function laneAnswer(row: Operation, input: {
       if (!detail) return { lanes: await lanes.catalog() };
       const catalog = lanes as typeof lanes & { catalogRead(name: string, version: number): Promise<unknown> };
       return { detail: await catalog.catalogRead(detail.name, detail.version) };
-    }
-    case laneOps.write: {
-      const p = payload();
-      await writeLane(lanes, name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? name(p.ifHash) : undefined);
-      return { ok: true };
     }
     case laneOps.remove: {
       const p = payload();
@@ -144,6 +152,38 @@ export async function laneAnswer(row: Operation, input: {
         ...(p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {}),
       });
     }
-    default: throw new LaneRequestError(`Unsupported lane operation: ${row.face} ${row.method} ${row.path}`);
+    case laneOps.copies: return { copies: await lanes.listCopies() };
+    case laneOps.openCopy: return await lanes.openCopy(payload() as unknown as LaneOpenCopyInput);
+    case laneOps.readCopy: return await lanes.readCopy(copyId);
+    case laneOps.writeCopy: {
+      const p = payload();
+      return await lanes.writeCopy(copyId, {
+        path: String(p.path), content: String(p.content),
+        ...(p.ifHash !== undefined ? { ifHash: String(p.ifHash) } : {}),
+      });
+    }
+    case laneOps.discardCopy:
+      await lanes.discardCopy(copyId);
+      return { ok: true };
+    case laneOps.saveCopy: return await lanes.saveCopy(copyId);
+    case laneOps.versions: return { versions: await lanes.versions(name(query.get('name'))) };
+    case laneOps.versionContent: {
+      const version = query.get('version');
+      if (!version) throw new LaneRequestError('Expected version');
+      return { version: await lanes.versionContent(name(query.get('name')), version) };
+    }
+    case laneOps.startFromVersion: {
+      const p = payload();
+      return await lanes.startFromVersion(name(p.name), name(p.version));
+    }
+    case laneOps.ensureSession: {
+      const p = payload();
+      if (!hooks?.ensureSession) throw new Error('Workflow sessions are unavailable');
+      return await hooks.ensureSession({ id: name(p.id), harness: name(p.harness) });
+    }
+    case laneOps.sessions: {
+      if (!hooks?.workflowSessions) throw new Error('Workflow sessions are unavailable');
+      return { sessions: await hooks.workflowSessions(query) };
+    }
   }
 }

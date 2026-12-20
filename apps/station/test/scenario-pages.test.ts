@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '@polyforge/events';
@@ -142,63 +142,93 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   const files = laneFiles('demo');
   const forbidden: [string, string, unknown?][] = [
     ['GET', '/api/lanes/seeds'], ['GET', '/api/lanes/catalog'],
-    ['POST', '/api/lanes/write', { name: 'demo', files }], ['POST', '/api/lanes/remove', { name: 'demo' }],
+    ['POST', '/api/lanes/remove', { name: 'demo' }],
     ['POST', '/api/lanes/publish', { name: 'demo' }], ['POST', '/api/lanes/install', { name: 'demo', version: 1 }],
     ['POST', '/api/lanes/builtin', { name: 'seed' }],
+    ['GET', '/api/lanes/copies'], ['POST', '/api/lanes/copies', { kind: 'new', name: 'copy' }],
+    ['GET', '/api/lanes/copies/wf_0000000000000000'], ['PUT', '/api/lanes/copies/wf_0000000000000000', { path: 'LANE.md', content: 'x' }],
+    ['DELETE', '/api/lanes/copies/wf_0000000000000000'], ['POST', '/api/lanes/copies/wf_0000000000000000/save', {}],
+    ['GET', '/api/lanes/versions'], ['GET', '/api/lanes/versions/content'],
+    ['POST', '/api/lanes/versions/start', { name: 'demo', version: '1' }],
   ];
-  for (const [method, path, data] of forbidden) {
-    assert.equal((await mobile(method, path, data)).status, 403, `${method} ${path}`);
+  for (const [method, path, data] of forbidden) assert.equal((await mobile(method, path, data)).status, 403, `${method} ${path}`);
+  for (const path of ['/api/lanes/copy', '/api/lanes/reset', '/api/lanes/write', '/api/lanes/drafts', '/api/lanes/drafts/dr_0000000000000000']) {
+    const response = await request('POST', `${path}?${selectionQs}`, { name: 'demo' }, cookie);
+    assert.equal(response.status, 404, `retired ${path}`);
   }
-  for (const path of ['/api/lanes/copy', '/api/lanes/reset']) {
-    assert.equal((await request('POST', `${path}?${selectionQs}`, { name: 'demo', target: 'copy' }, cookie)).status, 404, path);
-  }
+  assert.equal((await request('GET', `/api/lanes/versions?${selectionQs}&name=seed`, undefined, cookie)).status, 200);
 
   const lanes = laneClient(transport, selection);
   assert.deepEqual((await lanes.list()).map(row => row.name), ['seed']);
   const seed = await lanes.read('seed');
-  assert.equal(seed.builtin, true);
-  assert.equal(seed.readonly, true);
-  await lanes.write('demo', files);
-  assert.deepEqual((await lanes.read('demo')).files, files);
-  const writePath = `/api/lanes/write?${selectionQs}`;
-  const readonly = await request('POST', writePath, { name: 'seed', files: laneFiles('seed') }, cookie);
-  assert.deepEqual([readonly.status, readonly.body.code], [403, 'lane-builtin-readonly']);
-  const demo = await lanes.read('demo');
-  const conflict = await request('POST', writePath, { name: 'demo', files, ifHash: 'sha256:bad' }, cookie);
+  assert.deepEqual([seed.builtin, seed.readonly], [true, true]);
+  const copy = await lanes.openCopy({ kind: 'new', name: 'demo', summary: 'demo lane' });
+  assert.match(copy.id, /^wf_[0-9a-f]{16}$/);
+  assert.ok((await lanes.readCopy(copy.id)).errors.length > 0);
+  let written = await lanes.writeCopy(copy.id, { ifHash: copy.hash, path: 'LANE.md', content: files['LANE.md']! });
+  written = await lanes.writeCopy(copy.id, { ifHash: written.hash, path: 'do.md', content: files['do.md']! });
+  const staleCopy = await request('PUT', `/api/lanes/copies/${copy.id}?${selectionQs}`, { ifHash: copy.hash, path: 'do.md', content: 'stale' }, cookie);
+  assert.deepEqual([staleCopy.status, staleCopy.body.code], [409, 'lane-conflict']);
+  assert.ok((await lanes.copies()).some(row => row.id === copy.id && row.name === 'demo'));
+  const saved = await lanes.saveCopy(copy.id);
+  assert.deepEqual([saved.header.lane, saved.builtin, saved.readonly], ['demo', false, false]);
+  assert.match(saved.versionLabel, /^\d{8}\.1$/);
+  assert.ok((await lanes.list()).some(row => row.name === 'demo' && row.id === copy.id));
+  const versions = await lanes.versions('demo');
+  assert.equal(versions.length, 1);
+  const version = await lanes.versionContent('demo', versions[0]!.label);
+  assert.deepEqual([version.files, version.header.lane], [files, 'demo']);
+  const missingVersion = await request('GET', `/api/lanes/versions/content?${selectionQs}&name=demo&version=missing`, undefined, cookie);
+  assert.deepEqual([missingVersion.status, missingVersion.body.code], [404, 'lane-not-found']);
+  const conflict = await request('POST', `/api/lanes/remove?${selectionQs}`, { name: 'demo', ifHash: 'sha256:bad' }, cookie);
   assert.deepEqual([conflict.status, conflict.body.code, conflict.body.ok], [409, 'lane-conflict', false]);
   assert.equal((await request('POST', `/api/lanes/remove?${selectionQs}`, { name: 'demo' }, cookie)).status, 400);
   assert.equal((await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed' }, cookie)).status, 400);
   assert.equal((await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed', seedHash: seed.hash, expect: 'maybe' }, cookie)).status, 400);
-  const staleBuiltin = await request('POST', `/api/lanes/builtin?${selectionQs}`,
-    { name: 'seed', seedHash: seed.hash, expect: 'installed', ifHash: 'sha256:bad' }, cookie);
+  const staleBuiltin = await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed', seedHash: seed.hash, expect: 'installed', ifHash: 'sha256:bad' }, cookie);
   assert.deepEqual([staleBuiltin.status, staleBuiltin.body.code], [409, 'lane-conflict']);
-  const invalid = await request('POST', writePath, { name: 'bad', files: { 'LANE.md': 'broken' } }, cookie);
-  assert.deepEqual([invalid.status, invalid.body.code], [422, 'lane-invalid']);
-  assert.equal((await request('POST', writePath, { name: 'demo', files, extra: true }, cookie)).status, 400);
-  assert.equal((await request('POST', `/api/lanes/write?${selectionQs}`, { name: 'demo', files }, cookie, 'https://other.invalid')).status, 403);
-
-  await lanes.remove('demo', { ifHash: demo.hash });
+  assert.equal((await request('POST', `/api/lanes/copies?${selectionQs}`, { kind: 'new', name: 'bad', extra: true }, cookie)).status, 400);
+  assert.equal((await request('POST', `/api/lanes/copies?${selectionQs}`, { kind: 'new', name: 'wrong-origin' }, cookie, 'https://other.invalid')).status, 403);
+  assert.equal((await request('POST', `/api/lanes/copies?${selectionQs}`, { kind: 'maybe', name: 'bad' }, cookie)).status, 400);
+  await lanes.writeCopy(copy.id, { ifHash: saved.hash, path: 'do.md', content: 'changed do\n' });
+  await lanes.saveCopy(copy.id);
+  assert.equal((await lanes.versions('demo')).length, 2);
+  const started = await lanes.startFromVersion('demo', versions[0]!.label);
+  assert.deepEqual([started.id, (await lanes.readCopy(copy.id)).files], [copy.id, files]);
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: laneFiles('renamed')['LANE.md']! });
+  await lanes.writeCopy(copy.id, { path: 'do.md', content: laneFiles('renamed')['do.md']! });
+  assert.equal((await lanes.saveCopy(copy.id)).header.lane, 'renamed');
+  assert.ok(!(await lanes.list()).some(row => row.name === 'demo') && (await lanes.list()).some(row => row.name === 'renamed'));
+  await lanes.writeCopy(copy.id, { path: 'do.md', content: 'back to demo\n' });
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: files['LANE.md']! });
+  await lanes.saveCopy(copy.id);
+  assert.ok((await lanes.list()).some(row => row.name === 'demo'));
+  const temp = await lanes.openCopy({ kind: 'new', name: 'temp-copy' });
+  await lanes.discardCopy(temp.id);
+  assert.equal((await lanes.copies()).some(row => row.id === temp.id), false);
+  const missing = await request('GET', `/api/lanes/copies/wf_0000000000000000?${selectionQs}`, undefined, cookie);
+  assert.deepEqual([missing.status, missing.body.code], [404, 'lane-not-found']);
+  const current = await lanes.read('demo');
+  await lanes.remove('demo', { ifHash: current.hash });
   await lanes.remove('seed', { ifHash: seed.hash });
   assert.deepEqual((await lanes.list()).map(row => row.name), []);
-  const reinstalled = await lanes.installBuiltin('seed', { seedHash: seed.hash, expect: 'absent' });
-  assert.equal(reinstalled.name, 'seed');
+  assert.equal((await request('GET', `/api/lanes/copies/${copy.id}?${selectionQs}`, undefined, cookie)).status, 404);
+  assert.equal((await lanes.installBuiltin('seed', { seedHash: seed.hash, expect: 'absent' })).name, 'seed');
   assert.deepEqual((await lanes.seeds()).map(row => [row.name, row.status]), [['seed', 'installed']]);
   assert.deepEqual(await lanes.catalog(), []);
-  assert.deepEqual(await lanes.publish('seed'), { name: 'seed', version: 1 });
+  const clone = await lanes.openCopy({ kind: 'clone', name: 'demo-clone', source: 'seed' });
+  assert.equal(clone.kind, 'clone');
+  await lanes.writeCopy(clone.id, { path: 'do.md', content: 'clone do\n' });
+  await lanes.saveCopy(clone.id);
+  assert.deepEqual(await lanes.publish('demo-clone'), { name: 'demo-clone', version: 1 });
   assert.deepEqual(await lanes.install('copy', 1), { name: 'copy', version: 1, registered: true });
   assert.equal((await lanes.read('copy')).header.lane, 'copy');
   const failedInstall = await request('POST', `/api/lanes/install?${selectionQs}`, { name: 'retry', version: 1 }, cookie);
-  assert.equal(failedInstall.status, 502);
-  assert.equal(failedInstall.body.code, 'lane-unavailable');
-  assert.equal(failedInstall.body.ok, false);
+  assert.deepEqual([failedInstall.status, failedInstall.body.code, failedInstall.body.ok], [502, 'lane-unavailable', false]);
   assert.match(failedInstall.body.error, /project registration failed/);
   assert.equal((await lanes.read('retry')).header.lane, 'retry');
   assert.deepEqual(await lanes.install('retry', 1), { name: 'retry', version: 1, registered: true });
   assert.deepEqual(installs, ['/api/v1/projects/sample/workflow-installs/copy', '/api/v1/projects/sample/workflow-installs/retry']);
-
-  for (const bad of [{ ...selection, workspace: root }, { ...selection, project: 'other' }, { ...selection, profile: 'other' }]) {
-    const response = await request('GET', `/api/lanes?${new URLSearchParams(bad)}`, undefined, cookie);
-    assert.equal(response.status, 403);
-  }
+  for (const bad of [{ ...selection, workspace: root }, { ...selection, project: 'other' }, { ...selection, profile: 'other' }]) assert.equal((await request('GET', `/api/lanes?${new URLSearchParams(bad)}`, undefined, cookie)).status, 403);
   assert.equal((await request('GET', '/api/lanes', undefined, cookie)).status, 400);
 });

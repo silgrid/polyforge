@@ -2,11 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { OPS, client, op, decode, healthChecks } from '../src/index.ts';
+import { OPS, client, op, decode, healthChecks, laneOps } from '../src/index.ts';
+import { socketOps } from '../src/ops/socket.ts';
 import { expected } from './reach-rows.ts';
 
 test('the socket reference lists the production principals', () => {
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/uds-routes.ts', import.meta.url)), '--check']);
+});
+
+test('lane operations are HTTP-only and absent from the socket route reference', () => {
+  for (const entry of Object.values(laneOps)) {
+    assert.equal(entry.face, 'http', `${entry.method} ${entry.path}`);
+    assert.equal(socketOps.some(row => row.method === entry.method && row.path === entry.path), false, entry.path);
+  }
 });
 
 test('the operation inventory preserves the independent production matrix', () => {

@@ -22,6 +22,7 @@ import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import { projectDrivers } from './projects.ts';
+import { laneSessionPort } from '../workflow/lane-session.ts';
 
 const exec = promisify(execFile);
 const active = (run: Run) => run.status === 'active';
@@ -127,8 +128,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
     return { ...section, models: section.models ?? c.live.getDefaultModels() };
   };
-  const lanes = (project: string, online = true) => workflow({ factory: cfg.workflowsDir, workspace: workspace(project), version: 1,
-    registry: online ? laneRegistry(client, project) : undefined });
+  const lanes = (project: string, online = true) => {
+    const cwd = workspace(project);
+    return workflow({ factory: cfg.workflowsDir, workspace: cwd, version: 1,
+      registry: online ? laneRegistry(client, project) : undefined, sessions: laneSessionPort(sessions, cwd) });
+  };
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;

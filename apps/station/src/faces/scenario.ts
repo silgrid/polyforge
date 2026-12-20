@@ -111,7 +111,8 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
       return value;
     }
     for (const row of Object.values(laneOps)) {
-      bind(row, async (_, body, query) => {
+      if (row === laneOps.ensureSession || row === laneOps.sessions) continue;
+      bind(row, async (_, body, query, _signal, params = {}) => {
         let laneQuery: ReturnType<typeof parseLaneQuery>;
         try { laneQuery = parseLaneQuery(query); } catch (error) {
           if (error instanceof LaneRequestError) throw failure(400, error.message, row.method !== 'GET' ? { ok: false, outcome: 'refused' } : undefined);
@@ -129,7 +130,9 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
         };
         const scope = { workspace, project, profile: laneQuery.profile ?? selectedProfile ?? '' };
         try {
-          return await laneAnswer(row, { lanes, scope, payload, name, query });
+          return await laneAnswer(row, {
+            lanes, payload, name, copyId: params.id ?? '', query,
+          });
         } catch (error) {
           if (error instanceof LaneRequestError) throw failure(400, error.message);
           if (error instanceof LaneError) {

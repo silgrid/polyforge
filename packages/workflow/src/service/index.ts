@@ -22,6 +22,7 @@ export { LaneError, type LaneErrorCode } from './errors.ts';
 export { withWorkspaceWrite, workspaceKey } from './queue.ts';
 export { initializeWorkspace, contentHash, shortHash, readLaneManifest, writeLaneManifest, lanesManifestFile, nextVersionLabel, versionLabelForHash } from './installed.ts';
 export type { LaneCopyKind, LaneCopyMeta } from './copies.ts';
+export { copyMetaExists as laneCopyExists } from './copies.ts';
 export type { LaneManifest, LaneManifestEntry, LaneSourceMeta, LaneVersionRecord } from './installed.ts';
 
 /** The session port station wires for a workspace lane's bound workflow session. */

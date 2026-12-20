@@ -80,6 +80,36 @@ test('station startup initializes registered enabled workspaces without a workfl
   const recovered = await request('GET', `/api/lanes?${qs(wsBad)}`);
   assert.equal(recovered.status, 200);
   assert.deepEqual(recovered.body.lanes.map((row: { name: string }) => row.name), ['alpha']);
+  const open = await request('POST', `/api/lanes/copies?${qs(wsA)}`, { kind: 'new', name: 'copy-a', summary: 'copy' });
+  assert.equal(open.status, 200);
+  assert.match(open.body.id, /^wf_[0-9a-f]{16}$/);
+  assert.deepEqual((await request('GET', `/api/lanes/copies/${open.body.id}?${qs(wsB)}`)).status, 404);
+  const valid = laneFiles('copy-a');
+  const lane = await request('PUT', `/api/lanes/copies/${open.body.id}?${qs(wsA)}`, { ifHash: open.body.hash, path: 'LANE.md', content: valid['LANE.md'] });
+  const brief = await request('PUT', `/api/lanes/copies/${open.body.id}?${qs(wsA)}`, { ifHash: lane.body.hash, path: 'do.md', content: valid['do.md'] });
+  assert.deepEqual([lane.status, brief.status], [200, 200]);
+  const stale = await request('PUT', `/api/lanes/copies/${open.body.id}?${qs(wsA)}`, { ifHash: lane.body.hash, path: 'do.md', content: 'stale' });
+  assert.deepEqual([stale.status, stale.body.code], [409, 'lane-conflict']);
+  assert.equal((await request('GET', `/api/lanes/copies/${open.body.id}?${qs(wsA)}`)).body.files['do.md'], 'do copy-a');
+  assert.ok((await request('GET', `/api/lanes/copies?${qs(wsA)}`)).body.copies.some((row: { id: string }) => row.id === open.body.id));
+  const saved = await request('POST', `/api/lanes/copies/${open.body.id}/save?${qs(wsA)}`, {});
+  assert.deepEqual([saved.status, saved.body.header.lane, saved.body.builtin], [200, 'copy-a', false]);
+  const versions = await request('GET', `/api/lanes/versions?${qs(wsA)}&name=copy-a`);
+  assert.equal(versions.body.versions.length, 1);
+  const content = await request('GET', `/api/lanes/versions/content?${qs(wsA)}&name=copy-a&version=${encodeURIComponent(versions.body.versions[0].label)}`);
+  assert.equal(content.body.version.files['do.md'], 'do copy-a');
+  const restarted = await request('POST', `/api/lanes/versions/start?${qs(wsA)}`, { name: 'copy-a', version: versions.body.versions[0].label });
+  assert.deepEqual([restarted.status, restarted.body.id], [200, open.body.id]);
+  const temp = await request('POST', `/api/lanes/copies?${qs(wsA)}`, { kind: 'new', name: 'temp-copy' });
+  assert.equal((await request('DELETE', `/api/lanes/copies/${temp.body.id}?${qs(wsA)}`)).status, 200);
+  assert.equal((await request('GET', `/api/lanes/copies/${temp.body.id}?${qs(wsA)}`)).status, 404);
+  assert.equal((await request('POST', `/api/lanes/copies?${qs(wsA)}`, { kind: 'new', name: 'draft-c', extra: true })).status, 400);
+  const wrongOrigin = await request('POST', `/api/lanes/copies?${qs(wsA)}`, { kind: 'new', name: 'draft-d' }, 'https://other.invalid');
+  assert.deepEqual([wrongOrigin.status, wrongOrigin.body.ok], [403, false]);
+  for (const path of ['/api/lanes/write', '/api/lanes/drafts']) assert.equal((await request('POST', `${path}?${qs(wsA)}`, { name: 'copy-a' })).status, 404, path);
+  assert.equal((await request('POST', `/api/lanes/remove?${qs(wsA)}`, { name: 'copy-a' })).status, 400);
+  assert.equal((await request('POST', `/api/lanes/remove?${qs(wsA)}`, { name: 'copy-a', ifHash: saved.body.hash })).status, 200);
+  assert.equal((await request('GET', `/api/lanes/copies/${open.body.id}?${qs(wsA)}`)).status, 404);
   const fakeLanes = {
     async catalog() { return [{ name: 'alpha', version: 1 }]; },
     async catalogRead(name: string, version: number) {
@@ -96,4 +126,28 @@ test('station startup initializes registered enabled workspaces without a workfl
   assert.equal((await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha', version: '' })}`)).status, 400);
   assert.deepEqual((await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha' })}`)).body, { lanes: [{ name: 'alpha', version: 1 }] });
   assert.equal((await request('GET', `/api/lanes/catalog?${cq({ name: 'offline', version: '1' })}`)).status, 503);
+});
+
+test('scenario edit copies answer their lane routes and omit host-only workflow sessions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-copies-'));
+  const workspace = join(root, 'workspace');
+  const factory = join(root, 'factory');
+  await mkdir(workspace); await mkdir(factory);
+  await initializeWorkspace(factory, workspace);
+  const query = new URLSearchParams({ workspace, project: 'sample', profile: 'local' });
+  const workflow = { workspace, factory, version: 1, project: 'sample', profile: 'local', hub: { async doRaw() { return Buffer.from('[]'); } } };
+  const user = { kind: 'user' } as const;
+  const face = scenario({ workflow });
+  const opened = await face.call(user, 'http POST /api/lanes/copies', { query, body: { kind: 'new', name: 'waiting' } }) as { id: string; hash: string };
+  const files = laneFiles('waiting');
+  const lane = await face.call(user, 'http PUT /api/lanes/copies/{id}', { query, params: { id: opened.id }, body: { ifHash: opened.hash, path: 'LANE.md', content: files['LANE.md'] } }) as { hash: string };
+  await face.call(user, 'http PUT /api/lanes/copies/{id}', { query, params: { id: opened.id }, body: { ifHash: lane.hash, path: 'do.md', content: files['do.md'] } });
+  const saved = await face.call(user, 'http POST /api/lanes/copies/{id}/save', { query, params: { id: opened.id }, body: {} }) as { header: { lane: string } };
+  assert.equal(saved.header.lane, 'waiting');
+  await assert.rejects(face.call(user, 'http GET /api/lanes/copies/{id}', { query, params: { id: 'wf_0000000000000000' } }), { code: 'HTTP-404' });
+  for (const [key, body] of [
+    ['http POST /api/lanes/sessions', { id: opened.id, harness: 'pi' }], ['http GET /api/lanes/sessions', undefined],
+    ['http POST /api/lanes/write', { name: 'waiting', files }], ['http POST /api/lanes/drafts', { kind: 'new', name: 'old' }],
+  ] as const) await assert.rejects(face.call(user, key, { query, body }), { code: 'DAEMON-404' }, key);
+  await rm(root, { recursive: true, force: true });
 });

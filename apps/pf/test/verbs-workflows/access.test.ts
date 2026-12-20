@@ -30,3 +30,19 @@ test('workspace headers shadow factory steps; show preserves access and its abse
   const checked = await pf(b, ['workflows', 'validate', local]);
   assert.equal(checked.code, 0, checked.stderr);
 });
+test('validate reads an edit copy by its LANE.md header name and resolves _shared from the workspace workflows root', async t => {
+  const b = await startBench();
+  t.after(() => b.close());
+  const workspace = join(b.dir, 'ws');
+  const draft = join(workspace, '.polyforge', 'workflows', '_drafts', 'wf_0123456789abcdef');
+  mkdirSync(join(draft, 'steps'), { recursive: true }); mkdirSync(join(workspace, '.polyforge', 'workflows', '_shared', 'steps'), { recursive: true });
+  writeFileSync(join(workspace, '.polyforge', 'workflows', '_shared', 'steps', 'sync.md'), 'shared brief');
+  writeFileSync(join(draft, 'steps', 'work.md'), 'draft brief');
+  writeFileSync(join(draft, 'LANE.md'), '---\nformat: 1\nlane: draft-lane\nsummary: draft\nsteps:\n  - {id: work, run: session, brief: steps/work.md}\n  - {id: sync, run: tool:sync, brief: _shared/steps/sync.md}\n---\ndraft body\n');
+  const checked = await pf(b, ['--json', 'workflows', 'validate', draft]);
+  const report = JSON.parse(checked.stdout);
+  assert.deepEqual([checked.code, report.ok, report.lanes[0].name, report.lanes[0].errors], [0, true, 'draft-lane', []]);
+  writeFileSync(join(draft, 'LANE.md'), '---\nformat: 1\nlane: draft-lane\nsummary: broken\nsteps: []\n---\n');
+  const broken = await pf(b, ['--json', 'workflows', 'validate', draft]);
+  assert.deepEqual([broken.code, JSON.parse(broken.stdout).lanes[0].ok], [1, false]);
+});

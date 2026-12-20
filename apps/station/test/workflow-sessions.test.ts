@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '@polyforge/contract';
+import { formatLane } from '@polyforge/workflow';
 import { workflowAccess, workflowDraftCwd, type Adapter, type RuntimeInput } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../src/station.ts';
@@ -71,9 +73,14 @@ async function fixture(t: TestContext) {
   assert.equal(login.status, 200);
   const cookie = login.headers.get('set-cookie')!.split(';', 1)[0];
   const get = (path: string, headers: Record<string, string> = {}) => fetch(origin + path, { headers: { cookie, ...headers } });
-  const copy = (id: string) => {
+  const copy = async (id: string) => {
     const dir = workflowDraftCwd(project, id);
-    return mkdir(dir, { recursive: true }).then(() => dir);
+    await mkdir(dir, { recursive: true });
+    await mkdir(join(project, '.polyforge/workflows/_drafts'), { recursive: true });
+    await writeFile(join(project, '.polyforge/workflows/_drafts', `${id}.json`), JSON.stringify({
+      kind: 'edit', baseHash: `sha256:${'0'.repeat(64)}`, lastSavedName: 'lane', createdAt: new Date().toISOString(),
+    }));
+    return dir;
   };
   async function workflowSession(id = idA) {
     const cwd = await copy(id);
@@ -226,4 +233,57 @@ test('workspace deregistration counts workflow sessions and waits while one runs
   const done = await f.post('/api/workspaces/deregister', { path: f.project }, { cookie: f.cookie });
   assert.equal(done.status, 200);
   assert.deepEqual(await done.json(), { deregistered: true, sessions: 1 });
+});
+test('workflow lane routes open and save copies, reconcile before ensure, block while busy and archive on remove', async t => {
+  const f = await fixture(t);
+  const query = new URLSearchParams({ workspace: f.project, project: '' });
+  const path = (route: string, extra = '') => `${route}?${query}${extra}`;
+  const jsonOf = async (response: Response) => await response.json() as Record<string, any>;
+  const putCopy = (id: string, body: Record<string, unknown>) => fetch(f.origin + path(`/api/lanes/copies/${id}`), {
+    method: 'PUT', headers: { cookie: f.cookie, origin: f.origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const deletePath = (route: string) => fetch(f.origin + route, { method: 'DELETE', headers: { cookie: f.cookie, origin: f.origin } });
+  const files = { 'LANE.md': formatLane({ format: 1, lane: 'lane-a', summary: 'lane a', steps: [{ id: 'work', run: 'session', brief: 'do.md' }] }, 'body'), 'do.md': 'do it' };
+  const opened = await jsonOf(await f.post(path('/api/lanes/copies'), { kind: 'new', name: 'lane-a', summary: 'lane a' }, { cookie: f.cookie }));
+  assert.match(opened.id, /^wf_[0-9a-f]{16}$/);
+  const lane = await jsonOf(await putCopy(opened.id, { ifHash: opened.hash, path: 'LANE.md', content: files['LANE.md'] }));
+  await putCopy(opened.id, { ifHash: lane.hash, path: 'do.md', content: files['do.md'] });
+  let saved = await jsonOf(await f.post(path(`/api/lanes/copies/${opened.id}/save`), {}, { cookie: f.cookie }));
+  assert.equal(saved.header.lane, 'lane-a');
+  const emptySessions = await f.get(path('/api/lanes/sessions'));
+  assert.deepEqual([emptySessions.status, (await jsonOf(emptySessions)).sessions.length], [200, 0]);
+  const orphan = 'wf_aaaaaaaaaaaaaaaa';
+  await mkdir(workflowDraftCwd(f.project, orphan), { recursive: true });
+  assert.equal((await f.get(path('/api/lanes'))).status, 200);
+  assert.equal(existsSync(workflowDraftCwd(f.project, orphan)), true);
+  const ensured = await jsonOf(await f.post(path('/api/lanes/sessions'), { id: opened.id, harness: 'pi' }, { cookie: f.cookie }));
+  assert.deepEqual([existsSync(workflowDraftCwd(f.project, orphan)), ensured.cwd], [false, workflowDraftCwd(f.project, opened.id)]);
+  const listed = (await jsonOf(await f.get(path('/api/lanes/sessions') + `&id=${opened.id}`))).sessions as { id: string; workflowId: string; archived: boolean }[];
+  assert.deepEqual(listed.map(row => [row.id, row.workflowId, row.archived]), [[ensured.sessionId, opened.id, false]]);
+  const currentCopy = await jsonOf(await f.get(path(`/api/lanes/copies/${opened.id}`)));
+  const renamedMd = files['LANE.md'].replace('lane: lane-a', 'lane: lane-b').replace('summary: lane a', 'summary: lane b');
+  await putCopy(opened.id, { ifHash: currentCopy.hash, path: 'LANE.md', content: renamedMd });
+  saved = await jsonOf(await f.post(path(`/api/lanes/copies/${opened.id}/save`), {}, { cookie: f.cookie }));
+  assert.equal(saved.header.lane, 'lane-b');
+  const resumed = await jsonOf(await f.post(path('/api/lanes/sessions'), { id: opened.id, harness: 'pi' }, { cookie: f.cookie }));
+  assert.deepEqual([resumed.sessionId, resumed.cwd], [ensured.sessionId, ensured.cwd]);
+  assert.equal((await f.post(`/api/agent/${ensured.sessionId}`, { type: 'prompt', message: 'hold' }, { cookie: f.cookie })).status, 200);
+  for (let i = 0; i < 40 && !f.control.release; i++) await delay(10);
+  assert.ok(f.control.release);
+  const conflict = async (response: Response) => assert.deepEqual([response.status, (await jsonOf(response)).code], [409, 'lane-conflict']);
+  await conflict(await putCopy(opened.id, { path: 'do.md', content: 'busy' }));
+  await conflict(await f.post(path(`/api/lanes/copies/${opened.id}/save`), {}, { cookie: f.cookie }));
+  await conflict(await f.post(path('/api/lanes/versions/start'), { name: 'lane-b', version: saved.versionLabel }, { cookie: f.cookie }));
+  await conflict(await deletePath(path(`/api/lanes/copies/${opened.id}`)));
+  await conflict(await f.post(path('/api/lanes/remove'), { name: 'lane-b', ifHash: saved.hash }, { cookie: f.cookie }));
+  const busyEnsure = await jsonOf(await f.post(path('/api/lanes/sessions'), { id: opened.id, harness: 'pi' }, { cookie: f.cookie }));
+  assert.equal(busyEnsure.sessionId, ensured.sessionId);
+  assert.equal((await f.post(`/api/agent/${ensured.sessionId}`, { type: 'abort' }, { cookie: f.cookie })).status, 200);
+  const service = f.station.services;
+  for (let i = 0; i < 40 && service.sessions.busy(ensured.sessionId); i++) await delay(10);
+  const removed = await f.post(path('/api/lanes/remove'), { name: 'lane-b', ifHash: saved.hash }, { cookie: f.cookie });
+  assert.deepEqual([removed.status, service.sessions.hosts.has(ensured.sessionId), service.sessions.store.sessions.get(ensured.sessionId)?.archived], [200, false, true]);
+  const archived = (await jsonOf(await f.get(path('/api/lanes/sessions') + `&id=${opened.id}`))).sessions as { id: string; archived: boolean }[];
+  assert.deepEqual([archived.map(row => [row.id, row.archived]), (await jsonOf(await f.get(path('/api/lanes/copies')))).copies.length], [[[ensured.sessionId, true]], 0]);
+  assert.equal((await f.post(path('/api/lanes/sessions'), { id: opened.id, harness: 'pi' }, { cookie: f.cookie })).status, 409);
 });

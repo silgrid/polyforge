@@ -1,5 +1,5 @@
 import { laneOps, ownerInbox, type Operation } from '@polyforge/contract';
-import { ownerReply } from '@polyforge/execution';
+import { ensureLaneSession, laneSessionPort, listLaneSessions, ownerReply } from '@polyforge/execution';
 import { LaneError, workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
@@ -92,16 +92,24 @@ export function executionPages(services: StationServices, factory: string, regis
     }
     try {
       await options.ensure?.(workspace);
-      const source = match?.source ?? workflow({ factory, workspace, version: 1 });
+      const source = match?.source ?? workflow({ factory, workspace, version: 1, sessions: laneSessionPort(services.sessions, workspace) });
       const { lanes } = source;
-      const scope = { workspace, project, profile: requestedProfile ?? match?.pair.profile ?? '' };
       const payload = () => {
         try { return parseLaneBody(row, body); } catch (error) {
           if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
           throw error;
         }
       };
-      return await laneAnswer(row, { lanes, scope, payload, name, query: q });
+      return await laneAnswer(row, {
+        lanes, payload, name, copyId: call.params.id, query: q,
+        hooks: {
+          ensureSession: session => ensureLaneSession(services.sessions, { workspace, ...session }),
+          workflowSessions: sessionsQuery => {
+            const workflowId = sessionsQuery.get('id');
+            return listLaneSessions(services.sessions, { workspace, ...(workflowId ? { id: workflowId } : {}) });
+          },
+        },
+      });
     } catch (error) {
       if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
       if (error instanceof LaneError) {
