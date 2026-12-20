@@ -4,11 +4,10 @@ import { errorText, HttpError, type LaneClient, type LaneCopyView, type LaneFile
 import { formatLane, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown } from '../kit/components/index.ts';
 import { LaneGraph } from './graph.tsx';
-import { briefFiles, diffContent, laneBodyText, pendingSave, type ContentDiff } from './model.ts';
+import { briefFiles, diffContent, laneBodyText, pendingSave, runningConflict, type ContentDiff } from './model.ts';
 
 const SAVE_DELAY_MS = 500;
 
-const bodyOf = laneBodyText;
 function headerOf(md: string): LaneHeader | null {
   try { return parseHeader(md); } catch { return null; }
 }
@@ -16,7 +15,7 @@ function replaceBody(md: string, body: string) {
   const old = splitLane(md).body;
   return md.slice(0, md.length - old.length) + body;
 }
-const runningError = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && (/running/i.test(String(caught.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(caught))); const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningError(caught);
+const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningConflict(caught);
 
 /** The edit-copy editor: LANE.md head form, step graph, Markdown body and brief files, debounced per-file writes. */
 export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded }: {
@@ -113,7 +112,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
         } catch (caught) {
           if (!alive.current) return;
           const text = errorText(caught);
-          if (runningError(caught)) {
+          if (runningConflict(caught)) {
             setError('');
             if (!busyRef.current) { onRunning?.(); scheduleFlush(); }
             return;
@@ -171,8 +170,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       }
       let before: ContentDiff | undefined;
       const formal = copyRef.current?.lastSavedName;
-      if (formal) { const read = await client.read(formal); before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: bodyOf(read.files['LANE.md'] ?? ''), files: briefFiles(read.files) }; }
-      const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: bodyOf(local['LANE.md'] ?? ''), files: briefFiles(local) };
+      if (formal) { const read = await client.read(formal); before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: laneBodyText(read.files['LANE.md'] ?? ''), files: briefFiles(read.files) }; }
+      const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: laneBodyText(local['LANE.md'] ?? ''), files: briefFiles(local) };
       setSaveInfo({ name: header.lane, formal: Boolean(before), diff: before ? diffContent(before, after) : [] });
       setSaveOpen(true);
     } catch (caught) {
@@ -225,7 +224,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const paths = Object.keys(files).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
   const locked = busy || saving || discardBusy || Boolean(conflict);
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => edit(path, event.target.value);
-  const editHeader = (field: 'lane' | 'summary', value: string) => { const base = headerOf(laneMd) ?? headerDraft.current ?? copyRef.current?.header; if (base) { headerDraft.current = { ...base, [field]: value }; edit('LANE.md', formatLane(headerDraft.current, bodyOf(laneMd))); } };
+  const editHeader = (field: 'lane' | 'summary', value: string) => { const base = headerOf(laneMd) ?? headerDraft.current ?? copyRef.current?.header; if (base) { headerDraft.current = { ...base, [field]: value }; edit('LANE.md', formatLane(headerDraft.current, laneBodyText(laneMd))); } };
 
   return <section className="wf-copy-editor" aria-label="副本编辑">
     <div className="wf-copy-status">
@@ -283,11 +282,11 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       </> : <>
         <h2>正文 Markdown</h2>
         <Field label="正文 Markdown">
-          <textarea aria-label="工作流正文 Markdown" rows={12} disabled={locked} value={bodyOf(laneMd)}
+          <textarea aria-label="工作流正文 Markdown" rows={12} disabled={locked} value={laneBodyText(laneMd)}
             onChange={event => edit('LANE.md', replaceBody(laneMd, event.target.value))}/>
         </Field>
         <h2>正文预览</h2>
-        <div className="wf-markdown"><SafeSessionMarkdown text={bodyOf(laneMd)}/></div>
+        <div className="wf-markdown"><SafeSessionMarkdown text={laneBodyText(laneMd)}/></div>
       </>}
     </section> : <section className="wf-copy-pane" aria-label={`${active} 编辑`}>
       <h2>{active}</h2>

@@ -45,12 +45,15 @@ export function briefFiles(files: LaneFiles): LaneFiles {
   for (const [path, content] of Object.entries(files)) if (path !== 'LANE.md') out[path] = content;
   return out;
 }
+export function runningConflict(error: unknown): boolean {
+  return error instanceof HttpError && error.status === 409 && (/running/i.test(String(error.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(error)));
+}
 export function pendingSave(error: unknown): boolean {
   if (error instanceof HttpError) {
     if (error.status !== 409) return false;
     const code = error.payload.code;
     if (typeof code === 'string' && code !== 'lane-conflict') return false;
-    return !/running session|会话.*(?:运行|回复)/i.test(errorText(error));
+    return !runningConflict(error);
   }
   return /待完成保存|冲突|变化|changed|conflict|409/i.test(errorText(error));
 }

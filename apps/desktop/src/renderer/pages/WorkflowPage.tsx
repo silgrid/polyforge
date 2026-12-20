@@ -7,7 +7,7 @@ import { Button, Dialog, EmptyState, ErrorDetail, Field, ScopePicker, ScopeState
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { pageLanes } from '../lanes.ts';
 import { LaneAnalysisDialog } from '../workflow-analysis.tsx';
-import { improvementPrompt, type AnalysisPlace, type Suggestion } from '../lane-analysis-client.ts';
+import { improvementPrompt, type Suggestion } from '../lane-analysis-client.ts';
 import { WorkflowDetail, entryVersion, useWorkflowModels, type DetailState } from '../workflow-detail.tsx';
 import { WorkflowInstallDialog } from '../workflow-install.tsx';
 import '../workflow-view.css';
@@ -116,13 +116,13 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
       setDiscardError(errorText(error)); setDiscardConflict(pendingSave(error));
     } finally { setDiscardBusy(false); }
   }
-  async function improve(_place: AnalysisPlace, suggestions: Suggestion[]) {
+  async function improve(suggestions: Suggestion[]) {
     if (!client || readOnly || !selectedEntry || !ensureSession || !updateComposer) return;
     const entry = selectedEntry; setAnalysisName(undefined); setImproving(true); setPageError('');
     try {
       const copy = isBuiltin(entry)
         ? await client.openCopy({ kind: 'clone', name: freshName(`${entry.name}-copy`), source: entry.name })
-        : await client.openCopy({ kind: 'edit', name: entry.name, source: entry.name });
+        : await client.openCopy({ kind: 'edit', name: entry.name });
       const session = await ensureSession({ workspace, project, ...(profile ? { profile } : {}), id: copy.id, harness: 'pi' });
       const prompt = improvementPrompt(suggestions);
       updateComposer(session.id, current => ({ ...current, draft: current.draft.trim() ? `${current.draft}\n\n${prompt}` : prompt }));
@@ -189,7 +189,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
           : editor && !readOnly ? <WorkflowEditor key={`${scope.key}:${editor.copyId}`} title={editor.title} copyId={editor.copyId}
               harness={editor.harness} workspace={workspace} project={project} profile={profile}
               ensureSession={ensureSession} renderSession={renderSession} client={client}
-              onSaved={() => { setEditor(undefined); setReloadTick(value => value + 1); }}
+              onSaved={read => { const saved = read?.header?.lane ?? read?.pin?.name; if (saved) setSelectedName(saved); setEditor(undefined); setReloadTick(value => value + 1); }}
               onDiscarded={() => { setEditor(undefined); setReloadTick(value => value + 1); }}
               onBack={() => { setEditor(undefined); setReloadTick(value => value + 1); }} />
           : <>
@@ -277,7 +277,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
         onClose={() => { setInstallOpen(false); setReloadTick(value => value + 1); }}/>}
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly} client={client}
         onClose={() => setAnalysisName(undefined)}
-        onImprove={!readOnly && ensureSession && updateComposer ? (place, suggestions) => { void improve(place, suggestions); } : undefined}/>}
+        onImprove={!readOnly && ensureSession && updateComposer ? (_place, suggestions) => { void improve(suggestions); } : undefined}/>}
       {entryDialog && <Dialog title={entryDialog.kind === 'new' ? '新建工作流' : `克隆 ${entryDialog.source ?? ''}`}
         size="small" onClose={() => { if (!entryDialog.busy) setEntryDialog(undefined); }} onSubmit={() => void submitEntryDialog()}
         footer={<>
