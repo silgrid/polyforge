@@ -1,10 +1,10 @@
-import { laneOps, op, ownerInbox, pageLocal, socket, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation, type Principal } from '@polyforge/contract';
+import { laneOps, op, ownerInbox, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
 import { LaneError, laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
 import { createDraftService, type DraftChatPort } from '@polyforge/workflow';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
-import { LaneRequestError, catalogQuery, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
+import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
 import { authorize } from '@polyforge/identity';
 import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
@@ -138,53 +138,10 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
         };
         const scope = { workspace, project, profile: laneQuery.profile ?? selectedProfile ?? '' };
         try {
-          switch (row) {
-            case laneOps.list: return { lanes: await lanes.list() };
-            case laneOps.read: return await lanes.read(name(query.get('name')));
-            case laneOps.seeds: return { seeds: await lanes.seeds() };
-            case laneOps.catalog: {
-              const detail = catalogQuery(query);
-              if (!detail) return { lanes: await lanes.catalog() };
-              const catalog = lanes as typeof lanes & { catalogRead(name: string, version: number): Promise<unknown> };
-              return { detail: await catalog.catalogRead(detail.name, detail.version) };
-            }
-            case laneOps.write: {
-              const p = payload();
-              await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
-              return { ok: true };
-            }
-            case laneOps.remove: {
-              const p = payload();
-              await lanes.remove(name(p.name), { ifHash: name(p.ifHash) });
-              return { ok: true };
-            }
-            case laneOps.publish: return await lanes.publish(name(payload().name));
-            case laneOps.install: {
-              const p = payload();
-              return await lanes.install(name(p.name), p.version as number);
-            }
-            case laneOps.installBuiltin: {
-              const p = payload();
-              return await lanes.installBuiltin(name(p.name), {
-                seedHash: name(p.seedHash), expect: p.expect as 'installed' | 'absent',
-                ...(p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {}),
-              });
-            }
-            case laneOps.drafts: return { drafts: await requireDrafts().list(scope) };
-            case laneOps.openDraft: return await requireDrafts().open(scope, payload() as unknown as LaneDraftOpen);
-            case laneOps.readDraft: return await requireDrafts().read(scope, params.id ?? '');
-            case laneOps.writeDraft:
-              return await requireDrafts().update(scope, params.id ?? '', payload() as unknown as LaneDraftUpdate & { ifRevision: number });
-            case laneOps.deleteDraft:
-              await requireDrafts().discard(scope, params.id ?? '', payload() as { ifRevision?: number });
-              return { ok: true };
-            case laneOps.saveDraft:
-              return await requireDrafts().save(scope, params.id ?? '', payload() as { ifRevision: number });
-            case laneOps.applyProposal:
-              return await requireDrafts().apply(scope, params.id ?? '', payload() as { ifRevision: number; proposalId: string });
-            case laneOps.chatDraft:
-              return await requireDrafts().chat(scope, params.id ?? '', payload() as unknown as LaneChatInput, signal);
-          }
+          return await laneAnswer(row, {
+            lanes, scope, payload, name, drafts: requireDrafts, draftId: params.id ?? '', query,
+            chatSignal: () => signal,
+          });
         } catch (error) {
           if (error instanceof LaneRequestError) throw failure(400, error.message);
           if (error instanceof LaneError) {

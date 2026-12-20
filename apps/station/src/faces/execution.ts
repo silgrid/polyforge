@@ -1,10 +1,10 @@
-import { laneOps, ownerInbox, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation } from '@polyforge/contract';
+import { laneOps, ownerInbox, type Operation } from '@polyforge/contract';
 import { ownerReply } from '@polyforge/execution';
 import { LaneError, workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, requestAborted, writeError, type Data } from '../http.ts';
 import { owner, type StationServices } from '../services.ts';
-import { LaneRequestError, catalogQuery, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
+import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 type DraftService = ReturnType<typeof import('@polyforge/workflow').createDraftService>;
@@ -107,53 +107,10 @@ export function executionPages(services: StationServices, factory: string, regis
           throw error;
         }
       };
-      switch (row) {
-        case laneOps.list: return { lanes: await lanes.list() };
-        case laneOps.read: return await lanes.read(name(q.get('name')));
-        case laneOps.seeds: return { seeds: await lanes.seeds() };
-        case laneOps.catalog: {
-          const detail = catalogQuery(q);
-          if (!detail) return { lanes: await lanes.catalog() };
-          const catalog = lanes as typeof lanes & { catalogRead(name: string, version: number): Promise<unknown> };
-          return { detail: await catalog.catalogRead(detail.name, detail.version) };
-        }
-        case laneOps.write: {
-          const p = payload();
-          await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
-          return { ok: true };
-        }
-        case laneOps.remove: {
-          const p = payload();
-          await lanes.remove(name(p.name), { ifHash: name(p.ifHash) });
-          return { ok: true };
-        }
-        case laneOps.publish: return await lanes.publish(name(payload().name));
-        case laneOps.install: {
-          const p = payload();
-          return await lanes.install(name(p.name), p.version as number);
-        }
-        case laneOps.installBuiltin: {
-          const p = payload();
-          return await lanes.installBuiltin(name(p.name), {
-            seedHash: name(p.seedHash), expect: p.expect as 'installed' | 'absent',
-            ...(p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {}),
-          });
-        }
-        case laneOps.drafts: return { drafts: await draftService().list(scope) };
-        case laneOps.openDraft: return await draftService().open(scope, payload() as unknown as LaneDraftOpen);
-        case laneOps.readDraft: return await draftService().read(scope, call.params.id);
-        case laneOps.writeDraft:
-          return await draftService().update(scope, call.params.id, payload() as unknown as LaneDraftUpdate & { ifRevision: number });
-        case laneOps.deleteDraft:
-          await draftService().discard(scope, call.params.id, payload() as { ifRevision?: number });
-          return { ok: true };
-        case laneOps.saveDraft:
-          return await draftService().save(scope, call.params.id, payload() as { ifRevision: number });
-        case laneOps.applyProposal:
-          return await draftService().apply(scope, call.params.id, payload() as { ifRevision: number; proposalId: string });
-        case laneOps.chatDraft:
-          return await draftService().chat(scope, call.params.id, payload() as unknown as LaneChatInput, requestAborted(call.res));
-      }
+      return await laneAnswer(row, {
+        lanes, scope, payload, name, drafts: draftService, draftId: call.params.id, query: q,
+        chatSignal: () => requestAborted(call.res),
+      });
     } catch (error) {
       if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
       if (error instanceof LaneError) {
