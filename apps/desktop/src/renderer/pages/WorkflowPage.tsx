@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, type LaneEntry } from '@polyforge/contract';
 import { isBuiltin } from '@polyforge/ui';
+import { WorkflowEditor, type EnsureWorkflowSession, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, EmptyState, ErrorDetail, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
 import { pageLanes } from '../lanes.ts';
@@ -14,8 +15,10 @@ function useNarrow(limit = 900) {
     update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update);
   }, [limit]); return narrow;
 }
-export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }: ScopeActions & {
+export function WorkflowPage({ initialWorkspace, revision, blocked, initialEditor, ensureSession, renderSession, ...actions }: ScopeActions & {
   initialWorkspace?: string; revision?: number; blocked?: string;
+  /** The edit copy opened at once (the edit flows open the same state). */
+  initialEditor?: WorkflowEditorPlace; ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
 }) {
   const scope = useScope({ workspace: initialWorkspace }, 'pair', !blocked, revision); const workspace = scope.workspace?.path ?? '';
   const project = scope.option?.project ?? ''; const profile = scope.option?.profile;
@@ -30,6 +33,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
   const [selectedName, setSelectedName] = useState<string>(); const [detail, setDetail] = useState<DetailState>({ loading: false });
   const [readTick, setReadTick] = useState(0); const [installOpen, setInstallOpen] = useState(false);
   const [analysisName, setAnalysisName] = useState<string>();
+  const [editor, setEditor] = useState<WorkflowEditorPlace | undefined>(() => readOnly ? undefined : initialEditor);
   const loadedKey = useRef('');
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
@@ -82,6 +86,10 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ...actions }
             尚未添加工作空间：工作流按工作空间查看。
           </EmptyState>
           : !workspace || scope.status.kind === 'error' || !client ? <ScopeState scope={scope} {...actions} />
+          : editor && !readOnly ? <WorkflowEditor key={`${scope.key}:${editor.copyId}`} title={editor.title} copyId={editor.copyId}
+              harness={editor.harness} workspace={workspace} project={project} profile={profile}
+              ensureSession={ensureSession} renderSession={renderSession}
+              onBack={() => { setEditor(undefined); setReloadTick(value => value + 1); }} />
           : <>
             <header className="work-page-head wf-head">
               <h1>工作流</h1>

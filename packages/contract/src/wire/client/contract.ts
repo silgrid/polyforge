@@ -61,6 +61,8 @@ export type Session = {
   lastMessageAt?: number;
   /** The latest message time the owner has seen (the host keeps it); a later `lastMessageAt` is unread. */
   seenAt?: number;
+  /** A workflow edit session: left out of the session list and opened by its copy id. */
+  kind?: 'workflow';
 };
 /**
  * `defaultCwd` is the workstation root: general conversations run there. `background`: the idle or running sessions
@@ -275,6 +277,8 @@ type Operations = {
    * the same way.
    */
   butlerSession: [{ key: string; cell: string; project: string }, Session];
+  /** Opens or continues the edit session of one workflow copy; the hidden row the session list leaves out. */
+  ensureWorkflowSession: [{ key: string; workspace: string; project: string; profile?: string; id: string; harness: Harness }, Session];
   /** Deletes a session nobody used (no message, nothing running); the workstation refuses any other. */
   deleteSession: [{ key: string; id: string }, void];
   /** Renames a session; '' drops the name, so it is named by its first message again. Answers the name it lists. */

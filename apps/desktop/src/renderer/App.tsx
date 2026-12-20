@@ -15,7 +15,7 @@ import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, useDispatchModelsOf, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
-import { connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
+import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
 import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
@@ -288,7 +288,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>}
         {workflowsOpen && <div className="shell-center-page">
           <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
-            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction} />
+            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
+            ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
+            renderSession={(session) => connection && <SessionPanel transport={transport} connection={connection} sessionId={session.id}
+              session={session} label="工作流编辑会话" showLocation={false}
+              composer={composers?.sessions.get(session.id) ?? emptyComposer}
+              updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
+              sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
+              onSettled={() => void refresh(connection.key)} onActivity={() => void readList(connection.key)}
+              onManageConnections={() => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' })} />} />
         </div>}
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}

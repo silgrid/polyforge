@@ -93,8 +93,8 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
               <SessionModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
                 harnessChoice={unstarted ? harnessChoice : undefined}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
-              <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
-                blocked={!canOperate || forkPhase === 'submitting'} />
+              {session.kind !== 'workflow' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
+                blocked={!canOperate || forkPhase === 'submitting'} />}
               <ContextMeter usage={usage} harness={session.harness} />
             </>}>
             {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">

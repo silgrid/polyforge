@@ -387,6 +387,17 @@ test('switching scope discards a late list response from the previous workspace'
   await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
 });
 
+test('the editor page opens the workflow session of its copy and renders it through the app slot', async ({ page }) => {
+  await fakeHost(page);
+  const copy = 'wf_0123456789abcdef';
+  await page.goto(`${url}?edit=${copy}`);
+  const editor = page.getByRole('region', { name: '工作流编辑页' });
+  await expect(editor).toBeVisible();
+  await expect(editor.locator(`[data-session-slot="wf-session-1"][data-copy="${copy}"]`)).toContainText('会话插槽 wf-session-1');
+  const calls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
+  expect(calls).toEqual([{ workspace: home, project: 'polyforge', profile: 'public', id: copy, harness: 'pi' }]);
+});
+
 test.describe('on a phone, workflows are read-only single column with back', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
   test('list, detail graph, analysis only, back; no write actions', async ({ page }, info) => {
@@ -395,5 +406,9 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
     await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
     await detail(page).getByRole('button', { name: '‹ 列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
+    await page.goto(`${url}?edit=wf_0123456789abcdef`);
+    await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
   });
 });

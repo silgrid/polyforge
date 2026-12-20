@@ -72,6 +72,10 @@ test('embedded by session id, the panel is a named region in the page, without t
   // The state and 总结 stay.
   await expect(region.locator('.session-state')).toHaveText('空闲');
   await expect(region.getByRole('button', { name: '总结', exact: true })).toBeVisible();
+  // An ordinary session keeps its permission picker and both message actions.
+  await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toBeVisible();
+  await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
+  await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(1);
   // The panel fills its cell and scrolls inside it: the page itself does not scroll.
   const cell = await page.locator('.fixture-chat-cell').boundingBox();
   const box = await region.boundingBox();
@@ -150,6 +154,49 @@ test('record mode opens a Step session the list omits, watches once it runs, and
   // The settled turn folds its earlier reply; opening it shows the same row once from history.
   await region.getByRole('button', { name: /1 条消息/ }).click();
   await expect(region.getByText('实时新行')).toHaveCount(1);
+});
+
+test('workflow editor slot opens its session: no permission or fork, keeps edit, model and Effort, and sends', async ({ page, request }) => {
+  const changes: unknown[] = [];
+  const model = { id: 'pi-standard', provider: 'fixture' };
+  await page.route('**/api/agent/**', async route => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.continue();
+    const body = req.postDataJSON() as { type?: string; change?: unknown; catalog?: boolean } | null;
+    if (!body || (body.type !== 'get_harness_options' && body.type !== 'set_harness_options')) return route.continue();
+    if (body.type === 'set_harness_options') changes.push(body.change);
+    return route.fulfill({ json: { requested: body.type === 'set_harness_options' ? body.change : {}, runtime: {}, locked: false,
+      ...(body.catalog ? { catalog: { models: [{ ...model, name: 'Pi Standard', efforts: ['low', 'high'] }] } } : {}) } });
+  });
+  await page.goto(`${origin}/?editor=1&copy=wf_0123456789abcdef`);
+  const region = panel(page);
+  await expect(region.getByText('工作流历史回答')).toBeVisible();
+  await expect(region.getByText('工作流问题')).toBeVisible();
+  // The permission picker is hidden and its endpoint is never read.
+  await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toHaveCount(0);
+  const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string }[];
+  expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? ''))).toEqual([]);
+  // 「从此处编辑」 stays; fork is hidden even though the host passed onFork.
+  await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
+  await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(0);
+  const modelButton = region.getByRole('button', { name: '选择模型', exact: true });
+  const effortButton = region.getByRole('button', { name: '选择 Effort', exact: true });
+  await expect(modelButton).toBeEnabled();
+  await expect(effortButton).toBeEnabled();
+  await modelButton.click();
+  await region.getByRole('option', { name: /Pi Standard/ }).click();
+  await expect(modelButton).toHaveText('Pi Standard');
+  await effortButton.click();
+  await region.getByRole('option', { name: '高', exact: true }).click();
+  await expect(effortButton).toHaveText('Effort 高');
+  expect(changes).toEqual([{ model }, { effort: 'high' }]);
+  const input = region.getByLabel('消息', { exact: true });
+  await input.fill('改一下工作流');
+  await input.press('Enter');
+  await expect(region.locator('article[data-streaming]')).toContainText('流式');
+  await expect.poll(async () => (await trace()).filter(entry => /^\/api\/agent\/workflow-\d+$/.test(entry.pathname ?? '') && entry.type === 'prompt').length,
+    { timeout: 8_000 }).toBe(1);
+  expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? ''))).toEqual([]);
 });
 
 test('record mode closes its watch when the lease answers not-running, then polls less often', async ({ page, request }) => {

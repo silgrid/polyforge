@@ -41,6 +41,8 @@ type Active = {
   /** The host's last harness snapshot (on connecting, then each harness request's); Claude Code runs only by it. */
   harnesses?: readonly HarnessInstallation[];
   sessions: Map<string, Session>;
+  /** Workflow edit sessions this page opened through ensure; the session list leaves them out. */
+  workflowSessions: Map<string, Session>;
   watches: Map<string, Watch>;
   /** The page's event stream, opened by the first watch or terminal (page-stream.ts). */
   stream?: PageStream;
@@ -318,10 +320,22 @@ export class Workstation {
       state.sessions.set(session.id, session);
       return session;
     }
+    if (action === 'ensureWorkflowSession') {
+      const session = await state.api.ensureWorkflowSession({
+        workspace: input.workspace as string, project: input.project as string,
+        ...(input.profile !== undefined ? { profile: input.profile as string } : {}),
+        id: input.id as string, harness: input.harness as Harness,
+      });
+      if (this.active !== state) throw this.switched();
+      state.workflowSessions.set(session.id, session);
+      return session;
+    }
     const id = input.id as string;
-    const session = state.sessions.get(id);
-    // Step sessions are left out of the session list: history, status and watch address them directly, and all
-    // interactive actions still need a listed session.
+    const listed = state.sessions.get(id);
+    const workflow = listed ? undefined : state.workflowSessions.get(id);
+    const session = listed ?? workflow;
+    // Step sessions are left out of the session list: history, status and watch address them directly, while
+    // interactive actions need a listed session or a workflow session this page ensured.
     if (action === 'history') {
       return state.api.history(id, input.before as string | undefined, input.tail as number | undefined);
     }
@@ -371,6 +385,11 @@ export class Workstation {
     }
     if (!session) throw new Error('会话不在当前主机的列表中。');
     if (action === 'sessionWorktrees') return session.harness === 'pi' ? state.api.sessionWorktrees(session.id) : [];
+    if (!listed && (action === 'deleteSession' || action === 'deleteSessionWithHistory' || action === 'renameSession' ||
+        action === 'archiveSession' || action === 'markSessionSeen')) {
+      throw new Error('工作流会话不在会话列表中。');
+    }
+    if (workflow && action === 'fork') throw new Error('工作流会话不能分叉。');
     if (action === 'deleteSession' || action === 'deleteSessionWithHistory') {
       await (action === 'deleteSession' ? state.api.deleteSession(session.id)
         : state.api.deleteSessionWithHistory(session.id, session.harness === 'pi' && input.removeWorktrees === true));
@@ -559,7 +578,7 @@ export class Workstation {
       if (this.pending !== api) throw this.switched();
       const key = randomUuid();
       const state: Active = {
-        key, api, harnesses, sessions: new Map(list.sessions.map(session => [session.id, session])),
+        key, api, harnesses, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
         watches: new Map(), terminals: new Map(), sending: new Set(), cursors: new Map(),
         link: connectionLink('stream', () => this.reopen(state)), streamDown: false, reopenAttempt: 0,
       };

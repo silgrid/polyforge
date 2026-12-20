@@ -212,6 +212,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   label = '当前会话', showLocation = true }: PanelProps) {
   const { id } = session;
   const { key } = connection;
+  const workflow = session.kind === 'workflow';
   const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
   // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
   const [cached] = useState(() => cachedHistory(`${key}:${id}`));
@@ -1237,7 +1238,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const catalogModels = sessionOptions.value?.catalog?.models ?? [];
   // A reply still streaming has no model of its own yet: the runtime's is the one writing it.
   const runtimeModel = sessionOptions.value?.runtime.model;
-  const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived, status.running);
+  const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived && !workflow, status.running);
   // The session's send queue (send-queue.ts): what waits to reach the host or to be taken in, kept across a reload.
   const outbox = sendQueue();
   const queuedMessages = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
@@ -1261,7 +1262,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const canSend = canCompose && !status.running;
   const canOperate = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
   const forkAllowed = session.harness !== 'unknown' && harnessFacts[session.harness].features.fork;
-  const canFork = canOperate && forkAllowed;
+  const canFork = canOperate && forkAllowed && !workflow;
   const canDeliver = canCompose && status.running;
   const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
   // The page's own commands (slash-commands.ts): /new and /model act here, /compact goes as the message it is — the host
@@ -1739,7 +1740,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
       final={final} quietTime={quiet?.has(message)} actions={messageActions}
       edit={user && forkAllowed ? editing === entryId ? 'editing' : 'ready' : undefined}
-      fork={user && forkAllowed && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
+      fork={user && forkAllowed && !workflow && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
   }
 
   /** The sent message's state under it, with what can be done about it (pending-send.ts). */

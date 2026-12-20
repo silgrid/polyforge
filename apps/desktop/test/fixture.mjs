@@ -1238,6 +1238,19 @@ export function createFixture({ tls, assets } = {}) {
             awaitingSessionIds: [...rows.values()].filter(row => !row.kind && row.awaiting).map(row => row.id),
           });
         }
+        if (pathname === '/api/lanes/sessions' && method === 'POST') {
+          const copyId = input?.id;
+          if (typeof copyId !== 'string' || !/^wf_[0-9a-f]{16}$/.test(copyId) || !['pi', 'claude'].includes(input?.harness)) {
+            return json(response, { error: 'Expected workflow copy id and harness.' }, 400);
+          }
+          const existing = [...rows.values()].find(row => row.kind === 'workflow' && row.workflowId === copyId);
+          if (existing) return json(response, { success: true, sessionId: existing.id, harness: existing.harness, cwd: existing.cwd });
+          const id = `workflow-${++next}`;
+          const cwd = `/fixture/work/.polyforge/workflows/_drafts/${copyId}`;
+          rows.set(id, { id, harness: input.harness, cwd, context: [user('工作流问题'), assistant('工作流历史回答')], running: false,
+            lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
+          return json(response, { success: true, sessionId: id, harness: input.harness, cwd });
+        }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && ['claude', 'pi', 'antigravity'].includes(input.harness)) {
           if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
           // An update runs beside the installed harness, which still starts sessions (station.ts asks the adapter only).

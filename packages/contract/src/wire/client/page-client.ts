@@ -4,6 +4,7 @@
 import type { Operation } from '../../op.ts';
 import { client } from '../../client.ts';
 import { pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces } from '../../ops/http.ts';
+import { laneOps } from '../../ops/management.ts';
 import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../index.ts';
 import { isCandidateHarness } from '../../candidate.ts';
 import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex } from '../../index.ts';
@@ -371,6 +372,20 @@ export class PageClient {
     if (!harness) throw new Error('主机没有这个项目的管家会话。');
     return { id: row.sessionId, harness, cwd: row.cwd, title: `${project} 的管家`, archived: false,
       workspace: null, general: false };
+  }
+
+  /** The workflow edit session of one copy, as the host's session ensure opens or continues it. */
+  async ensureWorkflowSession(input: { workspace: string; project: string;
+    profile?: string; id: string; harness: Harness }): Promise<Session> {
+    const query = new URLSearchParams({ workspace: input.workspace, project: input.project,
+      ...(input.profile ? { profile: input.profile } : {}) });
+    const response = await this.json(laneOps.ensureSession, { query, body: { id: input.id, harness: input.harness } });
+    if (response.success !== true || !validId(response.sessionId) || response.harness !== input.harness ||
+        typeof response.cwd !== 'string' || !response.cwd.trim()) {
+      throw new Error('主机未确认工作流会话，请刷新后重试。');
+    }
+    return { id: response.sessionId, harness: input.harness, cwd: response.cwd, title: '工作流编辑会话', archived: false,
+      workspace: input.workspace, general: false, kind: 'workflow' };
   }
 
   /**

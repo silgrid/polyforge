@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import type { EventPacket } from '@polyforge/contract';
+import type { EventPacket, Session, SessionList } from '@polyforge/contract';
 import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
@@ -40,6 +40,9 @@ function fixture() {
   const streams: ReturnType<typeof fixtureStream>[] = [];
   const posts: Post[] = [];
   const commands: { id: string; body: unknown }[] = [];
+  const ensures: { query: Record<string, string>; body: unknown }[] = [];
+  const workflows = new Map<string, string>();
+  let workflowSerial = 0;
   const leases = new Map<string, typeof idle>();
   const mock = {
     status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle,
@@ -59,6 +62,13 @@ function fixture() {
     assert.ok([address, 'https://other.example'].includes(url.origin));
     if (url.pathname === '/api/web-auth') return Response.json({ enabled: false, authenticated: true });
     if (url.pathname === '/api/harnesses') return Response.json({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }] });
+    if (url.pathname === '/api/lanes/sessions' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { id: string; harness: string };
+      ensures.push({ query: Object.fromEntries(url.searchParams), body });
+      const id = workflows.get(body.id) ?? `wf-session-${++workflowSerial}`;
+      workflows.set(body.id, id);
+      return Response.json({ success: true, sessionId: id, harness: body.harness, cwd: `/fixture/.polyforge/workflows/_drafts/${body.id}` });
+    }
     if (url.pathname === '/api/sessions') return Response.json({ sessions: sessionIds.map(id => ({
       id, harness: id.startsWith('pi') ? 'pi' : 'claude', cwd: '/fixture', name: id,
     })) });
@@ -81,7 +91,7 @@ function fixture() {
     const match = /^\/api\/agent\/([\w-]+)(?:\/(lease))?$/.exec(url.pathname);
     assert.ok(match && init?.signal, `Unexpected mock request: ${url}`);
     const [, id, endpoint] = match;
-    assert.ok(sessionIds.includes(id) || id === 'step-1');
+    assert.ok(sessionIds.includes(id) || id === 'step-1' || [...workflows.values()].includes(id));
     assert.equal(init.method, 'POST');
     if (endpoint === 'lease') {
       const refused = await mock.statusResponse(id);
@@ -100,7 +110,7 @@ function fixture() {
   }
   const watches = () => posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]);
   const closes = () => posts.filter(post => post.action === 'close').map(post => post.body.channel);
-  return { ws, connect, streams, posts, watches, closes, packets, commands, keys, leases, mock };
+  return { ws, connect, streams, posts, watches, closes, packets, commands, ensures, keys, leases, mock };
 }
 
 /** Lets the stream's reads and the short requests run. */
@@ -618,4 +628,60 @@ test('a Step session outside the list allows history, status and watch; every in
     rejected(reply, /会话不在当前主机的列表中/);
   }
   assert.equal(commands.length, before);
+});
+
+test('a workflow session ensured by this page allows interactive actions; fork, unensured ids and Step stay refused', async t => {
+  const { ws, connect, streams, commands, ensures, leases, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const copy = 'wf_0123456789abcdef';
+  rejected(await ws.call('send', { key, id: 'wf-session-1', watch: 'wf-view', text: '未打开' }), /会话不在当前主机的列表中/);
+  const ensured = await ws.call('ensureWorkflowSession', { key, workspace: '/fixture/ws', project: 'lib', profile: 'public', id: copy, harness: 'pi' });
+  assert.deepEqual(ensured, { ok: true, value: { id: 'wf-session-1', harness: 'pi',
+    cwd: `/fixture/.polyforge/workflows/_drafts/${copy}`, title: '工作流编辑会话', archived: false,
+    workspace: '/fixture/ws', general: false, kind: 'workflow' } });
+  assert.deepEqual(ensures[0], { query: { workspace: '/fixture/ws', project: 'lib', profile: 'public' }, body: { id: copy, harness: 'pi' } });
+  // Ensuring again continues the same bound session.
+  const again = await ws.call('ensureWorkflowSession', { key, workspace: '/fixture/ws', project: 'lib', profile: 'public', id: copy, harness: 'pi' });
+  assert.ok(again.ok);
+  assert.equal((again.value as Session).id, 'wf-session-1');
+  const id = 'wf-session-1';
+  // The list leaves it out, and listing does not drop it from the connection's ensured sessions.
+  const listed = await ws.call('list', { key });
+  assert.ok(listed.ok);
+  assert.ok(!(listed.value as SessionList).sessions.some(row => row.id === id));
+  assert.deepEqual(await ws.call('history', { key, id }),
+    { ok: true, value: { messages: [], tools: [], entryIds: [], hasMore: false, before: undefined } });
+  assert.deepEqual(await ws.call('status', { key, id }), { ok: true, value: { running: false, awaiting: false } });
+  assert.deepEqual(await ws.call('watch', { key, id, watch: 'wf-view' }), watched);
+  await settle();
+  streams[0].emit('wf-view', connected(id, false));
+  await settle();
+  assert.deepEqual(await ws.call('send', { key, id, watch: 'wf-view', text: '改工作流' }), watched);
+  leases.set(id, running);
+  assert.deepEqual(await ws.call('stop', { key, id }), { ok: true, value: 'requested' });
+  leases.set(id, idle);
+  assert.deepEqual(await ws.call('resume', { key, id, watch: 'wf-view' }), watched);
+  mock.command = () => Response.json({ locked: false, requested: {}, runtime: {} });
+  const options = { requested: { model: undefined, effort: undefined }, runtime: { model: undefined, effort: undefined, efforts: undefined }, locked: false };
+  assert.deepEqual(await ws.call('harnessOptions', { key, id }), { ok: true, value: options });
+  assert.deepEqual(await ws.call('configureHarness', { key, id, change: { effort: 'high' } }), { ok: true, value: options });
+  mock.command = () => Response.json({ commands: [] });
+  assert.deepEqual(await ws.call('sessionCommands', { key, id }), { ok: true, value: { commands: [] } });
+  mock.command = () => undefined;
+  leases.set(id, awaiting);
+  streams[0].emit('wf-view', nativeRequest);
+  await settle();
+  leases.set(id, awaiting);
+  assert.deepEqual(await ws.call('answer', { key, id, watch: 'wf-view', requestId: 'shared', answer: { confirmed: true } }), watched);
+  const before = commands.length;
+  rejected(await ws.call('fork', { key, id, entryId: 'entry-1' }), /工作流会话不能分叉/);
+  assert.equal(commands.length, before);
+  rejected(await ws.call('renameSession', { key, id, name: '改名' }), /工作流会话不在会话列表中/);
+  rejected(await ws.call('send', { key, id: 'wf-session-99', watch: 'wf-view', text: '未打开' }), /会话不在当前主机的列表中/);
+  const bodies = commands.map(command => command.body as { type: string });
+  assert.deepEqual(bodies.map(body => body.type), ['prompt', 'abort', 'resume', 'get_harness_options', 'set_harness_options', 'get_commands', 'extension_ui_response']);
+  assert.deepEqual(bodies[0], { type: 'prompt', message: '改工作流' });
+  assert.deepEqual(bodies[4], { type: 'set_harness_options', change: { effort: 'high' } });
+  assert.deepEqual(bodies.at(-1), { type: 'extension_ui_response', id: 'shared', confirmed: true });
 });
