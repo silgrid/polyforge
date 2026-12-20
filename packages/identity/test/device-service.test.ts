@@ -44,6 +44,15 @@ function service(t: { after(run: () => void): void }, primary: URL, ownCertPem?:
 const refusal = (status: number, code: string) => (error: unknown) =>
   error instanceof PfError && error.code === `HTTP-${status}` && JSON.parse(error.extra!.text).code === code;
 
+test('a device refusal keeps its response envelope key order', t => {
+  const { devices } = service(t, origin);
+  assert.throws(() => devices.claim(open, { body: { ticket: 'x' }, origin, previous: [] }, signal), (error: unknown) => {
+    assert.ok(error instanceof PfError);
+    assert.equal(error.extra?.text, '{"code":"invalid-request","ok":false,"outcome":"refused"}');
+    return true;
+  });
+});
+
 test('a web claim consumes one ticket and removing the device ends its login', t => {
   const { devices, auth, revoked } = service(t, origin);
   const { token } = auth.issue([]);

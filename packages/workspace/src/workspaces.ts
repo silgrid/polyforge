@@ -8,7 +8,7 @@ import type { ConfigFile, ProjectSettings, WorkspaceSection } from '@polyforge/s
 import { createClientState } from '@polyforge/settings/service';
 import { matchWorkspace, object as record } from '@polyforge/contract';
 import type { Binding, BindingConflict, BuiltinState, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason } from '@polyforge/contract';
-import { GoRawJSON, PfError, readDirectoryEntries } from '@polyforge/kernel';
+import { failure as problem, PfError, readDirectoryEntries } from '@polyforge/kernel';
 import { defaultMemoryPolicy, PfRefusal, settled } from '@polyforge/contract/host';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import { init } from './layout/workspace.ts';
@@ -26,10 +26,6 @@ export interface WorkspaceSource {
   resolvePath(path: string): string;
   project(profile: string, project: string): Promise<unknown>;
   projects(profile: string): Promise<unknown>;
-}
-
-function problem(status: number, detail: string, extra?: Data) {
-  return new PfError(`HTTP-${status}`, detail, extra && new GoRawJSON(JSON.stringify(extra)));
 }
 
 function validName(value: unknown): value is string {

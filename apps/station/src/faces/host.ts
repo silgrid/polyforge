@@ -1,5 +1,5 @@
 import { api, jsonOf, PfRefusal, settled, wire, type Pf } from '@polyforge/contract/host';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { PfError } from '@polyforge/kernel';
 import { alertsList, projectsGet, whoami } from '@polyforge/hub';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend } from '@polyforge/messaging';
 import { hubRows, readRegistry, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
@@ -12,7 +12,7 @@ import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, works
 import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
-import { HttpError, pfHttpError, readJson, writeError } from '../http.ts';
+import { HttpError, pfHttpError, readJson, verifyRefusal, writeError } from '../http.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
 export type TeamRemember = (entry: TeamSendRemember & { profile: string }) => Promise<void> | void;
@@ -56,12 +56,7 @@ export function teamPages(pf: Pf, scope: WorkspaceScope, remember?: TeamRemember
     const workspace = workspaceParam(query.get('workspace'));
     return {
       profile,
-      verify() {
-        try { verify(); } catch (error) {
-          if (error instanceof HttpError) throw new PfError(`HTTP-${error.status}`, error.message, new GoRawJSON(JSON.stringify(error.extra)));
-          throw error;
-        }
-      },
+      verify() { verifyRefusal(verify); },
       async resolve() {
         const pairs = await scopePairs(scope, workspace);
         if (!pairs) throw new PfError('HTTP-503', scopeUnavailable);

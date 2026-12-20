@@ -4,9 +4,9 @@ import { createWorkspaces as workspaceService } from '@polyforge/workspace';
 import { createProjects, createUsers, hubRows, projectsGet, projectsList, readRegistry, type DefaultHub } from '@polyforge/hub/host';
 import { configFile, resolvePath } from '@polyforge/settings';
 import { jsonOf, type Pf } from '@polyforge/contract/host';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { PfError } from '@polyforge/kernel';
 import { reload } from '../settings/reload.ts';
-import { HttpError, json, readJson, requestAborted, writeError, type Data } from '../http.ts';
+import { HttpError, json, readJson, requestAborted, verifyRefusal, writeError, type Data } from '../http.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
 export function sameOrigin(req: IncomingMessage, origin: URL): boolean {
@@ -102,19 +102,12 @@ export function createWorkspaces(options: Omit<Parameters<typeof workspaceServic
   } });
 }
 
-function check(call: PageCall) {
-  try { call.verify(); } catch (error) {
-    if (!(error instanceof HttpError)) throw error;
-    throw new PfError(`HTTP-${error.status}`, error.message, new GoRawJSON(JSON.stringify(error.extra)));
-  }
-}
-
 function query(call: PageCall, ...allowed: string[]) {
   const params = call.url.searchParams;
   for (const key of params.keys()) {
     if (!allowed.includes(key) || params.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
   }
-  return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), verify: () => check(call) };
+  return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), verify: () => verifyRefusal(call.verify) };
 }
 
 export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>): PageBindings {
@@ -153,7 +146,7 @@ export function workspacePages(workspaces: ReturnType<typeof createWorkspaces>):
     if (call.url.search) throw new HttpError(400, '此接口不接受查询参数。');
     const body = kb ? await readJson(call.req, kb * 1024) : {};
     call.verify();
-    const result = await run(call.principal, { body, verify: () => check(call) }, requestAborted(call.res));
+    const result = await run(call.principal, { body, verify: () => verifyRefusal(call.verify) }, requestAborted(call.res));
     call.verify();
     json(call.res, 200, result);
   };

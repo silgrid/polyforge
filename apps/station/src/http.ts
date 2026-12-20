@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
+import { failure } from '@polyforge/kernel';
 
 export type Data = Record<string, unknown>;
 
@@ -68,6 +69,14 @@ export function refused(status: number, message: string, extra: Data = {}): Http
 export function writeError(error: unknown): unknown {
   if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
   return refused(error.status, error.message, error.extra);
+}
+
+/** Runs a page check, keeping its HttpError's status, detail and extra in a PfError refusal. */
+export function verifyRefusal(verify: () => void): void {
+  try { verify(); } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    throw failure(error.status, error.message, error.extra);
+  }
 }
 
 /** Aborts when the response's connection closes before the answer was sent (the client gave up or timed out). */

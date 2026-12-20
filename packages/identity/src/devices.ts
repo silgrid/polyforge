@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual, X509Certificate } from 'node:crypto';
 import { join } from 'node:path';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { failure } from '@polyforge/kernel';
 import type { Principal } from '@polyforge/contract';
 import { writeFileAtomic } from '@polyforge/settings';
 import { fingerprint, readKeyBound, type Auth } from './auth.ts';
@@ -9,7 +9,7 @@ type Body = Record<string, unknown>;
 type SignIn = { body: Body; origin: URL; previous: string[] };
 
 function refuse(status: number, message: string, code: string) {
-  return new PfError(`HTTP-${status}`, message, new GoRawJSON(JSON.stringify({ code, ok: false, outcome: 'refused' })));
+  return failure(status, message, { code, ok: false, outcome: 'refused' });
 }
 
 function fields(input: Body, keys: string[]): void {
