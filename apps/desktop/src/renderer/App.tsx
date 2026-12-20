@@ -10,6 +10,7 @@ import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
+import { latestRead } from './latest-read.ts';
 import { PrepDecision, ReleaseDecision, RunPane, runAsks } from '@polyforge/ui/execution';
 import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
@@ -55,10 +56,10 @@ const workflowSessionTitle = '工作流编辑会话';
 function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
   const serial = useRef(0);
   const read = () => {
-    const seq = ++serial.current;
+    const apply = latestRead(serial);
     void call(props.transport, 'status', { key: props.connection.key, id: props.session.id }).then(
-      value => { if (seq === serial.current) onBusy(Boolean(value.running || value.awaiting || (value.background ?? 0) > 0)); },
-      () => { if (seq === serial.current) onBusy(false); },
+      value => apply(() => onBusy(Boolean(value.running || value.awaiting || (value.background ?? 0) > 0))),
+      () => apply(() => onBusy(false)),
     );
   };
   useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);

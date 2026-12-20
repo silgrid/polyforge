@@ -755,6 +755,20 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   await expect(list(page).getByRole('button', { name: /^team-review/ })).toBeVisible();
 });
 
+test('saving while a copy write is still pending shows the warning and does not save', async ({ page }) => {
+  const { bodies } = await fakeHost(page, { writeBusyTimes: 99 });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await expect(summary).toHaveValue('检查');
+  await summary.fill('待写入');
+  await expect.poll(() => bodies.filter(item => item.method === 'PUT').length).toBeGreaterThan(0);
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor(page).getByText('还有改动尚未写入副本，请等待写入完成或会话回复结束后再保存。')).toBeVisible();
+  expect(bodies.filter(item => item.path.endsWith('/save'))).toEqual([]);
+});
+
 test('pending edits survive busy and rewrite with ifHash after the reply ends', async ({ page }) => {
   const { bodies } = await fakeHost(page, { writeBusyTimes: 1 });
   await page.goto(url);
