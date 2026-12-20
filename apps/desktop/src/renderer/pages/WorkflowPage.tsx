@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, type LaneClient, type LaneDraftSummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
-import { WorkflowCreateDialog, WorkflowDraftEditor } from '@polyforge/ui';
+import { WorkflowCreateDialog, WorkflowDraftEditor, isBuiltin } from '@polyforge/ui';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, EmptyState, ErrorDetail, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
 import { pageLanes } from '../lanes.ts';
@@ -16,8 +16,6 @@ function useNarrow(limit = 900) {
     update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update);
   }, [limit]); return narrow;
 }
-const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>
-  entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
 type CreateRequest = { mode: 'new' | 'clone'; source?: LaneEntry; initialName?: string; initialInput?: string };
 export function WorkflowPage({ initialWorkspace, revision, blocked, onLeaveGuard, ...actions }: ScopeActions & {
   initialWorkspace?: string; revision?: number; blocked?: string; onLeaveGuard?: (guard: (() => Promise<boolean>) | undefined) => void;

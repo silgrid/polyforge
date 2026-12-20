@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import { connectionLost } from '@polyforge/ui/kit/browser';
+import { connectionLost, formatDuration } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components';
 import { listAnalyses, readAnalysis, startAnalysis } from './lane-analysis-client.ts';
 import type { AnalysisPlace, LaneAnalysis, StatsBlock, Suggestion } from './lane-analysis-client.ts';
@@ -20,7 +20,7 @@ function choicesOf(analysis: LaneAnalysis | undefined): Choices {
 }
 
 const rate = (value: number | null) => value === null ? '—' : `${Math.round(value * 100)}%`;
-const minutes = (seconds: number | null) => seconds === null ? '—' : seconds < 60 ? `${seconds} 秒` : `${Math.round(seconds / 60)} 分钟`;
+const duration = (seconds: number | null) => seconds === null ? '—' : formatDuration(seconds * 1000, true);
 const placeLabel = (place: AnalysisPlace, several: boolean) => several ? `${place.profile} · ${place.project}` : place.project;
 
 function Stats({ block }: { block: StatsBlock }) {
@@ -34,7 +34,7 @@ function Stats({ block }: { block: StatsBlock }) {
         {block.rework.exhausted ? `；返工次数用完 ${block.rework.exhausted}` : ''}</td></tr>
       <tr><th scope="row">搁置 · 失败过</th><td>{block.parked.tickets} · {block.failed.tickets}</td></tr>
       <tr><th scope="row">最常失败的步骤</th><td>{failing.length ? failing.map(row => `${String(row.step)} ${row.count} 次`).join('、') : '—'}</td></tr>
-      <tr><th scope="row">耗时最长的步骤（中位 / p90）</th><td>{slow.length ? slow.map(row => `${row.step} ${minutes(row.median_s)} / ${minutes(row.p90_s)}`).join('、') : '—'}</td></tr>
+      <tr><th scope="row">耗时最长的步骤（中位 / p90）</th><td>{slow.length ? slow.map(row => `${row.step} ${duration(row.median_s)} / ${duration(row.p90_s)}`).join('、') : '—'}</td></tr>
       <tr><th scope="row">token（输出）</th><td>{block.tokens.total.output.toLocaleString()}（{block.tokens.tickets_known} 张工单有记录）</td></tr>
     </tbody></table>
   </div>;

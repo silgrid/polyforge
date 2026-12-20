@@ -1,4 +1,4 @@
-import { candidateHarnesses, effortLabel, harnessFacts, isCandidateHarness, isEffort } from '@polyforge/contract';
+import { candidateHarnesses, effortLabel, harnessEfforts, harnessFacts, isCandidateHarness, isEffort } from '@polyforge/contract';
 import type { CatalogModel, ModelRef, Harness } from '@polyforge/contract';
 
 /** A model as 设置 shows it: its catalog names, prices and context (a connection's models list, the host's catalogs). */
@@ -59,16 +59,21 @@ export const candidateModel = (candidate: string) => candidateEffort(candidate) 
 /** A Pi provider as a page names it: a managed connection by its name (the host's providerName), else its own key. */
 export const connectionName = (provider: string, providerName?: string) => providerName ?? (internalProvider(provider) ? 'Pi' : provider);
 
-/** A connected model as a chain candidate (`pi:<provider>/<id>`, `claude:<id>`), named as 设置 names it. */
-export type ConnectedModel = { model: string; candidate: string; name: string; connection: string };
+/**
+ * A connected model as a chain candidate (`pi:<provider>/<id>`, `claude:<id>`), named as 设置 names it, with the efforts
+ * its harness accepts from the catalog.
+ */
+export type ConnectedModel = { model: string; candidate: string; name: string; connection: string; efforts: readonly string[] };
 
-/** The models the host's connections offer (its Harness catalogs): Pi's by connection or provider, then Claude Code's. */
+/** The models the host's connections offer (its Harness catalogs): Pi's by connection or provider, then the rest. */
 export function connectedModels(catalogs: SettingsHarnessCatalogs | undefined): ConnectedModel[] {
-  return candidateHarnesses.flatMap(harness => (catalogs?.[harness] ?? []).flatMap(model =>
-    harness !== 'pi' ? [{ model: model.id, candidate: `${harness}:${model.id}`, name: model.name || model.id,
-      connection: harnessFacts[harness].displayName }]
+  return candidateHarnesses.flatMap(harness => (catalogs?.[harness] ?? []).flatMap(model => {
+    const efforts = (model.efforts ?? []).filter(level => harnessEfforts[harness].includes(level));
+    return harness !== 'pi' ? [{ model: model.id, candidate: `${harness}:${model.id}`, name: model.name || model.id,
+      connection: harnessFacts[harness].displayName, efforts }]
       : model.provider ? [{ model: model.id, candidate: `pi:${model.provider}/${model.id}`, name: model.name || model.id,
-        connection: connectionName(model.provider, model.providerName) }] : []));
+        connection: connectionName(model.provider, model.providerName), efforts }] : [];
+  }));
 }
 
 /** Historical and external run records may still name a retired Harness; keep its read-only label, not a candidate. */

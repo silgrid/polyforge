@@ -50,14 +50,16 @@ function JobDetail({ row, phone, catalogs, onOpenWorkItem, transport, connection
   </>;
 }
 
-function TaskDetail({ row, onOpenTask, labels }: { row: TaskRow; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels }) {
+function TaskDetail({ row, catalogs, onOpenTask, labels }: {
+  row: TaskRow; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
+}) {
   const elapsed = taskElapsed(row);
   return <>
     <dl className="run-kv">
       <dt>任务</dt><dd>{row.id}</dd>
       <dt>项目</dt><dd>{row.project}</dd>
       <dt>AIHub</dt><dd>{row.profile}</dd>
-      {row.model && <><dt>模型</dt><dd title={row.model}>{labels.candidateLabel(row.model)}</dd></>}
+      {row.model && <><dt>模型</dt><dd title={row.model}>{labels.candidateLabel(row.model, catalogs)}</dd></>}
       {row.startedAt && <><dt>开始时间</dt><dd>{dateMinute(row.startedAt)}</dd></>}
       {elapsed !== undefined && <><dt>已运行</dt><dd>{formatDuration(elapsed)}</dd></>}
     </dl>
@@ -167,6 +169,6 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
       labels={labels} asks={asks} answer={answer} stepSettings={stepSettings} />
       : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
-      : <TaskDetail row={card.row} onOpenTask={onOpenTask} labels={labels} />}
+      : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}
   </div>;
 }
