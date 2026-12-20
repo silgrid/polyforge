@@ -193,7 +193,7 @@ export const remember: MemoryOp<RememberInput, RawJSON | null> = async (ctx, inp
   if ((input.workItem ?? '') !== '') body.work_item_id = input.workItem;
   if (related.length > 0) body.related = related;
   if ((input.idempotencyKey ?? '') !== '') body.idempotency_key = input.idempotencyKey;
-  return ctx.hub.doRaw('POST', '/api/v1/memories', body);
+  return ctx.hub.createMemory(body);
 };
 
 // ---------------------------------------------------------------------------
