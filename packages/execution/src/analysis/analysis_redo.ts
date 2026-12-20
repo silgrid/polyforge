@@ -21,6 +21,7 @@
 import { randomBytes } from 'node:crypto';
 import { ERROR_CODES, formatTime, type api, wistatus } from '@polyforge/contract/host';
 import { asPfError } from '@polyforge/kernel';
+import { displayName } from '@polyforge/workitem';
 import { AnalysisRedoPrefix, analysisRedoRequestID, dropPlanReviewSection, prepareAnalysisRedo } from '../index.ts';
 import { analysisUnconfirmed } from '../../../contract/index.ts';
 import { diagnosticString as quoted } from '@polyforge/kernel';
@@ -35,11 +36,6 @@ import { newAnalysisRoundID } from './rounds.ts';
 
 /** The statuses an analysis redo takes: an unclaimed execution ticket in preparation, or a parked one. */
 const redoStatuses: readonly string[] = [...wistatus.PrepStatuses, wistatus.StatusParked];
-
-/** Go api.DisplayName: the slug when there is one, else the id. */
-export function displayName(slug: string, id: string): string {
-  return slug !== '' ? slug : id;
-}
 
 /** Go newAnalysisRedoRequestID: one redo round's id (`redo_` + 16 hex: distinguishable from a task id in the marker). */
 export function newAnalysisRedoRequestID(): string {

@@ -10,6 +10,7 @@ import { hubFields } from './hub-data.ts';
 import type { api } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { AihubClient, Relation } from '@polyforge/hub';
+import { displayName } from '@polyforge/workitem';
 
 /**
  * Go ticketKeyLine: the line a filed ticket's body carries its key in. A stored marker, not a lane concept: a data
@@ -18,11 +19,6 @@ import type { AihubClient, Relation } from '@polyforge/hub';
  */
 export function ticketKeyLine(key: string): string {
   return 'integration-ticket-key: ' + key;
-}
-
-/** Go api.DisplayName: the slug when the work item has one, else its id. */
-function displayName(slug: string, id: string): string {
-  return slug !== '' ? slug : id;
 }
 
 
