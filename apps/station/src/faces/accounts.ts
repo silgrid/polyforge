@@ -6,7 +6,7 @@ import { configFile, resolvePath } from '@polyforge/settings';
 import { jsonOf, type Pf } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { reload } from '../settings/reload.ts';
-import { HttpError, json, readJson, requestAborted, verifyRefusal, writeError, type Data } from '../http.ts';
+import { HttpError, json, queryKeys, readJson, requestAborted, verifyRefusal, writeError, type Data } from '../http.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
 export function sameOrigin(req: IncomingMessage, origin: URL): boolean {
@@ -104,9 +104,7 @@ export function createWorkspaces(options: Omit<Parameters<typeof workspaceServic
 
 function query(call: PageCall, ...allowed: string[]) {
   const params = call.url.searchParams;
-  for (const key of params.keys()) {
-    if (!allowed.includes(key) || params.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
-  }
+  queryKeys(params, allowed);
   return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), verify: () => verifyRefusal(call.verify) };
 }
 
@@ -166,11 +164,7 @@ export function workspacePages(workspaces: ReturnType<typeof createWorkspaces>):
     'PUT /api/workspaces/binding': operation(workspaces.bind, 320),
     'GET /api/workspaces/browse': async call => {
       const params = call.url.searchParams;
-      for (const key of params.keys()) {
-        if ((key !== 'path' && key !== 'hidden') || params.getAll(key).length !== 1) {
-          throw new HttpError(400, '查询参数无效。');
-        }
-      }
+      queryKeys(params, ['path', 'hidden']);
       const hidden = params.get('hidden');
       if (hidden !== null && hidden !== '0' && hidden !== '1') throw new HttpError(400, 'hidden 须为 0 或 1。');
       const path = params.has('path') ? params.get('path') ?? undefined : undefined;

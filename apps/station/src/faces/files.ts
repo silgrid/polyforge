@@ -11,7 +11,7 @@ import {
   contentType, frame, maxEditBytes, previewPort, type PreviewOptions, type Verdict,
 } from '@polyforge/files';
 import { nodeCompileCacheEnv } from '@polyforge/session/service';
-import { HttpError, json, readJson, requestAborted } from '../http.ts';
+import { HttpError, json, readBody, readJson, requestAborted } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
 export class WorkspaceShell extends Terminal {
@@ -60,19 +60,6 @@ export function download({ req, res, url, principal, verify }: Pick<PageCall, 'r
       else await stream(chunks, res);
     },
   }, requestAborted(res));
-}
-
-/** The body of a request, refused with 413 past `limit` bytes. */
-async function readBody(req: IncomingMessage, limit: number, message: string): Promise<Buffer> {
-  if (Number(req.headers['content-length']) > limit) throw new HttpError(413, message);
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > limit) throw new HttpError(413, message);
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
 }
 
 export function files(preview: ReturnType<typeof createPreview>, readRoot: (cwd: string) => string,

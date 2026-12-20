@@ -87,19 +87,33 @@ export function requestAborted(res: ServerResponse): AbortSignal {
   return gone.signal;
 }
 
+/** The body of a request, refused with 413 past `limit` bytes; `onChunk` runs before each chunk's size is checked. */
+export async function readBody(req: IncomingMessage, limit: number, message: string, onChunk?: () => void): Promise<Buffer> {
+  if (Number(req.headers['content-length']) > limit) throw new HttpError(413, message);
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    onChunk?.();
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, message);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+/** Refuses a query naming a key outside `allowed` or repeating any key. */
+export function queryKeys(query: URLSearchParams, allowed: readonly string[]): void {
+  for (const key of query.keys()) {
+    if (!allowed.includes(key) || query.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
+  }
+}
+
 export async function readJson(req: IncomingMessage, limit = 640 * 1024): Promise<Data> {
   const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
   if (type !== 'application/json') throw new HttpError(415, 'Expected application/json.');
-  if (Number(req.headers['content-length']) > limit) throw new HttpError(413, 'Request body is too large.');
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    size += chunk.length;
-    if (size > limit) throw new HttpError(413, 'Request body is too large.');
-    chunks.push(chunk);
-  }
+  const body = await readBody(req, limit, 'Request body is too large.');
   try {
-    const value = record(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    const value = record(JSON.parse(body.toString('utf8')));
     if (value) return value;
   } catch { /* invalid JSON */ }
   throw new HttpError(400, 'Expected a JSON object.');

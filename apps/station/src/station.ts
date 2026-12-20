@@ -37,7 +37,7 @@ import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { errorText, PfError } from '@polyforge/kernel';
-import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
+import { compressedJson, HttpError, json, readBody, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from '@polyforge/session/service';
 import { postedAccess } from '@polyforge/session/service';
@@ -904,18 +904,10 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       if (type !== 'application/octet-stream') throw new HttpError(415, 'Expected application/octet-stream.');
       const names = url.searchParams.getAll('name');
       if (names.length !== 1) throw new HttpError(400, 'Expected one attachment filename.');
-      if (Number(req.headers['content-length']) > maxUploadBytes) throw new HttpError(413, 'Attachment exceeds 10 MiB.');
       const verify = () => authorizeRequest(token);
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-        verify();
-        size += chunk.length;
-        if (size > maxUploadBytes) throw new HttpError(413, 'Attachment exceeds 10 MiB.');
-        chunks.push(chunk);
-      }
+      const body = await readBody(req, maxUploadBytes, 'Attachment exceeds 10 MiB.', verify);
       verify();
-      const savedPath = await storeUpload(writeRoot(session.cwd), session.cwd, names[0], Buffer.concat(chunks, size), () => {
+      const savedPath = await storeUpload(writeRoot(session.cwd), session.cwd, names[0], body, () => {
         verify();
         if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
       });
