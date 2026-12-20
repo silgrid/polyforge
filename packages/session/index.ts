@@ -4,7 +4,7 @@ import { claudeStepEnv } from '@polyforge/contract/host';
 import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
   refreshStepAgentDir, stepAgentDir } from './src/runtime/spawn/index.ts';
 import { unlinkSync } from 'node:fs';
-import { failure, GoRawJSON, PfError } from '@polyforge/kernel';
+import { failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, harnessFacts, matchWorkspace, object, type BackgroundTask } from '@polyforge/contract';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { SessionHost } from './src/host.ts';
@@ -323,10 +323,10 @@ export function sessions(options: SessionOptions) {
   }
   function admissionFailure(result: Extract<AdmitResult, { outcome: 'refused' }>): PfError {
     const status = result.status ?? 409;
-    return failure(status, result.detail ?? result.reason, status >= 500 ? undefined : { accepted: false, reason: result.reason });
+    return refused(status, result.detail ?? result.reason, status >= 500 ? undefined : { accepted: false, reason: result.reason });
   }
   function admissionDeferredFailure(result: Extract<AdmitResult, { outcome: 'deferred' }>): PfError {
-    return failure(409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
+    return refused(409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
   }
   function admissionDetail(error: unknown): { reason: string; detail: string; status: number } {
     if (error instanceof PfError) {
@@ -375,13 +375,13 @@ export function sessions(options: SessionOptions) {
     if (current) return current;
     if (item.kind === 'butler' || item.butler) {
       if (profile.kind !== 'interactive' || !profile.env?.PF_BUTLER_TOKEN) {
-        throw failure(409, '管家会话只能由项目管家启动。', { accepted: false });
+        throw refused(409, '管家会话只能由项目管家启动。', { accepted: false });
       }
       const key = item.butler;
       const latest = key ? [...store.sessions.values()]
         .filter(row => row.kind === 'butler' && row.butler?.cell === key.cell && row.butler?.project === key.project)
         .sort((a, b) => b.butler!.generation - a.butler!.generation)[0] : undefined;
-      if (latest && latest.id !== item.id) throw failure(409, '管家会话已退役。', { accepted: false });
+      if (latest && latest.id !== item.id) throw refused(409, '管家会话已退役。', { accepted: false });
     }
     const resolved = harnessRegistry.resolve(item.harness, item.dispatch ? 'step' : butler ? 'butler' : 'interactive');
     if (!resolved.ok) throw new PfError('', resolved.refusal);
@@ -688,11 +688,6 @@ export function sessions(options: SessionOptions) {
   const registry = options.workspaces;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
-
-  /** A refusal the page answers as is: its status, detail and extra envelope. */
-  function refused(status: number, detail: string, extra?: Record<string, unknown>): PfError {
-    return new PfError(`HTTP-${status}`, detail, extra === undefined ? undefined : new GoRawJSON(JSON.stringify(extra)));
-  }
 
   /** Why a workspace cannot be deregistered now: a session of it still runs (its open terminals add the rest). */
   function busyHolds(path: string): string[] {

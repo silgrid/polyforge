@@ -2,7 +2,6 @@ import { api, jsonOf, protocol, settled, wire, type Pf } from '@polyforge/contra
 import { runView } from '@polyforge/execution';
 import { fleetLive, machinesList, projectsGet, projectsList } from '@polyforge/hub';
 import { readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { createMemoryService, type MemorySource } from '@polyforge/memory/host';
 import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
@@ -17,7 +16,7 @@ import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { watchOnce, watchTranscript } from '@polyforge/execution';
 import { lanesAt } from '@polyforge/workflow';
 import { cwdWorkspace } from '@polyforge/workspace';
-import { HttpError, readJson, writeError } from '../http.ts';
+import { HttpError, readJson, verifyRefusal, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';
 
 export function memorySource(pf: Pf): MemorySource {
@@ -86,12 +85,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
   const read = (kind: Extract<WorkInput, { query: URLSearchParams }>['kind']) =>
     page(work, ({ url, params, verify }) => ({ kind, query: url.searchParams, id: params.id, verify }));
   const write = (kind: 'prep' | 'override' | 'work-items', limit: number): PageHandler => async call => {
-    const verify = () => {
-      try { call.verify(); } catch (error) {
-        if (!(error instanceof HttpError)) throw error;
-        throw new PfError(`HTTP-${error.status}`, error.message, new GoRawJSON(JSON.stringify(error.extra)));
-      }
-    };
+    const verify = () => verifyRefusal(call.verify);
     try {
       await page(work, async ({ req, url }) => {
         call.verify();
