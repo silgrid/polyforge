@@ -225,7 +225,9 @@ Pi or Claude) checks `beforeSettle` at a normal response boundary: the session
 asks the Station-injected `takeNextForDispatch` for at most one next input of
 the live dispatch, registers its sendId and writes it on the same runtime, or
 settles once when none is available, the dispatch closed, the local watch
-overtook or the turn was cancelled. Step sessions are not interactive: the
+overtook or the turn was cancelled.
+
+Step sessions are not interactive: the
 page event stream's watch and the lease read are read-only subscriptions over a
 host the dispatch already started. They look up only an existing host, never
 create one or change its profile, and when none is live they answer 409
