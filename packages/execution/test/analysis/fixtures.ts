@@ -99,6 +99,8 @@ export class Hub {
   runSummaries: Array<Record<string, any>> | null = [];
   /** Go staleOnce: the FIRST content PATCH of this id answers CONTENT_STALE and injects an owner edit elsewhere */
   staleOnce = '';
+  /** staleOnce's injected edit for this id; absent = the owner edit elsewhere */
+  readonly staleEdits = new Map<string, (t: Ticket) => void>();
   /** every content PATCH of these ids answers a conflict without changing the ticket (pf233ConflictHub) */
   readonly conflictAlways = new Set<string>();
   /** a ticket read of this id waits for the promise (pf233SlowHub) */
@@ -312,7 +314,9 @@ export class Hub {
         if (this.conflictAlways.has(id)) return env(409, 'CORE-409', 'the ticket changed since it was read');
         if (this.staleOnce === id) {
           this.staleOnce = '';
-          t.content = (t.content ?? '').replace('the body before the write', 'owner edited while the task ran');
+          const edit = this.staleEdits.get(id);
+          if (edit !== undefined) edit(t);
+          else t.content = (t.content ?? '').replace('the body before the write', 'owner edited while the task ran');
           t.updatedAt = this.freshStamp();
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
