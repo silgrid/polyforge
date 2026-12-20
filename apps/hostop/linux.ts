@@ -18,6 +18,10 @@ export const legacyUnits = ['polyforge-station.service', 'polyforge-aihub.servic
 // An external address: a lowercase DNS name or an IPv4 literal, an optional port, never IPv6.
 export const addressShape = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 
+export function engineFlags(state: string): string[] {
+  return ['--config', join(state, 'config', 'config.toml'), '--socket', join(state, 'engine', 'daemon.sock')];
+}
+
 /** The origins an address names: a port carries both listeners; a bare name keeps the tailnet Serve convention. */
 export function originOf(address: string): { origin: string; preview: string } {
   const colon = address.lastIndexOf(':');

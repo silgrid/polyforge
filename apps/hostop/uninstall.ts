@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { sync, type Account, type Command } from './linux.ts';
+import { engineFlags, sync, type Account, type Command } from './linux.ts';
 import { OpError, type Outcome } from './operations.ts';
 import type { HostOpRun } from './state.ts';
 import type { HostPaths, SupervisedServices } from './supervisor.ts';
@@ -26,8 +26,7 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 export function uninstallActions(account: Account, layout: HostPaths, version: string,
   cmd: Command, services: SupervisedServices, port: () => number): Omit<UninstallPlatform, 'logout'> {
   const host = join(layout.state, 'host');
-  const configFlag = '--config', socketFlag = '--socket';
-  const flags = [configFlag, join(layout.state, 'config', 'config.toml'), socketFlag, join(layout.state, 'engine', 'daemon.sock')];
+  const flags = engineFlags(layout.state);
   const pf = async (action: 'pause' | 'resume') => {
     const r = await cmd(join(layout.install, 'releases', version, 'bin/pf'), [...flags, '--json', action, '--host'], account.home);
     const reply = object(parse(r.stdout));
