@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, isCandidateHarness, readPicks, usageStats } from '@polyforge/contract';
-import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/contract';
+import { contextUsage, isCandidateHarness, readPicks, usageStats, workflowIdPattern } from '@polyforge/contract';
+import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure, utf8Prefix } from '@polyforge/kernel';
 import { isProfile, isProject } from '@polyforge/workspace';
@@ -15,6 +15,7 @@ import { matchesMime } from '@polyforge/contract/host';
 import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';
+import { workflowAccess } from './workflow.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
 
 export type Harness = CandidateHarness;
@@ -42,16 +43,27 @@ export type Session = {
   archived?: boolean;
   /** The latest message time (`lastMessageAt`) the owner has seen, epoch ms: a later message is unread. */
   seenAt?: number;
-  kind?: 'butler';
+  kind?: 'butler' | 'workflow';
   butler?: ButlerSessionKey;
+  workflow?: WorkflowSessionKey;
 };
 /** The project a butler session looks after (its Cell and project) and its generation: a handover starts the next. */
 export type ButlerSessionKey = { cell: string; project: string; generation: number };
-export type SessionKind = { kind: 'butler'; butler: ButlerSessionKey };
+export type { WorkflowSessionKey };
+export type SessionKind =
+  | { kind: 'butler'; butler: ButlerSessionKey }
+  | { kind: 'workflow'; workflow: WorkflowSessionKey };
 /** A butler session's key as meta.json keeps it: exactly the three fields. */
 export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   const key = record(value);
   return key !== undefined && Object.keys(key).length === 3 && isProfile(key.cell) && isProject(key.project) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1;
+};
+/** A workflow session's binding as meta.json keeps it: exactly its workspace root and copy id. */
+export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey => {
+  const key = record(value);
+  return key !== undefined && Object.keys(key).length === 2 && typeof key.workspace === 'string' &&
+    key.workspace.length > 0 && key.workspace.length <= 4096 && !key.workspace.includes('\0') && isAbsolute(key.workspace) &&
+    typeof key.id === 'string' && workflowIdPattern.test(key.id);
 };
 
 /** A point as a session keeps it: 全部放行 is no point. */
@@ -228,11 +240,18 @@ export class SessionStore {
           (value.requested !== undefined && !readPicks(value.requested, harness)) ||
           (value.contextUsage !== undefined && (JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage) ||
             record(value.contextUsage)?.stats !== undefined)) ||
-          (value.kind === undefined ? value.butler !== undefined : value.kind !== 'butler' || !validButlerKey(value.butler))) {
+          !(value.kind === undefined
+            ? value.butler === undefined && value.workflow === undefined
+            : value.kind === 'butler'
+              ? validButlerKey(value.butler) && value.workflow === undefined
+              : value.kind === 'workflow'
+                ? validWorkflowKey(value.workflow) && value.butler === undefined
+                : false)) {
         skipped.push(entry.name);
         continue;
       }
-      const point = keptAccess(storedAccess(value.access));
+      const stored = storedAccess(value.access);
+      const point = value.kind === 'workflow' ? workflowAccess(stored?.autonomy ?? 'full') : keptAccess(stored);
       if (point) value.access = point;
       else delete value.access;
       // Statistics are display-only: a part this version does not accept is dropped, never a start failure.
@@ -263,8 +282,9 @@ export class SessionStore {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
     if (dispatch) session.dispatch = dispatch;
     if (kind?.kind === 'butler') Object.assign(session, { kind: kind.kind, butler: { ...kind.butler } });
+    else if (kind?.kind === 'workflow') Object.assign(session, { kind: kind.kind, workflow: { ...kind.workflow } });
     const { requested } = options ?? {};
-    const access = keptAccess(options?.access);
+    const access = kind?.kind === 'workflow' ? workflowAccess(options?.access?.autonomy ?? 'full') : keptAccess(options?.access);
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
     if (access) session.access = access;
     const staging = mkdtempSync(join(this.root, '.new-'));
@@ -302,7 +322,9 @@ export class SessionStore {
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
     'usageStats' | 'title' | 'archived' | 'seenAt'>>): void {
     const next = { ...session, ...patch };
-    if ('access' in patch) next.access = keptAccess(patch.access);
+    if ('access' in patch) {
+      next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
+    }
     const dir = join(this.root, session.id);
     // No fsync, here nor for images and the history: this runs on every session change; only a host crash can lose the last write.
     const tmp = join(dir, '.meta.tmp');

@@ -12,7 +12,7 @@ import { projectNotice } from '../store.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { createPiAdapter, pi } from './pi.ts';
-import { SESSION_RULES } from './session-rules.ts';
+import { SESSION_RULES, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 import { DeliveryRefused } from './types.ts';
 
 async function fixture(t: TestContext) {
@@ -91,6 +91,25 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
     '--append-system-prompt', SESSION_RULES,
     '-e', join(bundled, 'bg-tasks', 'index.ts'), '-e', join(bundled, 'subagents', 'index.ts')],
   configDirs: [] }]);
+});
+
+test('a workflow session appends the workflow contract notice beside the host session rules', { timeout: 5_000 }, async t => {
+  const { dir, exit, input } = await fixture(t);
+  const log = join(dir, 'args.jsonl');
+  const old = process.env.PF_STATION_PI_FIXTURE_ARGS;
+  process.env.PF_STATION_PI_FIXTURE_ARGS = log;
+  later(t, () => {
+    if (old === undefined) delete process.env.PF_STATION_PI_FIXTURE_ARGS;
+    else process.env.PF_STATION_PI_FIXTURE_ARGS = old;
+  });
+  const runtime = await pi.start({ ...input, kind: 'workflow' });
+  runtime.close();
+  assert.equal(await exit, undefined);
+  const { args } = JSON.parse((await readFile(log, 'utf8')).trim());
+  const at = args.indexOf('--append-system-prompt');
+  assert.equal(args[at + 1], sessionRules('workflow'));
+  assert.ok(args[at + 1]!.includes(SESSION_RULES) && args[at + 1]!.includes(WORKFLOW_RULES));
+  assert.equal(args.lastIndexOf('--append-system-prompt'), at);
 });
 
 test('端口 (PORTS): a native Pi carries its session id in PF_STATION_SESSION for what its tools start', { timeout: 5_000 }, async t => {

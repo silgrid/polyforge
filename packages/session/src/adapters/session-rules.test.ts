@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SESSION_RULES } from './session-rules.ts';
+import { SESSION_RULES, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
   assert.match(SESSION_RULES, /<workspace>\/www\/<folder>\//);
   assert.match(SESSION_RULES, /\/files\/<workspace folder name>\/<folder>\/ with no host name/);
+});
+
+test('the workflow rules name the copy, LANE.md name, user save and validate check, and append after the session rules', { timeout: 5_000 }, () => {
+  assert.match(WORKFLOW_RULES, /_drafts\/<wf_id>\//);
+  assert.match(WORKFLOW_RULES, /LANE\.md 头部/);
+  assert.match(WORKFLOW_RULES, /保存回正式工作流需用户确认/);
+  assert.match(WORKFLOW_RULES, /`pf workflows validate`/);
+  assert.equal(sessionRules(), SESSION_RULES);
+  assert.equal(sessionRules('butler'), SESSION_RULES);
+  assert.equal(sessionRules('workflow'), `${SESSION_RULES}\n\n${WORKFLOW_RULES}`);
 });

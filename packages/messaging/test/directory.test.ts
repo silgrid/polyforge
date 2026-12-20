@@ -21,6 +21,7 @@ test('default channel lists recoverable ordinary sessions without Hub and exclud
       { id: idD, harness: 'pi', cwd: '/srv/work/off', workspace: '/srv/work/off', workspaceState: 'disabled' },
       { id: '4faf1898-ea66-41bb-8a09-6fa48381bdee', harness: 'pi', cwd: `${wsOne}/repo`, dispatch: 'step' },
       { id: '5faf1898-ea66-41bb-8a09-6fa48381bdee', harness: 'pi', cwd: `${wsOne}/repo`, kind: 'butler', butler: { cell: 'local', project: 'demo', generation: 1 } },
+      { id: '7faf1898-ea66-41bb-8a09-6fa48381bdee', harness: 'pi', cwd: `${wsOne}/repo`, kind: 'workflow' },
       { id: '6faf1898-ea66-41bb-8a09-6fa48381bdee', harness: 'pi', cwd: `${wsOne}/repo`, nonSession: true },
     ],
   });

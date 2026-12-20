@@ -102,7 +102,7 @@ export function stationSessionID(services: StationServices, headers: Readonly<Re
   const marker = (headers['x-pf-station-session'] ?? '').trim();
   if (marker === '') return undefined;
   const session = services.sessions.store.sessions.get(marker);
-  if (!session || !services.sessions.hosts.has(marker) || session.dispatch === 'step' || session.kind === 'butler' || session.butler) {
+  if (!session || !services.sessions.hosts.has(marker) || session.dispatch === 'step' || session.kind === 'butler' || session.kind === 'workflow' || session.butler) {
     throw new PfError('AUTH-403', 'Invalid station session marker.');
   }
   return marker;

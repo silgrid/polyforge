@@ -201,7 +201,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
   const stepAddresses = new Set(ticketRows.filter(row => row.member.role === 'step').map(row => row.member.address));
 
   for (const session of sessions) {
-    if (session.nonSession || session.dispatch === 'step' || session.kind === 'butler' || session.butler) continue;
+    if (session.nonSession || session.dispatch === 'step' || session.kind === 'butler' || session.kind === 'workflow' || session.butler) continue;
     if (session.archived && !includeArchived) continue;
     if (sessionUnavailable(session)) continue;
     let address;

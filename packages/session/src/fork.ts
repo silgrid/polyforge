@@ -75,6 +75,7 @@ export async function rewindSession(store: SessionStore, session: Session, rowId
 
 /** A new session holding the history before the prompt of history row `rowId`. */
 export async function forkSession(store: SessionStore, session: Session, rowId: string, verify: () => void): Promise<Session> {
+  if (session.kind === 'workflow') throw failure(400, '工作流会话不能分叉。', { accepted: false });
   const entryId = await nativePrompt(store, session, rowId);
   verify();
   const source = { ...session, stateDir: store.runtimeDir(session.id) };

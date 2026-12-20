@@ -49,9 +49,10 @@ export type StreamsDebug = Omit<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueued
  * login that opened it. When it closes, its watches end and its terminals are detached: they keep running for a while,
  * and a later stream of the same login may attach them again (workspace-shell.ts).
  */
-export function createEventStreams({ bus, active, session, host, shells, backgrounds }: {
+export function createEventStreams({ bus, active, device, session, host, shells, backgrounds }: {
   bus?: Bus;
   active(token: string): boolean;
+  device?(token: string): boolean;
   session(id: string): Session | undefined;
   host(session: Session): SessionHost;
   shells: WorkspaceShell;
@@ -79,6 +80,11 @@ export function createEventStreams({ bus, active, session, host, shells, backgro
     res.write(text);
     stream.lastWriteAt = Date.now();
     return true;
+  }
+
+  /** Workflow sessions are host-only; a paired device's stream never watches or shells them. */
+  function refuseDeviceWorkflow(token: string, target: Session | undefined): void {
+    if (target?.kind === 'workflow' && device?.(token)) throw new HttpError(403, '工作流会话只能在主机上打开。');
   }
 
   /** Ends a channel: a terminal stops when the page closed it, and is only detached when its stream dropped. */
@@ -143,6 +149,7 @@ export function createEventStreams({ bus, active, session, host, shells, backgro
     if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
     const target = session(body.session);
     if (!target) throw new HttpError(404, 'Session not found.');
+    refuseDeviceWorkflow(stream.token, target);
     if ([...stream.channels.values()].filter(channel => 'session' in channel).length >= maxStreamWatches) {
       throw new HttpError(429, `An event stream watches at most ${maxStreamWatches} sessions.`);
     }
@@ -175,6 +182,7 @@ export function createEventStreams({ bus, active, session, host, shells, backgro
     if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
     const target = typeof body.session === 'string' ? session(body.session) : undefined;
     if (typeof body.session === 'string' && !target) throw new HttpError(404, 'Session not found.');
+    refuseDeviceWorkflow(token, target);
     // A channel of this stream that holds the terminal being attached gives it up, so it takes no second place.
     if ([...stream.channels.values()].filter(channel => 'terminal' in channel && !(attach && channel.terminal === body.terminal)).length >=
         maxStreamTerminals) {
