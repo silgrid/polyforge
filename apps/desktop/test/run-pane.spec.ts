@@ -64,7 +64,7 @@ test('the running cards, a tab per project with its questions and session; an an
   await expect(status).toContainText('管家运行中');
   await expect(status).toContainText('上下文 312k / 600k');
   await expect(status).toContainText('第 3 个会话');
-  await expect(status).toContainText('模型 claude:claude-opus-5-5');
+  await expect(status).toContainText('模型 Opus 5.5 · Claude Code');
   // The butler's session is the shell's session component, opened by id though the session list leaves it out.
   await expect(butler.getByText('#437 已合入，已领取 #473')).toBeVisible();
   await expect(page.getByRole('navigation', { name: '会话导航' }).getByText('开场：读手册')).toHaveCount(0);
@@ -129,7 +129,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(review.getByRole('button', { name: '选择模型' })).toHaveText('Opus 5.5');
   await expect(review.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 高');
   await expect.soft(review.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText([
-    'claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium',
+    'Opus 5.5 · Claude Code · 思考 高', 'GLM 5.3 · zai · 思考 中',
   ], { timeout: 1500 });
   await expect(review).toContainText('车道默认');
   // The override's author and time went with the run view's unsupplied overrides key: the

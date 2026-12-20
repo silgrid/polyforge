@@ -102,14 +102,16 @@ function useAnalyses(workspaces: readonly string[], open: boolean, revision: num
   return rows;
 }
 
-function ButlerStatus({ row, onRestart, onHandbook }: { row: ButlerRow; onRestart: () => Promise<void>; onHandbook: () => void }) {
+function ButlerStatus({ row, labels, catalogs, onRestart, onHandbook }: {
+  row: ButlerRow; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs; onRestart: () => Promise<void>; onHandbook: () => void;
+}) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   return <div className="butler-status" role="status" data-state={row.state}>
     <span className="butler-state">● {stateLabels[row.state]}{row.reason && (row.state === 'stopped' || row.state === 'no-model') ? `：${row.reason}` : ''}</span>
     {row.context && <span>上下文 {kilo(row.context.used)} / {kilo(row.context.threshold)}</span>}
     {row.generation > 0 && <span>第 {row.generation} 个会话</span>}
     {row.lastHandoverAt && <span>上次交接 {clockTime.format(new Date(row.lastHandoverAt))}</span>}
-    {row.harness && row.model && <span>模型 {row.harness}:{row.model}</span>}
+    {row.harness && row.model && <span>模型 {labels.candidateLabel(`${row.harness}:${row.model}`, catalogs)}</span>}
     <button type="button" className="run-link" onClick={onHandbook}>手册</button>
     <button type="button" className="run-link" disabled={state.busy} onClick={async () => {
       setState({ busy: true });
@@ -265,7 +267,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
             : !rows.length ? <p className="run-muted run-butler-note">没有映射的项目，管家未启动。</p>
             : <>
               {active && <div className="run-butler" role="tabpanel" aria-label={`${active.project} 的管家`}>
-                <ButlerStatus key={rowKey(active)} row={active} onHandbook={() => setHandbook(active)}
+                <ButlerStatus key={rowKey(active)} row={active} labels={labels} catalogs={catalogs} onHandbook={() => setHandbook(active)}
                   onRestart={async () => {
                     const row = await restartButler(active.cell, active.project);
                     if (row) butlers.replace(row); else butlers.reload();

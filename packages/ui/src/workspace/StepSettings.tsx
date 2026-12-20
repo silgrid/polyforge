@@ -6,6 +6,8 @@ import { errorText } from '@polyforge/contract';
 import type { JobCandidate, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
 import { parseCandidate } from '@polyforge/contract';
 import { writeRefused } from '@polyforge/ui/kit/browser';
+import { candidateName, candidateText } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import './step-settings.css';
 
 const harnessOptions: readonly { id: Harness; label: string }[] = candidateHarnesses.map(id => ({ id, label: harnessFacts[id].displayName }));
@@ -19,13 +21,14 @@ export type StepClient = {
 
 /** One catalog model as the model part of a pf candidate, with the efforts the catalog reports for it. */
 export type StepModel = { model: string; label: string; efforts: readonly string[] };
-/** The connected-model catalogs a dispatch editor offers, read when the first editor needs them. */
+/** The connected-model catalogs a dispatch editor offers, with the host's read catalogs to name the models. */
 export type StepModels = {
   models?: Partial<Record<JobCandidate['harness'], readonly StepModel[]>>;
+  catalogs?: SettingsHarnessCatalogs;
   loading: boolean;
   error?: string;
-  /** The first editor that can change models asks for the catalog. */
-  request: () => void;
+  /** Re-reads the catalogs. */
+  reload: () => void;
 };
 
 /**
@@ -67,7 +70,7 @@ function CandidatePicker({ candidate, models, disabled, onChange, controls }: {
     value: { catalog: models?.models ? catalog : models?.loading ? undefined : null,
       requested: model ? { model: { id: model }, ...(effort ? { effort } : {}) } : {}, runtime: {} },
     saving: false, catalogLoading: Boolean(models?.loading),
-    loadCatalog: () => models?.request(),
+    loadCatalog: () => models?.reload(),
     change: (picks: HarnessPicks) => {
       if (picks.model) {
         const levels = catalog.models.find(row => row.id === picks.model!.id)?.efforts ?? [];
@@ -99,7 +102,6 @@ function StepRow({ row, current, posture, models, save, readOnly, onSaved, contr
   const queued = posture === 'preparation';
   const canModels = !readOnly && !queued && row.canOverrideModels && !state.saving;
   const canSkip = !readOnly && !queued && row.skippable && (!row.status || row.status === 'pending') && !state.saving;
-  useEffect(() => { if (canModels) models?.request(); }, [canModels, models]);
 
   async function write(change: Parameters<StepClient['save']>[1], done: string) {
     setState({ saving: true });
@@ -152,7 +154,7 @@ function StepRow({ row, current, posture, models, save, readOnly, onSaved, contr
       {row.effective && row.effective.length > 0 && <>
         <div>下次：</div>
         <ol className="run-chain-text" aria-label="下次派发">
-          {row.effective.map((model, index) => <li key={index}>{model}</li>)}
+          {row.effective.map((model, index) => <li key={index} title={model}>{candidateText(candidateName(model, models?.catalogs))}</li>)}
         </ol>
       </>}
     </td>

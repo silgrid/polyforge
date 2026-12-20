@@ -444,7 +444,7 @@ test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派�
   await page.getByRole('option', { name: /Gemini 4 Neon Low/ }).click();
   await expect.poll(() => overrides).toEqual([{ wi: 'wi_286', profile: 'public', workspace: home, step: 'review', action: 'models',
     models: [{ harness: 'antigravity', model: 'gemini-4-neon-low' }] }]);
-  await expect(review.getByRole('list', { name: '下次派发' })).toContainText('antigravity:gemini-4-neon-low');
+  await expect(review.getByRole('list', { name: '下次派发' })).toContainText('Gemini 4 Neon Low · Antigravity');
   await expect(review.getByRole('status')).toHaveText('已保存，下一次派发起生效');
   await expect(review.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
   expect(requests).toContain('GET /api/settings');
@@ -676,6 +676,31 @@ test('运行详情把旧 Codex 模型标识只读显示为 gpt · Codex，不恢
   await jobs.getByRole('button', { name: /^polyforge#999/ }).click();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#999' });
   await expect(flyout.locator('dd[title="codex:gpt"]')).toHaveText('gpt · Codex');
+});
+
+test('工单页与运行态显示模型名称：目录列出的模型显示名称而不是原始 id', async ({ page }) => {
+  await mock(page, { pane: true });
+  await page.route(url => ['/api/settings', '/api/polyforge/tasks'].includes(url.pathname), route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/settings') return route.fulfill({ json: { harnessCatalogs: {
+      pi: [{ id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol', provider: 'gateway', efforts: ['high'] }],
+      claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['high'] }],
+    } } });
+    return route.fulfill({ json: { tasks: [
+      { id: 'task_0000000000009e13', project: 'sandbox', goal: '收集首次启动的验收日志', status: 'completed', profile: 'lab',
+        model: 'pi:gateway/gpt-6.1-sol:high', wallMs: 69_000 }], pairs: [] } });
+  });
+  await page.goto(url + '?app=1');
+  await page.getByRole('button', { name: '工单入口' }).click();
+  await subpage(page, '任务').click();
+  await list(page, '任务').getByRole('button', { name: /收集首次启动/ }).click();
+  await expect(detail(page, '任务').locator('.work-fields')).toContainText('模型GPT 6.1 Sol · gateway · 思考 高');
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true }).click();
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await jobs.getByRole('button', { name: /polyforge#286/ }).click();
+  const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
+  await expect(flyout.locator('.run-kv')).toContainText('模型Opus 5.5 · Claude Code · 思考 高');
+  await expect(flyout.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText(['Opus 5.5 · Claude Code · 思考 高']);
 });
 
 test('任务行与详情显示模型和用时', async ({ page }) => {

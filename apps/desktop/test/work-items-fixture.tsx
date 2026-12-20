@@ -47,17 +47,18 @@ function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeo
   const [focus, setFocus] = useState<WorkItemFocus>();
   const [open, setOpen] = useState(true);
   const butlers = useButlers(true);
-  const stepSettings = stepSettingsView(useDispatchModels('fixture'));
+  const models = useDispatchModels('fixture');
+  const stepSettings = stepSettingsView(models);
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>
       {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开运行态</button>}</header>
     <div className="shell-main">
       <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
-        decide={decide} runView={undefined} lanes={availableLanes} /></div>
+        decide={decide} runView={undefined} lanes={availableLanes} catalogs={models?.catalogs} /></div>
       <div className="shell-panel-slot">
         <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
-          catalogs={undefined} stepSettings={stepSettings}
+          catalogs={models?.catalogs} stepSettings={stepSettings}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           butlers={butlers} renderButler={session => <p>{session.title}</p>}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}

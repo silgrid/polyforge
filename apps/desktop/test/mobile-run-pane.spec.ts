@@ -6,11 +6,15 @@ import type { Page } from '@playwright/test';
 
 const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
 const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
+const catalogs = {
+  pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
+  claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
+};
 
 test.describe.configure({ timeout: 60_000 });
 
 test('the panel and the run detail fill the screen; step settings read only; answers are touch-size', async ({ page, request }, info) => {
-  expect((await request.post('/__fixture/reset', { data: { butler: true } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -67,7 +71,7 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   const review = table.locator('tr[data-step="review"]');
   await expect(review.getByRole('button', { name: '选择模型' })).toBeDisabled();
   const models = review.getByRole('list', { name: '下次派发' }).getByRole('listitem');
-  await expect.soft(models).toHaveText(['claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium'], { timeout: 1500 });
+  await expect.soft(models).toHaveText(['Opus 5.5 · Claude Code · 思考 高', 'GLM 5.3 · zai · 思考 中'], { timeout: 1500 });
   if (await models.count() === 2) {
     const [first, second] = await Promise.all([models.first().boundingBox(), models.last().boundingBox()]);
     expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
