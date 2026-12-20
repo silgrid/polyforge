@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { viteHarness } from './vite-harness.ts';
 const home = '/workspace/polyforge';
 type Json = Record<string, unknown>;
@@ -9,9 +10,11 @@ const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 
 
 type FakeLane = { name: string; builtin: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>;
   update?: { hash: string; versionLabel: string } };
+type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; createdAt: string;
+  files: Record<string, string>; hash: string; headerHint?: any };
 type FakeOptions = { noLanes?: boolean; projects?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
   catalog?: Json[] | 'offline'; install?: 'half-once' | 'offline'; removeConflictOnce?: boolean;
-  builtinConflictOnce?: boolean;
+  builtinConflictOnce?: boolean; writeConflictTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   analyses?: { starts: Json[]; existing?: Json[]; then?: Json } };
 async function fakeHost(page: Page, options: FakeOptions = {}) {
   const bodies: { path: string; method: string; body: Json }[] = [];
@@ -42,6 +45,48 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
     hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, ...(lane.update ? { update: lane.update } : {}) });
+  const copies = new Map<string, FakeCopy>();
+  let copySerial = 0;
+  const hashFiles = (files: Record<string, string>) => 'sha256:' + createHash('sha256')
+    .update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
+  const yamlField = (yaml: string, key: string) => {
+    const line = new RegExp(`^${key}:\\s*(.*)$`, 'm').exec(yaml)?.[1]?.trim() ?? '';
+    if (line.startsWith('"')) { try { const value: unknown = JSON.parse(line); if (typeof value === 'string') return value; } catch { /* raw */ } }
+    return line;
+  };
+  const laneMd = (laneNameValue: string, summary: string, original: string | undefined) => {
+    const raw = original ?? '';
+    const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(raw);
+    const body = match ? raw.slice(match[0].length) : raw;
+    return `---\nformat: 1\nlane: ${JSON.stringify(laneNameValue)}\nsummary: ${JSON.stringify(summary)}\n---\n${body}`;
+  };
+  const parseCopy = (copy: FakeCopy) => {
+    const md = copy.files['LANE.md'] ?? '';
+    const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md);
+    if (!match) return { header: null as any, errors: ['LANE.md 需要 --- 包围的 YAML 头'], name: undefined as string | undefined, summary: undefined as string | undefined };
+    const yaml = match[1]!, errors: string[] = [];
+    if (!/^format:\s*1\s*$/m.test(yaml)) errors.push('LANE.md 格式错误：需要 format: 1');
+    const lane = yamlField(yaml, 'lane'), summary = yamlField(yaml, 'summary');
+    if (!lane) errors.push('LANE.md 格式错误：lane');
+    if (!summary) errors.push('LANE.md 格式错误：summary');
+    if (/^steps:\s*\[\]\s*$/m.test(yaml)) errors.push('LANE.md 格式错误：steps');
+    const prev = copy.headerHint;
+    const header = errors.length ? null : { format: 1, lane, summary,
+      ...(prev ? { max_rework: prev.max_rework, acceptance: prev.acceptance, exclusive: prev.exclusive, branch: prev.branch, fits: prev.fits, params: prev.params } : {}),
+      steps: prev?.steps ?? [{ id: 'work', run: 'session' }] };
+    return { header, errors, name: lane || undefined, summary: summary || undefined };
+  };
+  const copyView = (copy: FakeCopy) => {
+    const parsed = parseCopy(copy);
+    return { id: copy.id, kind: copy.kind, baseHash: copy.baseHash,
+      ...(copy.lastSavedName !== undefined ? { lastSavedName: copy.lastSavedName } : {}), createdAt: copy.createdAt,
+      files: copy.files, header: parsed.header, errors: parsed.errors,
+      ...(parsed.name !== undefined ? { name: parsed.name } : {}), ...(parsed.summary !== undefined ? { summary: parsed.summary } : {}),
+      hash: copy.hash };
+  };
+  const nameUsed = (name: string, exceptId?: string) => lanes.has(name)
+    || [...copies.values()].some(copy => copy.id !== exceptId && parseCopy(copy).name === name);
+  let writeConflicts = options.writeConflictTimes ?? 0, discardPendingDone = false, saveConflictDone = false;
   let halfDone = false, conflictDone = false, builtinConflictDone = false;
   await page.route('**/api/**', async route => {
     const request = route.request();
@@ -66,6 +111,97 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     if (pathname === '/api/lanes/read') {
       const lane = lanes.get(searchParams.get('name') ?? '');
       return lane ? send(readOf(lane)) : send({ error: 'lane not found' }, 404);
+    }
+    if (pathname === '/api/lanes/copies' && method === 'GET') {
+      return send({ copies: [...copies.values()].map(copy => { const { files: _files, header: _header, ...summary } = copyView(copy); return summary; }) });
+    }
+    if (pathname === '/api/lanes/copies' && method === 'POST') {
+      const kind = body.kind, name = String(body.name ?? ''), source = body.source === undefined ? undefined : String(body.source);
+      if (kind === 'edit') {
+        const sourceName = source ?? name, lane = lanes.get(sourceName);
+        if (!lane) return send({ error: `lane ${sourceName} is not installed`, code: 'lane-not-found' }, 404);
+        if (lane.builtin) return send({ error: `built-in lane ${sourceName} is read-only`, code: 'lane-builtin-readonly' }, 403);
+        const existing = [...copies.values()].find(copy => copy.kind === 'edit' && copy.lastSavedName === sourceName);
+        if (existing) return send(copyView(existing));
+        const files = { ...lane.files, 'LANE.md': laneMd(sourceName, lane.header.summary, lane.files['LANE.md']) };
+        const hash = hashFiles(files);
+        const copy: FakeCopy = { id: `wf_${(++copySerial).toString(16).padStart(16, '0')}`, kind: 'edit', baseHash: hash,
+          lastSavedName: sourceName, createdAt: new Date().toISOString(), files, hash, headerHint: lane.header };
+        copies.set(copy.id, copy); return send(copyView(copy));
+      }
+      if (kind === 'clone') {
+        if (!name) return send({ error: 'lane name must be a string', code: 'lane-invalid' }, 422);
+        if (!source || !lanes.has(source)) return send({ error: `lane ${String(source)} is not installed`, code: 'lane-not-found' }, 404);
+        if (nameUsed(name)) return send({ error: `lane ${name} already exists`, code: 'lane-name-conflict' }, 409);
+        const src = lanes.get(source)!; const copied = { ...src.files };
+        const summary = typeof body.summary === 'string' ? body.summary : undefined;
+        copied['LANE.md'] = laneMd(name, summary ?? src.header.summary, src.files['LANE.md']);
+        const hash = hashFiles(copied);
+        const copy: FakeCopy = { id: `wf_${(++copySerial).toString(16).padStart(16, '0')}`, kind: 'clone', baseHash: src.hash,
+          createdAt: new Date().toISOString(), files: copied, hash, headerHint: { ...src.header, lane: name, ...(summary !== undefined ? { summary } : {}) } };
+        copies.set(copy.id, copy); return send(copyView(copy));
+      }
+      if (kind === 'new') {
+        if (!name) return send({ error: 'lane name must be a string', code: 'lane-invalid' }, 422);
+        if (nameUsed(name)) return send({ error: `lane ${name} already exists`, code: 'lane-name-conflict' }, 409);
+        const summary = typeof body.summary === 'string' ? body.summary : '';
+        const files = { 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps: []\n---\n` };
+        const hash = hashFiles(files);
+        const copy: FakeCopy = { id: `wf_${(++copySerial).toString(16).padStart(16, '0')}`, kind: 'new', baseHash: hash,
+          createdAt: new Date().toISOString(), files, hash };
+        copies.set(copy.id, copy); return send(copyView(copy));
+      }
+      return send({ error: 'Expected copy kind', code: 'lane-invalid' }, 422);
+    }
+    const copyMatch = pathname.match(/^\/api\/lanes\/copies\/(wf_[0-9a-f]+)$/);
+    if (copyMatch) {
+      const copy = copies.get(copyMatch[1]!);
+      if (!copy) return send({ error: 'copy not found', code: 'lane-not-found' }, 404);
+      if (method === 'GET') return send(copyView(copy));
+      if (method === 'PUT') {
+        if (writeConflicts > 0) {
+          writeConflicts--;
+          return send({ error: `workflow copy ${copy.id} changed since it was read`, code: 'lane-conflict' }, 409);
+        }
+        if (typeof body.path !== 'string' || typeof body.content !== 'string') return send({ error: 'copy write requires path and content', code: 'lane-invalid' }, 422);
+        if (body.ifHash !== undefined && body.ifHash !== copy.hash) {
+          return send({ error: `workflow copy ${copy.id} changed since it was read`, code: 'lane-conflict' }, 409);
+        }
+        copy.files[body.path] = body.content;
+        const parsed = parseCopy(copy);
+        if (parsed.header) copy.headerHint = parsed.header;
+        copy.hash = hashFiles(copy.files);
+        return send(copyView(copy));
+      }
+      if (method === 'DELETE') {
+        if (options.discardPendingOnce && !discardPendingDone) {
+          discardPendingDone = true;
+          return send({ error: `工作流副本 ${copy.id} 待完成保存，请先重跑保存或删除`, code: 'lane-conflict' }, 409);
+        }
+        copies.delete(copy.id); return send({ ok: true });
+      }
+    }
+    const saveMatch = pathname.match(/^\/api\/lanes\/copies\/(wf_[0-9a-f]+)\/save$/);
+    if (saveMatch && method === 'POST') {
+      const copy = copies.get(saveMatch[1]!);
+      if (!copy) return send({ error: 'copy not found', code: 'lane-not-found' }, 404);
+      if (options.saveConflictOnce && !saveConflictDone) {
+        saveConflictDone = true;
+        return send({ error: `工作流副本 ${copy.id} 待完成保存，请先重跑保存或删除`, code: 'lane-conflict' }, 409);
+      }
+      const parsed = parseCopy(copy);
+      if (!parsed.header) return send({ error: parsed.errors.join('；'), code: 'lane-invalid' }, 422);
+      const name = parsed.header.lane;
+      if (nameUsed(name, copy.id) && name !== copy.lastSavedName) {
+        return send({ error: `lane ${name} already exists`, code: 'lane-name-conflict' }, 409);
+      }
+      const oldName = copy.lastSavedName;
+      const previous = (oldName ? lanes.get(oldName) : undefined) ?? lanes.get(name);
+      if (oldName && oldName !== name) lanes.delete(oldName);
+      const label = previous && /^\d+$/.test(previous.versionLabel) ? String(Number(previous.versionLabel) + 1) : '1';
+      const lane: FakeLane = { name, builtin: false, versionLabel: label, hash: copy.hash, header: parsed.header, files: { ...copy.files } };
+      lanes.set(name, lane); copy.lastSavedName = name; copy.baseHash = copy.hash; copy.headerHint = parsed.header;
+      return send(readOf(lane));
     }
     if (pathname === '/api/lanes/seeds') {
       const dev = lanes.get('develop'), fresh = lanes.get('newseed');
@@ -401,7 +537,7 @@ test('the editor page opens the workflow session of its copy and renders it thro
 test.describe('on a phone, workflows are read-only single column with back', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
   test('list, detail graph, analysis only, back; no write actions', async ({ page }, info) => {
-    await fakeHost(page); await page.goto(url);
+    const { bodies } = await fakeHost(page); await page.goto(url);
     await expect(page.getByRole('button', { name: /^(新建|安装工作流…)$/ })).toHaveCount(0); await list(page).getByRole('button', { name: /^develop/ }).click();
     await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
     await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
@@ -410,5 +546,151 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
     await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
+    expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
   });
+});
+
+const editor = (page: Page) => page.getByRole('region', { name: '工作流编辑页' });
+const detailPane = (page: Page) => page.getByRole('region', { name: '工作流详情' });
+async function waitBody(ms = 250) { await new Promise(resolve => setTimeout(resolve, ms)); }
+
+test('workflow copy entries: built-in only clone; new raw view; edit autosaves; save confirms diff and refreshes list', async ({ page }) => {
+  const { bodies } = await fakeHost(page);
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^develop/ }).click();
+  await expect(detailPane(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
+  await expect(detailPane(page).getByRole('button', { name: '克隆并编辑' })).toBeVisible();
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await expect(detailPane(page).getByRole('button', { name: '编辑', exact: true })).toBeVisible();
+  await expect(detailPane(page).getByRole('button', { name: '克隆并编辑' })).toBeVisible();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor(page)).toBeVisible();
+  const name = editor(page).getByRole('textbox', { name: '工作流名称' });
+  await expect(name).toHaveValue('team-review');
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await expect(summary).toHaveValue('检查');
+  await expect(editor(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  await summary.fill('新检查');
+  await expect.poll(() => bodies.filter(item => item.path.startsWith('/api/lanes/copies/') && item.method === 'PUT').length).toBeGreaterThan(0);
+  const put = bodies.filter(item => item.method === 'PUT').at(-1)!;
+  expect(put.body.path).toBe('LANE.md');
+  expect(String(put.body.content)).toContain('新检查');
+  expect(put.body.ifHash).toBeTruthy();
+  await expect(editor(page).getByText('有未保存改动')).toBeVisible();
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  const saveDialog = page.getByRole('dialog');
+  await expect(saveDialog).toContainText('保存前确认副本相对正式版本的差异');
+  await expect(saveDialog.getByRole('list', { name: '保存差异' })).toContainText('说明：检查 → 新检查');
+  await saveDialog.getByRole('button', { name: '确认保存' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(detailPane(page)).toContainText('v4');
+
+  await page.getByRole('button', { name: '新建' }).click();
+  const newDialog = page.getByRole('dialog', { name: '新建工作流' });
+  await newDialog.getByRole('textbox', { name: '名称' }).fill('fresh-lane');
+  await newDialog.getByRole('button', { name: '创建副本' }).click();
+  await expect(editor(page)).toBeVisible();
+  await expect(editor(page).getByText('LANE.md 头部解析失败')).toBeVisible();
+  const raw = editor(page).getByRole('textbox', { name: 'LANE.md 原文' });
+  await expect(raw).toBeVisible();
+  await raw.fill(`---\nformat: 1\nlane: fresh-lane\nsummary: 新流程\nsteps:\n  - id: work\n    run: session\n---\n正文\n`);
+  await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toHaveValue('fresh-lane');
+  await editor(page).getByRole('button', { name: '‹ 工作流' }).click();
+  await expect(editor(page)).toHaveCount(0);
+
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '克隆并编辑' }).click();
+  const cloneDialog = page.getByRole('dialog');
+  const cloneName = cloneDialog.getByRole('textbox', { name: '名称' });
+  await cloneName.fill('develop');
+  await cloneDialog.getByRole('button', { name: '创建副本' }).click();
+  await expect(cloneDialog.getByRole('alert')).toContainText('already exists');
+  await cloneName.fill('team-review-copy');
+  await cloneDialog.getByRole('button', { name: '创建副本' }).click();
+  await expect(editor(page)).toBeVisible();
+  await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toHaveValue('team-review-copy');
+});
+
+test('copy editor locks while session busy, rereads after, handles conflicts latest/overwrite, save failure and discard pending save', async ({ page }) => {
+  const { bodies } = await fakeHost(page, { writeConflictTimes: 2, discardPendingOnce: true, saveConflictOnce: true });
+  let copyReads = 0;
+  page.on('request', request => {
+    if (request.method() === 'GET' && /\/api\/lanes\/copies\/wf_/.test(request.url())) copyReads++;
+  });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor(page)).toBeVisible();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await expect(summary).toHaveValue('检查');
+  await page.evaluate(() => (window as unknown as { __wfSetSessionStatus?: (next: object) => void }).__wfSetSessionStatus?.({ running: true }));
+  await expect(editor(page).getByText('工作流会话回复中 · 编辑已锁定')).toBeVisible();
+  await expect(summary).toBeDisabled();
+  await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  const beforeReads = copyReads;
+  await page.evaluate(() => (window as unknown as { __wfSetSessionStatus?: (next: object) => void }).__wfSetSessionStatus?.({ running: false }));
+  await expect(editor(page).getByText('无未保存改动')).toBeVisible();
+  await expect.poll(() => copyReads).toBeGreaterThan(beforeReads);
+
+  await summary.fill('冲突一');
+  await expect(editor(page).getByText('复制副本写入后与预期不符', { exact: false })).toHaveCount(0);
+  await expect(editor(page).getByText(/冲突：/)).toBeVisible();
+  await editor(page).getByRole('button', { name: '载入最新' }).click();
+  await expect(summary).toHaveValue('检查');
+  await summary.fill('冲突二');
+  await expect(editor(page).getByText(/冲突：/)).toBeVisible();
+  await editor(page).getByRole('button', { name: '覆盖' }).click();
+  await expect(editor(page).getByText(/冲突：/)).toHaveCount(0);
+  await expect(summary).toHaveValue('冲突二');
+  const overwrite = bodies.filter(item => item.method === 'PUT' && !('ifHash' in item.body)).at(-1);
+  expect(overwrite?.body.path).toBe('LANE.md');
+
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '确认保存' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('待完成保存');
+  await dialog.getByRole('button', { name: '取消' }).click();
+
+  await editor(page).getByRole('button', { name: '放弃改动' }).click();
+  dialog = page.getByRole('dialog', { name: '放弃改动？' });
+  await dialog.getByRole('button', { name: '放弃改动' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('待完成保存');
+  await expect(dialog.getByText('请先重新保存或删除工作流')).toBeVisible();
+  await dialog.getByRole('button', { name: '放弃改动' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(list(page).getByRole('button', { name: /^team-review/ })).toBeVisible();
+});
+
+test('narrow desktop width is read-only: no edit entries, no openCopy or ensureSession', async ({ page }) => {
+  await page.setViewportSize({ width: 850, height: 900 });
+  const { bodies } = await fakeHost(page);
+  await page.goto(`${url}?edit=wf_0123456789abcdef`);
+  await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(新建|编辑|克隆并编辑)$/ })).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
+  expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
+});
+
+
+test('App composition: the workflow editor renders the real SessionPanel through renderSession and sends a prompt', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流' }).click();
+  const laneList = page.getByRole('navigation', { name: '工作流列表' });
+  await expect(laneList.getByRole('button', { name: /^demo/ })).toBeVisible();
+  await laneList.getByRole('button', { name: /^demo/ }).click();
+  await page.getByRole('region', { name: '工作流详情' }).getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = page.getByRole('region', { name: '工作流编辑页' });
+  await expect(editor).toBeVisible();
+  const composer = editor.getByRole('textbox', { name: '消息', exact: true });
+  await expect(composer).toBeVisible();
+  await expect(editor.getByText('工作流编辑会话', { exact: true }).first()).toBeVisible();
+  await composer.fill('请补充 review 步骤');
+  await composer.press('Enter');
+  await expect(editor.getByText('请补充 review 步骤')).toBeVisible();
 });

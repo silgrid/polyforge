@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, type LaneEntry } from '@polyforge/contract';
 import { isBuiltin } from '@polyforge/ui';
-import { WorkflowEditor, type EnsureWorkflowSession, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
+import { WorkflowEditor, type EnsureWorkflowSession, type PollWorkflowSessionStatus, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { Button, EmptyState, ErrorDetail, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
+import { Button, Dialog, EmptyState, ErrorDetail, Field, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
 import { pageLanes } from '../lanes.ts';
 import { LaneAnalysisDialog } from '../workflow-analysis.tsx';
 import { WorkflowDetail, entryVersion, useWorkflowModels, type DetailState } from '../workflow-detail.tsx';
@@ -15,10 +15,11 @@ function useNarrow(limit = 900) {
     update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update);
   }, [limit]); return narrow;
 }
-export function WorkflowPage({ initialWorkspace, revision, blocked, initialEditor, ensureSession, renderSession, ...actions }: ScopeActions & {
+export function WorkflowPage({ initialWorkspace, revision, blocked, initialEditor, ensureSession, renderSession, sessionStatus, ...actions }: ScopeActions & {
   initialWorkspace?: string; revision?: number; blocked?: string;
   /** The edit copy opened at once (the edit flows open the same state). */
   initialEditor?: WorkflowEditorPlace; ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
+  sessionStatus?: PollWorkflowSessionStatus;
 }) {
   const scope = useScope({ workspace: initialWorkspace }, 'pair', !blocked, revision); const workspace = scope.workspace?.path ?? '';
   const project = scope.option?.project ?? ''; const profile = scope.option?.profile;
@@ -34,6 +35,8 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, initialEdito
   const [readTick, setReadTick] = useState(0); const [installOpen, setInstallOpen] = useState(false);
   const [analysisName, setAnalysisName] = useState<string>();
   const [editor, setEditor] = useState<WorkflowEditorPlace | undefined>(() => readOnly ? undefined : initialEditor);
+  const [entryError, setEntryError] = useState('');
+  const [entryDialog, setEntryDialog] = useState<{ kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean }>();
   const loadedKey = useRef('');
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
@@ -78,6 +81,33 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, initialEdito
     await client.remove(selectedEntry.name, { ifHash });
     setSelectedName(neighbor); setReloadTick(value => value + 1);
   }
+  function openEntryDialog(kind: 'new' | 'clone', source?: string) {
+    setEntryError('');
+    setEntryDialog({ kind, ...(source ? { source } : {}), name: source ? `${source}-copy` : '', summary: '' });
+  }
+  async function editEntry(name: string) {
+    if (!client || readOnlyRef.current) return;
+    setEntryError('');
+    try {
+      const copy = await client.openCopy({ kind: 'edit', name });
+      setEditor({ copyId: copy.id, title: `编辑 ${name}`, harness: 'pi' });
+    } catch (error) { setEntryError(errorText(error)); }
+  }
+  async function submitEntryDialog() {
+    if (!client || !entryDialog || entryDialog.busy) return;
+    const name = entryDialog.name.trim();
+    if (!name) { setEntryDialog({ ...entryDialog, error: '请输入名称。' }); return; }
+    setEntryDialog({ ...entryDialog, busy: true, error: undefined });
+    try {
+      const copy = await client.openCopy({ kind: entryDialog.kind, name,
+        ...(entryDialog.source ? { source: entryDialog.source } : {}),
+        ...(entryDialog.summary.trim() ? { summary: entryDialog.summary.trim() } : {}) });
+      setEntryDialog(undefined);
+      setEditor({ copyId: copy.id, title: `${entryDialog.kind === 'new' ? '新建' : '克隆'} ${name}`, harness: 'pi' });
+    } catch (error) {
+      setEntryDialog(current => current && ({ ...current, busy: false, error: errorText(error) }));
+    }
+  }
   const page = <main className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
     <div className="work-content wf-content">
       {blocked ? <EmptyState actions={actions.configure && <Button onClick={actions.configure.run}>{actions.configure.label}</Button>}>{blocked}</EmptyState>
@@ -88,14 +118,18 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, initialEdito
           : !workspace || scope.status.kind === 'error' || !client ? <ScopeState scope={scope} {...actions} />
           : editor && !readOnly ? <WorkflowEditor key={`${scope.key}:${editor.copyId}`} title={editor.title} copyId={editor.copyId}
               harness={editor.harness} workspace={workspace} project={project} profile={profile}
-              ensureSession={ensureSession} renderSession={renderSession}
+              ensureSession={ensureSession} renderSession={renderSession} client={client} sessionStatus={sessionStatus}
+              onSaved={() => { setEditor(undefined); setReloadTick(value => value + 1); }}
+              onDiscarded={() => { setEditor(undefined); setReloadTick(value => value + 1); }}
               onBack={() => { setEditor(undefined); setReloadTick(value => value + 1); }} />
           : <>
             <header className="work-page-head wf-head">
               <h1>工作流</h1>
               <span className="wf-count" aria-label={`已安装 ${list.entries.length} 条`}>{list.entries.length}</span>
+              {!readOnly && <Button kind="primary" onClick={() => openEntryDialog('new')}>新建</Button>}
               <ScopePicker scope={scope}/>
             </header>
+            {entryError && <p className="wf-error" role="alert">{entryError}</p>}
             <div className={`wf-layout${selectedName ? ' has-selection' : ''}`}>
               <nav className="wf-list" aria-label="工作流列表">
                 <input type="search" aria-label="搜索工作流" placeholder="搜索工作流" value={query}
@@ -128,7 +162,8 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, initialEdito
                 canAnalyze={places.length > 0} showBack={readOnly} onBack={() => setSelectedName(undefined)}
                 onRetry={() => setReadTick(value => value + 1)}
                 onReloadList={() => { setReloadTick(value => value + 1); setReadTick(value => value + 1); }}
-                onAnalyze={() => setAnalysisName(selectedEntry.name)} onUpdate={updateEntry} onDelete={deleteEntry}/>
+                onAnalyze={() => setAnalysisName(selectedEntry.name)} onEdit={() => void editEntry(selectedEntry.name)}
+                onClone={() => openEntryDialog('clone', selectedEntry.name)} onUpdate={updateEntry} onDelete={deleteEntry}/>
                 : <section className="wf-detail-empty" aria-label="工作流详情"><p className="wf-muted">从安装入口安装工作流</p></section>}
             </div>
           </>}
@@ -139,6 +174,22 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, initialEdito
         onClose={() => { setInstallOpen(false); setReloadTick(value => value + 1); }}/>}
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly}
         onClose={() => setAnalysisName(undefined)}/>}
+      {entryDialog && <Dialog title={entryDialog.kind === 'new' ? '新建工作流' : `克隆 ${entryDialog.source ?? ''}`}
+        size="small" onClose={() => { if (!entryDialog.busy) setEntryDialog(undefined); }} onSubmit={() => void submitEntryDialog()}
+        footer={<>
+          <Button disabled={entryDialog.busy} onClick={() => setEntryDialog(undefined)}>取消</Button>
+          <Button type="submit" kind="primary" busy={entryDialog.busy}>创建副本</Button>
+        </>}>
+        <Field label="名称">
+          <input aria-label="名称" disabled={entryDialog.busy} value={entryDialog.name}
+            onChange={event => setEntryDialog({ ...entryDialog, name: event.target.value })}/>
+        </Field>
+        <Field label="说明（可选）">
+          <input aria-label="说明（可选）" disabled={entryDialog.busy} value={entryDialog.summary}
+            onChange={event => setEntryDialog({ ...entryDialog, summary: event.target.value })}/>
+        </Field>
+        {entryDialog.error && <p className="wf-error" role="alert">{entryDialog.error}</p>}
+      </Dialog>}
     </>}
   </main>; return page;
 }

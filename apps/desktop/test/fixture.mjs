@@ -344,6 +344,13 @@ export function createFixture({ tls, assets } = {}) {
   // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
+  let fixtureLaneCopy = null;
+  const fixtureLaneHash = (files) => 'sha256:' + createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
+  const fixtureLaneFiles = (name, summary) => ({ 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps:\n  - id: work\n    run: session\n---\n正文\n` });
+  const fixtureLane = () => ({ name: 'demo', source: 'workspace', version: 0, hash: fixtureLaneHash(fixtureLaneFiles('demo', '演示流程')),
+    builtin: false, readonly: false, versionLabel: '1', header: { format: 1, lane: 'demo', summary: '演示流程', steps: [{ id: 'work', run: 'session' }] } });
+  const fixtureCopyView = () => fixtureLaneCopy && { ...fixtureLaneCopy, header: fixtureLane().header, errors: [],
+    name: 'demo', summary: '演示流程' };
   let previewPorts; // 端口's list (GET /api/preview/ports, packages/files/src/preview.ts): `previewPorts`, none by default
   // Ports whose dev server does not answer: the host's 502 page with its pf-preview-error marker (`previewDown`, PORTS);
   // ports the host refuses (`previewDenied`: another user's, the host's own): its 403 page. A port in neither and not in
@@ -423,6 +430,7 @@ export function createFixture({ tls, assets } = {}) {
     detachable = new Map();
     // The page's saved UI state, like the workstation's client-state.json; `clientState` seeds it.
     clientState = structuredClone(options.clientState ?? {});
+    fixtureLaneCopy = null;
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
     // The next prompt's runtime fails to start (host.ts dispatch): the host takes the prompt and runs the turn, echoes
@@ -1237,6 +1245,42 @@ export function createFixture({ tls, assets } = {}) {
             runningSessionIds: [...rows.values()].filter(row => !row.kind && row.running).map(row => row.id),
             awaitingSessionIds: [...rows.values()].filter(row => !row.kind && row.awaiting).map(row => row.id),
           });
+        }
+        if (pathname === '/api/lanes' && method === 'GET') {
+          const lane = fixtureLane();
+          return json(response, { lanes: [{ ...lane, header: lane.header }] });
+        }
+        if (pathname === '/api/lanes/read' && method === 'GET') {
+          const lane = fixtureLane();
+          return json(response, { files: fixtureLaneFiles(lane.name, lane.header.summary), header: lane.header,
+            pin: { source: 'workspace', name: lane.name, version: 0, hash: lane.hash }, hash: lane.hash,
+            builtin: false, readonly: false, versionLabel: lane.versionLabel });
+        }
+        if (pathname === '/api/lanes/copies' && method === 'GET') return json(response, { copies: fixtureLaneCopy ? [fixtureLaneCopy] : [] });
+        if (pathname === '/api/lanes/copies' && method === 'POST') {
+          const name = String(input?.name ?? 'demo'), summary = typeof input?.summary === 'string' ? input.summary : '演示流程';
+          const files = fixtureLaneFiles(name, summary);
+          fixtureLaneCopy = { id: 'wf_0123456789abcdef', kind: input?.kind ?? 'edit', baseHash: fixtureLaneHash(files),
+            createdAt: new Date().toISOString(), lastSavedName: input?.kind === 'edit' ? 'demo' : undefined, files, hash: fixtureLaneHash(files) };
+          return json(response, fixtureCopyView());
+        }
+        const fixtureCopyMatch = /^\/api\/lanes\/copies\/(wf_[0-9a-f]+)$/.exec(pathname);
+        if (fixtureCopyMatch) {
+          if (!fixtureLaneCopy) return json(response, { error: 'copy not found' }, 404);
+          if (method === 'GET') return json(response, fixtureCopyView());
+          if (method === 'PUT') {
+            if (input?.ifHash !== undefined && input.ifHash !== fixtureLaneCopy.hash) return json(response, { error: 'changed since read', code: 'lane-conflict' }, 409);
+            fixtureLaneCopy.files[String(input.path)] = String(input.content);
+            fixtureLaneCopy.hash = fixtureLaneHash(fixtureLaneCopy.files);
+            return json(response, fixtureCopyView());
+          }
+          if (method === 'DELETE') { fixtureLaneCopy = null; return json(response, { ok: true }); }
+        }
+        if (/^\/api\/lanes\/copies\/wf_[0-9a-f]+\/save$/.test(pathname) && method === 'POST') {
+          const lane = fixtureLane();
+          return json(response, { files: fixtureLaneCopy?.files ?? fixtureLaneFiles(lane.name, lane.header.summary), header: lane.header,
+            pin: { source: 'workspace', name: lane.name, version: 0, hash: lane.hash }, hash: lane.hash,
+            builtin: false, readonly: false, versionLabel: '2' });
         }
         if (pathname === '/api/lanes/sessions' && method === 'POST') {
           const copyId = input?.id;

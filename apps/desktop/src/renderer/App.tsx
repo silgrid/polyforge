@@ -291,6 +291,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
             revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
+            sessionStatus={connection ? id => call(transport, 'status', { key: connection.key, id }) : undefined}
             renderSession={(session) => connection && <SessionPanel transport={transport} connection={connection} sessionId={session.id}
               session={{ ...session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
