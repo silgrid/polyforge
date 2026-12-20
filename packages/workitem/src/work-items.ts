@@ -9,7 +9,7 @@ import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
-import { failure, line, PfError } from '@polyforge/kernel';
+import { failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileToReady } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
 
@@ -223,17 +223,9 @@ function pfMessage(result: Run): string | undefined {
 }
 
 /** A well-formed text cut to at most `maxBytes` of UTF-8 on a code point boundary. */
-function byteCapped(value: string, maxBytes: number): string {
-  if (Buffer.byteLength(value) <= maxBytes) return value;
-  const bytes = Buffer.from(value);
-  let end = maxBytes;
-  while ((bytes[end] & 0xc0) === 0x80) end--;
-  return bytes.toString('utf8', 0, end);
-}
-
 export function cappedText(value: unknown, maxBytes: number): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed() || textControls.test(value)) return;
-  return byteCapped(value, maxBytes);
+  return utf8Prefix(value, maxBytes);
 }
 
 function slugInProject(value: unknown, project: string): value is string {
@@ -597,7 +589,7 @@ function selectorParam(value: string | null, max: number): string | undefined {
 /** A transcript text field: well-formed, capped by bytes on a code point boundary. */
 function transcriptText(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed()) return;
-  return byteCapped(value, transcriptFieldCap);
+  return utf8Prefix(value, transcriptFieldCap);
 }
 
 /** One `pf watch <wi> --transcript --json` answer, its fields kept by name and checked by shape. */
