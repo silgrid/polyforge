@@ -1,12 +1,12 @@
-import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { tailscaleCliPath, tailscaleSocket } from '@polyforge/host';
 import { OpError } from './operations.ts';
-import { accountPaths, command, node, sync, type Account, type Command } from './linux.ts';
-import type { SupervisedServices } from './supervisor.ts';
-import type { UninstallPlatform } from './uninstall.ts';
+import { accountPaths, command, node, type Account, type Command } from './linux.ts';
+import type { HostPaths, SupervisedServices } from './supervisor.ts';
+import { uninstallActions, type UninstallPlatform } from './uninstall.ts';
 
 export function darwinAccount(uid: number): Account {
   const { username: name, homedir: home } = userInfo();
@@ -55,40 +55,15 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
 }
 
 /** The Mac uninstall: no system files to remove. */
-export function darwinUninstallPlatform(account: Account, layout: ReturnType<typeof accountPaths>, version: string,
+export function darwinUninstallPlatform(account: Account, layout: HostPaths, version: string,
   cmd: Command = command, services = darwinServices(layout.state, cmd)): UninstallPlatform {
   const host = join(layout.state, 'host');
   const port = () => { try { return JSON.parse(readFileSync(join(host, 'host.json'), 'utf8')).port as number; } catch { return 30143; } };
-  const pf = async (action: 'pause' | 'resume') => {
-    // The host's own engine answers on the state directory's socket with the state directory's config (linux.ts).
-    const flags = ['--config', join(layout.state, 'config', 'config.toml'), '--socket', join(layout.state, 'engine', 'daemon.sock')];
-    const r = await cmd(join(layout.install, 'releases', version, 'bin/pf'), [...flags, '--json', action, '--host'], account.home);
-    const reply = (() => { try { return JSON.parse(r.stdout); } catch { return {}; } })();
-    if (r.code || reply?.paused !== (action === 'pause')) throw new OpError(`hostop-${action}-failed`);
-    return reply;
-  };
   return {
-    sleep,
-    async pause() {
-      if (!await services.isActive(port())) return true;
-      const { idle } = await pf('pause');
-      if (typeof idle !== 'boolean') throw new OpError('hostop-pause-failed');
-      return idle;
-    },
-    async resume() { if (await services.isActive(port())) await pf('resume'); },
-    async stop() {
-      writeFileSync(join(host, 'hold'), '', { flag: 'a', mode: 0o600 });
-      sync(host);
-      await services.stop(port());
-    },
+    ...uninstallActions(account, layout, version, cmd, services, port),
     async logout() {
       // The built-in node's own CLI over its socket; a stopped node or a missing binary only makes this a harmless failure.
       await cmd(tailscaleCliPath(layout.install), ['--socket', tailscaleSocket(layout.state), 'logout'], account.home);
     },
-    async removeFiles() {
-      rmSync(layout.entry, { force: true });
-      rmSync(layout.install, { recursive: true, force: true });
-    },
-    async removeState() { rmSync(layout.state, { recursive: true, force: true }); },
   };
 }
