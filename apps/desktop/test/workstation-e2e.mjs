@@ -1358,8 +1358,8 @@ async function run() {
     const watch = async () => (await engineCall(socket, 'GET', `/jobs/${localItem.id}/watch`)).json;
     await expect.poll(async () => {
       const events = await turns();
-      return [events.find(e => e.started)?.started, localItem.status, hubs.comments.length];
-    }, { timeout: 60_000 }).toEqual([localItem.id, 'paused', 1]);
+      return [events.find(e => e.started)?.started, localItem.status, hubs.comments.length, events.find(e => e.sent)?.question];
+    }, { timeout: 60_000 }).toEqual([localItem.id, 'paused', 1, stepQuestion]);
     assert.equal(localItem.lane_pin.name, 'fixture-lane');
     const paused = await watch();
     assert.equal(paused.job.status, 'needs_owner');
