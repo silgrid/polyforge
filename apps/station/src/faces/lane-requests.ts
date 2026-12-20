@@ -1,5 +1,5 @@
-import type { LaneChatInput, LaneDraftOpen, LaneDraftUpdate, LaneFiles, Operation } from '@polyforge/contract';
-import type { LaneErrorCode } from '@polyforge/workflow';
+import { laneOps, type LaneChatInput, type LaneDraftOpen, type LaneDraftUpdate, type LaneFiles, type Operation } from '@polyforge/contract';
+import type { createDraftService, LaneErrorCode, workflow } from '@polyforge/workflow';
 
 export class LaneRequestError extends Error {
   constructor(message: string) {
@@ -153,4 +153,64 @@ export function parseLaneBody(row: Operation, body: unknown, query: URLSearchPar
     return input as unknown as LaneBody;
   }
   throw new LaneRequestError(`Unsupported lane request: ${row.method} ${row.path}`);
+}
+
+export async function laneAnswer(row: Operation, input: {
+  lanes: ReturnType<typeof workflow>['lanes'];
+  scope: { workspace: string; project: string; profile: string };
+  payload: () => LaneBody;
+  name: (value: unknown) => string;
+  drafts: () => ReturnType<typeof createDraftService>;
+  draftId: string;
+  query: URLSearchParams;
+  chatSignal: () => AbortSignal;
+}): Promise<unknown> {
+  const { lanes, scope, payload, name, drafts, draftId, query, chatSignal } = input;
+  switch (row) {
+    case laneOps.list: return { lanes: await lanes.list() };
+    case laneOps.read: return await lanes.read(name(query.get('name')));
+    case laneOps.seeds: return { seeds: await lanes.seeds() };
+    case laneOps.catalog: {
+      const detail = catalogQuery(query);
+      if (!detail) return { lanes: await lanes.catalog() };
+      const catalog = lanes as typeof lanes & { catalogRead(name: string, version: number): Promise<unknown> };
+      return { detail: await catalog.catalogRead(detail.name, detail.version) };
+    }
+    case laneOps.write: {
+      const p = payload();
+      await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
+      return { ok: true };
+    }
+    case laneOps.remove: {
+      const p = payload();
+      await lanes.remove(name(p.name), { ifHash: name(p.ifHash) });
+      return { ok: true };
+    }
+    case laneOps.publish: return await lanes.publish(name(payload().name));
+    case laneOps.install: {
+      const p = payload();
+      return await lanes.install(name(p.name), p.version as number);
+    }
+    case laneOps.installBuiltin: {
+      const p = payload();
+      return await lanes.installBuiltin(name(p.name), {
+        seedHash: name(p.seedHash), expect: p.expect as 'installed' | 'absent',
+        ...(p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {}),
+      });
+    }
+    case laneOps.drafts: return { drafts: await drafts().list(scope) };
+    case laneOps.openDraft: return await drafts().open(scope, payload() as unknown as LaneDraftOpen);
+    case laneOps.readDraft: return await drafts().read(scope, draftId);
+    case laneOps.writeDraft:
+      return await drafts().update(scope, draftId, payload() as unknown as LaneDraftUpdate & { ifRevision: number });
+    case laneOps.deleteDraft:
+      await drafts().discard(scope, draftId, payload() as { ifRevision?: number });
+      return { ok: true };
+    case laneOps.saveDraft:
+      return await drafts().save(scope, draftId, payload() as { ifRevision: number });
+    case laneOps.applyProposal:
+      return await drafts().apply(scope, draftId, payload() as { ifRevision: number; proposalId: string });
+    case laneOps.chatDraft:
+      return await drafts().chat(scope, draftId, payload() as unknown as LaneChatInput, chatSignal());
+  }
 }
