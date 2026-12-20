@@ -11,7 +11,3 @@ export function workflowDraftCwd(workspace: string, id: string): string {
 export function workflowAccess(autonomy: Autonomy = 'full'): Access {
   return normalize({ autonomy, files: 'workspace', network: 'off' });
 }
-
-export function isWorkflowAccess(access: Access): boolean {
-  return access.files === 'workspace' && access.network === 'off';
-}

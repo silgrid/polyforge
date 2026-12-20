@@ -165,6 +165,11 @@ test('a paired device cannot open, drive or watch a workflow session; the host c
     headers: { cookie: device, origin: f.origin, 'content-type': 'application/json' },
     body: JSON.stringify({ channel: 'sh', type: 'open', session: made.sessionId, cols: 80, rows: 24 }) });
   assert.equal(shell.status, 403);
+  const topic = await fetch(`${f.origin}/api/stream/${deviceStream.id}/watch`, { method: 'POST',
+    headers: { cookie: device, origin: f.origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ channel: 'wf-topic', topics: [`session/${made.sessionId}`] }) });
+  assert.equal(topic.status, 403);
+  assert.equal((await topic.json() as { error: string }).error, '工作流会话只能在主机上打开。');
   deviceStream.close();
 
   const hostStream = await f.stream(f.cookie);
@@ -172,6 +177,10 @@ test('a paired device cannot open, drive or watch a workflow session; the host c
     headers: { cookie: f.cookie, origin: f.origin, 'content-type': 'application/json' },
     body: JSON.stringify({ channel: 'wf', session: made.sessionId }) });
   assert.equal(hostWatch.status, 200);
+  const hostTopic = await fetch(`${f.origin}/api/stream/${hostStream.id}/watch`, { method: 'POST',
+    headers: { cookie: f.cookie, origin: f.origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ channel: 'wf-topic', topics: [`session/${made.sessionId}`] }) });
+  assert.equal(hostTopic.status, 200);
   hostStream.close();
   const history = await f.get(`/api/sessions/${made.sessionId}`);
   assert.equal(history.status, 200);

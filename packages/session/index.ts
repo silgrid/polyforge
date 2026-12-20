@@ -25,10 +25,11 @@ import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
 import { createHarnessRegistry, type HarnessFactsTable } from './src/harness/registry.ts';
 import { workflowDraftCwd } from './src/workflow.ts';
+import { agyNetworkRefusal } from './src/access/antigravity.ts';
 
 export type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput, Runtime } from './src/adapters/types.ts';
 export type { Harness, Session, ButlerSessionKey, WorkflowSessionKey, SessionKind } from './src/store.ts';
-export type { WorkflowSessionEnsure, WorkflowSessionView } from '@polyforge/contract';
+export type { WorkflowSessionView } from '@polyforge/contract';
 export { SessionHost };
 export { isHarness, maxSessionTitle, validId, validTitle, validWorkflowKey } from './src/store.ts';
 export { forkSession, rewindSession } from './src/fork.ts';
@@ -90,7 +91,7 @@ export type { PiExtensionStatus } from './src/pi-extensions.ts';
 export { listPiForkAnchors, rewindPiSession } from './src/adapters/pi-fork.ts';
 export { claudeRewindPoint, listClaudeForkEntries } from './src/adapters/claude-fork.ts';
 export { SESSION_RULES, WORKFLOW_RULES, sessionRules } from './src/adapters/session-rules.ts';
-export { isWorkflowAccess, workflowAccess, workflowDraftCwd } from './src/workflow.ts';
+export { workflowAccess, workflowDraftCwd } from './src/workflow.ts';
 export { projectNotice } from './src/store.ts';
 export { subagentProjection } from './src/tool-projection.ts';
 export { steerPiSubagent } from './src/pi-steer.ts';
@@ -824,6 +825,11 @@ export function sessions(options: SessionOptions) {
     const key = workflowSessionKey(item);
     return key !== undefined && (wanted === undefined || wanted.has(key.workspace));
   }
+  function refuseWorkflowHarness(harness: Harness): void {
+    // Workflow sessions always lock network: off; agy refuses any permission point it cannot enforce.
+    const reason = harness === 'antigravity' ? agyNetworkRefusal('off') : undefined;
+    if (reason) throw refused(409, reason, { ok: false, outcome: 'refused' });
+  }
   function workspaceSet(value: unknown): ReadonlySet<string> | undefined {
     if (typeof value !== 'string' || !value) return undefined;
     const canonical = authorizedCwd('/', value);
@@ -837,6 +843,7 @@ export function sessions(options: SessionOptions) {
   async function ensureWorkflowSession(principal: Principal, input: Record<string, unknown>) {
     requireWorkflowHost(principal);
     if (!isHarness(input.harness)) throw refused(400, 'Expected a supported harness.');
+    refuseWorkflowHarness(input.harness);
     if (typeof input.workspace !== 'string' || typeof input.id !== 'string' || !workflowIdPattern.test(input.id)) {
       throw refused(400, 'Invalid workflow session binding.');
     }
@@ -853,17 +860,19 @@ export function sessions(options: SessionOptions) {
     if (!await bound()) throw refused(409, '工作流副本已不存在，会话未创建。', { ok: false, outcome: 'refused' });
     const existing = workflowSessionBy(workspace, input.id);
     if (existing) {
+      refuseWorkflowHarness(existing.harness);
       if (existing.archived) throw refused(409, '工作流会话已归档，不能继续使用。', { ok: false, outcome: 'refused' });
       return workflowInfo(existing);
     }
     const cwd = workflowDraftCwd(workspace, input.id);
-    const existed = existsSync(cwd);
+    if (!existsSync(cwd)) throw refused(409, '工作流副本已不存在，会话未创建。', { ok: false, outcome: 'refused' });
     if (!await harnessAvailable(input.harness)) throw refused(503, 'Session harness is unavailable.');
-    if (!await bound() || (existed && !existsSync(cwd))) {
+    if (!await bound() || !existsSync(cwd)) {
       throw refused(409, '工作流副本已不存在，会话未创建。', { ok: false, outcome: 'refused' });
     }
     const again = workflowSessionBy(workspace, input.id);
     if (again) {
+      refuseWorkflowHarness(again.harness);
       if (again.archived) throw refused(409, '工作流会话已归档，不能继续使用。', { ok: false, outcome: 'refused' });
       return workflowInfo(again);
     }
@@ -909,8 +918,11 @@ export function sessions(options: SessionOptions) {
     if (item.archived) return { ok: true, sessionId: item.id };
     if (sessionBusy(item.id)) throw refused(409, '会话正在运行，不能归档。', { ok: false, outcome: 'refused' });
     if (live.has(item.id)) await close(item.id);
-    store.update(item, { archived: true });
-    return { ok: true, sessionId: item.id };
+    const current = store.sessions.get(item.id);
+    if (!current) throw refused(404, 'Workflow session not found.', { ok: false, outcome: 'refused' });
+    if (sessionBusy(current.id)) throw refused(409, '会话正在运行，不能归档。', { ok: false, outcome: 'refused' });
+    if (!current.archived) store.update(current, { archived: true });
+    return { ok: true, sessionId: current.id };
   }
 
   /** DELETE /api/sessions/<id>: removes a session nobody used — no message, no history, nothing running. Its

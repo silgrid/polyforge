@@ -14,7 +14,7 @@ const idA = 'wf_0123456789abcdef';
 const idB = 'wf_fedcba9876543210';
 const idC = 'wf_1111222233334444';
 
-type Control = { prompts: string[]; starts: RuntimeInput[]; release?: () => void };
+type Control = { prompts: string[]; starts: RuntimeInput[]; release?: () => void; close?: () => void | Promise<void> };
 
 function adapterOf(control: Control): Adapter {
   return {
@@ -32,7 +32,7 @@ function adapterOf(control: Control): Adapter {
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
         async answer() { /* no dialogs */ },
-        close() { /* nothing to release */ },
+        async close() { await control.close?.(); },
       };
     },
   };
@@ -110,12 +110,13 @@ test('ensure opens one workflow session per copy, with the locked point, hidden 
 
 test('same-name rebuilds and clones open separate sessions with their own copies', async t => {
   const { workspace, service, copy } = await fixture(t);
+  const dirs = [copy(workspace, idA), copy(workspace, idB), copy(workspace, idC)];
   const first = await service.ensureWorkflowSession(owner, { workspace, id: idA, harness: 'pi' });
   const rebuilt = await service.ensureWorkflowSession(owner, { workspace, id: idB, harness: 'pi' });
   const clone = await service.ensureWorkflowSession(owner, { workspace, id: idC, harness: 'pi' });
   const ids = [first.sessionId, rebuilt.sessionId, clone.sessionId];
   assert.equal(new Set(ids).size, 3);
-  assert.deepEqual([first.cwd, rebuilt.cwd, clone.cwd], [copy(workspace, idA), copy(workspace, idB), copy(workspace, idC)]);
+  assert.deepEqual([first.cwd, rebuilt.cwd, clone.cwd], dirs);
   assert.deepEqual(new Set(service.workflowBindings(owner).map(row => row.id)), new Set([idA, idB, idC]));
 });
 
@@ -196,6 +197,40 @@ test('ensure returns 503 for an unavailable harness; a supplied binding check is
   bound = false;
   await assert.rejects(g.service.ensureWorkflowSession(owner, { workspace: g.workspace, id: idB, harness: 'pi' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 409);
+
+  // The binding turned false while the harness check waited, so the post-wait recheck refuses the create.
+  const gate = Promise.withResolvers<void>();
+  const answers = [true, false];
+  const h = await fixture(t, {
+    available: async () => { await gate.promise; return true; },
+    workflowBinding: async () => answers.shift() ?? false,
+  });
+  h.copy(h.workspace, idC);
+  const waiting = h.service.ensureWorkflowSession(owner, { workspace: h.workspace, id: idC, harness: 'pi' });
+  await new Promise(resolve => setImmediate(resolve));
+  gate.resolve();
+  await assert.rejects(waiting, (error: unknown) => error instanceof PfError && error.httpStatus === 409);
+  assert.equal(h.service.store.sessions.size, 0);
+
+  // Without a binding hook, a missing copy directory still refuses the create.
+  const missing = await fixture(t);
+  await assert.rejects(missing.service.ensureWorkflowSession(owner, { workspace: missing.workspace, id: idB, harness: 'pi' }),
+    (error: unknown) => error instanceof PfError && error.httpStatus === 409);
+  assert.equal(missing.service.store.sessions.size, 0);
+});
+
+test('ensure refuses antigravity because workflow sessions lock network off, including an existing binding', async t => {
+  const f = await fixture(t);
+  f.copy(f.workspace, idA);
+  await assert.rejects(f.service.ensureWorkflowSession(owner, { workspace: f.workspace, id: idA, harness: 'antigravity' }),
+    (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /Antigravity.*network: off/.test(error.detail));
+  assert.equal(f.service.store.sessions.size, 0);
+
+  const legacy = f.service.store.create('antigravity', f.copy(f.workspace, idB), undefined,
+    { kind: 'workflow', workflow: { workspace: f.workspace, id: idB } });
+  await assert.rejects(f.service.ensureWorkflowSession(owner, { workspace: f.workspace, id: idB, harness: 'pi' }),
+    (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /Antigravity.*network: off/.test(error.detail));
+  assert.equal(f.service.store.sessions.get(legacy.id)?.archived, undefined);
 });
 
 test('workflow permissions stay locked in the host, fork is refused, and edit-from-here stays available', async t => {
@@ -259,4 +294,32 @@ test('a busy workflow session refuses archive and holds its workspace; busyHolds
   assert.equal(service.busy(made.sessionId), false);
   assert.deepEqual(service.busyHolds(workspace), []);
   assert.deepEqual(await service.archiveWorkflowSession(owner, { workspace, id: idA }), { ok: true, sessionId: made.sessionId });
+});
+
+test('archive rechecks the session after awaiting close, so a turn restarted meanwhile refuses it', async t => {
+  const { workspace, service, copy, control } = await fixture(t);
+  copy(workspace, idA);
+  const made = await service.ensureWorkflowSession(owner, { workspace, id: idA, harness: 'pi' });
+  await service.resume(owner, { id: made.sessionId });
+  const gate = Promise.withResolvers<void>();
+  let closing = false;
+  control.close = async () => {
+    if (closing) return;
+    closing = true;
+    await gate.promise;
+  };
+  const archiving = service.archiveWorkflowSession(owner, { workspace, id: idA });
+  for (let i = 0; i < 20 && !closing; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(closing);
+  // During the close wait, another request opens a new host and starts a running turn.
+  const session = service.store.sessions.get(made.sessionId)!;
+  await command(service, owner, session, { type: 'resume' });
+  const running = service.turn(owner, { id: made.sessionId, text: 'hold' });
+  for (let i = 0; i < 20 && !control.release; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(control.release);
+  gate.resolve();
+  await assert.rejects(archiving, (error: unknown) => error instanceof PfError && error.httpStatus === 409);
+  assert.equal(service.store.sessions.get(made.sessionId)?.archived, undefined);
+  control.release();
+  await running;
 });

@@ -132,6 +132,9 @@ export function createEventStreams({ bus, active, device, session, host, shells,
       }
       const { topics, cursor } = selection(body.topics, body.since);
       if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
+      for (const topic of topics) {
+        if (topic.startsWith('session/')) refuseDeviceWorkflow(stream.token, session(topic.slice('session/'.length)));
+      }
       const unsubscribe = bus.subscribe(topics, cursor, event => {
         write(stream, { channel: name, event });
       }, () => {
