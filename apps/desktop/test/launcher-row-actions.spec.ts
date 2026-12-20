@@ -683,3 +683,92 @@ test('the check window prefills the saved SSH target and shows the port-aware ho
     await rm(cache, { recursive: true, force: true });
   }
 });
+
+test('the launcher mounts each dialog once while open and returns focus to its trigger on close', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-dialogs-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      const hostStatus = {
+        v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
+        supervisor: { running: false },
+        services: { aihub: { running: false }, station: { running: false } },
+        ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+        logs: { supervisor: '', station: '', aihub: '' },
+      };
+      Object.assign(window, { polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.40:8443', current: false,
+          status: 'offline', offlineReason: 'auth-expired' }],
+        manageWorkstation: async () => ({ host: '203.0.113.40', port: 22, user: 'root' }),
+        refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
+        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+        nativeSetup: {
+          identity: async () => ({ publicKey: 'ssh-ed25519 fixture', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
+          connect: async () => ({ ok: false, code: 'not-found', message: 'fixture' }),
+          close: async () => {},
+          action: async (_id: string, input: { action: string }) => {
+            if (input.action === 'poll') return { ok: true, progress: null };
+            if (input.action === 'status') return { ok: true, status: hostStatus };
+            if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [] } };
+            if (input.action === 'check-uninstall') return { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: [] } };
+            return { ok: true, progress: null };
+          },
+          check: async (_id: string, input: { action: string }) => input.action === 'close'
+            ? { ok: true } : { ok: true, status: hostStatus },
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    const clickAgain = (selector: string) => page.evaluate(value => {
+      document.querySelector<HTMLButtonElement>(value)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }, selector);
+
+    // The main SSH entry: a second click while the wizard is open mounts no second container, and closing restores focus.
+    const setup = page.locator('#native-setup');
+    await setup.click();
+    const wizard = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    await expect(wizard).toBeVisible();
+    await expect(setup).not.toHaveAttribute('data-busy', 'true');
+    await clickAgain('#native-setup');
+    await expect(page.locator('#native-setup-dialog')).toHaveCount(1);
+    await expect(page.getByRole('dialog', { name: '添加远程 Linux 主机' })).toHaveCount(1);
+    await wizard.getByLabel('关闭').click();
+    await expect(wizard).toHaveCount(0);
+    await expect(page.locator('#native-setup-dialog')).toHaveCount(0);
+    await expect(setup).toBeFocused();
+
+    // A saved row's 检查 and 管理（SSH） repaint one container each, then hand focus back to the row button.
+    const row = page.locator('#hosts li').filter({ hasText: 'box' });
+    const check = row.getByRole('button', { name: '检查', exact: true });
+    await check.click();
+    const checkDialog = page.getByRole('dialog', { name: '检查 box' });
+    await expect(checkDialog).toBeVisible();
+    await expect(check).not.toHaveAttribute('data-busy', 'true');
+    await check.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await expect(page.locator('#native-check-dialog')).toHaveCount(1);
+    await expect(page.getByRole('dialog', { name: '检查 box' })).toHaveCount(1);
+    await checkDialog.getByLabel('关闭').click();
+    await expect(checkDialog).toHaveCount(0);
+    await expect(page.locator('#native-check-dialog')).toHaveCount(0);
+    await expect(check).toBeFocused();
+
+    const manage = row.getByRole('button', { name: '管理（SSH）' });
+    await manage.focus();
+    await manage.press('Enter');
+    const manageDialog = page.getByRole('dialog', { name: '管理 box' });
+    await expect(manageDialog).toBeVisible();
+    await expect(manage).not.toHaveAttribute('data-busy', 'true');
+    await manage.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await expect(page.locator('#native-manage-dialog')).toHaveCount(1);
+    await expect(page.getByRole('dialog', { name: '管理 box' })).toHaveCount(1);
+    await manageDialog.getByLabel('关闭').click();
+    await expect(manageDialog).toHaveCount(0);
+    await expect(page.locator('#native-manage-dialog')).toHaveCount(0);
+    await expect(manage).toBeFocused();
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});

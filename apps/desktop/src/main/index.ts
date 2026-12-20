@@ -4,7 +4,7 @@ import {
   WebContentsView,
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -42,6 +42,7 @@ import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
 import { certSha256 } from './host-trust.ts';
 import { probeServerCertificate } from './certificate-probe.ts';
+import { certExpiryMonth } from '../shared/cert-expiry.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
@@ -308,11 +309,7 @@ function certView(cert: string | undefined): { fingerprint256: string; validTo?:
   if (cert === undefined) return undefined;
   const parsed = parseHostCert(cert);
   if (!parsed) return undefined;
-  let validTo: string | undefined;
-  try {
-    const date = new Date(new X509Certificate(parsed.pem).validTo);
-    if (!Number.isNaN(date.getTime())) validTo = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-  } catch { /* unparsable expiry omits the month */ }
+  const validTo = certExpiryMonth(parsed.pem);
   return { fingerprint256: parsed.fingerprint256, ...(validTo !== undefined && { validTo }) };
 }
 

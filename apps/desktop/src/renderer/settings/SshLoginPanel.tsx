@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
 import type { NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
+import { newAttemptId } from '../../shared/attempt-id.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { ActionFeedback, Button, Field, useAction } from '@polyforge/ui/kit/components';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -72,7 +73,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     setProblem('');
     onPending?.(pendingLabel);
     await action.run(async () => {
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+      const id = newAttemptId();
       attempt.current = id;
       const auth = method === 'password' ? { method: 'password' as const, password } : { method: 'key' as const };
       const result = await settleRemote(() => ssh.connect({

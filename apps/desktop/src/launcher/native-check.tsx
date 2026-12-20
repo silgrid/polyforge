@@ -1,20 +1,13 @@
-import { createRoot } from 'react-dom/client';
 import '../renderer/workstations.css';
 import type { LauncherWorkstation } from './bridge.ts';
+import { mountDialog } from './dialog-mount.ts';
 
 /** A saved remote row's 「检查」: the status/start window over its saved SSH target, with the manage window one click away. */
 export async function openNativeCheck(trigger: HTMLButtonElement, row: LauncherWorkstation) {
   const { HostCheckWindow } = await import('../renderer/settings/HostCheckWindow.tsx');
-  if ((trigger.disabled && trigger.dataset.busy !== 'true') || document.hidden || document.getElementById('native-check-dialog')) return;
-  const container = document.createElement('div');
-  container.id = 'native-check-dialog';
-  document.body.append(container);
-  const root = createRoot(container);
-  const close = () => {
-    root.unmount();
-    container.remove();
-    trigger.focus();
-  };
+  const dialog = mountDialog(trigger, 'native-check-dialog');
+  if (!dialog) return;
+  const { root, close } = dialog;
   const setup = window.polyforgeLauncher.nativeSetup;
   const target = await window.polyforgeLauncher.manageWorkstation(row.id).catch(() => null);
   root.render(<HostCheckWindow bridge={setup} ssh={setup} savedHostId={row.id} initial={target ?? undefined} name={row.name}
