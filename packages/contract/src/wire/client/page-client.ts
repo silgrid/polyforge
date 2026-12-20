@@ -379,12 +379,8 @@ export class PageClient {
     profile?: string; id: string; harness: Harness }): Promise<Session> {
     const query = new URLSearchParams({ workspace: input.workspace, project: input.project,
       ...(input.profile ? { profile: input.profile } : {}) });
-    const response = await this.json(laneOps.ensureSession, { query, body: { id: input.id, harness: input.harness } });
-    if (response.success !== true || !validId(response.sessionId) || response.harness !== input.harness ||
-        typeof response.cwd !== 'string' || !response.cwd.trim()) {
-      throw new Error('主机未确认工作流会话，请刷新后重试。');
-    }
-    return { id: response.sessionId, harness: input.harness, cwd: response.cwd, title: '工作流编辑会话', archived: false,
+    const response = await this.json(laneOps.ensureSession, { query, body: { id: input.id, harness: input.harness } }) as { success: boolean; sessionId: string; harness: string; cwd: string };
+    return { id: response.sessionId, harness: input.harness, cwd: response.cwd, title: '', archived: false,
       workspace: input.workspace, general: false, kind: 'workflow' };
   }
 

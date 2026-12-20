@@ -51,6 +51,7 @@ import { Icon } from './pages/ShellIcon.tsx';
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
 /** The work-item display vocabulary the panels receive (WorkLabels): ui/execution cannot import ui/workitem's. */
 const workLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
+const workflowSessionTitle = '工作流编辑会话';
 /**
  * A needs_owner item's decision, the work page's own conditions met: the release confirmation of a version ticket,
  * else the preparation decision of a ticket a lane (or a suggestion) waits on. ui/execution's parts, injected into the
@@ -291,7 +292,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             renderSession={(session) => connection && <SessionPanel transport={transport} connection={connection} sessionId={session.id}
-              session={session} label="工作流编辑会话" showLocation={false}
+              session={{ ...session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
               sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}

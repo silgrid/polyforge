@@ -638,7 +638,7 @@ test('a workflow session ensured by this page allows interactive actions; fork, 
   rejected(await ws.call('send', { key, id: 'wf-session-1', watch: 'wf-view', text: '未打开' }), /会话不在当前主机的列表中/);
   const ensured = await ws.call('ensureWorkflowSession', { key, workspace: '/fixture/ws', project: 'lib', profile: 'public', id: copy, harness: 'pi' });
   assert.deepEqual(ensured, { ok: true, value: { id: 'wf-session-1', harness: 'pi',
-    cwd: `/fixture/.polyforge/workflows/_drafts/${copy}`, title: '工作流编辑会话', archived: false,
+    cwd: `/fixture/.polyforge/workflows/_drafts/${copy}`, title: '', archived: false,
     workspace: '/fixture/ws', general: false, kind: 'workflow' } });
   assert.deepEqual(ensures[0], { query: { workspace: '/fixture/ws', project: 'lib', profile: 'public' }, body: { id: copy, harness: 'pi' } });
   // Ensuring again continues the same bound session.

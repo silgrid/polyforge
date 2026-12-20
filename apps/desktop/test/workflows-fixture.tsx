@@ -21,7 +21,7 @@ function Fixture() {
         initialEditor={editCopy ? { copyId: editCopy, title: '编辑工作流', harness: 'pi' } : undefined}
         ensureSession={editCopy ? async request => {
           ensureCalls.push(request);
-          return { id: 'wf-session-1', title: '工作流编辑会话', cwd: `/workspace/.polyforge/workflows/_drafts/${request.id}`,
+          return { id: 'wf-session-1', title: '', cwd: `/workspace/.polyforge/workflows/_drafts/${request.id}`,
             harness: request.harness, archived: false, workspace: request.workspace, general: false, kind: 'workflow' };
         } : undefined}
         renderSession={editCopy ? (session, copyId) => <div data-session-slot={session.id} data-copy={copyId}>会话插槽 {session.id} {copyId}</div> : undefined}
