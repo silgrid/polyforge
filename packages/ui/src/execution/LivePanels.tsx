@@ -5,6 +5,7 @@ import { topics } from '@polyforge/events';
 import { useTopic } from '../kit/index.ts';
 import { RunDetail } from './RunDetail.tsx';
 import type { ButlerPending } from './butler-client.ts';
+import type { AskJump } from './ButlerAsk.tsx';
 
 export type RunProps = ComponentProps<typeof RunDetail>;
 type Snapshot = Pick<RunProps, 'run' | 'ledger'> & { header: LaneHeader };
@@ -18,12 +19,12 @@ export function ProjectFeed({ hub, project, read, refreshButler }: {
   return null;
 }
 
-export function LiveRun({ hub, wi, read, readHistory, asks, answer, stepLabel, absent }: {
+export function LiveRun({ hub, wi, read, readHistory, asks, onAskJump, stepLabel, absent }: {
   hub: string; wi: string; readHistory: RunProps['readHistory'];
   read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot | undefined>;
-  /** The owner's unanswered questions of this run, and how an answer goes: see RunDetail. */
+  /** The owner's unanswered questions of this run, and how they jump to their cards: see RunDetail. */
   asks?: readonly ButlerPending[];
-  answer?: (id: string, reply?: string) => Promise<void>;
+  onAskJump?: (target: AskJump) => void;
   stepLabel?: (name: string) => string;
   /** What to show when this host holds no run of the work item (undefined from `read`: the 工单 page's merged view). */
   absent?: string;
@@ -45,7 +46,7 @@ export function LiveRun({ hub, wi, read, readHistory, asks, answer, stepLabel, a
     : snapshot.run.wi === wi ? <>
       <LaneGraph steps={snapshot.header.steps} />
       <RunDetail run={snapshot.run} ledger={snapshot.ledger} readHistory={readHistory}
-        asks={asks} answer={answer} stepLabel={stepLabel} />
+        asks={asks} onAskJump={onAskJump} stepLabel={stepLabel} />
     </> : <p role="status">正在读取运行详情…</p>;
 }
 

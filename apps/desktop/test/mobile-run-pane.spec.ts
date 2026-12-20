@@ -84,3 +84,49 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   await expect(detail).toHaveCount(0);
   await expect(pane(page)).toBeVisible();
 });
+
+test('a run awaiting the owner jumps to the butler card and keeps the answer there', async ({ page, request }) => {
+  const at = '2026-12-08T10:10:00Z';
+  const butler = {
+    rows: [
+      { cell: 'default', project: 'polyforge', state: 'running', generation: 1, pending: [] },
+      { cell: 'default', project: 'sandbox', state: 'running', generation: 2, pending: [
+        { id: 'q3', at, slug: 'sandbox#88', step: 'verification', title: '发布前要跑冒烟测试吗？', body: '步骤在等人确认。',
+          options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] },
+      ] },
+    ],
+    cards: [
+      { job: { wi: 'wi_run88', slug: 'sandbox#88', profile: 'default', project: 'sandbox', status: 'running' },
+        goal: '登录页修复', currentStep: 'verification' },
+    ],
+    runs: {
+      wi_run88: { hub: 'default', project: 'sandbox',
+        run: { wi: 'wi_run88', step: 'verification', round: 1, session: 'step-review', status: 'needs_owner', awaiting: 'owner',
+          lane: { header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } } },
+        ledger: [{ seq: 1, at, change: { kind: 'decision', action: 'park', why: '等待答复', evidence: ['ask.md'] } }] },
+    },
+  };
+  expect((await request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
+  await tool(page).click();
+  const card = pane(page).getByRole('button', { name: /^sandbox#88/ });
+  await card.click();
+  const detail = page.getByRole('dialog', { name: '运行详情 sandbox#88' });
+  const jump = detail.getByRole('button', { name: '待你确认 · 去管家处回答' });
+  await expect(jump).toBeVisible();
+  expect((await jump.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await jump.click();
+  await expect(detail).toHaveCount(0);
+  await expect(pane(page).getByRole('tab', { name: /^sandbox/ })).toHaveAttribute('aria-selected', 'true');
+  const ask = pane(page).getByRole('tabpanel', { name: 'sandbox 的管家' }).getByRole('article', { name: /^待你确认：发布前要跑冒烟测试吗/ });
+  await expect(ask).toBeVisible();
+  await expect(ask).toBeFocused();
+  const box = (await ask.boundingBox())!;
+  const { width } = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+});

@@ -8,8 +8,8 @@ import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
 import { LiveRun, ProjectFeed, useInboxRefresh, useRunningJobs } from './LivePanels.tsx';
-import { answerButler, butlerAttention, kilo, readButlers, restartButler, type ButlerPending, type ButlerRow, type ButlerState, type ButlerView } from './butler-client.ts';
-import { ButlerAsk, clockTime, type WorkLabels } from './ButlerAsk.tsx';
+import { answerButler, butlerAttention, kilo, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerState, type ButlerView } from './butler-client.ts';
+import { ButlerAsk, clockTime, type AskJump, type WorkLabels } from './ButlerAsk.tsx';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import './jobs-pane.css';
 import './run-pane.css';
@@ -138,14 +138,16 @@ function ButlerChat({ transport, connectionKey, row, render }: {
   return render(read.session, row);
 }
 
+export type RunPaneFocus = { wi: string } | AskJump;
+
 type Props = {
   connectionKey?: string;
   transport: Transport;
   open: boolean;
   onClose: () => void;
   butlers: ButlerRead;
-  /** Open this work item's card once the cards are read. */
-  focusRequest?: { wi: string };
+  /** Open this work item's card once the cards are read, or switch to and focus a butler's ask card. */
+  focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
   onOpenWorkItem?: (wi: string) => void;
   onOpenTask?: (task: TaskRow) => void;
@@ -183,6 +185,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   const [handbook, setHandbook] = useState<ButlerRow>();
   // Answered questions stay on screen greyed; the host's next read omits them.
   const [answered, setAnswered] = useState<readonly { row: string; item: ButlerPending; label: string }[]>([]);
+  const [askFocus, setAskFocus] = useState<{ row: string; askId: string; serial: number }>();
   const consumed = useRef<Props['focusRequest']>(undefined);
   const shown = project ? cards.filter(card => `${card.row.profile}/${projectOf(card)}` === project) : cards;
   const card = cards.find(item => cardKey(item) === selected);
@@ -190,13 +193,41 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   const ambiguous = (row: ButlerRow) => rows.filter(item => item.project === row.project).length > 1;
   const active = rows.find(row => rowKey(row) === tab) ?? rows[0];
 
+  function focusAsk(target: AskJump) {
+    const key = rowKey(target);
+    setTab(key);
+    setProject(key);
+    setSelected(undefined);
+    setAskFocus(current => ({ row: key, askId: target.askId, serial: (current?.serial ?? 0) + 1 }));
+  }
+
   useEffect(() => {
-    if (!open || !focusRequest || focusRequest === consumed.current || loading) return;
+    if (!open || !focusRequest || focusRequest === consumed.current) return;
+    if ('wi' in focusRequest) {
+      if (loading) return;
+      consumed.current = focusRequest;
+      onFocusDone?.();
+      const found = cards.find(item => item.kind === 'job' && item.row.wi === focusRequest.wi);
+      if (found) setSelected(cardKey(found));
+      return;
+    }
+    if (!butlers.view) return;
     consumed.current = focusRequest;
     onFocusDone?.();
-    const found = cards.find(item => item.kind === 'job' && item.row.wi === focusRequest.wi);
-    if (found) setSelected(cardKey(found));
-  }, [open, focusRequest, loading, cards]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (rows.some(row => rowKey(row) === rowKey(focusRequest))) focusAsk(focusRequest);
+  }, [open, focusRequest, loading, cards, butlers.view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!askFocus) return;
+    if (!rows.some(row => rowKey(row) === askFocus.row)) { setAskFocus(undefined); return; }
+    if (!active || rowKey(active) !== askFocus.row) return;
+    const card = Array.from(pane.current?.querySelectorAll<HTMLElement>('[data-ask-id]') ?? [])
+      .find(node => node.dataset.askId === askFocus.askId);
+    if (!card) { setAskFocus(undefined); return; }
+    card.scrollIntoView({ block: 'center' });
+    card.focus({ preventScroll: true });
+    setAskFocus(undefined);
+  }, [askFocus, active, rows, butlers.view]);
 
   const speak = () => pane.current?.querySelector<HTMLTextAreaElement>('.butler-session textarea')?.focus();
 
@@ -296,14 +327,8 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
     {open && card && <RunFlyout transport={transport} connectionKey={connectionKey!} card={card} anchor={pane} phone={phone} catalogs={catalogs} stepSettings={stepSettings} onClose={() => setSelected(undefined)}
       onDecided={() => setRevision(value => value + 1)}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
-      asks={card.kind === 'job'
-        ? butlers.view?.rows.find(row => row.cell === card.row.profile && row.project === projectOf(card))
-          ?.pending.filter(item => item.slug === card.row.wi)
-        : undefined}
-      answer={async (id, reply) => {
-        await answerButler(id, reply);
-        butlers.reload();
-      }} />}
+      asks={card.kind === 'job' ? runAsks(butlers.view?.rows, card.row.profile, projectOf(card), [card.row.wi, card.row.slug]) : undefined}
+      onAskJump={focusAsk} />}
     {handbook && <ButlerHandbook cell={handbook.cell} project={handbook.project} onClose={() => setHandbook(undefined)} />}
   </aside>;
 }

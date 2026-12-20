@@ -14,16 +14,16 @@ import { runClient } from './run-client.ts';
 import type { Transport } from '@polyforge/contract';
 import { LiveRun } from './LivePanels.tsx';
 import { readRunSummary, type RunSummary, type ButlerPending } from './butler-client.ts';
-import type { WorkLabels } from './ButlerAsk.tsx';
+import type { AskJump, WorkLabels } from './ButlerAsk.tsx';
 
 /** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
 export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow } | { kind: 'analysis'; row: WorkRow; workspace: string };
 export const cardKey = (card: RunCard) => card.kind === 'job' ? `job:${card.row.profile}:${card.row.wi}` : `${card.kind}:${card.row.profile}:${card.row.id}`;
 export const cardRef = (card: RunCard) => card.kind === 'job' ? card.row.slug : card.kind === 'analysis' ? card.row.slug ?? card.row.id : card.row.id;
 
-function JobDetail({ row, phone, catalogs, onOpenWorkItem, transport, connectionKey, labels, asks, answer, stepSettings }: {
+function JobDetail({ row, phone, catalogs, onOpenWorkItem, transport, connectionKey, labels, asks, onAskJump, stepSettings }: {
   row: JobRow; phone: boolean; catalogs?: SettingsHarnessCatalogs; onOpenWorkItem?: (wi: string) => void; transport: Transport; connectionKey: string;
-  labels: WorkLabels; asks?: readonly ButlerPending[]; answer?: (id: string, reply?: string) => Promise<void>;
+  labels: WorkLabels; asks?: readonly ButlerPending[]; onAskJump?: (target: AskJump) => void;
   /** The per-step dispatch table (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
   stepSettings?: (row: JobRow, phone: boolean) => ReactNode;
 }) {
@@ -44,7 +44,7 @@ function JobDetail({ row, phone, catalogs, onOpenWorkItem, transport, connection
       <dt>当前步骤</dt><dd>{row.currentStep ? labels.stepLabel(row.currentStep) : '—'}</dd>
       {row.model && <><dt>模型</dt><dd title={row.model}>{labels.candidateLabel(row.model, catalogs)}</dd></>}
     </dl>
-    <LiveRun {...runs} hub={row.profile} wi={row.wi} asks={asks} answer={answer} stepLabel={labels.stepLabel} />
+    <LiveRun {...runs} hub={row.profile} wi={row.wi} asks={asks} onAskJump={onAskJump} stepLabel={labels.stepLabel} />
     {stepSettings?.(row, phone)}
     {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.wi)}>打开工单</button></div>}
   </>;
@@ -113,7 +113,7 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, transport, connectionKey, labels, asks, answer, stepSettings }: {
+export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, transport, connectionKey, labels, asks, onAskJump, stepSettings }: {
   transport: Transport; connectionKey: string;
   card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   /** An analysis card was decided: the cards are read again. */
@@ -121,9 +121,9 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
   /** The work-item display vocabulary, injected by the shell; see WorkLabels. */
   labels: WorkLabels;
-  /** The owner's unanswered questions of this run, and how an answer goes: see LiveRun. */
+  /** The owner's unanswered questions of this run, and how they jump to their cards: see LiveRun. */
   asks?: readonly ButlerPending[];
-  answer?: (id: string, reply?: string) => Promise<void>;
+  onAskJump?: (target: AskJump) => void;
   /** The per-step dispatch table (ui/workspace's StepSettings), injected: see JobDetail. */
   stepSettings?: (row: JobRow, phone: boolean) => ReactNode;
 }) {
@@ -166,7 +166,7 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕ 关闭</button>
     </header>
     {card.kind === 'job' ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} onOpenWorkItem={onOpenWorkItem} transport={transport} connectionKey={connectionKey}
-      labels={labels} asks={asks} answer={answer} stepSettings={stepSettings} />
+      labels={labels} asks={asks} onAskJump={onAskJump} stepSettings={stepSettings} />
       : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}

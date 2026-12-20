@@ -18,10 +18,12 @@ export type WorkLabels = {
 /** The clock of the panels' time stamps, 14:03. */
 export const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
+/** Where a question is answered: the Cell, project and ask id of the butler's card. */
+export type AskJump = { cell: string; project: string; askId: string };
+
 /**
  * One question the butler put to the owner (「待你确认」): its options — the recommended one first — a free reply, or
- * 已读; answered questions stay on screen greyed with the owner's words. One card wherever an ask shows: the 运行态
- * panel's butler asks and the run detail of a run that awaits the owner.
+ * 已读; answered questions stay on screen greyed with the owner's words. Only the 运行态 panel's butler area answers it.
  */
 export function ButlerAsk({ item, answered, onAnswer, onSpeak, stepLabel }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>;
@@ -36,7 +38,8 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, stepLabel }: {
   const label = stepLabel ?? ((name: string) => name);
   const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${label(item.step)} 步`].filter(Boolean).join(' · ');
   const reply = answered;
-  return <article className="butler-ask" data-done={reply !== undefined || undefined} aria-label={`待你确认：${item.title}`}>
+  return <article className="butler-ask" data-done={reply !== undefined || undefined} data-ask-id={answered === undefined ? item.id : undefined}
+    tabIndex={answered === undefined ? -1 : undefined} aria-label={`待你确认：${item.title}`}>
     <small className="butler-tag">{answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>
     <h4>{item.title}</h4>
     {reply !== undefined ? <p>→ 你：{reply}</p> : <>
@@ -56,4 +59,15 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, stepLabel }: {
       {state.error && <p className="run-error" role="alert">{state.error}</p>}
     </>}
   </article>;
+}
+
+/** A question shown outside the butler area: its title and the jump to the card where it is answered. */
+export function ButlerAskJump({ asks, onJump }: { asks: readonly ButlerPending[]; onJump?: (target: AskJump) => void }) {
+  return <div className="run-ask-jumps">
+    {asks.map(item => <p key={item.id} className="run-ask-jump">
+      <span className="run-ask-jump-title">{item.title}</span>
+      <button type="button" className="shell-button" disabled={!onJump}
+        onClick={() => onJump?.({ cell: item.cell, project: item.project, askId: item.id })}>待你确认 · 去管家处回答</button>
+    </p>)}
+  </div>;
 }
