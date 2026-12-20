@@ -1,5 +1,10 @@
-import type { HostOpRun } from './state.ts';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { sync, type Account, type Command } from './linux.ts';
 import { OpError, type Outcome } from './operations.ts';
+import type { HostOpRun } from './state.ts';
+import type { HostPaths, SupervisedServices } from './supervisor.ts';
 
 export interface UninstallPlatform {
   pause(): Promise<boolean>;
@@ -12,6 +17,43 @@ export interface UninstallPlatform {
   removeFiles(): Promise<void>;
   /** Deletes the state directory, records included; workspaces live outside it and stay. */
   removeState(): Promise<void>;
+}
+
+const parse = (value: string): unknown => { try { return JSON.parse(value); } catch { return null; } };
+const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+
+/** Shared uninstall actions; the platform supplies its port reader and optional logout. */
+export function uninstallActions(account: Account, layout: HostPaths, version: string,
+  cmd: Command, services: SupervisedServices, port: () => number): Omit<UninstallPlatform, 'logout'> {
+  const host = join(layout.state, 'host');
+  const configFlag = '--config', socketFlag = '--socket';
+  const flags = [configFlag, join(layout.state, 'config', 'config.toml'), socketFlag, join(layout.state, 'engine', 'daemon.sock')];
+  const pf = async (action: 'pause' | 'resume') => {
+    const r = await cmd(join(layout.install, 'releases', version, 'bin/pf'), [...flags, '--json', action, '--host'], account.home);
+    const reply = object(parse(r.stdout));
+    if (r.code || reply.paused !== (action === 'pause')) throw new OpError(`hostop-${action}-failed`);
+    return reply;
+  };
+  return {
+    sleep,
+    async pause() {
+      if (!await services.isActive(port())) return true;
+      const { idle } = await pf('pause');
+      if (typeof idle !== 'boolean') throw new OpError('hostop-pause-failed');
+      return idle;
+    },
+    async resume() { if (await services.isActive(port())) await pf('resume'); },
+    async stop() {
+      writeFileSync(join(host, 'hold'), '', { flag: 'a', mode: 0o600 });
+      sync(host);
+      await services.stop(port());
+    },
+    async removeFiles() {
+      rmSync(layout.entry, { force: true });
+      rmSync(layout.install, { recursive: true, force: true });
+    },
+    async removeState() { rmSync(layout.state, { recursive: true, force: true }); },
+  };
 }
 
 export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: { deleteData?: boolean } = {}): Promise<Outcome> {
