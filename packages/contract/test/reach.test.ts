@@ -24,6 +24,22 @@ function check(rows: readonly Row[], actual: readonly Row[]) {
   assert.deepEqual(actual.map(key).sort(), rows.map(key).sort());
 }
 
+test('Step read-only watch and lease have history\'s reach in production: host and paired device only', () => {
+  for (const path of ['/api/sessions/{id}', '/api/stream/{id}/watch', '/api/agent/{id}/lease']) {
+    const row = expected.production.find(item => item.face === 'http' && item.path === path);
+    assert.ok(row, path);
+    assert.deepEqual([...row.allow].sort(), ['device', 'host'], path);
+    const mounted = assemblies.production.find(item => item.face === 'http' && item.path === path);
+    assert.ok(mounted, path);
+    assert.deepEqual([...mounted.allow].sort(), ['device', 'host'], path);
+    for (const who of ['step', 'task'] as const) assert.equal(row.allow.includes(who), false, `${path} as ${who}`);
+  }
+  // The scenario assembly mounts no session routes, so it has no such rows or bindings to widen that reach.
+  const sessionPaths = new Set(['/api/sessions/{id}', '/api/stream/{id}/watch', '/api/agent/{id}/lease']);
+  assert.deepEqual(assemblies.scenario.filter(row => sessionPaths.has(row.path)), []);
+  assert.deepEqual(expected.scenario.filter(row => sessionPaths.has(row.path)), []);
+});
+
 for (const assembly of ['production', 'scenario'] as const) {
   const rows = expected[assembly];
   const actual = assemblies[assembly];

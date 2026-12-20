@@ -225,7 +225,15 @@ Pi or Claude) checks `beforeSettle` at a normal response boundary: the session
 asks the Station-injected `takeNextForDispatch` for at most one next input of
 the live dispatch, registers its sendId and writes it on the same runtime, or
 settles once when none is available, the dispatch closed, the local watch
-overtook or the turn was cancelled. The tracker's model wait restores per
+overtook or the turn was cancelled. Step sessions are not interactive: the
+page event stream's watch and the lease read are read-only subscriptions over a
+host the dispatch already started. They look up only an existing host, never
+create one or change its profile, and when none is live they answer 409
+`{error:'Session is not running.', code:'not-running'}` rather than 404, so the
+page can resubscribe as the run state changes and fall back to history after
+the Step ends. They take the host login (host or paired device) and are
+unreachable with a step or task token, like history; no new path sends input,
+changes a model or changes permissions. The tracker's model wait restores per
 request while step start, budget and occupancy stay unchanged. A Pi round
 releases its native turn before the session admits the next input and carries
 its usage refresh to the butler threshold check without delaying ordinary

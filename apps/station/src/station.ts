@@ -281,9 +281,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   };
   // An install or update ends after its request: the catalogs change with the harness binary.
   harnesses.onSettled(() => catalogsChanged(undefined));
+  // A Step session's read-only watch and lease see only a host its dispatch already started; other sessions create theirs.
+  const readHost = (session: Session) => session.dispatch === 'step' ? hosts.get(session.id) : hostFor(session);
   const events = createEventStreams({ bus: services.bus, active: token => auth.active(token),
     device: token => devices.sessionDevice(token) !== undefined, session: id => store.sessions.get(id),
-    host: session => hostFor(session), shells: workspaceShell,
+    host: session => readHost(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   function revokeInactive(eventsToo = true) {
     claudeAccount.revokeInactive();
@@ -951,8 +953,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const session = store.sessions.get(id);
     if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
     if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    const host = hostFor(session);
-    if (action === '/lease') return json(res, 200, { success: true, ...host.status() });
+    if (action === '/lease') {
+      const host = readHost(session);
+      if (!host) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });
+      return json(res, 200, { success: true, ...host.status() });
+    }
     const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
       if (error instanceof HttpError) throw new HttpError(error.status, error.message, { accepted: false });
       throw error;

@@ -54,7 +54,7 @@ export function createEventStreams({ bus, active, device, session, host, shells,
   active(token: string): boolean;
   device?(token: string): boolean;
   session(id: string): Session | undefined;
-  host(session: Session): SessionHost;
+  host(session: Session): SessionHost | undefined;
   shells: WorkspaceShell;
   backgrounds(): { session: string; task: BackgroundTask }[];
 }) {
@@ -154,6 +154,7 @@ export function createEventStreams({ bus, active, device, session, host, shells,
       throw new HttpError(429, `An event stream watches at most ${maxStreamWatches} sessions.`);
     }
     const runtime = host(target);
+    if (!runtime) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });
     const missed = resume ? runtime.missed(body.epoch as string, body.since as number) : undefined;
     const send = (event: Data, seq?: number) => { write(stream, { channel: name, ...(seq !== undefined && { seq }), event }); };
     send({ type: 'connected', sessionId: target.id, isStreaming: runtime.status().running, epoch: runtime.epoch, seq: runtime.head,

@@ -21,6 +21,8 @@ const password = 'event-stream-fixture';
 const held = new Map<string, (event: Record<string, unknown>) => void>();
 // Each live runtime's events, by session: background work reports between turns too.
 const runtimes = new Map<string, (event: Record<string, unknown>) => void>();
+const starts = new Map<string, number>();
+const prompts = new Map<string, number>();
 const delta = (text: string) => ({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } });
 const replyStart = { role: 'assistant', content: [], provider: 'zai', model: 'glm-5.3', timestamp: 1_764_900_000_000 };
 
@@ -28,9 +30,11 @@ const replyStart = { role: 'assistant', content: [], provider: 'zai', model: 'gl
 const adapter: Adapter = {
   available: async () => true,
   async start(input) {
+    starts.set(input.id, (starts.get(input.id) ?? 0) + 1);
     runtimes.set(input.id, event => input.onEvent(event));
     return {
       async prompt(text: string) {
+        prompts.set(input.id, (prompts.get(input.id) ?? 0) + 1);
         input.onEvent({ type: 'agent_start' });
         input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
         // `hold`: a reply starts streaming, and the turn waits for the test.
@@ -133,7 +137,7 @@ async function fixture(t: TestContext) {
     assert.equal(response.status, 200);
     return ((await response.json()) as { streams: { mine: unknown[] } }).streams.mine.length;
   };
-  return { origin, post, login, session, prompt, page, streamsOf, bus };
+  return { origin, post, login, session, prompt, page, streamsOf, bus, station, workspace };
 }
 
 test('topic channels share a session stream, resume independently, and close without a late frame', async t => {
@@ -342,6 +346,77 @@ test('every stream hears each session\'s background work without watching it: a 
   assert.deepEqual(((await (await fetch(`${f.origin}/api/sessions`, { headers: { cookie } })).json()) as { backgroundSessionIds: string[] }).backgroundSessionIds, []);
   before.abort();
   after.abort();
+});
+
+test('a Step session\'s watch and lease observe only an existing host, answer not-running when it is gone, and never send input', async t => {
+  const f = await fixture(t);
+  const cookie = await f.login();
+  const sessions = f.station.services.sessions;
+  // A stored Step session with no live host: both reads answer not-running and create no host.
+  const staged = sessions.store.stage('pi', f.workspace, undefined, undefined, 'step');
+  const stored = staged.publish().id;
+  const page = await f.page(cookie);
+  const expectNotRunning = async (response: Response) => {
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: 'Session is not running.', code: 'not-running' });
+  };
+  await expectNotRunning(await page.request('watch', { channel: 'step-stored', session: stored }));
+  await expectNotRunning(await f.post(`/api/agent/${stored}/lease`, {}, cookie));
+  assert.equal(sessions.hosts.has(stored), false);
+  assert.equal((await page.request('watch', { channel: 'missing', session: 'missing' })).status, 404);
+  assert.equal((await f.post('/api/agent/missing/lease', {}, cookie)).status, 404);
+  // History keeps addressing the Step session while it has no host.
+  assert.equal((await fetch(`${f.origin}/api/sessions/${stored}`, { headers: { cookie } })).status, 200);
+
+  // A Step host the dispatch started: both reads use it without creating another runtime or sending input.
+  const started = await sessions.start({ kind: 'user' }, { harness: 'pi', cwd: f.workspace, profile: { kind: 'step', env: {} } });
+  t.after(() => sessions.stop({ kind: 'user' }, { id: started.id }).catch(() => undefined));
+  const host = sessions.hosts.get(started.id);
+  assert.ok(host);
+  assert.equal(starts.get(started.id), 1);
+  const leaseIdle = await f.post(`/api/agent/${started.id}/lease`, {}, cookie);
+  assert.equal(leaseIdle.status, 200);
+  assert.equal(((await leaseIdle.json()) as { success: boolean; running: boolean }).running, false);
+  assert.equal((await page.request('watch', { channel: 'step-live', session: started.id })).status, 200);
+  const connected = await page.next();
+  assert.deepEqual(connected && { ...connected, event: { ...connected.event } },
+    { channel: 'step-live', event: { type: 'connected', sessionId: started.id, isStreaming: false, epoch: host.epoch, seq: 0, resumed: false } });
+  assert.equal(prompts.get(started.id) ?? 0, 0);
+  assert.equal(starts.get(started.id), 1);
+  assert.equal(sessions.hosts.size, 1);
+
+  // A turn on that host streams to the read-only watch; the lease reports it running.
+  const turn = sessions.turn({ kind: 'user' }, { id: started.id, text: 'hold', source: 'workflow-system', dispatch: `wi/demo/build/1/${started.id}` })
+    .catch((error: unknown) => error);
+  const frames = await page.read(frame => frame.channel === 'step-live' && frame.event?.type === 'message_update');
+  assert.equal((frames.at(-1)?.event?.assistantMessageEvent as { delta?: string } | undefined)?.delta, '一');
+  const leaseRunning = await f.post(`/api/agent/${started.id}/lease`, {}, cookie);
+  assert.deepEqual(
+    ((await leaseRunning.json()) as { success: boolean; running: boolean; awaitingInput: boolean }).running,
+    true);
+  assert.equal(prompts.get(started.id), 1);
+  assert.equal(starts.get(started.id), 1);
+  assert.equal(sessions.hosts.size, 1);
+
+  // Read-only paths do not open interaction: Step commands and permission writes stay refused and send nothing.
+  const command = await f.post(`/api/agent/${started.id}`, { type: 'prompt', message: 'must not reach the Step' }, cookie);
+  assert.notEqual(command.status, 200);
+  const permission = await fetch(`${f.origin}/api/sessions/${started.id}/permissions`, { method: 'POST',
+    headers: { cookie, origin: f.origin, 'content-type': 'application/json' }, body: JSON.stringify({ access: null }) });
+  assert.notEqual(permission.status, 200);
+  assert.equal(prompts.get(started.id), 1);
+  assert.equal(starts.get(started.id), 1);
+  assert.equal(sessions.store.sessions.get(started.id)?.access, undefined);
+
+  // The Step ends (its host goes): new reads answer not-running, history stays readable, and the stored session is not made a host.
+  await sessions.stop({ kind: 'user' }, { id: started.id });
+  await turn;
+  assert.equal(sessions.hosts.has(started.id), false);
+  await expectNotRunning(await page.request('watch', { channel: 'step-after', session: started.id }));
+  await expectNotRunning(await f.post(`/api/agent/${started.id}/lease`, {}, cookie));
+  assert.equal(sessions.hosts.has(started.id), false);
+  assert.equal((await fetch(`${f.origin}/api/sessions/${started.id}`, { headers: { cookie } })).status, 200);
+  page.abort();
 });
 
 test('the host sends a heartbeat every 2 s', () => {
