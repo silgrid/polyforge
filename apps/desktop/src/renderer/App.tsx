@@ -10,7 +10,7 @@ import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
-import { PrepDecision, ReleaseDecision, RunPane } from '@polyforge/ui/execution';
+import { PrepDecision, ReleaseDecision, RunPane, runAsks } from '@polyforge/ui/execution';
 import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, useDispatchModelsOf, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
@@ -273,7 +273,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
             catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution transport={transport} connectionKey={connection.key}
-              item={{ id: item.id, profile: item.profile, project: item.project, currentStep: item.currentStep, workspace }} models={workModels} phone={phone} />}
+              item={{ id: item.id, profile: item.profile, project: item.project, currentStep: item.currentStep, workspace }} models={workModels} phone={phone}
+              asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
+              onAskJump={target => { setRunningJobFocus(target); setPanel('jobs'); }} />}
             decide={workDecision} lanes={availableLanes}
             onOpenRunning={wi => {
             setRunningJobFocus({ wi });

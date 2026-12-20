@@ -50,6 +50,12 @@
 .butler-ask-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .butler-ask-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .butler-ask-options [data-recommended] { border-color: var(--blue); background: var(--blue-bg); }
+.butler-ask:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
+.run-ask-jumps { display: grid; gap: 6px; margin: 8px 0; }
+.run-ask-jump { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin: 0; padding: 8px 10px;
+  border: 1px solid var(--amber); border-radius: 10px; background: var(--amber-bg); }
+.run-ask-jump-title { min-width: 0; overflow-wrap: anywhere; }
+.run-ask-jump .shell-button { flex: none; }
 .butler-session { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .butler-session > .session-view { flex: 1; min-height: 0; }
 
@@ -78,6 +84,7 @@
 .butler-handbook-text { width: 100%; min-height: 280px; font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); resize: vertical; }
 /* A phone's touch targets. */
 .run-pane[data-phone] :is(.butler-ask-options button, .butler-status .run-link, .run-butler-tab) { min-height: 44px; }
+@media (max-width: 700px) and (pointer: coarse) { .run-ask-jump .shell-button { min-height: 44px; } }
 .run-flyout[data-phone] .run-flyout-close { min-height: 44px; }
 /* Titles take the screen's bold, small text never under 11px (the shell's type rules). */
 :is(.run-pane, .run-flyout) :is(b, strong, h3, h4, th) { font-weight: var(--pf-ui-bold, 700); }

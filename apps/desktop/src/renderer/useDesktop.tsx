@@ -11,7 +11,7 @@ import { clientApp, nativeSetupSsh, remoteInstallBridge, useClientWorkstations }
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import { butlerCount, useButlers } from '@polyforge/ui/execution';
+import { butlerCount, useButlers, type RunPaneFocus } from '@polyforge/ui/execution';
 import type { WorkItemFocus } from '@polyforge/ui/workitem';
 import { emptyComposer } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
@@ -197,8 +197,8 @@ export function useDesktop({ transport, beforeLeave }: { transport: BrowserTrans
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
-  // The work item the jobs panel shows next (工单's running job), until it did.
-  const [runningJobFocus, setRunningJobFocus] = useState<{ wi: string }>();
+  // The work item card, or the butler card, the jobs panel shows next; until it did.
+  const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
   // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   // The drawer a back press opened from a conversation: the next back press leaves the app instead of closing it.

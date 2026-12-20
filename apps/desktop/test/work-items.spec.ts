@@ -125,6 +125,8 @@ async function mock(page: Page, options: {
   comments?: Record<string, unknown[]>;
   /** The run notes the host returns with a work item's detail, or why it could not read them, by its wi_ ID. */
   notes?: Record<string, unknown[] | string>;
+  /** wi_286's run awaits the owner, with one unanswered butler question naming it. */
+  ownerAsk?: boolean;
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
@@ -142,6 +144,10 @@ async function mock(page: Page, options: {
     ...(options.parkedBlocker ? [{ id: 'wi_292', slug: 'polyforge#292', project: 'polyforge', profile: 'public', status: 'ready', goal: '接着做发布说明',
       bundle_name: 'develop', updatedAt: at, blockerParked: ['polyforge#290'] }] : [])];
   const preps: unknown[] = [];
+  const acks: unknown[] = [];
+  let inbox = options.ownerAsk ? [{ id: 'q1', at, hub: 'public', project: 'polyforge', from: 'butler:public/polyforge',
+    text: '发布前要跑冒烟测试吗？', body: '步骤搁置并留言：请确认是否跑冒烟测试。', ref: { wi: 'wi_286', step: 'review' }, read: false,
+    options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] }] : [];
   const workspaces = options.long ? longIndex : index;
   const pageSize = options.pageSize ?? 50;
   let failPage = options.failPage;
@@ -216,6 +222,12 @@ async function mock(page: Page, options: {
       if (options.create === 'garbled') return send({ ok: true, item: { id: item.id } });
       return send({ ok: true, item });
     }
+    if (pathname === '/api/inbox/ack' && request.method() === 'POST') {
+      const input = request.postDataJSON();
+      acks.push(input);
+      inbox = inbox.map(item => item.id === input.id ? { ...item, read: true } : item);
+      return send({ ok: true });
+    }
     if (request.method() !== 'GET') return route.fulfill({ status: 405 });
     if (pathname === '/api/settings') return send({ harnessCatalogs: catalogs });
     if (pathname === '/api/lanes') {
@@ -263,14 +275,16 @@ async function mock(page: Page, options: {
       } });
     }
     if (pathname === '/api/web-auth') return send({ enabled: true, authenticated: true });
-    if (pathname === '/api/inbox') return send([]);
-    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{header:{steps:workflow}},step:'review',round:1,status:'active'},
+    if (pathname === '/api/inbox') return send(inbox);
+    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{header:{steps:workflow}},step:'review',round:1,
+      status: options.ownerAsk ? 'needs_owner' : 'active', ...(options.ownerAsk ? { awaiting: 'owner' } : {})},
       ledger:[{seq:1,change:{kind:'step.started',session:'step-review',step:'review'}}]});
     if (pathname === '/api/sessions/step-review') return send({sessionId:'step-review',context:{entryIds:['msg'],messages:[{role:'assistant',content:[{type:'text',text:'步骤正在审查'}]}]}});
-    if (pathname === '/api/butler') return send({ rows: [], handoverThreshold: 600_000 });
+    if (pathname === '/api/butler') return send({ rows: options.ownerAsk
+      ? [{ cell: 'public', project: 'polyforge', state: 'running', generation: 1, pending: [] }] : [], handoverThreshold: 600_000 });
     if (pathname === '/api/sessions') return send({ sessions: [] });
     if (pathname === '/api/harnesses') return send({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }] });
-    if (options.job || options.pane) {
+    if (options.job || options.pane || options.ownerAsk) {
       if (pathname === '/api/polyforge/cards') return send({ pfPresent: true, cards: [{
         job: { wi: 'wi_286', slug: 'polyforge#286', profile: 'public', status: 'running' }, currentStep: 'review',
         goal: items[0].goal, model: 'claude:claude-opus-5-5:high',
@@ -335,7 +349,7 @@ async function mock(page: Page, options: {
     }
     return send({}, 404);
   });
-  return { requests, transcripts, overrides, created, preps, setWatch(wi: string, answer: unknown) {
+  return { requests, transcripts, overrides, created, preps, acks, setWatch(wi: string, answer: unknown) {
     watches.set(wi, answer);
   }, setOverlay(step: string, models: string[]) {
     dispatch.set(step, { ...dispatch.get(step), models, effective: models });
@@ -468,6 +482,48 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   await expect(review).toBeVisible();
   await expect(review.getByRole('button', { name: '选择 Harness', exact: true })).toBeDisabled();
   await expect(review.getByRole('button', { name: '选择模型', exact: true })).toBeDisabled();
+  await context.close();
+});
+
+test('待人确认的运行只在管家区答复：步骤视图只给跳转，答复后跳转同步消失', async ({ page }) => {
+  const { acks } = await mock(page, { ownerAsk: true, pane: true });
+  await openRunningItem(page);
+  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
+  const jump = execution.getByRole('button', { name: '待你确认 · 去管家处回答' });
+  await expect(jump).toBeVisible();
+  await expect(execution.getByRole('article', { name: /^待你确认/ })).toHaveCount(0);
+  await expect(execution.getByRole('button', { name: /按建议|跑一遍|直接发布|已读/ })).toHaveCount(0);
+  await execution.getByRole('button', { name: '查看 review 会话' }).click();
+  await expect(execution.getByRole('region', { name: '步骤记录' })).toContainText('步骤正在审查');
+  await expect(jump).toBeVisible();
+  await jump.click();
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await expect(jobs).toBeVisible();
+  const ask = jobs.getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认：发布前要跑冒烟测试吗/ });
+  await expect(ask).toBeVisible();
+  await expect(ask).toBeFocused();
+  expect(acks).toEqual([]);
+  await ask.getByRole('button', { name: '按建议：跑一遍' }).click();
+  await expect(ask).toHaveAttribute('data-done', 'true');
+  expect(acks).toEqual([{ id: 'q1', reply: 'yes' }]);
+  await expect(jump).toHaveCount(0);
+});
+
+test('手机上的工单页跳转打开运行态并定位管家卡片', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await mock(page, { ownerAsk: true, pane: true });
+  await openRunningItem(page);
+  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
+  const jump = execution.getByRole('button', { name: '待你确认 · 去管家处回答' });
+  await expect(jump).toBeVisible();
+  expect((await jump.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await jump.click();
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await expect(jobs).toBeVisible();
+  const ask = jobs.getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认：发布前要跑冒烟测试吗/ });
+  await expect(ask).toBeVisible();
+  await expect(ask).toBeFocused();
   await context.close();
 });
 

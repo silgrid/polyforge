@@ -1,4 +1,5 @@
 const minutes = n => new Date(Date.parse('2026-12-08T10:00:00Z') + n * 60_000).toISOString();
+const developHeader = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session' }, { id: 'review', run: 'session', back: ['build'] }] };
 
 export function butlerDefaults() {
   return {
@@ -43,6 +44,16 @@ export function butlerDefaults() {
     ],
     handbook: { project: { text: '# polyforge 项目手册\n发版前先过集成批次。', updatedAt: minutes(-120) },
       general: { text: '# 通用手册\n需要人裁决的事一律问人。', modified: false, factoryUpdated: false } },
+    runs: {
+      wi_run473: {
+        hub: 'default', project: 'polyforge',
+        run: { wi: 'wi_run473', step: 'review', round: 2, session: 'step-review', lane: { header: developHeader }, status: 'active', awaiting: 'session' },
+        ledger: [
+          { seq: 1, at: minutes(0), change: { kind: 'decision', action: 'rework', target: 'build', why: '3 个阻断问题', evidence: ['review.md'] } },
+          { seq: 2, at: minutes(1), change: { kind: 'step.started', session: 'step-review', step: 'review' } },
+        ],
+      },
+    },
   };
 }
 
@@ -88,12 +99,12 @@ export function createButler(options, sessions) {
       writes.push({action:'ack', ...input});
       return send(response, {ok:true});
     }
-    if (pathname === '/api/polyforge/runs/wi_run473' && method === 'GET' && searchParams.get('hub') === 'default' && searchParams.get('project') === 'polyforge') {
-      const header = {format:1, lane:'develop', summary:'开发', steps:[{id:'build',run:'session'}, {id:'review',run:'session',back:['build']}]};
-      return send(response, {run:{wi:'wi_run473',step:'review',round:2,session:'step-review',lane:{header},status:'active',awaiting:'session'},ledger:[
-        {seq:1,at:minutes(0),change:{kind:'decision',action:'rework',target:'build',why:'3 个阻断问题',evidence:['review.md']}},
-        {seq:2,at:minutes(1),change:{kind:'step.started',session:'step-review',step:'review'}},
-      ]});
+    if (pathname.startsWith('/api/polyforge/runs/') && method === 'GET') {
+      const wi = decodeURIComponent(pathname.slice('/api/polyforge/runs/'.length));
+      const found = state.runs?.[wi];
+      if (found && found.hub === searchParams.get('hub') && found.project === searchParams.get('project')) {
+        return send(response, { run: found.run, ledger: found.ledger });
+      }
     }
     if (pathname === '/api/polyforge/override') {
       const wi = method === 'GET' ? searchParams.get('wi') : input?.wi;

@@ -7,8 +7,9 @@ import { RecordView } from '@polyforge/ui/session';
 import { sessionRenderers } from '../session/SessionTools.tsx';
 import { Button } from '../kit/ui/Button.tsx';
 import { ErrorDetail } from '../kit/ui/ErrorDetail.tsx';
-import { ButlerAsk } from './ButlerAsk.tsx';
+import { ButlerAskJump } from './ButlerAsk.tsx';
 import type { ButlerPending } from './butler-client.ts';
+import type { AskJump } from './ButlerAsk.tsx';
 
 type Page = ComponentProps<typeof RecordView>['page'];
 type ReadHistory = (session: string, signal: AbortSignal, before?: string) => Promise<Page>;
@@ -37,20 +38,19 @@ function StepRecord({ session, read }: { session: string; read: ReadHistory }) {
 }
 
 const labels = { next: '推进', rework: '返工', park: '暂停', done: '完成', fail: '失败' };
-export function RunDetail({ run, ledger, readHistory, asks, answer, stepLabel }: {
+export function RunDetail({ run, ledger, readHistory, asks, onAskJump, stepLabel }: {
   run: Run; ledger: readonly LedgerEntry[]; readHistory: ReadHistory;
-  /** The owner's unanswered questions of this run (the butler's inbox): the run awaiting the owner asks them as cards. */
+  /** The owner's unanswered questions of this run (the butler's inbox): shown as a jump to their cards, never answered here. */
   asks?: readonly ButlerPending[];
-  /** Answers one of them; the next read (a mailbox topic) brings the run's new state. */
-  answer?: (id: string, reply?: string) => Promise<void>;
+  /** Opens the butler's card for one of them (cell, project, ask id). */
+  onAskJump?: (target: AskJump) => void;
   stepLabel?: (name: string) => string;
 }) {
   const [selected, select] = useState<string>();
   return <section aria-label="运行态">
     <h3>{run.wi} · {run.step} · 第 {run.round} 轮</h3>
-    {run.awaiting === 'owner' && asks?.length && answer
-      ? <div className="butler-asks">{asks.map(item => <ButlerAsk key={item.id} item={item} stepLabel={stepLabel}
-        onAnswer={async option => { await answer(item.id, option.id || undefined); }} />)}</div>
+    {run.awaiting === 'owner' && asks?.length
+      ? <ButlerAskJump asks={asks} onJump={onAskJump} />
       : <p>{run.awaiting === 'owner' ? '待你确认' : run.awaiting === 'butler' ? '等待管家' : run.status}</p>}
     <ol aria-label="决定台账">{ledger.map(({ seq, change, at }) => {
       if (change.kind === 'step.started') return <li key={seq}>

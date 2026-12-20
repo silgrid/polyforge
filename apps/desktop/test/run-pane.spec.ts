@@ -14,16 +14,15 @@ const catalogs = {
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
 
-async function openPane(page: Page, butler: Record<string, unknown> | true = true) {
+async function openPane(page: Page, butler: Record<string, unknown> | true = true, attention = 3) {
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  // Two questions for the owner and one butler without a model.
-  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
-  await expect(tool(page)).toHaveAttribute('aria-description', /3 件待你处理/);
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText(String(attention));
+  await expect(tool(page)).toHaveAttribute('aria-description', new RegExp(`${attention} 件待你处理`));
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page)).toBeVisible();
 }
@@ -265,4 +264,53 @@ test('a host whose butlers cannot be read says so in the panel and counts nothin
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page).getByRole('alert').filter({ hasText: '无法读取管家：管家服务未启动。' })).toBeVisible();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
+});
+
+test('待你确认的卡片不在运行浮窗答复：跳转到对应项目的管家页并定位卡片', async ({ page }) => {
+  const at = '2026-12-08T10:10:00Z';
+  const butler = {
+    rows: [
+      { cell: 'default', project: 'polyforge', state: 'running', generation: 1, pending: [] },
+      { cell: 'default', project: 'sandbox', state: 'running', generation: 2, pending: [
+        { id: 'q3', at, slug: 'sandbox#88', step: 'verification', title: '发布前要跑冒烟测试吗？', body: '步骤在等人确认。',
+          options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] },
+      ] },
+    ],
+    cards: [
+      { job: { wi: 'wi_run88', slug: 'sandbox#88', profile: 'default', project: 'sandbox', status: 'running' },
+        goal: '登录页修复', currentStep: 'verification' },
+    ],
+    runs: {
+      wi_run88: { hub: 'default', project: 'sandbox',
+        run: { wi: 'wi_run88', step: 'verification', round: 1, session: 'step-review', status: 'needs_owner', awaiting: 'owner',
+          lane: { header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } } },
+        ledger: [{ seq: 1, at, change: { kind: 'decision', action: 'park', why: '等待答复', evidence: ['ask.md'] } }] },
+    },
+  };
+  await openPane(page, butler, 1);
+  const card = pane(page).getByRole('button', { name: /^sandbox#88/ });
+  await card.click();
+  const detail = flyout(page);
+  await expect(detail).toBeVisible();
+  const jump = detail.getByRole('button', { name: '待你确认 · 去管家处回答' });
+  await expect(jump).toBeVisible();
+  await expect(detail.getByRole('article', { name: /^待你确认/ })).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: /按建议|跑一遍|直接发布|已读/ })).toHaveCount(0);
+  const tabs = pane(page).getByRole('tablist', { name: '项目管家' });
+  await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveAttribute('aria-selected', 'true');
+  await jump.click();
+  await expect(flyout(page)).toHaveCount(0);
+  await expect(tabs.getByRole('tab', { name: /^sandbox/ })).toHaveAttribute('aria-selected', 'true');
+  const sandbox = pane(page).getByRole('tabpanel', { name: 'sandbox 的管家' });
+  const ask = sandbox.getByRole('article', { name: /^待你确认：发布前要跑冒烟测试吗/ });
+  await expect(ask).toBeVisible();
+  await expect(ask).toBeFocused();
+  expect(await writes(page)).toEqual([]);
+  await ask.getByRole('button', { name: '按建议：跑一遍' }).click();
+  await expect(ask).toHaveAttribute('data-done', 'true');
+  expect(await writes(page)).toContainEqual({ action: 'ack', id: 'q3', reply: 'yes' });
+  await card.click();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole('button', { name: '待你确认 · 去管家处回答' })).toHaveCount(0);
+  await expect(detail.getByText('待你确认', { exact: true })).toBeVisible();
 });

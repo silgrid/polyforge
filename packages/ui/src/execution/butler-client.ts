@@ -12,6 +12,8 @@ export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'n
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
 export type ButlerPending = {
   id: string; at: string; title: string; body?: string; slug?: string; step?: string; options: ButlerOption[];
+  /** The question's Cell and project (the inbox message's hub and project), not the sender's. */
+  cell: string; project: string;
 };
 export type ButlerRow = {
   cell: string; project: string; state: ButlerState; reason?: string;
@@ -39,7 +41,7 @@ const list = (value: unknown) => Array.isArray(value) ? value : [];
 export const kilo = (value: number) => value >= 1000 ? `${Math.round(value / 1000)}k` : String(value);
 
 /** An owner-inbox question as the butler panels ask it: `title` the message's text, `slug` the work item it names. */
-function pending(value: unknown): ButlerPending | undefined {
+function pending(value: unknown, cell: string, project: string): ButlerPending | undefined {
   const row = record(value);
   const id = text(row.id);
   const title = text(row.title);
@@ -50,7 +52,7 @@ function pending(value: unknown): ButlerPending | undefined {
     const label = text(option.label);
     return key && label ? [{ id: key, label, ...(option.recommended === true ? { recommended: true } : {}) }] : [];
   });
-  return { id, at: row.at, title, options, ...(text(row.body) ? { body: text(row.body) } : {}),
+  return { id, at: row.at, title, options, cell, project, ...(text(row.body) ? { body: text(row.body) } : {}),
     ...(text(row.slug) ? { slug: text(row.slug) } : {}), ...(validStep(row.step) ? { step: row.step } : {}),
   };
 }
@@ -67,9 +69,15 @@ export async function readButlers(signal?: AbortSignal): Promise<ButlerView> {
     const item = record(value);
     if (item.read || item.hub !== row.cell || item.project !== row.project) return [];
     const ref = record(item.ref);
-    return pending({ ...item, title: item.text, slug: ref.wi, step: ref.step }) ?? [];
+    return pending({ ...item, title: item.text, slug: ref.wi, step: ref.step }, row.cell, row.project) ?? [];
   });
   return result;
+}
+
+/** The pending questions of a project's butler that name a work item by its wi_ ID or slug. */
+export function runAsks(rows: readonly ButlerRow[] | undefined, cell: string, project: string, refs: readonly (string | undefined)[]): readonly ButlerPending[] {
+  const keys = new Set(refs.filter((value): value is string => Boolean(value)));
+  return rows?.find(row => row.cell === cell && row.project === project)?.pending.filter(item => item.slug !== undefined && keys.has(item.slug)) ?? [];
 }
 
 /** The answer comes back as the row after the write; a write that answered without one is read again by the caller. */

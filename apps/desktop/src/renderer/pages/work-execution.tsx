@@ -5,7 +5,7 @@
 import { useMemo, useCallback, useState } from 'react';
 import type { JobRow, Transport } from '@polyforge/contract';
 import { HostError } from '@polyforge/ui/kit/browser';
-import { LiveRun, runClient } from '@polyforge/ui/execution';
+import { LiveRun, runClient, type AskJump, type ButlerPending } from '@polyforge/ui/execution';
 import { StepSettings } from '@polyforge/ui/workspace';
 import type { StepModels } from '@polyforge/ui/workspace';
 import { dispatchClient, stepLabel } from '@polyforge/ui';
@@ -48,12 +48,15 @@ export function useDispatchModels(scope: string | undefined): StepModels | undef
  * per-step dispatch settings, read through this host's run and override clients. A work item this host holds no run of
  * (another machine's, or one that never started) says so instead of the run.
  */
-export function WorkExecution({ transport, connectionKey, item, models, phone }: {
+export function WorkExecution({ transport, connectionKey, item, models, phone, asks, onAskJump }: {
   transport: Transport; connectionKey: string;
   /** The work item whose steps the view reads: its id, Cell, project, workspace and current step. */
   item: { id: string; profile: string; project: string; workspace?: string; currentStep?: string };
   models?: StepModels;
   phone: boolean;
+  /** The owner's unanswered questions of this work item: the step view jumps to the butler's card instead of answering. */
+  asks?: readonly ButlerPending[];
+  onAskJump?: (target: AskJump) => void;
 }) {
   const runs = useMemo(() => runClient(transport, connectionKey, item.project), [transport, connectionKey, item.project]);
   const client = useMemo(() => dispatchClient(item.id, item.profile, item.workspace), [item.id, item.profile, item.workspace]);
@@ -74,7 +77,7 @@ export function WorkExecution({ transport, connectionKey, item, models, phone }:
   }, [runs]);
   return <>
     <LiveRun hub={item.profile} wi={item.id} read={read} readHistory={runs.readHistory}
-      absent="本机没有此工单的运行记录，没有可读的执行步骤。" />
+      asks={asks} onAskJump={onAskJump} absent="本机没有此工单的运行记录，没有可读的执行步骤。" />
     {held && <StepSettings client={client} models={models} current={item.currentStep} readOnly={phone} refresh={0}
       controls={SessionModelControls} stepLabel={stepLabel} />}
   </>;
