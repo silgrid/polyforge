@@ -1,7 +1,8 @@
 import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
 import { hubRows } from './cells.ts';
 import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
-import type { Principal } from '@polyforge/contract';
+import { displayNameIssue, isUserKind, isUserRole, userEmailRequired, validUserEmail } from '@polyforge/contract';
+import type { AihubUser, Principal, UserWrite } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
 import { rejected } from './service/accounts.ts';
 import { failure as problem, line } from '@polyforge/kernel';
@@ -10,7 +11,6 @@ import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './ver
 
 const readTimeoutMs = 15_000;
 const writeTimeoutMs = 30_000;
-const controls = /\p{Cc}/u;
 
 const usersText = {
   notAdmin: '只有 AIHub 管理员能管理用户。',
@@ -21,16 +21,10 @@ const usersText = {
   invalid: '用户信息不符合 AIHub 的要求。',
 } as const;
 
-type UserRow = { id: string; displayName: string; email?: string; kind: 'human' | 'machine'; role: 'writer' | 'admin'; keys: number };
 type Verify = () => void;
-type Write =
-  | { action: 'create'; profile: string; displayName: string; email?: string; kind: 'human' | 'machine'; role: 'writer' | 'admin' }
-  | { action: 'key'; profile: string; user: string }
-  | { action: 'revoke'; profile: string; id: string }
-  | { action: 'primary'; profile: string; machine: string };
 
 /** One `api.User` as the page reads it; undefined for a row of another shape. */
-function userOf(value: unknown): UserRow | undefined {
+function userOf(value: unknown): AihubUser | undefined {
   const row = record(value);
   const id = row?.id;
   if (typeof id !== 'string' || !userIdPattern.test(id)) return;
@@ -55,7 +49,7 @@ function failure(result: PfRefusal, write: boolean) {
 
 const refusedInput = (message: string) => problem(400, message, { ok: false, outcome: 'refused' });
 
-function writeInput(value: unknown): Write {
+function writeInput(value: unknown): UserWrite {
   const input = record(value);
   if (!input || !isProfile(input.profile)) throw refusedInput('请指定有效的 AIHub。');
   if (input.action === 'key') {
@@ -71,11 +65,11 @@ function writeInput(value: unknown): Write {
   if (input.action !== 'create') throw refusedInput('不支持的用户操作。');
   const { displayName, email, kind, role } = input;
   const name = typeof displayName === 'string' ? displayName.trim() : '';
-  if (!name || name.length > 64 || controls.test(name)) throw refusedInput('显示名须为 1–64 个字符，不含控制字符。');
-  if (kind !== 'human' && kind !== 'machine') throw refusedInput('用户类型无效。');
-  if (role !== 'writer' && role !== 'admin') throw refusedInput('用户角色无效。');
-  if (email !== undefined && (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email))) throw refusedInput('邮箱格式无效。');
-  if (kind === 'human' && !email) throw refusedInput('人类用户须填写邮箱。');
+  if (displayNameIssue(name)) throw refusedInput('显示名须为 1–64 个字符，不含控制字符。');
+  if (!isUserKind(kind)) throw refusedInput('用户类型无效。');
+  if (!isUserRole(role)) throw refusedInput('用户角色无效。');
+  if (email !== undefined && (typeof email !== 'string' || !validUserEmail(email))) throw refusedInput('邮箱格式无效。');
+  if (userEmailRequired(kind, email)) throw refusedInput('人类用户须填写邮箱。');
   if (Object.keys(input).some(key => !['action', 'profile', 'displayName', 'email', 'kind', 'role'].includes(key))) throw refusedInput('请求字段无效。');
   return { action: 'create', profile: input.profile, displayName: name, ...(email ? { email: email as string } : {}), kind, role };
 }
@@ -145,7 +139,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     }) };
   }
 
-  async function write(input: Write, verify: Verify): Promise<Data> {
+  async function write(input: UserWrite, verify: Verify): Promise<Data> {
     if (writing.has(input.profile)) throw problem(409, usersText.busy, { ok: false, outcome: 'refused' });
     writing.add(input.profile);
     try {

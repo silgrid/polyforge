@@ -12,6 +12,7 @@ export * from './harness-env.ts';
 export * from './health.ts';
 export * from './harness-options.ts';
 export * from './projects.ts';
+export * from './users.ts';
 export * from './lane.ts';
 export * from './resources.ts';
 export type { Bridge } from './bridge.ts';
