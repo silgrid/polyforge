@@ -11,7 +11,7 @@ export const candidateHarnesses = ['pi', 'claude', 'antigravity'] as const;
 export type CandidateHarness = (typeof candidateHarnesses)[number];
 
 /** The purposes a harness can serve; each table keyed by this must list every purpose. */
-export type HarnessUse = 'interactive' | 'step' | 'butler' | 'task' | 'draft';
+export type HarnessUse = 'interactive' | 'step' | 'butler' | 'task';
 
 /** Static facts about one harness, keyed by the closed harness set. */
 export type HarnessFacts = {
@@ -33,7 +33,7 @@ export type HarnessFacts = {
   };
 };
 
-const allUses: Readonly<Record<HarnessUse, boolean>> = { interactive: true, step: true, butler: true, task: true, draft: true };
+const allUses: Readonly<Record<HarnessUse, boolean>> = { interactive: true, step: true, butler: true, task: true };
 const baseFeatures = { fork: true, resume: true, backgroundTasks: true, subagents: true, usage: true } as const;
 
 /** The one static table of harness facts. */
@@ -48,7 +48,7 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   },
   antigravity: {
     displayName: 'Antigravity', pickerName: 'antigravity', command: 'agy', efforts: Object.freeze([]), effortFlag: null,
-    uses: Object.freeze({ interactive: true, step: true, butler: true, task: false, draft: false }),
+    uses: Object.freeze({ interactive: true, step: true, butler: true, task: false }),
     install: 'agy', login: 'agy-account', model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
     features: Object.freeze({ fork: false, resume: true, backgroundTasks: false, subagents: false, usage: true }),
   },

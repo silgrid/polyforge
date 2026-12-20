@@ -55,7 +55,7 @@ output-format and lane-authoring skills), and the station links it into the host
 Claude Code's `~/.claude/skills/polyforge`, pi's
 `~/.pi/agent/skills/polyforge` and Antigravity's `~/.agents/skills/polyforge` —
 zero copying. Antigravity supports interactive sessions, Steps and the butler;
-one-shot tasks and draft chat are not offered there. A Bundle switch swaps it;
+one-shot tasks are not offered there. A Bundle switch swaps it;
 the next harness session loads it. The station registers no hook and
 loads no extension from it: nothing runs when a session starts. There is
 no executor skill: the **project butler** reads the frozen lane and directs the run through the
@@ -124,7 +124,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈在哪 | `verbs/feedback.md` (preview → the user reviews and agrees → `pf feedback issue` prints the GitHub link the user opens and submits) | GitHub (the user's browser) |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
-| write or edit a workflow / clone a workflow / work in a draft / 编写或修改车道 / 克隆车道 / 编辑草稿 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | workspace (drafts on host page) |
+| write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | workspace (edit copies under `.polyforge/workflows/_drafts/`) |
 | delete or reinstall a workflow / update a built-in workflow / install from AIHub / 删掉我的工作流 / 重装工作流 / 更新内置工作流 / 从 AIHub 安装工作流 | `verbs/workflow.md` (工作流 page; built-ins are read-only in place, update/reinstall/delete are explicit, no share button) | host page |
 | what workflows are installed / is there a built-in update / 有哪些工作流 / 装了哪些工作流 / 内置工作流有没有更新 | `verbs/workflow.md` (`pf workflows`) | CLI |
 | install or upgrade / 装机或升级 | See docs/getting-started.md and docs/install.md | host page |

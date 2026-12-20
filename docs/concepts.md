@@ -190,11 +190,13 @@ merge → wrap. Integration, rehearsal and release are separate lanes.
 All workflows are installed locally in the workspace: the host Bundle's
 built-in lanes are seeded into the local installed set on first initialization
 and are read-only there, while custom lanes and AIHub installs are independent
-editable copies. There is no factory group, shadowing override or reset: clone
-or edit under a new name, update or reinstall a built-in explicitly, and
-deleting one survives a host upgrade. Drafts stay outside the installed set
-and are not claimed until explicitly saved or installed. See [authoring a
-bundle](bundles.md).
+editable copies. Their edit copies live under `.polyforge/workflows/_drafts/<wf_id>/`
+(metadata `_drafts/<wf_id>.json`) and `.polyforge/workflows/_installed/lanes.json`
+records each lane's id, source and versions. There is no factory group,
+shadowing override or reset: clone or edit under a new name, update or reinstall
+a built-in explicitly, and deleting one survives a host upgrade. Edit copies
+stay outside the installed set and are not claimed until explicitly saved or
+installed. See [authoring a bundle](bundles.md).
 
 ### Gate
 

@@ -190,8 +190,8 @@ request. Managed agy commands, sessions, steps and tasks append
 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` without changing the
 daemon allow-list or Pi/Claude environments. The shared HOME keeps one login across interactive
 sessions, the butler, steps and tasks without copying tokens, and exposes `~/.gemini/AGENTS.md`
-and `~/.agents/skills` to steps too. One-shot tasks and draft chat stay off (`task:false`,
-`draft:false`) until tool restriction is verified.
+and `~/.agents/skills` to steps too. One-shot tasks stay off (`task:false`) until
+tool restriction is verified.
 `pf submit --models` replaces the project and step lists for that ticket.
 A ticket's explicit `pf override` model list wins for the named step's
 next dispatch. It does not change the model of a running conversation.

@@ -19,6 +19,18 @@ not a request. No new network operation is mounted here. Session refusals are
   including aborted and interrupted turns. The caller decides whether it got a handoff.
 - `turn(principal, {id,text}, signal?)` waits for the whole turn and rejects on prompt error, abort or exit. `deliver` only admits a prompt or queues a busy delivery.
 - `start` with `butler: {cell,project,generation}` persists the generation, not its launch variables. Resume with a freshly issued interactive `profile.env`. Rotate by stopping the old id and starting a new generation.
+- Workflow editing sessions are stored sessions of kind `workflow` bound to `{workspace, id}`
+  (`id` is the workspace edit copy `wf_<16hex>`). `ensureWorkflowSession(principal,
+  {workspace, id, harness})` opens or continues the one host session for a copy with cwd
+  `<workspace>/.polyforge/workflows/_drafts/<id>/`, rechecks the binding before and after
+  waiting for the harness and refuses an archived binding. Workflow sessions are host-only:
+  `workflowSessions` lists them separately (default unarchived), `workflowBindings` exposes
+  unarchived bindings for reconciliation, and `archiveWorkflowSession` closes and archives
+  one. They are locked to `files: 'workspace'` and `network: 'off'`, refuse permission
+  changes and forks, are excluded from ordinary session rows, the directory, mailbox
+  admission, pf caller identity and paired-device pages and event streams, and receive the
+  workflow rules appended to the system prompt after the session rules. `busyHolds` counts
+  them, and a rename keeps the binding while a deleted copy archives it.
 - Page handlers share `store`, `hosts` and `hostFor` with the service. `stepAdapters` selects step binaries independently. Step Pi loads the shared subagents and policy extensions explicitly, never the operator extension tree.
 - `await stop(principal, {id})` waits for the harness to exit, including an already requested stop. Explicit shutdown does not publish a step outcome or delete the session's rows.
 - `step.ended` reports `ended_without_result` for a settled step without a handoff, `exit_other` for an unclassified process loss, or the provider failure class. Only the class, not native stderr, goes to subscribers.

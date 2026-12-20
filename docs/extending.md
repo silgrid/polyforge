@@ -34,7 +34,7 @@ back to another harness. Task admission checks the `task` use and usage
 facts before starting a task process, and butler selection only chooses a
 harness whose facts allow `butler`. The build registers the closed set `pi` and
 `claude`; adding another harness needs its facts, adapters, protocol
-parsers/translators, task and draft implementations, environment and
+parsers/translators, task implementations, environment and
 permission rules, settings and UI wiring, installation and login support,
 not just a new id. Native protocol details stay in the adapters. The generic
 ACP adapter (`packages/session/src/adapters/acp.ts`) is assembled only through
@@ -116,9 +116,8 @@ permissions can be met), evaluates real tool arguments and paths with
 approval to a human, and refuses approvals on unattended surfaces. The internal
 task path (`packages/session/src/parse/agy-task.ts`, `packages/session/src/task/dispatch.ts`)
 keeps the real `event`/`init`/`step_update`/`result` stream and
-`denied_actions` visibility, but `task:false` and `draft:false` keep one-shot
-tasks and draft chat unavailable; real permission and tool-restriction behavior
-remain a device check.
+`denied_actions` visibility, but `task:false` keeps one-shot tasks unavailable;
+real permission and tool-restriction behavior remain a device check.
 
 ### Custom workflow bundles
 

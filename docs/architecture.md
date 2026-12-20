@@ -84,7 +84,7 @@ hosts the client, and `apps/hostop` owns host operations.
 Static harness facts live once in `packages/contract/src/candidate.ts`:
 `CandidateHarness` is the closed id set, and `harnessFacts` records each
 harness's display name, command, effort levels, supported uses
-(`interactive`, `step`, `butler`, `task`, `draft`), install and login kind,
+(`interactive`, `step`, `butler`, `task`), install and login kind,
 model shape and static features. `readCandidate` remains the single reader
 of `<harness>:<model>[:<effort>]`; `readPicks`, `modelRef`, defaults and
 catalogs take the harness id and consult those facts. Runtime resolution
@@ -111,7 +111,7 @@ without resetting the step's timing, while tasks refuse ACP-family protocols
 instead of reusing the session decoder. Antigravity's vendor rules arrive
 through its registration (`packages/session/src/harness/antigravity.ts`,
 `packages/session/src/access/antigravity.ts`); it has no fork or rollback, and
-its facts keep `task:false` and `draft:false` until tool restriction is
+its facts keep `task:false` until tool restriction is
 verified. It accepts ACP
 resume capability declarations as true or an object, applies a requested
 model explicitly and refuses it when declined, and treats a missing mapping
@@ -185,9 +185,9 @@ permissions can be met. ACP usage reads `cachedReadTokens`/`cachedWriteTokens`,
 and model config updates preserve strength model IDs from `availableModels`. The
 internal task parser (`packages/session/src/parse/agy-task.ts`) keeps real
 `event`/`init`/`step_update`/`result` stream parsing, token increments, and
-`denied_actions` visibility, but `task:false`/`draft:false` keep one-shot tasks
-and draft chat unavailable until tool restriction is verified; real account,
-model and tool-restriction behavior remains for the isolated device check.
+`denied_actions` visibility, but `task:false` keeps one-shot tasks unavailable
+until tool restriction is verified; real account, model and tool-restriction
+behavior remains for the isolated device check.
 
 ## Session input
 
@@ -244,6 +244,15 @@ first input preface (general and project handbooks once, system input only
 its handover), retains a failed switch's handover for the next attach, and a
 stopped or retired butler session starts only through its bound project
 attach profile.
+
+Stored sessions distinguish their kind. Ordinary sessions have none; a `butler`
+session binds a project generation and a `workflow` session binds
+`{workspace, id}` to one workspace edit copy (`_drafts/<wf_id>/`). Workflow
+sessions are opened and continued on the host only, keep the copy as cwd with
+access locked to `files: 'workspace'` and `network: 'off'`, refuse fork and
+permission changes, and stay out of the ordinary session list, directory,
+mailbox admission, pf caller identity and paired-device pages and event streams;
+their hidden list and rename/delete/archive lifecycle follow the copy.
 
 ## Local addressing and directory
 

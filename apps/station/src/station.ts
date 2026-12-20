@@ -1,7 +1,6 @@
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { X509Certificate } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,7 +18,7 @@ import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
 } from '@polyforge/settings/service';
 import { createSettingsService } from './settings/settings-service.ts';
-import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, draftChat, minimumHarnessVersions } from '@polyforge/session/service';
+import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, minimumHarnessVersions } from '@polyforge/session/service';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
   hostPorts, isPreviewTarget, isFilesPath,
@@ -30,9 +29,7 @@ import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile } from '@polyforge/settings';
-import { piVariables } from '@polyforge/settings/service';
 import { initializeWorkspace } from '@polyforge/workflow';
-import { createDraftService, type DraftChatPort } from '@polyforge/workflow';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
@@ -122,30 +119,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const { executable } = harnesses;
   const allAdapters: Record<Harness, Adapter> = { pi: nativeAdapters.pi, claude: nativeAdapters.claude,
     antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity'), () => harnesses.ready('antigravity')) };
-  const chatRoot = join(state, 'lanes', 'chat');
-  const draftChatPort: DraftChatPort = {
-    async modelChain() {
-      try {
-        const models = file.read('host').value.default_models ?? [];
-        return models.filter((model): model is string => typeof model === 'string');
-      } catch { return []; }
-    },
-    async ask({ candidates, system, prompt, signal }) {
-      await mkdir(chatRoot, { recursive: true, mode: 0o700 });
-      const cwd = await mkdtemp(join(chatRoot, 'cwd-'));
-      try {
-        return await draftChat({
-          candidates, system, prompt, cwd, signal,
-          executable: harness => harnesses.executable(harness),
-          baseEnv: runtime?.env ?? process.env,
-          state,
-          variables: piVariables(state),
-          timeoutMs: 120_000,
-        });
-      } finally { await rm(cwd, { recursive: true, force: true }).catch(() => undefined); }
-    },
-  };
-  const draftService = createDraftService({ stateDir: state, factory, version: 1, chat: draftChatPort });
   // Each request is answered on the origin its Host names (origins.ts).
   const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
   const auth = new Auth(config.password, state);
@@ -510,7 +483,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   };
   const pages: PageBindings = {
     ...executionPages(services, factory, path => !!workspaces.registered()?.some(w => w.path === path && !workspaces.disabledAt(path)),
-      { drafts: draftService, ensure: ensureWorkspace }), ...extra?.pages,
+      { ensure: ensureWorkspace }), ...extra?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -1099,7 +1072,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   async function close(): Promise<void> {
     if (closing) return;
     closing = true;
-    draftService.close();
     const pendingInit = [...initPromises.values()];
     const harnessesClosed = harnesses.close();
     const accountClosed = claudeAccount.close();

@@ -23,14 +23,13 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
   for (const id of candidateHarnesses) {
     assert.equal(isCandidateHarness(id), true);
     assert.equal(harnessFacts[id].displayName.length > 0, true);
-    assert.equal(Object.values(harnessFacts[id].uses).length, 5);
+    assert.equal(Object.values(harnessFacts[id].uses).length, 4);
     assert.deepEqual([...harnessEfforts[id]], [...harnessFacts[id].efforts]);
   }
   assert.equal(isCandidateHarness('codex'), false);
   assert.equal(harnessFacts.antigravity.install, 'agy');
   assert.equal(harnessFacts.antigravity.login, 'agy-account');
   assert.equal(harnessFacts.antigravity.uses.task, false);
-  assert.equal(harnessFacts.antigravity.uses.draft, false);
   assert.deepEqual([harnessFacts.antigravity.features.fork, harnessFacts.antigravity.features.subagents, harnessFacts.antigravity.effortFlag],
     [false, false, null]);
   assert.deepEqual([...harnessEfforts.antigravity], []);

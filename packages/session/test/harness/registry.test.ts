@@ -43,16 +43,16 @@ test('unknown harnesses, missing adapters and unsupported uses are refused witho
 test('an injected harness fact table is honoured for its uses without expanding the product set', () => {
   const third: HarnessFacts = {
     ...harnessFacts.pi, displayName: 'Third', command: 'third',
-    uses: { ...harnessFacts.pi.uses, draft: false },
+    uses: { ...harnessFacts.pi.uses, task: false },
   };
   const adapter = stub('third');
   const facts = { ...harnessFacts, third };
   const interactive = resolveHarness('third', 'interactive', { third: adapter }, { facts });
   assert.equal(interactive.ok, true);
   if (interactive.ok) assert.equal(interactive.adapter, adapter);
-  const draft = resolveHarness('third', 'draft', { third: adapter }, { facts });
-  assert.equal(draft.ok, false);
-  if (!draft.ok) assert.match(draft.refusal, /does not support draft/);
+  const task = resolveHarness('third', 'task', { third: adapter }, { facts });
+  assert.equal(task.ok, false);
+  if (!task.ok) assert.match(task.refusal, /does not support task/);
   const unknown = resolveHarness('fourth', 'interactive', { fourth: adapter }, { facts });
   assert.equal(unknown.ok, false);
 });

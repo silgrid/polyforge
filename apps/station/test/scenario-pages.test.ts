@@ -48,17 +48,9 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
     }
     throw new Error(`unexpected hub request ${method} ${path}`);
   } };
-  const chatPrompts: string[] = [];
-  const chat = {
-    async modelChain() { return ['pi:fixture/model:off']; },
-    async ask(input: { prompt: string }) {
-      chatPrompts.push(input.prompt);
-      return { text: JSON.stringify({ reply: 'ok', draft: null }), candidate: 'pi:fixture/model:off' };
-    },
-  };
   const face = scenario({ bus, mailbox: { service, scope }, workflow: {
     workspace, factory, version: 1, project: scope.project, hub, profile: scope.hub,
-  }, state: join(root, 'state'), chat });
+  } });
   const adapter = { available: async () => false, start: async () => { throw new Error('unexpected session'); } };
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'missing') });
@@ -149,15 +141,10 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.deepEqual(mobileRead.body.files, laneFiles('seed'));
   const files = laneFiles('demo');
   const forbidden: [string, string, unknown?][] = [
-    ['GET', '/api/lanes/seeds'], ['GET', '/api/lanes/catalog'], ['GET', '/api/lanes/drafts'],
-    ['GET', '/api/lanes/drafts/dr_0000000000000000'],
+    ['GET', '/api/lanes/seeds'], ['GET', '/api/lanes/catalog'],
     ['POST', '/api/lanes/write', { name: 'demo', files }], ['POST', '/api/lanes/remove', { name: 'demo' }],
     ['POST', '/api/lanes/publish', { name: 'demo' }], ['POST', '/api/lanes/install', { name: 'demo', version: 1 }],
-    ['POST', '/api/lanes/builtin', { name: 'seed' }], ['POST', '/api/lanes/drafts', { kind: 'new', name: 'draft' }],
-    ['PUT', '/api/lanes/drafts/dr_0000000000000000', { ifRevision: 1 }],
-    ['DELETE', '/api/lanes/drafts/dr_0000000000000000'], ['POST', '/api/lanes/drafts/dr_0000000000000000/save', { ifRevision: 1 }],
-    ['POST', '/api/lanes/drafts/dr_0000000000000000/apply', { ifRevision: 1, proposalId: 'pr_0000000000000000' }],
-    ['POST', '/api/lanes/drafts/dr_0000000000000000/chat', { ifRevision: 1, message: 'hi' }],
+    ['POST', '/api/lanes/builtin', { name: 'seed' }],
   ];
   for (const [method, path, data] of forbidden) {
     assert.equal((await mobile(method, path, data)).status, 403, `${method} ${path}`);
@@ -190,40 +177,14 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.equal((await request('POST', writePath, { name: 'demo', files, extra: true }, cookie)).status, 400);
   assert.equal((await request('POST', `/api/lanes/write?${selectionQs}`, { name: 'demo', files }, cookie, 'https://other.invalid')).status, 403);
 
-  let draft = await lanes.openDraft({ kind: 'clone', name: 'demo-clone', source: 'demo' });
-  assert.equal(draft.base?.name, 'demo');
-  draft = await lanes.writeDraft(draft.id, { ifRevision: draft.revision, summary: 'cloned' });
-  assert.equal(draft.revision, 2);
-  const stale = await request('PUT', `/api/lanes/drafts/${draft.id}?${selectionQs}`, { ifRevision: 1, summary: 'stale' }, cookie);
-  assert.deepEqual([stale.status, stale.body.code], [409, 'lane-conflict']);
-  draft = await lanes.readDraft(draft.id);
-  assert.equal(draft.summary, 'cloned');
-  const chatted = await lanes.chatDraft(draft.id, { ifRevision: draft.revision, message: 'hi' });
-  assert.equal(chatted.conversation.at(-1)?.role, 'assistant');
-  assert.equal(chatPrompts.length, 1);
-  const saved = await lanes.saveDraft(draft.id, { ifRevision: chatted.revision });
-  assert.equal(saved.header.lane, 'demo-clone');
-  assert.equal(saved.builtin, false);
-  assert.ok(saved.files['do.md']);
-  assert.deepEqual((await lanes.drafts()).map(item => item.name), []);
-  assert.ok((await lanes.list()).some(row => row.name === 'demo-clone'));
-  const temp = await lanes.openDraft({ kind: 'new', name: 'temp-draft' });
-  await lanes.deleteDraft(temp.id, { ifRevision: temp.revision });
-  const applyDraft = await lanes.openDraft({ kind: 'new', name: 'apply-draft' });
-  const staleApply = await request('POST', `/api/lanes/drafts/${applyDraft.id}/apply?${selectionQs}`,
-    { ifRevision: applyDraft.revision, proposalId: 'pr_0000000000000000' }, cookie);
-  assert.deepEqual([staleApply.status, staleApply.body.code], [409, 'lane-stale']);
-  const missing = await request('GET', `/api/lanes/drafts/dr_0000000000000000?${selectionQs}`, undefined, cookie);
-  assert.deepEqual([missing.status, missing.body.code], [404, 'lane-not-found']);
-
   await lanes.remove('demo', { ifHash: demo.hash });
   await lanes.remove('seed', { ifHash: seed.hash });
-  assert.deepEqual((await lanes.list()).map(row => row.name), ['demo-clone']);
+  assert.deepEqual((await lanes.list()).map(row => row.name), []);
   const reinstalled = await lanes.installBuiltin('seed', { seedHash: seed.hash, expect: 'absent' });
   assert.equal(reinstalled.name, 'seed');
   assert.deepEqual((await lanes.seeds()).map(row => [row.name, row.status]), [['seed', 'installed']]);
   assert.deepEqual(await lanes.catalog(), []);
-  assert.deepEqual(await lanes.publish('demo-clone'), { name: 'demo-clone', version: 1 });
+  assert.deepEqual(await lanes.publish('seed'), { name: 'seed', version: 1 });
   assert.deepEqual(await lanes.install('copy', 1), { name: 'copy', version: 1, registered: true });
   assert.equal((await lanes.read('copy')).header.lane, 'copy');
   const failedInstall = await request('POST', `/api/lanes/install?${selectionQs}`, { name: 'retry', version: 1 }, cookie);

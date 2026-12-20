@@ -69,25 +69,13 @@ hub = "default"
     await mkdir(join(factory, 'sample'), { recursive: true });
     for (const [file, data] of Object.entries(files)) await writeFile(join(factory, 'sample', file), data);
     await initializeWorkspace(factory, scenarioWorkspace);
-    const fakeChat = {
-      async modelChain() { return ['pi:fixture/model:off']; },
-      async ask() { return { text: JSON.stringify({ reply: 'ok', draft: null }), candidate: 'pi:fixture/model:off' }; },
-    };
     const hub = { async doRaw(method: string, path: string) {
       if (method === 'GET') return Buffer.from(JSON.stringify(path.endsWith('/workflows') ? [] : files));
       return Buffer.from(JSON.stringify({ name: 'sample', version: 1 }));
     } };
-    const scenarioPorts = { bus, mailbox: { service, scope }, state: join(root, 'scenario-state'), chat: fakeChat,
+    const scenarioPorts = { bus, mailbox: { service, scope },
       workflow: { workspace: scenarioWorkspace, factory, project: scope.project, version: 1, hub, profile: 'default' } };
     const { fixture, measured } = await reachTools(scenarioPorts);
-    const draftQuery = new URLSearchParams({ workspace: scenarioWorkspace, project: scope.project, profile: 'default' });
-    const makeDraft = async (name: string) => (await fixture.call({ kind: 'user' }, 'http POST /api/lanes/drafts',
-      { query: draftQuery, body: { kind: 'new', name } })) as { id: string };
-    const draftIds = {
-      read: (await makeDraft('reach-read')).id, write: (await makeDraft('reach-write-draft')).id,
-      delete: (await makeDraft('reach-delete')).id, save: (await makeDraft('reach-save')).id,
-      apply: (await makeDraft('reach-apply')).id, chat: (await makeDraft('reach-chat')).id,
-    };
     const laneBody = (method: string, path: string): Record<string, unknown> => {
       if (method === 'GET') return {};
       if (path === '/api/lanes/write') return { name: 'reach-write', files };
@@ -95,12 +83,6 @@ hub = "default"
       if (path === '/api/lanes/publish') return { name: 'sample' };
       if (path === '/api/lanes/install') return { name: 'sample', version: 1 };
       if (path === '/api/lanes/builtin') return { name: 'sample', seedHash: contentHash(files), expect: 'installed', ifHash: contentHash(files) };
-      if (path === '/api/lanes/drafts') return { kind: 'new', name: 'reach-open' };
-      if (path === '/api/lanes/drafts/{id}') return method === 'DELETE' ? { ifRevision: 1 }
-        : method === 'PUT' ? { ifRevision: 1, summary: 'reach update' } : {};
-      if (path.endsWith('/save')) return { ifRevision: 1 };
-      if (path.endsWith('/apply')) return { ifRevision: 1, proposalId: 'pr_0000000000000000' };
-      if (path.endsWith('/chat')) return { ifRevision: 1, message: 'hi' };
       return {};
     };
     const scenarios = [];
@@ -120,12 +102,6 @@ hub = "default"
           let params: Record<string, string> | undefined;
           if (row.path.startsWith('/api/lanes')) {
             body = laneBody(row.method, row.path);
-            if (row.path.includes('{id}')) {
-              const id = row.path === '/api/lanes/drafts/{id}'
-                ? (row.method === 'GET' ? draftIds.read : row.method === 'PUT' ? draftIds.write : draftIds.delete)
-                : row.path.endsWith('/save') ? draftIds.save : row.path.endsWith('/apply') ? draftIds.apply : draftIds.chat;
-              params = { id };
-            }
           } else {
             body = { to, text: 'fixture', name: 'sample', target: 'copy', files, version: 1 };
           }

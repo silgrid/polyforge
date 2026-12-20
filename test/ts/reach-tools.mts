@@ -6,7 +6,7 @@ import { assembleScenario } from '../../apps/station/src/assemble-scenario.ts';
 import { commit, git, save, world } from '../../packages/execution/test/tools/world.ts';
 
 /** Exercise each manager in a fresh run: deciding or wrapping changes the available next operations. */
-export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox' | 'workflow'>> & Pick<ScenarioPorts, 'state' | 'chat' | 'drafts'>) {
+export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox' | 'workflow'>>) {
   const results = new Map<string, { kind: Principal['kind']; path: string }>();
   const cleanup: (() => void)[] = [];
   const manager = async (kind: 'user' | 'butler') => {

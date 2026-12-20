@@ -34,7 +34,7 @@ test('real station scenario: installed seeds, conflict status, explicit reinstal
   await seed(join(workspace, '.polyforge', 'workflows'), 'beta', '本地 beta'); await initializeWorkspace(factory, workspace);
   const scope = { hub: 'team', project: 'lib' }; const bus = createBus();
   const service = createMailbox({ state: dir, bus, projectOf: () => scope, deliver: async () => { throw Error('unexpected delivery'); } });
-  const face = scenario({ bus, mailbox: { service, scope }, state: join(dir, 'state'), workflow: {
+  const face = scenario({ bus, mailbox: { service, scope }, workflow: {
     workspace, project: scope.project, factory, version: 1,
     hub: { async doRaw() { throw new Error('unexpected registry request'); } },
   } }); const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',

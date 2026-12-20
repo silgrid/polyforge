@@ -99,7 +99,6 @@ export { readTypes, typesNameDefault, compileClaudeAgents, publishClaudeAgents, 
 export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUBAGENT_LIMIT } from './src/adapters/claude-subagents.ts';
 export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';
 export { stopPiBackground, piBackgroundOutput, piBackgroundTranscript } from './src/pi-background.ts';
-export { draftChat, type DraftChatRequest, type DraftChatResult } from './src/draft-chat.ts';
 
 export type SessionOptions = {
   state: string;

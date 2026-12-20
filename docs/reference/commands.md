@@ -143,8 +143,9 @@ What each group covers:
   handles one-shot tasks. `pf ops` covers environments and forced recovery.
 - **Workflows:** `pf workflows` lists the installed local lanes, inspects and
   validates them (read-only; never calls the registry). Use the Workflows page
-  to draft, clone, edit, install, and explicitly update, reinstall or delete a
-  lane; built-ins are read-only in place and there is no share button.
+  to create or edit a workflow copy, clone, install, and explicitly update,
+  reinstall or delete a lane; built-ins are read-only in place and there is no
+  share button.
 - **Diagnostics:** `pf doctor` examines every Cell and reports configuration,
   workspace, connection and harness health. Every Cell of the machine may be unbound. See [the doctor checks](../../skills/polyforge/verbs/doctor.md#the-checks)
   for the individual probes and explicit prune options. `pf version` reports
@@ -1648,7 +1649,10 @@ values and sources on one ticket.
 
 `pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` checks
 the format 1 header in `LANE.md` and reads the referenced briefs. Pass
-explicit directories to check them without a station. With no directories,
+explicit directories to check them without a station; a path under
+`.polyforge/workflows/_drafts/<wf_id>` is judged as an edit copy, taking the
+lane name from its `LANE.md` header (not the id) and resolving `_shared/` from
+`.polyforge/workflows/_shared`. With no directories,
 it checks the installed lane set of `--workspace` or the mapped workspace
 containing the working directory. This needs the station's package root and
 does not initialize or write the workspace; an uninitialized workspace or an
@@ -1674,7 +1678,8 @@ errors` when every lane is clean).
 `pf workflows show <lane|lane-dir> [--cwd <dir>]` prints `header`, `files`
 and `pin` as JSON. Use a name to inspect an installed lane in the workspace,
 or a path like `./demo` to inspect a directory offline without initializing
-anything. `files` maps `LANE.md` and each referenced brief to its text. The
+anything; a path under `.polyforge/workflows/_drafts/<wf_id>` reads that edit
+copy by its `LANE.md` header name. `files` maps `LANE.md` and each referenced brief to its text. The
 pin identifies the source, name, version and full content hash (installed
 built-ins are `factory` version 1, custom lanes `workspace` version 0, kept
 legacy `registry` pins their exact archive). An unreadable or invalid lane

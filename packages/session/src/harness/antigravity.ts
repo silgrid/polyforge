@@ -14,7 +14,7 @@ export const AntigravitySystemPromptAppend = 'Follow the instructions in the pro
 export const antigravityDefaultMode = 'default';
 export const antigravityModes = ['default', 'accept-edits', 'plan'] as const;
 
-/** The public Antigravity facts (task and draft stay off until their tools are verified). */
+/** The public Antigravity facts (task stays off until its tools are verified). */
 export const antigravityFacts: HarnessFacts = harnessFacts.antigravity;
 
 export interface AntigravityRegistration {

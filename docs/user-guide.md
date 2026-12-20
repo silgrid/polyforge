@@ -72,8 +72,8 @@ steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 Daily use runs in your harness — Pi, Claude Code or Antigravity — or the plain
 terminal; everything below applies to each. Antigravity is available for
-interactive sessions, Steps, the butler and settings; one-shot tasks and draft
-chat are not offered there in this release. (Pi Web, the local web UI for pi this
+interactive sessions, Steps, the butler and settings; one-shot tasks are not
+offered there in this release. (Pi Web, the local web UI for pi this
 repository carried until v0.3.0-dev.29, left it in dev.30.)
 
 The primary path is natural language. The install wired the polyforge routing

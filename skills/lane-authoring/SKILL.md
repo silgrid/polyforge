@@ -239,6 +239,10 @@ artifacts/verify/report.md；有红如实报告。
 pf workflows validate .polyforge/workflows/develop
 ```
 
+编辑副本位于 `.polyforge/workflows/_drafts/<wf_id>/`。在副本内自检时直接运行
+`pf workflows validate .polyforge/workflows/_drafts/<wf_id>`：校验从副本的 `LANE.md`
+头部读取车道名，`_shared/` 按 `.polyforge/workflows/_shared` 解析。
+
 按退出码报告结果；失败先修再跑。比如：
 
 - `format: 2` → 当前需要 `format: 1`，按版本 1 的字段检查整份头。

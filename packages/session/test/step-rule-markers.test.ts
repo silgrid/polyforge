@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TokenRegistry } from '@polyforge/identity';
-import { createClaudeAdapter, createPiAdapter, draftChat, sessions } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
 import { parseCandidate } from '../src/harness/index.ts';
 import { SUBAGENT_ENV } from '../src/pi-extensions/subagents/runtime.ts';
 import { registerSubagents } from '../src/pi-extensions/subagents/index.ts';
@@ -244,7 +244,7 @@ test('Pi managed subagents receive the mapped workspace rules once without HOME 
   assertWorkspaceRuleOnce(ancestorLaunch, 'ANCESTOR_WORKSPACE_RULE_C');
 });
 
-test('Pi task omits the context-file exclusion while Pi draft keeps it', { timeout: 15_000 }, async t => {
+test('Pi task omits the context-file exclusion', { timeout: 15_000 }, async t => {
   const fx = setupMarkers(t);
   const baseEnv = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: fx.home };
 
@@ -266,19 +266,4 @@ test('Pi task omits the context-file exclusion while Pi draft keeps it', { timeo
   assert.equal(taskLaunch.env.PI_CODING_AGENT_DIR, fx.stepAgent);
   assert.equal(taskLaunch.env.PF_STEP_WORKSPACE_RULES, null);
   assert.equal(markerCount(taskLaunch, 'WORKSPACE_RULE_A'), 0);
-
-  clearLog(fx.repo);
-  const result = await draftChat({
-    candidates: ['pi:m'], system: 'system', prompt: 'prompt', cwd: fx.repo, signal: new AbortController().signal,
-    executable: harness => harness === 'pi' ? fx.probeBin : undefined,
-    baseEnv: { ...baseEnv, PI_CODING_AGENT_DIR: fx.homePi }, state: join(fx.root, 'draft-state'),
-  });
-  assert.deepEqual(result, { text: 'probe draft', candidate: 'pi:m' });
-  const [draftLaunch] = probeLaunches(fx.repo);
-  assert.ok(draftLaunch);
-  assert.deepEqual(draftLaunch.argv, ['-p', '--mode', 'json', '--no-session', '--offline', '--no-extensions',
-    '--no-approve', '--no-mcp', '--no-skills', '--no-prompt-templates', '--no-tools', '--no-context-files',
-    '--model', 'm', '--system-prompt', 'system']);
-  assert.equal(draftLaunch.env.PF_STEP_WORKSPACE_RULES, null);
-  assert.equal(markerCount(draftLaunch, 'WORKSPACE_RULE_A'), 0);
 });

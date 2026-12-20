@@ -4,10 +4,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { LaneError, formatLane, initializeWorkspace, inspectLanes } from '@polyforge/workflow';
+import { LaneError, formatLane, inspectLanes } from '@polyforge/workflow';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../src/station.ts';
-import { scenario } from '../src/faces/scenario.ts';
 import { registeredFolders } from './fixtures/workspaces.ts';
 
 const laneFiles = (name: string) => ({
@@ -81,28 +80,6 @@ test('station startup initializes registered enabled workspaces without a workfl
   const recovered = await request('GET', `/api/lanes?${qs(wsBad)}`);
   assert.equal(recovered.status, 200);
   assert.deepEqual(recovered.body.lanes.map((row: { name: string }) => row.name), ['alpha']);
-  const open = await request('POST', `/api/lanes/drafts?${qs(wsA)}`, { kind: 'new', name: 'draft-a' });
-  assert.equal(open.status, 200);
-  const cross = await request('GET', `/api/lanes/drafts/${open.body.id}?${qs(wsB)}`);
-  assert.deepEqual([cross.status, cross.body.code], [404, 'lane-not-found']);
-  const updated = await request('PUT', `/api/lanes/drafts/${open.body.id}?${qs(wsA)}`, {
-    ifRevision: 1, header: { format: 1, lane: 'draft-a', summary: 'saved', steps: [{ id: 'work', run: 'session', brief: 'do.md' }] },
-    body: 'body draft-a', files: { 'do.md': 'do draft-a' },
-  });
-  assert.equal(updated.status, 200);
-  const saved = await request('POST', `/api/lanes/drafts/${open.body.id}/save?${qs(wsA)}`, { ifRevision: updated.body.revision });
-  assert.equal(saved.status, 200);
-  assert.equal(saved.body.header.lane, 'draft-a');
-  assert.equal(saved.body.builtin, false);
-  assert.deepEqual((await request('GET', `/api/lanes/drafts?${qs(wsA)}`)).body.drafts, []);
-  const chatDraft = await request('POST', `/api/lanes/drafts?${qs(wsA)}`, { kind: 'new', name: 'draft-b' });
-  const chat = await request('POST', `/api/lanes/drafts/${chatDraft.body.id}/chat?${qs(wsA)}`, { ifRevision: 1, message: 'hi' });
-  assert.equal(chat.status, 503);
-  assert.equal(chat.body.code, 'lane-unavailable');
-  assert.match(chat.body.error, /模型|配置/);
-  assert.equal((await request('POST', `/api/lanes/drafts?${qs(wsA)}`, { kind: 'new', name: 'draft-c', extra: true })).status, 400);
-  const wrongOrigin = await request('POST', `/api/lanes/drafts?${qs(wsA)}`, { kind: 'new', name: 'draft-d' }, 'https://other.invalid');
-  assert.deepEqual([wrongOrigin.status, wrongOrigin.body.ok], [403, false]);
   const fakeLanes = {
     async catalog() { return [{ name: 'alpha', version: 1 }]; },
     async catalogRead(name: string, version: number) {
@@ -119,46 +96,4 @@ test('station startup initializes registered enabled workspaces without a workfl
   assert.equal((await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha', version: '' })}`)).status, 400);
   assert.deepEqual((await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha' })}`)).body, { lanes: [{ name: 'alpha', version: 1 }] });
   assert.equal((await request('GET', `/api/lanes/catalog?${cq({ name: 'offline', version: '1' })}`)).status, 503);
-});
-
-test('scenario draft chat forwards its signal and reports unavailable drafts or models cleanly', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-draft-chat-'));
-  const workspace = join(root, 'workspace');
-  const factory = join(root, 'factory');
-  await mkdir(workspace);
-  await mkdir(factory);
-  await initializeWorkspace(factory, workspace);
-  const query = new URLSearchParams({ workspace, project: 'sample', profile: 'local' });
-  const workflow = { workspace, factory, version: 1, project: 'sample', profile: 'local',
-    hub: { async doRaw() { return Buffer.from('[]'); } } };
-  let started!: () => void;
-  const start = new Promise<void>(resolve => { started = resolve; });
-  let seen: AbortSignal | undefined;
-  const chat = {
-    async modelChain() { return ['pi:fixture/model:off']; },
-    async ask(input: { signal: AbortSignal }) {
-      seen = input.signal;
-      started();
-      return await new Promise<never>((_, reject) => input.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }));
-    },
-  };
-  const user = { kind: 'user' } as const;
-  const face = scenario({ workflow, state: join(root, 'state'), chat });
-  const draft = await face.call(user, 'http POST /api/lanes/drafts', { query, body: { kind: 'new', name: 'waiting' } }) as { id: string };
-  const controller = new AbortController();
-  const pending = face.call(user, 'http POST /api/lanes/drafts/{id}/chat', {
-    query, params: { id: draft.id }, body: { ifRevision: 1, message: 'hi' }, signal: controller.signal,
-  });
-  await start;
-  controller.abort(new Error('gone'));
-  await assert.rejects(pending, /gone|cancelled/);
-  assert.equal(seen?.aborted, true);
-  const offline = scenario({ workflow });
-  await assert.rejects(offline.call(user, 'http GET /api/lanes/drafts', { query }), (error: { code?: string }) => error.code === 'HTTP-503');
-  const noChat = scenario({ workflow, state: join(root, 'state') });
-  const other = await noChat.call(user, 'http POST /api/lanes/drafts', { query, body: { kind: 'new', name: 'no-chat' } }) as { id: string };
-  await assert.rejects(noChat.call(user, 'http POST /api/lanes/drafts/{id}/chat', {
-    query, params: { id: other.id }, body: { ifRevision: 1, message: 'hi' },
-  }), (error: { code?: string; detail?: string }) => error.code === 'HTTP-503' && /模型|配置/.test(error.detail ?? ''));
-  await rm(root, { recursive: true, force: true });
 });

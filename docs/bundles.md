@@ -9,7 +9,7 @@ a session to handle a case such as a sync conflict.
 
 Open **Workflows** in the workspace. Installed workflows include the host's
 built-in lanes and your own lanes; built-ins live in the same local set and
-are read-only. Clone a built-in or start a new lane in a draft, or install a
+are read-only. Clone a built-in or start a new lane in an edit copy, or install a
 published version from AIHub as an independent editable copy. For a small
 example, save the three files in [A user lane, end to
 end](reference/workflow-contract.md#a-user-lane-end-to-end). They make a
@@ -17,19 +17,27 @@ working `notes` lane with two independent sessions. In Claude or Pi you can
 also ask the agent to use the [lane-authoring skill](../skills/lane-authoring/SKILL.md).
 
 Your lanes are written under `.polyforge/workflows/<lane>/` in the workspace.
-The name in the header must match the directory. The station manages
-underscore entries under `.polyforge/workflows/` (`_installed/manifest.json`
-and the immutable content library); do not edit them by hand, and keep
-`_butler/handbook.md` separate. A changed built-in is installed explicitly:
-upgrading the host preserves the installed content, your edits and your
-deletions until you update, reinstall or delete that lane. There is no
-upstream merge for custom lanes.
+The name in the header must match the directory. Edit copies live under
+`.polyforge/workflows/_drafts/<wf_id>/` with metadata in
+`_drafts/<wf_id>.json`; the copy's `LANE.md` header names the lane, not the id.
+The station manages the underscore entries under `.polyforge/workflows/`
+(`_installed/manifest.json`, `_installed/lanes.json` with ids, sources and
+version history, the immutable content library under `_installed/content/`,
+and `_drafts/`); do not edit them by hand, and keep `_butler/handbook.md`
+separate. `_installed/custom.json` is no longer read; old labels fall back to
+the short hash. A changed built-in is installed explicitly: upgrading the host
+preserves the installed content, your edits and your deletions until you
+update, reinstall or delete that lane. There is no upstream merge for custom
+lanes.
 
-Edit a draft in the editor before saving: drafts live outside the installed
-set, are not claimed by work items, and autosave only the draft. Only an
-explicit save or install writes the installed lane. A brief under
-`_shared/steps/` referenced by a built-in is materialized with that lane when
-it is installed. Keep every brief you reference in the files you save.
+Edit a copy before saving: copies stay outside the installed set, are not
+claimed by work items, and per-file autosave writes only the copy. A save
+requires the user's confirmation, waits while its workflow session is replying,
+and records a new version (`YYYYMMDD.N`, UTC) only when the content changed;
+version history, comparison and starting from an older version read the
+content library. Only an explicit save or install writes the installed lane. A
+brief under `_shared/steps/` referenced by a built-in is materialized with that
+lane when it is installed. Keep every brief you reference in the files you save.
 
 The common handbook is separate. A local `_butler/handbook.md` under the
 same workflows directory overrides the shipped handbook. Put project
@@ -81,6 +89,9 @@ pf workflows validate .polyforge/workflows/notes
 pf --json workflows show .polyforge/workflows/notes
 ```
 
+To check an edit copy offline, pass its path under
+`.polyforge/workflows/_drafts/<wf_id>`: validation reads the name from its
+`LANE.md` header and resolves `_shared/` from `.polyforge/workflows/_shared`.
 Validation reads the header and checks the brief references. Try spelling
 `draft` as `drafft` in `back`: that target is absent, so validation fails.
 It will **not** object to an impractical order, a vague brief or a missing
@@ -147,6 +158,6 @@ deleting a built-in keeps its content in the library and a host upgrade does
 not resurrect it. Work items already claimed keep their pinned snapshot.
 Pinned recovery reads the exact source, name, version and content hash from
 the local content library or the registry archive; if the content is absent
-the claim fails instead of substituting a newer lane of the same name. Drafts
-never enter the installed set and are not eligible for a claim until saved or
-installed explicitly.
+the claim fails instead of substituting a newer lane of the same name. Edit
+copies never enter the installed set and are not eligible for a claim until
+saved or installed explicitly; save versions stay in the local content library.

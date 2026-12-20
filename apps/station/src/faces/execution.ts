@@ -2,15 +2,13 @@ import { laneOps, ownerInbox, type Operation } from '@polyforge/contract';
 import { ownerReply } from '@polyforge/execution';
 import { LaneError, workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
-import { HttpError, json, readJson, refused, requestAborted, writeError, type Data } from '../http.ts';
+import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
 import { owner, type StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-type DraftService = ReturnType<typeof import('@polyforge/workflow').createDraftService>;
-
 export function executionPages(services: StationServices, factory: string, registered: (workspace: string) => boolean,
-  options: { drafts?: DraftService; ensure?: (workspace: string) => Promise<unknown> } = {}): PageBindings {
+  options: { ensure?: (workspace: string) => Promise<unknown> } = {}): PageBindings {
   // The one run the read names, or the guard's own not-open refusal as the page's 404.
   function runOf(hub: ReturnType<StationServices['hub']>, wi: string) {
     try { return hub.guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
@@ -97,20 +95,13 @@ export function executionPages(services: StationServices, factory: string, regis
       const source = match?.source ?? workflow({ factory, workspace, version: 1 });
       const { lanes } = source;
       const scope = { workspace, project, profile: requestedProfile ?? match?.pair.profile ?? '' };
-      const draftService = () => {
-        if (!options.drafts) throw new LaneError('lane-unavailable', '草稿服务不可用（未配置状态目录）');
-        return options.drafts;
-      };
       const payload = () => {
-        try { return parseLaneBody(row, body, q); } catch (error) {
+        try { return parseLaneBody(row, body); } catch (error) {
           if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
           throw error;
         }
       };
-      return await laneAnswer(row, {
-        lanes, scope, payload, name, drafts: draftService, draftId: call.params.id, query: q,
-        chatSignal: () => requestAborted(call.res),
-      });
+      return await laneAnswer(row, { lanes, scope, payload, name, query: q });
     } catch (error) {
       if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
       if (error instanceof LaneError) {

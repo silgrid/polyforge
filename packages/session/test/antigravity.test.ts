@@ -20,7 +20,6 @@ import { Tracker, judgeTask } from '../src/supervise/index.ts';
 import { StreamParser, supportsUsage } from '../src/parse/usage.ts';
 import { ContextReader } from '../src/sessionjsonl/contextusage.ts';
 import { ExecRunner, Manager, Store, type RunSpec } from '../src/task/index.ts';
-import { draftChat } from '../src/draft-chat.ts';
 import { parseCandidate } from '../src/harness/index.ts';
 
 
@@ -63,14 +62,13 @@ function agyRunner(bin: string, facts = { ...harnessFacts, antigravity: antigrav
   });
 }
 
-test('the public Antigravity facts keep task/draft off; command/policy/default mode are registered', async t => {
+test('the public Antigravity facts keep task off; command/policy/default mode are registered', async t => {
   assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity']);
   assert.equal(isCandidateHarness('antigravity'), true);
   assert.equal(harnessFacts.antigravity, antigravityFacts);
   assert.equal(antigravityFacts.command, 'agy');
   assert.equal(antigravityFacts.install, 'agy');
   assert.equal(antigravityFacts.login, 'agy-account');
-  assert.equal(antigravityFacts.uses.draft, false);
   assert.equal(antigravityFacts.uses.task, false, 'task tool restriction stays closed');
   assert.equal(antigravityDefaultMode, 'default');
   const reg = createAntigravityRegistration(() => '/fake/agy');
@@ -555,15 +553,4 @@ EOF
   assert.match(run.err?.message ?? '', /denied actions: write_file/);
   assert.deepEqual(run.result, { report: 'real report', tokens: 15103, tokenCapped: false });
   assert.equal(await readFile(stdin, 'utf8'), `${JSON.stringify({ event: 'user', message: { content: 'real prompt' } })}\n`);
-});
-
-test('draft skips agy by draft capability and keeps the manual-edit hint without spawning', async t => {
-  const dir = await tmp(t);
-  let called = false;
-  const state = await tmp(t);
-  await assert.rejects(draftChat({
-    candidates: ['antigravity:gemini-test'], system: 's', prompt: 'p', cwd: dir, signal: new AbortController().signal,
-    executable: () => { called = true; return undefined; }, baseEnv: process.env, state,
-  }), /不支持草稿对话.*草稿已保留.*手动编辑/);
-  assert.equal(called, false);
 });

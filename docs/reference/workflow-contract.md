@@ -265,16 +265,23 @@ the next integration batch. Merge or parking releases the landing lock.
 Workflows are installed locally in `.polyforge/workflows/`: built-in lanes
 from the host package are initialized into the installed set and are read-only
 there; custom lanes live in `.polyforge/workflows/<lane>/`. Underscore entries
-under `.polyforge/workflows/` (`_installed/manifest.json` and its immutable
-content library) are station-managed. A custom lane does not shadow a built-in
-of the same name: a pre-existing custom lane keeps its files and is reported
-as a conflict until explicitly removed or handled by name. Built-ins update,
-reinstall and delete only on explicit action; a host upgrade preserves
-installed content, user edits and deletions. Drafts live outside this
-directory, are never claimed by a work item, and only an explicit save or
-install writes the installed set. The [authoring guide](../bundles.md) covers
-editing and recovery. The same lookup applies to the shared butler handbook
-at `.polyforge/workflows/_butler/handbook.md`.
+under `.polyforge/workflows/` (`_installed/manifest.json`, `_installed/lanes.json`
+holding each lane's id, source and version history, the immutable content
+library, `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata, and
+`_butler/`) are station-managed; `_installed/custom.json` is no longer read.
+A custom lane does not shadow a built-in of the same name: a pre-existing custom
+lane keeps its files and is reported as a conflict until explicitly removed or
+handled by name. Built-ins update, reinstall and delete only on explicit
+action; a host upgrade preserves installed content, user edits and deletions.
+Edit copies live under `_drafts/`, outside the installed set; the copy's
+`LANE.md` header lane name is authoritative (not its id), copies are never
+claimed by a work item, and only an explicit save or install writes the
+installed set. A save whose content changed records a version (`YYYYMMDD.N`,
+UTC) in the content library; version history, comparison and starting from an
+older version read those records. Check a copy offline with
+`pf workflows validate .polyforge/workflows/_drafts/<wf_id>`. The
+[authoring guide](../bundles.md) covers editing and recovery. The same lookup
+applies to the shared butler handbook at `.polyforge/workflows/_butler/handbook.md`.
 
 ### A user lane, end to end
 
@@ -353,10 +360,11 @@ registry archive for a `registry` pin); editing or deleting a custom lane
 first archives its old content so existing claims can still be restored. A
 missing original or hash mismatch is an error, never a request for the latest
 lane of the same name. Cross-machine adoption without the content fails
-explicitly. Drafts and their AI/autosave edits are not installations and are
-not claimable until explicitly saved; execution always uses the frozen claim
-snapshot, and changing or deleting the installed lane cannot change a running
-item.
+explicitly. Edit copies and their autosave edits are not installations and
+are not claimable until explicitly saved; a save records its version in
+`_installed/lanes.json` and writes the installed lane. Execution always uses
+the frozen claim snapshot, and changing or deleting the installed lane cannot
+change a running item.
 
 ## Release rehearsal
 

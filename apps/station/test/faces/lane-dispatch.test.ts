@@ -70,8 +70,6 @@ async function checkDispatchTable(served: Awaited<ReturnType<typeof serveRoute>>
   assert.deepEqual([written.status, written.body], [200, { ok: true }]);
   const badWrite = await call('POST', '/api/lanes/write', { name: 'added', files, extra: true });
   assert.deepEqual([badWrite.status, badWrite.body], [400, { error: 'Unexpected field: extra', ok: false, outcome: 'refused' }]);
-  const drafts = await call('GET', '/api/lanes/drafts');
-  assert.deepEqual([drafts.status, drafts.body], [503, { error: '草稿服务不可用（未配置状态目录）', code: 'lane-unavailable' }]);
   const install = await call('POST', '/api/lanes/install', { name: 'copy', version: 1 });
   assert.deepEqual([install.status, install.body],
     [502, { error: '读取注册表归档: registry offline', code: 'lane-unavailable', ok: false, outcome: 'refused' }]);
@@ -81,12 +79,12 @@ async function checkDispatchTable(served: Awaited<ReturnType<typeof serveRoute>>
   assert.match(stale.body.error, /changed since it was read/);
 }
 
-test('the production lane face answers list, write, draft, install and stale requests', async t => {
+test('the production lane face answers list, write, install and stale requests', async t => {
   const { served, query } = await productionFace(t);
   await checkDispatchTable(served, query);
 });
 
-test('the scenario lane face answers list, write, draft, install and stale requests', async t => {
+test('the scenario lane face answers list, write, install and stale requests', async t => {
   const { served, query } = await scenarioFace(t);
   await checkDispatchTable(served, query);
 });

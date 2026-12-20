@@ -1,6 +1,5 @@
 import { laneOps, op, ownerInbox, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
 import { LaneError, laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
-import { createDraftService, type DraftChatPort } from '@polyforge/workflow';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
@@ -22,9 +21,6 @@ type Handler = (caller: Caller, body: Data, query: URLSearchParams, signal?: Abo
 export interface ScenarioPorts<Input extends object = Data> {
   bus?: Bus;
   workflow?: Omit<WorkflowOptions, 'registry'> & { project: string; hub: Parameters<typeof laneRegistry>[0]; profile?: string };
-  state?: string;
-  chat?: DraftChatPort;
-  drafts?: ReturnType<typeof createDraftService>;
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
     paths: readonly string[];
@@ -34,7 +30,7 @@ export interface ScenarioPorts<Input extends object = Data> {
 }
 
 /** Scenario callers already hold their dispatch identity; the request body cannot supply it. */
-export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [], workflow: selected, state, chat, drafts }: ScenarioPorts<Input>) {
+export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [], workflow: selected }: ScenarioPorts<Input>) {
   const mounted = new Map<string, { operation: Operation; handler: Handler }>();
   function bind(operation: Operation, handler: Handler) {
     const key = `${operation.face} ${operation.method} ${operation.path}`;
@@ -110,14 +106,9 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
   if (selected) {
     const { workspace, project, hub, factory, version, profile: selectedProfile } = selected;
     const { lanes } = workflow({ workspace, factory, version, registry: laneRegistry(hub, project) });
-    const draftService = drafts ?? (state ? createDraftService({ stateDir: state, factory, version, chat }) : undefined);
     function name(value: unknown) {
       if (typeof value !== 'string' || !value) throw new PfError('HTTP-400', 'Expected lane name.');
       return value;
-    }
-    function requireDrafts() {
-      if (!draftService) throw new LaneError('lane-unavailable', '草稿服务不可用（未配置状态目录）');
-      return draftService;
     }
     for (const row of Object.values(laneOps)) {
       bind(row, async (_, body, query, signal = new AbortController().signal, params = {}) => {
@@ -131,17 +122,14 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
           throw new PfError('HTTP-403', 'Workspace or project out of scope.');
         }
         const payload = () => {
-          try { return parseLaneBody(row, body, query); } catch (error) {
+          try { return parseLaneBody(row, body); } catch (error) {
             if (error instanceof LaneRequestError) throw failure(400, error.message, row.method !== 'GET' ? { ok: false, outcome: 'refused' } : undefined);
             throw error;
           }
         };
         const scope = { workspace, project, profile: laneQuery.profile ?? selectedProfile ?? '' };
         try {
-          return await laneAnswer(row, {
-            lanes, scope, payload, name, drafts: requireDrafts, draftId: params.id ?? '', query,
-            chatSignal: () => signal,
-          });
+          return await laneAnswer(row, { lanes, scope, payload, name, query });
         } catch (error) {
           if (error instanceof LaneRequestError) throw failure(400, error.message);
           if (error instanceof LaneError) {
