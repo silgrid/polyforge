@@ -22,7 +22,8 @@ import type { DataScope, Scope, ScopeOption } from '@polyforge/ui/kit/components
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { LaneEntry, Workspace } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
-import { connectionLost, HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
+import { api, request } from './WorkItemParts.tsx';
+import { connectionLost, HostError, writeRefused } from '@polyforge/ui/kit/browser';
 import { useAfterOutage } from '@polyforge/ui/kit/browser';
 import { continueMarkdownLists } from '@polyforge/ui/kit/browser';
 import './work-items-view.css';
@@ -65,7 +66,6 @@ export type WorkItemFocus = { wi: string } | { task: string; profile: string };
 type Read<T> = { value: T; error?: never } | { error: string; value?: never };
 /** A page alert the owner acts on; receipts are toasts. */
 type Notice = { text: string; refresh?: true };
-const api = '/api/polyforge';
 
 /** The statuses of running and of waiting work, by their label (statusLabel's). */
 const runningStatuses = ['running', 'in_progress'];
@@ -117,14 +117,6 @@ function statusSummary(labels: readonly string[]) {
 }
 
 
-/**
- * One request to the workstation's work-item API: a GET, or a POST of `body`. A refusal's own text (pf's wording included)
- * is what the owner acts on. A write the workstation marks `outcome: 'refused'` wrote nothing (writeRefused); any other
- * failed write may have taken effect.
- */
-const request = (path: string, { body, signal }: { body?: unknown; signal?: AbortSignal } = {}) =>
-  hostJson(path, { signal, ...(body !== undefined ? { method: 'POST', body } : {}) });
-
 const sectionOf = (path: string) => new URL(path, location.origin).pathname.slice(api.length + 1);
 
 /**
@@ -170,16 +162,14 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
 /** One read of `path`, again on retry and whenever `basis` (e.g. the scope's params) is a new object. */
 function useRead<T>(path: string | undefined, load: (path: string, signal: AbortSignal) => Promise<T>, basis?: object) {
   const [version, setVersion] = useState(0);
-  const versionRef = useRef(0);
-  const [result, setResult] = useState<{ path: string; version: number; startedAt: number; read: Read<T> }>();
+  const [result, setResult] = useState<{ path: string; version: number; read: Read<T> }>();
   // No answer leaves the read as it was (the connection bar says why) and reads again once the connection is back.
   const outage = useAfterOutage();
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
-    const startedAt = performance.now();
     const finish = (read: Read<T>) => {
-      if (!controller.signal.aborted) setResult({ path, version, startedAt, read });
+      if (!controller.signal.aborted) setResult({ path, version, read });
     };
     void load(path, controller.signal).then(value => finish({ value }), error => {
       if (connectionLost(error)) { if (!controller.signal.aborted) outage.lost(); }
@@ -188,13 +178,7 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
     return () => controller.abort();
   }, [load, path, version, basis, outage.again]);
   const current = result && result.path === path && result.version === version ? result : undefined;
-  return {
-    read: current?.read,
-    startedAt: current?.startedAt,
-    version,
-    isCurrent: () => version === versionRef.current,
-    retry: () => setVersion(++versionRef.current),
-  };
+  return { read: current?.read, retry: () => setVersion(value => value + 1) };
 }
 
 function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {

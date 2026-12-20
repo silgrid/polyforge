@@ -179,8 +179,6 @@ function AgentBody({ read, running, prompt, result, waiting, onProfile, onTransc
   </div>;
 }
 
-const waitingState = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' } as const;
-
 /** The commands a waiting sub-agent waits on: what each runs, how long it has run, how it stands; never its output. */
 function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waiting']> }) {
   const now = useNow(1_000, true);
@@ -191,7 +189,7 @@ function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waitin
       {waiting.tasks.map(task => <li key={task.taskId} data-status={task.status}>
         <span className="session-running-detail-waiting-label" title={task.label}>{task.label}</span>
         <span className="session-running-detail-waiting-time">{elapsed(task.startedAt, now)}</span>
-        <span className="session-running-detail-waiting-state">{waitingState[task.status]}</span>
+        <span className="session-running-detail-waiting-state">{agentLabel[task.status]}</span>
       </li>)}
     </ul> : <p className="session-running-detail-muted">主机还没看到它起的后台命令。</p>}
   </section>;

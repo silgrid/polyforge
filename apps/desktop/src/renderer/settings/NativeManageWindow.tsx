@@ -268,12 +268,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       </nav>
       <div className="native-manage-pane">
         <p className="native-manage-line"><Button size="small" busy={feedback.isBusy('refresh')} disabled={pending || auto} onClick={() => void run(async () => {
-          await request(session, { action: 'poll' });
-          await readStatus(session);
-          for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
-            try { await request(session, input); }
-            catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
-          }
+          await initialReads(session);
         }, manageCopy.checking, 'refresh')}>{manageCopy.refresh}</Button></p>
         {progress && <>
           {!barHidden && <InstallStepBar at={installStageOf({ connected: true, checked: true, events: progress.events, ...(barDone && { done: barDone }) })} />}
