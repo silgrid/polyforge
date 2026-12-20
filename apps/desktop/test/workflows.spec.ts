@@ -326,6 +326,7 @@ test('分析 an installed lane: its statistics, versions, findings and the sugge
   // Running, then read again until its task ended.
   await expect(dialog.getByText('改进意见（2）')).toBeVisible();
   await expect(dialog.getByRole('region', { name: '运行统计' })).toContainText('首轮审查通过率40%');
+  await expect(dialog.getByRole('row', { name: /耗时最长的步骤/ })).toContainText('build 25 分钟 / 45 分钟、review 4 分钟 / 6 分钟');
   await expect(dialog.getByRole('region', { name: '版本对比' }).locator('tbody tr')).toHaveText([/v1.*3.*0%/, /v2.*2.*100%/]);
   await expect(dialog.locator('[data-finding="F2"]')).toContainText('review 退回 build 5 次，涉及 3 张票工单：polyforge#2、polyforge#3、polyforge#4');
   await expect(dialog.locator('[data-suggestion="F2"]')).toContainText('证据：polyforge#2、polyforge#3、polyforge#4，共 5 次（F2）');
