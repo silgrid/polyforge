@@ -936,7 +936,7 @@ test('the local row shows the download and the install progress, offers 重试 a
     await push(localRow('absent'));
     await pushOp({ kind: 'install', startedAt: new Date().toISOString(), download: { received: 2_097_152, total: 10_485_760 } });
     await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
-    await expect(progress).toHaveText('正在下载主机包（2.0 MB / 10.0 MB）');
+    await expect(progress).toHaveText('正在下载主机包（2 MB / 10 MB）');
     // Without a total the line names the bytes arrived so far.
     await pushOp({ kind: 'install', startedAt: new Date().toISOString(), download: { received: 512 } });
     await expect(progress).toHaveText('正在下载主机包（512 B）');

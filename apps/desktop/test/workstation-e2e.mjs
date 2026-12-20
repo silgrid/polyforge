@@ -1043,8 +1043,11 @@ async function run() {
     // The lanes left the settings for the rail's 工作流 page (dev.28 WF design §8): the workspace's lane set, as pf judges it.
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
-    await check(page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已安装', exact: true })
-      .getByRole('button')).toHaveText(['fixture-lane']);
+    const installedLane = page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已安装', exact: true })
+      .getByRole('button');
+    await check(installedLane).toHaveCount(1);
+    await check(installedLane).toContainText('fixture-lane');
+    await check(installedLane).toContainText('内置');
     const selection = new URLSearchParams({ workspace: project, project: 'polyforge' });
     const lanes = await page.request.get(`${origin}/api/lanes?${selection}`);
     assert.equal(lanes.status(), 200);

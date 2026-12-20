@@ -252,17 +252,17 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	// Registry install under a different name succeeds; publishing over an installed built-in name refuses.
 	alias := "alias-lane"
 	nodeScript(t, inst.adminKey, `
-		import { workflow, laneRegistry, formatLane, splitLane, contentHash } from '@polyforge/workflow';
+		import { workflow, laneRegistry } from '@polyforge/workflow';
 		import { httpHub } from './test/ts/http-hub.mts';
 		import { readFileSync } from 'node:fs';
 		const [factory, workspace, server, project, sourceName, alias] = process.argv.slice(1);
 		const registry = laneRegistry(httpHub(server, readFileSync(0, 'utf8')), project);
 		const { lanes } = workflow({ factory, workspace, version: 1, registry });
-		const src = await lanes.read(sourceName);
-		const files = { ...src.files, 'LANE.md': formatLane({ ...src.header, lane: alias }, splitLane(src.files['LANE.md']).body) };
-		await lanes.write(alias, files);
+		const copy = await lanes.openCopy({ kind: 'clone', name: alias, source: sourceName });
+		await lanes.saveCopy(copy.id);
+		const saved = await lanes.read(alias);
 		const published = await lanes.publish(alias);
-		await lanes.remove(alias, { ifHash: contentHash(files) });
+		await lanes.remove(alias, { ifHash: saved.hash });
 		const installed = await lanes.install(alias, published.version);
 		if (!installed.registered) throw new Error('registry install was not registered');
 		const same = await lanes.publish(sourceName);
