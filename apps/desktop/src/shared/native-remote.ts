@@ -1,6 +1,6 @@
 import { clientMinVersion, compareHostVersions, isDevVersion, parseHostVersion, releaseVersion } from '@polyforge/contract';
 import type { ChannelName } from '@polyforge/contract';
-import { randomBytes, X509Certificate } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { parseHostCert } from '@polyforge/host';
 import type { HostOpEvent, HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -10,6 +10,7 @@ import { otherPfProbe, otherPfRunning } from '../main/other-pf.ts';
 import { hostVersionIssue } from '../main/offline-reason.ts';
 import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostBusyMessage, hostReady } from './host-ready.ts';
 import { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
+import { certExpiry } from './cert-expiry.ts';
 
 /** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
 const installDir = '/opt/polyforge';
@@ -1125,14 +1126,6 @@ export function trimHostOpEvents(events: readonly { step: string; ev: string; de
   return events.slice(-40).map(({ step, ev, detail, code, t, attempt }) => ({ step, ev, t,
     ...(attempt !== undefined && { attempt }), ...(detail && { detail: detail.slice(0, 400) }),
     ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) }));
-}
-
-/** What the completion page shows of a certificate's expiry: the year-month its X.509 notAfter names. */
-function certExpiry(pem: string): { validTo: string } | undefined {
-  try {
-    const date = new Date(new X509Certificate(pem).validTo);
-    return Number.isNaN(date.getTime()) ? undefined : { validTo: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` };
-  } catch { return undefined; }
 }
 
 /** The busy card's detail of an active operation; shared by the poll paths and the main classification. */

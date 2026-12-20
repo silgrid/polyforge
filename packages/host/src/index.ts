@@ -15,7 +15,7 @@ export { health } from './health.ts';
 export {
   HOST_OP_STEPS, type HostOpEvent, type HostOpKind, type HostOpOwner, type HostOpPhase, type HostOpRequest,
   type HostOpSource, type HostOpState, type HostOpStep, type HostOpTerminalEvent, type HostOpTerminalName,
-  isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent,
+  isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent, newHostOpId,
 } from './hostop/wire.ts';
 export { currentOwner, isHostOpOwnerAlive, processOwner, withHostOpLock } from './hostop/platform.ts';
 export type {

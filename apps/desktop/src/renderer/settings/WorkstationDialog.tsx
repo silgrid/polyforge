@@ -5,6 +5,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue, parseAddress, splitPastedAddress } from '../../shared/workstation-install.ts';
 import type { FieldIssue, WorkstationIssue, WorkstationScheme } from '../../shared/workstation-install.ts';
 import { settle } from '../client-workstations.ts';
+import { newAttemptId } from '../../shared/attempt-id.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
 import { CommandBlock } from './RemoteInstallSteps.tsx';
@@ -18,14 +19,6 @@ type Certificate = NonNullable<WorkstationFailure['certificate']>;
 /** The form field a bridge failure points at; none shows under the form. */
 function formField(field: WorkstationFailure['field']): FormField | undefined {
   return field === 'origin' ? 'address' : field === 'install' ? undefined : field;
-}
-
-/**
- * The page's id for a call the dialog may abandon (the hosts bridge's `attempt`): 32 hex digits, from getRandomValues,
- * which a host page over plain HTTP has too.
- */
-function newAttempt(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function initialEndpoint(origin: string | undefined): { scheme: WorkstationScheme; address: string } {
@@ -113,7 +106,7 @@ export function WorkstationDialog({ hosts, onClose, title, onSsh, taken, onAdded
 
   /** 「测试」 and the add through the hosts bridge, abandoned by its own `attempt`. */
   async function hostCall<T>(call: (attempt: string) => Promise<T>): Promise<T> {
-    const attempt = newAttempt();
+    const attempt = newAttemptId();
     const abandonIt = () => {
       const abort = hosts.bridge.abort;
       if (typeof abort === 'function') void abort(attempt).catch(() => {});

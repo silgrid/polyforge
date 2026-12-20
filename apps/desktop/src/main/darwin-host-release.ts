@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,7 +8,7 @@ import { promisify } from 'node:util';
 import { isDevVersion, parseHostVersion } from '@polyforge/contract';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
 import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState } from './hostop-transport.ts';
-import { readNativeRelease, type HostOpSource } from '@polyforge/host';
+import { newHostOpId, readNativeRelease, type HostOpSource } from '@polyforge/host';
 import { pickOffer } from '../shared/native-remote.ts';
 
 const platform = 'darwin/arm64';
@@ -95,7 +94,7 @@ export async function macAihubPort(paths: DarwinHostPaths, probe: AihubPortProbe
 /** The operation for installing or upgrading to `version`, or rolling back to previous.json's version. */
 export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string,
   aihubPort: (paths: DarwinHostPaths) => Promise<number> = macAihubPort): Promise<DarwinOp> {
-  const id = `op_${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}_${randomBytes(4).toString('hex')}`;
+  const id = newHostOpId(4);
   const sourceOf = async (v: string): Promise<HostOpSource> =>
     JSON.parse(await readFile(join(paths.releases, v, '.release.json'), 'utf8')).source;
   const client = 'mac-app';
@@ -141,7 +140,7 @@ export function startDarwinOp(paths: DarwinHostPaths, op: DarwinOp, launch: OpLa
 export async function darwinReaddress(paths: DarwinHostPaths, address: string): Promise<DarwinOp> {
   const version = await currentRelease(paths);
   if (!version) throw new Error('本机主机未安装。');
-  const id = `op_${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}_${randomBytes(4).toString('hex')}`;
+  const id = newHostOpId(4);
   return { id, kind: 'readdress', from: version, address, releaseDir: join(paths.releases, version),
     releaseSource: JSON.parse(await readFile(join(paths.releases, version, '.release.json'), 'utf8')).source, client: 'mac-app' };
 }

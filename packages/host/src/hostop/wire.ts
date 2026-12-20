@@ -1,5 +1,6 @@
 // The host-op wire schema: the state record (host-op.json) and the event lines (ops/<id>.jsonl) that the host
 // operation runtime (apps/hostop) writes and the desktop client reads over SSH. One schema, both sides import it.
+import { randomBytes } from 'node:crypto';
 
 /** The operations a host-op release can run. The AIHub ones and a readdress run the current release's script, as an uninstall does. */
 export type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear' | 'readdress';
@@ -20,6 +21,11 @@ export function isHostOpKind(kind: unknown): kind is HostOpKind {
 
 export function isHostOpId(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= 96 && !/[^A-Za-z0-9_-]/.test(value);
+}
+
+/** A fresh operation id: `op_<UTC time to the second>Z_<random hex>`, accepted by isHostOpId. */
+export function newHostOpId(randomByteCount = 8): string {
+  return `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(randomByteCount).toString('hex')}`;
 }
 
 export function isHostOpSource(value: unknown): value is HostOpSource {

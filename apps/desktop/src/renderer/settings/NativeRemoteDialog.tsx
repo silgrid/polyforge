@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { NativeCheckMode, NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { nameIssue, parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
+import { newAttemptId } from '../../shared/attempt-id.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
 import { copyText, useNow } from '@polyforge/ui/kit/browser';
@@ -41,7 +42,6 @@ const hostJsonOf = (ordinary: boolean) => ordinary ? '"$HOME/.local/state/polyfo
   : '/var/lib/polyforge/station/host/host-op.json';
 
 type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
-const newRun = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
 const stale = (error: unknown) => error instanceof Error && (error as Error & { stale?: boolean }).stale === true;
 
 export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoCloseOnOpen, onManage, onClose }: {
@@ -241,7 +241,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     if (running.current) return;
     setStartingHost(false);
     setRestarting(false);
-    const run = newRun();
+    const run = newAttemptId();
     runRef.current = run;
     if (options.reset) {
       checkRef.current = undefined; setCheck(undefined); setError(''); action.clearError(); setNotice('');

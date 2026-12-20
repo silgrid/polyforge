@@ -1,11 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { deletedReason, NATIVE_MIN_HOST, NativeClientError, nativeBusyOf, trimHostOpEvents, NativeRemote } from '../shared/native-remote.ts';
 import type { NativeAdoptedOp, NativeAihubKind, NativeDeps, NativeIntent, NativeOp, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
 import { isRecord } from '@polyforge/contract';
-import type { HostOpState } from '@polyforge/host';
+import { newHostOpId, type HostOpState } from '@polyforge/host';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { stationLogExcerptText } from './darwin-host.ts';
@@ -97,7 +97,7 @@ export async function nativeUIFlow(input: DesktopLogin) {
   const account = target.user === 'root' ? undefined : await ordinaryAccount(connection, target.user);
   const mode = account ? 'linux-user' : 'linux-root';
   const hostDir = account ? `${account.home}/.local/state/polyforge/station/host` : '/var/lib/polyforge/station/host';
-  const newId = () => `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(8).toString('hex')}`;
+  const newId = newHostOpId;
   const dir = join(userData, 'native-operations');
   const path = join(dir, `${nativeIntentKey(target, hostKey)}.json`);
   async function readIntent(): Promise<NativeIntent | null> {

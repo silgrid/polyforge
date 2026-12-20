@@ -3,6 +3,7 @@
 import { connect as tlsConnect } from 'node:tls';
 import { isIP } from 'node:net';
 import { X509Certificate } from 'node:crypto';
+import { certExpiryMonth } from '../shared/cert-expiry.ts';
 
 /** One TLS handshake to `origin`'s host:port; the leaf certificate as PEM, its SHA-256 and expiry month, or undefined. */
 export async function probeServerCertificate(origin: string, timeoutMs = 5000): Promise<{
@@ -29,9 +30,7 @@ export async function probeServerCertificate(origin: string, timeoutMs = 5000): 
         if (!lines) return finish(undefined);
         const pem = `-----BEGIN CERTIFICATE-----\n${lines.join('\n')}\n-----END CERTIFICATE-----\n`;
         const cert = new X509Certificate(pem);
-        const date = new Date(cert.validTo);
-        const validTo = Number.isNaN(date.getTime()) ? undefined
-          : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+        const validTo = certExpiryMonth(cert);
         finish({ pem, fingerprint256: cert.fingerprint256, ...(validTo !== undefined && { validTo }) });
       } catch {
         finish(undefined);
