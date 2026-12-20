@@ -94,6 +94,8 @@ test('workflow page selects the bound workspace and project and shows the instal
     if (path === '/api/settings') return send({ config: { host: { value: { default_models: [] } }, hub: {}, workspace: {} } });
     if (path === '/api/lanes') return send({ lanes: [{ name: 'check', source: 'workspace', version: 0, builtin: false, versionLabel: '1',
       hash: `sha256:${'2'.repeat(64)}`, header: { format: 1, lane: 'check', summary: '检查', steps: [] } }] });
+    if (path === '/api/lanes/copies') return send({ copies: [] });
+    if (path === '/api/lanes/versions') return send({ versions: [] });
     if (path === '/api/lanes/read') return send({ files: { 'LANE.md': '---\nformat: 1\n---\n正文' },
       header: { format: 1, lane: 'check', summary: '检查', steps: [] }, pin: { source: 'workspace', name: 'check', version: 0, hash: `sha256:${'2'.repeat(64)}` },
       hash: `sha256:${'2'.repeat(64)}`, builtin: false, readonly: false, versionLabel: '1' });

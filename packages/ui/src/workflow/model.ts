@@ -1,6 +1,41 @@
 import type { LaneEntry, LaneFiles, LaneHeader, LaneStep } from '@polyforge/contract';
 import type { WorkflowModels } from './types.ts';
 export const RUNS: readonly LaneStep['run'][] = ['session', 'tool:sync', 'tool:publish', 'tool:merge'];
+export function versionText(value: string | undefined) {
+  if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
+}
+export type VersionRecord = { label: string; hash: string };
+const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
+/** The latest version record carrying a content hash, matching a full hash or its 12-hex prefix. */
+export function latestVersionForHash<T extends VersionRecord>(versions: readonly T[], hash: string): T | undefined {
+  const target = hashHex(hash);
+  for (let i = versions.length - 1; i >= 0; i--) {
+    const current = hashHex(versions[i]!.hash);
+    if (current === target || (target.length === 12 && current.startsWith(target))) return versions[i];
+  }
+  return undefined;
+}
+export function versionLabelForHash(versions: readonly VersionRecord[], hash: string): string | undefined {
+  return latestVersionForHash(versions, hash)?.label;
+}
+/** One row per content hash, in order of its latest record, so a repeated hash shows its latest version number. */
+export function latestVersionRows<T extends VersionRecord>(versions: readonly T[]): T[] {
+  const last = new Map<string, number>();
+  versions.forEach((version, index) => last.set(hashHex(version.hash), index));
+  return versions.filter((version, index) => last.get(hashHex(version.hash)) === index);
+}
+/** An analysis version key as a version number when its hash is in the lane's versions, else its short hash. */
+export function versionKeyLabel(key: string, versions: readonly VersionRecord[]): string {
+  const match = /^(?:[a-z][a-z0-9_-]*:)?([0-9a-f]{12,64})$/i.exec(key);
+  if (!match) return key;
+  const hex = match[1]!.toLowerCase();
+  const label = versionLabelForHash(versions, hex.slice(0, 12));
+  return label ?? `sha256:${hex.slice(0, 12)}`;
+}
+export function laneBody(files: LaneFiles) {
+  const text = files['LANE.md'] ?? ''; const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
+  return match ? text.slice(match[0].length) : text;
+}
 /** Built-in when flagged built-in or read-only, or, without the built-in flag, installed from the factory. */
 export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>
   entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
@@ -67,5 +102,5 @@ export function diffContent(before: ContentDiff, after: ContentDiff): string[] {
     else if (!(path in after.files)) lines.push(`移除说明 ${path}`); else lines.push(...lineDiff(`说明 ${path}`, before.files[path], after.files[path]));
   }
   lines.push(...lineDiff('正文', before.body ?? '', after.body ?? ''));
-  return lines.length ? lines : ['与当前草稿没有内容差异'];
+  return lines.length ? lines : ['与当前内容没有内容差异'];
 }

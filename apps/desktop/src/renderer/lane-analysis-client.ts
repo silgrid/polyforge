@@ -62,13 +62,13 @@ export async function listAnalyses(place: AnalysisPlace, lane: string, signal?: 
   return row.analyses.map(record).filter(item => typeof item.id === 'string') as AnalysisRow[];
 }
 
-/** The opening message for a draft: the chosen suggestions and their counted evidence, without running checks or editing the original. */
-export function openingOf(suggestions: readonly Suggestion[]): string {
+/** The message prefilled into the workflow edit session: the chosen suggestions and their counted evidence, never sent on its own. */
+export function improvementPrompt(suggestions: readonly Suggestion[]): string {
   const lines = suggestions.map((s, i) => [
     `${i + 1}. 问题：${s.problem}`,
     `   证据：${s.evidence.tickets.join('、') || '（见统计）'}，共 ${s.evidence.count} 次（发现 ${s.finding}）`,
     `   建议改动：${s.change}`,
     ...s.expected ? [`   预期：${s.expected}（指标 ${s.metric}）`] : [`   预期改善：${s.metric}`],
   ].join('\n'));
-  return `请基于当前草稿处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到草稿即可；不要执行命令、跑测试或修改原件，保存与校验由服务执行。\n\n${lines.join('\n\n')}`;
+  return `请基于当前编辑副本处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到当前副本即可；不要执行命令、跑测试或修改已安装的工作流；保存前请用 pf workflows validate 自检，保存由用户确认。\n\n${lines.join('\n\n')}`;
 }

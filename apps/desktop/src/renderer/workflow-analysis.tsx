@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, type LaneClient } from '@polyforge/contract';
+import { versionKeyLabel, type VersionRecord } from '@polyforge/ui';
 import { connectionLost, formatDuration } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components';
 import { listAnalyses, readAnalysis, startAnalysis } from './lane-analysis-client.ts';
@@ -40,7 +41,7 @@ function Stats({ block }: { block: StatsBlock }) {
   </div>;
 }
 
-function Versions({ analysis }: { analysis: LaneAnalysis }) {
+function Versions({ analysis, labelOf }: { analysis: LaneAnalysis; labelOf: (key: string) => string }) {
   const { versions, by_version } = analysis.stats;
   if (versions.length < 2) return null;
   return <section className="wf-publish-section" aria-label="版本对比">
@@ -49,7 +50,7 @@ function Versions({ analysis }: { analysis: LaneAnalysis }) {
       <thead><tr><th scope="col">版本</th><th scope="col">工单</th><th scope="col">首轮通过率</th><th scope="col">返工过</th><th scope="col">搁置 · 失败过</th></tr></thead>
       <tbody>{versions.map(version => {
         const block = by_version[version]!;
-        return <tr key={version} data-version={version}><th scope="row"><code>{version}</code></th><td>{block.tickets}</td><td>{rate(block.first_pass.rate)}</td>
+        return <tr key={version} data-version={version}><th scope="row" title={version}><code>{labelOf(version)}</code></th><td>{block.tickets}</td><td>{rate(block.first_pass.rate)}</td>
           <td>{block.tickets - block.rework['0']}</td><td>{block.parked.tickets} · {block.failed.tickets}</td></tr>;
       })}</tbody>
     </table></div>
@@ -69,8 +70,8 @@ function verdictText(analysis: LaneAnalysis): string | undefined {
  * analysis of the lane opens with the dialog, the choices set as it ran; 开始分析 runs a new one. 改进 hands the chosen suggestions on (none on a
  * phone, which only reads).
  */
-export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove }: {
-  lane: string; places: readonly AnalysisPlace[]; readOnly: boolean; onClose: () => void;
+export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, onImprove }: {
+  lane: string; places: readonly AnalysisPlace[]; readOnly: boolean; client?: LaneClient; onClose: () => void;
   onImprove?: (place: AnalysisPlace, suggestions: Suggestion[]) => void;
 }) {
   const [at, setAt] = useState(0);
@@ -81,6 +82,16 @@ export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove 
   const [analysis, setAnalysis] = useState<LaneAnalysis>();
   const [state, setState] = useState<{ reading?: true; sending?: true; error?: string }>({ reading: true });
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [versions, setVersions] = useState<readonly VersionRecord[]>([]);
+
+  // Version keys are content hashes; the lane's version list turns them into version numbers, and an unknown hash keeps its short form.
+  useEffect(() => {
+    let active = true;
+    if (!client) { setVersions([]); return; }
+    client.versions(lane).then(rows => { if (active) setVersions(Array.isArray(rows) ? rows : []); }, () => { if (active) setVersions([]); });
+    return () => { active = false; };
+  }, [client, lane]);
+  const labelOf = (key: string) => versionKeyLabel(key, versions);
 
   function choose(choices: Choices) {
     setDays(choices.days);
@@ -130,7 +141,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove 
   const verdict = analysis && analysis.state !== 'running' && analysis.state !== 'failed' ? verdictText(analysis) : undefined;
   const listed = analysis?.stats.versions ?? [];
   // The version chosen stays offered when the analysis read lists no runs of it.
-  const versions = version && !listed.includes(version) ? [...listed, version] : listed;
+  const versionKeys = version && !listed.includes(version) ? [...listed, version] : listed;
   return <Dialog title={`分析 ${lane}`} size="large" className="wf-analysis" onClose={onClose} footer={<>
     <Button onClick={onClose}>关闭</Button>
     {onImprove && !readOnly && analysis?.state === 'done' && analysis.suggestions.length > 0 &&
@@ -144,7 +155,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove 
       <Field label="时间"><select aria-label="时间" value={days} onChange={event => setDays(Number(event.target.value))}>
         {windows.map(value => <option key={value} value={value}>最近 {value} 天</option>)}</select></Field>
       <Field label="版本"><select aria-label="版本" value={version} onChange={event => setVersion(event.target.value)}>
-        <option value="">全部版本</option>{versions.map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
+        <option value="">全部版本</option>{versionKeys.map(value => <option key={value} value={value}>{labelOf(value)}</option>)}</select></Field>
       <label className="wf-review-all"><input type="checkbox" checked={allProjects} onChange={event => setAllProjects(event.target.checked)} />
         包括这个 AIHub 上我能读的所有项目</label>
       <Button kind={analysis ? 'secondary' : 'primary'} disabled={Boolean(state.sending || state.reading) || analysis?.state === 'running'}
@@ -154,13 +165,13 @@ export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove 
     {state.error && <ErrorDetail>{state.error}</ErrorDetail>}
     {state.reading ? <p className="wf-muted" role="status">正在读取最近的分析…</p>
       : !analysis ? <p className="wf-muted" role="status">这条工作流还没有分析过。</p> : <>
-        <p className="wf-muted" data-analysis={analysis.id}>{analysis.version ? `版本 ${analysis.version} · ` : ''}{analysis.since.slice(0, 10)} 至 {analysis.until.slice(0, 10)}
+        <p className="wf-muted" data-analysis={analysis.id}>{analysis.version ? `版本 ${labelOf(analysis.version)} · ` : ''}{analysis.since.slice(0, 10)} 至 {analysis.until.slice(0, 10)}
           {analysis.all_projects ? ' · 所有可读项目' : ` · 项目 ${analysis.project}`} · 读了 {analysis.rows} 份运行摘要{analysis.truncated ? '（超出上限，只读了最近的）' : ''}</p>
         {analysis.state === 'running' && <p className="wf-muted" role="status">模型正在根据统计和失败案例写改进意见…</p>}
         {analysis.state === 'failed' && <ErrorDetail>{`分析失败：${analysis.error}`}</ErrorDetail>}
         {verdict && <p role="status" className="wf-analysis-verdict">{verdict}</p>}
         {block && <section className="wf-publish-section" aria-label="统计"><h3>统计</h3><Stats block={block} /></section>}
-        <Versions analysis={analysis} />
+        <Versions analysis={analysis} labelOf={labelOf} />
         {analysis.findings.length > 0 && <section className="wf-publish-section" aria-label="发现">
           <h3>发现（{analysis.findings.length}）</h3>
           <ul className="wf-analysis-findings">{analysis.findings.map(item => <li key={item.id} data-finding={item.id}>

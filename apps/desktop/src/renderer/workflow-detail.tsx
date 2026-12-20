@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { errorText, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
-import { LaneGraph, isBuiltin, runText, stepModel, type WorkflowModels } from '@polyforge/ui';
+import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
+import { LaneGraph, isBuiltin, laneBody, runText, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { hostJson } from '@polyforge/ui/kit/browser';
+import { WorkflowHistory } from './workflow-history.tsx';
+import type { WorkflowEditorPlace } from './workflow-editor.tsx';
+export { versionText } from '@polyforge/ui';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
-export function versionText(value: string | undefined) {
-  if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
-}
 export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
   const label = entry.versionLabel || (entry.hash
     ? `sha256:${entry.hash.replace(/^sha256:/, '').slice(0, 12)}` : '');
@@ -49,10 +49,6 @@ function owesText(step: LaneStep) {
   if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
     : 'file' in item ? `file:${item.file}` : 'evidence' in item ? `evidence:${item.evidence}` : `handoff:${item.handoff}`).join('、');
 }
-function bodyOf(files: LaneRead['files']) {
-  const text = files?.['LANE.md'] ?? ''; const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
-  return match ? text.slice(match[0].length) : text;
-}
 function Props({ header }: { header: LaneHeader }) {
   const keys = Object.keys(header.params ?? {}); const rows: [string, string][] = [
     ['返工上限', header.max_rework !== undefined ? String(header.max_rework) : '未设置'],
@@ -64,9 +60,11 @@ function Props({ header }: { header: LaneHeader }) {
   ]; return <dl className="wf-props">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 }
 /** One installed workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). */
-export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, showBack, onBack, onRetry, onReloadList,
-  onAnalyze, onEdit, onClone, onUpdate, onDelete }: {
+export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
+  onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onUpdate, onDelete }: {
   entry: LaneEntry; detail: DetailState; models?: WorkflowModels; readOnly: boolean; canAnalyze: boolean; showBack: boolean;
+  client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
+  onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
   onAnalyze: () => void; onEdit?: () => void; onClone?: () => void; onUpdate: () => Promise<void>; onDelete: () => Promise<void>;
 }) {
@@ -89,7 +87,7 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
   }
   return <section className="wf-detail-pane" aria-label="工作流详情">
     <header className="wf-detail-head">
-      {showBack && <Button kind="plain" className="wf-back" onClick={onBack}>‹ 列表</Button>}
+      {showBack && <Button kind="plain" className="wf-back" data-back-action="" onClick={onBack}>‹ 列表</Button>}
       <h1>{entry.name}</h1>
       {builtin ? <span className="wf-pill">内置 · 只读</span> : <span className="wf-pill wf-local-pill">本地已修改</span>}
       <span className="wf-pill wf-version-pill">{label}</span>
@@ -108,7 +106,7 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
       </div>
       : <>
         <p className="wf-summary">{header.summary}</p>
-        <section className="wf-dag" aria-label="步骤图">
+        <section className="wf-dag" aria-label={`${entry.name} 步骤图`}>
           <h2>执行流程 <small>实线 → 执行，虚线 ↶ 返工</small></h2>
           <LaneGraph steps={header.steps} models={models}/>
         </section>
@@ -133,7 +131,7 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
         </section>
         <section aria-label="工作流说明">
           <h2>正文</h2>
-          <div className="wf-markdown"><SafeSessionMarkdown text={bodyOf(files)}/></div>
+          <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(files)}/></div>
         </section>
         {briefs.length > 0 && <section aria-label="步骤说明">
           <h2>说明文件</h2>
@@ -142,6 +140,8 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
             <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>
           </details>)}
         </section>}
+        <WorkflowHistory client={client} entry={entry} current={detail.read} copies={copies} copiesLoading={copiesLoading}
+          copiesUnknown={copiesUnknown} readOnly={readOnly} onEditCopy={onEditCopy}/>
       </>}
     {confirming && <Dialog size="small" onClose={() => { setConfirming(undefined); setActionError(''); }} footer={<>
       <Button onClick={() => { setConfirming(undefined); setActionError(''); }} disabled={busy}>取消</Button>

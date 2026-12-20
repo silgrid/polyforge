@@ -63,6 +63,8 @@ export async function routeWorkflows(page: Page) {
     if (pathname === '/api/lanes') return route.fulfill({json:{lanes:[
       {name:'develop',source:'factory',version:1},{name:'micro',source:'factory',version:1},{name:'notes',source:'workspace',version:1},
     ]}});
+    if (pathname === '/api/lanes/versions') return route.fulfill({json:{versions:[]}});
+    if (pathname === '/api/lanes/copies') return route.fulfill({json:{copies:[]}});
     const lane = searchParams.get('name');
     return route.fulfill({json:{header:{format:1,lane,summary:'起草并核对一篇笔记',steps:[
       {id:'draft',run:'session',brief:'draft.md'},{id:'check',run:'session',brief:'check.md',back:['draft']}]},
