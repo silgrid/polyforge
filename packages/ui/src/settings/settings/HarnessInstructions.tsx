@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { errorText, harnessLabel } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { object } from '@polyforge/contract';
-import { connectionLost, HostError, hostJson } from '../../kit/host-login.ts';
+import { HostError, hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Button, Help, ReadState, Section } from '../../kit/settings/ui.tsx';
 import './settings-harness-env.css';
-import { useReadAgain } from '../../kit/after-outage.ts';
+import { useHarnessRead } from '../harness-read.ts';
 
 /*
  * 设置 › Harness › Pi / Claude Code › AGENTS.md: the Harness's global instructions file, from the host's
@@ -33,26 +33,11 @@ function readSnapshot(value: unknown): Snapshot {
 /** A Harness's AGENTS.md tab: one read each time it shows (a desktop's), then the file in a text area and 「保存」. */
 export function HarnessInstructions({ harness, active, disabled }: { harness: Harness; active: boolean; disabled: boolean }) {
   const phone = usePhone();
-  const [load, setLoad] = useState<{ snapshot?: Snapshot; error?: string; unsupported?: boolean }>();
-  // Counts reads asked for (「重试」, 「重新读取」).
-  const [revision, setRevision] = useState(0);
+  const { load, setLoad, retry } = useHarnessRead(path, readSnapshot, active);
   const [drafts, setDrafts] = useState<Partial<Record<Harness, Draft>>>({});
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
-  const lost = useReadAgain(() => setRevision(value => value + 1));
-  useEffect(() => {
-    if (!active || phone) return;
-    const controller = new AbortController();
-    hostJson(path, { signal: controller.signal }).then(data => setLoad({ snapshot: readSnapshot(data) }), error => {
-      if (controller.signal.aborted) return;
-      if (connectionLost(error)) return lost();
-      setLoad(previous => error instanceof HostError && error.status === 404 ? { unsupported: true }
-        : { snapshot: previous?.snapshot, error: errorText(error) });
-    });
-    return () => controller.abort();
-  }, [active, phone, revision, lost]);
   useEffect(() => { setSaveError(''); setSaved(false); }, [harness, active]);
   const label = harnessLabel(harness);
   if (phone) return <Section id="instructions" title="AGENTS.md" scope="host"><Help>AGENTS.md 请在电脑上编辑。</Help></Section>;
@@ -66,7 +51,7 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
     setDrafts(({ [harness]: _, ...rest }) => rest);
     setSaveError('');
     setSaved(false);
-    setRevision(value => value + 1);
+    retry();
   }
   async function save() {
     if (!side) return;
@@ -89,7 +74,7 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
       : `这台主机上 ${label} 的所有会话都会读到（在终端里直接运行 ${harness === 'claude' ? 'claude' : 'pi'} 也读）；工作项步骤不读。保存后对新开的会话生效，已在跑的会话不变。`}</Help>
     {!load ? <ReadState loading what="AGENTS.md" />
       : load.unsupported ? <Help>此主机版本没有 AGENTS.md 设置，请先升级主机。</Help> : <>
-        <ReadState error={load.error && '无法读取 AGENTS.md。'} detail={load.error} onRetry={() => setRevision(value => value + 1)} />
+        <ReadState error={load.error && '无法读取 AGENTS.md。'} detail={load.error} onRetry={retry} />
         {side && <p className="pf-settings-muted">文件：<code>{side.file}</code>{!side.exists && !side.error && ' · 还没有这个文件，保存即创建。'}</p>}
         {side?.error && <div className="pf-settings-env-broken">
           <p className="pf-settings-error" role="alert">无法在这里编辑 {side.file}：{side.error}</p>
