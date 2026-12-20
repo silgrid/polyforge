@@ -133,16 +133,16 @@ test('the running card shows step, countdown and bar, then the committed card cl
   await view.getByRole('button', { name: '关闭' }).click();
   await expect(view).toHaveCount(0);
 });
-test('a page-started upgrade flushes its workflow participant and reloads once on committed', async ({ page }) => {
+test('a page-started upgrade flushes a dirty flushable participant and reloads once on committed', async ({ page }) => {
   await setup(page, { check: { ok: true, prepared }, polls: [committed] });
   await expect(card(page, '主机有新版本')).toBeVisible();
-  await control(page, 'addParticipant', 'workflow-copy', { dirty: true, flush: 'ok' });
+  await control(page, 'addParticipant', 'files', { dirty: true, flush: 'ok' });
   await page.getByRole('button', { name: '更新' }).click();
   await expect(card(page, '主机更新')).toBeVisible();
   await page.clock.fastForward(2000);
   await expect(page.getByText('主机已更新。')).toBeVisible();
   await expect.poll(() => reloads(page)).toBe(1);
-  expect(await flushCalls(page)).toEqual(['workflow-copy']);
+  expect(await flushCalls(page)).toEqual(['files']);
 });
 test('resuming a running upgrade reloads once even when committed polls repeat', async ({ page }) => {
   const { calls } = await setup(page, { initialPoll: running, polls: [committed, committed] });
@@ -191,7 +191,7 @@ test('a failed flush blocks auto refresh and manual refresh retries the check', 
   await page.clock.fastForward(2000);
   await expect(page.getByText(/无法保存文件栏.*手动刷新/)).toBeVisible();
   expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual(['files']);
-  expect(await page.getByText(/workflow-draft|dr_|files/).count()).toBe(0);
+  expect(await page.getByText(/dr_|files/).count()).toBe(0);
   await page.getByRole('button', { name: '手动刷新' }).click();
   await expect.poll(() => flushCalls(page)).toHaveLength(2);
   expect(await reloads(page)).toBe(0);

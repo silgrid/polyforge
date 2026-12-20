@@ -764,6 +764,7 @@ test('pending edits survive busy and rewrite with ifHash after the reply ends', 
   await expect(summary).toHaveValue('检查');
   await summary.fill('忙时修改');
   await expect.poll(() => bodies.filter(item => item.method === 'PUT').length).toBe(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __wfStatusReads?: () => number }).__wfStatusReads?.() ?? 0)).toBe(2);
   await expect(editor(page).getByText(/冲突：/)).toHaveCount(0);
   await expect(editor(page).getByText('有未保存改动')).toBeVisible();
   await summary.fill('忙中修改');

@@ -115,7 +115,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
           const text = errorText(caught);
           if (runningError(caught)) {
             setError('');
-            if (!busyRef.current) { if (onRunning) onRunning(); else scheduleFlush(); }
+            if (!busyRef.current) { onRunning?.(); scheduleFlush(); }
             return;
           }
           if (laneConflict(caught)) setConflict(text); else setError(text);

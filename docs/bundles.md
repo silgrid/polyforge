@@ -10,7 +10,7 @@ a session to handle a case such as a sync conflict.
 Open **Workflows** in the workspace. Installed workflows include the host's
 built-in lanes and your own lanes; built-ins live in the same local set and
 are read-only. Clone a built-in or start a new lane in an edit copy, or install a
-published version from AIHub as an independent editable copy. For a small
+published version from AIHub as an independent installed lane. For a small
 example, save the three files in [A user lane, end to
 end](reference/workflow-contract.md#a-user-lane-end-to-end). They make a
 working `notes` lane with two independent sessions. In Claude or Pi you can
