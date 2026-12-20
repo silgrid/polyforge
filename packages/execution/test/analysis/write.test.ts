@@ -5,7 +5,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autoAnalysisMarker } from '../../../contract/index.ts';
+import { newAnalysisRoundID } from '../../src/analysis/index.ts';
 import { T, World, waitFor } from './fixtures.ts';
+
+const reviewBody = '## 背景\n\nthe body before the write\n\n## Acceptance\n\n- AC1 x — carried by build\n';
+
+async function reviewTask(w: World, wi: string): Promise<string> {
+  w.hub.ticket(wi, reviewBody);
+  await w.face.rounds.register(wi, newAnalysisRoundID());
+  const tk = await w.tasks.spawn({ project: 'proj', prompt: 'review', analysis_of: wi, analysis_mode: 'plan_review', analysis_round: 1 });
+  await waitFor('the review task running', () => w.runner.calls.includes(tk.id));
+  return tk.id;
+}
+
+function patchCount(w: World, wi: string): number {
+  return w.hub.calls.filter((c) => c.method === 'PATCH' && c.path === '/api/v1/work-items/' + wi).length;
+}
 
 test('the draft lands in `## 分析` with the marker; every other section is untouched', T, async () => {
   const w = await new World().start();
@@ -48,6 +63,66 @@ test('a stale analysis CAS re-reads the ticket and preserves owner edits elsewhe
     const after = w.hub.content('wi_w72_cas');
     assert.ok(after.includes('owner edited while the task ran'), after);
     assert.ok(after.includes(autoAnalysisMarker(id)) && after.includes('### 1. 改动范围'), after);
+  } finally {
+    await w.dispose();
+  }
+});
+
+for (const mode of ['analysis', 'plan_review']) {
+  const draft = mode === 'analysis' ? '### 1. 改动范围\n\n- race\n' : '结论：通过\n\n- ok\n';
+
+  test(`three stale PATCH refusals stop the write after three attempts (${mode})`, T, async () => {
+    const w = await new World().start();
+    try {
+      const wi = `wi_write_conflict_${mode}`;
+      const task = mode === 'analysis' ? await w.analysisTask(wi) : await reviewTask(w, wi);
+      w.hub.conflictAlways.add(wi);
+      const before = { content: w.hub.content(wi), updated: w.hub.tickets.get(wi)!.updatedAt };
+      const r = await w.probeWrite(task, draft);
+      assert.equal(r.code, 409, r.body);
+      assert.ok(r.body.includes('changed since it was read'), r.body);
+      assert.equal(patchCount(w, wi), 3);
+      assert.deepEqual({ content: w.hub.content(wi), updated: w.hub.tickets.get(wi)!.updatedAt }, before);
+      assert.equal(w.face.rounds.has(wi), true, 'a stale CAS keeps the round for the next draft');
+    } finally {
+      await w.dispose();
+    }
+  });
+
+  test(`a lost round makes one PATCH, forgets the round and refuses the next write without one (${mode})`, T, async () => {
+    const w = await new World().start();
+    try {
+      const wi = `wi_write_lost_${mode}`;
+      const task = mode === 'analysis' ? await w.analysisTask(wi) : await reviewTask(w, wi);
+      w.hub.rounds.delete(wi);
+      const before = { content: w.hub.content(wi), updated: w.hub.tickets.get(wi)!.updatedAt };
+      const r = await w.probeWrite(task, draft);
+      assert.equal(r.code, 409, r.body);
+      assert.ok(r.body.includes('no longer current'), r.body);
+      assert.equal(patchCount(w, wi), 1, 'one fenced attempt, no CAS retry');
+      assert.equal(w.face.rounds.has(wi), false, 'the lost round is forgotten');
+      assert.deepEqual({ content: w.hub.content(wi), updated: w.hub.tickets.get(wi)!.updatedAt }, before);
+      const again = await w.probeWrite(task, draft);
+      assert.equal(again.code, 409, again.body);
+      assert.equal(patchCount(w, wi), 1, 'no PATCH after the round was forgotten');
+    } finally {
+      await w.dispose();
+    }
+  });
+}
+
+test('a hand-written analysis appearing on the stale re-read is still refused', T, async () => {
+  const w = await new World().start();
+  try {
+    const id = await w.analysisTask('wi_write_manual_race');
+    const manual = '## 背景\n\nx\n\n## 分析\n\n人手分析\n\n## Acceptance\n\n- AC1 x — carried by build\n';
+    w.hub.staleOnce = 'wi_write_manual_race';
+    w.hub.staleEdits.set('wi_write_manual_race', (t) => void (t.content = manual));
+    const r = await w.probeWrite(id, '### 1. 改动范围\n\n- race\n');
+    assert.equal(r.code, 409, r.body);
+    assert.match(r.body, /already written by someone else/);
+    assert.equal(patchCount(w, 'wi_write_manual_race'), 1, 'the refusal stops before another PATCH');
+    assert.equal(w.hub.content('wi_write_manual_race'), manual);
   } finally {
     await w.dispose();
   }

@@ -67,55 +67,14 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
   return answerState({ state: 'written' });
 }
 
-/**
- * Go writeAnalysisSection: replaces wi's analysis section with the task's stamped draft. The refusal that keeps
- * someone else's section is judged on every (re-)read; a CORE-409 (content stale) answer re-reads and re-replaces
- * only the section, so concurrent edits elsewhere survive.
- */
-export async function writeAnalysisSection(face: AnalysisFace, taskID: string, wi: string, draft: string): Promise<void> {
-  const marker = autoAnalysisMarker(taskID);
+/** Shared fenced write: a stale-content refusal re-reads and recomposes up to analysisWriteAttempts; a lost round is forgotten and refused without retry. */
+async function writeSection(face: AnalysisFace, wi: string, compose: (item: api.WorkItem) => string): Promise<void> {
   const fence = face.rounds.fence(wi);
   if (fence === null) throw roundGoneError(wi);
   let lastErr: unknown = null;
   for (let attempt = 0; attempt < analysisWriteAttempts; attempt++) {
     const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
-    const content = contentOf(item);
-    if (hasAnalysis(content) && !analysisUnconfirmed(content)) {
-      throw new PfError(
-        ERROR_CODES.ErrDaemonConflict,
-        'the analysis section of ' + wi + " was already written by someone else (it carries no auto-analysis marker): the task's write is refused and the ticket is unchanged",
-      );
-    }
-    const { doc } = replaceAnalysisSection(content, marker + '\n\n' + draft);
-    // the ticket's state moves once, when the round's task ends and the station decides it (prep.ts)
-    const body: Record<string, unknown> = { content: doc, expected_updated_at: item.updated_at };
-    try {
-      await face.ports.hub.patchWorkItem(item.id, { ...body, lease_fence: fence }, { discard: true });
-      return;
-    } catch (err) {
-      lastErr = err;
-      if (roundLost(err)) {
-        face.rounds.forget(wi, fence.request_id);
-        throw roundGoneError(wi);
-      }
-      if (asPfError(err)?.code !== ERROR_CODES.ErrCoreConflict) throw err;
-      // stale: another writer moved the ticket between the read and the write — re-read, re-replace, try again
-    }
-  }
-  throw lastErr;
-}
-
-/**
- * A plan review task's write: its draft becomes the ticket's `## 方案审查` section under the review's marker, fenced
- * by the same round as the analysis it reviews; a stale ticket is re-read and only that section replaced.
- */
-export async function writePlanReviewSection(face: AnalysisFace, taskID: string, round: number, wi: string, draft: string): Promise<void> {
-  const fence = face.rounds.fence(wi);
-  if (fence === null) throw roundGoneError(wi);
-  let lastErr: unknown = null;
-  for (let attempt = 0; attempt < analysisWriteAttempts; attempt++) {
-    const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
-    const doc = replacePlanReviewSection(contentOf(item), planReviewMarker(taskID, round) + '\n\n' + draft);
+    const doc = compose(item);
     try {
       await face.ports.hub.patchWorkItem(item.id, { content: doc, expected_updated_at: item.updated_at, lease_fence: fence }, { discard: true });
       return;
@@ -129,4 +88,26 @@ export async function writePlanReviewSection(face: AnalysisFace, taskID: string,
     }
   }
   throw lastErr;
+}
+
+/** Replaces wi's analysis section with the task's stamped draft; another writer's section refuses on every (re-)read. */
+export async function writeAnalysisSection(face: AnalysisFace, taskID: string, wi: string, draft: string): Promise<void> {
+  const marker = autoAnalysisMarker(taskID);
+  await writeSection(face, wi, (item) => {
+    const content = contentOf(item);
+    if (hasAnalysis(content) && !analysisUnconfirmed(content)) {
+      throw new PfError(
+        ERROR_CODES.ErrDaemonConflict,
+        'the analysis section of ' + wi + " was already written by someone else (it carries no auto-analysis marker): the task's write is refused and the ticket is unchanged",
+      );
+    }
+    // the ticket's state moves once, when the round's task ends and the station decides it (prep.ts)
+    return replaceAnalysisSection(content, marker + '\n\n' + draft).doc;
+  });
+}
+
+/** A plan review task's write: its draft becomes the ticket's `## 方案审查` section under the review's marker. */
+export async function writePlanReviewSection(face: AnalysisFace, taskID: string, round: number, wi: string, draft: string): Promise<void> {
+  const marker = planReviewMarker(taskID, round);
+  await writeSection(face, wi, (item) => replacePlanReviewSection(contentOf(item), marker + '\n\n' + draft));
 }
