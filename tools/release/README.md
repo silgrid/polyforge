@@ -20,7 +20,7 @@ $R/dev-release.sh dev-publish --from <RUN>/out                                  
 - `--version V`：本线（`lib/entry.sh` 的 `LINE`，0.3.0）的发布版本，准入和排序都用产品的 `packages/contract/src/release-order.mjs`（`lib/release-version.mjs`），kit、stage.mjs、pf-channel、主机和应用比法一致；开发频道版本为 `X.Y.Z-dev.YYYYMMDD.N`（同一 core 内按日期、N 排序）。版本必须新于所选频道全部上线系列（preflight 与 stage）。运行目录、Docker 前缀取 `version_tag`：`rc5`、`dev20261217-1`、`v0-3-0`（`pf286-rc5-`）。主机和客户端的版本号各走各的；同一次 full 两者相同。
 - `--channel CH`：要发布的分发频道 `release`、`rc` 或 `dev`，**没有默认值**；记进 `W/release.env`，续跑不能换。`test` 只给演练和只发主页用；`site` 拒绝 `dev`。
 - `--from DIR`：只用于 `dev-publish`；目录里是五件开发版产物与各自的 `.sha256`（三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`）。发布版本从这些文件名读出，五件必须同一个开发版本且新于开发频道已有的版本。
-- `--min-client V`：host 与 full 必须给：主机接受的最旧客户端版本，写进每个原生 tar 的 `.release.json`（`minClient`）与信封；客户端低于它时提示「先更新客户端」。client 与 site 不收。记进 `W/release.env`，续跑不能换。
+- `--min-client V`：host 与 full 必须给：主机接受的最旧客户端版本，写进每个原生 tar 的 `.release.json`（`minClient`）与信封；客户端低于它时提示「先更新应用」。client 与 site 不收。记进 `W/release.env`，续跑不能换。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--commit SHA`：本次要发布的提交；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
 - `--only CHECK,...`：只和 `--resume verify` 一起用，见「verify 只重跑失败项」。

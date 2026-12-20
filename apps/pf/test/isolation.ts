@@ -16,7 +16,7 @@
 // the value the test process inherited; and process.env carries the same four values for the run (so
 // os.homedir() inside the run answers the run's HOME, never the machine's).
 
-import { randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -29,9 +29,9 @@ const inherited: Record<string, string | undefined> = Object.fromEntries(
   [...ISOLATED, 'POLYFORGE_DATA_DIR'].map((k) => [k, process.env[k]]),
 );
 
-/** A socket path whose unique parent directory does not exist and is never created. */
+/** A short socket path whose unique parent directory does not exist and is never created. */
 export function deadSocketPath(): string {
-  return join(tmpdir(), `pf-test-dead-${process.pid}-${randomUUID()}`, 'polyforge.sock');
+  return join(tmpdir(), `pfd-${randomBytes(4).toString('hex')}`, 's.sock');
 }
 
 /** The temp root (realpath: /tmp may be a link). */

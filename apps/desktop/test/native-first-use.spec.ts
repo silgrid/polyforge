@@ -1063,7 +1063,7 @@ test('an installed host opens the connect screen with only its four details and 
     await expect(dialog.getByText('无法读取主机的配置、证书或主机密钥。')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeDisabled();
     await expect(dialog.getByText('检查未通过，无法连接。')).toBeVisible();
-    // 返回 ① 再连一次：客户端太旧时显示更新客户端的说明，主按钮置灰且不给「升级主机」。
+    // 返回 ① 再连一次：客户端太旧时显示更新应用的说明，主按钮置灰且不给「升级主机」。
     await dialog.getByRole('button', { name: '返回' }).click();
     await page.evaluate(() => { const setFailing = Reflect.get(window, 'setFailing') as (value: boolean) => void;
       const setClientOld = Reflect.get(window, 'setClientOld') as (value: boolean) => void; setFailing(false); setClientOld(true); });
