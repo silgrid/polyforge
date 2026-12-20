@@ -285,6 +285,7 @@ try {
   const secure = await fakeHost('加密', 'tls-key', { tls: true });
   const userData = join(scratch, 'userdata');
   const officeApp = `${office.origin}/app/`;
+  const officePort = Number(new URL(office.origin).port) || 443;
   const labApp = `${lab.origin}/app/`;
   const spareApp = `${spare.origin}/app/`;
 
@@ -649,7 +650,7 @@ try {
   await expect.poll(themeSource).toBe('light');
   await expect.poll(backgrounds).toEqual(['#ecf3f0']);
   await expect(remote.getByText('已登录')).toBeVisible();
-  assert.deepEqual(await client(remote, `open('local')`), { ok: false, code: 'not-found', message: '找不到这个主机，它可能已被移除。' });
+  assert.deepEqual(await client(remote, `open('local')`), { ok: false, code: 'not-found', message: '本机主机未在运行' });
   assert.deepEqual(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.name), ['办公室', '实验室']);
   await expect.poll(() => visible(app)).toEqual([officeApp]);
   // A third host, then removing the second: its page goes, its key and partition data are cleared. Its first load is
@@ -848,7 +849,7 @@ try {
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
   assert.deepEqual(await firstWindow(), { themeSource: 'dark', dark: true, backgrounds: ['#1e1e20'] });
-  await expect(launcher.getByRole('status')).toHaveText('办公室 当前离线。', { timeout: 15_000 });
+  await expect(launcher.locator(`#host-hint-${officeId}`)).toHaveText(`连不上主机；请检查网络，并在防火墙放行 ${officePort} 与 ${officePort + 1}（预览端口）。`, { timeout: 15_000 });
   await expect.poll(() => visible(app)).toEqual([launcher.url()]);
   await quit(app);
   await writeFile(themeCache, 'blue');
@@ -856,7 +857,7 @@ try {
   launcher = await app.firstWindow();
   const fallback = await firstWindow();
   assert.deepEqual(fallback, { themeSource: 'system', dark: fallback.dark, backgrounds: [fallback.dark ? '#1e1e20' : '#f7f7f8'] });
-  await expect(launcher.getByRole('status')).toHaveText('办公室 当前离线。', { timeout: 15_000 });
+  await expect(launcher.locator(`#host-hint-${officeId}`)).toHaveText(`连不上主机；请检查网络，并在防火墙放行 ${officePort} 与 ${officePort + 1}（预览端口）。`, { timeout: 15_000 });
   await quit(app);
   // Each remote host's network (CONN-MAC), in an app of its own whose system proxy (http(s)_proxy, loopback included)
   // is a forwarding proxy that records what it carries. 直连 per host, applied at once; an HTTPS host this Mac does not
