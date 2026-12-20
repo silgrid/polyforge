@@ -437,7 +437,8 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Fatalf("owner question not acknowledged: %v %s", err, ownerMail)
 	}
 	mail, err := os.ReadFile(filepath.Join(h.state, "mailbox", "butler%3Adefault%2Fe2e.jsonl"))
-	if err != nil || !strings.Contains(string(mail), `"id":"reply:`+q.ID+`"`) || !strings.Contains(string(mail), `"status":"delivered"`) ||
+	if err != nil || !strings.Contains(string(mail), `"id":"reply:`+q.ID+`"`) ||
+		strings.Count(string(mail), `{"status":"reply:`+q.ID+`","state":"delivered"`) != 1 ||
 		strings.Contains(string(mail), `"ack":"reply:`+q.ID+`"`) {
 		t.Fatalf("answer reply not delivered: %v %s", err, mail)
 	}
@@ -448,7 +449,7 @@ func butlerMainLine(t *testing.T, harness string) {
 	msg := prompts[2]
 	if msg.Events[0].Kind != "run.recovered" || msg.Events[0].WI != wi ||
 		msg.Events[1].Kind != "run.resumed" || msg.Events[1].WI != wi ||
-		!strings.Contains(msg.Text, "# 正式答复 "+wi+" — reply:"+q.ID+"\n"+reply) {
+		!strings.Contains(msg.Text, "# 正式答复 "+wi+" — reply:"+q.ID+"\n"+reply+"\n冻结车道：") {
 		t.Fatalf("owner wake: %+v", msg)
 	}
 	for i, step := range []string{"fix", "review"} {

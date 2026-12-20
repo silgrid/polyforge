@@ -14,8 +14,7 @@ import (
 
 type projectWake struct {
 	Kind, WI string
-	// Data is the mail event's message (msg.to.butler): the owner's
-	// answer a park's question is acked with.
+	// Data is the owner answer a park's question is acknowledged with.
 	Data struct {
 		ID, From, Text string
 	} `json:"data"`
@@ -148,7 +147,7 @@ func (d *driveEnv) projectPrompt(message string) {
 	answers := ownerAnswers(message)
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed", "msg.to.butler":
+		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
 		default:
 			continue
 		}
@@ -168,7 +167,7 @@ func (d *driveEnv) projectPrompt(message string) {
 		queue, _ := ticketTurns.LoadOrStore(event.WI, &ticketQueue{})
 		queue.(*ticketQueue).enqueue(func() {
 			if a, ok := answers[event.WI]; ok && (event.Kind == "run.recovered" || event.Kind == "run.resumed") {
-				event.Kind, event.Data.ID, event.Data.From, event.Data.Text = "msg.to.butler", a.ID, "owner", a.Text
+				event.Kind, event.Data.ID, event.Data.From, event.Data.Text = "owner.answer", a.ID, "owner", a.Text
 			}
 			if err := event.play(d, dir); err != nil {
 				d.journal("project_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
@@ -369,7 +368,7 @@ func (e projectWake) checkOwes(d *driveEnv, dir, step string) error {
 }
 
 func (e projectWake) play(d *driveEnv, dir string) error {
-	if e.Kind == "msg.to.butler" {
+	if e.Kind == "owner.answer" {
 		return e.answer(d)
 	}
 	script, path := loadPlan(e.WI)
