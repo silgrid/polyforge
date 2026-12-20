@@ -1,5 +1,5 @@
 import { laneOps, type LaneFiles, type Operation } from '@polyforge/contract';
-import type { LaneErrorCode, workflow } from '@polyforge/workflow';
+import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow';
 
 export class LaneRequestError extends Error {
   constructor(message: string) {
@@ -96,6 +96,14 @@ export function parseLaneBody(row: Operation, body: unknown): LaneBody {
   throw new LaneRequestError(`Unsupported lane request: ${row.method} ${row.path}`);
 }
 
+async function writeLane(lanes: ReturnType<typeof workflow>['lanes'], name: string, files: LaneFiles, ifHash?: string) {
+  const existing = await lanes.read(name).catch((err: unknown) => { if (err instanceof LaneError && err.code === 'lane-not-found') return undefined; throw err; });
+  if (existing?.builtin || existing?.readonly) throw new LaneError('lane-readonly', `built-in lane ${name} is read-only; clone it under another name`);
+  if (existing ? ifHash !== existing.hash : ifHash !== undefined) throw new LaneError('lane-conflict', existing ? `lane ${name} changed since it was read (expected ${ifHash ?? 'a hash'}, found ${existing.hash})` : `lane ${name} no longer exists; refresh before creating it`);
+  const copy = await lanes.openCopy(existing ? { kind: 'edit', name } : { kind: 'new', name, summary: '' });
+  try { for (const [path, content] of Object.entries(files)) await lanes.writeCopy(copy.id, { path, content }); await lanes.saveCopy(copy.id); } catch (err) { if (!existing) await lanes.discardCopy(copy.id).catch(() => {}); throw err; }
+}
+
 export async function laneAnswer(row: Operation, input: {
   lanes: ReturnType<typeof workflow>['lanes'];
   scope: { workspace: string; project: string; profile: string };
@@ -116,7 +124,7 @@ export async function laneAnswer(row: Operation, input: {
     }
     case laneOps.write: {
       const p = payload();
-      await lanes.write(name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {});
+      await writeLane(lanes, name(p.name), p.files as LaneFiles, p.ifHash !== undefined ? name(p.ifHash) : undefined);
       return { ok: true };
     }
     case laneOps.remove: {

@@ -24,9 +24,15 @@ test('the scoped session gets the current handbook and frozen lane on workflow e
   const wi = 'w';
   const md = formatLane({ lane: 'tiny', format: 1, summary: 'toy',
     steps: [{ id: 'probe', run: 'session', brief: 'probe.md' }] }, '## 硬底线\nfrozen instruction');
-  await lanes.write('tiny', { 'LANE.md': md, 'probe.md': 'test' });
+  const copy = await lanes.openCopy({ kind: 'new', name: 'tiny' });
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: md });
+  await lanes.writeCopy(copy.id, { path: 'probe.md', content: 'test' });
+  await lanes.saveCopy(copy.id);
   const lane = await lanes.snapshot('tiny', join(root, wi, 'lane'));
-  await lanes.write('tiny', { 'LANE.md': md.replace('frozen', 'edited'), 'probe.md': 'test' }, { ifHash: lane.pin.hash });
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'tiny' });
+  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: md.replace('frozen', 'edited') });
+  await lanes.writeCopy(edit.id, { path: 'probe.md', content: 'test' });
+  await lanes.saveCopy(edit.id);
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const bus = createBus();
   const principal = { kind: 'user' } as const;

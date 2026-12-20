@@ -26,11 +26,17 @@ async function productionFace(t: TestContext) {
   const workspace = join(root, 'workspace');
   const project = 'proj';
   const profile = 'hub';
+  let added: { hash: string } | undefined;
   const lanes = {
     async list() { return [{ name: 'seed' }]; },
-    async write(name: string, _files: LaneFiles, options: { ifHash?: string } = {}) {
-      if (options.ifHash !== undefined) throw new LaneError('lane-conflict', `lane ${name} changed since it was read; refresh and retry`);
+    async read(name: string) {
+      if (name === 'added' && added) return { builtin: false, readonly: false, hash: added.hash };
+      throw new LaneError('lane-not-found', `lane ${name} is not installed`);
     },
+    async openCopy() { return { id: 'wf_0000000000000000' }; },
+    async writeCopy() {},
+    async saveCopy() { added = { hash: 'new-hash' }; },
+    async discardCopy() {},
     async install() { throw new LaneError('lane-unavailable', '读取注册表归档: registry offline'); },
   };
   const rows = new Map([[project, { pair: { workspace, profile, project }, source: { lanes } }]]);

@@ -20,7 +20,7 @@ export type PackageSeed = { name: string; files: LaneFiles; header: LaneHeader; 
 const HEX = /^[0-9a-f]{64}$/;
 const LANE_ID = /^wf_[0-9a-f]{16}$/;
 const VERSION_HASH = /^sha256:[0-9a-f]{64}$/;
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export function localRoot(workspace: string) {
   return join(workspace, '.polyforge', 'workflows');
@@ -247,8 +247,8 @@ export async function readContent(workspace: string, hash: string, name: string)
   return loadLane(dir, name);
 }
 
-async function readTreeFiles(dir: string, prefix: string, out: LaneFiles): Promise<LaneFiles> {
-  const entries = await readdir(dir, { withFileTypes: true });
+export async function readTreeFiles(dir: string, prefix = '', out: LaneFiles = {}): Promise<LaneFiles> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => err.code === 'ENOENT' ? [] : Promise.reject(err));
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const full = join(dir, entry.name);

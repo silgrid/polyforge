@@ -9,6 +9,7 @@ import {
   contentHash, initializeWorkspace, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles, type LaneRegistry,
   type LaneSessionPort,
 } from '../index.ts';
+import { writeLane } from './write-lane.ts';
 
 async function temp(t: { after(fn: () => unknown): void }, prefix: string) {
   const dir = await mkdtemp(join(tmpdir(), prefix));
@@ -152,7 +153,7 @@ test('save publishes a version, unchanged content adds none, and version labels 
 
 test('save edit rename migrates the manifest key once, swaps directories, and cleans stale old directories on rerun', async t => {
   const { lanes, workspace, local, manifestPath } = await setup(t);
-  await lanes.write('custom', laneFiles('custom'));
+  await writeLane(lanes, 'custom', laneFiles('custom'));
   const before = await lanes.read('custom');
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
   assert.equal(edit.lastSavedName, 'custom');
@@ -226,6 +227,9 @@ test('save crash seams leave a recoverable pending save and rerun deduplicates t
   const pending = (await lanes.list()).find(row => row.name === 'crash');
   assert.deepEqual([pending?.pending, pending?.versionLabel, pending?.id], [true, '待完成保存', copy.id]);
   assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).lanes.crash.versions.length, 1);
+  const reopened = await lanes.openCopy({ kind: 'edit', name: 'crash' });
+  assert.equal(reopened.id, copy.id);
+  await assert.rejects(lanes.discardCopy(copy.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存/.test(err.message));
   const saved = await lanes.saveCopy(copy.id);
   assert.equal(saved.header.lane, 'crash');
   assert.equal(existsSync(join(local, 'crash/LANE.md')), true);
@@ -235,7 +239,7 @@ test('save crash seams leave a recoverable pending save and rerun deduplicates t
 
 test('rename crash between the new and old published directories reruns to one lane and one version', async t => {
   const { factory, workspace, lanes, local, manifestPath } = await setup(t);
-  await lanes.write('custom', laneFiles('custom'));
+  await writeLane(lanes, 'custom', laneFiles('custom'));
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
   const target = filesWithoutName('custom', 'renamed', ' renamed');
   await lanes.writeCopy(edit.id, { path: 'LANE.md', content: target['LANE.md']! });
@@ -251,6 +255,7 @@ test('rename crash between the new and old published directories reruns to one l
   const before = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal('custom' in before.lanes, false);
   assert.equal(before.lanes.renamed.versions.length, 2);
+  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重跑保存或删除/.test(err.message));
   const saved = await lanes.saveCopy(edit.id);
   assert.equal(saved.header.lane, 'renamed');
   assert.equal(existsSync(join(local, 'custom')), false);
@@ -260,7 +265,7 @@ test('rename crash between the new and old published directories reruns to one l
 
 test('corrupt lanes.json blocks list, writes and reconciliation but read falls back to the short hash', async t => {
   const { lanes, workspace, local, manifestPath } = await setup(t, true);
-  await lanes.write('custom', laneFiles('custom'));
+  await writeLane(lanes, 'custom', laneFiles('custom'));
   const before = await lanes.read('custom');
   const orphan = join(local, '_drafts/wf_aaaaaaaaaaaaaaaa');
   await mkdir(join(orphan, 'steps'), { recursive: true });
@@ -269,7 +274,7 @@ test('corrupt lanes.json blocks list, writes and reconciliation but read falls b
   const corrupt = await readFile(manifestPath, 'utf8');
   await assert.rejects(lanes.list(), isCode('lane-invalid'));
   await assert.rejects(lanes.reconcile(), isCode('lane-invalid'));
-  await assert.rejects(lanes.write('other', laneFiles('other')), isCode('lane-invalid'));
+  await assert.rejects(writeLane(lanes, 'other', laneFiles('other')), isCode('lane-invalid'));
   await assert.rejects(lanes.openCopy({ kind: 'new', name: 'other' }), isCode('lane-invalid'));
   assert.equal(await readFile(manifestPath, 'utf8'), corrupt);
   assert.equal(existsSync(join(local, 'other')), false);
@@ -294,7 +299,7 @@ test('custom.json labels are ignored (no read or migration) and unknown hashes s
   const legacy = await lanes.read('legacy');
   assert.equal(legacy.versionLabel, shortHash(legacy.hash));
   assert.equal((await lanes.list()).find(row => row.name === 'legacy')?.versionLabel, shortHash(legacy.hash));
-  await lanes.write('fresh', laneFiles('fresh'));
+  await writeLane(lanes, 'fresh', laneFiles('fresh'));
   assert.equal(await readFile(customJson, 'utf8'), JSON.stringify({ format: 1, labels: { legacy: 'old-label' } }));
   const doc = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal(doc.lanes.legacy, undefined);
@@ -388,13 +393,15 @@ test('reconciliation removes orphan copies, keeps pending saves, deletes missing
 test('delete closes the session, archives, removes old lastSavedName directories and keeps content; pending saves can be deleted', async t => {
   const { lanes, local, manifestPath, sessions } = await setup(t, true);
   const port = sessions!;
-  await lanes.write('custom', laneFiles('custom'));
+  await writeLane(lanes, 'custom', laneFiles('custom'));
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
   const saved = await lanes.saveCopy(edit.id);
   const pin = saved.pin;
   // Simulate a leftover old directory named by metadata lastSavedName.
-  await mkdir(join(local, 'old-left'), { recursive: true });
-  await writeFile(join(local, 'old-left/LANE.md'), laneFiles('old-left')['LANE.md']!);
+  for (const [path, body] of Object.entries(laneFiles('old-left'))) {
+    await mkdir(join(local, 'old-left', path, '..'), { recursive: true });
+    await writeFile(join(local, 'old-left', path), body);
+  }
   const metaPath = join(local, `_drafts/${edit.id}.json`);
   const meta = JSON.parse(await readFile(metaPath, 'utf8'));
   await writeFile(metaPath, JSON.stringify({ ...meta, lastSavedName: 'old-left' }));
@@ -406,6 +413,7 @@ test('delete closes the session, archives, removes old lastSavedName directories
   await lanes.remove('custom', { ifHash: current.hash });
   assert.equal(existsSync(join(local, 'custom')), false);
   assert.equal(existsSync(join(local, 'old-left')), false);
+  assert.equal(existsSync(join(local, '_installed/content', contentHash(laneFiles('old-left')).slice(7))), true);
   assert.equal(existsSync(join(local, `_drafts/${edit.id}`)), false);
   assert.equal(existsSync(metaPath), false);
   const doc = JSON.parse(await readFile(manifestPath, 'utf8'));
@@ -440,7 +448,7 @@ test('discard deletes unsaved new copies with close/archive and resets saved cop
   assert.equal(existsSync(join(local, `_drafts/${fresh.id}.json`)), false);
   assert.deepEqual(port.calls, [`close:${fresh.id}`, `archive:${fresh.id}`]);
   port.calls.length = 0;
-  await lanes.write('custom', laneFiles('custom'));
+  await writeLane(lanes, 'custom', laneFiles('custom'));
   const formal = await lanes.read('custom');
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
   await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'dirty' });
@@ -486,6 +494,37 @@ test('registry install records source and first version, retry checks source rev
   assert.equal(savedDoc.lanes.tiny.versions.length, 2);
   assert.equal(savedDoc.lanes.tiny.versions[0].label, '1');
   await assert.rejects(installed.install('tiny', 1), isCode('lane-conflict'));
+});
+
+test('save copies only LANE.md and referenced briefs; extra copy files are ignored and never pending', async t => {
+  const { lanes, local, manifestPath } = await setup(t);
+  const copy = await withValidNewCopy(lanes, 'subset'); await lanes.writeCopy(copy.id, { path: 'notes.md', content: 'ai notes' });
+  const view = await lanes.readCopy(copy.id), saved = await lanes.saveCopy(copy.id), expected = laneFiles('subset');
+  assert.equal(view.files['notes.md'], 'ai notes'); assert.equal(view.hash, contentHash({ ...expected, 'notes.md': 'ai notes' }));
+  assert.equal(saved.hash, contentHash(expected)); assert.equal(existsSync(join(local, 'subset/notes.md')), false);
+  assert.equal((await lanes.list()).find(row => row.name === 'subset')?.pending, undefined); assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).lanes.subset.versions[0].hash, contentHash(expected));
+});
+
+test('discard refuses a saved copy whose latest version does not match the formal directory', async t => {
+  const { lanes, manifestPath } = await setup(t);
+  await writeLane(lanes, 'custom', laneFiles('custom')); const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
+  const doc = JSON.parse(await readFile(manifestPath, 'utf8')); doc.lanes.custom.versions.push({ label: '20990101.1', hash: contentHash({ ...laneFiles('custom'), 'steps/work.md': 'changed\n' }), savedAt: '2099-01-01T00:00:00Z' }); await writeFile(manifestPath, JSON.stringify(doc));
+  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重跑保存或删除/.test(err.message));
+});
+
+test('save and remove keep old-name directories owned by another lane', async t => {
+  const { lanes, local, manifestPath } = await setup(t);
+  await writeLane(lanes, 'keep', laneFiles('keep')); const keepId = JSON.parse(await readFile(manifestPath, 'utf8')).lanes.keep.id;
+  await writeLane(lanes, 'moving', laneFiles('moving'));
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'moving' }); const metaPath = join(local, `_drafts/${edit.id}.json`);
+  await writeFile(metaPath, JSON.stringify({ ...JSON.parse(await readFile(metaPath, 'utf8')), lastSavedName: 'keep' }));
+  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: filesWithoutName('moving', 'moved')['LANE.md']! });
+  await lanes.saveCopy(edit.id);
+  await writeLane(lanes, 'gone', laneFiles('gone'));
+  const gone = await lanes.openCopy({ kind: 'edit', name: 'gone' }); const goneMeta = join(local, `_drafts/${gone.id}.json`);
+  await writeFile(goneMeta, JSON.stringify({ ...JSON.parse(await readFile(goneMeta, 'utf8')), lastSavedName: 'keep' }));
+  await lanes.remove('gone', { ifHash: (await lanes.read('gone')).hash });
+  assert.equal(existsSync(join(local, 'keep/LANE.md')), true); assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).lanes.keep.id, keepId);
 });
 
 test('readLaneDirectory validates a draft by its LANE.md header and resolves _shared from the workspace workflows root', async t => {
