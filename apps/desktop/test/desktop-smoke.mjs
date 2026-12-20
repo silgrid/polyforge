@@ -499,11 +499,11 @@ try {
   // the app's newer release (the rail's mark reads it; installing stays the app menu's 「检查更新…」) and the update channel.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
     ['linuxSandbox', 'setThemeSource', 'workstations', 'remoteInstall', 'nativeRemote', 'onSettingsRequest', 'appUpdate', 'updateChannel']);
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.nativeRemote).sort()), ['action', 'available', 'update']);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.nativeRemote).sort()), ['action', 'available', 'check', 'onCheckProgress', 'update']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.updateChannel).sort()), ['get', 'set']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
-    'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'onAihubUpgrade', 'saveAihubTarget',
+    'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'onAihubUpgrade', 'onCheckProgress', 'saveAihubTarget',
     'startAihubUpgrade', 'targets']);
   // A shared AIHub's SSH target and upgrade answer through the main process: none saved, so no job, and a
   // check or start is refused before any login; a session that is not this page's saves nothing.
@@ -514,7 +514,7 @@ try {
     { kind: 'drill', version: '0.3.0-rc.1' }))).code, 'not-found');
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.saveAihubTarget('0123456789abcdef', 'https://hub.example.test'))).code, 'not-found');
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['abort', 'add', 'generateKey',
-    'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update']);
+    'list', 'onChange', 'open', 'refresh', 'remove', 'reportConnection', 'signInAgain', 'test', 'update']);
   // 测试 and 添加 that the page abandons (its add dialog closed): the request to the host stops at once
   // instead of after its 5 s probe wait, 添加 saves nothing, and an id another page or no call has changes nothing.
   const abandoned = await remote.evaluate(async origin => {

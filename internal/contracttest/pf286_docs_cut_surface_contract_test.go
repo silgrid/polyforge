@@ -54,7 +54,7 @@ var pf286CutSurface = []struct {
 	{"the process-tree identity's peer credential", "plan-arch §3 (tokens)", regexp.MustCompile(`(?i)peer[- ]cred`)},
 	{"the Pi capability probe's `pi_flag`", "cut-list M3 (HX2)", regexp.MustCompile(`\bpi_flag\b`)},
 	{"tmux", "plan-arch §4.2", regexp.MustCompile(`(?i)\btmux\b`)},
-	{"darwin (the native macOS pf)", "plan-arch §4.2", regexp.MustCompile(`(?i)\bpf[-_ ]darwin\b`)},
+	{"darwin (the native macOS pf)", "plan-arch §4.2", regexp.MustCompile(`(?i)\bpf[-_ ]darwin\b|\bdarwin\b(?:[^-\w]|$)`)},
 	{"the host installer `tools/install.sh`", "plan-arch §4.2", regexp.MustCompile(`\binstall\.sh\b`)},
 }
 
@@ -123,6 +123,18 @@ func TestCutSurfacePatternsBite(t *testing.T) {
 	for i, c := range pf286CutSurface {
 		if !c.re.MatchString(samples[i]) {
 			t.Errorf("pattern %q (%s) does not match its sample %q", c.re, c.what, samples[i])
+		}
+	}
+	for _, cut := range []string{"the `pf` darwin binaries", "macOS (Darwin)"} {
+		matched := false
+		for _, c := range pf286CutSurface {
+			if c.re.MatchString(cut) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			t.Errorf("no cut-surface pattern matches %q", cut)
 		}
 	}
 	for _, cut := range []string{
