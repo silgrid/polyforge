@@ -14,12 +14,10 @@ import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { candidateHarnesses, isCandidateParts } from '@polyforge/contract';
 import { candidateName, candidateText, connectedModels } from '@polyforge/ui/kit/state';
 
-/**
- * The models connected on this page's workstation — the catalogs its Settings show — read as soon as the scope is known,
- * so every work and run view names its models. Without a scope (another machine's) there is no catalog to read.
- */
-export function useDispatchModels(scope: string | undefined): StepModels | undefined {
-  const settings = useWorkstationSettings(scope, Boolean(scope));
+type DispatchSettings = Pick<ReturnType<typeof useWorkstationSettings>, 'harnessCatalogs' | 'settingsLoading' | 'settingsError' | 'onRefreshSettings'>;
+
+/** Projects connected-model settings into dispatch models; undefined without a scope (another machine's). */
+export function useDispatchModelsOf(settings: DispatchSettings, scope: string | undefined): StepModels | undefined {
   const catalogs = settings.harnessCatalogs;
   const models = useMemo(() => {
     if (!catalogs) return undefined;
@@ -37,6 +35,12 @@ export function useDispatchModels(scope: string | undefined): StepModels | undef
   const error = settings.settingsError;
   return useMemo(() => scope ? { models, loading, error, reload, ...(catalogs ? { catalogs } : {}) } : undefined,
     [scope, models, loading, error, reload, catalogs]);
+}
+
+/** Reads the scope's workstation settings and names the models connected on it. */
+export function useDispatchModels(scope: string | undefined): StepModels | undefined {
+  const settings = useWorkstationSettings(scope, Boolean(scope));
+  return useDispatchModelsOf(settings, scope);
 }
 
 /**

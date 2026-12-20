@@ -13,7 +13,7 @@ import { registerRefreshParticipant } from './refresh-check.ts';
 import { PrepDecision, ReleaseDecision, RunPane } from '@polyforge/ui/execution';
 import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
-import { useDispatchModels, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
+import { useDispatchModels, useDispatchModelsOf, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
@@ -122,7 +122,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   // The 运行态 panel offers the shell's own workstation's models (its settings scope).
-  const panelModels = useDispatchModels(state.settingsScope);
+  const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, settings,

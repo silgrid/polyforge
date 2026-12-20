@@ -23,7 +23,7 @@ export function isHostOpId(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= 96 && !/[^A-Za-z0-9_-]/.test(value);
 }
 
-/** A fresh operation id: `op_<UTC time to the second>Z_<random hex>`, accepted by isHostOpId. */
+/** A fresh operation id: `op_<UTC time to the second>Z_<2 × randomByteCount hex digits>`. */
 export function newHostOpId(randomByteCount = 8): string {
   return `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(randomByteCount).toString('hex')}`;
 }
