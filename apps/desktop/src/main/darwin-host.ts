@@ -1,8 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, readFileSync, renameSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
+import { readMode, writeFileAtomic } from '@polyforge/kernel';
 import { isHostOpOwnerAlive, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type TailscaleCli } from '@polyforge/host';
 import { openHostLog, superviseDarwinHost } from './darwin-supervisor.ts';
 import { parseHostOpState } from './hostop-transport.ts';
@@ -124,8 +125,7 @@ export function hostTailscaleEnabled(paths: DarwinHostPaths): boolean {
 export function setHostTailscaleEnabled(paths: DarwinHostPaths, enabled: boolean): void {
   const file = join(paths.hostDir, 'host.json');
   const config = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-  writeFileSync(`${file}.partial`, `${JSON.stringify({ ...config, tailscaleEnabled: enabled })}\n`);
-  renameSync(`${file}.partial`, file);
+  writeFileAtomic(file, `${JSON.stringify({ ...config, tailscaleEnabled: enabled })}\n`, { mode: readMode(file) });
 }
 
 /** The node's name on the tailnet, offered as the login's default: the Mac's own hostname. */

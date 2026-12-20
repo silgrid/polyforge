@@ -1,8 +1,9 @@
 // A first-paint cache of the page's theme choice, kept in userData so the next start can colour the launcher and the
 // workstation window before any page has loaded. The setting itself lives in the workstation's client-state: once the
 // page loads it calls setThemeSource again and overrides this value, so the cache is not a second setting.
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeFileAtomic } from '@polyforge/kernel';
 import { isThemeSource } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
 
@@ -21,15 +22,7 @@ export function readThemeSource(directory: string): ThemeSource {
 
 /** Replaces the file in one rename, so a crash leaves the old value or the new one, never a torn one. */
 export function writeThemeSource(directory: string, theme: ThemeSource): void {
-  const file = join(directory, THEME_SOURCE_FILE);
-  const temporary = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(temporary, theme);
-    renameSync(temporary, file);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
+  writeFileAtomic(join(directory, THEME_SOURCE_FILE), theme, { mode: 0o666 & ~process.umask() });
 }
 
 /** Reads the cache once; `save` rewrites it only when the choice changes (the page re-sends it on every load). */

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,6 +14,7 @@ import {
 } from '../src/main/darwin-host.ts';
 import { darwinLocalHost, type DarwinAppDeps } from '../src/main/darwin-host-app.ts';
 import { darwinReaddress, localHostOffer, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
+import { ErrDirSync } from '@polyforge/kernel';
 import type { TailscaleCli } from '@polyforge/host';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
@@ -139,6 +141,19 @@ test('the switch write is atomic in host.json and keeps the rest of the file', t
   setHostTailscaleEnabled(paths, true);
   assert.equal(hostTailscaleEnabled(paths), true);
   assert.equal(existsSync(`${join(paths.hostDir, 'host.json')}.partial`), false);
+});
+
+test('the switch write preserves host.json permissions and reports a directory fsync failure after the rename', t => {
+  const paths = home(t), file = join(paths.hostDir, 'host.json');
+  writeFileSync(file, JSON.stringify({ port: 30143 }));
+  chmodSync(file, 0o640);
+  const sync = fs.fsyncSync;
+  fs.fsyncSync = fd => { if (fs.fstatSync(fd).isDirectory()) throw new Error('injected directory sync failure'); return sync(fd); };
+  syncBuiltinESMExports();
+  t.after(() => { fs.fsyncSync = sync; syncBuiltinESMExports(); });
+  assert.throws(() => setHostTailscaleEnabled(paths, false), (err: Error) => err instanceof ErrDirSync);
+  assert.equal(statSync(file).mode & 0o777, 0o640);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { port: 30143, tailscaleEnabled: false });
 });
 
 test('the readdress op runs hostop from the current release with the bare ts.net name', async t => {
