@@ -24,7 +24,7 @@ function Fixture() {
   return <main aria-label="工作流编辑" style={{ display: 'grid', gridTemplateColumns: '420px minmax(0, 1fr)', height: '100dvh' }}>
     <div className="fixture-chat-cell" style={{ display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', minHeight: 0, overflow: 'hidden' }}>
       {connection && <SessionPanel transport={transport} connection={connection} sessionId={sessionId} label="工作流编辑对话"
-        showLocation={false} onSettled={() => setEvents(list => [...list, 'settled'])}
+        record={query.get('record') === '1'} showLocation={false} onSettled={() => setEvents(list => [...list, 'settled'])}
         onToolEnd={tool => setEvents(list => [...list, `tool:${tool.toolName}:${tool.isError ? 'error' : 'ok'}:${tool.output ?? ''}`])} />}
     </div>
     <aside aria-label="宿主">

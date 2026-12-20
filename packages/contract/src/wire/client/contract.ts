@@ -239,7 +239,9 @@ export type Event =
   | { type: 'activity'; index: number; kind: 'thinking' }
   | { type: 'activity'; index: number; kind: 'toolcall'; toolName: string; id?: string; bytes: number }
   | { type: 'activity-end'; index: number }
-  | { type: 'notice' | 'lost'; text: string }
+  | { type: 'notice'; text: string }
+  // `notRunning`: a Step session whose host is not live (its record view reads history until it runs).
+  | { type: 'lost'; text: string; notRunning?: true }
   // A terminal channel (`openTerminal`): output is base64 bytes; `exit` is the host ending it, with its reason.
   // `ready` names the terminal's host id (to attach it again) and the byte offset of the output that follows.
   | { type: 'terminal-ready'; terminal?: string; offset?: number }

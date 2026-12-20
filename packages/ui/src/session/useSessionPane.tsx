@@ -195,6 +195,11 @@ export type SessionPanelProps = {
    * that carries this one's gist (「另起新会话继续」).
    */
   readOnly?: { workspace: string; removedWorkspaceLabel: string; onContinue?: (draft: string) => void };
+  /**
+   * A Step session's record view: opened by id even when the session list leaves it out, with no composer, model or
+   * permission controls. Only the read-only transport actions (history, status, watch) address it.
+   */
+  record?: boolean;
 };
 
 export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
@@ -203,11 +208,11 @@ export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'comp
 
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
-  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, landmark = 'region',
+  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
   label = '当前会话', showLocation = true }: PanelProps) {
   const { id } = session;
   const { key } = connection;
-  const unavailable = runtimeCapability(session.harness, connection.claude, connection.harnesses);
+  const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
   // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
   const [cached] = useState(() => cachedHistory(`${key}:${id}`));
   const [history, setHistory] = useState<History>(cached ?? empty);
@@ -630,10 +635,22 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       scheduleRecovery();
     }
 
-    /** The status read is due: 2.5 s after the last one while the session runs, 30 s otherwise. */
+    /** The status read is due: 2.5 s after the last one while the session runs (a record view also checks an idle Step), 30 s otherwise. */
     function syncDue() {
       const retryDue = retryWaiting.current && Date.now() >= retryAt.current;
-      return Date.now() - lastSync >= (current.running ? 2_500 : retryWaiting.current ? (retryDue ? 0 : 2_500) : 30_000);
+      return Date.now() - lastSync >= (current.running || record ? 2_500 : retryWaiting.current ? (retryDue ? 0 : 2_500) : 30_000);
+    }
+
+    /** Ends the watch without reporting a stream failure (a Step's record view falls back to history). */
+    function detachWatch() {
+      const old = watcher;
+      if (!old) return;
+      watcher = undefined;
+      connectedToken = undefined;
+      old.promise.catch(() => undefined);
+      old.resolve(false);
+      void call(transport, 'unwatch', { key, watch: old.token }).catch(() => undefined);
+      setReady(false);
     }
 
     /**
@@ -792,6 +809,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           settledSeen = false;
           void readHistory();
         }
+        if (finished && record) detachWatch();
         if (finished && !recovering) {
           modelHeard();
           staleStream = true;
@@ -970,6 +988,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           if (current.running) setTurnFailed(true);
           break;
         case 'lost':
+          if (record && event.notRunning) {
+            // The Step's host is not live yet: keep the history shown and watch again when the lease says it runs.
+            detachWatch();
+            streamFailed = false;
+            setStreamError('');
+            void readHistory();
+            break;
+          }
           activity.clear();
           failed(event.text);
           break;
@@ -1200,17 +1226,17 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         void call(transport, 'unwatch', { key, watch: watcher.token }).catch(() => undefined);
       }
     };
-  }, [transport, key, id, unavailable, session.harness, reply]);
+  }, [transport, key, id, unavailable, session.harness, reply, record]);
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
-    !unavailable && !session.archived, leaseKnown, status.running);
+    !record && !unavailable && !session.archived, leaseKnown, status.running);
   // With no model to start the runtime with, a send could only fail; the hint under the composer says why.
   const { noModels } = sessionOptions;
   // Model names come from the catalog only once a menu has read it; until then a reply shows its model ID.
   const catalogModels = sessionOptions.value?.catalog?.models ?? [];
   // A reply still streaming has no model of its own yet: the runtime's is the one writing it.
   const runtimeModel = sessionOptions.value?.runtime.model;
-  const permissions = useSessionPermissions(id, !unavailable && !session.archived, status.running);
+  const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived, status.running);
   // The session's send queue (send-queue.ts): what waits to reach the host or to be taken in, kept across a reload.
   const outbox = sendQueue();
   const queuedMessages = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
@@ -1226,7 +1252,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return outbox.onReveal(() => requestAnimationFrame(show));
   }, [outbox, id]);
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
-  const canCompose = !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
+  const canCompose = !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
   // A message can always be sent: what cannot go at once waits in the queue, in order.
@@ -1655,7 +1681,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     fork: !canFork || forkPhase === 'submitting' || Boolean(fork),
     ...(backgroundWork && { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }) }),
   [canFork, forkPhase, actionsLocked, pending, fork, backgroundWork]);
-  const composerOpen = !unavailable && (!session.archived || status.running);
+  const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
     canCreate: Boolean(onNewSession), phone, run: runCommand });
@@ -1705,7 +1731,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   function renderMessage(message: Message, index: number, { switched, final }: MessageLook) {
     const key = messageKey(message, index);
     const entryId = message.entryId;
-    const user = message.role === 'user' && entryId !== undefined && !unavailable && !session.archived;
+    const user = message.role === 'user' && entryId !== undefined && !record && !unavailable && !session.archived;
     const switchedTo = switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined;
     return <MessageRow key={key} value={message} messageKey={key} sessionId={id}
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
@@ -1783,7 +1809,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, tone, forkPhase, showStop,
     stopDisabled, stopButton, elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea,
-    removeReference, showThinking, landmark };
+    removeReference, showThinking, landmark, record };
 }
 
 export function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {

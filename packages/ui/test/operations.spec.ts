@@ -9,19 +9,18 @@ const bundle = (code: string) => buildSync({
     ${code}` },
 }).outputFiles[0].text;
 
-test('the owner sees decisions with evidence and the step session rows', async ({ page }) => {
+test('the owner sees decisions with evidence and opens the step view by session id', async ({ page }) => {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle(`
     import { RunDetail } from '@polyforge/ui/execution';
+    const rendered = [];
     root.render(<RunDetail run={{wi:'demo-1',round:2,step:'verify',status:'needs_owner',awaiting:'owner'}}
       ledger={[{seq:1,change:{kind:'step.started',session:'s1',step:'verify'}},
       {seq:2,change:{kind:'decision',action:'park',why:'测试失败',evidence:['report.txt']}}]}
-      readHistory={async () => ({hasMore:false,rows:[{kind:'message',message:{role:'assistant',text:'检查结果',entryId:'m1'}},
-        {kind:'tool',tool:{key:'cmd',entryId:'t1',name:'read',status:'success',result:'record'}}]})}/>
+      renderStep={session => <section aria-label="步骤记录">{rendered.push(session) && '检查结果'}</section>}/>);
   `) });
   await expect(page.getByText('测试失败')).toBeVisible();
   await expect(page.getByText('report.txt')).toBeVisible();
   await page.getByRole('button', { name: '查看 verify 会话' }).click();
-  await expect(page.getByText('检查结果')).toBeVisible();
-  await expect(page.locator('[data-tool-key="cmd"]')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: '步骤记录' })).toContainText('检查结果');
 });

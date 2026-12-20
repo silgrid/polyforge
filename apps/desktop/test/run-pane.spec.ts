@@ -163,9 +163,14 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
 
   await detail.getByRole('button', { name: '查看 review 会话' }).click();
   const record = detail.getByRole('region', { name: '步骤记录' });
-  await expect(record.locator('.session-message')).toContainText('正在写 syncFactory 的测试。');
-  await record.getByRole('button', {name:'加载更早记录'}).click();
-  await expect(record.locator('.session-message')).toHaveText([/上一页的检查记录/, /正在写 syncFactory 的测试/]);
+  // The record view is read-only: no composer, model or permission controls for a Step session.
+  await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(record.getByRole('button', { name: /会话权限|选择模型|选择 Harness|发送/ })).toHaveCount(0);
+  await expect(record.locator('.session-state')).toHaveText('只读');
+  // While the Step runs, rows from its watch appear live; older rows page in as the panel's top comes near.
+  expect((await page.request.post('/__fixture/emit', { data: { id: 'step-review',
+    event: { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '新的步骤行' }] } } } })).ok()).toBe(true);
+  await expect(record.locator('.session-message')).toHaveText([/上一页的检查记录/, /正在写 syncFactory 的测试。/, /新的步骤行/]);
   await shot(page, info, 'desktop-detail');
 
 

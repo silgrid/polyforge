@@ -186,7 +186,7 @@ test('run panes refresh from the shared topic source', async ({ page }) => {
     const read = async () => ({run:{wi:'w',step:'build',round:1,status:'active'},header:{steps:[{id:'build',run:'session'}]},ledger:[
       {seq:1,change:{kind:'decision',action:'next',why:'decision '+rev}}]});
     root.render(<TopicContext.Provider value={subscribe}>
-      <LiveRun hub="demo" wi="w" read={read} readHistory={async () => ({rows:[],hasMore:false})}/>
+      <LiveRun hub="demo" wi="w" read={read} renderStep={() => null}/>
       <ProjectFeed hub="demo" project="lib" read={async () => {document.querySelector('#updated').textContent=String(rev)}}/>
       <span id="updated"/>
       <button onClick={()=>{rev++;listeners.get('run/demo/w')();listeners.get('wi/demo/lib')();}}>刷新</button>

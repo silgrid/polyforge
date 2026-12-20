@@ -8,7 +8,7 @@ import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/reques
 import { onHostNotice, PageStream, terminalEvent } from '@polyforge/ui/kit/browser';
 import type { ChannelListener } from '@polyforge/ui/kit/browser';
 import type { Cursor as TopicCursor, Message } from '@polyforge/events';
-import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
+import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, HttpError, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Session, TerminalCommand, WorkspaceBinding } from '@polyforge/contract';
 import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
 import type { PageConnection } from '@polyforge/contract';
@@ -68,6 +68,14 @@ function promptImages(value: ImageAttachment[] | undefined): ImageAttachment[] {
   if (value === undefined) return [];
   if (value.length > 4) throw new Error('图片附件无效。');
   return value;
+}
+
+/** A Step session whose host is not live yet: the host answers 409 not-running (not the 404 of an unknown id). */
+function notRunning(error: unknown): boolean {
+  if (!(error instanceof HttpError) || error.status === 404) return false;
+  const payload = error.payload;
+  const text = `${String(payload.code ?? '')} ${String(payload.reason ?? '')} ${String(payload.error ?? '')} ${error.message}`;
+  return /not[- ]running|not running|未运行/i.test(text);
 }
 
 /** A terminal channel's command: its keystrokes (at most 16 KiB a write) or its new size. */
@@ -315,9 +323,48 @@ export class Workstation {
     }
     const id = input.id as string;
     const session = state.sessions.get(id);
-    // Step sessions are not interactive list entries. Only history can address one directly.
+    // Step sessions are left out of the session list: history, status and watch address them directly, and all
+    // interactive actions still need a listed session.
     if (action === 'history') {
       return state.api.history(id, input.before as string | undefined, input.tail as number | undefined);
+    }
+    if (action === 'status') {
+      if (session) return state.api.status(session.id);
+      try { return await state.api.status(id); }
+      catch (error) { if (notRunning(error)) return { running: false, awaiting: false }; throw error; }
+    }
+    if (action === 'watch') {
+      const token = input.watch as string;
+      const previous = state.watches.get(id);
+      if (previous?.token === token) return;
+      // Events and unwatch are routed by token alone.
+      for (const watch of state.watches.values()) {
+        if (watch.token === token) throw new Error('事件流标识已被另一会话使用。');
+      }
+      if (state.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
+      if (!previous && state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
+      // The replaced watch is closed first: the new one waits for that close (kit/browser 的 page-stream.ts).
+      previous?.stream.close(previous.token);
+      // The same token watching again after its watch was lost catches up from where it stood.
+      const cursor = input.resume === true ? state.cursors.get(token) : undefined;
+      state.cursors.delete(token);
+      const from = cursor?.id === id ? cursor : undefined;
+      const stream = this.stream(state);
+      const watch: Watch = { token, id, stream, ready: false, dialogs: from?.dialogs ?? new Map(),
+        ...(from && { epoch: from.epoch, seq: from.seq }) };
+      state.watches.set(id, watch);
+      void stream.open('watch', token, { session: id, ...(from && { epoch: from.epoch, since: from.seq }) }, this.watchListener(state, watch))
+        .catch(error => {
+          if (notRunning(error)) {
+            if (this.isCurrent(state, watch)) {
+              state.watches.delete(id);
+              this.emit({ watch: token, event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } });
+            }
+            return;
+          }
+          this.lose(state, watch, errorText(error));
+        });
+      return;
     }
     if (!session) throw new Error('会话不在当前主机的列表中。');
     if (action === 'sessionWorktrees') return session.harness === 'pi' ? state.api.sessionWorktrees(session.id) : [];
@@ -361,7 +408,6 @@ export class Workstation {
       } finally { this.forking.delete(forkKey); }
     }
     switch (action) {
-      case 'status': return state.api.status(session.id);
       case 'harnessOptions':
       case 'configureHarness': {
         if (session.archived) throw new Error('归档会话无法调整模型与 Effort。');
@@ -375,30 +421,6 @@ export class Workstation {
         const result = await state.api.sessionCommands(session.id);
         if (this.active !== state) throw this.switched();
         return result;
-      }
-      case 'watch': {
-        const token = input.watch as string;
-        const previous = state.watches.get(session.id);
-        if (previous?.token === token) return;
-        // Events and unwatch are routed by token alone.
-        for (const watch of state.watches.values()) {
-          if (watch.token === token) throw new Error('事件流标识已被另一会话使用。');
-        }
-        if (state.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
-        if (!previous && state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
-        // The replaced watch is closed first: the new one waits for that close (kit/browser 的 page-stream.ts).
-        previous?.stream.close(previous.token);
-        // The same token watching again after its watch was lost catches up from where it stood.
-        const cursor = input.resume === true ? state.cursors.get(token) : undefined;
-        state.cursors.delete(token);
-        const from = cursor?.id === session.id ? cursor : undefined;
-        const stream = this.stream(state);
-        const watch: Watch = { token, id: session.id, stream, ready: false, dialogs: from?.dialogs ?? new Map(),
-          ...(from && { epoch: from.epoch, seq: from.seq }) };
-        state.watches.set(session.id, watch);
-        void stream.open('watch', token, { session: session.id, ...(from && { epoch: from.epoch, since: from.seq }) }, this.watchListener(state, watch))
-          .catch(error => this.lose(state, watch, errorText(error)));
-        return;
       }
       case 'send': {
         const watch = this.watched(state, session.id, input.watch);

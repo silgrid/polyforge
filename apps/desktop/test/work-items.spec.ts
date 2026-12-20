@@ -280,6 +280,7 @@ async function mock(page: Page, options: {
       status: options.ownerAsk ? 'needs_owner' : 'active', ...(options.ownerAsk ? { awaiting: 'owner' } : {})},
       ledger:[{seq:1,change:{kind:'step.started',session:'step-review',step:'review'}}]});
     if (pathname === '/api/sessions/step-review') return send({sessionId:'step-review',context:{entryIds:['msg'],messages:[{role:'assistant',content:[{type:'text',text:'步骤正在审查'}]}]}});
+    if (pathname === '/api/agent/step-review/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
     if (pathname === '/api/butler') return send({ rows: options.ownerAsk
       ? [{ cell: 'public', project: 'polyforge', state: 'running', generation: 1, pending: [] }] : [], handoverThreshold: 600_000 });
     if (pathname === '/api/sessions') return send({ sessions: [] });
@@ -1836,7 +1837,10 @@ test('运行态是全局视图：读取不带工作空间，步骤对话也按 A
   expect(pane().some(request => request.includes('workspace='))).toBe(false);
   await flyout.getByRole('button', {name:'查看 review 会话'}).click();
   await expect(flyout.getByText('步骤正在审查')).toBeVisible();
-  expect(requests).toContain('GET /api/sessions/step-review?tail=50');
+  expect(requests).toContain('GET /api/sessions/step-review?tail=20');
+  const record = flyout.getByRole('region', { name: '步骤记录' });
+  await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(record.getByRole('button', { name: /会话权限|选择模型|选择 Harness|发送/ })).toHaveCount(0);
   expect(transcripts).toHaveLength(0);
 });
 

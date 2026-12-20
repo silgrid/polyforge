@@ -39,9 +39,9 @@ not a request. No new network operation is mounted here. Session refusals are
 - `history(principal, {id, tail?, before?})` yields a `RecordPage` from
   `@polyforge/session/model`. Page cursors describe raw entries, not rendered
   row counts. `list(principal)` and `contextUsage(principal, {id})` also work
-  when the harness is down. `RecordView` and `RowView` in `@polyforge/ui/session`
-  take the same rows and three render functions (message, tool and notice). The
-  caller supplies navigation, pagination and the existing action handlers.
+  when the harness is down. `RowView` in `@polyforge/ui/session` takes one row
+  and the three render functions (message, tool and notice); a Step session's
+  record view is the session panel's record mode.
 - `tasks.run(principal, { harness, cwd, text, env, requested?, maxTokens? }, signal?)`
   shares one attempt driver with the analysis task manager. The prompt is the
   whole stdin; the harness does not persist a session. Process exit (including

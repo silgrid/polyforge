@@ -19,8 +19,8 @@ export function ProjectFeed({ hub, project, read, refreshButler }: {
   return null;
 }
 
-export function LiveRun({ hub, wi, read, readHistory, asks, onAskJump, stepLabel, absent }: {
-  hub: string; wi: string; readHistory: RunProps['readHistory'];
+export function LiveRun({ hub, wi, read, renderStep, asks, onAskJump, stepLabel, absent }: {
+  hub: string; wi: string; renderStep: RunProps['renderStep'];
   read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot | undefined>;
   /** The owner's unanswered questions of this run, and how they jump to their cards: see RunDetail. */
   asks?: readonly ButlerPending[];
@@ -45,7 +45,7 @@ export function LiveRun({ hub, wi, read, readHistory, asks, onAskJump, stepLabel
     ? <p role="status">{absent ?? '正在读取运行详情…'}</p>
     : snapshot.run.wi === wi ? <>
       <LaneGraph steps={snapshot.header.steps} />
-      <RunDetail run={snapshot.run} ledger={snapshot.ledger} readHistory={readHistory}
+      <RunDetail run={snapshot.run} ledger={snapshot.ledger} renderStep={renderStep}
         asks={asks} onAskJump={onAskJump} stepLabel={stepLabel} />
     </> : <p role="status">正在读取运行详情…</p>;
 }

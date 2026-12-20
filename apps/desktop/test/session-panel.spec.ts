@@ -117,3 +117,37 @@ test('a session id the host list does not carry says so instead of showing anoth
   await expect(region.getByRole('status')).toHaveText('会话不在主机会话列表中。');
   await expect(region.getByLabel('消息', { exact: true })).toHaveCount(0);
 });
+
+test('record mode opens a Step session the list omits, watches once it runs, and falls back to history after it ends', async ({ page, request }) => {
+  expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
+    { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
+  let down = true;
+  await page.route('**/api/agent/step-1/lease', route => down
+    ? route.fulfill({ status: 409, json: { error: 'Session is not running.' } })
+    : route.continue());
+  await page.goto(`${origin}/?session=step-1&record=1`);
+  const region = panel(page);
+  await expect(region.getByText('步骤会话')).toBeVisible();
+  await expect(region.locator('.session-state')).toHaveText('只读');
+  await expect(region.getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(region.getByRole('button', { name: /总结|会话权限|选择模型|发送/ })).toHaveCount(0);
+  const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string; session?: string }[];
+  // No model-option or permission read for a record-mode Step session.
+  expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? '') || entry.type === 'get_harness_options')).toEqual([]);
+  const watches = async () => (await trace()).filter(entry => /\/watch$/.test(entry.pathname ?? '') && entry.session === 'step-1').length;
+  expect(await watches()).toBe(0);
+  // The Step starts running: the record view notices the lease change and subscribes.
+  down = false;
+  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  await expect.poll(watches, { timeout: 8_000 }).toBeGreaterThan(0);
+  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', history: {
+    role: 'assistant', content: [{ type: 'text', text: '实时新行' }] }, event: { type: 'message_end' } } })).ok()).toBe(true);
+  await expect(region.getByText('实时新行')).toBeVisible();
+  // The Step ends: the watch closes and the history read holds the same row once.
+  expect((await request.post(`${origin}/__fixture/release`, { data: { id: 'step-1' } })).ok()).toBe(true);
+  await expect(region.getByText('流式回答完成')).toBeVisible();
+  await expect.poll(async () => (await trace()).filter(entry => /\/close$/.test(entry.pathname ?? '')).length, { timeout: 8_000 }).toBeGreaterThan(0);
+  // The settled turn folds its earlier reply; opening it shows the same row once from history.
+  await region.getByRole('button', { name: /1 条消息/ }).click();
+  await expect(region.getByText('实时新行')).toHaveCount(1);
+});

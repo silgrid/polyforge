@@ -1,45 +1,15 @@
-import { useState, type ComponentProps } from 'react';
-import { topics } from '@polyforge/events';
-import { useTopic } from '../kit/index.ts';
-import { errorText } from '@polyforge/contract';
+import { useState, type ReactNode } from 'react';
 import type { LedgerEntry, Run } from '@polyforge/execution';
-import { RecordView } from '@polyforge/ui/session';
-import { sessionRenderers } from '../session/SessionTools.tsx';
 import { Button } from '../kit/ui/Button.tsx';
-import { ErrorDetail } from '../kit/ui/ErrorDetail.tsx';
 import { ButlerAskJump } from './ButlerAsk.tsx';
 import type { ButlerPending } from './butler-client.ts';
 import type { AskJump } from './ButlerAsk.tsx';
 
-type Page = ComponentProps<typeof RecordView>['page'];
-type ReadHistory = (session: string, signal: AbortSignal, before?: string) => Promise<Page>;
-
-function StepRecord({ session, read }: { session: string; read: ReadHistory }) {
-  const [page, setPage] = useState<Page>();
-  const [failure, report] = useState('');
-  const [depth, load] = useState(1);
-  const [retry, again] = useState(0);
-  useTopic(topics.session(session), async signal => {
-    report('');
-    try {
-      let next = await read(session, signal);
-      for (let i = 1; i < depth && next.hasMore && next.before && !signal.aborted; i++) {
-        const older = await read(session, signal, next.before);
-        next = { ...older, rows: [...older.rows, ...next.rows] };
-      }
-      if (!signal.aborted) setPage(next);
-    } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
-  }, [depth, retry]);
-  return <section aria-label="步骤记录" className="session-tools">
-    {failure ? <ErrorDetail>{failure}<Button onClick={() => again(n => n + 1)}>重试</Button></ErrorDetail>
-      : !page ? '正在读取…' : page.hasMore && page.before && <Button onClick={() => load(n => n + 1)}>加载更早记录</Button>}
-    {page && <RecordView page={page} render={sessionRenderers(session, report)} />}
-  </section>;
-}
-
 const labels = { next: '推进', rework: '返工', park: '暂停', done: '完成', fail: '失败' };
-export function RunDetail({ run, ledger, readHistory, asks, onAskJump, stepLabel }: {
-  run: Run; ledger: readonly LedgerEntry[]; readHistory: ReadHistory;
+export function RunDetail({ run, ledger, renderStep, asks, onAskJump, stepLabel }: {
+  run: Run; ledger: readonly LedgerEntry[];
+  /** Renders a Step session by id in the app's record-mode SessionPanel. */
+  renderStep: (session: string) => ReactNode;
   /** The owner's unanswered questions of this run (the butler's inbox): shown as a jump to their cards, never answered here. */
   asks?: readonly ButlerPending[];
   /** Opens the butler's card for one of them (cell, project, ask id). */
@@ -56,7 +26,7 @@ export function RunDetail({ run, ledger, readHistory, asks, onAskJump, stepLabel
       if (change.kind === 'step.started') return <li key={seq}>
         <Button aria-expanded={selected === change.session} onClick={() => select(selected === change.session ? undefined : change.session)}>
           查看 {change.step} 会话</Button>
-        {selected === change.session && <StepRecord session={change.session} read={readHistory} />}
+        {selected === change.session && renderStep(change.session)}
       </li>;
       if (change.kind !== 'decision') return null;
       return <li key={seq}><time>{at}</time> <strong>{labels[change.action]} {change.target}</strong>

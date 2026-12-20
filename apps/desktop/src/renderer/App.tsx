@@ -141,6 +141,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness } = state;
+  // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
+  const renderStep = (session: string) => connection
+    ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />
+    : null;
   // 「管理主机」窗口：主机列表行的 ⋯，或向导完成/失败页移交的会话。有保存 SSH target 的原生远程行用它；
   // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
   const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
@@ -272,10 +276,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
             workspaceRevision={workspaceRevision}
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
-            catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution transport={transport} connectionKey={connection.key}
+            catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution
               item={{ id: item.id, profile: item.profile, project: item.project, currentStep: item.currentStep, workspace }} models={workModels} phone={phone}
               asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
-              onAskJump={target => { setRunningJobFocus(target); setPanel('jobs'); }} />}
+              onAskJump={target => { setRunningJobFocus(target); setPanel('jobs'); }}
+              renderStep={renderStep} />}
             decide={workDecision} lanes={availableLanes}
             onOpenRunning={wi => {
             setRunningJobFocus({ wi });
@@ -307,7 +312,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
             composer={composers?.sessions.get(butler.id) ?? emptyComposer}
             updateComposer={update => updateSessionComposer(connection.key, butler.id, update)}
             sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
-            onManageConnections={() => openSettings('models', { section: 'auth' })} />} />
+            onManageConnections={() => openSettings('models', { section: 'auth' })} />}
+          renderStep={renderStep} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace
             ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }

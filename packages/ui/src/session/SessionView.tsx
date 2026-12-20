@@ -14,7 +14,8 @@ export function SessionView(props: Omit<SessionPanelProps, 'sessionId' | 'landma
 }
 
 export function SessionPanel({ sessionId, session: given, composer, updateComposer, ...props }: SessionPanelProps) {
-  const session = given ?? props.connection.list.sessions.find(row => row.id === sessionId);
+  const session = given ?? props.connection.list.sessions.find(row => row.id === sessionId) ??
+    (props.record ? { id: sessionId, title: props.label ?? '步骤记录', cwd: '', harness: 'unknown' as const, archived: true, workspace: null, general: false } : undefined);
   if (!session) {
     const Root = props.landmark === 'main' ? 'main' : 'section';
     return <Root className="session-view" aria-label={props.label ?? '当前会话'}>

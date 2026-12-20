@@ -164,13 +164,15 @@ type Props = {
   labels: WorkLabels;
   /** The butler's session in the shell's own session component (its composer kept by App, like a conversation tab's). */
   renderButler: (session: Session, row: ButlerRow) => ReactNode;
+  /** A Step session's record view, rendered by the app's record-mode SessionPanel. */
+  renderStep: (session: string) => ReactNode;
 };
 
 /**
  * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
 export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, stepSettings,
-  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], labels, renderButler }: Props) {
+  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], labels, renderButler, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
@@ -324,7 +326,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
         </section>
       </>}
     </div>
-    {open && card && <RunFlyout transport={transport} connectionKey={connectionKey!} card={card} anchor={pane} phone={phone} catalogs={catalogs} stepSettings={stepSettings} onClose={() => setSelected(undefined)}
+    {open && card && <RunFlyout card={card} anchor={pane} phone={phone} catalogs={catalogs} stepSettings={stepSettings} renderStep={renderStep} onClose={() => setSelected(undefined)}
       onDecided={() => setRevision(value => value + 1)}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
       asks={card.kind === 'job' ? runAsks(butlers.view?.rows, card.row.profile, projectOf(card), [card.row.wi, card.row.slug]) : undefined}

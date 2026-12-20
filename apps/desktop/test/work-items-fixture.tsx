@@ -5,9 +5,10 @@ import { RunPane, useButlers } from '@polyforge/ui/execution';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
+import { SessionPanel } from '@polyforge/ui/session/pane';
 import { PrepDecision, ReleaseDecision } from '@polyforge/ui/execution';
 import { availableLanes } from '../src/renderer/lanes.ts';
-import type { WorkRow } from '@polyforge/contract';
+import type { Connection, WorkRow } from '@polyforge/contract';
 import { useDispatchModels, stepSettingsView } from '../src/renderer/pages/work-execution.tsx';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
@@ -43,7 +44,8 @@ const decide = (item: WorkRow, workspace: string | undefined, onDecided: () => v
       onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes} />
     : undefined;
 
-function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeof workstationTransport>; connectionKey: string }) {
+function PaneFixture({ transport, connection }: { transport: ReturnType<typeof workstationTransport>; connection: Connection }) {
+  const connectionKey = connection.key;
   const [focus, setFocus] = useState<WorkItemFocus>();
   const [open, setOpen] = useState(true);
   const butlers = useButlers(true);
@@ -61,6 +63,7 @@ function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeo
           catalogs={models?.catalogs} stepSettings={stepSettings}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           butlers={butlers} renderButler={session => <p>{session.title}</p>}
+          renderStep={session => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
           closeIcon={<Icon name="back" />} />
       </div>
@@ -107,7 +110,7 @@ async function renderFixture() {
   if (new URLSearchParams(location.search).has('pane')) {
     const transport = workstationTransport(() => new PageTransport(location.origin, 'browser'));
     const connection = await call(transport, 'connect', { address: location.origin, auth: 'none', password: '' });
-    root.render(<PaneFixture transport={transport} connectionKey={connection.key} />);
+    root.render(<PaneFixture transport={transport} connection={connection} />);
     return;
   }
   if (!new URLSearchParams(location.search).has('app')) {

@@ -43,6 +43,8 @@ function fixture() {
   const leases = new Map<string, typeof idle>();
   const mock = {
     status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle,
+    /** A lease request's own answer, before `status`: e.g. the 409 not-running of a Step session. */
+    statusResponse: (_id: string): Response | Promise<Response> | undefined => undefined,
     /** The page stream's answer: a status other than 200 refuses it. */
     open: 200,
     /** A short request's answer; undefined is `{ok: true}`. */
@@ -74,12 +76,18 @@ function fixture() {
       posts.push(post);
       return await mock.reply(post) ?? Response.json({ ok: true });
     }
+    const history = /^\/api\/sessions\/([\w-]+)$/.exec(url.pathname);
+    if (history) return Response.json({ sessionId: history[1], context: { messages: [], entryIds: [] } });
     const match = /^\/api\/agent\/([\w-]+)(?:\/(lease))?$/.exec(url.pathname);
     assert.ok(match && init?.signal, `Unexpected mock request: ${url}`);
     const [, id, endpoint] = match;
-    assert.ok(sessionIds.includes(id));
+    assert.ok(sessionIds.includes(id) || id === 'step-1');
     assert.equal(init.method, 'POST');
-    if (endpoint === 'lease') return Response.json({ success: true, ...await mock.status(id) });
+    if (endpoint === 'lease') {
+      const refused = await mock.statusResponse(id);
+      if (refused) return refused;
+      return Response.json({ success: true, ...await mock.status(id) });
+    }
     commands.push({ id, body: JSON.parse(String(init.body)) });
     keys.push(new Headers(init.headers).get('idempotency-key'));
     return await mock.command() ?? Response.json({ success: true });
@@ -562,4 +570,43 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   leases.set(view.id, idle);
   const lost = await ws.call('send', { ...view, text: 'second', requestId: 'req-2' });
   assert.ok(!lost.ok && lost.outcome === 'unknown' && lost.answerLost, JSON.stringify(lost));
+});
+
+test('a Step session outside the list allows history, status and watch; every interactive action stays refused', async t => {
+  const { ws, connect, streams, packets, posts, commands, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const id = 'step-1';
+  assert.deepEqual(await ws.call('history', { key, id }),
+    { ok: true, value: { messages: [], tools: [], entryIds: [], hasMore: false, before: undefined } });
+  // A host that has not opened the Step yet answers 404-distinct not-running: the view reads it as idle history.
+  mock.statusResponse = target => target === id ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;
+  assert.deepEqual(await ws.call('status', { key, id }), { ok: true, value: { running: false, awaiting: false } });
+  mock.statusResponse = () => undefined;
+  assert.deepEqual(await ws.call('watch', { key, id, watch: 'step-view' }), watched);
+  await settle();
+  assert.deepEqual(posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]), [['step-view', id]]);
+  // The watch refused for a not-running Step is not a stream failure; watching again later is allowed.
+  mock.reply = post => post.body.channel === 'not-live'
+    ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;
+  assert.deepEqual(await ws.call('watch', { key, id, watch: 'not-live' }), watched);
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: 'not-live', event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } });
+  mock.reply = () => undefined;
+  assert.deepEqual(await ws.call('watch', { key, id, watch: 'step-again' }), watched);
+  assert.deepEqual(await ws.call('unwatch', { key, watch: 'step-view' }), watched);
+  await settle();
+  assert.equal(streams.length, 1);
+  // Every session action other than history, status and watch still needs the session in the list and sends nothing.
+  const before = commands.length;
+  const actions = ['deleteSession', 'deleteSessionWithHistory', 'renameSession', 'archiveSession', 'markSessionSeen',
+    'sessionWorktrees', 'fork', 'harnessOptions', 'configureHarness', 'sessionCommands', 'send', 'stop', 'resume', 'answer',
+    'backgroundOutput', 'stopBackground', 'detachAgent', 'steerBackground', 'backgroundTranscript', 'subagentWorktree',
+    'removeSubagentWorktree', 'openTerminal'];
+  for (const action of actions) {
+    const input = { key, id, watch: 'step-view', taskId: 'task', text: 'x', terminal: 'term', cols: 80, rows: 24 };
+    const reply = await (ws.call as (action: string, input: unknown) => ReturnType<Workstation['call']>)(action, input);
+    rejected(reply, /会话不在当前主机的列表中/);
+  }
+  assert.equal(commands.length, before);
 });

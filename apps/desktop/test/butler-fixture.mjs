@@ -63,7 +63,7 @@ const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }
 export function createButler(options, sessions) {
   const state = { ...butlerDefaults(), ...structuredClone(options ?? {}) };
   sessions.set('step-review', { id:'step-review', kind:'step', harness:'pi', cwd:'/fixture/work',
-    context:[assistant('正在写 syncFactory 的测试。')], older:[assistant('上一页的检查记录')], running:false });
+    context:[assistant('正在写 syncFactory 的测试。')], older:[assistant('上一页的检查记录')], running:true });
   const messages = state.rows.flatMap(row => row.pending.map(item => ({ ...item, hub:row.cell, project:row.project,
     from:`butler:${row.cell}/${row.project}`, text:item.title, ref:{wi:item.slug, step:item.step}, read:false })));
   const factory = state.handbook.general.text;

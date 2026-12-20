@@ -10,7 +10,7 @@ import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import type { TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
-import { MessageRow, ShowThinking } from './SessionMessage.tsx';
+import { ShowThinking } from './SessionMessage.tsx';
 import { RowView, type RowRenderers } from '@polyforge/ui/session';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import type { ToolRun, ToolRuns } from './tool-runs.ts';
@@ -318,21 +318,6 @@ const noticeSource = { background_task: '后台任务', subagent: '子 Agent', c
 
 /** The card that started background work `id`: the one whose sub-agent has that id, or whose result names it. */
 export type NoticeTarget = (id: string) => ToolRun | undefined;
-
-/**
- * Background work that ended and woke the agent: a one-line card in the turn it continues, where the wake-up came, in
- * the tool cards' look — what it was (its call's description, else the command's start), how it ended and how long it
- * took, 「定位」 to the card that started it; open, the whole command and where its output is. Words notice-card.ts
- * cannot read show as they are, on one line until opened. A compaction of the context reads the same way, and starts a
- * round as a wake does (session-turns.ts).
- */
-export function sessionRenderers(sessionId: string, onError: (message: string) => void): RowRenderers {
-  return {
-    message: value => <MessageRow value={value} sessionId={sessionId} onError={onError} />,
-    tool: run => <ToolCard run={run} inline={false} settled open={false} />,
-    notice: notice => notice.source === 'wake' ? null : <NoticeRow notice={notice} />,
-  };
-}
 
 function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target?: NoticeTarget; onLocate?: (key: string) => void }) {
   const [open, setOpen] = useState(false);
