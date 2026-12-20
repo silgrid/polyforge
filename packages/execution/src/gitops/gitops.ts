@@ -232,7 +232,7 @@ export async function emptyGlobalConfig(o: Opts): Promise<string> {
   return p;
 }
 
-function asError(err: unknown): Error {
+export function asError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
