@@ -180,7 +180,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
  */
 export async function checkCommandlessPalette(page: Page, request: APIRequestContext, kind: Kind) {
   await openComposerSession(page, request);
-  const reason = '工作流编写会话和管家会话不提供扩展命令与技能。';
+  const reason = '工作流编辑会话和管家会话不提供扩展命令与技能。';
   await page.route('**/api/agent/seed-pi', route => route.request().postDataJSON()?.type === 'get_commands'
     ? route.fulfill({ json: { commands: [], unavailable: reason } }) : route.fallback());
   const message = box(page);

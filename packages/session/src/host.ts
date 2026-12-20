@@ -92,7 +92,7 @@ const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 /** An event type the 调试 panel shows as it is; any other reads `other`. */
 const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
-const noHarnessCommands = '工作流编写会话和管家会话不提供扩展命令与技能。';
+const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
 const startFailure = () => failure(502, 'Could not start the session runtime.', { accepted: false });
 
 /** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */

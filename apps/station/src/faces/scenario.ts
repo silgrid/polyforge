@@ -111,7 +111,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
       return value;
     }
     for (const row of Object.values(laneOps)) {
-      bind(row, async (_, body, query, signal = new AbortController().signal, params = {}) => {
+      bind(row, async (_, body, query) => {
         let laneQuery: ReturnType<typeof parseLaneQuery>;
         try { laneQuery = parseLaneQuery(query); } catch (error) {
           if (error instanceof LaneRequestError) throw failure(400, error.message, row.method !== 'GET' ? { ok: false, outcome: 'refused' } : undefined);

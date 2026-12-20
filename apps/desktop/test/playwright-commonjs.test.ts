@@ -2,7 +2,7 @@
 // specs' station fixtures) as CommonJS, where import.meta does not exist: one such module fails the collection of the
 // whole suite (`Cannot use 'import.meta' outside a module`). A
 // module that needs its own location takes it from its caller instead, as src.ts does for the station (config.skill,
-// config.workflowAuthorExtension, config.ociFixup).
+// config.ociFixup).
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';

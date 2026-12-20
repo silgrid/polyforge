@@ -267,8 +267,8 @@ from the host package are initialized into the installed set and are read-only
 there; custom lanes live in `.polyforge/workflows/<lane>/`. Underscore entries
 under `.polyforge/workflows/` (`_installed/manifest.json`, `_installed/lanes.json`
 holding each lane's id, source and version history, the immutable content
-library, `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata, and
-`_butler/`) are station-managed; `_installed/custom.json` is no longer read.
+library, `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata)
+are station-managed; `_installed/custom.json` is no longer read.
 A custom lane does not shadow a built-in of the same name: a pre-existing custom
 lane keeps its files and is reported as a conflict until explicitly removed or
 handled by name. Built-ins update, reinstall and delete only on explicit
@@ -276,9 +276,10 @@ action; a host upgrade preserves installed content, user edits and deletions.
 Edit copies live under `_drafts/`, outside the installed set; the copy's
 `LANE.md` header lane name is authoritative (not its id), copies are never
 claimed by a work item, and only an explicit save or install writes the
-installed set. A save whose content changed records a version (`YYYYMMDD.N`,
-UTC) in the content library; version history, comparison and starting from an
-older version read those records. Check a copy offline with
+installed set. A save whose content changed records its version (`YYYYMMDD.N`,
+UTC) in `_installed/lanes.json` and stores its content in the content library;
+version history, comparison and starting from an older version read those
+records. Check a copy offline with
 `pf workflows validate .polyforge/workflows/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The same lookup
 applies to the shared butler handbook at `.polyforge/workflows/_butler/handbook.md`.
@@ -362,7 +363,8 @@ missing original or hash mismatch is an error, never a request for the latest
 lane of the same name. Cross-machine adoption without the content fails
 explicitly. Edit copies and their autosave edits are not installations and
 are not claimable until explicitly saved; a save records its version in
-`_installed/lanes.json` and writes the installed lane. Execution always uses
+`_installed/lanes.json`, stores its content in the content library and writes
+the installed lane. Execution always uses
 the frozen claim snapshot, and changing or deleting the installed lane cannot
 change a running item.
 

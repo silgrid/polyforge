@@ -43,8 +43,6 @@ export type Config = {
    * (workflows.ts).
    */
   factoryWorkflows?: string;
-  /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
-  workflowAuthorExtension?: string;
 };
 
 export function contains(root: string, path: string): boolean {
