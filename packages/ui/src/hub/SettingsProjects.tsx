@@ -13,6 +13,7 @@ import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/set
 import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from '../kit/settings/ui.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
+import { cellName } from '../kit/aihub-label.ts';
 
 // 设置 › AIHub › 项目: each AIHub's projects I can see on the left, one project's members and repos on
 // the right (lanes are installed for every project, on the 工作流 page). AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
@@ -29,8 +30,6 @@ type Read<T> = { loading: boolean; data?: T; error?: { message: string; detail?:
 
 const failureOf = (failure: unknown) => ({ message: errorText(failure), detail: failureDetail(failure) || undefined });
 const aborted = (failure: unknown) => failure instanceof DOMException && failure.name === 'AbortError';
-/** An AIHub's name as every page writes it (aihub-label.ts aihubName). */
-const cellName = (cell: ProjectsHub) => cell.builtin ? '内置 AIHub' : `AIHub ${cell.profile}`;
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 /**
@@ -247,7 +246,7 @@ function ProjectPanel({ cell, read, onRetry, onWrite, navigate }: {
   const { project, members, issue } = data;
   const maintainers = members.filter(member => member.role === 'maintainer').length;
   const role = myRoleText(project, cell);
-  const hub = cell ? cellName(cell) : `AIHub ${data.profile}`;
+  const hub = cellName(cell ?? { profile: data.profile });
   return <>
     <PageHead object title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
       description={project.description} />

@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { isRecord, record } from '@polyforge/contract';
+import { hubNamePattern, isRecord, record } from '@polyforge/contract';
 import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
@@ -99,7 +99,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   }
   if (isRecord(saved.paneLayout)) result.paneLayout = saved.paneLayout;
   if (typeof saved.dataWorkspace === 'string' && saved.dataWorkspace.startsWith('/')) result.dataWorkspace = saved.dataWorkspace;
-  if (typeof saved.dashboardAihub === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(saved.dashboardAihub)) result.dashboardAihub = saved.dashboardAihub;
+  if (typeof saved.dashboardAihub === 'string' && hubNamePattern.test(saved.dashboardAihub)) result.dashboardAihub = saved.dashboardAihub;
   if (isDashboardTab(saved.dashboardTab)) result.dashboardTab = saved.dashboardTab;
   if (isDashboardLens(saved.dashboardLens)) result.dashboardLens = saved.dashboardLens;
   if (typeof saved.settingsPage === 'string' && /^[a-z]{1,32}$/.test(saved.settingsPage)) result.settingsPage = saved.settingsPage;

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { InitResult, WorkspaceIndex } from '@polyforge/contract';
-import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceBinding,
+import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, UsersAccess, WorkspaceBinding,
   WorkspaceDeregistered } from '@polyforge/contract';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { SettingsModel, SettingsHarnessCatalogs } from '../model-label.ts';
@@ -141,17 +141,6 @@ export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'cap
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 
-// 设置 › AIHub › 用户 (ui/hub users-client.ts): who the host's key is on each AIHub.
-
-export type UserKind = 'human' | 'machine';
-/** Only an admin's AIHub offers 用户. */
-export type UsersCell = {
-  profile: string; builtin?: true; server?: string;
-  me?: { id: string; displayName: string; kind: UserKind; admin: boolean };
-  /** Why the host could not tell (the AIHub is down, refused the key, too old). */
-  issue?: { error: string; code?: string; detail?: string };
-};
-export type UsersAccess = { cells: UsersCell[] };
 /** useUsersAccess' read: undefined until the first read, its failure in `error`; `refresh` reads again. */
 export type UsersAccessRead = { data?: UsersAccess; loading: boolean; error?: string; refresh: () => void };
 

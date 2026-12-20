@@ -4,14 +4,14 @@ import { copyText } from '../kit/clipboard.ts';
 import { ErrorDetail } from '../kit/ui/index.ts';
 import { GroupField, GroupSelect, InlineAdd, useInlineGroup } from '../kit/settings/inline.tsx';
 import { createUser, displayNameProblem, emailProblem, issueKey, readUsers } from './users-client.ts';
-import type { AihubUser, IssuedKey, UserRole } from './users-client.ts';
-import type { UserKind, UsersCell } from '../kit/settings/types.ts';
+import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '@polyforge/contract';
 import type { SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
 import { Button, Empty, failureDetail, Help, Icon, PageHead, ReadState, Section, useSettingsAction } from '../kit/settings/ui.tsx';
 import './settings-aihub.css';
 import { HubManagement } from './HubManagement.tsx';
 import { connectionLost } from '../kit/host-login.ts';
 import { useReadAgain } from '../kit/after-outage.ts';
+import { cellName } from '../kit/aihub-label.ts';
 
 // 设置 › AIHub › 用户 (owner W:859): an AIHub admin lists the AIHub's users, adds one and issues a user an AIHub key, shown
 // once. The navigation lists the page only while the host's key is an admin on some AIHub (useUsersAccess); each such
@@ -21,9 +21,6 @@ const kindText: Record<UserKind, string> = { human: '人', machine: '机器' };
 const roleText: Record<UserRole, string> = { writer: '可写', admin: '管理员' };
 const kindOptions = (['human', 'machine'] as const).map(value => ({ value, label: kindText[value] }));
 const roleOptions = (['writer', 'admin'] as const).map(value => ({ value, label: roleText[value] }));
-
-/** An AIHub's name on the page: 「内置 AIHub」 or 「AIHub <profile>」 (aihub-label.ts). */
-const cellName = (cell: UsersCell) => cell.builtin ? '内置 AIHub' : `AIHub ${cell.profile}`;
 
 /** The AIHubs whose key is an admin's: the ones this page manages. */
 export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin) ?? [];
