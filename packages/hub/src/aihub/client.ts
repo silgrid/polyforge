@@ -982,14 +982,16 @@ export class AihubClient {
   async projectContacts(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
     return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members', undefined, opts)).contacts ?? null;
   }
-  /** One conversation's history (after/before/limit ≤ 0 are left off). */
-  listMessages(convID: string, after: number, before: number, limit: number): Promise<Buffer | null> {
+  /** One conversation's history (after/before/limit ≤ 0 are left off; int64 cursors kept exact). */
+  listMessages(convID: string, after: number | bigint, before: number | bigint, limit: number | bigint,
+    opts?: CallOptions): Promise<Buffer | null> {
     const v = new URLSearchParams();
-    if (after > 0) v.set('after', String(after));
-    if (before > 0) v.set('before', String(before));
-    if (limit > 0) v.set('limit', String(limit));
+    if (BigInt(after) > 0n) v.set('after', BigInt(after).toString());
+    if (BigInt(before) > 0n) v.set('before', BigInt(before).toString());
+    const lim = typeof limit === 'bigint' ? limit : BigInt(Math.trunc(limit));
+    if (lim > 0n) v.set('limit', lim.toString());
     const enc = query(v);
-    return this.#raw('GET', '/api/v1/conversations/' + p(convID) + '/messages' + (enc ? '?' + enc : ''));
+    return this.#raw('GET', '/api/v1/conversations/' + p(convID) + '/messages' + (enc ? '?' + enc : ''), undefined, opts);
   }
   getMessage(id: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/messages/' + p(id));

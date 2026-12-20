@@ -216,6 +216,23 @@ test('aihub client: every Go vector — same requests on the wire, same results'
   assert.equal(bad.length, 0, bad.join('\n\n'));
 });
 
+test('aihub client: listMessages keeps bigint cursors exact', async () => {
+  const uris: string[] = [];
+  const client = new AihubClient('http://hub.invalid', 'k', { transport: { async send(x: { requestURI: string }) {
+    uris.push(x.requestURI);
+    return { status: 200, headers: {}, body: Buffer.from('{"messages":[]}') };
+  } } });
+  const max = (1n << 63n) - 1n;
+  await client.listMessages('conv/a b', max, 9n, 20);
+  await client.listMessages('conv_1', 0, -1n, 0);
+  await client.listMessages('conv_1', 3, 9, 20);
+  assert.deepEqual(uris, [
+    '/api/v1/conversations/conv%2Fa%20b/messages?after=9223372036854775807&before=9&limit=20',
+    '/api/v1/conversations/conv_1/messages',
+    '/api/v1/conversations/conv_1/messages?after=3&before=9&limit=20',
+  ]);
+});
+
 test('aihub client: the lease journal writes and reads as Go’s', async () => {
   const roots: string[] = [];
   try {
@@ -334,6 +351,10 @@ test('aihub client: a caller’s abort ends the call', async () => {
     const p = httpHub(srv.origin, 'k').doRaw('GET', '/api/v1/x', null, { signal: ac.signal });
     setTimeout(() => ac.abort(), 50);
     await assert.rejects(p, AihubTransportError);
+    const ac2 = new AbortController();
+    const list = httpHub(srv.origin, 'k').listMessages('conv_1', 0, 0, 0, { signal: ac2.signal });
+    setTimeout(() => ac2.abort(), 50);
+    await assert.rejects(list, AihubTransportError);
   } finally {
     await srv.close();
   }

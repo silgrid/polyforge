@@ -39,8 +39,9 @@ function world(t: TestContext) {
     },
     async listMessages(id, after) {
       assert.equal(id, 'conv_agents');
-      afters.push(after);
-      const messages = history.slice(after, after + 2);
+      const seq = Number(after);
+      afters.push(seq);
+      const messages = history.slice(seq, seq + 2);
       return json({ messages, last_seq: messages.at(-1)?.seq ?? 0 });
     },
   };

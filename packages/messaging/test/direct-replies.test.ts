@@ -69,10 +69,11 @@ function client(all: ReturnType<typeof rows>, failAfter?: () => number | undefin
   const afters: number[] = [];
   return {
     afters,
-    listMessages: async (_conv: string, after: number) => {
-      afters.push(after);
-      if (failAfter && failAfter() !== undefined && after >= failAfter()!) throw new Error('offline page');
-      return Buffer.from(JSON.stringify({ messages: all.filter(row => row.seq > after).slice(0, 2) }));
+    listMessages: async (_conv: string, after: number | bigint) => {
+      const seq = Number(after);
+      afters.push(seq);
+      if (failAfter && failAfter() !== undefined && seq >= failAfter()!) throw new Error('offline page');
+      return Buffer.from(JSON.stringify({ messages: all.filter(row => row.seq > seq).slice(0, 2) }));
     },
   };
 }
@@ -157,13 +158,14 @@ test('direct replies register during an in-flight page and restart at the persis
   const gate = Promise.withResolvers<void>();
   const afters: number[] = [];
   manager.attach('p', { listMessages: async (_conv, after) => {
-    afters.push(after);
+    const seq = Number(after);
+    afters.push(seq);
     await gate.promise;
     const all = [
       { id: 'new', seq: 2, sender_id: 'me', text: 'sent', created_at: stamp },
       { id: 'reply', seq: 3, sender_id: 'peer', text: 'answer', created_at: stamp, reply_to: 'new' },
     ];
-    return Buffer.from(JSON.stringify({ messages: all.filter(row => row.seq > after) }));
+    return Buffer.from(JSON.stringify({ messages: all.filter(row => row.seq > seq) }));
   } });
   await manager.remember({ ...record, messageId: 'new', seq: 2 });
   gate.resolve();
