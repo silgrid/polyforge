@@ -39,8 +39,14 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const create = () => production(readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://host.test',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: root }), launch,
     { cwd: root, home: root, env: { HOME: root, PATH: process.env.PATH }, log: line => logs.push(line) });
+  const home = process.env.HOME;
+  process.env.HOME = root;
   let station = create();
-  t.after(async () => { await station.close(); rmSync(root, { recursive: true, force: true }); });
+  t.after(async () => {
+    await station.close();
+    rmSync(root, { recursive: true, force: true });
+    if (home === undefined) delete process.env.HOME; else process.env.HOME = home;
+  });
   await station.start();
   assert.ok(station.engine(), logs.join('\n'));
   const { services } = station;
@@ -68,9 +74,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal((await call('GET', '/api/inbox?for=owner')).body.length, 1);
   assert.equal((await call('POST', '/api/inbox/ack', { id }, null)).status, 403);
   assert.equal((await call('POST', '/api/inbox/ack', { id, reply: '继续' })).status, 200);
-  const sessionId = a.projects.rows.get('alpha')!.view().sessionId!;
-  const reply = (await services.mailbox.for({ kind: 'user' }, scope).inbox(`session:${sessionId}`)).find(m => m.id === `reply:${id}`);
-  assert.equal(reply?.text, '继续');
+  assert.equal((await box.inbox(address))[0].text, '继续');
   assert.equal((await call('PUT', '/api/butler/settings', { handoverThreshold: 10 })).status, 400);
   assert.equal((await call('PUT', '/api/butler/settings', { handoverThreshold: 300000 })).status, 200);
   assert.equal((await call('GET', '/api/butler')).body.handoverThreshold, 300000);
