@@ -26,6 +26,7 @@ import * as path from 'node:path';
 import { exitCode, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import {
+  asError,
   carrierEnv,
   carrierPush,
   carrierRefFailed,
@@ -242,10 +243,6 @@ async function pushTaskWIPRepo(
 }
 
 type GitW = (timeoutMs: number, ...args: string[]) => Promise<GitResult>;
-
-function asError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
-}
 
 interface WIPFile {
   path: string;

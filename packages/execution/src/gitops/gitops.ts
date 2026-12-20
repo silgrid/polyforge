@@ -36,7 +36,7 @@ import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { PfError, errorText, writeAsync } from '@polyforge/kernel';
+import { PfError, errorText, utf8Prefix, writeAsync } from '@polyforge/kernel';
 import { ERROR_CODES, decode } from '../../../contract/index.ts';
 import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from './layout.ts';
 import { ctxError, environ, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
@@ -232,7 +232,7 @@ export async function emptyGlobalConfig(o: Opts): Promise<string> {
   return p;
 }
 
-function asError(err: unknown): Error {
+export function asError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
@@ -979,11 +979,8 @@ export const eventDetailMax = 2048;
 
 /** Truncates an event body's free-text detail to eventDetailMax UTF-8 bytes, cut on a rune boundary. */
 export function eventDetail(s: string): string {
-  const b = Buffer.from(s, 'utf8');
-  if (b.length <= eventDetailMax) return s;
-  let cut = eventDetailMax;
-  while (cut > 0 && (b[cut]! & 0xc0) === 0x80) cut--;
-  return b.subarray(0, cut).toString('utf8') + '…(truncated)';
+  const prefix = utf8Prefix(s, eventDetailMax);
+  return prefix === s ? s : prefix + '…(truncated)';
 }
 
 /**

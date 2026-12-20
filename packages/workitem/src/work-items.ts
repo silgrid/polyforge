@@ -8,9 +8,10 @@ import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pai
 import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
-import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
-import { failure, line, PfError } from '@polyforge/kernel';
-import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileToReady } from './verbs/file/ops.ts';
+import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection, SuggestLaneAttr, SuggestLaneValue } from '../../contract/index.ts';
+import { failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
+import { fileAnalysisAnswer, fileAnalysisConfirm, fileCreate } from './verbs/file/ops.ts';
+import { scheduleAnalysis } from './verbs/file/analysis-notice.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
@@ -223,17 +224,9 @@ function pfMessage(result: Run): string | undefined {
 }
 
 /** A well-formed text cut to at most `maxBytes` of UTF-8 on a code point boundary. */
-function byteCapped(value: string, maxBytes: number): string {
-  if (Buffer.byteLength(value) <= maxBytes) return value;
-  const bytes = Buffer.from(value);
-  let end = maxBytes;
-  while ((bytes[end] & 0xc0) === 0x80) end--;
-  return bytes.toString('utf8', 0, end);
-}
-
 export function cappedText(value: unknown, maxBytes: number): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed() || textControls.test(value)) return;
-  return byteCapped(value, maxBytes);
+  return utf8Prefix(value, maxBytes);
 }
 
 function slugInProject(value: unknown, project: string): value is string {
@@ -266,7 +259,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const attrs = row.attrs as Data | undefined;
   const approval = wistatus.approvalNeeded(source ?? '', attrs);
   // filed without a lane, for the analysis to suggest one
-  const suggestLane = !bundle && attrs?.prep_lane === 'suggest';
+  const suggestLane = !bundle && attrs?.[SuggestLaneAttr] === SuggestLaneValue;
   // a milestone's version ticket: its confirmation is a maintainer's release confirmation
   const version = line((attrs?.release as Data | undefined)?.milestone, Infinity);
   // the lane its analysis suggests (report item 9), read only from a detail that carries the body
@@ -534,18 +527,17 @@ function overrideInput(wi: string, change?: { step: string; action: OverrideActi
  */
 export async function createWork(ctx: OpContext, cli: CliContext, input: CreateInput) {
   const { project, goal, bundle, content, suggest } = input;
-  const req = { project, goal, content, ...(bundle ? { bundle_name: bundle } : {}), ...(suggest ? { attrs: { prep_lane: 'suggest' } } : {}) };
+  const req = { project, goal, content, ...(bundle ? { bundle_name: bundle } : {}), ...(suggest ? { attrs: { [SuggestLaneAttr]: SuggestLaneValue } } : {}) };
   const created = jsonOf(await fileCreate(ctx, { req }));
-  const id = record(created)?.id;
-  // no lane yet: the analysis suggests one
-  if (typeof id === 'string' && id && suggest) {
-    await analysisEnqueue(ctx, { wiID: id, project });
-    return created;
+  const written = record(created);
+  const id = written?.id;
+  if (typeof id === 'string' && id) {
+    await scheduleAnalysis({
+      ctx, wiID: id, project, bundle: bundle ?? '', suggest: suggest === true, butler: false,
+      status: typeof written?.status === 'string' ? written.status : undefined,
+      needsAnalysis: () => cli.needsAnalysis(project, bundle ?? ''),
+    });
   }
-  if (typeof id !== 'string' || !id || !bundle) return created;
-  // a lane that needs no preparation readies the draft at once; one that needs it leaves that to the station
-  if (await cli.needsAnalysis(project, bundle)) await analysisEnqueue(ctx, { wiID: id, project });
-  else await fileToReady(ctx, { ref: id, status: typeof record(created)?.status === 'string' ? record(created)!.status as string : undefined }).catch(() => undefined);
   return created;
 }
 
@@ -597,7 +589,7 @@ function selectorParam(value: string | null, max: number): string | undefined {
 /** A transcript text field: well-formed, capped by bytes on a code point boundary. */
 function transcriptText(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed()) return;
-  return byteCapped(value, transcriptFieldCap);
+  return utf8Prefix(value, transcriptFieldCap);
 }
 
 /** One `pf watch <wi> --transcript --json` answer, its fields kept by name and checked by shape. */

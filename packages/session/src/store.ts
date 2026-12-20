@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { contextUsage, isCandidateHarness, readPicks, usageStats } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
-import { failure } from '@polyforge/kernel';
+import { failure, utf8Prefix } from '@polyforge/kernel';
 import { isProfile, isProject } from '@polyforge/workspace';
 import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
@@ -99,11 +99,8 @@ const thinkingLimit = 64 * 1024;
 function projectThinking(block: Record<string, unknown>): ThinkingProjection | undefined {
   const { thinking, durationMs } = block;
   if (typeof thinking !== 'string' || !thinking.trim()) return;
-  const bytes = Buffer.from(thinking);
-  // Cut at a character's start: a continuation byte (10xxxxxx) never begins the rest.
-  let end = thinkingLimit;
-  while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
-  const kept = bytes.length > thinkingLimit ? `${bytes.subarray(0, end).toString('utf8')}\n…（思考已截断）` : thinking;
+  const cut = utf8Prefix(thinking, thinkingLimit);
+  const kept = cut === thinking ? thinking : `${cut}\n…（思考已截断）`;
   return { type: 'thinking', thinking: kept,
     ...(typeof durationMs === 'number' && Number.isSafeInteger(durationMs) && durationMs > 0 ? { durationMs } : {}) };
 }

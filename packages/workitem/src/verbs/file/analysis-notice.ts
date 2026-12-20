@@ -5,7 +5,7 @@
 // cannot read host status; its project station owns the lane facts and the
 // analysis gate, so its ready filing is left as filed. `pf file create` and
 // `pf file edit` render what came of it (create.ts); the station's own
-// create (work-items.ts) has its copy of the same rule.
+// create (work-items.ts) uses the same rule.
 
 import { wistatus } from '@polyforge/contract/host';
 import { analysisEnqueue, fileToReady, type AnalysisEnqueueResult } from './ops.ts';
@@ -28,7 +28,7 @@ export type AnalysisSchedule =
 export async function scheduleAnalysis(o: {
   ctx: WorkContext;
   wiID: string;
-  status: string;
+  status: string | undefined;
   project: string;
   bundle: string;
   suggest: boolean;

@@ -15,6 +15,8 @@ import { Guard, Slots } from '@polyforge/execution';
 import type { Pair } from '@polyforge/workspace';
 import { snapshot as watchSnapshot } from '@polyforge/execution';
 import { stubScope, unregistered } from '../data-routes.ts';
+import { initializeWorkspace } from '@polyforge/workflow';
+import { builtinLanes } from '../station-fake.ts';
 import { serveItems } from './items-fixture.ts';
 import { workItemsStation, type WorkReply } from './items-station.ts';
 
@@ -876,6 +878,49 @@ test('creating a work item names its workspace Pair, passes the title as one fla
   assert.equal(unknown.status, 502);
   assert.equal(unknown.body.outcome, 'unknown');
   assert.ok((await f.fullCalls()).every(({ argv: [verb] }) => verb !== 'submit'));
+});
+
+test('a create on a lane that needs no preparation moves its draft to ready without scheduling analysis', async t => {
+  const f = await fixture(t);
+  f.station.cell('fixture-cell', { userId: 'usr_owner', workspaces: { [f.a]: ['polyforge'] } });
+  await initializeWorkspace(builtinLanes, f.a);
+  const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
+  const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '整理发布记录', bundle_name: 'integrate', updated_at: at };
+  await f.replies({ 'file create': { json: created } });
+  f.station.hub('POST', '/api/v1/work-items/{wi}/transition', { json: { ...created, status: 'ready' } });
+  const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '整理发布记录', content: '整理发布记录。', bundle: 'integrate', ...pair } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.item, { ...rowFields, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '整理发布记录',
+    bundle_name: 'integrate', createdAt: rowCreated, updatedAt: at, profile: 'fixture-cell' });
+  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=整理发布记录', '--bundle=integrate', '--content=-']]);
+  const transition = f.station.seen.find(line => line.includes('POST /aihub/api/v1/work-items/wi_created1/transition'));
+  assert.ok(transition, f.station.seen.join('\n'));
+  assert.deepEqual(JSON.parse(transition.slice(transition.indexOf(' {') + 1)), { from: 'draft', to: 'ready', note: 'the lane needs no preparation' });
+  assert.ok(!f.station.seen.some(line => line.includes('POST /analysis/enqueue')), 'a lane needing no preparation schedules no analysis');
+});
+
+test('a create asking the analysis to suggest its lane schedules the analysis and leaves the draft alone', async t => {
+  const f = await fixture(t);
+  const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
+  const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '修一个按钮', bundle_name: null, updated_at: at };
+  await f.replies({ 'file create': { json: created } });
+  const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '修一个按钮', content: '按钮点了没反应。', suggest: true, ...pair } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=修一个按钮', '--suggest-lane', '--content=-']]);
+  const enqueue = f.station.seen.find(line => line.includes('POST /analysis/enqueue'));
+  assert.ok(enqueue, f.station.seen.join('\n'));
+  assert.deepEqual(JSON.parse(enqueue.slice(enqueue.indexOf(' {') + 1)), { work_item_id: 'wi_created1', project: 'polyforge' });
+  assert.ok(!f.station.seen.some(line => line.includes('/transition')), 'a lane suggestion waits for the analysis instead of moving the draft');
+});
+
+test('a create that both asks for a lane suggestion and names a lane is refused before any file is created', async t => {
+  const f = await fixture(t);
+  const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
+  const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '修一个按钮', content: '按钮点了没反应。', bundle: 'develop', suggest: true, ...pair } });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.outcome, 'refused');
+  assert.deepEqual(await f.fullCalls(), []);
+  assert.ok(!f.station.seen.some(line => line.includes('/aihub/api/v1/work-items') || line.includes('POST /analysis/enqueue')), f.station.seen.join('\n'));
 });
 
 test('a Cell\'s ops status read in flight is shared; a request after it settled reads anew, so a job claimed meanwhile shows', async t => {

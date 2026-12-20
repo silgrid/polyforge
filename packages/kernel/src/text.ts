@@ -44,3 +44,12 @@ export function line(value: unknown, max = 256): string | undefined {
   if (typeof value !== 'string' || value.length > max || !value.isWellFormed() || /[\x00-\x1f\x7f-\x9f]/.test(value)) return;
   return value.trim() || undefined;
 }
+
+/** The longest prefix of `value` in at most `maxBytes` of its UTF-8 encoding, without splitting a code point. */
+export function utf8Prefix(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  const bytes = Buffer.from(value, 'utf8');
+  let end = maxBytes;
+  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
+  return bytes.toString('utf8', 0, end);
+}
