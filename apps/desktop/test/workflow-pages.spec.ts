@@ -106,7 +106,9 @@ test('workflow page selects the bound workspace and project and shows the instal
     root.render(<WorkflowPage />);
   `) }); await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^check/ })).toBeVisible();
   await expect(page.getByRole('group', { name: '数据范围' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^(新建|编辑|克隆)$/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '新建', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '克隆并编辑', exact: true })).toBeVisible();
 });
 test('AIHub candidate detail loads on demand per version, retries locally and keeps install working', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`
