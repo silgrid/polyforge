@@ -41,6 +41,10 @@ export type LaneEntry = LaneVersion & {
   header?: LaneHeader;
   error?: string;
   update?: LaneUpdate;
+  /** The lane identity (a workspace lane's `wf_<16hex>` id). */
+  id?: string;
+  /** A workspace lane whose last save has not finished writing its published directory. */
+  pending?: boolean;
 };
 export type LaneRead = {
   files: LaneFiles;

@@ -11,10 +11,16 @@ import { withWorkspaceWrite } from './queue.ts';
 export type ManifestState = 'installed' | 'deleted' | 'conflict';
 export type ManifestBuiltin = { state: ManifestState; hash?: string; versionLabel?: string };
 export type InstalledManifest = { format: 1; builtins: Record<string, ManifestBuiltin> };
-type CustomMeta = { format: 1; labels: Record<string, string> };
+export type LaneSourceMeta = { kind: 'workspace' } | { kind: 'registry'; revision: number };
+export type LaneVersionRecord = { label: string; hash: string; savedAt: string };
+export type LaneManifestEntry = { id: string; source: LaneSourceMeta; versions: LaneVersionRecord[] };
+export type LaneManifest = { format: 1; lanes: Record<string, LaneManifestEntry> };
 export type PackageSeed = { name: string; files: LaneFiles; header: LaneHeader; hash: string; versionLabel: string };
 
 const HEX = /^[0-9a-f]{64}$/;
+const LANE_ID = /^wf_[0-9a-f]{16}$/;
+const VERSION_HASH = /^sha256:[0-9a-f]{64}$/;
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export function localRoot(workspace: string) {
   return join(workspace, '.polyforge', 'workflows');
@@ -28,6 +34,10 @@ export function manifestFile(workspace: string) {
   return join(installedDir(workspace), 'manifest.json');
 }
 
+export function lanesManifestFile(workspace: string) {
+  return join(installedDir(workspace), 'lanes.json');
+}
+
 export function contentDir(workspace: string) {
   return join(installedDir(workspace), 'content');
 }
@@ -35,10 +45,6 @@ export function contentDir(workspace: string) {
 export function contentPath(workspace: string, hash: string) {
   const hex = hash.startsWith('sha256:') ? hash.slice(7) : hash;
   return join(contentDir(workspace), hex);
-}
-
-function metaFile(workspace: string) {
-  return join(installedDir(workspace), 'custom.json');
 }
 
 export function shortHash(hash: string) {
@@ -61,8 +67,10 @@ export async function loadLane(dir: string, name: string, shared?: string): Prom
   const files: LaneFiles = { 'LANE.md': md };
   for (const { brief } of parseHeader(md, name).steps) {
     if (!brief) continue;
-    const base = shared && brief.startsWith('_shared/') ? shared : dir;
-    files[brief] = await readFile(join(base, brief), 'utf8');
+    const local = join(dir, brief);
+    const sharedPath = shared && brief.startsWith('_shared/') ? join(shared, brief) : undefined;
+    const path = sharedPath && !existsSync(local) && existsSync(sharedPath) ? sharedPath : local;
+    files[brief] = await readFile(path, 'utf8');
   }
   return files;
 }
@@ -109,31 +117,84 @@ export async function writeManifest(workspace: string, manifest: InstalledManife
   await writeAsync(manifestFile(workspace), Buffer.from(JSON.stringify(manifest)), 0o644);
 }
 
-async function readMeta(workspace: string): Promise<CustomMeta> {
-  try {
-    const parsed = JSON.parse(await readFile(metaFile(workspace), 'utf8')) as Partial<CustomMeta>;
-    if (parsed?.format === 1 && parsed.labels && typeof parsed.labels === 'object') {
-      return { format: 1, labels: parsed.labels as Record<string, string> };
-    }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEntry {
+  if (!isRecord(entry) || typeof entry.id !== 'string' || !LANE_ID.test(entry.id)
+      || !isRecord(entry.source) || !Array.isArray(entry.versions)) {
+    throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} is invalid`);
   }
-  return { format: 1, labels: {} };
+  const source = entry.source;
+  let parsedSource: LaneSourceMeta;
+  if (source.kind === 'workspace') {
+    parsedSource = { kind: 'workspace' };
+  } else if (source.kind === 'registry' && Number.isSafeInteger(source.revision) && (source.revision as number) >= 1) {
+    parsedSource = { kind: 'registry', revision: source.revision as number };
+  } else {
+    throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid source`);
+  }
+  const versions: LaneVersionRecord[] = [];
+  for (const row of entry.versions) {
+    if (!isRecord(row) || typeof row.label !== 'string' || !row.label.trim()
+        || typeof row.hash !== 'string' || !VERSION_HASH.test(row.hash)
+        || typeof row.savedAt !== 'string' || !row.savedAt) {
+      throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid version`);
+    }
+    versions.push({ label: row.label, hash: row.hash, savedAt: row.savedAt });
+  }
+  return { id: entry.id, source: parsedSource, versions };
 }
 
-async function writeMeta(workspace: string, meta: CustomMeta) {
-  await writeAsync(metaFile(workspace), Buffer.from(JSON.stringify(meta)), 0o644);
+export async function readLaneManifest(workspace: string): Promise<LaneManifest | null> {
+  let raw: string;
+  try {
+    raw = await readFile(lanesManifestFile(workspace), 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch (err) {
+    throw new LaneError('lane-invalid', `workflow lanes manifest is not valid JSON: ${errorText(err)}`);
+  }
+  if (!isRecord(parsed) || parsed.format !== 1 || !isRecord(parsed.lanes)) {
+    throw new LaneError('lane-invalid', 'workflow lanes manifest has an unsupported shape');
+  }
+  const lanes: Record<string, LaneManifestEntry> = {};
+  for (const [name, entry] of Object.entries(parsed.lanes)) {
+    try { laneName(name); } catch { throw new LaneError('lane-invalid', `workflow lanes manifest lane ${name} is invalid`); }
+    lanes[name] = validateLaneManifestEntry(name, entry);
+  }
+  return { format: 1, lanes };
 }
 
-export async function customLabels(workspace: string) {
-  return (await readMeta(workspace)).labels;
+export async function writeLaneManifest(workspace: string, manifest: LaneManifest) {
+  await writeAsync(lanesManifestFile(workspace), Buffer.from(JSON.stringify(manifest)), 0o644);
 }
 
-export async function setCustomLabel(workspace: string, name: string, label: string | undefined) {
-  const meta = await readMeta(workspace);
-  if (label === undefined) delete meta.labels[name];
-  else meta.labels[name] = label;
-  await writeMeta(workspace, meta);
+export function emptyLaneManifest(): LaneManifest {
+  return { format: 1, lanes: {} };
+}
+
+export function versionLabelForHash(entry: LaneManifestEntry | undefined, hash: string): string | undefined {
+  if (!entry) return undefined;
+  for (let i = entry.versions.length - 1; i >= 0; i--) if (entry.versions[i]!.hash === hash) return entry.versions[i]!.label;
+  return undefined;
+}
+
+export function latestVersion(entry: LaneManifestEntry | undefined): LaneVersionRecord | undefined {
+  return entry?.versions.at(-1);
+}
+
+export function nextVersionLabel(versions: readonly LaneVersionRecord[], now = new Date()): string {
+  const day = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
+  const prefix = `${day}.`;
+  let highest = 0;
+  for (const version of versions) {
+    if (!version.label.startsWith(prefix)) continue;
+    const suffix = version.label.slice(prefix.length);
+    if (!/^[1-9]\d*$/.test(suffix)) continue;
+    highest = Math.max(highest, Number(suffix));
+  }
+  return `${prefix}${highest + 1}`;
 }
 
 async function contentMatches(dir: string, files: LaneFiles) {
@@ -184,6 +245,24 @@ export async function readContent(workspace: string, hash: string, name: string)
   const dir = contentPath(workspace, hash);
   if (!existsSync(join(dir, 'LANE.md'))) return null;
   return loadLane(dir, name);
+}
+
+async function readTreeFiles(dir: string, prefix: string, out: LaneFiles): Promise<LaneFiles> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) await readTreeFiles(full, rel, out);
+    else if (entry.isFile()) out[rel] = await readFile(full, 'utf8');
+  }
+  return out;
+}
+
+export async function readContentFiles(workspace: string, hash: string): Promise<LaneFiles | null> {
+  if (!/^sha256:[0-9a-f]{64}$/.test(hash)) return null;
+  const dir = contentPath(workspace, hash);
+  if (!existsSync(join(dir, 'LANE.md'))) return null;
+  return readTreeFiles(dir, '', {});
 }
 
 export async function seedNames(factory: string) {

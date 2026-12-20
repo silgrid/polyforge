@@ -27,6 +27,8 @@ export type CrashpointFamily =
   | "driver.writes"
   | "installed.lane-swapping"
   | "lane.briefs-published"
+  | "lane.version-appended"
+  | "lane.rename-published"
   | "migrate-before-version"
   | "migrate-published"
   | "pause.persisted"
@@ -94,4 +96,8 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "installed.lane-swapping", family: "installed.lane-swapping", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/installed.ts", ts: true },
   // TS only: a lane publish froze after its briefs, before the header and the pin — a kill -9 test of an interrupted factory sync
   { point: "lane.briefs-published", family: "lane.briefs-published", package: "packages/workflow", file: "packages/workflow/src/service/index.ts", ts: true },
+  // TS only: a workspace lane save appended its version, before its published directory is swapped in
+  { point: "lane.version-appended", family: "lane.version-appended", package: "packages/workflow", file: "packages/workflow/src/service/index.ts", ts: true },
+  // TS only: a workspace lane rename published the new directory, before the old directory is removed
+  { point: "lane.rename-published", family: "lane.rename-published", package: "packages/workflow", file: "packages/workflow/src/service/index.ts", ts: true },
 ];
