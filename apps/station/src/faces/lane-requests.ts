@@ -1,5 +1,5 @@
 import { laneOps, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
-import type { LaneErrorCode, workflow } from '@polyforge/workflow';
+import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow';
 
 export class LaneRequestError extends Error {
   constructor(message: string) {
@@ -11,7 +11,7 @@ export class LaneRequestError extends Error {
 export type LaneScopeQuery = { workspace: string; project: string; profile?: string };
 export type LaneBody = Record<string, unknown>;
 export type LaneRouteHooks = {
-  ensureSession?: (input: { id: string; harness: string }) => Promise<unknown>;
+  ensureSession?: (input: { id: string; harness: import('@polyforge/contract').CandidateHarness }) => Promise<unknown>;
   workflowSessions?: (query: URLSearchParams) => Promise<unknown> | unknown;
 };
 
@@ -59,7 +59,7 @@ const integer = (value: unknown, key: string, min = 0): number => {
   return value;
 };
 
-export function parseLaneBody(row: Operation, body: unknown, _query: URLSearchParams): LaneBody {
+export function parseLaneBody(row: Operation, body: unknown): LaneBody {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LaneRequestError('Expected a JSON object');
   const data = body as LaneBody;
   if (row.method === 'POST' && row.path === '/api/lanes/remove') {
@@ -178,11 +178,11 @@ export async function laneAnswer(row: Operation, input: {
     }
     case laneOps.ensureSession: {
       const p = payload();
-      if (!hooks?.ensureSession) throw new Error('Workflow sessions are unavailable');
-      return await hooks.ensureSession({ id: name(p.id), harness: name(p.harness) });
+      if (!hooks?.ensureSession) throw new LaneError('lane-not-found', 'Workflow sessions are unavailable');
+      return await hooks.ensureSession({ id: name(p.id), harness: name(p.harness) as import('@polyforge/contract').CandidateHarness });
     }
     case laneOps.sessions: {
-      if (!hooks?.workflowSessions) throw new Error('Workflow sessions are unavailable');
+      if (!hooks?.workflowSessions) throw new LaneError('lane-not-found', 'Workflow sessions are unavailable');
       return { sessions: await hooks.workflowSessions(query) };
     }
   }

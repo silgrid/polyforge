@@ -2,14 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { LaneFiles, LaneHeader } from '@polyforge/contract';
+import type { LaneCopyKind, LaneFiles, LaneHeader } from '@polyforge/contract';
+export type { LaneCopyKind };
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { LaneError } from './errors.ts';
 import { parse } from 'yaml';
 import { laneName, parseHeader, relativeFile, splitLane } from '../model/header.ts';
 import { isRecord, localRoot, readTreeFiles, validateLaneFiles } from './installed.ts';
 
-export type LaneCopyKind = 'new' | 'edit' | 'clone';
 /** `_drafts/<wf_id>.json`; written last and authoritative for whether an edit copy exists. */
 export type LaneCopyMeta = { kind: LaneCopyKind; baseHash: string; lastSavedName?: string; createdAt: string };
 export type LaneCopyMetaRow = { id: string; meta: LaneCopyMeta };

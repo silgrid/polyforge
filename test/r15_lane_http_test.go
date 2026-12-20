@@ -113,12 +113,13 @@ func laneEntry(t *testing.T, local, name string) map[string]any {
 	}
 	return entry
 }
-func laneListed(body map[string]any, name string) bool {
+func laneRow(body map[string]any, name string) map[string]any {
 	rows, _ := body["lanes"].([]any)
 	for _, row := range rows {
 		if entry, ok := row.(map[string]any); ok && entry["name"] == name {
-			return true
+			return entry
 		}
 	}
-	return false
+	return nil
 }
+func laneListed(body map[string]any, name string) bool { return laneRow(body, name) != nil }

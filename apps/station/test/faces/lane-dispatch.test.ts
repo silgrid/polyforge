@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { LaneFiles } from '@polyforge/contract';
+import { laneOps, type LaneFiles } from '@polyforge/contract';
 import { formatLane, initializeWorkspace, LaneError } from '@polyforge/workflow';
 import { executionPages } from '../../src/faces/execution.ts';
+import { laneAnswer } from '../../src/faces/lane-requests.ts';
 import { scenario } from '../../src/faces/scenario.ts';
 import type { StationServices } from '../../src/services.ts';
 import { serveRoute } from '../data-routes.ts';
@@ -89,4 +90,12 @@ test('the production lane face answers list, copies, install and stale remove re
 test('the scenario lane face answers list, copies, install and stale remove requests', async t => {
   const { served, query } = await scenarioFace(t);
   await checkDispatchTable(served, query);
+});
+
+test('missing workflow session hooks answer lane-not-found', async () => {
+  const lanes = { list: async () => [] } as never;
+  for (const [row, body] of [[laneOps.ensureSession, { id: 'wf_0000000000000000', harness: 'pi' }], [laneOps.sessions, {}]] as const) {
+    await assert.rejects(laneAnswer(row, { lanes, payload: () => body, name: String, copyId: '', query: new URLSearchParams() }),
+      (error: unknown) => error instanceof LaneError && error.code === 'lane-not-found');
+  }
 });

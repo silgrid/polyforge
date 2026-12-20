@@ -10,8 +10,8 @@ const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 
 type FakeLane = { name: string; builtin: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>;
   update?: { hash: string; versionLabel: string } };
 type FakeOptions = { noLanes?: boolean; projects?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
-  catalog?: Json[] | 'offline'; install?: 'half-once' | 'offline'; removeConflictOnce?: boolean; chatError?: boolean;
-  builtinConflictOnce?: boolean; saveFail?: boolean; saveGate?: Promise<void>;
+  catalog?: Json[] | 'offline'; install?: 'half-once' | 'offline'; removeConflictOnce?: boolean;
+  builtinConflictOnce?: boolean;
   analyses?: { starts: Json[]; existing?: Json[]; then?: Json } };
 async function fakeHost(page: Page, options: FakeOptions = {}) {
   const bodies: { path: string; method: string; body: Json }[] = [];
@@ -42,11 +42,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
     hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, ...(lane.update ? { update: lane.update } : {}) });
-  const drafts = new Map<string, any>();
-  let nextDraft = 0, nextHash = 0, halfDone = false, conflictDone = false, builtinConflictDone = false, proposalSeq = 0;
-  const draftOut = (draft: any) => ({ workspace: home, project: 'polyforge', profile: 'public', createdAt: '2026-12-08T00:00:00Z', updatedAt: '2026-12-08T00:00:00Z', ...draft });
-  const summaryOf = (draft: any) => ({ id: draft.id, kind: draft.kind, name: draft.name, summary: draft.summary,
-    ...(draft.base ? { source: draft.base.name } : {}), revision: draft.revision, updatedAt: '2026-12-08T00:00:00Z', inputPending: !!draft.input });
+  let halfDone = false, conflictDone = false, builtinConflictDone = false;
   await page.route('**/api/**', async route => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
@@ -121,73 +117,6 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       if (body.ifHash !== lane.hash) return send({ error: `lane ${name} changed since it was read` }, 409);
       lanes.delete(name); return send({ ok: true });
     }
-    if (pathname === '/api/lanes/drafts' && method === 'GET') return send({ drafts: [...drafts.values()].map(summaryOf) });
-    if (pathname === '/api/lanes/drafts' && method === 'POST') {
-      const kind = String(body.kind), name = String(body.name), source = body.source ? String(body.source) : undefined;
-      if (!/^[a-z][a-z0-9-]*$/.test(name)) return send({ error: '名称需以小写字母开头，只含小写字母、数字和连字符' }, 422);
-      const other = [...drafts.values()].some(draft => draft.name === name);
-      const sourceLane = kind === 'new' ? undefined : lanes.get(source ?? name);
-      if (other || (kind !== 'edit' && lanes.has(name)) || (kind !== 'new' && !sourceLane))
-        return send({ error: `已有同名工作流或草稿：${name}` }, 409);
-      if (kind === 'edit' && sourceLane!.builtin) return send({ error: '内置工作流只读，请克隆后编辑' }, 403);
-      const base = sourceLane ? { name: sourceLane.name, source: sourceLane.builtin ? 'factory' : 'workspace', version: sourceLane.builtin ? 1 : 0,
-        hash: sourceLane.hash, builtin: sourceLane.builtin } : undefined;
-      const header = sourceLane ? { ...structuredClone(sourceLane.header), lane: name, summary: String(body.summary ?? sourceLane.header.summary) }
-        : { format: 1, lane: name, summary: String(body.summary ?? ''), steps: [] };
-      const files = sourceLane ? Object.fromEntries(Object.entries(sourceLane.files).filter(([path]) => path !== 'LANE.md')) : {};
-      const draft = { id: `dr_${String(++nextDraft).padStart(16, '0')}`, kind, name, summary: header.summary, header,
-        body: sourceLane ? '正文内容' : '', files, conversation: [], input: '', revision: 1, ...(base ? { base } : {}) };
-      drafts.set(draft.id, draft); return send(draftOut(draft));
-    }
-    const draftMatch = pathname.match(/^\/api\/lanes\/drafts\/(dr_[0-9a-f]+)(?:\/(save|apply|chat))?$/);
-    if (draftMatch) {
-      const draft = drafts.get(draftMatch[1]!);
-      if (!draft) return send({ error: 'draft not found' }, 404);
-      if (method === 'GET') return send(draftOut(draft));
-      if (method === 'DELETE') { drafts.delete(draft.id); return send({ ok: true }); }
-      if (method === 'PUT') {
-        if (options.saveGate) await options.saveGate;
-        if (options.saveFail) return send({ error: '草稿保存失败，请重试' }, 500);
-        if (body.ifRevision !== draft.revision) return send({ error: `草稿 revision 不匹配（current ${draft.revision}）` }, 409);
-        for (const key of ['name', 'summary', 'header', 'body', 'files', 'conversation', 'input']) if (key in body) draft[key] = body[key];
-        draft.header = { ...draft.header, lane: draft.name, summary: draft.summary };
-        draft.revision += 1; return send(draftOut(draft));
-      }
-      if (draftMatch[2] === 'chat') return options.chatError ? send({ error: '未配置默认模型链，无法使用 AI 对话；仍可手动编辑' }, 503) : (() => {
-        if (body.ifRevision !== draft.revision) return send({ error: '草稿 revision 不匹配' }, 409);
-        const text = String(body.message ?? '');
-        draft.conversation.push({ id: `m_u${draft.revision}`, role: 'user', text, at: '2026-12-08T00:00:00Z' });
-        draft.revision += 1;
-        const steps = [...draft.header.steps, { id: 'ai-check', run: 'session', brief: 'steps/ai-check.md' }];
-        const summary = draft.summary || 'AI 补充说明';
-        const header = { ...draft.header, summary, steps };
-        const files = { ...draft.files, 'steps/ai-check.md': '核对交付' };
-        const proposal = { id: `pr_${String(++proposalSeq).padStart(16, '0')}`, baseRevision: draft.revision,
-          name: draft.name, summary, header, body: draft.body, files };
-        draft.conversation.push({ id: `m_a${draft.revision}`, role: 'assistant', text: '已生成修改建议', at: '2026-12-08T00:00:00Z', proposal });
-        return send(draftOut(draft));
-      })();
-      if (draftMatch[2] === 'apply') {
-        if (body.ifRevision !== draft.revision) return send({ error: '草稿 revision 不匹配' }, 409);
-        const proposal = draft.conversation.flatMap((m: any) => m.proposal ? [m.proposal] : []).find((p: any) => p.id === body.proposalId);
-        if (!proposal) return send({ error: '建议已过期' }, 409);
-        if (proposal.baseRevision !== draft.revision) return send({ error: '建议已过期，未覆盖当前草稿' }, 409);
-        draft.name = proposal.name; draft.summary = proposal.summary; draft.header = { ...proposal.header, lane: draft.name, summary: draft.summary };
-        draft.body = proposal.body; draft.files = proposal.files; draft.revision += 1; return send(draftOut(draft));
-      }
-      if (draftMatch[2] === 'save') {
-        if (body.ifRevision !== draft.revision) return send({ error: '草稿 revision 不匹配' }, 409);
-        if (!draft.header.steps.length) return send({ error: '至少需要一个步骤' }, 422);
-        if (!draft.name || !draft.summary) return send({ error: '请填写工作流名称和说明' }, 422);
-        const existing = lanes.get(draft.name);
-        if (existing && !(draft.kind === 'edit' && draft.base?.name === draft.name)) return send({ error: `已有同名工作流：${draft.name}` }, 409);
-        const lane: FakeLane = { name: draft.name, builtin: false, versionLabel: '1',
-          hash: `sha256:${String(++nextHash).padStart(64, '0')}`, header: { ...draft.header, lane: draft.name, summary: draft.summary },
-          files: { ...draft.files, 'LANE.md': md(draft.body) } };
-        if (draft.kind === 'edit' && draft.base && draft.base.name !== draft.name) lanes.delete(draft.base.name);
-        lanes.set(lane.name, lane); drafts.delete(draft.id); return send(readOf(lane));
-      }
-    }
     if (pathname === '/api/workflow-analyses' && method === 'POST') {
       const next = options.analyses?.starts.shift();
       if (!next) return send({ error: '没有完成车道分析：DAEMON-503: this AIHub keeps no run summaries', code: 'DAEMON-503' }, 503);
@@ -227,7 +156,7 @@ const webLane = { name: 'web-only', source: 'workspace', version: 0, builtin: fa
 test('a host with no installed lane: the empty list guides to new or installing built-in seeds', async ({ page }) => {
   await fakeHost(page, { noLanes: true });
   await page.goto(url);
-  await expect(group(page, '已安装')).toContainText('还没有工作流：点「新建」创建工作流，或从下方安装入口重装内置工作流。');
+  await expect(group(page, '已安装')).toContainText('还没有工作流：从下方安装入口重装内置工作流。');
   await expect(page.getByRole('button', { name: /初始化车道|工作流市场|分享/ })).toHaveCount(0);
 });
 
@@ -313,7 +242,7 @@ const analysisOf = (over: Json = {}) => ({ id: 'la_00000000000000a1', project: '
   findings: findingsOf, task_id: 'task_1', suggestions: suggestionsOf, dropped: 1, error: '', ...over });
 const analysisDialog = (page: Page, lane: string) => page.getByRole('dialog', { name: `分析 ${lane}` });
 
-test('分析 an installed lane: its statistics, versions, findings and the suggestions that stand on them; 改进 edits it with the chosen ones', async ({ page }, info) => {
+test('分析 an installed lane: its statistics, versions, findings and the suggestions that stand on them', async ({ page }, info) => {
   const { bodies } = await fakeHost(page, { analyses: { starts: [analysisOf({ state: 'running', suggestions: [], dropped: 0 })], then: { state: 'done', suggestions: suggestionsOf, dropped: 1 } } });
   await page.goto(url);
   await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
@@ -332,15 +261,7 @@ test('分析 an installed lane: its statistics, versions, findings and the sugge
   await expect(dialog.locator('[data-suggestion="F2"]')).toContainText('证据：polyforge#2、polyforge#3、polyforge#4，共 5 次（F2）');
   await expect(dialog.getByText('另有 1 条意见没有对应的发现，已略去。')).toBeVisible();
   await page.screenshot({ path: info.outputPath('analysis-1440.png') });
-  // One of the two chosen; 改进 opens an edit draft with the input prefilled, never auto-sent.
-  await dialog.locator('[data-suggestion="F1"]').getByRole('checkbox').uncheck();
-  await dialog.getByRole('button', { name: '改进（1 条）' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  const composer = page.getByLabel('对话内容');
-  await expect(composer).toHaveValue(/^请基于当前草稿处理下面 1 条改进意见/);
-  await expect(composer).toHaveValue(/证据：polyforge#2、polyforge#3、polyforge#4，共 5 次（发现 F2）\n   建议改动：在 build 的说明里加一份交付前自查清单/);
-  await expect(composer).not.toHaveValue(/max_rewinds|改完跑校验/);
-  expect(bodies.filter(item => item.path.endsWith('/chat'))).toHaveLength(0);
+  await expect(dialog.getByRole('button', { name: /^改进/ })).toHaveCount(0);
 });
 
 test('分析 opens with the latest analysis\'s own choices — all projects, its window, its version — and another project with its own or the defaults', async ({ page }, info) => {
@@ -423,26 +344,6 @@ test.describe('on a phone, a lane\'s analysis', () => {
   });
 });
 
-test('改进 a builtin opens a clone dialog with a new name and prefilled input; unreadable run summaries say why', async ({ page }) => {
-  const { bodies } = await fakeHost(page, { analyses: { starts: [analysisOf({ lane: 'develop' })] } });
-  await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^develop/ }).click();
-  await detail(page).getByRole('button', { name: '分析' }).click();
-  const dialog = analysisDialog(page, 'develop');
-  await dialog.getByRole('button', { name: '开始分析' }).click();
-  await dialog.getByRole('button', { name: '改进（2 条）' }).click();
-  const clone = page.getByRole('dialog', { name: '克隆工作流' });
-  await expect(clone.getByLabel('工作流名称')).toHaveValue('develop-copy');
-  await clone.getByRole('button', { name: '创建' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await expect(page.getByLabel('对话内容')).toHaveValue(/^请基于当前草稿处理下面 2 条改进意见/);
-  expect(bodies.filter(item => item.path.endsWith('/chat'))).toHaveLength(0);
-  await page.getByRole('button', { name: '返回' }).click();
-  await detail(page).getByRole('button', { name: '分析' }).click();
-  await page.getByRole('dialog', { name: '分析 develop' }).getByRole('button', { name: '重新分析' }).click();
-  await expect(page.getByRole('dialog', { name: '分析 develop' }).getByRole('alert')).toContainText('没有开始分析：没有完成车道分析：DAEMON-503');
-});
-
 test('install dialog: local seeds conflict/reinstall, AIHub offline stays local with retry', async ({ page }, info) => {
   await fakeHost(page, { catalog: 'offline' }); await page.goto(url);
   await page.getByRole('button', { name: '安装工作流…' }).click(); const dialog = page.getByRole('dialog', { name: '安装工作流' });
@@ -471,62 +372,6 @@ test('AIHub install: installed names conflict, half-success is not done and can 
   await expect(detail(page).getByRole('heading', { name: 'hubnew' })).toBeVisible(); expect(bodies.filter(item => item.path === '/api/lanes/install')).toHaveLength(2);
 });
 
-test('create/clone dialog validation, clone writes nothing until save, resume and discard confirmation', async ({ page }) => {
-  const { bodies } = await fakeHost(page); await page.goto(url);
-  await page.getByRole('button', { name: '新建' }).click(); let dialog = page.getByRole('dialog', { name: '新建工作流' });
-  await dialog.getByLabel('工作流名称').fill('Bad Name'); await dialog.getByRole('button', { name: '创建' }).click();
-  await expect(dialog.getByText('名称需以小写字母开头')).toBeVisible(); await dialog.getByLabel('工作流名称').fill('team-review');
-  await dialog.getByRole('button', { name: '创建' }).click(); await expect(dialog.getByText(/已有同名工作流或草稿/)).toBeVisible();
-  await dialog.getByRole('button', { name: '取消' }).click(); await list(page).getByRole('button', { name: /^team-review/ }).click();
-  await detail(page).getByRole('button', { name: '克隆' }).click();
-  dialog = page.getByRole('dialog', { name: '克隆工作流' }); await expect(dialog.getByLabel('工作流名称')).toHaveValue('team-review-copy');
-  await dialog.getByRole('button', { name: '取消' }).click();
-  expect(bodies.filter(item => item.path === '/api/lanes/drafts' && item.method === 'POST' && item.body.name === 'team-review-copy')).toHaveLength(0);
-  await detail(page).getByRole('button', { name: '克隆' }).click(); await page.getByRole('dialog', { name: '克隆工作流' }).getByRole('button', { name: '创建' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByRole('button', { name: '返回' }).click();
-  await expect(list(page).getByRole('button', { name: /^team-review-copy/ })).toHaveCount(0);
-  await expect(list(page).getByRole('button', { name: '继续编辑 · team-review-copy' })).toBeVisible(); expect(bodies.filter(item => item.path.endsWith('/save'))).toHaveLength(0);
-  await list(page).getByRole('button', { name: '继续编辑 · team-review-copy' }).click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await page.getByRole('button', { name: '放弃草稿' }).click(); await expect(page.getByRole('dialog', { name: '放弃草稿？' })).toBeVisible();
-  await page.getByRole('dialog', { name: '放弃草稿？' }).getByRole('button', { name: '取消' }).click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-});
-
-test('new workflow editor: zero steps without limits, manual step edits, rework rename fix, keyboard select, save refreshes list', async ({ page }) => {
-  const { bodies } = await fakeHost(page); await page.goto(url);
-  await page.getByRole('button', { name: '新建' }).click(); const dialog = page.getByRole('dialog', { name: '新建工作流' });
-  await dialog.getByLabel('工作流名称').fill('fresh-flow'); await dialog.getByLabel('说明').fill('新流程说明');
-  await dialog.getByRole('button', { name: '创建' }).click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await expect(page.getByText('还没有步骤。可以手动添加，也可以请 AI 起草。')).toBeVisible(); await expect(page.getByLabel('时限')).toHaveCount(0);
-  await page.getByRole('button', { name: '添加步骤' }).click(); await page.getByLabel('步骤名').fill('build');
-  await page.getByLabel('时限').fill('30m'); await page.getByLabel('说明路径').fill('steps/build.md');
-  await page.getByLabel('说明 steps/build.md').fill('构建说明'); await page.getByRole('button', { name: '添加步骤' }).click();
-  await page.getByLabel('步骤名').fill('review'); await page.getByLabel('说明路径').fill('steps/review.md');
-  await page.getByLabel('说明 steps/review.md').fill('审查说明'); await page.getByLabel('返工到').fill('build');
-  await expect(page.locator('.wf-graph-scroll')).toHaveCSS('overflow-x', 'auto'); await page.getByRole('button', { name: '步骤 build' }).focus();
-  await page.keyboard.press('ArrowRight'); await expect(page.getByLabel('步骤名')).toHaveValue('review');
-  await page.getByRole('button', { name: '1. build' }).click(); await page.getByLabel('步骤名').fill('compile');
-  await expect(page.getByText('已修正返工引用：build → compile')).toBeVisible(); await page.getByRole('button', { name: '2. review' }).click();
-  await expect(page.getByLabel('返工到')).toHaveValue('compile'); await page.getByRole('button', { name: '保存到本地' }).click();
-  await expect(detail(page).getByRole('heading', { name: 'fresh-flow' })).toBeVisible();
-  await expect(list(page).getByRole('button', { name: /^fresh-flow/ })).toHaveAttribute('aria-pressed', 'true');
-  expect(bodies.some(item => item.path.endsWith('/save') && item.method === 'POST')).toBe(true);
-});
-
-test('draft AI conversation: diff, apply, explicit save; offline model error still allows manual editing', async ({ page }) => {
-  const { bodies } = await fakeHost(page, { chatError: true }); await page.goto(url);
-  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByLabel('对话内容').fill('加一个检查步骤');
-  await page.getByRole('button', { name: '发送' }).click(); await expect(page.getByText(/未配置默认模型链/)).toBeVisible();
-  await expect(page.getByLabel('工作流名称')).toBeEnabled(); await page.unroute('**/api/**');
-  const second = await fakeHost(page); await page.reload();
-  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByLabel('对话内容').fill('加一个检查步骤');
-  await page.getByRole('button', { name: '发送' }).click(); await expect(page.getByRole('region', { name: 'AI 建议' })).toContainText('新增步骤 ai-check');
-  const savesBefore = second.bodies.filter(item => item.path.endsWith('/save')).length; await page.getByRole('button', { name: '应用到草稿' }).click();
-  await expect(page.getByText('已应用 AI 建议，尚未保存到本地。')).toBeVisible(); expect(second.bodies.filter(item => item.path.endsWith('/save')).length).toBe(savesBefore);
-  await page.getByRole('button', { name: '保存到本地' }).click(); await expect(detail(page)).toContainText('ai-check');
-});
-
 test('switching scope discards a late list response from the previous workspace', async ({ page }) => {
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
   await fakeHost(page, { holdLanes: { workspace: home, release: gate }, webLanes: [webLane] });
@@ -540,48 +385,10 @@ test('switching scope discards a late list response from the previous workspace'
 test.describe('on a phone, workflows are read-only single column with back', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
   test('list, detail graph, analysis only, back; no write actions', async ({ page }, info) => {
-    const { bodies } = await fakeHost(page); await page.goto(url);
+    await fakeHost(page); await page.goto(url);
     await expect(page.getByRole('button', { name: /^(新建|安装工作流…)$/ })).toHaveCount(0); await list(page).getByRole('button', { name: /^develop/ }).click();
     await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
-    await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); expect(bodies.filter(item => item.path === '/api/lanes/drafts')).toHaveLength(0); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
+    await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
     await detail(page).getByRole('button', { name: '‹ 列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
   });
-});
-
-test('analysis 改进 appends to existing unsent draft input without sending or overwriting', async ({ page }) => {
-  const { bodies } = await fakeHost(page, { analyses: { starts: [analysisOf({ lane: 'team-review' })] } }); await page.goto(url);
-  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByLabel('对话内容').fill('我先写下的未发输入');
-  await page.getByRole('button', { name: '返回' }).click(); await expect(list(page).getByRole('button', { name: '继续编辑 · team-review' })).toBeVisible();
-  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '分析' }).click();
-  const dialog = analysisDialog(page, 'team-review'); await dialog.getByRole('button', { name: '开始分析' }).click();
-  await dialog.getByRole('button', { name: '改进（2 条）' }).click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await expect(page.getByLabel('对话内容')).toHaveValue(/^我先写下的未发输入\n\n请基于当前草稿处理下面 2 条改进意见/);
-  expect(bodies.filter(item => item.path.endsWith('/chat'))).toHaveLength(0);
-});
-
-test('scope switch flushes dirty draft before leaving old client; failed flush keeps editor text', async ({ page }) => {
-  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
-  const state = { saveGate: gate, webLanes: [webLane] };
-  await fakeHost(page, state); await page.goto(url);
-  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await page.getByLabel('对话内容').fill('切换前的未保存草稿');
-  const saving = page.waitForRequest(req => req.method() === 'PUT' && req.url().includes('/api/lanes/drafts/dr_') && (req.postData() ?? '').includes('切换前的未保存草稿'));
-  await page.evaluate(() => (window as unknown as { __wfSetWorkspace: (path: string) => void }).__wfSetWorkspace('/workspace/web'));
-  await saving; await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  release(); await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
-
-  await page.unroute('**/api/**');
-  const failing = { saveFail: true, webLanes: [webLane] }; await fakeHost(page, failing); await page.reload();
-  await list(page).getByRole('button', { name: /^team-review/ }).click(); await detail(page).getByRole('button', { name: '编辑' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await page.getByLabel('对话内容').fill('失败也要保留的未保存草稿');
-  await page.evaluate(() => (window as unknown as { __wfSetWorkspace: (path: string) => void }).__wfSetWorkspace('/workspace/web'));
-  await expect(page.getByRole('alert').filter({ hasText: '草稿尚未保存' })).toBeVisible();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await expect(page.getByLabel('对话内容')).toHaveValue('失败也要保留的未保存草稿');
-  failing.saveFail = false; await page.getByRole('button', { name: '返回' }).click();
-  await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
 });

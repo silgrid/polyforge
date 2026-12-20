@@ -1,4 +1,4 @@
-import type { WorkflowSessionKey, WorkflowSessionView } from '@polyforge/contract';
+import type { CandidateHarness, WorkflowSessionKey, WorkflowSessionView } from '@polyforge/contract';
 import type { Sessions } from '@polyforge/session/service';
 import { laneCopyExists, reconcileWorkspace, withWorkspaceWrite, type LaneSessionPort } from '@polyforge/workflow';
 
@@ -25,12 +25,11 @@ export function laneCopyBinding(key: WorkflowSessionKey): boolean {
   return laneCopyExists(key.workspace, key.id);
 }
 
+export type LaneSessionEnsureResult = { success: boolean; sessionId: string; harness: CandidateHarness; cwd: string };
 /** Reconcile one workspace inside its write turn, then open or continue the session of its edit copy. */
-export async function ensureLaneSession(sessions: Sessions, input: { workspace: string; id: string; harness: string }) {
-  return await withWorkspaceWrite(input.workspace, async () => {
-    await reconcileWorkspace(input.workspace, laneSessionPort(sessions, input.workspace));
-    return await sessions.ensureWorkflowSession(owner, { workspace: input.workspace, id: input.id, harness: input.harness });
-  });
+export async function ensureLaneSession(sessions: Sessions, input: { workspace: string; id: string; harness: CandidateHarness }): Promise<LaneSessionEnsureResult> {
+  await withWorkspaceWrite(input.workspace, () => reconcileWorkspace(input.workspace, laneSessionPort(sessions, input.workspace)));
+  return await sessions.ensureWorkflowSession(owner, { workspace: input.workspace, id: input.id, harness: input.harness });
 }
 
 /** The host-only hidden list of a workspace's workflow sessions, archived rows included. */

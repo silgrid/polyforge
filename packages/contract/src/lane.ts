@@ -69,65 +69,6 @@ export type LaneSeedEntry = {
   installedHash?: string;
   error?: string;
 };
-export type LaneDraftKind = 'new' | 'edit' | 'clone';
-export type LaneDraftBase = { name: string; source: LaneSource; version: number; hash: string; builtin: boolean };
-export type LaneDraftHeader = LaneHeader & { steps: LaneStep[] };
-export type LaneDraftContent = { name: string; summary: string; header: LaneDraftHeader; body: string; files: LaneFiles };
-export type LaneDraftProposal = {
-  id: string;
-  baseRevision: number;
-  name: string;
-  summary: string;
-  header: LaneDraftHeader;
-  body: string;
-  files: LaneFiles;
-};
-export type LaneChatMessage =
-  | { id: string; role: 'user'; text: string; at: string }
-  | { id: string; role: 'assistant'; text: string; at: string; proposal?: LaneDraftProposal }
-  | { id: string; role: 'error'; text: string; at: string };
-export type LaneDraft = {
-  id: string;
-  workspace: string;
-  project: string;
-  profile: string;
-  kind: LaneDraftKind;
-  name: string;
-  summary: string;
-  header: LaneDraftHeader;
-  body: string;
-  files: LaneFiles;
-  conversation: LaneChatMessage[];
-  input: string;
-  revision: number;
-  base?: LaneDraftBase;
-  baseline?: LaneDraftContent;
-  previous?: LaneDraftContent;
-  createdAt: string;
-  updatedAt: string;
-};
-export type LaneDraftSummary = {
-  id: string;
-  kind: LaneDraftKind;
-  name: string;
-  summary: string;
-  source?: string;
-  revision: number;
-  updatedAt: string;
-  inputPending: boolean;
-};
-export type LaneDraftOpen = { kind: LaneDraftKind; name: string; summary?: string; source?: string };
-export type LaneDraftUpdate = {
-  name?: string;
-  summary?: string;
-  header?: LaneDraftHeader;
-  body?: string;
-  files?: LaneFiles;
-  conversation?: LaneChatMessage[];
-  input?: string;
-};
-export type LaneChatInput = { ifRevision: number; message?: string; retryLast?: boolean };
-
 export type LaneCopyKind = 'new' | 'edit' | 'clone';
 export type LaneCopyView = {
   id: string;
@@ -179,14 +120,6 @@ export interface LaneClient {
   startFromVersion(name: string, version: string): Promise<LaneCopyView>;
   ensureWorkflowSession(input: { id: string; harness: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;
   workflowSessions(options?: { id?: string }): Promise<WorkflowSessionView[]>;
-  drafts(): Promise<LaneDraftSummary[]>;
-  openDraft(open: LaneDraftOpen): Promise<LaneDraft>;
-  readDraft(id: string): Promise<LaneDraft>;
-  writeDraft(id: string, update: LaneDraftUpdate & { ifRevision: number }): Promise<LaneDraft>;
-  deleteDraft(id: string, options?: { ifRevision?: number }): Promise<void>;
-  saveDraft(id: string, input: { ifRevision: number }): Promise<LaneRead>;
-  applyProposal(id: string, input: { ifRevision: number; proposalId: string }): Promise<LaneDraft>;
-  chatDraft(id: string, input: LaneChatInput, signal?: AbortSignal): Promise<LaneDraft>;
 }
 export type LanePin = {
   source: 'workspace' | 'factory' | 'registry';

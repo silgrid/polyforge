@@ -1,4 +1,4 @@
-import type { LaneEntry, LaneStep } from '@polyforge/contract';
+import type { LaneEntry, LaneFiles, LaneHeader, LaneStep } from '@polyforge/contract';
 import type { WorkflowModels } from './types.ts';
 export const RUNS: readonly LaneStep['run'][] = ['session', 'tool:sync', 'tool:publish', 'tool:merge'];
 /** Built-in when flagged built-in or read-only, or, without the built-in flag, installed from the factory. */
@@ -23,4 +23,49 @@ export function modelLine(step: LaneStep, models?: WorkflowModels) {
   if (found.kind === 'unset') return '未配置模型';
   if (found.kind === 'unknown') return found.text;
   return `模型链：${found.models.join(' → ')}（${found.source}）`;
+}
+export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; files: LaneFiles };
+const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
+function lineDiff(label: string, before: string, after: string) {
+  if (before === after) return [];
+  const left = before.split('\n'), right = after.split('\n'), lines: string[] = [];
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    if (left[i] === right[i]) continue;
+    if (left[i] && right[i]) lines.push(`${label} 第 ${i + 1} 行：${left[i]} → ${right[i]}`);
+    else if (right[i]) lines.push(`${label} 新增第 ${i + 1} 行：${right[i]}`);
+    else if (left[i]) lines.push(`${label} 删除第 ${i + 1} 行：${left[i]}`);
+  }
+  return lines;
+}
+const stepInfo = (step: LaneStep) => {
+  const parts = [`执行 ${runText[step.run]}`]; if (step.budget) parts.push(`时限 ${step.budget}`); if (step.back?.length) parts.push(`返工 ${step.back.join('、')}`); if (step.brief) parts.push(`说明路径 ${step.brief}`);
+  const extra: Record<string, unknown> = { ...step }; for (const key of ['id', 'run', 'budget', 'back', 'brief']) delete extra[key]; for (const [key, value] of Object.entries(extra)) parts.push(`${key} ${text(value)}`); return parts.join('；');
+};
+export function diffContent(before: ContentDiff, after: ContentDiff): string[] {
+  const lines: string[] = [], oldSteps = new Map(before.header.steps.map(step => [step.id, step])), newSteps = new Map(after.header.steps.map(step => [step.id, step]));
+  if (before.name !== after.name) lines.push(`名称：${before.name || '未命名'} → ${after.name || '未命名'}`); if (before.summary !== after.summary) lines.push(`说明：${before.summary || '（空）'} → ${after.summary || '（空）'}`);
+  for (const [id, step] of newSteps) {
+    const prev = oldSteps.get(id);
+    if (!prev) { lines.push(`新增步骤 ${id || '未命名'}：${stepInfo(step)}`); continue; }
+    const parts: string[] = [], left: Record<string, unknown> = { ...prev }, right: Record<string, unknown> = { ...step };
+    if (prev.run !== step.run) parts.push(`执行 ${runText[prev.run]} → ${runText[step.run]}`);
+    if ((prev.budget ?? '') !== (step.budget ?? '')) parts.push(`时限 ${prev.budget || '主机默认'} → ${step.budget || '主机默认'}`);
+    if ((prev.back ?? []).join(',') !== (step.back ?? []).join(',')) parts.push(`返工 ${prev.back?.join('、') || '无'} → ${step.back?.join('、') || '无'}`);
+    if ((prev.brief ?? '') !== (step.brief ?? '')) parts.push(`说明路径 ${prev.brief || '无'} → ${step.brief || '无'}`);
+    for (const key of ['id', 'run', 'budget', 'back', 'brief']) { delete left[key]; delete right[key]; }
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) parts.push(`${key} ${text(left[key])} → ${text(right[key])}`);
+    if (parts.length) lines.push(`修改步骤 ${id || '未命名'}：${parts.join('；')}`);
+  }
+  for (const [id, prev] of oldSteps) if (!newSteps.has(id)) lines.push(`移除步骤 ${id || '未命名'}：${stepInfo(prev)}`);
+  if (before.header.steps.map(step => step.id).join('\n') !== after.header.steps.map(step => step.id).join('\n') && oldSteps.size === newSteps.size
+    && !lines.some(line => line.startsWith('新增步骤') || line.startsWith('移除步骤'))) lines.push('调整步骤顺序');
+  const oldRest: Record<string, unknown> = { ...before.header }, newRest: Record<string, unknown> = { ...after.header };
+  for (const key of ['steps', 'lane', 'format', 'summary']) { delete oldRest[key]; delete newRest[key]; }
+  for (const key of new Set([...Object.keys(oldRest), ...Object.keys(newRest)])) if (JSON.stringify(oldRest[key]) !== JSON.stringify(newRest[key])) lines.push(`高级参数 ${key}：${text(oldRest[key])} → ${text(newRest[key])}`);
+  for (const path of new Set([...Object.keys(before.files), ...Object.keys(after.files)])) {
+    if (!(path in before.files)) { lines.push(`新增说明 ${path}`); lines.push(...lineDiff(`说明 ${path}`, '', after.files[path])); }
+    else if (!(path in after.files)) lines.push(`移除说明 ${path}`); else lines.push(...lineDiff(`说明 ${path}`, before.files[path], after.files[path]));
+  }
+  lines.push(...lineDiff('正文', before.body ?? '', after.body ?? ''));
+  return lines.length ? lines : ['与当前草稿没有内容差异'];
 }

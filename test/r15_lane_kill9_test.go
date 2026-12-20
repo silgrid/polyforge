@@ -31,6 +31,10 @@ func TestKill9LaneSaveBetweenVersionAndDirectoryConverges(t *testing.T) {
 		t.Fatalf("copy metadata refreshed before directory moved: %v", meta)
 	}
 	laneRestart(t, h, "lane-save-recovered.log")
+	code, listed := h.call(t, "GET", "/api/lanes?"+q, nil)
+	if row := laneRow(listed, "crash-lane"); code != 200 || row == nil || row["pending"] != true || row["versionLabel"] != "待完成保存" {
+		t.Fatalf("pending save row missing after restart: HTTP %d %v", code, listed)
+	}
 	saved := lanePost(t, h, "/api/lanes/copies/"+id+"/save?"+q, map[string]any{})
 	if versions, _ := laneEntry(t, local, "crash-lane")["versions"].([]any); len(versions) != 1 {
 		t.Fatalf("retry duplicated version: %d", len(versions))
@@ -42,7 +46,7 @@ func TestKill9LaneSaveBetweenVersionAndDirectoryConverges(t *testing.T) {
 	if meta["lastSavedName"] != "crash-lane" || meta["baseHash"] != saved["hash"] {
 		t.Fatalf("retry metadata wrong: %v", meta)
 	}
-	code, listed := h.call(t, "GET", "/api/lanes?"+q, nil)
+	code, listed = h.call(t, "GET", "/api/lanes?"+q, nil)
 	if code != 200 || !laneListed(listed, "crash-lane") {
 		t.Fatalf("saved lane missing from list: HTTP %d %v", code, listed)
 	}

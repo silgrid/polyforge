@@ -4,9 +4,10 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { LaneError, formatLane, inspectLanes } from '@polyforge/workflow';
+import { LaneError, formatLane, initializeWorkspace, inspectLanes } from '@polyforge/workflow';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../src/station.ts';
+import { scenario } from '../src/faces/scenario.ts';
 import { registeredFolders } from './fixtures/workspaces.ts';
 
 const laneFiles = (name: string) => ({

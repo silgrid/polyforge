@@ -24,7 +24,7 @@ const laneFiles = (name: string, summary: string, body = '正文') => ({
   'steps/build.md': `说明 ${name}`,
 });
 
-test('real station scenario: installed seeds, conflict status, explicit reinstall, detail and draft continue', async ({ page }) => {
+test('real station scenario: installed seeds, conflict status, explicit reinstall and detail', async ({ page }) => {
   const dir = await mkdtemp(join(tmpdir(), 'scene-ui-')); const workspace = join(dir, 'workspace'), factory = join(dir, 'factory');
   const seed = async (root: string, name: string, summary: string) => {
     await mkdir(join(root, name, 'steps'), { recursive: true }); const files = laneFiles(name, summary);
@@ -63,16 +63,12 @@ test('real station scenario: installed seeds, conflict status, explicit reinstal
     await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha'); await page.getByRole('button', { name: '安装工作流…' }).click();
     const dialog = page.getByRole('dialog', { name: '安装工作流' }); await expect(dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' })).toBeVisible();
     await expect(dialog.locator('[data-seed="beta"]')).toContainText('同名冲突'); await dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' }).click();
-    await expect(dialog).toHaveCount(0); await page.getByRole('button', { name: '新建' }).click();
-    const create = page.getByRole('dialog', { name: '新建工作流' }); await create.getByLabel('工作流名称').fill('gamma');
-    await create.getByLabel('说明').fill('新草稿'); await create.getByRole('button', { name: '创建' }).click();
-    await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByRole('button', { name: '返回' }).click();
-    await expect(nav.getByRole('button', { name: '继续编辑 · gamma' })).toBeVisible();
+    await expect(dialog).toHaveCount(0); await expect(nav.getByRole('button', { name: /^beta/ })).toBeVisible();
   } finally {
     await station.close(); await rm(dir, { recursive: true, force: true });
   }
 });
-test('the rail opens the production lane client for the current workspace without a draft session', async ({ page }) => {
+test('the rail opens the production lane client for the current workspace', async ({ page }) => {
   await page.request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'demo',
     bindings: [{ profile: 'default', projects: ['lib'] }] }] } } });
   await page.goto('/'); await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -83,13 +79,13 @@ test('the rail opens the production lane client for the current workspace withou
       seen.push(search); return route.fulfill({ json: { lanes: [{ name: 'shared', source: 'workspace', version: 0, builtin: false,
         versionLabel: '1', hash: `sha256:${'1'.repeat(64)}`, header: { format: 1, lane: 'shared', summary: '本地', steps: [] } }] } });
     }
-    if (pathname === '/api/lanes/drafts') return route.fulfill({ json: { drafts: [] } }); return route.fulfill({ json: { files: { 'LANE.md': '---\nformat: 1\n---\n正文' },
+    return route.fulfill({ json: { files: { 'LANE.md': '---\nformat: 1\n---\n正文' },
       header: { format: 1, lane: 'shared', summary: '本地', steps: [] } } });
   }); await rail.getByRole('button', { name: '工作流', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^shared/ })).toBeVisible();
   expect(seen.some(search => search.includes('workspace=%2Ffixture%2Fwork') && search.includes('project=lib') && search.includes('profile=default'))).toBe(true);
 });
-test('workflow page selects the bound workspace and project and opens the create dialog and editor', async ({ page }) => {
+test('workflow page selects the bound workspace and project and shows the installed lane', async ({ page }) => {
   await page.route('https://fixture.invalid/**', route => {
     const url = new URL(route.request().url()); const path = url.pathname;
     const send = (json: unknown) => route.fulfill({ json }); if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
@@ -101,48 +97,14 @@ test('workflow page selects the bound workspace and project and opens the create
     if (path === '/api/lanes/read') return send({ files: { 'LANE.md': '---\nformat: 1\n---\n正文' },
       header: { format: 1, lane: 'check', summary: '检查', steps: [] }, pin: { source: 'workspace', name: 'check', version: 0, hash: `sha256:${'2'.repeat(64)}` },
       hash: `sha256:${'2'.repeat(64)}`, builtin: false, readonly: false, versionLabel: '1' });
-    if (path === '/api/lanes/drafts' && route.request().method() === 'GET') return send({ drafts: [] }); if (path === '/api/lanes/drafts' && route.request().method() === 'POST') {
-      const body = route.request().postDataJSON() as { name: string; summary?: string };
-      return send({ id: 'dr_0000000000000001', workspace: '/work/demo', project: 'lib', profile: 'team', kind: 'new',
-        name: body.name, summary: body.summary ?? '', header: { format: 1, lane: body.name, summary: body.summary ?? '', steps: [] },
-        body: '', files: {}, conversation: [], input: '', revision: 1, createdAt: '', updatedAt: '' });
-    }
-    if (path === '/api/lanes/drafts/dr_0000000000000001') return send({ id: 'dr_0000000000000001', workspace: '/work/demo',
-      project: 'lib', profile: 'team', kind: 'new', name: 'check', summary: '检查流程', header: { format: 1, lane: 'check', summary: '检查流程', steps: [] },
-      body: '', files: {}, conversation: [], input: '', revision: 1, createdAt: '', updatedAt: '' });
     return send({});
   }); await page.goto('https://fixture.invalid/');
   await page.addScriptTag({ content: script(`
     import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
     root.render(<WorkflowPage />);
   `) }); await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^check/ })).toBeVisible();
-  await page.getByRole('button', { name: '新建' }).click(); const dialog = page.getByRole('dialog', { name: '新建工作流' });
-  await dialog.getByLabel('工作流名称').fill('check'); await expect(dialog.getByLabel('说明')).toBeVisible();
-  await dialog.getByRole('button', { name: '取消' }).click(); await expect(page.getByRole('group', { name: '数据范围' })).toBeVisible();
-});
-test('leaving the workflow page from the main sidebar flushes the draft and keeps failures open', async ({ page }) => {
-  await page.request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'demo', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } }); let fail = false, revision = 1, body = '正文';
-  const hash = `sha256:${'c'.repeat(64)}`, header = { format: 1, lane: 'team-review', summary: '检查', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] };
-  const files = () => ({ 'LANE.md': '---\nformat: 1\n---\n' + body, 'steps/build.md': '说明' }), draft = () => ({ id: 'dr_0000000000000001', workspace: '/fixture/work', project: 'lib', profile: 'default', kind: 'edit', name: 'team-review', summary: '检查', header, body, files: files(), conversation: [], input: '', revision });
-  await page.route(/\/api\/lanes(\/|\?|$)/, route => {
-    const req = route.request(), { pathname } = new URL(req.url()), method = req.method(), send = (json: unknown, status = 200) => route.fulfill({ json, status });
-    if (pathname === '/api/lanes') return send({ lanes: [{ name: 'team-review', source: 'workspace', version: 0, builtin: false, versionLabel: '1', hash, header }] });
-    if (pathname === '/api/lanes/read') return send({ files: files(), header, pin: { source: 'workspace', name: 'team-review', version: 0, hash }, hash, builtin: false, readonly: false, versionLabel: '1' });
-    if (pathname === '/api/lanes/drafts' && method === 'GET') return send({ drafts: [{ id: 'dr_0000000000000001', kind: 'edit', name: 'team-review', summary: '检查', source: 'team-review', revision, updatedAt: '', inputPending: false }] });
-    if (pathname === '/api/lanes/drafts/dr_0000000000000001' && method === 'GET') return send(draft());
-    if (pathname === '/api/lanes/drafts/dr_0000000000000001' && method === 'PUT') { if (fail) return send({ error: '草稿保存失败，请重试' }, 500); const patch = req.postDataJSON() as { body?: string; ifRevision: number }; body = patch.body ?? body; revision += 1; return send(draft()); }
-    return send({ error: pathname }, 404);
-  });
-  await page.goto('/'); await page.getByRole('button', { name: '设置主机', exact: true }).click(); await page.getByLabel('主机密钥').fill('fixture-secret'); await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible(); const rail = page.getByRole('complementary', { name: '会话导航' });
-  await rail.getByRole('button', { name: '工作流', exact: true }).click(); await page.getByRole('button', { name: '继续编辑 · team-review' }).click();
-  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible(); await page.getByLabel('正文 Markdown').fill('离开前保存的正文');
-  expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
-  fail = true; await rail.getByRole('button', { name: '工单入口', exact: true }).click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await expect(page.getByLabel('正文 Markdown')).toHaveValue('离开前保存的正文'); await expect(page.getByRole('alert').filter({ hasText: '草稿尚未保存，未离开工作流页' })).toBeVisible();
-  fail = false; await rail.getByRole('button', { name: /Pi 历史/ }).first().click(); await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
-  await rail.getByRole('button', { name: '工作流', exact: true }).click(); await page.getByRole('button', { name: '继续编辑 · team-review' }).click();
-  await expect(page.getByLabel('正文 Markdown')).toHaveValue('离开前保存的正文');
+  await expect(page.getByRole('group', { name: '数据范围' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(新建|编辑|克隆)$/ })).toHaveCount(0);
 });
 test('AIHub candidate detail loads on demand per version, retries locally and keeps install working', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`

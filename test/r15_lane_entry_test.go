@@ -32,19 +32,26 @@ func TestStepAgentRefusedWorkflowLaneRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const script = `const http=require('node:http'), spec=%s, origin=%q, token=process.env.PF_STEP_TOKEN||'';
-let left=spec.length; const bad=[];
+	const script = `const http=require('node:http'), spec=%s, origin=%q;
+const token=process.env.PF_STEP_TOKEN; if(!token) process.exit(1);
+const socket=process.env.PF_DAEMON_SOCKET; if(!socket) process.exit(1);
+let left=spec.length*2; const bad=[];
+function done(){ if(--left===0){ if(bad.length){console.error(bad.join('\n')); process.exit(1);} console.log('refused '+spec.length+' page+uds'); } }
 for (const r of spec) {
-  const u=new URL(r.path, origin), body=r.body===undefined?'':JSON.stringify(r.body), headers={origin:origin,authorization:'Bearer '+token};
-  if (r.body!==undefined) headers['content-type']='application/json';
-  const req=http.request({host:u.hostname,port:u.port,path:u.pathname+u.search,method:r.method,headers},res=>{
-    let text=''; res.on('data',b=>text+=b); res.on('end',()=>{
-      if(res.statusCode!==401&&res.statusCode!==403) bad.push(r.method+' '+r.path+' -> '+res.statusCode+' '+text);
-      if(--left===0){ if(bad.length){console.error(bad.join('\n')); process.exit(1);} console.log('refused '+spec.length); }
-    });
-  });
-  req.on('error',e=>{ console.error(e.message); process.exit(1); });
-  req.end(body);
+ const u=new URL(r.path, origin), body=r.body===undefined?'':JSON.stringify(r.body), headers={authorization:'Bearer '+token};
+ if (r.body!==undefined) headers['content-type']='application/json';
+ const req=http.request({host:u.hostname,port:u.port,path:u.pathname+u.search,method:r.method,headers:{origin:origin,...headers}},res=>{
+  let text=''; res.on('data',b=>text+=b); res.on('end',()=>{
+   if(res.statusCode!==401&&res.statusCode!==403) bad.push('page '+r.method+' '+r.path+' -> '+res.statusCode+' '+text);
+   done();
+  });});
+ req.on('error',e=>{ console.error(e.message); process.exit(1); }); req.end(body);
+ const uds=http.request({socketPath:socket,path:u.pathname+u.search,method:r.method,headers},res=>{
+  let text=''; res.on('data',b=>text+=b); res.on('end',()=>{
+   if(res.statusCode!==403&&res.statusCode!==404) bad.push('uds '+r.method+' '+r.path+' -> '+res.statusCode+' '+text);
+   done();
+  });});
+ uds.on('error',e=>{ console.error(e.message); process.exit(1); }); uds.end(body);
 }`
 	probe := "node -e " + shellQuote(fmt.Sprintf(script, spec, h.origin))
 	plan := envelopeMicro()
@@ -57,7 +64,7 @@ for (const r of spec) {
 		for _, event := range fakeJournal(t, dir) {
 			if event["type"] == "run" && event["cmd"] == probe {
 				out, _ := event["output"].(string)
-				if event["exit_code"] != float64(0) || !strings.Contains(out, "refused "+fmt.Sprint(len(routes))) {
+				if event["exit_code"] != float64(0) || !strings.Contains(out, "refused "+fmt.Sprint(len(routes))+" page+uds") {
 					t.Fatalf("step probe was not refused on every route: exit %v: %s", event["exit_code"], out)
 				}
 				return true

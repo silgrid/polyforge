@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import type { LaneEntry, LaneFiles, LaneHeader, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneStep, LaneVersion } from '@polyforge/contract';
+import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneStep, LaneVersion, LaneVersionContentView, LaneVersionView } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
 import { formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
 import {
@@ -22,6 +22,7 @@ export { LaneError, type LaneErrorCode } from './errors.ts';
 export { withWorkspaceWrite, workspaceKey } from './queue.ts';
 export { initializeWorkspace, contentHash, shortHash, readLaneManifest, writeLaneManifest, lanesManifestFile, nextVersionLabel, versionLabelForHash } from './installed.ts';
 export type { LaneCopyKind, LaneCopyMeta } from './copies.ts';
+export type { LaneCopySummary, LaneCopyView, LaneOpenCopyInput, LaneVersionContentView, LaneVersionView } from '@polyforge/contract';
 export { copyMetaExists as laneCopyExists } from './copies.ts';
 export type { LaneManifest, LaneManifestEntry, LaneSourceMeta, LaneVersionRecord } from './installed.ts';
 
@@ -32,36 +33,6 @@ export type LaneSessionPort = {
   archive(id: string): Promise<void> | void;
   list(): Promise<readonly string[]> | readonly string[];
 };
-
-export type LaneCopyView = {
-  id: string;
-  kind: LaneCopyKind;
-  baseHash: string;
-  lastSavedName?: string;
-  createdAt: string;
-  files: LaneFiles;
-  header: LaneHeader | null;
-  errors: string[];
-  name?: string;
-  summary?: string;
-  hash?: string;
-};
-
-export type LaneCopySummary = {
-  id: string;
-  kind: LaneCopyKind;
-  baseHash: string;
-  lastSavedName?: string;
-  createdAt: string;
-  name?: string;
-  summary?: string;
-  hash?: string;
-  errors?: string[];
-};
-
-export type LaneOpenCopyInput = { kind: 'new' | 'edit' | 'clone'; name: string; source?: string; summary?: string };
-export type LaneVersionView = LaneVersionRecord & { current?: boolean };
-export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; header: LaneHeader };
 
 export type WorkflowOptions = {
   factory: string;

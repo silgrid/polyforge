@@ -65,9 +65,9 @@ function Props({ header }: { header: LaneHeader }) {
 }
 /** One installed workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). */
 export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, showBack, onBack, onRetry, onReloadList,
-  onEdit, onClone, onAnalyze, onUpdate, onDelete }: {
+  onAnalyze, onUpdate, onDelete }: {
   entry: LaneEntry; detail: DetailState; models?: WorkflowModels; readOnly: boolean; canAnalyze: boolean; showBack: boolean;
-  onBack: () => void; onRetry: () => void; onReloadList: () => void; onEdit: () => void; onClone: () => void;
+  onBack: () => void; onRetry: () => void; onReloadList: () => void;
   onAnalyze: () => void; onUpdate: () => Promise<void>; onDelete: () => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState<'update' | 'delete'>(); const [busy, setBusy] = useState(false);
@@ -95,8 +95,6 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
       <span className="wf-pill wf-version-pill">{label}</span>
       <div className="wf-detail-actions">
         {!readOnly && builtin && updateLabel && <Button kind="primary" onClick={() => open('update')}>更新到 {versionText(updateLabel)}</Button>}
-        {!readOnly && !builtin && <Button onClick={onEdit}>编辑</Button>}
-        {!readOnly && <Button onClick={onClone}>{builtin ? '克隆并编辑' : '克隆'}</Button>}
         <Button disabled={!canAnalyze} title={!canAnalyze ? '未配置 AIHub · 项目，无法分析' : undefined} onClick={onAnalyze}>分析</Button>
         {!readOnly && <Button kind="danger" onClick={() => open('delete')}>删除</Button>}
       </div>

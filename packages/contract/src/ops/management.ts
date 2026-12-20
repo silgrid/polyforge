@@ -1,7 +1,7 @@
 import { op } from '../op.ts';
 import { client, type CallRequest } from '../client.ts';
 import type {
-  LaneCatalogDetail, LaneChatInput, LaneClient, LaneCopySummary, LaneCopyView, LaneDraft, LaneDraftOpen, LaneDraftSummary, LaneDraftUpdate,
+  LaneCatalogDetail, LaneClient, LaneCopySummary, LaneCopyView,
   LaneEntry, LaneOpenCopyInput, LaneRead, LaneSeedEntry, LaneVersion, LaneVersionContentView, LaneVersionView,
 } from '../lane.ts';
 import type { WorkflowSessionView } from '../workflow-session.ts';
@@ -32,8 +32,6 @@ export const laneOps = {
   ensureSession: op('http', 'POST /api/lanes/sessions', ['user']),
   sessions: op('http', 'GET /api/lanes/sessions', ['user']),
 };
-
-const removed = async (): Promise<never> => { throw new Error('工作流草稿接口已由编辑副本取代。'); };
 
 export function laneClient(transport: (request: CallRequest) => Promise<unknown>,
   { workspace, project, profile }: { workspace: string; project: string; profile?: string }): LaneClient {
@@ -91,13 +89,5 @@ export function laneClient(transport: (request: CallRequest) => Promise<unknown>
       if (options?.id !== undefined) params.set('id', options.id);
       return (await call(laneOps.sessions, { query: params }) as { sessions: WorkflowSessionView[] }).sessions;
     },
-    drafts: removed,
-    openDraft: removed,
-    readDraft: removed,
-    writeDraft: removed,
-    deleteDraft: removed,
-    saveDraft: removed,
-    applyProposal: removed,
-    chatDraft: removed,
   };
 }
