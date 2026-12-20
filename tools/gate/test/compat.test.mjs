@@ -31,12 +31,15 @@ test('compat is N/A and passes until a prior native release is reachable, then b
   let r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'N/A compat: no prior native release (A4)\n');
-  git('tag', 'v0.3.0-rc.5');
+  git('tag', 'v0.3.0-rc.5'); git('tag', 'v0.3.0-rc.6');
   r = run();
   assert.equal(r.status, 0, 'the release tag on HEAD itself is not a prior release');
   git('commit', '--allow-empty', '-qm', 'two');
   r = run();
+  assert.equal(r.status, 0, r.stderr);
+  git('tag', 'v0.3.0'); git('commit', '--allow-empty', '-qm', 'three');
+  r = run();
   assert.equal(r.status, 78);
-  assert.match(r.stderr, /^BLOCKED compat: prior native release v0\.3\.0-rc\.5;/m);
+  assert.match(r.stderr, /^BLOCKED compat: prior native release v0\.3\.0;/m);
   assert.equal(r.stdout, '');
 });
