@@ -48,13 +48,13 @@ var pf286CutSurface = []struct {
 	{"`pf msg analyze|prompt`", "cut-list D2", regexp.MustCompile(`\bmsg (?:analyze|prompt)\b`)},
 	{"`pf watch decisions|dismiss`", "cut-list D1", regexp.MustCompile(`\bwatch (?:decisions|dismiss)\b`)},
 	{"`pf watch --demand`", "cut-list D4", regexp.MustCompile(`--demand\b`)},
-	{"`pf doctor --harness`", "TS-SPLIT §9.1 K-1", regexp.MustCompile(`--harness(?:[^-\w]|$)`)},
+	{"`pf doctor --harness`", "TS-SPLIT §9.1 K-1", regexp.MustCompile(`\bpf(?:\s+--json)?\s+doctor\b[^\n]*--harness(?:[^-\w]|$)`)},
 	{"`pf doctor --prune-chat-state|--fix-harness-prompts|--fix-install-layout`", "cut-list D7, Y3", regexp.MustCompile(`--prune-chat-state\b|--fix-harness-prompts\b|--fix-install-layout\b`)},
 	{"a removed station route", "E0 CUT_ROUTES", regexp.MustCompile("`/(?:decisions(?:/dismiss)?|shutdown|models|ops/unclassified|ops/restart|machine/role|task/spawn|messages/\\{id\\}/(?:analyze|prompt)|profiles/\\{profile\\}/cleanup)`|(?:GET|POST) /(?:decisions|shutdown|models|ops/unclassified|ops/restart|machine/role|task/spawn)\\b|(?:PATCH|DELETE) `?/profiles/\\{profile\\}")},
 	{"the process-tree identity's peer credential", "plan-arch §3 (tokens)", regexp.MustCompile(`(?i)peer[- ]cred`)},
 	{"the Pi capability probe's `pi_flag`", "cut-list M3 (HX2)", regexp.MustCompile(`\bpi_flag\b`)},
 	{"tmux", "plan-arch §4.2", regexp.MustCompile(`(?i)\btmux\b`)},
-	{"darwin (the native macOS pf)", "plan-arch §4.2", regexp.MustCompile(`(?i)\bdarwin\b`)},
+	{"darwin (the native macOS pf)", "plan-arch §4.2", regexp.MustCompile(`(?i)\bpf[-_ ]darwin\b`)},
 	{"the host installer `tools/install.sh`", "plan-arch §4.2", regexp.MustCompile(`\binstall\.sh\b`)},
 }
 
@@ -140,6 +140,7 @@ func TestCutSurfacePatternsBite(t *testing.T) {
 		"`pf --profile alpha queue`", "the station's `daemon.sock`", "`config reload: the [workspace] mapping conflicts`", "`pf watch <wi> --once`",
 		"pf aihub init", "pf --config config.toml override", "pf ops end-session", "pf ops envs", "pf --json watch --host",
 		"pf workflows validate", "pf step run --heavy", "pf msg inbox",
+		"`darwin-arm64` package key", "`darwin_arm64.json` manifest", "`pf agent list --harness x`", "`pf agent show --member a --harness x`",
 	} {
 		for _, c := range pf286CutSurface {
 			if c.re.MatchString(keep) {

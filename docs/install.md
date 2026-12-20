@@ -229,7 +229,7 @@ the registration does not stop pf from taking work for an existing mapping.
   path. The preflight refuses with `hostop-legacy-units-present` while
   `/etc/systemd/system/polyforge-station.service` or
   `/etc/systemd/system/polyforge-aihub.service` exists — remove the old
-  units first as described in the [upgrade notes](upgrade.d/589.md) (they
+  units first as described in the [upgrade notes](upgrade.md) (they
   also cover `/etc/sudoers.d/polyforge` and
   `polyforge-tailscale.service`). A host installed by an older release that
   wrote systemd units (rc.5, or a development build of the Tailscale-based

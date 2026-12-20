@@ -592,8 +592,8 @@ func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 	if !strings.Contains(src, "Daily-use guide: docs/user-guide.md") {
 		t.Fatal("the extensions index must name the daily-use guide (docs/user-guide.md, polyforge#241)")
 	}
-	if len(want) != 9 {
-		t.Fatalf("docs/extending.md has %d subsections %q, want the 9 inventory items", len(want), want)
+	if len(want) != 10 {
+		t.Fatalf("docs/extending.md has %d subsections %q, want the 10 inventory items", len(want), want)
 	}
 }
 

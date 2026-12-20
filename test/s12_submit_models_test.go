@@ -54,9 +54,9 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 		}
 	}
 	// An unprefixed candidate is refused up front, naming
-	// it and the two prefixes
+	// it and the three prefixes
 	out := d.pfWant(inst, 1, "submit", wi, "--models", "pi:a/b,example-gateway/model-a")
-	if !strings.Contains(out, `submit: --models: "example-gateway/model-a" needs a harness prefix (pi:… or claude:…)`) {
+	if !strings.Contains(out, `submit: --models: "example-gateway/model-a" needs a harness prefix (pi:… or claude:… or antigravity:…)`) {
 		t.Fatalf("unprefixed --models refusal: %q", out)
 	}
 	// An effort the candidate's harness does not take is

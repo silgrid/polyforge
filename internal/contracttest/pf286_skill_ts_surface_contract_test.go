@@ -22,7 +22,7 @@ var pf286TSVerbs = map[string]bool{
 	"submit": true, "answer": true, "pause": true, "resume": true, "wrap": true, "override": true,
 	"ops": true, "watch": true, "task": true, "step": true, "msg": true, "run": true,
 	"doctor": true, "version": true, "workflows": true, "aihub": true,
-	"help": true, "fleet": true, "feedback": true,
+	"help": true, "fleet": true, "feedback": true, "agent": true,
 }
 
 var pf286TSActions = map[string]map[string]bool{
@@ -33,7 +33,7 @@ var pf286TSActions = map[string]map[string]bool{
 	},
 	"ops":       {"end-session": true, "envs": true},
 	"task":      {"list": true, "show": true, "cancel": true, "analysis-write": true, "queue": true},
-	"msg":       {"send": true, "inbox": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true},
+	"msg":       {"send": true, "inbox": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true, "reply": true, "status": true},
 	"workflows": {"list": true, "show": true, "validate": true},
 	"step": {
 		"run": true, "plan": true, "handoff": true, "recall": true, "memory": true, "remember": true,
