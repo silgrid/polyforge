@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
-import type { WorkRow, Workspace } from '@polyforge/contract';
+import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
@@ -52,6 +52,12 @@ const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadS
 /** The work-item display vocabulary the panels receive (WorkLabels): ui/execution cannot import ui/workitem's. */
 const workLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 const workflowSessionTitle = '工作流编辑会话';
+function WorkflowSessionSlot({ onBusy, onRefresh, onList, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
+  const read = () => void call(props.transport, 'status', { key: props.connection.key, id: props.session.id }).then(value => onBusy(Boolean(value.running || value.awaiting || (value.background ?? 0) > 0)), () => onBusy(false));
+  useEffect(() => { read(); }, [props.connection.key, props.session.id]);
+  return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
+    onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList(); }} />;
+}
 /**
  * A needs_owner item's decision, the work page's own conditions met: the release confirmation of a version ticket,
  * else the preparation decision of a ticket a lane (or a suggestion) waits on. ui/execution's parts, injected into the
@@ -291,15 +297,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
             revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
-            sessionStatus={connection ? id => call(transport, 'status', { key: connection.key, id }) : undefined}
             updateComposer={connection ? (sessionId, update) => updateSessionComposer(connection.key, sessionId, update) : undefined}
-            renderSession={(session) => connection && <SessionPanel transport={transport} connection={connection} sessionId={session.id}
-              session={{ ...session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
-              composer={composers?.sessions.get(session.id) ?? emptyComposer}
-              updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
-              sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
-              onSettled={() => void refresh(connection.key)} onActivity={() => void readList(connection.key)}
-              onManageConnections={() => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' })} />} />
+            renderSession={(session, _copyId, onBusy) => connection && <WorkflowSessionSlot transport={transport} connection={connection} session={session} composer={composers?.sessions.get(session.id) ?? emptyComposer}
+              updateComposer={update => updateSessionComposer(connection.key, session.id, update)} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onBusy={onBusy}
+              onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} onManageConnections={() => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' })} />} />
         </div>}
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}

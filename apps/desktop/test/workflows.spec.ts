@@ -14,7 +14,7 @@ type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; 
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
 type FakeOptions = { noLanes?: boolean; projects?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
   catalog?: Json[] | 'offline'; install?: 'half-once' | 'offline'; removeConflictOnce?: boolean;
-  builtinConflictOnce?: boolean; writeConflictTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
+  builtinConflictOnce?: boolean; writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
   discardConflictOnce?: boolean; startConflictOnce?: boolean; versionsErrorOnce?: boolean; versionsErrorFor?: string;
   versionContentErrorOnce?: boolean; saveCopyError?: string;
@@ -106,7 +106,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const identityOf = (copy: FakeCopy) => copy.name ?? parseCopy(copy).name;
   const nameUsed = (name: string, exceptId?: string) => lanes.has(name)
     || [...copies.values()].some(copy => copy.id !== exceptId && identityOf(copy) === name);
-  let writeConflicts = options.writeConflictTimes ?? 0, discardPendingDone = false, saveConflictDone = false;
+  let writeConflicts = options.writeConflictTimes ?? 0, writeBusy = options.writeBusyTimes ?? 0, discardPendingDone = false, saveConflictDone = false;
   await page.route('**/api/**', async route => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
@@ -180,6 +180,10 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       if (!copy) return send({ error: 'copy not found', code: 'lane-not-found' }, 404);
       if (method === 'GET') return send(copyView(copy));
       if (method === 'PUT') {
+        if (writeBusy > 0) {
+          writeBusy--;
+          return send({ error: `lane ${copy.id} has a running session; stop it before writing`, code: 'lane-conflict' }, 409);
+        }
         if (writeConflicts > 0) {
           writeConflicts--;
           return send({ error: `workflow copy ${copy.id} changed since it was read`, code: 'lane-conflict' }, 409);
@@ -595,14 +599,14 @@ test('switching scope discards a late list response from the previous workspace'
 });
 
 test('the editor page opens the workflow session of its copy and renders it through the app slot', async ({ page }) => {
-  await fakeHost(page);
-  const copy = 'wf_0123456789abcdef';
-  await page.goto(`${url}?edit=${copy}`);
+  await fakeHost(page); await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
   const editor = page.getByRole('region', { name: '工作流编辑页' });
   await expect(editor).toBeVisible();
-  await expect(editor.locator(`[data-session-slot="wf-session-1"][data-copy="${copy}"]`)).toContainText('会话插槽 wf-session-1');
+  await expect(editor.locator('[data-session-slot="wf-session-1"]')).toContainText('会话插槽 wf-session-1');
   const calls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
-  expect(calls).toEqual([{ workspace: home, project: 'polyforge', profile: 'public', id: copy, harness: 'pi' }]);
+  expect(calls).toEqual([{ workspace: home, project: 'polyforge', profile: 'public', id: 'wf_0000000000000001', harness: 'pi' }]);
 });
 
 test.describe('on a phone, workflows are read-only single column with back', () => {
@@ -613,8 +617,6 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
     await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
     await detail(page).getByRole('button', { name: '‹ 列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
-    await page.goto(`${url}?edit=wf_0123456789abcdef`);
-    await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
     await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
     expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
@@ -623,7 +625,10 @@ test.describe('on a phone, workflows are read-only single column with back', () 
 
 const editor = (page: Page) => page.getByRole('region', { name: '工作流编辑页' });
 const detailPane = (page: Page) => page.getByRole('region', { name: '工作流详情' });
-async function waitBody(ms = 250) { await new Promise(resolve => setTimeout(resolve, ms)); }
+const setStatus = (page: Page, next: object, kind: 'activity' | 'settled' = 'activity') => page.evaluate(([value, event]) => {
+  const w = window as unknown as { __wfSetSessionStatus?: (next: object) => void; __wfSessionEvent?: (kind: string) => void };
+  w.__wfSetSessionStatus?.(value); w.__wfSessionEvent?.(event);
+}, [next, kind] as const);
 
 test('workflow copy entries: built-in only clone; new raw view; edit autosaves; save confirms diff and refreshes list', async ({ page }) => {
   const { bodies } = await fakeHost(page);
@@ -641,8 +646,14 @@ test('workflow copy entries: built-in only clone; new raw view; edit autosaves; 
   const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
   await expect(summary).toHaveValue('检查');
   await expect(editor(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  const beforeInvalid = bodies.filter(item => item.method === 'PUT').length;
+  await name.fill('');
+  await expect.poll(() => bodies.filter(item => item.method === 'PUT').length).toBeGreaterThan(beforeInvalid);
+  await expect(editor(page).getByRole('textbox', { name: 'LANE.md 原文' })).toHaveCount(0); await expect(name).toHaveValue('');
+  await name.fill('team-review');
+  await expect.poll(() => String(bodies.filter(item => item.method === 'PUT').at(-1)?.body.content)).toContain('team-review');
   await summary.fill('新检查');
-  await expect.poll(() => bodies.filter(item => item.path.startsWith('/api/lanes/copies/') && item.method === 'PUT').length).toBeGreaterThan(0);
+  await expect.poll(() => String(bodies.filter(item => item.method === 'PUT').at(-1)?.body.content)).toContain('新检查');
   const put = bodies.filter(item => item.method === 'PUT').at(-1)!;
   expect(put.body.path).toBe('LANE.md');
   expect(String(put.body.content)).toContain('新检查');
@@ -694,17 +705,25 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   await expect(editor(page)).toBeVisible();
   const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
   await expect(summary).toHaveValue('检查');
-  await page.evaluate(() => (window as unknown as { __wfSetSessionStatus?: (next: object) => void }).__wfSetSessionStatus?.({ running: true }));
+  const reads = () => page.evaluate(() => (window as unknown as { __wfStatusReads?: () => number }).__wfStatusReads?.() ?? 0);
+  await expect.poll(reads).toBe(1); await page.waitForTimeout(900); expect(await reads()).toBe(1);
+  await setStatus(page, { running: true });
   await expect(editor(page).getByText('工作流会话回复中 · 编辑已锁定')).toBeVisible();
   await expect(summary).toBeDisabled();
   await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   const beforeReads = copyReads;
-  await page.evaluate(() => (window as unknown as { __wfSetSessionStatus?: (next: object) => void }).__wfSetSessionStatus?.({ running: false }));
+  await setStatus(page, { running: false }, 'settled');
   await expect(editor(page).getByText('无未保存改动')).toBeVisible();
   await expect.poll(() => copyReads).toBeGreaterThan(beforeReads);
+  for (const busy of [{ awaiting: true }, { background: 1 }]) {
+    const reads = copyReads; await setStatus(page, busy);
+    await expect(editor(page).getByText('工作流会话回复中 · 编辑已锁定')).toBeVisible();
+    await setStatus(page, {}, 'settled');
+    await expect(editor(page).getByText('无未保存改动')).toBeVisible();
+    await expect.poll(() => copyReads).toBeGreaterThan(reads);
+  }
 
   await summary.fill('冲突一');
-  await expect(editor(page).getByText('复制副本写入后与预期不符', { exact: false })).toHaveCount(0);
   await expect(editor(page).getByText(/冲突：/)).toBeVisible();
   await editor(page).getByRole('button', { name: '载入最新' }).click();
   await expect(summary).toHaveValue('检查');
@@ -732,10 +751,35 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   await expect(list(page).getByRole('button', { name: /^team-review/ })).toBeVisible();
 });
 
+test('pending edits survive busy and rewrite with ifHash after the reply ends', async ({ page }) => {
+  const { bodies } = await fakeHost(page, { writeBusyTimes: 1 });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await expect(summary).toHaveValue('检查');
+  await summary.fill('忙时修改');
+  await expect.poll(() => bodies.filter(item => item.method === 'PUT').length).toBe(1);
+  await expect(editor(page).getByText(/冲突：/)).toHaveCount(0);
+  await expect(editor(page).getByText('有未保存改动')).toBeVisible();
+  await summary.fill('忙中修改');
+  await setStatus(page, { running: true });
+  await expect(summary).toBeDisabled();
+  const writes = bodies.filter(item => item.method === 'PUT').length;
+  await page.waitForTimeout(600);
+  expect(bodies.filter(item => item.method === 'PUT').length).toBe(writes);
+  await setStatus(page, { running: false }, 'settled');
+  await expect.poll(() => bodies.filter(item => item.method === 'PUT').length).toBe(writes + 1);
+  const put = bodies.filter(item => item.method === 'PUT').at(-1)!;
+  expect(put.body).toMatchObject({ path: 'LANE.md', ifHash: expect.any(String) });
+  expect(String(put.body.content)).toContain('忙中修改');
+  await expect(summary).toHaveValue('忙中修改');
+});
+
 test('narrow desktop width is read-only: no edit entries, no openCopy or ensureSession', async ({ page }) => {
   await page.setViewportSize({ width: 850, height: 900 });
   const { bodies } = await fakeHost(page);
-  await page.goto(`${url}?edit=wf_0123456789abcdef`);
+  await page.goto(url);
   await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^(新建|编辑|克隆并编辑)$/ })).toHaveCount(0);
   await expect(editor(page)).toHaveCount(0);

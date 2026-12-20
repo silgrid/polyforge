@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead } from '@polyforge/contract';
+import { errorText, HttpError, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead } from '@polyforge/contract';
 import { formatLane, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown } from '../kit/components/index.ts';
 import { LaneGraph } from './graph.tsx';
@@ -23,27 +23,7 @@ function replaceBody(md: string, body: string) {
   try { const old = splitLane(md).body; return md.slice(0, md.length - old.length) + body; }
   catch { const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(md); return match ? match[0] + body : body; }
 }
-function headerField(md: string, field: string, value: string) {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md);
-  if (!match) return md;
-  const line = `${field}: ${JSON.stringify(value)}`;
-  const pattern = new RegExp(`^${field}:.*$`, 'm');
-  let yaml = match[1]!;
-  yaml = pattern.test(yaml) ? yaml.replace(pattern, () => line) : `${yaml}\n${line}`;
-  return `---\n${yaml}\n---\n${md.slice(match[0].length)}`;
-}
-function readField(md: string, field: string): string {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md);
-  if (!match) return '';
-  const line = new RegExp(`^${field}:\\s*(.*)$`, 'm').exec(match[1]!) ?.[1]?.trim() ?? '';
-  if (line.startsWith('"')) { try { const value: unknown = JSON.parse(line); if (typeof value === 'string') return value; } catch { /* raw */ } }
-  if (line.startsWith("'") && line.endsWith("'")) return line.slice(1, -1).replace(/''/g, "'");
-  return line;
-}
-function parseCopyHeader(files: LaneFiles): LaneHeader | null {
-  return headerOf(files['LANE.md'] ?? '');
-}
-const conflictText = (text: string) => /lane-conflict|changed since|冲突|changed|409/i.test(text);
+const runningError = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && (/running/i.test(String(caught.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(caught))); const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningError(caught);
 
 /** The edit-copy editor: LANE.md head form, step graph, Markdown body and brief files, debounced per-file writes. */
 export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded }: {
@@ -70,6 +50,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
   const filesRef = useRef<LaneFiles>({});
   const busyRef = useRef(busy);
   const conflictRef = useRef(false);
+  const headerDraft = useRef<LaneHeader | null>(null);
   const pendingRef = useRef(new Map<string, string>());
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flushingRef = useRef<Promise<void> | null>(null);
@@ -82,7 +63,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
 
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; clearTimer(); };
+    return () => { clearTimer(); if (pendingRef.current.size) void doFlush(false); alive.current = false; };
   }, []);
 
   useEffect(() => {
@@ -91,7 +72,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
     clearTimer(); pendingRef.current.clear(); setConflict('');
     client.readCopy(copyId).then(view => {
       if (!activeLoad) return;
-      copyRef.current = view; filesRef.current = view.files;
+      copyRef.current = view; filesRef.current = view.files; headerDraft.current = view.header;
       setCopy(view); setFiles(view.files);
       setActive(previous => previous in view.files ? previous : 'LANE.md');
       setLoading(false);
@@ -103,7 +84,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
   }, [client, copyId, reloadTick]);
 
   useEffect(() => {
-    if (prevBusy.current && !busy) { setReloadTick(value => value + 1); }
+    if (prevBusy.current && !busy) pendingRef.current.size ? void doFlush(false) : setReloadTick(value => value + 1);
     prevBusy.current = busy;
   }, [busy]);
 
@@ -122,12 +103,6 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
         try {
           const next = await client.writeCopy(copyId, { path, content, ...(ifHash ? { ifHash } : {}) });
           if (!alive.current) return;
-          const oldContent = current?.files[path];
-          const mismatch = next.files[path] !== content || (!omitIfHash && current?.hash !== undefined && next.hash === current.hash && oldContent !== content);
-          if (mismatch) {
-            setConflict('副本写入后与预期不符，可能已被其他操作修改。请载入最新，或覆盖重写当前内容。');
-            return;
-          }
           if (pendingRef.current.get(path) === content) pendingRef.current.delete(path);
           copyRef.current = next; setCopy(next);
           setFiles(previous => {
@@ -139,8 +114,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
         } catch (caught) {
           if (!alive.current) return;
           const text = errorText(caught);
-          if (conflictText(text)) setConflict(text);
-          else setError(text);
+          if (runningError(caught)) { setError(''); return; } if (laneConflict(caught)) setConflict(text); else setError(text);
           return;
         }
       }
@@ -181,26 +155,16 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
     try {
       clearTimer();
       await doFlush(false);
-      if (conflictRef.current) return;
+      if (conflictRef.current || pendingRef.current.size) return;
       const local = filesRef.current;
-      const laneCurrent = local['LANE.md'] ?? '';
-      let header = parseCopyHeader(local);
-      if (!header && copyRef.current?.header) {
-        const lane = readField(laneCurrent, 'lane'), summary = readField(laneCurrent, 'summary');
-        if (lane && summary) header = { ...copyRef.current.header, lane, summary };
-      }
+      const header = headerOf(local['LANE.md'] ?? '');
       if (!header) {
         const reason = copyRef.current?.errors.join('；') || 'LANE.md 头部解析失败';
         throw new Error(`无法保存：${reason}`);
       }
       let before: ContentDiff | undefined;
-      try {
-        const read = await client.read(header.lane);
-        before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: bodyOf(read.files['LANE.md'] ?? ''), files: filesExceptLane(read.files) };
-      } catch (caught) {
-        const text = errorText(caught);
-        if (!/404|not[- ]?found|不存在/i.test(text)) throw caught;
-      }
+      const formal = copyRef.current?.lastSavedName;
+      if (formal) { const read = await client.read(formal); before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: bodyOf(read.files['LANE.md'] ?? ''), files: filesExceptLane(read.files) }; }
       const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: bodyOf(local['LANE.md'] ?? ''), files: filesExceptLane(local) };
       setSaveInfo({ name: header.lane, formal: Boolean(before), diff: before ? diffContent(before, after) : [] });
       setSaveOpen(true);
@@ -248,13 +212,14 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
   </div>;
   if (!copy) return null;
 
-  const invalidHeader = copy.header === null || copy.errors.length > 0;
+  const invalidHeader = copy.header === null && !headerDraft.current;
   const laneMd = files['LANE.md'] ?? '';
-  const liveHeader = parseCopyHeader(files);
+  const liveHeader = headerOf(laneMd), header = liveHeader ?? headerDraft.current ?? copy.header;
   const dirty = copy.hash !== copy.baseHash || pendingRef.current.size > 0;
   const paths = Object.keys(files).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
-  const locked = busy || saving || discardBusy;
+  const locked = busy || saving || discardBusy || Boolean(conflict);
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => edit(path, event.target.value);
+  const editHeader = (field: 'lane' | 'summary', value: string) => { const base = headerOf(laneMd) ?? headerDraft.current ?? copyRef.current?.header; if (base) { headerDraft.current = { ...base, [field]: value }; edit('LANE.md', formatLane(headerDraft.current, bodyOf(laneMd))); } };
 
   return <section className="wf-copy-editor" aria-label="副本编辑">
     <div className="wf-copy-status">
@@ -284,12 +249,10 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
     {!invalidHeader && <>
       <section className="wf-copy-head-form" aria-label="工作流头部">
         <Field label="名称">
-          <input aria-label="工作流名称" disabled={locked} value={readField(laneMd, 'lane')}
-            onChange={event => edit('LANE.md', headerField(laneMd, 'lane', event.target.value))}/>
+          <input aria-label="工作流名称" disabled={locked} value={header?.lane ?? ''} onChange={event => editHeader('lane', event.target.value)}/>
         </Field>
         <Field label="说明">
-          <input aria-label="工作流说明" disabled={locked} value={readField(laneMd, 'summary')}
-            onChange={event => edit('LANE.md', headerField(laneMd, 'summary', event.target.value))}/>
+          <input aria-label="工作流说明" disabled={locked} value={header?.summary ?? ''} onChange={event => editHeader('summary', event.target.value)}/>
         </Field>
       </section>
       <section className="wf-copy-graph" aria-label="步骤图编辑">
@@ -332,7 +295,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
     {saveOpen && saveInfo && <Dialog title={`保存 ${saveInfo.name}？`} size="medium" onClose={() => { if (!saving) setSaveOpen(false); }}
       footer={<>
         <Button disabled={saving} onClick={() => setSaveOpen(false)}>取消</Button>
-        <Button kind="primary" busy={saving} onClick={() => void confirmSave()}>确认保存</Button>
+        <Button kind="primary" disabled={saving || busy} busy={saving} onClick={() => void confirmSave()}>确认保存</Button>
       </>}>
       <p>{saveInfo.formal ? '保存前确认副本相对正式版本的差异：' : '新建工作流：当前还没有正式版本，保存后将创建新版本。'}</p>
       {saveInfo.formal && <ul className="wf-copy-diff" aria-label="保存差异">{saveInfo.diff.map((line, index) => <li key={index}>{line}</li>)}</ul>}

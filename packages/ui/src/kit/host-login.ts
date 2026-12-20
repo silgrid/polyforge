@@ -7,7 +7,7 @@
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
 import type { ConnectionLink } from './connection-status.ts';
-import { CommandOutcomeUnknown, errorText, HostUnavailable, TimedOut, WriteRefused } from '@polyforge/contract';
+import { CommandOutcomeUnknown, errorText, HostUnavailable, HttpError, TimedOut, WriteRefused } from '@polyforge/contract';
 import { hostUnavailableText, untouched } from './http-outcome.ts';
 import type { Method } from './http-outcome.ts';
 import { trackedFetch } from './page-debug.ts';
@@ -404,6 +404,6 @@ export async function sceneRequest({ face, method, path, body, signal }: CallReq
   const response = await authenticated(path, { method, signal, headers, body: JSON.stringify(body),
     credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
   const value: unknown = await response.json();
-  if (!response.ok) throw new Error(nonempty(record(value).error) ?? hostText.failed(response.status));
+  if (!response.ok) throw new HttpError(nonempty(record(value).error) ?? hostText.failed(response.status), response.status, record(value));
   return value;
 }

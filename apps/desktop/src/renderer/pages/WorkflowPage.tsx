@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, type LaneCopySummary, type LaneEntry } from '@polyforge/contract';
 import { isBuiltin } from '@polyforge/ui';
-import { WorkflowEditor, type EnsureWorkflowSession, type PollWorkflowSessionStatus, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
+import { WorkflowEditor, type EnsureWorkflowSession, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
 import type { ComposerState } from '@polyforge/ui/session/pane';
@@ -18,12 +18,10 @@ function useNarrow(limit = 900) {
     update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update);
   }, [limit]); return narrow;
 }
-export function WorkflowPage({ initialWorkspace, revision, blocked, initialEditor, ensureSession, renderSession, updateComposer, sessionStatus, ...actions }: ScopeActions & {
+export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSession, renderSession, updateComposer, ...actions }: ScopeActions & {
   initialWorkspace?: string; revision?: number; blocked?: string;
-  /** The edit copy opened at once (the edit flows open the same state). */
-  initialEditor?: WorkflowEditorPlace; ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
+  ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
   updateComposer?: (sessionId: string, update: (current: ComposerState) => ComposerState) => void;
-  sessionStatus?: PollWorkflowSessionStatus;
 }) {
   const scope = useScope({ workspace: initialWorkspace }, 'pair', !blocked, revision); const workspace = scope.workspace?.path ?? '';
   const project = scope.option?.project ?? ''; const profile = scope.option?.profile;
@@ -37,8 +35,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, initialEdito
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: false, entries: [] });
   const [selectedName, setSelectedName] = useState<string>(); const [detail, setDetail] = useState<DetailState>({ loading: false });
   const [readTick, setReadTick] = useState(0); const [installOpen, setInstallOpen] = useState(false);
-  const [analysisName, setAnalysisName] = useState<string>();
-  const [editor, setEditor] = useState<WorkflowEditorPlace | undefined>(() => readOnly ? undefined : initialEditor);
+  const [analysisName, setAnalysisName] = useState<string>(); const [editor, setEditor] = useState<WorkflowEditorPlace>();
   const [entryError, setEntryError] = useState('');
   const [entryDialog, setEntryDialog] = useState<{ kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean }>();
   const [copies, setCopies] = useState<{ loading: boolean; items: LaneCopySummary[]; error?: string }>({ loading: false, items: [] });
@@ -193,7 +190,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, initialEdito
           : !workspace || scope.status.kind === 'error' || !client ? <ScopeState scope={scope} {...actions} />
           : editor && !readOnly ? <WorkflowEditor key={`${scope.key}:${editor.copyId}`} title={editor.title} copyId={editor.copyId}
               harness={editor.harness} workspace={workspace} project={project} profile={profile}
-              ensureSession={ensureSession} renderSession={renderSession} client={client} sessionStatus={sessionStatus}
+              ensureSession={ensureSession} renderSession={renderSession} client={client}
               onSaved={() => { setEditor(undefined); setReloadTick(value => value + 1); }}
               onDiscarded={() => { setEditor(undefined); setReloadTick(value => value + 1); }}
               onBack={() => { setEditor(undefined); setReloadTick(value => value + 1); }} />
