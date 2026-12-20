@@ -391,11 +391,6 @@ func butlerMainLine(t *testing.T, harness string) {
 		return second
 	}
 	var second butlerTurn
-	if !claude {
-		second = handedOver(q.ID, slug)
-		t.Log("generation 2 inherited the open item")
-	}
-
 	if claude {
 		h.waitTurn(t, "holding", 1, 30*time.Second)
 	}
@@ -421,6 +416,10 @@ func butlerMainLine(t *testing.T, harness string) {
 		}
 		t.Log("Claude: answer queued during a busy turn")
 	}
+	if !claude {
+		second = handedOver(q.ID, slug)
+		t.Log("generation 2 inherited the open item")
+	}
 	answer := h.waitTurn(t, "answer", 1, 30*time.Second)[0]
 	if answer.Text != reply || answer.WI != wi || answer.Slug != slug || answer.ID != q.ID || !claude && answer.Session != second.Session {
 		t.Fatalf("the butler's answer: %+v", answer)
@@ -433,18 +432,24 @@ func butlerMainLine(t *testing.T, harness string) {
 	if got := len(h.rows(t)[0].Pending); got != 0 {
 		t.Fatalf("the answered item is still listed (%d)", got)
 	}
+	ownerMail, err := os.ReadFile(filepath.Join(h.state, "mailbox", "owner.jsonl"))
+	if err != nil || !strings.Contains(string(ownerMail), `"ack":"`+q.ID+`"`) {
+		t.Fatalf("owner question not acknowledged: %v %s", err, ownerMail)
+	}
 	mail, err := os.ReadFile(filepath.Join(h.state, "mailbox", "butler%3Adefault%2Fe2e.jsonl"))
-	if err != nil || strings.Count(string(mail), `"ack":"reply:`+q.ID+`"`) != 1 {
-		t.Fatalf("missing answer ack: %v %s", err, mail)
+	if err != nil || !strings.Contains(string(mail), `"id":"reply:`+q.ID+`"`) || !strings.Contains(string(mail), `"status":"delivered"`) ||
+		strings.Contains(string(mail), `"ack":"reply:`+q.ID+`"`) {
+		t.Fatalf("answer reply not delivered: %v %s", err, mail)
 	}
 	prompts = turnsOf(h.turns(t), "prompt")
 	if len(prompts) != 5 || len(prompts[2].Events) != 2 || len(prompts[3].Events) != 1 || len(prompts[4].Events) != 1 {
 		t.Fatalf("unexpected wake batches: %d", len(prompts))
 	}
-	msg := prompts[2].Events[0]
-	if msg.Kind != "msg.to.butler" || msg.WI != wi || msg.Data.ID != "reply:"+q.ID || msg.Data.From != "owner" || msg.Data.Text != reply ||
-		prompts[2].Events[1].Kind != "run.resumed" || prompts[2].Events[1].WI != wi {
-		t.Fatalf("owner wake: %+v", prompts[2].Events)
+	msg := prompts[2]
+	if msg.Events[0].Kind != "run.recovered" || msg.Events[0].WI != wi ||
+		msg.Events[1].Kind != "run.resumed" || msg.Events[1].WI != wi ||
+		!strings.Contains(msg.Text, "# 正式答复 "+wi+" — reply:"+q.ID+"\n"+reply) {
+		t.Fatalf("owner wake: %+v", msg)
 	}
 	for i, step := range []string{"fix", "review"} {
 		event := prompts[3+i].Events[0]
@@ -506,9 +511,9 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Fatalf("post-restart message: %d %s %s", code, out, stderr)
 	}
 	resumed := h.waitTurn(t, "prompt", 6, 30*time.Second)[5]
-	if resumed.PID != restart.PID || resumed.Session != second.Session || len(resumed.Events) != 1 ||
-		resumed.Events[0].Kind != "msg.to.butler" || resumed.Events[0].Data.ID != sent.ID || resumed.Events[0].Data.Text != ping {
-		t.Fatalf("post-restart wake: %+v", resumed.Events)
+	if resumed.PID != restart.PID || resumed.Session != second.Session || len(resumed.Events) != 0 ||
+		!strings.Contains(resumed.Text, "[local message id="+sent.ID+" from=user:owner@localhost source=user]\n"+ping) {
+		t.Fatalf("post-restart prompt: %+v", resumed)
 	}
 	if got := len(h.row(t).Pending); got != 0 {
 		t.Fatalf("restart left %d items on the list", got)

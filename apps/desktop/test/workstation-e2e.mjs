@@ -346,19 +346,27 @@ async function prepareFixtures(root) {
   const source = await readFile(join(fixtures, 'pi.mjs'), 'utf8');
   const afterEcho = '      process.stdout.write(bytes.subarray(cut));';
   assert.equal(source.split(afterEcho).length, 2, 'Pi fixture must contain one echo insertion point');
+  const defaultTail = `      send({ type: 'agent_end' });
+      send({ type: 'agent_settled', aborted: false });
+      respond({ disposition: 'started' });
+      break;`;
+  assert.equal(source.split(defaultTail).length, 2, 'Pi fixture must contain one default-response insertion point');
   const project = new URL('./workstation-project.mjs', import.meta.url).href;
   const args = JSON.stringify([join(repoDir, 'apps/pf/src/main.ts'), join(root, 'turns.jsonl'), claimableItem, stepQuestion]);
   await writeFile(pi, source.replace(afterEcho, `${afterEcho}
+      let __projectTurn = false;
       if (process.env.PF_ACTOR === 'butler' || process.env.PF_STEP) {
+        __projectTurn = true;
+        respond({ disposition: 'started' });
         const { projectTurn } = await import('${project}');
-        if (projectTurn(...${args}, command.message) === 'hold') {
-          respond({ disposition: 'started' });
-          break;
-        }
+        if (projectTurn(...${args}, command.message) === 'hold') break;
       }
       const content = [{ type: 'text', text: 'Pi fixture 回复：' + command.message }];
       persistMessage('assistant', content);
-      send({ type: 'message_end', message: { role: 'assistant', content } });`), { mode: 0o700 });
+      send({ type: 'message_end', message: { role: 'assistant', content } });`).replace(defaultTail, `      send({ type: 'agent_end' });
+      send({ type: 'agent_settled', aborted: false });
+      if (!__projectTurn) respond({ disposition: 'started' });
+      break;`), { mode: 0o700 });
   const claudeSource = await readFile(join(fixtures, 'claude.mjs'), 'utf8');
   const claudeArgs = 'const args = process.argv.slice(2);';
   assert.equal(claudeSource.split(claudeArgs).length, 2, 'Claude fixture must contain one auth insertion point');
@@ -1533,7 +1541,7 @@ async function run() {
       PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data,
       PF_DAEMON_SOCKET: socket } });
     const ack = JSON.parse(replied.stdout);
-    assert.deepEqual([ack.disposition, ack.kind, ack.step], ['wake', 'message', 'fix'], JSON.stringify(ack));
+    assert.deepEqual([ack.disposition, ack.kind, ack.step], ['resume', 'message', 'fix'], JSON.stringify(ack));
     // Each step, decision and resume consumes one round.
     await expect.poll(async () => [await engineJobs(), (await turns()).filter(e => e.step).map(e => e.opening)],
       { timeout: 60_000 }).toEqual([[[localItem.id, 'running']], [`Language: English.\n\n${localItem.id} · fix@1`, `${localItem.id} · fix@4`]]);

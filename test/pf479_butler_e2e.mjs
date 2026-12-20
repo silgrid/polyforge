@@ -61,14 +61,17 @@ export function createBrain({ sessionId: session, harness }) {
       if (text.startsWith('上一代管家交接：')) {
         record('inherit', { text });
         memory = text;
-        return '已接手';
       }
-      const line = text.split('\n').find(l => l.startsWith('{"hub":'));
+      const lines = text.split('\n');
+      const line = lines.find(l => l.startsWith('{"hub":'));
+      if (!line) {
+        record('prompt', { text });
+        return '已处理';
+      }
       const { hub, project, events, auto_start } = JSON.parse(line);
       record('prompt', { hub, project, events, auto_start, text });
       // Pi reports usage after the turn, Claude within it. Cross the threshold
-      // before the question wake for Pi, in the answer turn for Claude.
-      if (harness === 'pi' && events.some(e => e.kind === 'wi.ready')) used = 52000;
+      // after Pi parks the question, in the answer turn for Claude.
       if (exists('filing')) {
         // Keep the commands inside this real turn, without exporting its station token.
         for (let i = 0; !exists('stop'); i++) {
@@ -94,6 +97,7 @@ export function createBrain({ sessionId: session, harness }) {
             const id = pf('run', 'show', wi).questions.at(-1).id;
             memory = [id, slug, question].join(' ');
             record('wake', { id, slug, wi, text: question });
+            if (harness === 'pi') used = 52000;
             if (exists('hold')) {
               record('holding');
               while (exists('hold')) wait();
@@ -104,14 +108,24 @@ export function createBrain({ sessionId: session, harness }) {
           } else if (status === 'done' && run.step === 'review') {
             decide('review completed', '--done');
           } else throw Error('unexpected handoff');
-        } else if (kind === 'msg.to.butler' && data.from === 'owner' && wi) {
-          const slug = pf('file', 'show', wi).slug;
-          if (harness === 'claude') used = 52000;
-          const id = data.id.slice('reply:'.length);
-          memory = [id, slug, data.text].join(' ');
-          pf('run', 'step', wi, 'fix', '--note', data.text);
-          record('answer', { wi, id, slug, text: data.text });
         }
+      }
+      const answers = [];
+      for (let i = 0; i < lines.length; i++) {
+        const head = /^# 正式答复 (\S+) — (\S+)$/.exec(lines[i]);
+        if (!head) continue;
+        const body = [];
+        while (i + 1 < lines.length && !lines[i + 1].startsWith('冻结车道：') && !lines[i + 1].startsWith('# 正式答复 ')) body.push(lines[++i]);
+        answers.push({ wi: head[1], id: head[2], text: body.join('\n').trim() });
+      }
+      for (const a of answers) {
+        const slug = pf('file', 'show', a.wi).slug;
+        if (harness === 'claude') used = 52000;
+        const id = a.id.startsWith('reply:') ? a.id.slice('reply:'.length) : a.id;
+        memory = [id, slug, a.text].join(' ');
+        const run = pf('run', 'show', a.wi);
+        pf('run', 'step', a.wi, run.step, '--note', a.text);
+        record('answer', { wi: a.wi, id, slug, text: a.text });
       }
       return '已处理';
     },

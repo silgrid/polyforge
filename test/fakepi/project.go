@@ -20,6 +20,21 @@ type projectWake struct {
 		ID, From, Text string
 	} `json:"data"`
 }
+
+type projectAnswer struct{ WI, ID, Text string }
+
+var ownerAnswerBlock = regexp.MustCompile(`(?m)^# 正式答复 (\S+) — (\S+)\n([\s\S]*?)\n冻结车道：`)
+
+// Owner answers ride the wake prompt as trailing blocks; the JSON event
+// batch records them only as run.recovered/run.resumed.
+func ownerAnswers(message string) map[string]projectAnswer {
+	out := map[string]projectAnswer{}
+	for _, m := range ownerAnswerBlock.FindAllStringSubmatch(message, -1) {
+		out[m[1]] = projectAnswer{WI: m[1], ID: m[2], Text: m[3]}
+	}
+	return out
+}
+
 type projectRun struct {
 	Step, Status, Awaiting string
 	Round                  int
@@ -130,6 +145,7 @@ func (d *driveEnv) projectPrompt(message string) {
 		emitAssistantTurn(d, "", "missing project wake")
 		return
 	}
+	answers := ownerAnswers(message)
 	for _, event := range batch.Events {
 		switch event.Kind {
 		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed", "msg.to.butler":
@@ -151,6 +167,9 @@ func (d *driveEnv) projectPrompt(message string) {
 		}
 		queue, _ := ticketTurns.LoadOrStore(event.WI, &ticketQueue{})
 		queue.(*ticketQueue).enqueue(func() {
+			if a, ok := answers[event.WI]; ok && (event.Kind == "run.recovered" || event.Kind == "run.resumed") {
+				event.Kind, event.Data.ID, event.Data.From, event.Data.Text = "msg.to.butler", a.ID, "owner", a.Text
+			}
 			if err := event.play(d, dir); err != nil {
 				d.journal("project_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
 			}
