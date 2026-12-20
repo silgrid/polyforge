@@ -349,6 +349,56 @@ test('formal answers to a closing Step stay with execution without an ordinary f
   assert.deepEqual(recorded, [{ id: answer.id, reason: 'dispatch-ended' }]);
 });
 
+test('formalUndelivered returning false keeps a formal answer pending without recording a failure', async t => {
+  for (const mode of ['sync', 'async'] as const) {
+    const recorded: { id: string; reason: string }[] = [];
+    const f = fixture(t, {
+      formalUndelivered: ({ message, reason }) => {
+        recorded.push({ id: message.id, reason });
+        return mode === 'async' ? Promise.resolve(false) : false;
+      },
+    });
+    f.admit = () => ({ outcome: 'failed', reason: 'offline' });
+    const dispatch = { step: 'work', round: 1, session: idA };
+    const run = { wi: 'wi_1', lane: { project: 'demo' }, step: 'work', round: 1, status: 'active', session: idA };
+    const answer = await f.service.answer(scope, run, 'formal', 'owner');
+    assert.equal(answer.disposition, 'resume');
+    assert.equal((await f.service.local(stepA).status(answer.id)).state, 'pending');
+    assert.deepEqual(recorded, [{ id: answer.id, reason: 'offline' }]);
+    await f.service.expireDispatch(idA, 'dispatch-ended', dispatch);
+    await f.service.expireDispatch(idA, 'dispatch-ended', dispatch);
+    assert.deepEqual(recorded.map(r => r.reason), ['offline', 'dispatch-ended', 'dispatch-ended']);
+    assert.equal((await f.service.local(stepA).status(answer.id)).state, 'pending');
+    assert.equal(rows(f.state, `session:${idA}`).filter(row => row.state === 'failed').length, 0);
+    assert.equal((await f.service.local(user).inbox()).some(m => m.notice === true), false);
+  }
+});
+
+test('formalUndelivered throwing leaves the formal answer pending for a later failure record', async t => {
+  const recorded: string[] = [];
+  let mode: 'throw' | 'record' = 'throw';
+  const f = fixture(t, {
+    formalUndelivered: ({ reason }) => {
+      recorded.push(reason);
+      if (mode === 'throw') throw new Error('execution lookup failed');
+    },
+  });
+  f.admit = () => ({ outcome: 'accepted', queued: true });
+  const dispatch = { step: 'work', round: 1, session: idA };
+  const answer = await f.service.answer(scope, { wi: 'wi_1', lane: { project: 'demo' }, step: 'work', round: 1,
+    status: 'active', session: idA }, 'formal', 'owner');
+  await assert.rejects(f.service.expireDispatch(idA, 'dispatch-ended', dispatch), /execution lookup failed/);
+  assert.equal((await f.service.local(stepA).status(answer.id)).state, 'pending');
+  assert.equal(rows(f.state, `session:${idA}`).filter(row => row.state === 'failed').length, 0);
+  assert.equal((await f.service.local(user).inbox()).some(m => m.notice === true), false);
+  mode = 'record';
+  await f.service.expireDispatch(idA, 'dispatch-ended', dispatch);
+  await f.service.expireDispatch(idA, 'dispatch-ended', dispatch);
+  assert.deepEqual(recorded, ['dispatch-ended', 'dispatch-ended']);
+  assert.equal((await f.service.local(stepA).status(answer.id)).state, 'failed');
+  assert.equal(rows(f.state, `session:${idA}`).filter(row => row.state === 'failed').length, 1);
+});
+
 test('replies keep the original dispatch, local Machine IDs deliver locally and remote agents stay refused', async t => {
   const dispatch = { step: 'review', round: 1, session: idA };
   const f = fixture(t, { dispatchOf: id => id === idA ? dispatch : undefined });
