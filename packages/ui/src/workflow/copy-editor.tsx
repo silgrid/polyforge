@@ -4,18 +4,11 @@ import { errorText, HttpError, type LaneClient, type LaneCopyView, type LaneFile
 import { formatLane, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown } from '../kit/components/index.ts';
 import { LaneGraph } from './graph.tsx';
-import { diffContent, type ContentDiff } from './model.ts';
+import { briefFiles, diffContent, laneBodyText, pendingSave, type ContentDiff } from './model.ts';
 
 const SAVE_DELAY_MS = 500;
 
-function bodyOf(md: string) {
-  try { return splitLane(md).body; } catch { const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(md); return match ? md.slice(match[0].length) : md; }
-}
-function filesExceptLane(files: LaneFiles): LaneFiles {
-  const out: LaneFiles = {};
-  for (const [path, content] of Object.entries(files)) if (path !== 'LANE.md') out[path] = content;
-  return out;
-}
+const bodyOf = laneBodyText;
 function headerOf(md: string): LaneHeader | null {
   try { return parseHeader(md); } catch { return null; }
 }
@@ -41,9 +34,9 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
   const [reloadTick, setReloadTick] = useState(0);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveInfo, setSaveInfo] = useState<{ name: string; formal: boolean; diff: string[] }>();
-  const [saveError, setSaveError] = useState('');
+  const [saveError, setSaveError] = useState(''); const [savePending, setSavePending] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [discardError, setDiscardError] = useState('');
+  const [discardError, setDiscardError] = useState(''); const [discardPending, setDiscardPending] = useState(false);
   const [discardBusy, setDiscardBusy] = useState(false);
   const alive = useRef(true);
   const copyRef = useRef<LaneCopyView | undefined>(undefined);
@@ -151,7 +144,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
 
   async function openSave() {
     if (busy || saving) return;
-    setSaving(true); setSaveError('');
+    setSaving(true); setSaveError(''); setSavePending(false);
     try {
       clearTimer();
       await doFlush(false);
@@ -164,8 +157,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
       }
       let before: ContentDiff | undefined;
       const formal = copyRef.current?.lastSavedName;
-      if (formal) { const read = await client.read(formal); before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: bodyOf(read.files['LANE.md'] ?? ''), files: filesExceptLane(read.files) }; }
-      const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: bodyOf(local['LANE.md'] ?? ''), files: filesExceptLane(local) };
+      if (formal) { const read = await client.read(formal); before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: bodyOf(read.files['LANE.md'] ?? ''), files: briefFiles(read.files) }; }
+      const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: bodyOf(local['LANE.md'] ?? ''), files: briefFiles(local) };
       setSaveInfo({ name: header.lane, formal: Boolean(before), diff: before ? diffContent(before, after) : [] });
       setSaveOpen(true);
     } catch (caught) {
@@ -177,14 +170,14 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
 
   async function confirmSave() {
     if (!copyRef.current || saving) return;
-    setSaving(true); setSaveError('');
+    setSaving(true); setSaveError(''); setSavePending(false);
     try {
       const read = await client.saveCopy(copyRef.current.id);
       if (!alive.current) return;
       setSaveOpen(false);
       onSaved?.(read);
     } catch (caught) {
-      if (alive.current) setSaveError(errorText(caught));
+      if (alive.current) { setSavePending(pendingSave(caught)); setSaveError(errorText(caught)); }
     } finally {
       if (alive.current) setSaving(false);
     }
@@ -192,14 +185,14 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
 
   async function confirmDiscard() {
     if (!copyRef.current || discardBusy) return;
-    setDiscardBusy(true); setDiscardError('');
+    setDiscardBusy(true); setDiscardError(''); setDiscardPending(false);
     try {
       await client.discardCopy(copyRef.current.id);
       if (!alive.current) return;
       clearTimer(); pendingRef.current.clear(); setDiscardOpen(false);
       onDiscarded?.();
     } catch (caught) {
-      if (alive.current) setDiscardError(errorText(caught));
+      if (alive.current) { setDiscardPending(pendingSave(caught)); setDiscardError(errorText(caught)); }
     } finally {
       if (alive.current) setDiscardBusy(false);
     }
@@ -229,7 +222,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
       <span className="wf-muted">副本 {copy.id}</span>
       <div className="wf-copy-actions">
         <Button kind="primary" disabled={locked} busy={saving} onClick={() => void openSave()}>保存</Button>
-        <Button kind="danger" disabled={locked} onClick={() => { setDiscardError(''); setDiscardOpen(true); }}>放弃改动</Button>
+        <Button kind="danger" disabled={locked} onClick={() => { setDiscardError(''); setDiscardPending(false); setDiscardOpen(true); }}>放弃改动</Button>
       </div>
     </div>
     {busy && <p className="wf-muted" role="status">会话回复中，表单只读，保存与放弃已禁用；回复结束后会重新读取副本。</p>}
@@ -301,7 +294,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
       {saveInfo.formal && <ul className="wf-copy-diff" aria-label="保存差异">{saveInfo.diff.map((line, index) => <li key={index}>{line}</li>)}</ul>}
       {saveError && <div role="alert" className="wf-error">
         <p>保存失败：{saveError}</p>
-        {/待完成保存/.test(saveError) && <p>存在待完成保存，请先重存或处理冲突。</p>}
+        {savePending && <p>存在待完成保存，请先重存或处理冲突。</p>}
       </div>}
     </Dialog>}
 
@@ -313,7 +306,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onSaved, onDiscarded 
       <p>放弃后将丢弃副本里未保存的改动并回到列表；已经保存过的正式版本不会删除。</p>
       {discardError && <div role="alert" className="wf-error">
         <p>放弃失败：{discardError}</p>
-        {/待完成保存/.test(discardError) && <p>该副本有待完成的保存，请先重新保存或删除工作流。</p>}
+        {discardPending && <p>该副本有待完成的保存，请先重新保存或删除工作流。</p>}
       </div>}
     </Dialog>}
   </section>;

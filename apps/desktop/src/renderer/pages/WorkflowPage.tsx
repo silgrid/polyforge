@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, type LaneCopySummary, type LaneEntry } from '@polyforge/contract';
-import { isBuiltin } from '@polyforge/ui';
+import { isBuiltin, pendingSave } from '@polyforge/ui';
 import { WorkflowEditor, type EnsureWorkflowSession, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, ScopePicker, ScopeState, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
@@ -36,7 +36,6 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
   const [selectedName, setSelectedName] = useState<string>(); const [detail, setDetail] = useState<DetailState>({ loading: false });
   const [readTick, setReadTick] = useState(0); const [installOpen, setInstallOpen] = useState(false);
   const [analysisName, setAnalysisName] = useState<string>(); const [editor, setEditor] = useState<WorkflowEditorPlace>();
-  const [entryError, setEntryError] = useState('');
   const [entryDialog, setEntryDialog] = useState<{ kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean }>();
   const [copies, setCopies] = useState<{ loading: boolean; items: LaneCopySummary[]; error?: string }>({ loading: false, items: [] });
   const [pageError, setPageError] = useState(''); const [improving, setImproving] = useState(false);
@@ -114,8 +113,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
       await client.discardCopy(copy.id);
       setDiscard(undefined); setReloadTick(value => value + 1); setReadTick(value => value + 1);
     } catch (error) {
-      const text = errorText(error); setDiscardError(text);
-      setDiscardConflict(/待完成保存|冲突|变化|changed|conflict|409/i.test(text));
+      setDiscardError(errorText(error)); setDiscardConflict(pendingSave(error));
     } finally { setDiscardBusy(false); }
   }
   async function improve(_place: AnalysisPlace, suggestions: Suggestion[]) {
@@ -152,16 +150,16 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
     setSelectedName(neighbor); setReloadTick(value => value + 1);
   }
   function openEntryDialog(kind: 'new' | 'clone', source?: string) {
-    setEntryError('');
-    setEntryDialog({ kind, ...(source ? { source } : {}), name: source ? `${source}-copy` : '', summary: '' });
+    setPageError('');
+    setEntryDialog({ kind, ...(source ? { source } : {}), name: source ? freshName(`${source}-copy`) : '', summary: '' });
   }
   async function editEntry(name: string) {
     if (!client || readOnlyRef.current) return;
-    setEntryError('');
+    setPageError('');
     try {
       const copy = await client.openCopy({ kind: 'edit', name });
-      setEditor({ copyId: copy.id, title: `编辑 ${name}`, harness: 'pi' });
-    } catch (error) { setEntryError(errorText(error)); }
+      openEditor(copy.id, `编辑 ${name}`);
+    } catch (error) { setPageError(errorText(error)); }
   }
   async function submitEntryDialog() {
     if (!client || !entryDialog || entryDialog.busy) return;
@@ -173,7 +171,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
         ...(entryDialog.source ? { source: entryDialog.source } : {}),
         ...(entryDialog.summary.trim() ? { summary: entryDialog.summary.trim() } : {}) });
       setEntryDialog(undefined);
-      setEditor({ copyId: copy.id, title: `${entryDialog.kind === 'new' ? '新建' : '克隆'} ${name}`, harness: 'pi' });
+      openEditor(copy.id, `${entryDialog.kind === 'new' ? '新建' : '克隆'} ${name}`);
     } catch (error) {
       setEntryDialog(current => current && ({ ...current, busy: false, error: errorText(error) }));
     }
@@ -201,7 +199,6 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
               {!readOnly && <Button kind="primary" onClick={() => openEntryDialog('new')}>新建</Button>}
               <ScopePicker scope={scope}/>
             </header>
-            {entryError && <p className="wf-error" role="alert">{entryError}</p>}
             <div className={`wf-layout${selectedName ? ' has-selection' : ''}`}>
               <nav className="wf-list" aria-label="工作流列表">
                 <input type="search" aria-label="搜索工作流" placeholder="搜索工作流" value={query}
@@ -219,7 +216,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
                   {copies.loading && !copies.items.length && !copies.error && <p role="status" className="wf-muted">正在读取未保存的工作流…</p>}
                   {copies.items.map(copy => {
                     const pending = pendingIds.has(copy.id);
-                    return <div key={copy.id} className="wf-copy" data-copy={copy.id}>
+                    return <div key={copy.id} className="wf-draft-row" data-copy={copy.id}>
                       <div className="wf-copy-main">
                         <span className="wf-item-top"><strong>{copyName(copy)}</strong>
                           <small className="wf-badge">{copyKindText[copy.kind]}</small>

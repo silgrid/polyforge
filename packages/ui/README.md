@@ -9,6 +9,6 @@
 - `files`、`memory` 为懒加载入口；`files/shell` 的终端面板与端口预览由桌面壳静态挂载，xterm 仍按需分块。`workitem` 提供正文、评论和运行记录，`messaging` 提供团队消息。
 - `packages/contract/bridge-vectors.json` 是本地页面桥调用样例；无返回值的结果写作 `null`。不修改在用的桌面预加载桥或手机应用。
 
-页面访问主机 API 时，`kit/requests` 的 `pageFetch` 用 `@polyforge/contract` 的 `OPS`、`decode` 和 `client` 展开 HTTP 操作，保留原查询顺序、超时、请求 ID 和流式响应。网页预览的第三方内容不属于主机 API。`TopicContext` 由桌面入口提供；`LiveRun`、`ProjectFeed` 和运行数沿单页流订阅。桌面页面按当前项目取 `LaneClient`，右侧栏按 `run.lane.header` 展示本次执行；`step.started.session` 由装配以 `SessionPanel` 记录模式按会话 id 打开（无输入框、模型或权限控件），运行中实时观看、结束后退回历史，连接层只放行历史、状态与观看。`sceneRequest` 用页面登录态发送契约客户端展开的 HTTP 请求。`LaneGraph`、`diffContent` 与版本号映射（`versionLabelForHash`、`latestVersionRows`、`versionKeyLabel`）的应用出口为 `@polyforge/ui`。
+页面访问主机 API 时，`kit/requests` 的 `pageFetch` 用 `@polyforge/contract` 的 `OPS`、`decode` 和 `client` 展开 HTTP 操作，保留原查询顺序、超时、请求 ID 和流式响应。网页预览的第三方内容不属于主机 API。`TopicContext` 由桌面入口提供；`LiveRun`、`ProjectFeed` 和运行数沿单页流订阅。桌面页面按当前项目取 `LaneClient`，右侧栏按 `run.lane.header` 展示本次执行；`step.started.session` 由装配以 `SessionPanel` 记录模式按会话 id 打开（无输入框、模型或权限控件），运行中实时观看、结束后退回历史，连接层只放行历史、状态与观看。`sceneRequest` 用页面登录态发送契约客户端展开的 HTTP 请求。`LaneGraph`、`diffContent`、`pendingSave` 与版本号映射（`latestVersionRows`、`versionKeyLabel`）的应用出口为 `@polyforge/ui`。
 
 `npm run test:unit -w packages/ui` 检查行和编辑器；`playwright test packages/ui/test` 测独立页面，`npm run test:browser` 测真实桌面壳与隔离夹具。

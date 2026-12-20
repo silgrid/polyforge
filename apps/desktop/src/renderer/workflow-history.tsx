@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
-import { diffContent, laneBody, latestVersionRows, runText, versionText, type ContentDiff } from '@polyforge/ui';
+import { briefFiles, diffContent, laneBody, latestVersionRows, runText, shortHash, versionText, type ContentDiff } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 
 type ContentState = { loading?: true; content?: LaneVersionContentView; error?: string };
 type VersionsState = { loading: boolean; rows: LaneVersionView[]; error?: string };
-const briefFiles = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([path]) => path !== 'LANE.md'));
 const contentDiff = (content: LaneVersionContentView | LaneRead): ContentDiff => ({
   name: content.header.lane, summary: content.header.summary, header: content.header,
   body: laneBody(content.files), files: briefFiles(content.files),
 });
-const hashText = (hash: string) => hash.replace(/^sha256:/, '').slice(0, 12);
 
 /** A lane's saved versions: read one, compare it with the installed content, or start an edit copy from it. */
 export function WorkflowHistory({ client, entry, current, copies, copiesLoading, copiesUnknown, readOnly, onEditCopy }: {
@@ -41,7 +39,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
       }
     })();
     return () => { active = false; };
-  }, [client, entry.name, tick]);
+  }, [client, entry.name, entry.hash, entry.versionLabel, tick]);
   useEffect(() => { setSelected(undefined); setLoaded({}); setActionError(''); setConfirming(undefined); }, [client, entry.name]);
 
   const rows = latestVersionRows(versions.rows);
@@ -97,7 +95,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
           <div className="wf-version-main">
             <strong title={version.hash}>{versionText(version.label)}</strong>
             {version.current && <span className="wf-pill wf-local-pill">当前版本</span>}
-            <span className="wf-item-meta">{version.savedAt.slice(0, 10)} · <code>{hashText(version.hash)}</code></span>
+            <span className="wf-item-meta">{version.savedAt.slice(0, 10)} · <code>{shortHash(version.hash)}</code></span>
           </div>
           <div className="wf-version-actions">
             <Button size="small" onClick={() => choose(version, 'view')}>查看内容</Button>

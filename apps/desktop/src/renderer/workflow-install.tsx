@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneCatalogDetail, type LaneClient, type LaneEntry, type LaneSeedEntry, type LaneVersion } from '@polyforge/contract';
+import { versionText } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
-import { versionText } from './workflow-detail.tsx';
 const runText: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 /** Local built-in seeds and, on request, the AIHub catalog; nothing is overwritten and half-success is not shown as done. */
 export function WorkflowInstallDialog({ client, project, installed, onInstalled, onRefresh, onClose }: {

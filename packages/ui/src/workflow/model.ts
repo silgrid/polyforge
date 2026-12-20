@@ -1,4 +1,4 @@
-import type { LaneEntry, LaneFiles, LaneHeader, LaneStep } from '@polyforge/contract';
+import { errorText, HttpError, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
 import type { WorkflowModels } from './types.ts';
 export const RUNS: readonly LaneStep['run'][] = ['session', 'tool:sync', 'tool:publish', 'tool:merge'];
 export function versionText(value: string | undefined) {
@@ -6,6 +6,7 @@ export function versionText(value: string | undefined) {
 }
 export type VersionRecord = { label: string; hash: string };
 const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
+export const shortHash = (value: string) => hashHex(value).slice(0, 12);
 /** The latest version record carrying a content hash, matching a full hash or its 12-hex prefix. */
 export function latestVersionForHash<T extends VersionRecord>(versions: readonly T[], hash: string): T | undefined {
   const target = hashHex(hash);
@@ -30,11 +31,28 @@ export function versionKeyLabel(key: string, versions: readonly VersionRecord[])
   if (!match) return key;
   const hex = match[1]!.toLowerCase();
   const label = versionLabelForHash(versions, hex.slice(0, 12));
-  return label ?? `sha256:${hex.slice(0, 12)}`;
+  return label ?? `sha256:${shortHash(hex)}`;
+}
+export function laneBodyText(md: string) {
+  const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(md);
+  return match ? md.slice(match[0].length) : md;
 }
 export function laneBody(files: LaneFiles) {
-  const text = files['LANE.md'] ?? ''; const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
-  return match ? text.slice(match[0].length) : text;
+  return laneBodyText(files['LANE.md'] ?? '');
+}
+export function briefFiles(files: LaneFiles): LaneFiles {
+  const out: LaneFiles = {};
+  for (const [path, content] of Object.entries(files)) if (path !== 'LANE.md') out[path] = content;
+  return out;
+}
+export function pendingSave(error: unknown): boolean {
+  if (error instanceof HttpError) {
+    if (error.status !== 409) return false;
+    const code = error.payload.code;
+    if (typeof code === 'string' && code !== 'lane-conflict') return false;
+    return !/running session|会话.*(?:运行|回复)/i.test(errorText(error));
+  }
+  return /待完成保存|冲突|变化|changed|conflict|409/i.test(errorText(error));
 }
 /** Built-in when flagged built-in or read-only, or, without the built-in flag, installed from the factory. */
 export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>

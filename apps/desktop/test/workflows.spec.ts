@@ -606,7 +606,7 @@ test('the editor page opens the workflow session of its copy and renders it thro
   await expect(editor).toBeVisible();
   await expect(editor.locator('[data-session-slot="wf-session-1"]')).toContainText('会话插槽 wf-session-1');
   const calls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
-  expect(calls).toEqual([{ workspace: home, project: 'polyforge', profile: 'public', id: 'wf_0000000000000001', harness: 'pi' }]);
+  expect(calls).toEqual([{ workspace: home, project: 'polyforge', profile: 'public', id: 'wf_1111111111111111', harness: 'pi' }]);
 });
 
 test.describe('on a phone, workflows are read-only single column with back', () => {

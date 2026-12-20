@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
-import { LaneGraph, isBuiltin, laneBody, runText, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
+import { LaneGraph, isBuiltin, laneBody, runText, shortHash, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { WorkflowHistory } from './workflow-history.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
-export { versionText } from '@polyforge/ui';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
   const label = entry.versionLabel || (entry.hash
-    ? `sha256:${entry.hash.replace(/^sha256:/, '').slice(0, 12)}` : '');
+    ? `sha256:${shortHash(entry.hash)}` : '');
   return versionText(label);
 }
 const strings = (value: unknown): string[] | undefined =>
@@ -72,7 +71,7 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
   const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
   const builtin = isBuiltin(entry);
   const updateLabel = entry.update?.versionLabel ?? detail.read?.update?.versionLabel; const label = versionText(detail.read?.versionLabel || entry.versionLabel
-    || (entry.hash ? `sha256:${entry.hash.replace(/^sha256:/, '').slice(0, 12)}` : ''));
+    || (entry.hash ? `sha256:${shortHash(entry.hash)}` : ''));
   const header = detail.read?.header; const files = detail.read?.files ?? {};
   const error = detail.error ?? entry.error; const briefs = Object.entries(files).filter(([path]) => path !== 'LANE.md');
   function open(which: 'update' | 'delete') { setConfirming(which); setActionError(''); setConflict(false); }
