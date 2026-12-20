@@ -157,7 +157,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
     if (!client || readOnlyRef.current) return;
     setPageError('');
     try {
-      const copy = await client.openCopy({ kind: 'edit', name });
+      const copy = await client.openCopy({ kind: 'edit', name, source: name });
       openEditor(copy.id, `编辑 ${name}`);
     } catch (error) { setPageError(errorText(error)); }
   }
