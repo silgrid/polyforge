@@ -125,7 +125,7 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await expect.poll(() => fixture.state.gets).toBeGreaterThan(gets);
 });
 
-test('an older host without 环境变量 settings says to upgrade, on a read and on a write', async ({ page }) => {
+test('an older host without 环境变量 settings says to upgrade on a read', async ({ page }) => {
   const fixture = host();
   fixture.state.notFound = true;
   await fixture.install(page);

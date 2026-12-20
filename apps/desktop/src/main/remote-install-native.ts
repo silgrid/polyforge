@@ -97,7 +97,6 @@ export async function nativeUIFlow(input: DesktopLogin) {
   const account = target.user === 'root' ? undefined : await ordinaryAccount(connection, target.user);
   const mode = account ? 'linux-user' : 'linux-root';
   const hostDir = account ? `${account.home}/.local/state/polyforge/station/host` : '/var/lib/polyforge/station/host';
-  const newId = newHostOpId;
   const dir = join(userData, 'native-operations');
   const path = join(dir, `${nativeIntentKey(target, hostKey)}.json`);
   async function readIntent(): Promise<NativeIntent | null> {
@@ -171,7 +170,7 @@ export async function nativeUIFlow(input: DesktopLogin) {
     writeIntent,
     clearIntent,
     hostArtifacts: opId => readHostRecords(transport, hostDir, opId),
-    newId,
+    newId: newHostOpId,
     version: desktop.version,
     clientVersion: desktop.clientVersion,
     minHost: NATIVE_MIN_HOST,

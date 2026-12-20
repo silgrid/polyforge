@@ -450,6 +450,14 @@ test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派�
   expect(requests).toContain('GET /api/settings');
 });
 
+test('连接后同一主机的设置读取不超过两次：运行态复用桌面已读的设置', async ({ page }) => {
+  const { requests } = await mock(page);
+  await openRunningItem(page);
+  const reads = requests.filter(request => request === 'GET /api/settings');
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.length).toBeLessThanOrEqual(2);
+});
+
 test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
