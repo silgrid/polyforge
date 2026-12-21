@@ -126,7 +126,7 @@ test('an immediate ACP reply continues with the resumed brief before ordinary ma
   guard.onProgress(async active => {
     if (active.session) await h.sender.send({ to: `session:${a.id}`, text: 'ORDINARY_LAST' });
   });
-  await tools.call(owner, '/run/step', { wi: 'wi1', step: 'build', resume: true });
+  await tools.call(owner, '/agent/start', { role: 'step', wi: 'wi1', step: 'build', resume: true });
   await eventually(() => !guard.get('wi1').session, 'one step end');
   const entries = await h.entries();
   const prompts = await promptsFor(entries, entries.findLast(e => e.kind === 'launch')!.pid);

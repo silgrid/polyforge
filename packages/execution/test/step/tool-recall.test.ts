@@ -19,7 +19,7 @@ test('a dispatched recall uses the frozen project and the memory search wire for
     } },
   });
   await w.start();
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   const recall = (args: Record<string, string>) => w.tools.stepCall(w.worker, { verb: 'recall', args });
   assert.equal(await recall({ q: 'a+b ~', type: 'experience.*' }), 200);
   assert.equal(f.hub.calls[0]?.path, '/api/v1/memories/search?excerpt=120&project=p&q=a%2Bb+~&type=experience.%2A');

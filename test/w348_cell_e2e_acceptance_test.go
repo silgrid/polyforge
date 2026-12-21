@@ -1765,7 +1765,7 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 	// Exercise slot admission immediately. The project session takes the
 	// hand-off and finishes the job on the normal twenty-second wake cycle.
 	deadline := time.Now().Add(60 * time.Second)
-	for _, args := range [][]string{{"run", "start", next}, {"run", "step", next, "fix"}} {
+	for _, args := range [][]string{{"run", "start", next}, {"agent", "start", "--role", "step", next, "fix"}} {
 		if out, code := h.pf("", args...); code != 0 {
 			t.Fatalf("%v: exit %d (%q)", args, code, out)
 		}

@@ -84,7 +84,7 @@ export function createBrain({ sessionId: session, harness }) {
       for (const { kind, wi, data } of events) {
         if (kind === 'wi.ready') {
           pf('run', 'start', wi);
-          pf('run', 'step', wi, 'fix');
+          pf('agent', 'start', '--role', 'step', wi, 'fix');
           record('started', { wi });
         } else if (kind === 'step.handed_off') {
           const run = pf('run', 'show', wi);
@@ -104,7 +104,7 @@ export function createBrain({ sessionId: session, harness }) {
             }
           } else if (status === 'done' && run.step === 'fix') {
             decide('fix completed', '--next', 'review');
-            pf('run', 'step', wi, 'review');
+            pf('agent', 'start', '--role', 'step', wi, 'review');
           } else if (status === 'done' && run.step === 'review') {
             decide('review completed', '--done');
           } else throw Error('unexpected handoff');
@@ -124,7 +124,7 @@ export function createBrain({ sessionId: session, harness }) {
         const id = a.id.startsWith('reply:') ? a.id.slice('reply:'.length) : a.id;
         memory = [id, slug, a.text].join(' ');
         const run = pf('run', 'show', a.wi);
-        pf('run', 'step', a.wi, run.step, '--note', a.text);
+        pf('agent', 'start', '--role', 'step', a.wi, run.step, '--context', a.text);
         record('answer', { wi: a.wi, id, slug, text: a.text });
       }
       return '已处理';

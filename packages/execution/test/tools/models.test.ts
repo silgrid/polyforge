@@ -23,20 +23,20 @@ test('session dispatch takes the explicit candidate or the frozen step then proj
   }
   const driver = sessions({ state: join(w.root, 'state'), workspace: w.root, adapters: { pi: adapter('pi'), claude: adapter('claude') } });
   const tools = runTools({ ...w.options, sessions: driver, claim: async wi => ({ ...await w.options.claim!(wi), settings }) });
-  const dispatch = async (wi: string, model?: string, resume?: boolean) => {
-    await tools.call(w.owner, '/run/step', { wi, step: 'work', model, resume });
+  const dispatch = async (wi: string, pick?: { harness: 'pi' | 'claude'; model: string; effort?: string }, resume?: boolean) => {
+    await tools.call(w.owner, '/agent/start', { role: 'step', wi, step: 'work', ...pick, resume });
     await tools.call(w.owner, '/run/stop', { wi });
   };
   await tools.call(w.owner, '/run/start', { wi: 'first' });
   delete settings.step;
   await dispatch('first');
-  await dispatch('first', 'claude:explicit:max');
-  await assert.rejects(tools.call(w.owner, '/run/step', { wi: 'first', step: 'work', resume: true, model: 'pi:fixture/other' }), /resume/);
+  await dispatch('first', { harness: 'claude', model: 'explicit', effort: 'max' });
+  await assert.rejects(tools.call(w.owner, '/agent/start', { role: 'step', wi: 'first', step: 'work', resume: true, harness: 'pi', model: 'fixture/other' }), /resume/);
   await dispatch('first', undefined, true);
   await tools.call(w.owner, '/run/start', { wi: 'second' });
   settings.models![0] = 'pi:other/changed';
   await dispatch('second');
-  await dispatch('second', 'pi:fixture/explicit:off');
+  await dispatch('second', { harness: 'pi', model: 'fixture/explicit', effort: 'off' });
   assert.deepEqual(launches, [
     ['pi', { model: { provider: 'vendor', id: 'family/model' }, effort: 'medium' }],
     ['claude', { model: { id: 'explicit' }, effort: 'max' }],
@@ -50,8 +50,10 @@ test('invalid candidates fail before issuing a dispatch, even with a usable next
   const w = world(t, header, { dispatch: () => assert.fail('dispatch issued') });
   Object.assign(w.settings.step.work, { models: ['invalid', 'claude:valid'] });
   await w.start();
-  for (const model of [undefined, '', 'raw', 'unknown:bad', 'claude:x:minimal', 'pi:p/x:high:max', 'pi:p/', 'pi:/x', 'claude:-flag']) {
-    await assert.rejects(w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', model }), /candidate/i);
+  for (const pick of [undefined, { harness: 'claude', model: '' }, { harness: 'raw' as 'pi', model: 'x' }, { harness: 'claude', model: 'x', effort: 'minimal' },
+    { harness: 'pi', model: 'p/x:high', effort: 'max' }, { harness: 'pi', model: 'p/' }, { harness: 'pi', model: '/x' },
+    { harness: 'claude', model: '-flag' }] as ({ harness: 'pi' | 'claude'; model: string; effort?: string } | undefined)[]) {
+    await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work', ...pick }), /candidate/i);
   }
   assert.equal(w.guard.get(w.wi).round, 0);
 });
@@ -65,7 +67,7 @@ test('a rejected session does not advance to another model', async t => {
     throw new Error('unavailable');
   };
   await w.start();
-  await assert.rejects(w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' }), /unavailable/);
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' }), /unavailable/);
   assert.deepEqual(attempted, ['claude']);
 });
 
@@ -75,12 +77,12 @@ test('an empty step chain masks the project chain; the injected resolver sees th
   Object.assign(w.settings, { models: ['claude:project'] });
   Object.assign(w.settings.step.work, { models: [] });
   await w.start();
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', model: 'pi:fixture/model' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work', harness: 'pi', model: 'fixture/model' });
   await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
   Object.assign(w.settings.step.work, { models: ['pi:vendor/selected'] });
   await w.tools.call(w.owner, '/run/start', { wi: 'another' });
-  await w.tools.call(w.owner, '/run/step', { wi: 'another', step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: 'another', step: 'work' });
   assert.deepEqual(seen, [undefined, 'pi:fixture/model', 'pi:vendor/selected']);
 });

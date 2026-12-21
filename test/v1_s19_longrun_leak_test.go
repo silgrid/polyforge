@@ -259,7 +259,7 @@ func s19RunJob(t *testing.T, d *v1Daemon, wi string) {
 	until := time.Now().Add(120 * time.Second)
 	d.pf(t, "run", "start", wi)
 	for _, step := range []string{"fix", "review"} {
-		d.pf(t, "run", "step", wi, step)
+		d.pf(t, "agent", "start", "--role", "step", wi, step)
 		waitUntil(t, time.Until(until), step+" did not hand off", func() bool {
 			rows := lifecycleLedger(t, lifecycleDir(d, wi))
 			return len(rows) > 0 && rows[len(rows)-1].Change.Kind == "step.handed_off" && lifecycleState(t, lifecycleDir(d, wi)).Awaiting == "butler"

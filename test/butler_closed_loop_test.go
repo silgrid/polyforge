@@ -48,7 +48,7 @@ import (
 
 // ---------------------------------------------------------------------------
 // Scripted plans: the butler persona reads project_steps (a `:tool` suffix
-// names a tool step: `pf run <name>` instead of `pf run step`), the step
+// names a tool step: `pf run <name>` instead of `pf agent start --role step`), the step
 // persona reads by_step (one action per dispatch of the step).
 
 // butlerLoopPlan writes the closed-loop plan: session steps scripted by_step,

@@ -44,7 +44,7 @@ test('a butler is scoped to its project and connection, independent of the reque
   const claims: Claims = { ...disp, kind: 'butler', project: 'alpha', cell: 'second' };
   const token = registry.mint(claims);
   assert.match(token, /^pfbt_[A-Za-z0-9_-]{43}$/);
-  const who = () => identify('POST', '/run/step', bearer(token), 'other', registry);
+  const who = () => identify('POST', '/agent/start', bearer(token), 'other', registry);
   assert.deepEqual(who(), { kind: 'butler', claims });
   registry.revoke(token);
   assert.throws(who, /no live dispatch/);

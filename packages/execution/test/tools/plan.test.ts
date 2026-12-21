@@ -62,7 +62,7 @@ test('a matching label does not discharge another command or a changed plan', as
   const { tools, wi, owner, worker } = w;
   await w.start();
   save(w.repo, '.polyforge/verify-scope.conf', 'stack=none\nfast_gate=true\nfull_command=false\n'); commit(w.repo);
-  await tools.call(owner, '/run/step', { wi, step: 'work' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
   const result = await tools.call(worker, '/step/plan', { tier: 'light' });
   const status = async () => (await tools.call(owner, '/run/check', { wi, step: 'work' }))[0].status;
   for (const c of result.commands) {

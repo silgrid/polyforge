@@ -30,7 +30,7 @@ test('show bounds the whole response and preserves the decision cursor', async t
 test('step services inherit the project and dispatch; the granted writes are narrowed in the hub layer', async t => {
   const w = world(t, header, { stepServices: { async call(scope, verb) { return verb.startsWith('hub.') ? scope.step : scope.project; } } });
   await w.start();
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   const call = (verb: string, args = {}) => w.tools.stepCall(w.worker, { verb, args });
   assert.equal(await call('recall'), 'p');
   assert.equal(await call('hub.attrs', { name: 'result' }), 'work');
@@ -43,7 +43,7 @@ test('a torn suffix cannot corrupt a later evidence record and stopped sessions 
   const w = world(t, header);
   const { owner, tools, wi, worker, guard, dir } = w;
   await w.start();
-  await tools.call(owner, '/run/step', { wi, step: 'work' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
   const log = join(dir, 'evidence.jsonl');
   appendFileSync(log, '{"id":"incomplete');
   const lease = await tools.call(worker, '/step/run', { phase: 'begin', argv: ['true'], heavy: true });
@@ -60,7 +60,7 @@ test('a dispatch failure revokes the issued step and permits another attempt', a
   const w = world(t, header);
   await w.start();
   w.options.sessions!.deliver = async () => { throw new Error('delivery'); };
-  await assert.rejects(w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' }), /delivery/);
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' }), /delivery/);
   assert.ok(w.calls.includes('revoke'));
   assert.equal(w.guard.get(w.wi).awaiting, 'butler');
 });
@@ -84,7 +84,7 @@ test('recovery can consume the same session service without closing a newer disp
   const w = world(t, header);
   await w.start();
   const tools = runTools(w.options);
-  await tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   await tools.ended('other');
   assert.equal(w.guard.get(w.wi).session, 's');
   await tools.ended('s');

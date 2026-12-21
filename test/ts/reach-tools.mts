@@ -40,10 +40,17 @@ export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'ma
       assert.equal(result.exit, 0, `${verb} ${args[0]}`);
     }
     const run = (sub: string, ...args: string[]) => cli('run', sub, w.wi, ...args);
+    const start = (step: string, ...args: string[]) => toolCommand(['agent', 'start', '--role', 'step', w.wi, step, ...args],
+      async (path, body, signal) => {
+        const value = await face.call({ kind }, `socket POST ${path}`, { body, signal });
+        results.set(`${kind} ${path}`, { kind, path });
+        seen.add(path);
+        return value;
+      }, undefined, 'p');
     await run('start');
-    await run('step', 'work');
+    await start('work');
     await run('stop');
-    await run('step', 'work', '--resume');
+    await start('work', '--resume');
     for (const row of mounted) {
       const key = `socket POST ${row.path}`;
       const isStep = row.path.startsWith('/step/');

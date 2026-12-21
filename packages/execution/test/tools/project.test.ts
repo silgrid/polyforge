@@ -42,14 +42,14 @@ test('wrap uses the successful handoff of this dispatch and replays its conclusi
   await w.start();
   const { tools, wi, owner, worker } = w;
   const wrap = () => tools.call(owner, '/run/wrap', { wi });
-  await tools.call(owner, '/run/step', { wi, step: 'finish' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'Release verified' });
   const result = await wrap();
   assert.equal(result.summary, 'Release verified');
   assert.deepEqual(reports, [{ wrap_report: { ...result, conclusion: 'Release verified' } }]);
   await w.guard.recover();
   assert.deepEqual(await wrap(), result);
-  await tools.call(owner, '/run/step', { wi, step: 'finish' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
   await assert.rejects(wrap(), /wrap/);
   await tools.call(worker, '/step/handoff', { status: 'fail', body: 'Verification failed' });
   await assert.rejects(wrap(), /wrap/);
@@ -61,7 +61,7 @@ test('owner wrap can publish the final handoff after the done decision', async t
   const w = world(t, header, { attrs: async (_, patch) => { reports.push(patch); } });
   await w.start();
   const { tools, wi, owner, worker } = w;
-  await tools.call(owner, '/run/step', { wi, step: 'finish' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'Final conclusion' });
   const { step, round } = w.guard.get(wi);
   await tools.call(owner, '/run/decide', { wi, action: 'done', why: 'owner wrap', expect: { step, round } });

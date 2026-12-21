@@ -63,7 +63,7 @@ func (s projectSettings) candidates(step string) []string {
 // stepEntry is one entry of the scripted project step list (plan.
 // ProjectSteps): a step name, with the `:tool` suffix naming a tool step
 // the butler drives with `pf run <name>` — sync, publish, merge — instead
-// of a session dispatch (`pf run step`).
+// of a session dispatch (`pf agent start --role step`).
 type stepEntry struct {
 	name string
 	tool bool
@@ -189,6 +189,18 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+func (e projectWake) start(step string, args ...string) ([]byte, error) {
+	cmd := exec.Command(harnessPf(), append([]string{"--json", "agent", "start", "--role", "step", e.WI, step}, args...)...)
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return nil, fmt.Errorf("start %s: %w: %s", step, err, ee.Stderr)
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r projectRun) nextStep(steps []stepEntry, start int) stepEntry {
 	if start < 0 {
 		start = 0
@@ -308,7 +320,7 @@ func (e projectWake) answer(d *driveEnv) error {
 		return nil
 	}
 	d.journal("owner_answer", map[string]any{"wi": e.WI, "id": e.Data.ID, "text": e.Data.Text})
-	_, err = e.call("step", r.Step, "--note", e.Data.Text)
+	_, err = e.start(r.Step, "--context", e.Data.Text)
 	return err
 }
 
@@ -404,7 +416,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 			return nil
 		}
 		step := func(name string, flags ...string) error {
-			_, err := e.call("step", append([]string{name}, flags...)...)
+			_, err := e.start(name, flags...)
 			return err
 		}
 		decide := func(why string, args ...string) error {
@@ -529,7 +541,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 					return fmt.Errorf("missing confirmed handoff or interrupted session for %s", e.WI)
 				}
 				note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
-				return step(r.Step, "--note", note)
+				return step(r.Step, "--context", note)
 			}
 			history.exitLimit = script.ProjectExitLimit
 			flags, park := history.retry(r)
@@ -660,12 +672,13 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 		if i < 0 || i+1 >= len(candidates) {
 			return nil, "model_wait: " + h.cause
 		}
-		return []string{"--model", candidates[i+1], "--note", "Previous attempt (read-only reference): " + h.session}, ""
+		harness, model, _ := strings.Cut(candidates[i+1], ":")
+		return []string{"--harness", harness, "--model", model, "--context", "Previous attempt (read-only reference): " + h.session}, ""
 	case "ended_without_result":
 		if h.failures >= 3 {
 			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
 		}
-		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
+		return []string{"--resume", "--context", "The turn ended without `pf step handoff`. Please hand off."}, ""
 	case "exit_other":
 		limit := 2
 		if h.exitLimit == 3 {

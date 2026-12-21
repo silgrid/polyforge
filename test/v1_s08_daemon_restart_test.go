@@ -19,7 +19,7 @@ func TestDaemonRestart(t *testing.T) {
 	// the hand-off, the next dispatch and recovery, with the normal wake window.
 	deadline := time.Now().Add(30 * time.Second)
 	d.pf(t, "run", "start", wi)
-	d.pf(t, "run", "step", wi, "fix")
+	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	spawns := recoverySpawns(t, capDir, 2, time.Until(deadline))
 	t.Cleanup(func() { killOrphans(wi) })
 	checkLiveRound(t, capDir, "review", 3)

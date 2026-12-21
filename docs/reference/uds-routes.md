@@ -174,7 +174,7 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `GET /task/work-items` | task |
 | `POST /task/analysis-write` | task |
 | `POST /run/start` | user, butler |
-| `POST /run/step` | user, butler |
+| `POST /agent/start` | user, butler |
 | `POST /run/show` | user, butler |
 | `POST /run/evidence` | user, butler |
 | `POST /run/check` | user, butler |

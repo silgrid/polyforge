@@ -49,7 +49,7 @@ func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 			t.Fatalf("missing failed review for round %d: %+v (%v)", round, h, err)
 		}
 		d.pf(t, "run", "decide", wi, "--rework", "fix", "--expect", fmt.Sprintf("review@%d", 4*round+3), "--why", "review failed")
-		d.pf(t, "run", "step", wi, "fix")
+		d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 		round++
 		if round < len(holds) {
 			waitHeld(t, holds[round], time.Until(deadline))

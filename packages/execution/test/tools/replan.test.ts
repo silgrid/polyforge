@@ -39,7 +39,7 @@ function setup(t: Parameters<typeof world>[0]) {
     return {guard,tools};
   };
   const step = async (step: string) => {
-    await w.tools.call(butler,'/run/step',{wi:w.wi,step});
+    await w.tools.call(butler,'/agent/start',{role: 'step', wi:w.wi,step});
     await w.tools.call(w.worker,'/step/handoff',{status:'done',body:'complete'});
   };
   const park = (reason = why) => w.tools.call(butler,'/run/decide',{wi:w.wi,action:'park',why:reason,expect:w.guard.get(w.wi)});
@@ -86,8 +86,8 @@ test('an explicit plan change rewinds a later step and retries the interrupted c
   assert.equal(git(w.repo,'branch','--show-current'),'task');
   assert.equal(git(w.repo,'rev-parse','HEAD'),head);
   assert.equal(w.read('repos/r/work'),'dirty');
-  await assert.rejects(tools.call(butler,'/run/step',{wi,step:'begin',resume:true}),/No previous/);
-  await tools.call(butler,'/run/step',{wi,step:'begin'});
+  await assert.rejects(tools.call(butler,'/agent/start',{role: 'step', wi,step:'begin',resume:true}),/No previous/);
+  await tools.call(butler,'/agent/start',{role: 'step', wi,step:'begin'});
   assert.equal(guard.get(wi).session,'s');
   await guard.close();
 });

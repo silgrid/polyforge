@@ -105,7 +105,7 @@ func TestTurnRetryDistinguishesOvertimeAndModelHang(t *testing.T) {
 	r := projectRun{Step: "build"}
 	r.Settings.Models = []string{"pi:a/b", "claude:c"}
 	h := dispatchHistory{model: "pi:a/b", session: "previous", cause: "model_hung"}
-	if flags, park := h.retry(r); len(flags) < 2 || flags[0] != "--model" || flags[1] != "claude:c" || park != "" {
+	if flags, park := h.retry(r); len(flags) < 4 || !slices.Equal(flags[:4], []string{"--harness", "claude", "--model", "c"}) || !slices.Contains(flags, "--context") || park != "" {
 		t.Errorf("hang: %v, %s", flags, park)
 	}
 	h.cause = "ended_without_result"
@@ -171,7 +171,7 @@ func TestRetryUsesOnlyTheReportedEndCause(t *testing.T) {
 		t.Errorf("unanswered turns: %v %q", flags, park)
 	}
 	h.cause = "exit_model_class"
-	if flags, park := h.retry(r); len(flags) < 2 || flags[0] != "--model" || flags[1] != "claude:c" || park != "" {
+	if flags, park := h.retry(r); len(flags) < 4 || !slices.Equal(flags[:4], []string{"--harness", "claude", "--model", "c"}) || !slices.Contains(flags, "--context") || park != "" {
 		t.Errorf("model change: %v %q", flags, park)
 	}
 	h.model = "claude:c"

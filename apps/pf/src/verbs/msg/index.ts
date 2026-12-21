@@ -2,6 +2,7 @@ import { decode, api, encodeDocument, marshal, OrderedObject } from '@polyforge/
 import { parseAddress, parseSendTarget } from '@polyforge/contract';
 import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
+import { dispatchTool } from '../run/index.ts';
 
 import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/messaging';
@@ -301,15 +302,19 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
 }
 
 const agentVerb: Verb = {
-  usage: 'pf agent self\n' +
+  usage: 'pf agent start --role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]\n' +
+    '       pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
+    '       pf agent self\n' +
     '       pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
     '                      [--project <name>] [--cell <name>] [--wi <id>] [--harness <name>] [--model <model>] [--state <state>] [--all]\n' +
     '       pf agent show (--to <address> | --member <name> [--channel <channel>])',
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('agent: expected self|list|show');
+    if (args.length === 0) throw new Error('agent: expected start|self|list|show');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
+      case 'start':
+        return dispatchTool(cli, ['agent', 'start', ...rest]);
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
         const raw = await (await localClient(cli))(socket.agentSelf);
@@ -358,7 +363,7 @@ const agentVerb: Verb = {
         return;
       }
       default:
-        throw new Error('agent: unknown action (expected self|list|show)');
+        throw new Error('agent: unknown action (expected start|self|list|show)');
     }
   },
 };

@@ -112,7 +112,7 @@ test('the model gets only a frozen lane and argv to the isolated CLI', async t =
     await assert.rejects(call(argv));
   }
   const literal = '$(exit 1); hi';
-  assert.ok((await call(['run', 'step', 'wi_real', 'a', '--note', literal])).includes(literal));
+  assert.ok((await call(['agent', 'start', '--role', 'step', 'wi_real', 'a', '--context', literal])).includes(literal));
 });
 
 test('the relay refuses a station without an isolated Pi transport before configuring anything', async t => {

@@ -49,7 +49,7 @@ func startProgressStep(t *testing.T, inst *v1Install, wi string) (*v1Daemon, tim
 	// Charge operator dispatch to the same observation window as the live session.
 	deadline := time.Now().Add(15 * time.Second)
 	d.pf(t, "run", "start", wi)
-	d.pf(t, "run", "step", wi, "fix")
+	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	return d, time.Until(deadline)
 }
 

@@ -23,7 +23,7 @@ export async function command({ pf, root, env }, argv) {
     }
     return readFileSync(path, 'utf8');
   }
-  const allowed = verb === 'run' || (verb === 'msg' && sub === 'send') || (verb === 'file' && sub === 'show');
+  const allowed = verb === 'run' || (verb === 'agent' && sub === 'start') || (verb === 'msg' && sub === 'send') || (verb === 'file' && sub === 'show');
   if (!allowed || argv.some(a => typeof a !== 'string' || /(^|=)@/.test(a))) throw Error('Use literal pf arguments');
   const { stdout } = await promisify(execFile)(pf, ['--json', ...argv], { env, timeout: 90000 });
   return stdout;
@@ -45,7 +45,7 @@ export async function serve(path, options) {
 export default function butler(pi) {
   pi.registerTool({
     name: 'pf', label: 'pf', executionMode: 'sequential',
-    description: 'Invoke pf with literal argv (omit pf and --json). Supports run, msg send (--about-wi ticket_id), file show. ' +
+    description: 'Invoke pf with literal argv (omit pf and --json). Supports run, agent start, msg send (--about-wi ticket_id), file show. ' +
       'Use ["read", ticket_id, filename] for frozen LANE.md (default), work-item.goal or work-item.md. ' +
       'Use literal JSON for --heads, not @files.',
     parameters: { type: 'object', required: ['argv'], properties: { argv: { type: 'array', items: { type: 'string' } } } },

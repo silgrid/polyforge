@@ -27,12 +27,12 @@ test('a conflict ends the tool before entering the named session; continuation r
   assert.equal((await sync()).status, 'conflict');
   assert.equal(w.guard.get(wi).awaiting, 'butler');
   assert.equal((await sync()).status, 'conflict');
-  await tools.call(owner, '/run/step', { wi, step: 'align' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'align' });
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'ready' });
   await assert.rejects(sync(true), /marker/);
   save(repo, 'one', 'left\nright\n'); git(repo, 'add', 'one');
   await assert.rejects(sync(true), /dropped/);
-  await tools.call(owner, '/run/step', { wi, step: 'align', resume: true });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'align', resume: true });
   save(repo, 'one', 'first\nleft\nright\n'); git(repo, 'add', 'one');
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'ready' });
   assert.equal((await sync(true)).status, 'merged');
