@@ -98,13 +98,16 @@ test('TestW85bCatalogReloadIsLive: default models are reported by the host and a
   c.write(edit);
   assert.equal(statusOf(await reloadConfig(c.core)).default_models, 'applied/live');
   assert.deepEqual(c.core.ports.live.getDefaultModels(), ['pi:prov/main']);
+  assert.equal(c.rt.mappingReconciliations, 1);
   c.write('');
   assert.equal(statusOf(await reloadConfig(c.core)).default_models, 'applied/live');
   assert.deepEqual(c.core.ports.live.getDefaultModels(), []);
+  assert.equal(c.rt.mappingReconciliations, 2);
   const named = fileHub(t, { profile: 'alpha' });
   named.write(edit);
   assert.equal(statusOf(await reloadConfig(named.core)).default_models, undefined);
   assert.deepEqual(named.core.ports.live.getDefaultModels(), ['pi:prov/main']);
+  assert.equal(named.rt.mappingReconciliations, 1);
 });
 
 test('TestContainerEngineReloadIsPendingRestart: container_engine is restart-only; back at the startup value it leaves pending', T, async t => {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { configFile, isPlaceholder, normalizeModels, PlaceholderPrefix, type ProjectSettings } from '@polyforge/settings';
-import { taskModels, workspaces } from '../src/index.ts';
+import { projectModels, taskModels, workspaces } from '../src/index.ts';
 import { tempDir } from './temporary.ts';
 
 const errText = (fn: () => unknown): string => {
@@ -52,6 +52,14 @@ test('TestTaskModelsPrecedence', () => {
   assert.deepEqual(taskModels({ hub, models, task: { models: [] } }, host), []);
   assert.deepEqual(taskModels({ hub, models: [] }, host), []);
   assert.deepEqual(taskModels({ hub, step: { code: { models: ['pi:code'] } } }, host), host);
+});
+
+test('projectModels prefers project models, falls back to host defaults, and keeps an explicit empty list', () => {
+  const host = ['pi:host/default'];
+  assert.deepEqual(projectModels({ models: ['pi:project'] }, host), ['pi:project']);
+  assert.deepEqual(projectModels({}, host), host);
+  assert.deepEqual(projectModels({ models: [] }, host), []);
+  assert.equal(projectModels({}, undefined), undefined);
 });
 
 async function fixture() {

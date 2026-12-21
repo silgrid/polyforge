@@ -12,8 +12,12 @@ export interface Workspace {
   projects: Record<string, ProjectSettings>;
 }
 
+export function projectModels(project: Pick<ProjectSettings, 'models'>, defaultModels?: string[]) {
+  return project.models ?? defaultModels;
+}
+
 export function taskModels(project: ProjectSettings, defaultModels?: string[]) {
-  return project.task?.models ?? project.models ?? defaultModels;
+  return project.task?.models ?? projectModels(project, defaultModels);
 }
 
 export function staleKeys(projects: Record<string, ProjectSettings>, headers: readonly LaneHeader[]): string[] {
@@ -92,7 +96,7 @@ export function workspaces(file: ConfigFile) {
 
   function stepSettings(path: string, name: string, step: string): StepSettings {
     const { project, models } = defaults(path, name);
-    return { models: project.models ?? models, ...project.step?.[step] };
+    return { models: projectModels(project, models), ...project.step?.[step] };
   }
 
   return {

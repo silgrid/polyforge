@@ -14,7 +14,7 @@ import { configFile, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
-import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
+import { freezeSettings, isRepoClone, projectModels, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
   runTools, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
@@ -126,7 +126,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
     const section = ws?.project?.[project];
     if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
-    return { ...section, models: section.models ?? c.live.getDefaultModels() };
+    return { ...section, models: projectModels(section, c.live.getDefaultModels()) };
   };
   const lanes = (project: string, online = true) => {
     const cwd = workspace(project);

@@ -2,6 +2,7 @@ import { PfError } from '@polyforge/kernel';
 import { normalizeCandidate, type protocol } from '@polyforge/contract/host';
 import type { ProjectSettings, StepSettings } from '@polyforge/settings';
 import { paramValueProblem } from './param.ts';
+import { projectModels } from './workspace-settings.ts';
 
 type Project = Pick<ProjectSettings, 'models' | 'step' | 'memory_policy'>;
 type Overlay = { models?: string[]; models_by?: string; skip?: boolean; skip_by?: string; params?: Record<string, { value: string; by: string }> };
@@ -15,7 +16,7 @@ type Run = {
 
 export function freezeSettings(project: Partial<ProjectSettings>, defaultModels?: string[]): Project {
   const { step, memory_policy } = project;
-  const models = project.models ?? defaultModels;
+  const models = projectModels(project, defaultModels);
   return structuredClone({ ...(models && { models }), ...(step && { step }), ...(memory_policy && { memory_policy }) });
 }
 
