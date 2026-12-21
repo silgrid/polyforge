@@ -10,7 +10,7 @@ import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox, DirectReplies, DirectoryContribution } from '@polyforge/messaging';
-import { configFile, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
+import { configFile, importedProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
@@ -139,10 +139,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     try { record = await client.getProjectSettings(project); }
     catch {
       // The transition keeps a project usable from its pending import until AIHub receives it.
-      if (pending) return merge(pending);
+      if (pending) return merge(importedProjectSettings(pending));
       throw new PfError('DAEMON-414', settingsUnreadable);
     }
-    if ((record.settings_rev ?? 0) === 0 && pending) return merge(pending);
+    if ((record.settings_rev ?? 0) === 0 && pending) return merge(importedProjectSettings(pending));
     return merge(record.settings);
   };
   const lanes = (project: string, online = true) => {
@@ -498,7 +498,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
           try {
             const current = await client.getProjectSettings(entry.project);
             if ((current.settings_rev ?? 0) === 0) {
-              await client.putProjectSettings(entry.project, { settings: parseProjectSettings(entry.settings), expected_rev: 0 });
+              await client.putProjectSettings(entry.project, { settings: parseProjectSettings(importedProjectSettings(entry.settings)), expected_rev: 0 });
             }
             resolved.push(entry);
           } catch (error) {

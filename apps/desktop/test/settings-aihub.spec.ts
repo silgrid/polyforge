@@ -67,40 +67,6 @@ test('a connection edits its heartbeat with the displayed section version and re
   expect(writes).toEqual([{ kind: 'hub', id: 'public', cas: 'first', patch: { heartbeat_every: '45s' } }]);
 });
 
-test('project settings lock the pending field, use workspace CAS and show the saved revision', async ({ page }) => {
-  const path = '/fixture/work';
-  const writes: unknown[] = [];
-  const hold = Promise.withResolvers<void>();
-  let cas = 'workspace-a';
-  await page.route('**/api/settings', route => route.fulfill({ json: { cells: [publicCell], canWriteCells: true,
-    config: { host: { value: {}, cas: 'host' }, hub: {}, workspace: { [path]: { cas, value: { name: 'work',
-      project: { web: { hub: 'public', butler: { auto_start: cas !== 'workspace-a' } } } } } } } } }));
-  await page.route('**/api/settings/config', async route => {
-    writes.push(route.request().postDataJSON());
-    await hold.promise;
-    cas = 'workspace-b';
-    await route.fulfill({ json: { kind: 'project' } });
-  });
-  await open(page, { workspaces: { cells: [{ profile: 'public', state: 'serving', configHash: 'binding' }],
-    list: [{ name: 'work', path, bindings: [{ profile: 'public', projects: ['web'] }] }] } }, '工作空间');
-  await settings(page).getByRole('tab', { name: '项目绑定' }).click();
-  const auto = settings(page).getByRole('checkbox', { name: '管家自动启动' });
-  await expect(auto).not.toBeChecked();
-  await auto.click();
-  try { await expect(auto).toBeDisabled(); } finally { hold.resolve(); }
-  await expect(auto).toBeChecked();
-  const step = settings(page).getByRole('textbox', { name: '添加步骤设置' });
-  await step.fill('build');
-  await step.press('Enter');
-  const models = settings(page).getByRole('textbox', { name: '步骤模型', exact: true });
-  await models.fill('pi:test-model');
-  await models.press('Enter');
-  await expect.poll(() => writes).toEqual([
-    { kind: 'project', name: 'web', path, cas: 'workspace-a', patch: { butler: { auto_start: true } } },
-    { kind: 'project', name: 'web', path, cas: 'workspace-b', patch: { step: { build: { models: ['pi:test-model'] } } } },
-  ]);
-});
-
 test('host fields only write in the writable host scope, without duplicating capacity controls', async ({ page }) => {
   const writes: unknown[] = [];
   let canWriteCapacity = false;

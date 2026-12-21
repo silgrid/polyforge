@@ -3,8 +3,6 @@ import { test } from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { configFile } from '@polyforge/settings';
-import { workspaces } from '@polyforge/workspace';
 import { Guard, Slots } from '../../src/guard/index.ts';
 import { runTools } from '../../src/tools/index.ts';
 import { productionSteps } from '../../src/step/index.ts';
@@ -46,24 +44,18 @@ test('claim freezes children and recall once; wrap projects the checked-out fact
   const project = 'p', lane = 'fixture';
   const pin = {source:'workspace' as const, name:lane, hash:'a'.repeat(64), version:0};
   const header = { format: 1 as const, summary: 'example', lane, branch:'epic/{seq}', steps: [{id:'work', run:'session' as const, brief:'work.md'}] };
-  const config = configFile(join(root, 'config.toml'));
-  const ws = workspaces(config);
-  const policy = { record: ['only this project'], skip: [] };
-  await config.update({ hub }, { server: 'https://fixture.invalid' }, config.read({ hub }));
-  await config.update({ workspace: root }, { name: 'fixture', project: {
-    p: { hub, memory_policy: policy }, other: { hub, memory_policy: { skip: ['unrelated'] } },
-  } }, ws.read(root));
+  const policy: { record?: string[]; skip?: string[] } = { record: ['only this project'], skip: [] };
+  let currentPolicy = policy;
   const patches: Record<string,unknown>[] = [];
   const tools = runTools({root, hub, guard, stepServices:productionSteps({root, guard, hub:client.client}),
     async claim() {
-      const { memory_policy } = ws.read(root).value!.project![project];
-      return { project, lane, settings: { memory_policy }, repos: [], seq: 2 };
+      return { project, lane, settings: { memory_policy: currentPolicy }, repos: [], seq: 2 };
     },
     async snapshot() { return {header, pin, files:{}}; }, async pin() {},
     async attrs(_, patch) { patches.push(patch); } });
   const owner = {kind:'user' as const};
   await tools.call(owner, '/run/start', {wi});
-  await ws.updateProject(root, project, { memory_policy: { skip: ['later'] } }, ws.read(root));
+  currentPolicy = { skip: ['later'] };
   await tools.call(owner, '/run/start', {wi});
   assert.equal(client.calls.filter(c=>c.path.includes('memories/search')).length, 1);
   const file = (name:string) => join(root, wi, name);

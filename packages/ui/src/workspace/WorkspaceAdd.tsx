@@ -17,9 +17,8 @@ import './workspace-add.css';
 
 type Connected = { transport: Transport; connectionKey: string };
 const policyText: Record<Extract<InitResult, { ok: true }>['memoryPolicy'], string> = {
-  inserted: '已初始化，并写入默认记忆策略。',
-  unchanged: '已初始化，记忆策略未变。',
-  unmapped: '已初始化；配置项目后会补写记忆策略。',
+  unchanged: '已初始化。',
+  unmapped: '已初始化。',
 };
 
 function RetryButton({ retry }: { retry: () => Promise<void> }) {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { configFile, ConfigConflict } from '@polyforge/settings';
-import { workspaces, freezeSettings } from '../src/index.ts';
+import { workspaces } from '../src/index.ts';
 
 const root = '/demo';
 async function fixture(t: TestContext) {
@@ -49,43 +49,16 @@ test('project identity includes the hub; a second binding of the same identity f
   assert.deepEqual(service.resolve(root)?.projects, {});
 });
 
-test('step and task selection respect project then host defaults without mixing in per-ticket overrides', async t => {
-  const service = await fixture(t);
-  const a = await service.add(root, 'One');
-  const b = await service.mapProject(root, 'lib', 'first', a);
-  assert.deepEqual(service.stepSettings(root, 'lib', 'build'), { models: ['pi:host'] });
-  const c = await service.updateProject(root, 'lib', {
-    models: ['pi:project'], task: { models: ['claude:task'] },
-    step: { build: { models: ['pi:build'], params: { mode: 'fast' } }, verify: { skip: true }, merge: { by: 'human' } },
-    memory_policy: { skip: ['demo'] }, butler: { auto_start: true },
-  }, b);
-  await assert.rejects(service.setDisabled(root, true, b), ConfigConflict);
-  assert.deepEqual(service.stepSettings(root, 'lib', 'build'), { models: ['pi:build'], params: { mode: 'fast' } });
-  assert.deepEqual(service.stepSettings(root, 'lib', 'merge'), { models: ['pi:project'], by: 'human' });
-  assert.deepEqual(service.stepSettings(root, 'lib', 'verify'), { models: ['pi:project'], skip: true });
-  assert.deepEqual(service.taskModels(root, 'lib'), ['claude:task']);
-  await assert.rejects(service.updateProject(root, 'lib', { models: ['invalid'] }, c));
-  await service.updateProject(root, 'lib', { task: null }, c);
-  assert.deepEqual(service.taskModels(root, 'lib'), ['pi:project']);
-  assert.equal(service.read(root).value?.project?.lib.butler?.auto_start, true);
-});
-
-test('project edits cannot rebind the hub or mutate a previous claim; disabled projects do not dispatch', async t => {
+test('re-binding keeps only the hub and a disabled workspace stops resolving', async t => {
   const service = await fixture(t);
   const first = await service.add(root, 'Demo');
   const mapped = await service.mapProject(root, 'lib', 'first', first);
-  await assert.rejects(service.updateProject(root, 'lib', { hub: 'other', models: [] } as never, mapped));
-  const saved = await service.updateProject(root, 'lib', { models: ['pi:a'], step: { build: { params: { count: '2' } } },
-    butler: { auto_start: true, file: [{ lane: 'integrate', goal: 'land', count: ['count'], min: 3, every_minutes: 60 }] } }, mapped);
-  const project = service.project(root, 'lib')!;
-  assert.equal(project.hub, 'first');
-  assert.equal(project.butler?.file?.[0].min, 3);
-  const frozen = freezeSettings(project);
-  const updated = await service.updateProject(root, 'lib', { models: ['pi:b'], step: null }, saved);
-  assert.deepEqual(frozen, { models: ['pi:a'], step: { build: { params: { count: '2' } } } });
-  assert.deepEqual(freezeSettings(service.project(root, 'lib')!), { models: ['pi:b'] });
-  await service.setDisabled(root, true, updated);
-  assert.equal(service.project(root, 'lib'), undefined);
-  assert.throws(() => service.taskModels(root, 'lib'));
-  assert.throws(() => service.stepSettings(root, 'lib', 'build'));
+  assert.deepEqual(service.read(root).value?.project?.lib, { hub: 'first' });
+  const rebound = await service.mapProject(root, 'lib', 'other', mapped);
+  assert.equal(service.resolve(root)?.projects.lib.hub, 'other');
+  const stopped = await service.setDisabled(root, true, rebound);
+  assert.equal(service.read(root).value?.project?.lib.hub, 'other');
+  assert.equal(service.resolve(root), undefined);
+  await service.remove(root, stopped);
+  assert.deepEqual(service.list(), []);
 });

@@ -344,9 +344,9 @@ test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: 
   expect(inits).toEqual([{ path: '/fixture/work', profile: 'default' }, { path: '/fixture/work', profile: 'team' }]);
   // The first run failed (the fixture's one failure): its own retry runs it again.
   await expect(results.first()).toContainText('初始化失败。');
-  await expect(results.nth(1)).toContainText('已初始化，并写入默认记忆策略。');
+  await expect(results.nth(1)).toContainText('已初始化。');
   await results.first().getByRole('button', { name: '重试初始化', exact: true }).click();
-  await expect(results.first()).toContainText('已初始化，并写入默认记忆策略。');
+  await expect(results.first()).toContainText('已初始化。');
   expect(inits).toHaveLength(3);
 });
 

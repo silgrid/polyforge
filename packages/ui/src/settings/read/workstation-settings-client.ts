@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { parseHostVersion } from '@polyforge/contract';
-import type { HostConfig, HubSection, Patch, ProjectSettings, Snapshot, WorkspaceSection } from '@polyforge/settings';
+import type { HostConfig, HubSection, Patch, Snapshot, WorkspaceSection } from '@polyforge/settings';
 import type { SettingsCapacity, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsViewProps } from '../../kit/settings/types.ts';
 import { HostError, hostJson, hostText } from '../../kit/host-login.ts';
@@ -9,8 +9,7 @@ import type { Method } from '../../kit/http-outcome.ts';
 
 type SectionChange = { cas: string } & (
   | { kind: 'host'; patch: Patch<HostConfig> }
-  | { kind: 'hub'; id: string; patch: Patch<Pick<HubSection, 'heartbeat_every'>> }
-  | { kind: 'project'; path: string; name: string; patch: Patch<Omit<ProjectSettings, 'hub'>> });
+  | { kind: 'hub'; id: string; patch: Patch<Pick<HubSection, 'heartbeat_every'>> });
 type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' | 'stepTimeout' | 'stallWindow' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures' | 'issues' | 'bundleVersion'> & {
   version?: string;

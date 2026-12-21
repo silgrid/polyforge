@@ -153,6 +153,9 @@ the same. A project uses the serving Cell's loaded config, not another hub's map
 | --- | --- |
 | `hub` | The profile that owns this project mapping. |
 
+No other key is accepted in a project table; legacy project settings in
+`config.toml` are refused with an error pointing at Settings › AIHub › 项目.
+
 ### Project settings
 
 Project settings live on the AIHub project, shared by every host:

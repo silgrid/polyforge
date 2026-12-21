@@ -1,7 +1,7 @@
 {
-  "commit": "c47ce9700f86da9e0752f6b1ee6c591dc02e824c",
-  "describe": "v0.3.0-rc.5-267-gc47ce9700",
-  "pf_under_test": "workflow local installs",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW18ValidateJudgesTheRoutedCellsLaneSet,TestW18WorkflowsListsTheRoutedCellsMapping,TestW286WorkflowsEffectiveChainsReadTheHostCatalog,TestW286WorkflowsShowBuiltinMirrorAndRefusals,TestW291CwdReadsAnswerTheUnion,TestW36ConfigWritesTheByLeaf,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW521ConfigSetSkip,TestW521WorkflowsReportSkippableAndSkip,TestW78ConfigWorkflowsParams,TestWorkflowValidateJudgesLanes,TestWorkflowsReadListsBundlesAndSteps,TestWorkflowsReadReportsWriteGate",
-  "recorded_at": "2026-12-18T02:12:37.043Z"
+  "commit": "ab180fe2d294f235f2ffc87da14118d5d2f6e773",
+  "describe": "v0.3.0-rc.5-502-gab180fe2d",
+  "pf_under_test": "this tree's pf",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsEffectiveChainsReadTheHostCatalog,TestW36ConfigWritesTheByLeaf,TestW521ConfigSetSkip,TestW521WorkflowsReportSkippableAndSkip,TestW78ConfigWorkflowsParams,TestWorkflowsReadListsBundlesAndSteps",
+  "recorded_at": "2026-12-21T09:15:09.712Z"
 }

@@ -33,7 +33,6 @@ async function productionFace(t: TestContext) {
     async remove(name: string, options: { ifHash: string }) {
       if (options.ifHash !== undefined) throw new LaneError('lane-conflict', `lane ${name} changed since it was read; refresh and retry`);
     },
-    async install() { throw new LaneError('lane-unavailable', '读取注册表归档: registry offline'); },
   };
   const rows = new Map([[project, { pair: { workspace, profile, project }, source: { lanes } }]]);
   const services = { hubs: new Map([[profile, { projects: { rows } }]]) } as unknown as StationServices;
@@ -71,9 +70,6 @@ async function checkDispatchTable(served: Awaited<ReturnType<typeof serveRoute>>
   assert.deepEqual([copies.status, copies.body], [200, { copies: [] }]);
   const badCopy = await call('POST', '/api/lanes/copies', { kind: 'new', name: 'added', extra: true });
   assert.deepEqual([badCopy.status, badCopy.body], [400, { error: 'Unexpected field: extra', ok: false, outcome: 'refused' }]);
-  const install = await call('POST', '/api/lanes/install', { name: 'copy', version: 1 });
-  assert.deepEqual([install.status, install.body],
-    [502, { error: '读取注册表归档: registry offline', code: 'lane-unavailable', ok: false, outcome: 'refused' }]);
   const stale = await call('POST', '/api/lanes/remove', { name: 'added', ifHash: 'sha256:bad' });
   assert.equal(stale.status, 409);
   assert.deepEqual([stale.body.code, stale.body.ok, stale.body.outcome], ['lane-conflict', false, 'refused']);
@@ -82,12 +78,12 @@ async function checkDispatchTable(served: Awaited<ReturnType<typeof serveRoute>>
   assert.equal(direct.status, 404);
 }
 
-test('the production lane face answers list, copies, install and stale remove requests', async t => {
+test('the production lane face answers list, copies and stale remove requests', async t => {
   const { served, query } = await productionFace(t);
   await checkDispatchTable(served, query);
 });
 
-test('the scenario lane face answers list, copies, install and stale remove requests', async t => {
+test('the scenario lane face answers list, copies and stale remove requests', async t => {
   const { served, query } = await scenarioFace(t);
   await checkDispatchTable(served, query);
 });

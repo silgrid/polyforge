@@ -56,12 +56,12 @@ test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
   writeFileSync(bad.cfgPath, 'step.fix = { models = ["claude-opus-5-5"] }\n', { flag: 'a' });
   let row = find((await doctorJSON(bad.env)).doc, 'config');
   assert.equal(row.status, 'fail');
-  assert.ok(row.detail.includes('project.polyforge.step.fix.models[0]'), row.detail);
+  assert.ok(row.detail.includes('project.polyforge.step') && row.detail.includes('设置 › AIHub › 项目'), row.detail);
   const bad2 = await settingsEnv('', { step: { fix: { harness: 'claude', models: ['claude:claude-opus-5-5'] } } }, lanes);
   writeFileSync(bad2.cfgPath, 'step.fix = { harness = "claude", models = ["claude:claude-opus-5-5"] }\n', { flag: 'a' });
   row = find((await doctorJSON(bad2.env)).doc, 'config');
   assert.equal(row.status, 'fail');
-  assert.ok(row.detail.includes('project.polyforge.step.fix.harness'), row.detail);
+  assert.ok(row.detail.includes('project.polyforge.step') && row.detail.includes('设置 › AIHub › 项目'), row.detail);
   const good = await settingsEnv('', { step: { fix: { models: ['claude:claude-opus-5-5', 'pi:prov/m'] } } }, lanes);
   row = find((await doctorJSON(good.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'pass', row.detail);

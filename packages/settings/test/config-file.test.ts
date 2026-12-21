@@ -71,14 +71,13 @@ const mapping = `[workspace."/demo.with dots"]
 name = "example"
 [workspace."/demo.with dots".project."lib.ts"]
 hub = "demo"
-models = [
+`;
+const legacy = `models = [
   "pi:demo", # first
   "claude:demo",
 ]
 task = { models = ["pi:task"] }
 step.build = { params = { pi_subagents = 'off' } }
-step.merge = { by = "human" }
-step.verify.skip = true
 memory_policy = { record = ["a,b"], skip = [] }
 butler = { auto_start = true, file = [{ lane = 'ship', goal = 'demo', count = ['pf','run'], min = 2, every_minutes = 30 }] }
 `;
@@ -87,14 +86,12 @@ test('one named section includes every descendant and leaves unrelated source in
   const { file, text, path } = fixture(t, hubText + mapping);
   const original = file.read(ws);
   const project = original.value!.project!['lib.ts'];
-  assert.deepEqual(project.models, ['pi:demo', 'claude:demo']);
-  assert.deepEqual(project.step?.build.params, { pi_subagents: 'off' });
-  assert.equal(project.butler?.file?.[0].min, 2);
+  assert.deepEqual(project, { hub: 'demo' });
   const changed = (await file.update(ws, { disabled: true }, original));
   assert.deepEqual(changed.value?.project, original.value?.project);
   assert.ok(text().startsWith(hubText));
   assert.equal(statSync(path).mode & 0o777, 0o600);
-  writeFileSync(path, text().replace('pi:task', 'pi:other'));
+  writeFileSync(path, text().replace('name = "example"', 'name = "changed"'));
   await assert.rejects(file.update(ws, { name: 'other' }, changed), ConfigConflict);
   const before = text();
   await file.update('host', { max_jobs: 4 }, file.read('host'));
@@ -120,12 +117,8 @@ test('invalid TOML or schema never rewrites the file or echoes a credential', as
     '[host]\nmodel_error_patterns = [""]', '[host]\nmax_jobs = 0.5', '[host]\ncontainer_engine = "local"',
     '[host]\ndefault_models=["other:x"]', '[host]\nstall_window="0m"', '[hub.bad]\napi_key = "dummy#token',
     '[other]\nx=true', 'server="https://hub.invalid"', '[workspace."relative"]\nname="bad"',
-    hubText + mapping.replace('skip = true', 'skip = 1'), hubText + mapping.replace('human', 'other'),
-    hubText + mapping.replace('min = 2', 'min = 0'), hubText + mapping.replace('"demo"', '"absent"'),
-    hubText + mapping.replace('by = "human"', 'by = "human", skip = true'),
-    hubText + mapping.replace('pi_subagents', '2_invalid'), hubText + mapping.replace("'off'", '"a\\nb"'),
-    hubText + mapping.replace('"claude:demo"', '"pi:demo"'),
-    hubText + mapping.replace('skip = true', 'skip = true\n[workspace."/demo.with dots".project."lib.ts".step.verify]'),
+    hubText + mapping.replace('hub = "demo"', 'hub = "absent"'), hubText + mapping + legacy,
+    hubText + mapping.replace('hub = "demo"', 'hub = 1'),
   ]) {
     writeFileSync(path, source);
     assert.throws(() => file.read(), (e: Error) => !e.message.includes('dummy#token'));
@@ -188,26 +181,19 @@ test('bad mappings name the file and offending project or path without exposing 
   }
 });
 
-test('policy diagnostics locate the exact key after multiline arrays without quoting input values', t => {
+test('legacy project diagnostics locate the exact key after multiline arrays without quoting input values', t => {
   const { file, path } = fixture(t);
-  const project = mapping.slice(0, mapping.indexOf('memory_policy'));
-  const prefix = hubText + project;
-  for (const [before, bad] of [
-    ['[workspace."/demo.with dots".project."lib.ts".memory_policy]\nrecord = [\n  "unexpected",\n]\n', 'unexpected = "private"'],
-    ['# unexpected = "comment"\n', 'memory_policy.unexpected = "private"'],
-    ['\n', 'memory_policy = { record = [], "unexpected" = "private" }'],
-  ]) {
-    const start = prefix + before;
-    writeFileSync(path, (start + bad).replaceAll('\n', '\r\n'));
-    assert.throws(() => file.read(), (error: Error) => {
-      assert.match(error.message, /lib\.ts\.memory_policy\.unexpected/);
-      assert.match(error.message, /record.*skip/);
-      assert.equal(error.message.match(/line (\d+)/)?.[1], String(start.split('\n').length));
-      assert.ok(error.message.includes(path));
-      assert.doesNotMatch(error.message, /private|dummy#token/);
-      return true;
-    });
-  }
+  const start = hubText + mapping;
+  const bad = `models = [\n  "private",\n]\n`;
+  writeFileSync(path, (start + bad).replaceAll('\n', '\r\n'));
+  assert.throws(() => file.read(), (error: Error) => {
+    assert.match(error.message, /lib\.ts\.models/);
+    assert.match(error.message, /设置 › AIHub › 项目/);
+    assert.equal(error.message.match(/line (\d+)/)?.[1], String(start.split('\n').length));
+    assert.ok(error.message.includes(path));
+    assert.doesNotMatch(error.message, /private|dummy#token/);
+    return true;
+  });
 });
 
 test('validation identifies the failing list element or scalar without disclosing its value', t => {
@@ -228,48 +214,18 @@ test('validation identifies the failing list element or scalar without disclosin
   });
 });
 
-test('a project policy declares at least one unique list and cannot overwrite other projects on refusal', async t => {
-  const { file, text } = fixture(t, hubText + mapping);
-  const before = text();
-  const snapshot = file.read(ws);
-  for (const memory_policy of [{}, { record: ['a', 'a'] }, { skip: [' '] }]) {
-    await assert.rejects(file.update(ws, { project: { demo: { hub: 'demo', memory_policy } } }, snapshot));
-    assert.equal(text(), before);
+test('a legacy project key is refused by reads and routing without rewriting the file', async t => {
+  const bad = mapping + 'models = ["pi:b"]\n';
+  const { file, text } = fixture(t, hubText + bad);
+  for (const read of [file.read, file.runtime, file.routing]) {
+    assert.throws(() => read(), /lib\.ts\.models.*设置 › AIHub › 项目/);
   }
-});
-
-test('a bad project policy blocks its own workspace but not routing or another workspace', async t => {
-  const good = '[workspace."/other"]\nname="other"\n[workspace."/other".project.b]\nhub="demo"\nmodels=["pi:b"]\n';
-  const bad = mapping.replace('pi:task', 'invalid');
-  const { file, text, path } = fixture(t, hubText + bad + good);
-  assert.throws(() => file.read(), /task.models/);
-  assert.throws(() => file.runtime(), /task.models/);
-  assert.throws(() => file.read(ws), /task.models/);
-  const other = { workspace: '/other' };
-  const snapshot = file.read(other);
-  assert.deepEqual(snapshot.value?.project?.b.models, ['pi:b']);
-  const routing = file.routing();
-  assert.deepEqual(routing.workspace[ws.workspace].project, { 'lib.ts': { hub: 'demo' } });
-  assert.deepEqual(routing.workspace['/other'].project, { b: { hub: 'demo' } });
-  assert.doesNotMatch(JSON.stringify(routing), /api_key|dummy/);
-  await assert.rejects(file.update(other, { name: 'change' }, snapshot), /task.models/);
-  assert.equal(text(), hubText + bad + good);
-  writeFileSync(path, hubText + bad.replace('hub = "demo"', 'hub = "absent"') + good);
-  assert.throws(() => file.routing(), /unknown hub/);
-  assert.throws(() => file.read(other), /unknown hub/);
-});
-
-test('task.models refuses Antigravity while a shared models list keeps it for other uses', async t => {
-  const { file } = fixture(t, hubText + mapping.replace('"pi:task"', '"antigravity:gemini-4-neon-low"'));
-  assert.throws(() => file.read(), /task\.models.*Antigravity does not support task/);
-  const shared = fixture(t, hubText + mapping.replace('models = [\n  "pi:demo", # first\n  "claude:demo",\n]\ntask = { models = ["pi:task"] }',
-    'models = ["antigravity:gemini-4-neon-low", "pi:shared"]'));
-  assert.deepEqual(shared.file.read(ws).value?.project?.['lib.ts'].models, ['antigravity:gemini-4-neon-low', 'pi:shared']);
-});
-
-test('a list explicitly set empty is distinct from an inherited project model list', async t => {
-  const { file } = fixture(t, hubText + mapping.replace('"pi:task"', ''));
-  assert.deepEqual(file.read(ws).value?.project?.['lib.ts'].task?.models, []);
+  assert.equal(text(), hubText + bad);
+  const good = fixture(t, hubText + mapping);
+  const snapshot = good.file.read(ws);
+  const before = good.text();
+  await assert.rejects(good.file.update(ws, { project: { demo: { hub: 'demo', models: ['pi:a'] } } as never }, snapshot), /设置 › AIHub › 项目/);
+  assert.equal(good.text(), before);
 });
 
 test('a concurrent field edit conflicts even on another field of the same section', async t => {

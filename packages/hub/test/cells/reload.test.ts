@@ -9,11 +9,10 @@ import { fileHub, connectedHub, setBusy, statusOf } from './helpers-a.ts';
 
 const T = { timeout: 20_000 };
 
-test('reloading old config project keys does not change the mapping or reconcile projects', T, async t => {
+test('reloading a config with legacy project keys is refused and changes nothing', T, async t => {
   const c = fileHub(t);
   c.write('memory_policy = { record = ["r"] }\nmodels = ["pi:prov/main"]\n');
-  const status = statusOf(await reloadConfig(c.core));
-  assert.equal(status['[workspace]'], undefined);
+  await assert.rejects(reloadConfig(c.core), /设置 › AIHub › 项目/);
   assert.equal(c.rt.mappingReconciliations, 0);
   c.write('');
   await reloadConfig(c.core);

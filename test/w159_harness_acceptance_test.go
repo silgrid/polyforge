@@ -20,7 +20,7 @@ func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemon
 	sock := filepath.Join(shortTmp(t, "w159sock"), "d.sock")
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"), inst.url, inst.adminKey, sock,
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	w079Project(t, cfg, ws, "e2e", w159Project)
+	fixtureProjectSettings(t, inst, "e2e", w159Project)
 	root := t.TempDir() // an explicit --harness-root: it holds no claude dir any more
 	home := t.TempDir()
 	ccDir := claudeFixture(t, home)

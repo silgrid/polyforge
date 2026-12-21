@@ -111,22 +111,8 @@ test('station startup initializes registered enabled workspaces without a workfl
   assert.equal((await request('POST', `/api/lanes/remove?${qs(wsA)}`, { name: 'copy-a' })).status, 400);
   assert.equal((await request('POST', `/api/lanes/remove?${qs(wsA)}`, { name: 'copy-a', ifHash: saved.body.hash })).status, 200);
   assert.equal((await request('GET', `/api/lanes/copies/${open.body.id}?${qs(wsA)}`)).status, 404);
-  const fakeLanes = {
-    async catalog() { return [{ name: 'alpha', version: 1 }]; },
-    async catalogRead(name: string, version: number) {
-      if (name === 'offline') throw new LaneError('lane-unavailable', 'registry offline');
-      return { name, version, summary: 'remote lane', steps: [{ id: 'work', run: 'session' }] };
-    },
-  };
-  const rows = new Map([['proj', { pair: { workspace: wsA, profile: 'hub', project: 'proj' }, source: { lanes: fakeLanes } }]]);
-  (station.services.hubs as unknown as Map<string, unknown>).set('hub', { projects: { rows }, reconcile: async () => undefined });
-  const cq = (extra: Record<string, string> = {}) => new URLSearchParams({ workspace: wsA, project: 'proj', profile: 'hub', ...extra }).toString();
-  const detail = await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha', version: '2' })}`);
-  assert.deepEqual(detail, { status: 200, body: { detail: { name: 'alpha', version: 2, summary: 'remote lane', steps: [{ id: 'work', run: 'session' }] } } });
-  assert.equal((await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha', version: '0' })}`)).status, 400);
-  assert.equal((await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha', version: '' })}`)).status, 400);
-  assert.deepEqual((await request('GET', `/api/lanes/catalog?${cq({ name: 'alpha' })}`)).body, { lanes: [{ name: 'alpha', version: 1 }] });
-  assert.equal((await request('GET', `/api/lanes/catalog?${cq({ name: 'offline', version: '1' })}`)).status, 503);
+  assert.equal((await request('GET', `/api/lanes/catalog?${qs(wsA)}`)).status, 404);
+  assert.equal((await request('POST', `/api/lanes/install?${qs(wsA)}`, { name: 'alpha', version: 1 })).status, 404);
 });
 
 test('scenario edit copies answer their lane routes and omit host-only workflow sessions', async t => {

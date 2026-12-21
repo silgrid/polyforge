@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { configFile, isPlaceholder, normalizeModels, PlaceholderPrefix, type ProjectSettings } from '@polyforge/settings';
+import { configFile, isPlaceholder, normalizeModels, PlaceholderPrefix } from '@polyforge/settings';
 import { projectModels, taskModels, workspaces } from '../src/index.ts';
 import { tempDir } from './temporary.ts';
 
@@ -61,51 +61,13 @@ test('projectModels prefers project models, falls back to host defaults, and kee
   assert.equal(projectModels({}, undefined), undefined);
 });
 
-async function fixture() {
+test('binding writes store only the hub and legacy config project keys are refused', async () => {
   const path = tempDir();
   const file = configFile(join(path, 'config.toml'));
-  const hub = 'demo';
-  await file.update({ hub }, { server: 'https://example.invalid' }, file.read({ hub }));
+  await file.update({ hub: 'demo' }, { server: 'https://example.invalid' }, file.read({ hub: 'demo' }));
   const service = workspaces(file);
-  const version = await service.mapProject(path, 'p', hub, await service.add(path, 'Example'));
-  const update = (patch: Partial<ProjectSettings>) => service.updateProject(path, 'p', patch, version);
-  return { service, path, version, update };
-}
-
-test('TestLoadTaskKeyRefusesNonModelKeys', async () => {
-  const { service, path, version, update } = await fixture();
-  for (const key of ['max_tokens', 'max_duration', 'params', 'by', 'skip', 'attrs']) {
-    await assert.rejects(update({ task: { models: ['pi:a'], [key]: 5 } }), new RegExp(`task\\.${key}`));
-    assert.deepEqual(service.read(path), version);
-  }
-  await update({ task: { models: ['pi:a', 'claude:b'] } });
-  assert.deepEqual(service.taskModels(path, 'p'), ['pi:a', 'claude:b']);
-});
-
-test('workspace parameters parse', async () => {
-  const { service, path, version, update } = await fixture();
-  const at = 'a'.repeat(256);
-  for (const params of [{ Image: 'x' }, { ['a'.repeat(65)]: 'x' }, { image: 'a\nb' }, { image: 'a\rb' },
-    { image: at + 'b' }, { image: '你'.repeat(86) }, { image: 3 }, 'image', {}]) {
-    await assert.rejects(update({ step: { fix: { params } } } as Partial<ProjectSettings>), /fix\.params/);
-    assert.deepEqual(service.read(path), version);
-  }
-  const step = {
-    fix: { params: { image: 'reg/img:1', aux: '', text: at } }, code: { models: ['pi:c'], params: { image: 'x' } },
-    spec: { skip: true, params: { image: 'y' } },
-  };
-  await update({ step });
-  assert.deepEqual(service.project(path, 'p')?.step, step);
-});
-
-test('human execution mode belongs to a step and excludes a skip', async () => {
-  const { service, path, version, update } = await fixture();
-  for (const merge of [{ skip: true, by: 'human' }, { by: 'lane' }, { by: true }, { by: '' },
-    { attrs: {} }, { models: ['pi:a', 'pi:a'] }, { models: ['invalid'] }, {}]) {
-    await assert.rejects(update({ step: { merge } } as Partial<ProjectSettings>), /step\.merge/);
-    assert.deepEqual(service.read(path), version);
-  }
-  await update({ step: { merge: { models: ['pi:m'], by: 'human' }, fix: { skip: true } } });
-  assert.deepEqual(service.stepSettings(path, 'p', 'merge'), { models: ['pi:m'], by: 'human' });
-  assert.equal(service.stepSettings(path, 'p', 'fix').skip, true);
+  const version = await service.mapProject(path, 'p', 'demo', await service.add(path, 'Example'));
+  assert.deepEqual(service.read(path).value?.project?.p, { hub: 'demo' });
+  await assert.rejects(file.update({ workspace: path }, { project: { p: { hub: 'demo', models: ['pi:a'] } } as never }, version), /设置 › AIHub › 项目/);
+  assert.deepEqual(service.read(path), version);
 });

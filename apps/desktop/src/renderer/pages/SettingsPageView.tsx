@@ -12,7 +12,7 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
     workstationSettings, sessionDefaults, managedConnections, usersAccess, connections,
     canCreate, openWorkspaceAdd, setTheme, signOut, refresh, newSession } = state;
   const { onRefreshSettings } = workstationSettings;
-  return <ConfigProvider settings={workstationSettings} index={workspaceIndex} reload={() => connection && void loadWorkspaces(connection.key, true)}>
+  return <ConfigProvider settings={workstationSettings}>
     <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
       onAddCell={connection && workstationSettings.onAddCell && (async input => {
         await workstationSettings.onAddCell?.(input);

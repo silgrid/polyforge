@@ -29,8 +29,6 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   await mkdir(join(factory, 'seed'), { recursive: true });
   for (const [file, data] of Object.entries(laneFiles('seed'))) await writeFile(join(factory, 'seed', file), data);
   await initializeWorkspace(factory, workspace);
-  const installs: string[] = [];
-  let failRetry = true;
   const hub = { async doRaw(method: string, path: string) {
     if (path === '/api/v1/workflows' && method === 'GET') return Buffer.from('[]');
     if (method === 'GET' && /\/versions\/\d+$/.test(path)) {
@@ -40,11 +38,6 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
     if (method === 'POST' && path.endsWith('/versions')) {
       const name = decodeURIComponent(path.split('/')[4]!);
       return Buffer.from(JSON.stringify({ name, version: 1 }));
-    }
-    if (method === 'PUT') {
-      if (path.includes('/retry') && failRetry) { failRetry = false; throw new Error('project registry offline'); }
-      installs.push(path);
-      return Buffer.from('{}');
     }
     throw new Error(`unexpected hub request ${method} ${path}`);
   } };
@@ -141,9 +134,9 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.deepEqual(mobileRead.body.files, laneFiles('seed'));
   const files = laneFiles('demo');
   const forbidden: [string, string, unknown?][] = [
-    ['GET', '/api/lanes/seeds'], ['GET', '/api/lanes/catalog'],
+    ['GET', '/api/lanes/seeds'],
     ['POST', '/api/lanes/remove', { name: 'demo' }],
-    ['POST', '/api/lanes/publish', { name: 'demo' }], ['POST', '/api/lanes/install', { name: 'demo', version: 1 }],
+    ['POST', '/api/lanes/publish', { name: 'demo' }],
     ['POST', '/api/lanes/builtin', { name: 'seed' }],
     ['GET', '/api/lanes/copies'], ['POST', '/api/lanes/copies', { kind: 'new', name: 'copy' }],
     ['GET', '/api/lanes/copies/wf_0000000000000000'], ['PUT', '/api/lanes/copies/wf_0000000000000000', { path: 'LANE.md', content: 'x' }],
@@ -215,20 +208,11 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.equal((await request('GET', `/api/lanes/copies/${copy.id}?${selectionQs}`, undefined, cookie)).status, 404);
   assert.equal((await lanes.installBuiltin('seed', { seedHash: seed.hash, expect: 'absent' })).name, 'seed');
   assert.deepEqual((await lanes.seeds()).map(row => [row.name, row.status]), [['seed', 'installed']]);
-  assert.deepEqual(await lanes.catalog(), []);
   const clone = await lanes.openCopy({ kind: 'clone', name: 'demo-clone', source: 'seed' });
   assert.equal(clone.kind, 'clone');
   await lanes.writeCopy(clone.id, { path: 'do.md', content: 'clone do\n' });
   await lanes.saveCopy(clone.id);
   assert.deepEqual(await lanes.publish('demo-clone'), { name: 'demo-clone', version: 1 });
-  assert.deepEqual(await lanes.install('copy', 1), { name: 'copy', version: 1, registered: true });
-  assert.equal((await lanes.read('copy')).header.lane, 'copy');
-  const failedInstall = await request('POST', `/api/lanes/install?${selectionQs}`, { name: 'retry', version: 1 }, cookie);
-  assert.deepEqual([failedInstall.status, failedInstall.body.code, failedInstall.body.ok], [502, 'lane-unavailable', false]);
-  assert.match(failedInstall.body.error, /project registration failed/);
-  assert.equal((await lanes.read('retry')).header.lane, 'retry');
-  assert.deepEqual(await lanes.install('retry', 1), { name: 'retry', version: 1, registered: true });
-  assert.deepEqual(installs, ['/api/v1/projects/sample/workflow-installs/copy', '/api/v1/projects/sample/workflow-installs/retry']);
   for (const bad of [{ ...selection, workspace: root }, { ...selection, project: 'other' }, { ...selection, profile: 'other' }]) assert.equal((await request('GET', `/api/lanes?${new URLSearchParams(bad)}`, undefined, cookie)).status, 403);
   assert.equal((await request('GET', '/api/lanes', undefined, cookie)).status, 400);
 });

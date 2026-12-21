@@ -11,7 +11,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import type { HubHandler } from '../../../../conformance/doctor-station.mts';
 export { fakeStation, type HubHandler, type Seen, type Station, type StationOptions } from '../../../../conformance/doctor-station.mts';
 import { tmpdir } from 'node:os';
-import { configFile, type ProjectSettings } from '@polyforge/settings';
 import { join } from 'node:path';
 import { runPf } from '../../../../conformance/doctor-runner.mts';
 export { runPf };
@@ -128,11 +127,6 @@ export interface Machine {
   ws: Record<string, string>;
 }
 
-export async function setProject(m: Machine, settings: Partial<ProjectSettings>) {
-  const f = configFile(m.cfgPath), section = { workspace: m.ws.polyforge! };
-  await f.update(section, { project: { polyforge: { hub: 'default', ...settings } } }, f.read(section));
-}
-
 export function twoHubs(socket: string, wsD: string, wsA: string) {
   return `[host]
 socket = "${socket}"
@@ -144,10 +138,10 @@ server = "http://a.invalid"
 api_key = "ka"
 [workspace."${wsD}"]
 name = "wsd"
-project.dproj = { hub = "default", memory_policy = { record = ["r"] } }
+project.dproj = { hub = "default" }
 [workspace."${wsA}"]
 name = "wsa"
-project.aproj = { hub = "alpha", memory_policy = { record = ["r"] } }
+project.aproj = { hub = "alpha" }
 `;
 }
 

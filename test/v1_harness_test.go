@@ -989,10 +989,10 @@ func (d *v1Daemon) configPath() string {
 	}
 	hub := fixtureHub(server, key)
 	hub["machine_id"] = d.machineID
-	project := map[string]any{"hub": "default"}
 	if d.autoStart {
-		project["butler"] = map[string]any{"auto_start": true}
+		fixtureProjectSettings(d.t, d.inst, v1Project, map[string]any{"butler": map[string]any{"auto_run": true}})
 	}
+	project := map[string]any{"hub": "default"}
 	d.config = fixtureConfig(d.t, "", host, map[string]map[string]any{"default": hub},
 		map[string]map[string]any{d.workspace: {"project": map[string]any{v1Project: project}}})
 	return d.config

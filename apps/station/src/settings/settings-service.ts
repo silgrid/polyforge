@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { access, open, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { hubNamePattern, object as record, nameProviders, readCandidate, type Catalog } from '@polyforge/contract';
+import { hubNamePattern, object as record, nameProviders, parseProjectSettings, readCandidate, type Catalog, type ProjectSettings } from '@polyforge/contract';
 import { failureReport, PfRefusal, pfStatus, readFailure, settled, type Pf } from '@polyforge/contract/host';
 import { engineTextPrefix } from '@polyforge/execution';
 import { cellSettings, cellsAddIssue, cellsFrom, configUnavailable, hubs } from '@polyforge/hub';
@@ -170,9 +170,9 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
       canWriteCells: !!cells && !!config, canAddCells: !issues.cellAdd, ...piSettings(catalog, piResult?.state), harnessCatalogs, piAuthorizations };
   }
 
-  /** A hub or project section's locked write, with the reload that confirms it. */
+  /** A hub section's locked write, with the reload that confirms it. */
   async function editSection(input: Data) {
-    const { kind, cas, id, path, name } = input;
+    const { kind, cas, id } = input;
     const patch = record(input.patch);
     if (!patch || !Object.keys(patch).length || !text(cas)) throw new HttpError(400, '配置字段或值无效。');
     const keys = Object.keys(patch);
@@ -185,16 +185,10 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
       await save(() => connections.update(id, patch as Record<string, never>, { cas }));
       profile = id;
     } else {
-      if (Object.keys(input).length !== 5 || !text(path, 4096) || !text(name) || keys.includes('hub')) {
-        throw new HttpError(400, '配置字段或值无效。');
-      }
-      const ws = readConfigured(() => spaces.read(path));
-      if (cas !== ws.cas || !ws.value?.project?.[name]) conflict();
-      const saved = await save(() => spaces.updateProject(path, name, patch, { cas }));
-      profile = saved.value!.project![name].hub;
+      throw new HttpError(400, '配置字段或值无效。');
     }
     await reload(pf, cwd, profile).catch(() => conflict('配置已写入，但无法确认已生效。'));
-    return { kind: kind === 'hub' ? 'hub' : 'project' } as const;
+    return { kind: 'hub' } as const;
   }
 
   let reading: ReturnType<typeof read> | undefined;
@@ -210,7 +204,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
         let result;
         if (kind === 'tier' || kind === 'host-capacity' || kind === 'host-timeout') result = await writes.writeHost(input);
         else if (kind === 'host') result = await writes.editHost(input);
-        else if (kind === 'hub' || kind === 'project') result = await editSection(input);
+        else if (kind === 'hub') result = await editSection(input);
         else if (kind === 'cell-limit') result = await cellWrites.writeLimit(input, verify);
         else if (kind === 'cell-add' || kind === 'cell-rotate-key' || kind === 'cell-server' || kind === 'cell-remove') {
           try { result = await cellWrites.changeConnection(input, verify, signal); }
@@ -243,6 +237,11 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
         const ws = spaces.resolve(cwd);
         const lanes = await inspectLanes(factory, ws?.path ?? '');
         const chain = file.read('host').value.default_models;
+        const projects: ProjectSettings[] = [];
+        for (const [project, binding] of Object.entries(ws?.projects ?? {})) {
+          const record = await pf.hub('project settings', { profile: binding.hub, cwd }, ctx => ctx.hub.getProjectSettings(project), { timeoutMs: readTimeoutMs });
+          projects.push(parseProjectSettings(record.settings));
+        }
         return new Map(ids.map(id => {
           const names = (list?: string[]) => list?.some(candidate => {
             const read = readCandidate(candidate, { strict: false });
@@ -253,7 +252,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
           for (const { name, header } of lanes) {
             if (!header) continue;
             for (const step of header.steps) {
-              if (Object.values(ws?.projects ?? {}).some(p => names(p.step?.[step.id]?.models ?? p.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
+              if (projects.some(p => names(p.step?.[step.id]?.models ?? p.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
             }
           }
           return [id, [...references]] as const;

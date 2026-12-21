@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { configFile } from '@polyforge/settings';
-import { workspaces } from '@polyforge/workspace';
+import { taskModels } from '@polyforge/workspace';
 import { ReportsDirName, StuckError } from '@polyforge/session/service';
 import { T, World, waitFor } from './fixtures.ts';
 
@@ -41,15 +40,8 @@ test('red-green: one enqueue spawns exactly one analysis task, and its completio
 test('each task inherits its supervision windows and reports a stuck attempt', T, async () => {
   const w = await new World({ manager: 'production', limits: { silenceMs: 7 * 60_000, toolMs: 11 * 60_000 } }).start();
   try {
-    const file = configFile(join(w.root, 'config.toml'));
-    const section = { workspace: w.ws };
     const candidates = ['pi:w72/first', 'pi:w72/second'];
-    await file.update({ hub: 'local' }, { server: 'https://fixture.invalid' }, file.read({ hub: 'local' }));
-    await file.update(section, { name: 'fixture', project: {
-      proj: { hub: 'local', models: ['claude:project'], task: { models: candidates } },
-      other: { hub: 'local', task: { models: ['claude:unrelated'] } },
-    } }, file.read(section));
-    w.candidates = workspaces(file).taskModels(w.ws, 'proj')!;
+    w.candidates = taskModels({ models: ['claude:project'], task: { models: candidates } }, undefined)!;
     let proceed!: () => void;
     const gate = new Promise<void>((r) => (proceed = r));
     w.runner.custom = async (signal, _spec, n) => {

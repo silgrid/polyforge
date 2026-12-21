@@ -1,7 +1,7 @@
 // Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,15 @@ const CUT_ROWS: [string, string][] = [
 const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
 const methodPath = (k: string) => k.slice(k.indexOf(' ') + 1);
 
+async function settingsHub(t: Parameters<typeof recordingHub>[0], settings: Record<string, Record<string, unknown>>) {
+  return recordingHub(t, ({ uri }) => {
+    const match = /^\/api\/v1\/projects\/([^/]+)$/.exec(uri);
+    if (!match) return { status: 200, body: '{}' };
+    const name = match[1]!;
+    return { status: 200, body: JSON.stringify({ id: name, name, status: 'active', settings: settings[name] ?? {}, settings_rev: 1 }) };
+  });
+}
+
 interface World {
   dir: string;
   file: ConfigFile;
@@ -107,7 +116,7 @@ interface World {
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
 }
 
-async function world(start = true, server = 'http://127.0.0.1:9', pending: Record<string, Record<string, unknown>> = {}): Promise<World> {
+async function world(start = true, server = 'http://127.0.0.1:9', alphaServer = 'http://127.0.0.1:8'): Promise<World> {
   const dir = await mkdtemp(join(tmpdir(), 'pf-routes-'));
   const home = join(dir, 'home');
   const conf = join(dir, 'conf');
@@ -116,7 +125,7 @@ async function world(start = true, server = 'http://127.0.0.1:9', pending: Recor
   await mkdir(conf, { recursive: true });
   await mkdir(workspace, { recursive: true });
   const file = configFile(join(conf, 'config.toml'));
-  for (const [hub, url] of [['default', server], ['alpha', 'http://127.0.0.1:8']] as const) {
+  for (const [hub, url] of [['default', server], ['alpha', alphaServer]] as const) {
     await file.update({ hub }, { server: url, api_key: `k-${hub}` }, file.read({ hub }));
   }
   await file.update({ workspace }, { name: 'ws', project: { p: { hub: 'default' } } }, file.read({ workspace }));
@@ -126,14 +135,6 @@ async function world(start = true, server = 'http://127.0.0.1:9', pending: Recor
     '--api-key', 'k-routes', '--machine-id', 'm-routes', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
-  if (Object.keys(pending).length) {
-    const imports = join(dir, 'data', 'imports');
-    await mkdir(imports, { recursive: true });
-    await writeFile(join(imports, 'project-settings-test.json'), JSON.stringify({ pending: Object.entries(pending).map(([key, settings]) => {
-      const [hub, project] = key.split('/');
-      return { hub, project, workspace, settings };
-    }) }));
-  }
   const opts = { env, home, cwd: dir, log: () => {} };
   const services = headless(launch, opts);
   const engine = await createEngine(launch, opts, services);
@@ -243,7 +244,9 @@ test('GET /status: the Host aggregate without a profile (and for an agent), the 
 });
 
 test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {
-  const w = await world(true, 'http://127.0.0.1:9', { 'default/p': {}, 'alpha/q': { butler: { auto_run: true } } });
+  const defaultHub = await settingsHub(t, { p: {} });
+  const alphaHub = await settingsHub(t, { q: { butler: { auto_run: true } } });
+  const w = await world(true, defaultHub.url, alphaHub.url);
   t.after(() => dispose(w));
   const auto = async (profile = '') => (await w.call('GET', '/status', user(profile))).json().auto;
   assert.equal(await auto(), false);
@@ -306,7 +309,8 @@ test('host and per-hub ceilings reload from their own sections without an ops wr
 });
 
 test('mapping reload lists the new project butler before any submission and keeps existing drivers', T, async t => {
-  const w = await world(true, 'http://127.0.0.1:9', { 'default/p': {}, 'default/q': {} });
+  const hub = await settingsHub(t, { p: {}, q: {} });
+  const w = await world(true, hub.url);
   t.after(() => dispose(w));
   const { projects } = w.services.hub('default');
   const original = projects.rows.get('p');
@@ -376,7 +380,7 @@ test('another method on status or reload is ServeMux\'s 405 with Allow; an unkno
   }
 });
 
-test('manual pull and schedules are absent for users and agents; auto_start is unchanged', T, async () => {
+test('manual pull and schedules are absent for users and agents; project automation stays off', T, async () => {
   const w = await world();
   try {
     assert.equal((await w.call('GET', '/status', user())).json().auto, false, 'no pull yet');

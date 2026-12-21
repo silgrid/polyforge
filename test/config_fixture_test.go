@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,9 +152,30 @@ func fixtureProject(t *testing.T, path, ws, project string, value map[string]any
 	return fixtureUpdate(t, path, section, map[string]any{"project": entries}, cas)
 }
 
+func fixtureProjectSettings(t *testing.T, inst *v1Install, project string, settings map[string]any) {
+	t.Helper()
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	raw, err := inst.client.GetProject(project)
+	if err != nil {
+		t.Fatalf("read project %s for settings: %v", project, err)
+	}
+	var row struct {
+		SettingsRev int `json:"settings_rev"`
+	}
+	if err := json.Unmarshal(raw, &row); err != nil {
+		t.Fatalf("decode project %s settings_rev: %v", project, err)
+	}
+	if err := inst.client.Do("PUT", "/api/v1/projects/"+url.PathEscape(project)+"/settings",
+		map[string]any{"settings": settings, "expected_rev": row.SettingsRev}, nil); err != nil {
+		t.Fatalf("write project %s settings: %v", project, err)
+	}
+}
+
 func setFixtureProject(t *testing.T, d *v1Daemon, project map[string]any) {
 	t.Helper()
-	w079Project(t, d.configPath(), d.workspace, v1Project, project)
+	fixtureProjectSettings(t, d.inst, v1Project, project)
 }
 
 func stepModels(step string, models ...string) map[string]any {
@@ -216,18 +238,26 @@ func TestMappingFixtureUsesHostHubAndProjectSections(t *testing.T) {
 	if before["name"] != filepath.Base(other) {
 		t.Fatal("missing workspace name")
 	}
-	if err := fixtureProject(t, path, other, "e2e", map[string]any{"models": []string{"pi:fixture-gateway/model-a"}}); err != nil {
+	if err := fixtureProject(t, path, other, "added", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
 	after, next := fixtureSection(t, path, section)
 	projects := after["project"].(map[string]any)
-	updated := projects["e2e"].(map[string]any)
-	if next == prior || updated["hub"] != "second" || updated["models"].([]any)[0] != "pi:fixture-gateway/model-a" || projects["sibling"].(map[string]any)["hub"] != "second" {
+	updated := projects["added"].(map[string]any)
+	if next == prior || updated["hub"] != "default" || len(updated) != 1 || projects["sibling"].(map[string]any)["hub"] != "second" || projects["e2e"].(map[string]any)["hub"] != "second" {
 		t.Fatalf("project update lost its mapping or sibling: %v", projects)
+	}
+	if err := fixtureProject(t, path, other, "e2e", nil); err != nil {
+		t.Fatal(err)
+	}
+	removed, _ := fixtureSection(t, path, section)
+	removedProjects := removed["project"].(map[string]any)
+	if _, ok := removedProjects["e2e"]; ok || removedProjects["sibling"].(map[string]any)["hub"] != "second" || removedProjects["added"].(map[string]any)["hub"] != "default" {
+		t.Fatalf("project removal lost its sibling: %v", removedProjects)
 	}
 	first, _ := fixtureSection(t, path, map[string]string{"workspace": ws})
 	unchanged := first["project"].(map[string]any)["e2e"].(map[string]any)
-	if unchanged["hub"] != "default" || unchanged["models"] != nil {
+	if unchanged["hub"] != "default" || len(unchanged) != 1 {
 		t.Fatal("same-named project on the default hub changed")
 	}
 	if err := fixtureUpdate(t, path, "host", map[string]any{"max_jobs": 2}, cas); err != nil {

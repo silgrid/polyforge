@@ -11,6 +11,7 @@ import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrent
 import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { initializeWorkspace } from '@polyforge/workflow';
 import { pfConcurrency } from '@polyforge/contract/host';
+import { ok } from '../station-fake.ts';
 import { offlinePf as disconnected } from '../../src/assemble.ts';
 import { withRegistry } from '../../src/assemble.ts';
 const offlinePf = () => withRegistry(disconnected());
@@ -47,7 +48,7 @@ async function setup(context: TestContext) {
 /** A configuration write's station request: its reload. */
 const reloads = (seen: readonly string[]) => seen.filter(line => line.includes('POST /config/reload'));
 
-test('the settings page shares section CAS with the host, connection and project editors', async t => {
+test('the settings page shares section CAS with the host and connection editors', async t => {
   const { service, configDir, cwd, trace, hostFile } = await setup(t);
   await writeFile(join(configDir, 'config.toml'), `[host]
 max_jobs = 5
@@ -64,32 +65,15 @@ hub = "default"
   assert.doesNotMatch(JSON.stringify(before), /fixture-private|api_key/);
   const host = { kind: 'host', patch: { agent_language: 'en' }, cas: before.config.host.cas };
   const hub = { kind: 'hub', id: 'default', patch: { heartbeat_every: '1m' }, cas: before.config.hub.default.cas };
-  const project = { kind: 'project', path: cwd, name: 'docs', patch: { step: { verify: { skip: true } } }, cas: before.config.workspace[cwd].cas };
-  const original = await hostFile();
-  const requests = reloads(trace());
-  for (const [review, field] of [
-    [{ skip: true, by: 'human' }, 'review'], [{ by: 'private-value' }, 'review.by'], [{ skip: 'private-value' }, 'review.skip'],
-  ] as const) {
-    await assert.rejects(service.write({ ...project, patch: { step: { review } } }, verify), (error: Error & { status: number }) => {
-      assert.equal(error.status, 400);
-      assert.ok(error.message.includes(`project.docs.step.${field}`), error.message);
-      assert.doesNotMatch(error.message, /private-value|fixture-private/);
-      return true;
-    });
-    assert.equal(await hostFile(), original);
-    assert.deepEqual(reloads(trace()), requests);
-  }
-  for (const input of [host, hub, project]) {
+  for (const input of [host, hub]) {
     assert.deepEqual(await service.write(input, verify), { kind: input.kind });
     await assert.rejects(service.write(input, verify), { status: 409 });
   }
-  for (const input of [{ ...hub, patch: { api_key: 'hidden' } }, { ...project, patch: { hub: 'other' } }]) {
-    await assert.rejects(service.write(input, verify), { status: 400 });
-  }
+  await assert.rejects(service.write({ ...hub, patch: { api_key: 'hidden' } }, verify), { status: 400 });
   const { config } = await service.read(verify);
   assert.equal(config?.host.value.agent_language, 'en');
   assert.equal(config?.hub.default.value?.heartbeat_every, '1m');
-  assert.equal(config?.workspace[cwd].value?.project?.docs.step?.verify.skip, true);
+  assert.deepEqual(config?.workspace[cwd].value?.project?.docs, { hub: 'default' });
   assert.match(await readFile(join(configDir, 'config.toml'), 'utf8'), /fixture-private/);
 });
 const verify = () => {};
@@ -213,13 +197,13 @@ test('a Cell model credential source write is no settings kind', async context =
 test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
   const { cwd, service, trace, station, configDir } = await setup(context);
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
-  await appendFile(join(configDir, 'config.toml'), 'step.collect.models = ["pi:fixture/swift:high"]\n');
+  station.hub('GET', '/api/v1/projects/docs', ok({ id: 'docs', name: 'docs', status: 'active', settings: { step: { collect: { models: ['pi:fixture/swift:high'] } } }, settings_rev: 1 }));
   await initializeWorkspace(join(import.meta.dirname, '../../../../workflows'), cwd);
   await mkdir(join(cwd, '.polyforge/workflows/broken'), { recursive: true });
   await writeFile(join(cwd, '.polyforge/workflows/broken/LANE.md'), 'not a lane');
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
     ['swift', ['主机默认回退链', 'Workflow integrate · 步骤 collect']], ['swift:high', []], ['other', []]]));
-  assert.deepEqual([...trace()].sort(), ['|GET /status']);
+  assert.deepEqual([...trace()].sort(), ['default|GET /aihub/api/v1/projects/docs', '|GET /status']);
   assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
   station.state({ limit: 2, tiers: { default: ['claude:swift', 'pi:swift:low'] } });
   assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['主机默认回退链']]]));

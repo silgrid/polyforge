@@ -1,15 +1,15 @@
 import { matchWorkspace, type LaneHeader, type ProjectSettings as ContractProjectSettings } from '@polyforge/contract';
 import { ConfigConflict, resolvePath } from '@polyforge/settings';
 import type {
-  ConfigFile, Patch, ProjectSettings, Snapshot, StepSettings, Version, WorkspaceSection,
+  ConfigFile, Patch, ProjectBinding, ProjectSettings, Snapshot, Version, WorkspaceSection,
 } from '@polyforge/settings';
 
-export type { Patch, ProjectSettings, Snapshot, StepSettings, Version, WorkspaceSection };
+export type { Patch, ProjectBinding, ProjectSettings, Snapshot, Version, WorkspaceSection };
 export interface Workspace {
   path: string;
   name: string;
   disabled: boolean;
-  projects: Record<string, ProjectSettings>;
+  projects: Record<string, ProjectBinding>;
 }
 
 export function projectModels(project: Pick<ContractProjectSettings, 'models'>, defaultModels?: string[]) {
@@ -37,10 +37,6 @@ export function staleKeys(projects: Record<string, ContractProjectSettings>, hea
     }
   }
   return stale.sort();
-}
-
-function active(ws: WorkspaceSection | undefined, name: string) {
-  if (!ws?.disabled && ws?.project && Object.hasOwn(ws.project, name)) return ws.project[name];
 }
 
 export function workspaces(file: ConfigFile) {
@@ -77,35 +73,8 @@ export function workspaces(file: ConfigFile) {
     return update(path, { project }, version);
   }
 
-  async function updateProject(path: string, name: string, patch: Patch<Omit<ProjectSettings, 'hub'>>, version: Version) {
-    const project = projects(path, version);
-    if (!Object.hasOwn(project, name)) throw new Error('项目未绑定。');
-    if (Object.hasOwn(patch, 'hub')) throw new Error('请通过工作空间绑定修改 AIHub。');
-    for (const [key, value] of Object.entries(patch)) {
-      if (value === null) Reflect.deleteProperty(project[name], key);
-      else Reflect.set(project[name], key, value);
-    }
-    return update(path, { project }, version);
-  }
-
-  function defaults(path: string, name: string) {
-    const project = active(read(path).value, name);
-    if (!project) throw new Error('工作空间已停用或项目未绑定。');
-    return { project, models: file.read('host').value.default_models };
-  }
-
-  function stepSettings(path: string, name: string, step: string): StepSettings {
-    const { project, models } = defaults(path, name);
-    return { models: projectModels(project, models), ...project.step?.[step] };
-  }
-
   return {
-    list, read, add, mapProject, updateProject, stepSettings,
-    project: (path: string, name: string) => active(read(path).value, name),
-    taskModels(path: string, name: string) {
-      const { project, models } = defaults(path, name);
-      return taskModels(project, models);
-    },
+    list, read, add, mapProject,
     rename: (path: string, name: string, version: Version) => update(path, { name }, version),
     setDisabled: (path: string, disabled: boolean, version: Version) => update(path, { disabled }, version),
     remove: (workspace: string, version: Version) => file.update({ workspace }, null, version),

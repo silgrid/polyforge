@@ -38,7 +38,7 @@ test('project settings route reads, validates, forwards with expected_rev and re
   assert.deepEqual(f.seen, [['GET', 'demo']]);
 
   const written = await f.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
-    headers: { origin }, body: { settings: { models: ['pi:next'], butler: { auto_start: true } }, expected_rev: 2 } });
+    headers: { origin }, body: { settings: { models: ['pi:next'], butler: { auto_run: true } }, expected_rev: 2 } });
   assert.equal(written.status, 200);
   assert.deepEqual(written.body, { settings: { models: ['pi:next'], butler: { auto_run: true } }, settings_rev: 3 });
   assert.deepEqual(f.seen.slice(1), [['PUT', 'demo', { settings: { models: ['pi:next'], butler: { auto_run: true } }, expected_rev: 2 }]]);
@@ -54,6 +54,9 @@ test('project settings route rejects invalid settings locally and passes AIHub c
   const bad = await invalid.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
     headers: { origin }, body: { settings: { models: ['bad'] }, expected_rev: 2 } });
   assert.equal(bad.status, 400);
+  const legacy = await invalid.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
+    headers: { origin }, body: { settings: { butler: { auto_start: true } }, expected_rev: 2 } });
+  assert.equal(legacy.status, 400);
   assert.deepEqual(invalid.seen, []);
   const stale = await fixture(t, { stale: true });
   const conflict = await stale.served.raw('/api/projects/default/demo/settings', { method: 'PUT',

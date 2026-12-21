@@ -288,7 +288,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         if (failure.code === 'DAEMON-414') {
           log(`${hub}/${project}: ${errorText(failure)}`);
           // Only a same-workspace edit can leave frozen runs with this driver.
-          if (old?.pair.workspace === cwd) continue;
+          if (old?.pair.workspace === cwd) { await old.refresh(); continue; }
         } else if (failure.code !== 'DAEMON-412') throw failure;
       }
       if (config && old?.key === driverKey(cwd, config)) { await old.refresh(); continue; }

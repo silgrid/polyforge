@@ -2,12 +2,10 @@
 package test
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -38,36 +36,24 @@ func checkMergePolicy(t *testing.T, key string) {
 	if code, _ := h.call(t, "POST", "/api/web-auth", map[string]any{"password": "policy-fixture"}); code != 200 {
 		t.Fatalf("settings login HTTP %d", code)
 	}
-	cfg := d.configPath()
-	section := map[string]string{"workspace": d.workspace}
-	read := func() (map[string]any, string) {
+	read := func() (map[string]any, float64) {
 		t.Helper()
-		code, page := h.call(t, "GET", "/api/settings", nil)
-		if code != 200 || page["canWriteCells"] != true {
-			t.Fatalf("settings not writable: HTTP %d", code)
+		code, page := h.call(t, "GET", "/api/projects/default/"+v1Project+"/settings", nil)
+		if code != 200 {
+			t.Fatalf("read project settings: HTTP %d %v", code, page)
 		}
-		config, _ := page["config"].(map[string]any)
-		spaces, _ := config["workspace"].(map[string]any)
-		snapshot, _ := spaces[d.workspace].(map[string]any)
-		disk, cas := fixtureSection(t, cfg, section)
-		if cas == "" || snapshot["cas"] != cas || !reflect.DeepEqual(snapshot["value"], disk) {
-			t.Fatal("settings page and persisted workspace disagree")
-		}
-		projects := disk["project"].(map[string]any)
-		return projects[v1Project].(map[string]any), cas
+		settings, _ := page["settings"].(map[string]any)
+		rev, _ := page["settings_rev"].(float64)
+		return settings, rev
 	}
-	write := func(cas string, steps map[string]any, want int, diagnostic string) {
+	write := func(rev float64, steps map[string]any, want int, diagnostic string) {
 		t.Helper()
-		before := w22Read(t, cfg)
-		code, body := h.call(t, "POST", "/api/settings/config", map[string]any{
-			"kind": "project", "path": d.workspace, "name": v1Project, "cas": cas, "patch": w079Steps(steps),
+		code, body := h.call(t, "PUT", "/api/projects/default/"+v1Project+"/settings", map[string]any{
+			"settings": map[string]any{"step": steps}, "expected_rev": rev,
 		})
-		if want != 200 && !bytes.Equal(before, w22Read(t, cfg)) {
-			t.Fatal("refused write changed config.toml")
-		}
 		raw, err := json.Marshal(body)
-		if err != nil || code != want || !strings.Contains(string(raw), diagnostic) || want == 200 && body["kind"] != "project" {
-			t.Fatalf("project %s write: HTTP %d, want %d with %q", key, code, want, diagnostic)
+		if err != nil || code != want || !strings.Contains(string(raw), diagnostic) {
+			t.Fatalf("project %s write: HTTP %d, want %d with %q (body %s)", key, code, want, diagnostic, raw)
 		}
 	}
 	by, skip := map[string]any{"by": "human"}, map[string]any{"skip": true}
@@ -78,16 +64,13 @@ func checkMergePolicy(t *testing.T, key string) {
 	_, initial := read()
 	write(initial, map[string]any{"review": review}, 200, "")
 	_, current := read()
-	write(current, map[string]any{"review": map[string]any{"skip": true, "by": "human"}}, 400, "project.e2e.step.review")
-	write(current, map[string]any{"review": map[string]any{key: wrong}}, 400, "project.e2e.step.review."+key)
+	write(current, map[string]any{"review": map[string]any{"skip": true, "by": "human"}}, 400, "settings.step.review")
+	write(current, map[string]any{"review": map[string]any{key: wrong}}, 400, "settings.step.review."+key)
 	steps := map[string]any{"review": review, "merge": policy}
-	write(initial, steps, 409, "")
+	write(initial, steps, 409, "settings_rev")
 	write(current, steps, 200, "")
 	saved, final := read()
 	if current == final || !reflect.DeepEqual(saved["step"], steps) {
 		t.Fatalf("wrong persisted policies: %v", saved["step"])
-	}
-	if info, err := os.Stat(cfg); err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("config.toml permissions: %v (%v)", info, err)
 	}
 }

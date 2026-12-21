@@ -687,7 +687,7 @@ export function createFixture({ tls, assets } = {}) {
       spaces.initFailures--;
       return { ok: false, profile, error: spaces.initError };
     }
-    return { ok: true, profile, notesFile: 'AGENTS.md', memoryPolicy: profile ? 'inserted' : 'unmapped' };
+    return { ok: true, profile, notesFile: 'AGENTS.md', memoryPolicy: profile ? 'unchanged' : 'unmapped' };
   }
   // Like the workstation (workspaces.ts conflictsOf): the projects Cell `profile` maps to a directory other than `path`.
   function conflictsOf(path, profile, projects) {

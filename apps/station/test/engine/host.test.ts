@@ -122,7 +122,7 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
   }
 });
 
-test('the default config supplies host limits and project automation; explicit launch bounds win', T, async () => {
+test('an imported legacy project settings file enables project automation while explicit launch bounds win', T, async () => {
   const w = await world();
   const original = await readFile(w.config, 'utf8');
   await writeFile(w.config, `[host]

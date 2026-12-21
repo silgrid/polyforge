@@ -3,7 +3,6 @@
 // whose directory the workstation has not registered. 「＋ 添加工作空间」 at the list's end opens the sidebar's dialog
 // over 设置. A workspace reads as its host path.
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { newProjectName, takenProjects } from '@polyforge/contract';
 import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex } from '@polyforge/contract';
 import type { BindingResult, ProjectCandidates } from '@polyforge/contract';
@@ -63,13 +62,11 @@ const nameProblem = (value: string) => !value ? '请填写名称。' : value.len
  * 工作空间: the list (240 px) and the selected workspace. `selected` is a workspace path or 'unregistered'; the first
  * enabled workspace shows until one is picked. 刷新 at the page head reads the whole index again (K20).
  */
-export function WorkspacesTab({ props, selected, onSelect, navigate, section, workspaceSection, createProject }: {
+export function WorkspacesTab({ props, selected, onSelect, navigate, section, createProject }: {
   props: WorkspacesPageProps; selected?: string; onSelect: (selection: string | undefined) => void;
   /** The section 设置 opened at (openSettings' `section`): a desktop shows the tab holding it. */
   section?: string;
   navigate: Navigate;
-  /** The workspace's config editor section (the composition's ConfigSections), on its 项目绑定 tab. */
-  workspaceSection?: (path: string) => ReactNode;
   /** Makes a project in a Cell's AIHub (ui/hub's projects client), for 「新建项目并绑定」. */
   createProject?: (profile: string, name: string) => Promise<unknown>;
 }) {
@@ -88,7 +85,7 @@ export function WorkspacesTab({ props, selected, onSelect, navigate, section, wo
       <section className="pf-settings-detail" aria-label="工作空间详情" hidden={level.list}>
         {shown === 'unregistered' ? <UnregisteredMappings props={props} />
           : shown && <WorkspaceDetail key={shown} props={props} path={shown} navigate={navigate} section={section}
-            workspaceSection={workspaceSection} createProject={createProject}
+            createProject={createProject}
             onDeleted={() => { onSelect(undefined); level.close(); }} />}
       </section>
     </div>
@@ -137,9 +134,9 @@ const workspaceTabs = [
 ] as const satisfies readonly PageTab<string>[];
 
 /** One workspace, edited in place; `onDeleted` after it is deregistered. `section`: the one it opens at (a desktop shows its tab). */
-export function WorkspaceDetail({ props, path, navigate, onDeleted, section, workspaceSection, createProject }: {
+export function WorkspaceDetail({ props, path, navigate, onDeleted, section, createProject }: {
   props: WorkspacesPageProps; path: string; navigate: Navigate; onDeleted?: () => void; section?: string;
-  workspaceSection?: (path: string) => ReactNode; createProject?: (profile: string, name: string) => Promise<unknown>;
+  createProject?: (profile: string, name: string) => Promise<unknown>;
 }) {
   const index = props.workspaces;
   const workspace = index?.workspaces.find(item => item.path === path);
@@ -177,13 +174,12 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, wor
         <Empty>暂无可用的 AIHub。</Empty>
         <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>
       </>}
-      {workspaceSection?.(workspace.path)}
     </Section>
     </div>
     <div role="tabpanel" hidden={tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
     {props.onDeregisterWorkspace && <Section title="注销">
-      <Row label="注销工作空间" help="移除登记和项目配置；文件保留，会话变为只读历史。">
+      <Row label="注销工作空间" help="移除登记和项目映射；目录和文件保留，会话变为只读历史。">
         <Button size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
       </Row>
     </Section>}
@@ -195,7 +191,7 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, wor
 
 /**
  * Maintenance runs once per AIHub the workspace maps (none: once without
- * one), rebuilding the workspace's notes and adding a mapped project's memory policy. The button stays off until every
+ * one), rebuilding the workspace's notes. The button stays off until every
  * run answered; each failed run offers its own retry.
  */
 function Maintenance({ props, workspace }: { props: WorkspacesPageProps; workspace: Workspace }) {
@@ -217,7 +213,7 @@ function Maintenance({ props, workspace }: { props: WorkspacesPageProps; workspa
     setRunning(undefined);
   }
   return <Section title="维护" id="maintenance">
-    <Row label="重新初始化" help="重建工作空间说明，并为已配置的项目补写记忆策略。">
+    <Row label="重新初始化" help="重建工作空间说明。">
       <Button size="small" disabled={!onInitWorkspace || running !== undefined} onClick={() => void run()}>
         {running !== undefined ? `正在初始化（${running + 1}/${profiles.length}）…` : '重新初始化'}</Button>
     </Row>
@@ -452,7 +448,7 @@ function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
     <Button kind="primary" type="submit" disabled={action.pending}>{action.pending ? '正在注销…' : '注销'}</Button>
   </>}>
     <p>注销工作空间 <strong>{workspace.name}</strong>（<code>{workspace.path}</code>）？</p>
-    <p>移除登记、项目映射和记忆策略；目录和文件都保留，会话变为只读历史。</p>
+    <p>移除登记和项目映射；目录和文件都保留，会话变为只读历史。</p>
     {action.error && <p className="pf-settings-error" role="alert" style={{ whiteSpace: 'pre-line' }}>{action.error}</p>}
   </Dialog>;
 }

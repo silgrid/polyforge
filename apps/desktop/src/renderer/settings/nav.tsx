@@ -15,7 +15,7 @@ import { adminCells } from '@polyforge/ui/hub';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { SettingsButler } from '@polyforge/ui/execution';
-import { HubSection, WorkspaceSection } from '../pages/ConfigSections.tsx';
+import { HubSection } from '../pages/ConfigSections.tsx';
 import { onPhone } from '@polyforge/ui/kit/browser';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import type { SettingsScope } from '@polyforge/ui/kit/components';
@@ -58,7 +58,6 @@ const polyforgeExtras = {
     props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void;
     navigate: (page: SettingsPage, target?: SettingsTarget) => void; section?: string;
   }) => <WorkspacesTab props={props} selected={selected} onSelect={onSelect} navigate={navigate} section={section}
-    workspaceSection={path => <WorkspaceSection path={path} />}
     createProject={(profile, name) => writeProject({ action: 'create', profile, name })} />,
 };
 

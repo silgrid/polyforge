@@ -15,7 +15,7 @@ test('inline settings use the displayed revision and clear secret drafts on succ
         <button onClick={() => render('next')} onMouseDown={e => e.preventDefault()}>刷新</button>
         <HubEditor snapshot={{value: {server: 'https://demo.invalid'}, cas: 'hub'}} rotateKey={log} setServer={log}/>
         <WorkspaceEditor snapshot={{value: {name: 'Sample', project: {lib: {hub: 'demo'}}}, cas: 'ws'}}
-          hubs={[{name:'demo',projects:['lib','app']}]} mapProject={log} updateProject={log} steps={{lib:['ship']}}/>
+          hubs={[{name:'demo',projects:['lib','app']}]} mapProject={log}/>
       </>);
       render('host');
     ` },
@@ -45,6 +45,4 @@ test('inline settings use the displayed revision and clear secret drafts on succ
   await expect(secret).toHaveValue('');
   await page.getByLabel('app').click();
   await expect(saved).toHaveText('["app","demo",{"cas":"ws"}]');
-  await page.getByLabel('人工处理').click();
-  await expect(saved).toHaveText('["lib",{"step":{"ship":{"by":"human"}}},{"cas":"ws"}]');
 });

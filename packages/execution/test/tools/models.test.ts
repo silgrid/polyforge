@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sessions, type Adapter } from '@polyforge/session/service';
-import { configFile, type ProjectSettings } from '@polyforge/settings';
+import type { ProjectSettings } from '@polyforge/settings';
 import { runTools } from '@polyforge/execution';
 import { world } from './world.ts';
 
@@ -12,13 +12,8 @@ const header: import('@polyforge/contract').LaneHeader = {
 
 test('session dispatch takes the explicit candidate or the frozen step then project head, never a later candidate', async t => {
   const w = world(t, header);
-  const file = configFile(join(w.root, 'config.toml'));
-  const section = { workspace: w.root };
-  const project: ProjectSettings = { hub: w.options.hub, models: ['claude:project:high', 'pi:other/second'],
+  const settings: ProjectSettings = { models: ['claude:project:high', 'pi:other/second'],
     step: { work: { models: ['pi:vendor/family/model:medium', 'claude:later'] } } };
-  await file.update({ hub: project.hub }, { server: 'https://fixture.invalid' }, file.read({ hub: project.hub }));
-  await file.update(section, { name: 'fixture', project: { p: project } }, file.read(section));
-  const settings = file.read(section).value!.project!.p;
   const launches: unknown[] = [];
   function adapter(harness: string): Adapter {
     return { available: async () => true, async start(input) {

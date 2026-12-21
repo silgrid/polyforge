@@ -3,6 +3,7 @@ package test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
@@ -12,12 +13,6 @@ import (
 	"testing"
 	"time"
 )
-
-func w286Project(t *testing.T, cfg, ws, name string) map[string]any {
-	t.Helper()
-	section, _ := fixtureSection(t, cfg, map[string]string{"workspace": ws})
-	return section["project"].(map[string]any)[name].(map[string]any)
-}
 
 func w286NoSummarize(t *testing.T, body string) {
 	t.Helper()
@@ -55,29 +50,24 @@ unexpected = "x"
 `)
 }
 
-func TestMemoryPolicyPathFamily(t *testing.T) {
-	wsA, wsB := t.TempDir(), t.TempDir()
-	cfg := fixtureConfig(t, "", nil, map[string]map[string]any{"default": fixtureHub("http://127.0.0.1:1", "")}, map[string]map[string]any{
-		wsA: fixtureWorkspace("default", "alpha", "sibling"), wsB: fixtureWorkspace("default", "beta"),
-	})
-	const note = "Process logs, step outputs, full spec/plan, diffs"
-	cases := []struct {
-		ws, name     string
-		record, skip []any
-	}{
-		{wsA, "sibling", []any{"alpha default note", note}, []any{"alpha secret"}},
-		{wsA, "alpha", []any{"alpha project note"}, []any{}},
-		{wsB, "beta", []any{"beta default note"}, []any{"beta secret"}},
+func TestLegacyProjectSettingsRefused(t *testing.T) {
+	ws := t.TempDir()
+	legacy := fmt.Sprintf(`[hub.default]
+server = "http://127.0.0.1:1"
+[workspace.%q]
+name = "legacy"
+[workspace.%q.project.alpha]
+hub = "default"
+models = ["pi:a"]
+memory_policy = { record = ["alpha note"] }
+`, ws, ws)
+	cfg := fixtureRawConfig(t, "", legacy)
+	_, err := fixtureCall(t, cfg, map[string]any{})
+	if err == nil || !strings.Contains(err.Error(), "设置 › AIHub › 项目") || !strings.Contains(err.Error(), "project.alpha") {
+		t.Fatalf("legacy project settings acceptance: %v", err)
 	}
-	for _, c := range cases {
-		w079Project(t, cfg, c.ws, c.name, map[string]any{"memory_policy": map[string]any{"record": c.record, "skip": c.skip}})
-	}
-	for _, c := range cases {
-		project := w286Project(t, cfg, c.ws, c.name)
-		policy := project["memory_policy"].(map[string]any)
-		if !reflect.DeepEqual(policy["record"], c.record) || !reflect.DeepEqual(policy["skip"], c.skip) || project["hub"] != "default" {
-			t.Fatalf("wrong policy for %s/%s: %v", c.ws, c.name, project)
-		}
+	if w3Text(t, cfg) != legacy {
+		t.Fatal("legacy project settings refusal rewrote the file")
 	}
 }
 
@@ -94,30 +84,19 @@ server = "http://127.0.0.1:1"
 name = "alpha"
 [workspace.%q.project.alpha]
 hub = "default"
-[workspace.%q.project.alpha.memory_policy]
-record = [
-  "Process logs, step outputs, full spec/plan, diffs",
-  "Owner decisions",
-]
-skip = [
-  "Secrets",
-]
-`, ws, ws, ws)
+`, ws, ws)
 	cfg := fixtureRawConfig(t, "", body)
 	host, _ := fixtureSection(t, cfg, "host")
 	if !reflect.DeepEqual(host["default_models"], []any{"pi:model-a", "claude:model-b"}) {
 		t.Fatalf("multiline models: %v", host)
 	}
-	policy := w286Project(t, cfg, ws, "alpha")["memory_policy"].(map[string]any)
-	if !reflect.DeepEqual(policy["record"], []any{"Process logs, step outputs, full spec/plan, diffs", "Owner decisions"}) || !reflect.DeepEqual(policy["skip"], []any{"Secrets"}) {
-		t.Fatalf("multiline lists: %v", policy)
-	}
-	fixtureRawConfig(t, cfg, body+"unexpected = \"x\"\n")
+	legacy := body + fmt.Sprintf("[workspace.%q.project.alpha.memory_policy]\nrecord = [\n  \"Owner decisions\",\n]\nskip = [\"Secrets\"]\n", ws)
+	fixtureRawConfig(t, cfg, legacy)
 	_, err := fixtureCall(t, cfg, map[string]any{})
 	if err == nil {
-		t.Fatal("unknown memory policy key was accepted")
+		t.Fatal("legacy memory policy table was accepted")
 	}
-	for _, key := range []string{fmt.Sprintf("line %d", strings.Count(body, "\n")+1), "unexpected", "record", "skip"} {
+	for _, key := range []string{fmt.Sprintf("line %d", strings.Count(body, "\n")+1), "memory_policy", "项目设置已迁到「设置 › AIHub › 项目」"} {
 		if !strings.Contains(err.Error(), key) {
 			t.Errorf("missing %q in refusal: %v", key, err)
 		}
@@ -158,23 +137,21 @@ func TestConfigSetWritesFamilies(t *testing.T) {
 	fixtureRawConfig(t, cfg, "# keep this comment\n"+w3Text(t, cfg))
 	section := map[string]string{"workspace": ws}
 	w22Reject(t, cfg, section, map[string]any{"summarize.language": "Japanese"}, "summarize.language")
-	const note = "alpha note, with comma"
-	w079Project(t, cfg, ws, "e2e", map[string]any{"memory_policy": map[string]any{"record": []string{note}}})
+	w22Reject(t, cfg, section, map[string]any{"project": map[string]any{"e2e": map[string]any{
+		"hub": "default", "memory_policy": map[string]any{"record": []string{"note"}},
+	}}}, "项目设置已迁到「设置 › AIHub › 项目」")
 	text := w3Text(t, cfg)
-	for _, needle := range []string{ws, "memory_policy", note, "# keep this comment", "pi:model-a"} {
+	for _, needle := range []string{ws, "# keep this comment", "pi:model-a", `hub = "default"`} {
 		if !strings.Contains(text, needle) {
-			t.Fatalf("after policy write: missing %q", needle)
+			t.Fatalf("after config writes: missing %q", needle)
 		}
 	}
-	w22Reject(t, cfg, "host", map[string]any{"memory_policy": map[string]any{"skip": []string{"secret"}}}, "memory_policy")
-	w079Project(t, cfg, ws, "e2e", map[string]any{})
-	text = w3Text(t, cfg)
-	if strings.Contains(text, note) || strings.Contains(text, "memory_policy") || !strings.Contains(text, "# keep this comment") || !strings.Contains(text, "pi:model-a") || w286Project(t, cfg, ws, "e2e")["hub"] != "default" {
-		t.Fatal("unset left policy data or disturbed unrelated settings")
+	if strings.Contains(text, "memory_policy") || strings.Contains(text, "summarize") {
+		t.Fatal("refused legacy project settings landed in config.toml")
 	}
 }
 
-func TestInitWritesCliPolicy(t *testing.T) {
+func TestInitLeavesProjectPolicyUnwritten(t *testing.T) {
 	inst := newV1Install(t)
 	entry := tsStationHost{argv: []string{"node", "--conditions=source", filepath.Join(v1Root(t), "apps/station/src/src.ts")}}
 	d := newSessionDaemon(t, inst, optEntry(entry))
@@ -190,32 +167,37 @@ func TestInitWritesCliPolicy(t *testing.T) {
 	w3Update(t, cfg, map[string]string{"workspace": unmapped}, map[string]any{"name": "unmapped"})
 	yaml := fixtureRawConfig(t, filepath.Join(d.workspace, ".polyforge.yaml"), "steps:\n  e2e:\n    fix:\n      models: [pi:step-model]\n")
 	untouched := w3SHA(t, yaml)
+	before := w3SHA(t, cfg)
 	d.start()
 	if code, _ := h.call(t, "POST", "/api/web-auth", map[string]any{"password": "policy-init"}); code != 200 {
 		t.Fatalf("station login HTTP %d", code)
 	}
-	initialize := func(ws, want string) {
+	initialize := func(ws string, profile any, want string) {
 		t.Helper()
-		code, body := h.call(t, "POST", "/api/workspaces/init", map[string]any{"path": ws, "profile": nil})
+		code, body := h.call(t, "POST", "/api/workspaces/init", map[string]any{"path": ws, "profile": profile})
 		init, _ := body["init"].(map[string]any)
 		if code != 200 || init["ok"] != true || init["memoryPolicy"] != want {
 			t.Fatalf("init %s: HTTP %d %+v", ws, code, body)
 		}
 	}
-	initialize(d.workspace, "inserted")
-	policy := w286Project(t, cfg, d.workspace, v1Project)["memory_policy"].(map[string]any)
-	for _, key := range []string{"record", "skip"} {
-		if items, ok := policy[key].([]any); !ok || len(items) == 0 {
-			t.Fatalf("missing default %s list", key)
-		}
+	initialize(d.workspace, "default", "unchanged")
+	initialize(d.workspace, "default", "unchanged")
+	initialize(unmapped, nil, "unmapped")
+	if w3SHA(t, cfg) != before || w3SHA(t, yaml) != untouched {
+		t.Fatal("init changed config.toml or workspace YAML")
 	}
-	once := w3SHA(t, cfg)
-	initialize(d.workspace, "unchanged")
-	if w3SHA(t, cfg) != once {
-		t.Fatal("second init rewrote config.toml")
+	raw, err := inst.client.GetProject(v1Project)
+	if err != nil {
+		t.Fatal(err)
 	}
-	initialize(unmapped, "unmapped")
-	if w3SHA(t, cfg) != once || w3SHA(t, yaml) != untouched {
-		t.Fatal("unmapped init changed config or init wrote workspace YAML")
+	var project struct {
+		Settings    map[string]any `json:"settings"`
+		SettingsRev int            `json:"settings_rev"`
+	}
+	if err := json.Unmarshal(raw, &project); err != nil {
+		t.Fatal(err)
+	}
+	if project.SettingsRev != 0 || len(project.Settings) != 0 {
+		t.Fatalf("init wrote project settings: rev %d settings %v", project.SettingsRev, project.Settings)
 	}
 }

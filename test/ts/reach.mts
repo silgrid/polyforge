@@ -81,7 +81,6 @@ hub = "default"
       if (method === 'GET') return {};
       if (path === '/api/lanes/remove') return { name: 'reach-write', ifHash: 'sha256:' + '0'.repeat(64) };
       if (path === '/api/lanes/publish') return { name: 'sample' };
-      if (path === '/api/lanes/install') return { name: 'sample', version: 1 };
       if (path === '/api/lanes/builtin') return { name: 'sample', seedHash: contentHash(files), expect: 'installed', ifHash: contentHash(files) };
       if (path === '/api/lanes/copies') return { kind: 'new', name: 'reach-open' };
       if (path === '/api/lanes/copies/{id}') return { path: 'LANE.md', content: files['LANE.md'] };

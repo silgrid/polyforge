@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { configFile } from '../src/index.ts';
-import { importLegacyProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport } from '../src/project-import.ts';
+import { importLegacyProjectSettings, importedProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport } from '../src/project-import.ts';
 
 function fixture(t: TestContext, source: string) {
   const root = mkdtempSync(join(tmpdir(), 'import-'));
@@ -33,6 +33,8 @@ project.q.hub = "default"
   assert.equal(files.length, 1);
   assert.match(files[0]!.path, /project-settings-2026-01-02T03-04-05-000Z\.json$/);
   assert.deepEqual(pendingProjectSettings(data, 'default', 'p'), { models: ['pi:a'], butler: { auto_start: true } });
+  assert.deepEqual(importedProjectSettings(pendingProjectSettings(data, 'default', 'p')!), { models: ['pi:a'], butler: { auto_run: true } });
+  assert.deepEqual(importedProjectSettings({ butler: { auto_start: true, auto_run: false } }), { butler: { auto_run: false } });
   assert.deepEqual(await importLegacyProjectSettings(config, data), []);
   assert.equal(pendingProjectImportFiles(data).length, 1);
 });

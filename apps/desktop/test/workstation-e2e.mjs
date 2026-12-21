@@ -718,7 +718,7 @@ async function run() {
     await initDetail.getByRole('tab', { name: '维护', exact: true }).click();
     await initDetail.getByRole('button', { name: '重新初始化', exact: true }).click();
     await check(initDetail.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
-      .toHaveText([/^AIHub default已初始化，记忆策略未变。$/, /^AIHub memory-e2e已初始化，记忆策略未变。$/]);
+      .toHaveText([/^AIHub default已初始化。$/, /^AIHub memory-e2e已初始化。$/]);
     await initDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
     await check(sidebar.getByTitle(project, { exact: true })).toContainText('default·polyforge memory-e2e·sandbox');
     const policies = () => Object.values(registered().value.project).filter(row => row.memory_policy).map(row => row.hub).sort();

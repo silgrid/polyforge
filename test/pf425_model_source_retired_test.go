@@ -58,7 +58,7 @@ func finishModelProbe(t *testing.T, h *w348Host, alpha *v1Install, wi string) {
 func addModelProbe(t *testing.T, h *w348Host, alpha *v1Install, ws string) string {
 	t.Helper()
 	path := h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: ws, projects: []string{"e2e"}}})
-	w079Project(t, path, ws, "e2e", taskModels("pi:e2e"))
+	fixtureProjectSettings(t, alpha, "e2e", taskModels("pi:e2e"))
 	return path
 }
 

@@ -38,17 +38,13 @@ test('hub details show the server and a blank password field even if given extra
   assert.doesNotMatch(html, /never-display/);
 });
 
-test('workspace details render bindings, step parameters, task models and human decisions', () => {
+test('workspace details render only the name and project bindings', () => {
   const html = renderToStaticMarkup(createElement(WorkspaceEditor, {
-    snapshot: { cas: 'v', value: { name: 'Test', project: { sample: {
-      hub: 'main', task: { models: ['pi:task'] },
-      step: { ship: { by: 'human', params: { mode: 'preview' } } },
-    } } } },
+    snapshot: { cas: 'v', value: { name: 'Test', project: { sample: { hub: 'main' } } } },
     hubs: [{ name: 'main', projects: ['sample', 'lib'] }],
   }));
   assert.match(html, /sample/);
-  assert.match(html, /pi:task/);
-  assert.match(html, /ship/);
-  assert.match(html, /preview/);
-  assert.match(html, /人工/);
+  assert.match(html, /lib/);
+  assert.match(html, /停用/);
+  assert.doesNotMatch(html, /项目默认模型|任务模型|人工处理|步骤模型/);
 });

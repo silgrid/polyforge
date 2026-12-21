@@ -492,8 +492,7 @@ first-parent descendant with no release path changed in between
 ([workflow contract](workflow-contract.md#release-rehearsal)).
 
 The host Bundle supplies read-only factory lanes. Publishing a lane to the
-AIHub workflow registry and installing a workspace copy are separate from
-shipping that Bundle.
+AIHub workflow registry is separate from shipping that Bundle.
 
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per

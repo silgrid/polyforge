@@ -1,10 +1,10 @@
 import { durationNanos } from '@polyforge/kernel';
 import {
-  configCandidateList, configChecks, configFields, configList, configNamed, configRequireValue, hubNamePattern,
-  projectNamePattern, projectSettingsSchema, type FilingRule, type ProjectSettings as ProjectSettingsValues, type StepSettings,
+  configCandidateList, configChecks, configFields, configInvalid, configList, configNamed, configRequireValue, hubNamePattern,
+  projectNamePattern, type ConfigCheck, type FilingRule, type ProjectSettings, type StepSettings,
 } from '@polyforge/contract';
 
-export type { FilingRule, StepSettings };
+export type { FilingRule, ProjectSettings, StepSettings };
 
 export interface HostConfig {
   socket?: string;
@@ -35,14 +35,14 @@ export interface HubSection {
   max_jobs?: number;
 }
 
-export interface ProjectSettings extends ProjectSettingsValues {
+export interface ProjectBinding {
   hub: string;
 }
 
 export interface WorkspaceSection {
   name: string;
   disabled?: boolean;
-  project?: Record<string, ProjectSettings>;
+  project?: Record<string, ProjectBinding>;
 }
 
 export interface ConfigDocument {
@@ -82,7 +82,15 @@ const hub = configFields<HubInput>({
   api_key: string, user_id: string, machine_id: string, heartbeat_every: text(duration), max_jobs: count,
 }, ['server']);
 
-const project = configFields<ProjectSettings>({ hub: string, ...projectSettingsSchema() }, ['hub']);
+const project: ConfigCheck = (value, key) => {
+  configRequireValue(!!value && typeof value === 'object' && !Array.isArray(value), key);
+  const record = value as Record<string, unknown>;
+  for (const [name, item] of Object.entries(record)) {
+    if (name !== 'hub') configInvalid(`${key}.${name}`, 'Invalid config.toml', ' (项目设置已迁到「设置 › AIHub › 项目」)');
+    string(item, `${key}.${name}`);
+  }
+  configRequireValue(Object.hasOwn(record, 'hub'), `${key}.hub`);
+};
 const workspace = configFields<WorkspaceSection>({
   name: string, disabled: bool, project: configNamed(name => projectNamePattern.test(name), project),
 }, ['name']);

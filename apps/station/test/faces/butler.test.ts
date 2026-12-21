@@ -12,6 +12,7 @@ import { production } from '../../src/production.ts';
 import { butlerPages } from '../../src/faces/butler.ts';
 import { executionPages } from '../../src/faces/execution.ts';
 import { signedIn } from './accounts-page.ts';
+import { recordingHub } from '../../../../test/ts/hub.mts';
 
 test('candidatePicks reads a chain candidate as session picks', () => {
   assert.deepEqual(candidatePicks('pi:prov/model-a:high'), { harness: 'pi', model: 'prov/model-a', requested: { model: { provider: 'prov', id: 'model-a' }, effort: 'high' } });
@@ -25,20 +26,22 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const state = join(root, 'state'), factory = join(root, 'factory');
   mkdirSync(join(factory, '_butler'), { recursive: true });
   writeFileSync(join(factory, '_butler', 'handbook.md'), '# 通用手册\n通用规矩正文\n');
+  const settingsReply = (uri: string) => {
+    const match = /^\/api\/v1\/projects\/([^/]+)$/.exec(uri);
+    if (!match) return { status: 200, body: '{}' };
+    const name = match[1]!;
+    return { status: 200, body: JSON.stringify({ id: name, name, status: 'active', settings: {}, settings_rev: 0 }) };
+  };
+  const defaultHub = await recordingHub(t, ({ uri }) => settingsReply(uri));
+  const secondHub = await recordingHub(t, ({ uri }) => settingsReply(uri));
   let config = '';
-  for (const [name, port, projects] of [['default', 9, ['alpha', 'beta']], ['second', 8, ['alpha']]] as const) {
+  for (const [name, url, projects] of [['default', defaultHub.url, ['alpha', 'beta']], ['second', secondHub.url, ['alpha']]] as const) {
     const workspace = join(root, name);
     mkdirSync(workspace);
-    config += `[hub.${name}]\nserver = "http://127.0.0.1:${port}"\napi_key = "fixture-${name}"\n[workspace."${workspace}"]\nname = "${name}"\n`;
+    config += `[hub.${name}]\nserver = "${url}"\napi_key = "fixture-${name}"\n[workspace."${workspace}"]\nname = "${name}"\n`;
     for (const project of projects) config += `project.${project}.hub = "${name}"\n`;
   }
   writeFileSync(join(root, 'config.toml'), config, { mode: 0o600 });
-  mkdirSync(join(root, 'data', 'imports'), { recursive: true });
-  writeFileSync(join(root, 'data', 'imports', 'project-settings-test.json'), JSON.stringify({ pending: [
-    { hub: 'default', project: 'alpha', workspace: join(root, 'default'), settings: {} },
-    { hub: 'default', project: 'beta', workspace: join(root, 'default'), settings: {} },
-    { hub: 'second', project: 'alpha', workspace: join(root, 'second'), settings: {} },
-  ] }));
   const launch = parseEngineArgs(['--config', join(root, 'config.toml'), '--workflows-dir', factory, '--socket', join(root, 'station.sock'),
     '--data-dir', join(root, 'data'), '--machine-id', 'fixture', '--heartbeat-every', '0']);
   const logs: string[] = [];

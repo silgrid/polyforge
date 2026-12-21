@@ -78,7 +78,7 @@ export type WorkspaceIndex = {
 export type BindingConflict = { profile: string; project: string; path: string; name: string | null };
 /** Registration keeps the workspace even when initializing its layout fails. */
 export type InitResult =
-  | { ok: true; profile: string | null; notesFile: string; memoryPolicy: 'inserted' | 'unchanged' | 'unmapped' }
+  | { ok: true; profile: string | null; notesFile: string; memoryPolicy: 'unchanged' | 'unmapped' }
   | { ok: false; profile: string | null; error: string };
 
 /** The registered workspace path that equals cwd or contains it (longest wins). */

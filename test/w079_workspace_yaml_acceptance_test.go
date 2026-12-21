@@ -16,11 +16,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func w079Project(t *testing.T, cfg, ws, name string, value map[string]any) {
+func w079Project(t *testing.T, inst *v1Install, name string, value map[string]any) {
 	t.Helper()
-	if err := fixtureProject(t, cfg, ws, name, value); err != nil {
-		t.Fatal(err)
-	}
+	fixtureProjectSettings(t, inst, name, value)
 }
 
 func w079Models(models ...string) map[string]any {
@@ -328,7 +326,7 @@ func TestAbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
 		case "comments-only":
 			w079Edit(t, cfg, string(w22Read(t, cfg))+"\n# no project model declarations\n")
 		case "project not listed":
-			w079Project(t, cfg, ws, "w079other", w079Models("pi:fixture/w079-other-model"))
+			w079Project(t, inst, "w079other", w079Models("pi:fixture/w079-other-model"))
 		}
 		wi := w113SessionWI(t, inst, "e2e", name, envelopeMicro())
 		dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
@@ -356,8 +354,8 @@ func TestPerProjectModelPrecedence(t *testing.T) {
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "acme-ops", "w079third"}})
 	e2e := w079Models("pi:fixture/w079-e2e-def")
 	e2e["step"] = map[string]any{"fix": w079Models("pi:fixture/w079-e2e-code-a", "pi:fixture/w079-e2e-code-b")}
-	w079Project(t, cfg, ws, "e2e", e2e)
-	w079Project(t, cfg, ws, "acme-ops", w079Models("pi:fixture/w079-acme-ops-def"))
+	w079Project(t, inst, "e2e", e2e)
+	w079Project(t, inst, "acme-ops", w079Models("pi:fixture/w079-acme-ops-def"))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	wiE := w113SessionWI(t, inst, "e2e", "e2e models", envelopeMicro())
@@ -375,7 +373,7 @@ func TestProjectStepOnlyFallsThroughToBundle(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
-	w079Project(t, d.config, ws, "e2e", w079Steps(map[string]any{"review": w079Models("pi:fixture/w079-spec-x")}))
+	w079Project(t, inst, "e2e", w079Steps(map[string]any{"review": w079Models("pi:fixture/w079-spec-x")}))
 	wi := w113SessionWI(t, inst, "e2e", "step-only list", envelopeMicro())
 	w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, []string{"pi:fixture/w079-spec-x"})
 }
@@ -385,8 +383,8 @@ func TestOneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
 	w113EnsureProject(t, inst, "acme-ops")
 	wsA, wsB := t.TempDir(), t.TempDir()
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: wsA, projects: []string{"e2e"}}, w113WS{key: wsB, projects: []string{"acme-ops"}})
-	w079Project(t, cfg, wsA, "e2e", w079Models("pi:fixture/w079a-flow"))
-	w079Project(t, cfg, wsB, "acme-ops", w079Steps(map[string]any{"fix": w079Models("pi:fixture/w079b-code")}))
+	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079a-flow"))
+	w079Project(t, inst, "acme-ops", w079Steps(map[string]any{"fix": w079Models("pi:fixture/w079b-code")}))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	wiA := w113SessionWI(t, inst, "e2e", "two-workspace claim A", envelopeMicro())
@@ -401,13 +399,13 @@ func TestYamlEditGovernsNextClaimNoRestart(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e"}})
-	w079Project(t, cfg, ws, "e2e", w079Models("pi:fixture/w079-edit-v1"))
+	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079-edit-v1"))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	pid := d.cmd.Process.Pid
 	wiA := w113SessionWI(t, inst, "e2e", "first claim", envelopeMicro())
 	a := w079Run(t, d, inst, "e2e", wiA, []string{"pi:fixture/w079-edit-v1"}, nil, nil)
-	w079Project(t, cfg, ws, "e2e", w079Models("pi:fixture/w079-edit-v2"))
+	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079-edit-v2"))
 	engineReloadOK(t, d.sock, "default")
 	wiB := w113SessionWI(t, inst, "e2e", "second claim", envelopeMicro())
 	b := w079Run(t, d, inst, "e2e", wiB, []string{"pi:fixture/w079-edit-v2"}, nil, nil)
@@ -431,15 +429,12 @@ func TestInvalidYamlRefusesWithoutClaim(t *testing.T) {
 		{"old shape projects", `projects = []`, "project.e2e.projects"},
 		{"old shape workflow_defaults", `workflow_defaults = {}`, "project.e2e.workflow_defaults"},
 		{"unknown top-level key", `model = "pi:a"`, "project.e2e.model"},
+		{"legacy models", `models = ["pi:a"]`, "project.e2e.models"},
+		{"legacy step", `step.fix = { models = ["pi:a"] }`, "设置 › AIHub › 项目"},
+		{"legacy butler", `butler = { auto_start = true }`, "设置 › AIHub › 项目"},
+		{"legacy memory policy", `memory_policy = { record = ["a"] }`, "设置 › AIHub › 项目"},
 		{"legacy top-level models", `[models.e2e]`, "models"},
-		{"retired harness key", `step.fix = {models = ["pi:a"], harness = "claude"}`, "project.e2e.step.fix.harness"},
-		{"unprefixed candidate", `step.fix.models = ["pi:a", "example-gateway/model-a"]`, "project.e2e.step.fix.models[1]"},
-		{"unknown harness prefix", `step.fix.models = ["codex:a"]`, "project.e2e.step.fix.models[0]"},
 		{"empty project entry", fmt.Sprintf("[workspace.%q.project.empty]", ws), "project.empty.hub"},
-		{"null list", `step.fix.models = {}`, "project.e2e.step.fix.models"},
-		{"entry a scalar", `step.fix = "abc"`, "project.e2e.step.fix"},
-		{"empty model id", `models = [""]`, "project.e2e.models[0]"},
-		{"legacy models as a scalar", `models = 42`, "project.e2e.models"},
 		{"duplicate project key", project, "e2e"},
 		{"duplicate list key", "models = [\"pi:a\"]\nmodels = [\"pi:b\"]", "line"},
 	}
@@ -478,7 +473,7 @@ func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	}
 
 	w079Edit(t, d.config, base)
-	w079Project(t, d.config, ws, "e2e", w079Models("pi:fixture/w079-reclaimed"))
+	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079-reclaimed"))
 	engineReloadOK(t, d.sock, "default")
 	dir := w079Run(t, d, inst, "e2e", wi, []string{"pi:fixture/w079-reclaimed"}, nil, nil)
 	// The station keeps its claim journal beside, not inside, the ticket directories.
@@ -494,8 +489,7 @@ func TestOtherProjectKeysDoNotRefuse(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "w079ghost"}})
-	w079Project(t, cfg, ws, "e2e", w079Models("pi:fixture/w079-own"))
-	w079Project(t, cfg, ws, "w079ghost", w079Models("pi:fixture/w079-other"))
+	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079-own"))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	wi := w113SessionWI(t, inst, "e2e", "another project's keys", envelopeMicro())
@@ -503,7 +497,7 @@ func TestOtherProjectKeysDoNotRefuse(t *testing.T) {
 	w079NoLeak(t, dir, "w079-other")
 }
 
-// A well-formed document with one invalid project must not block another workspace.
+// Invalid settings of one project must not block another project.
 func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -514,20 +508,20 @@ func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 		}
 	}
 	d := w079Setup(t, inst, w113WS{key: wsA, projects: []string{"e2e"}}, w113WS{key: wsB, projects: []string{"acme-ops"}})
-	w079Edit(t, d.config, string(w22Read(t, d.config))+fmt.Sprintf("\n[workspace.%q.project.e2e.step.fix]\nharness = \"claude\"\n", wsA))
-	wiA := w113SessionWI(t, inst, "e2e", "w079 bad workspace", envelopeMicro())
+	fixtureProjectSettings(t, inst, "e2e", w079Models("unprefixed"))
+	wiA := w113SessionWI(t, inst, "e2e", "w079 bad project", envelopeMicro())
 	out, code := d.pf(inst, "submit", wiA)
-	w079Refused(t, d, inst, wiA, out, code, "config.toml", "project.e2e.step.fix.harness")
-	wiB := w113SessionWI(t, inst, "acme-ops", "good workspace", envelopeMicro())
+	w079Refused(t, d, inst, wiA, out, code, "项目设置读不到")
+	wiB := w113SessionWI(t, inst, "acme-ops", "good project", envelopeMicro())
 	w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, nil, nil)
 }
 
 // A quota or transport error must not consume the next candidate.
 const w079ProviderErr = `upstream provider error: model "fake/w079-missing" not found (fake harness injected)`
 
-func w079FixModels(t *testing.T, cfg, ws string, models []string) {
+func w079FixModels(t *testing.T, inst *v1Install, models []string) {
 	t.Helper()
-	w079Project(t, cfg, ws, "e2e", w079Steps(map[string]any{"fix": w079Models(models...)}))
+	w079Project(t, inst, "e2e", w079Steps(map[string]any{"fix": w079Models(models...)}))
 }
 
 func TestRotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
@@ -544,7 +538,7 @@ func TestRotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
 			inst := newV1Install(t)
 			ws := t.TempDir()
 			cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e"}})
-			w079FixModels(t, cfg, ws, tc.models)
+			w079FixModels(t, inst, tc.models)
 			d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 			d.start()
 			wi := w113SessionWI(t, inst, "e2e", "rotate on the effective list: "+tc.name, []map[string]any{
@@ -652,7 +646,7 @@ func w079Rework(t *testing.T, fix []string) {
 	defaults := []string{"pi:fixture/butler-model", "pi:fixture/second"}
 	cfg := w079Config(t, inst, defaults, w113WS{key: ws, projects: []string{"e2e"}})
 	if fix != nil {
-		w079FixModels(t, cfg, ws, fix)
+		w079FixModels(t, inst, fix)
 	}
 	inst.fakepiPath = pi
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), func(d *w113Daemon) { d.fakepi = pi })
@@ -719,7 +713,7 @@ func TestRestartReadsLiveYaml(t *testing.T) {
 	old := []string{"pi:fixture/w079-m1", "pi:fixture/w079-m2"}
 	next := []string{"pi:fixture/w079-n1", "pi:fixture/w079-n2"}
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e"}})
-	w079FixModels(t, cfg, ws, old)
+	w079FixModels(t, inst, old)
 	wi := w113SessionWI(t, inst, "e2e", "restart keeps the snapshot", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 8000},
 		w222Env("fix"), w222Env("review"),
@@ -736,7 +730,7 @@ func TestRestartReadsLiveYaml(t *testing.T) {
 	}
 	d.crash()
 	killOrphans(wi)
-	w079FixModels(t, cfg, ws, next)
+	w079FixModels(t, inst, next)
 	d2 := w113SessionDaemon(t, inst, w113DOptConfig(cfg), w113DOptSock(d.sock), w113DOptDataDir(d.dataDir))
 	d2.start()
 	w113WaitRunDone(t, dir, 300*time.Second)
@@ -829,10 +823,8 @@ func TestExplicitProjectBypassesInference(t *testing.T) {
 	w113EnsureProject(t, inst, "w079second")
 	ws := t.TempDir()
 	env := w079FileEnv(t, inst, ws, "e2e", "w079second")
-	// An invalid settings edit cannot invalidate an otherwise usable mapping.
-	if err := fixtureProject(t, env.config, ws, "e2e", w079Models("unprefixed")); err == nil || !strings.Contains(err.Error(), "models[0]") {
-		t.Fatalf("missing invalid model diagnostic: %v", err)
-	}
+	// Invalid project settings on AIHub cannot invalidate an otherwise usable mapping.
+	fixtureProjectSettings(t, inst, "e2e", w079Models("unprefixed"))
 	goal := "explicit project after invalid settings edit"
 	w079PfWant(t, inst, -1, env, "file", "create", "--project", "e2e", "--goal", goal)
 	items, err := listWorkItems(inst, "e2e", "")
@@ -1031,7 +1023,7 @@ Fix and review.
 	}
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: wsX, projects: []string{"acme-ops"}}, w113WS{key: wsY, projects: []string{"e2e"}})
 	before := string(w22Read(t, cfg))
-	if err := fixtureProject(t, cfg, wsX, "e2e", w079Models("pi:fixture/w079-drift-model")); err == nil || !strings.Contains(err.Error(), "e2e") {
+	if err := fixtureProject(t, cfg, wsX, "e2e", map[string]any{}); err == nil || !strings.Contains(err.Error(), "e2e") {
 		t.Fatalf("expected duplicate placement refusal naming the project: %v", err)
 	}
 	if string(w22Read(t, cfg)) != before {

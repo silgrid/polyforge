@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configFile } from '@polyforge/settings';
-import { defaultMemoryPolicy, PfRefusal } from '@polyforge/contract/host';
+import { PfRefusal } from '@polyforge/contract/host';
 import { createWorkspaces, workspaces } from '../src/index.ts';
 
 const user = { kind: 'user' } as const;
@@ -67,13 +67,13 @@ test('a stale binding or changed project while checking access cannot overwrite 
   const first = await bind(path, ['lib']);
   assert.equal(first.configHash, await hash());
   const ws = workspaces(file);
-  assert.equal(ws.read(path).value?.project?.lib.memory_policy, undefined);
-  await ws.updateProject(path, 'lib', { models: ['pi:new'] }, ws.read(path));
+  assert.deepEqual(ws.read(path).value?.project?.lib, { hub: 'default' });
+  await ws.rename(path, 'Renamed', ws.read(path));
   await assert.rejects(bind(path, [], 'default', { expectHash: first.configHash }), { code: 'HTTP-409' });
   hooks.check = async () => { await ws.rename(path, 'Changed', ws.read(path)); };
   await assert.rejects(bind(path, ['more']), { code: 'HTTP-409' });
   assert.equal(ws.read(path).value?.name, 'Changed');
-  assert.deepEqual(ws.read(path).value?.project?.lib.models, ['pi:new']);
+  assert.deepEqual(ws.read(path).value?.project?.lib, { hub: 'default' });
   assert.equal(ws.read(path).value?.project?.more, undefined);
   assert.deepEqual(reloads, ['default']);
   await assert.rejects(service.bind(user, change({ path, profile: 'default', projects: ['a', 'a'], expectHash: await hash() }), signal), { code: 'HTTP-400' });
@@ -85,14 +85,13 @@ test('release moves only the selected projects, preserving other hubs and retain
   await bind(path, ['lib', 'keep']);
   await bind(path, ['extra'], 'other');
   const ws = workspaces(file);
-  await ws.updateProject(path, 'keep', { butler: { auto_start: true } }, ws.read(path));
   await assert.rejects(bind(second, ['lib']), { code: 'HTTP-409' });
   await assert.rejects(bind(path, ['keep'], 'other'), { code: 'HTTP-409' });
   await bind(second, ['lib'], 'default', { release: [path] });
   assert.deepEqual(await service.scope.pairs(path), [
     { workspace: path, profile: 'default', project: 'keep' }, { workspace: path, profile: 'other', project: 'extra' },
   ]);
-  assert.equal(ws.read(path).value?.project?.keep.butler?.auto_start, true);
+  assert.deepEqual(ws.read(path).value?.project?.keep, { hub: 'default' });
   await bind(path, []);
   assert.deepEqual(Object.keys(ws.read(path).value!.project!), ['extra']);
   assert.equal(ws.read(second).value?.project?.lib.hub, 'default');
@@ -146,25 +145,17 @@ test('rename, order and removed session names persist; deregistration never dele
   assert.equal(start().deletedAt(path), undefined);
 });
 
-test('a bad project policy cannot divert a different workspace or prevent its next claim', async t => {
-  const { path, second, service, register, bind, file, config } = await fixture(t);
-  await register(); await register(second);
-  await bind(path, ['bad']); await bind(second, ['good']);
+test('legacy project keys are refused by the workspace section without rewriting the file', async t => {
+  const { path, file, config, service, register, bind } = await fixture(t);
+  await register(); await bind(path, ['good']);
   const ws = workspaces(file);
-  await ws.updateProject(path, 'bad', { step: { build: { models: ['pi:broken'] } } }, ws.read(path));
-  await ws.updateProject(second, 'good', { models: ['pi:good'] }, ws.read(second));
-  const valid = readFileSync(config, 'utf8');
-  writeFileSync(config, valid.replace('pi:broken', 'broken'));
-  assert.throws(() => ws.project(path, 'bad'), /build\.models/);
-  assert.equal(service.workspaceOf(second), second);
-  assert.equal(ws.resolve(join(second, 'www'))?.path, second);
-  assert.deepEqual(ws.stepSettings(second, 'good', 'build').models, ['pi:good']);
-  assert.deepEqual(ws.taskModels(second, 'good'), ['pi:good']);
-  assert.equal(ws.project(second, 'bad'), undefined);
-  writeFileSync(config, valid);
-  assert.deepEqual(ws.stepSettings(path, 'bad', 'build').models, ['pi:broken']);
+  const before = readFileSync(config, 'utf8');
+  const snapshot = ws.read(path);
+  await assert.rejects(file.update({ workspace: path }, { project: { good: { hub: 'default', models: ['pi:good'] } } as never }, snapshot),
+    /设置 › AIHub › 项目/);
+  assert.equal(readFileSync(config, 'utf8'), before);
+  assert.equal(service.workspaceOf(path), path);
 });
-
 test('config corruption is never treated as an empty registry or overwritten', async t => {
   const { path, config, service, register } = await fixture(t);
   writeFileSync(config, '[workspace.');

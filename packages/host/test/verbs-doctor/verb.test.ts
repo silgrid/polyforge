@@ -205,7 +205,7 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   assert.equal(y.status, 'fail');
   assert.ok(y.detail.includes('host.models'), y.detail);
 
-  writeFileSync(m.cfgPath, `\n[workspace."${m.ws.polyforge}".project.ghost]\nhub = "absent"\nstep.fix = { models = ["pi:b"] }\n`, { flag: 'a' });
+  writeFileSync(m.cfgPath, `\n[workspace."${m.ws.polyforge}".project.ghost]\nhub = "absent"\n`, { flag: 'a' });
   y = find((await doctorJSON(m.env)).doc, 'config');
   assert.equal(y.status, 'fail');
   assert.ok(y.detail.includes('unknown hub for ghost'), y.detail);

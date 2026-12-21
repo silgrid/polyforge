@@ -55,19 +55,17 @@ name = "Example"
 
 [workspace."/demo".project.library]
 hub = "demo"
-task = { models = ["pi:task"] }
-step.build = { params = { mode = "quick" } }
 ```
 
 `hubs(file)` and `workspaces(file)` are the section services. The caller owns
 live checks such as verifying a replacement key, checking in-flight work and
-resolving the selected directory. Project changes use the **workspace** revision.
-`stepSettings` and `taskModels` select step/task, project, then host candidates;
-a configured empty list is distinct from no list. Per-ticket overrides are not
-persisted here.
+resolving the selected directory. Project mappings use the **workspace**
+revision. Project settings (models, task models, steps, memory policy, butler)
+live on the AIHub project and are parsed through `@polyforge/contract`; per-ticket
+overrides are not persisted here.
 
 `@polyforge/ui/settings` exports the controlled detail editors. Pass the section
 snapshot and bind mutations to the selected hub or workspace through the client.
 Refresh the snapshot after a successful save. An omitted handler disables that
 edit. List selection, add/remove dialogs and live status remain in the containing
-page. `ProjectEditor` takes a project value with the enclosing workspace revision.
+page.

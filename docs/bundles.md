@@ -9,8 +9,7 @@ a session to handle a case such as a sync conflict.
 
 Open **Workflows** in the workspace. Installed workflows include the host's
 built-in lanes and your own lanes; built-ins live in the same local set and
-are read-only. Clone a built-in or start a new lane in an edit copy, or install a
-published version from AIHub as an independent installed lane. For a small
+are read-only. Clone a built-in or start a new lane in an edit copy. For a small
 example, save the three files in [A user lane, end to
 end](reference/workflow-contract.md#a-user-lane-end-to-end). They make a
 working `notes` lane with two independent sessions. In Claude or Pi you can
@@ -152,10 +151,9 @@ chains keep it for the uses it supports and skip it for tasks.
 ## Sharing and recovery
 
 Publishing stores a versioned archive in the AIHub registry when available.
-AIHub records versions and project installations; installing writes an
-independent local copy, not a subscription. Edits are yours, with no upstream
-merge, and a same-name install does not overwrite an existing installed lane.
-Built-in updates, reinstalls and deletions are explicit in the workspace:
+A locally installed lane is an independent copy, not a subscription. Edits are
+yours, with no upstream merge, and a same-name install does not overwrite an
+existing installed lane. Built-in updates, reinstalls and deletions are explicit in the workspace:
 deleting a built-in keeps its content in the library and a host upgrade does
 not resurrect it. Work items already claimed keep their pinned snapshot.
 Pinned recovery reads the exact source, name, version and content hash from

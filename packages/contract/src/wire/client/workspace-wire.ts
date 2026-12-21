@@ -73,7 +73,7 @@ export function initResult(value: unknown): InitResult {
   if (profile === undefined) throw invalid();
   if (row.ok === false) return { ok: false, profile, error: text(row.error) || '初始化失败，未返回原因。' };
   const policy = row.memoryPolicy;
-  if (row.ok !== true || typeof row.notesFile !== 'string' || (policy !== 'inserted' && policy !== 'unchanged' && policy !== 'unmapped')) {
+  if (row.ok !== true || typeof row.notesFile !== 'string' || (policy !== 'unchanged' && policy !== 'unmapped')) {
     throw invalid();
   }
   return { ok: true, profile, notesFile: text(row.notesFile, 256), memoryPolicy: policy };

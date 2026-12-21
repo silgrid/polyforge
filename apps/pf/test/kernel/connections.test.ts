@@ -39,20 +39,18 @@ test('one config routes the index and the selected project to the same socket an
   assert.ok(!JSON.stringify([st.seen, r]).includes('test-only'));
 });
 
-test('project policy errors reach the station while a broken hub mapping refuses before dispatch', async t => {
+test('project errors from the station reach the CLI while a broken hub mapping refuses before dispatch', async t => {
   const st = await fakeStation(() => ({ status: 414, body: '{"code":"DAEMON-414","detail":"bad project policy"}' }));
   t.after(() => st.close());
   const { path, file, ws } = await configured(st.sock);
-  await file.update(ws, { project: { app: { hub: 'blue', models: ['pi:valid'] } } }, file.read(ws));
   const original = readFileSync(path, 'utf8');
   const invoke = () => runPf(['--json', '--config', path, '--profile', 'blue', 'resume', 'app#1'], {});
-  writeFileSync(path, original.replace('pi:valid', 'invalid'));
-  assert.throws(() => file.read(), /models/);
   const policy = await invoke();
   assert.equal(policy.code, 1);
   assert.deepEqual(JSON.parse(policy.stderr), { code: 'DAEMON-414', detail: 'bad project policy' });
   assert.equal(st.seen[0]!.headers['x-pf-profile'], 'blue');
   writeFileSync(path, original.replace(/hub\s*=\s*"blue"/, 'hub = "missing"'));
+  assert.throws(() => file.read(), /unknown hub/);
   const mapping = await invoke();
   assert.equal(mapping.code, 1);
   assert.match(mapping.stderr, /unknown hub/);

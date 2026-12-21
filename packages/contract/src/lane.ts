@@ -31,7 +31,6 @@ export type LaneHeader = {
 
 export type LaneFiles = Record<string, string>;
 export type LaneVersion = { name: string; version: number };
-export type LaneCatalogDetail = { name: string; version: number; summary: string; steps: LaneStep[] };
 export type LaneSource = LanePin['source'];
 export type LaneUpdate = { hash: string; versionLabel: string };
 export type LaneEntry = LaneVersion & {
@@ -103,10 +102,7 @@ export interface LaneClient {
   list(): Promise<LaneEntry[]>;
   read(name: string): Promise<LaneRead>;
   publish(name: string): Promise<LaneVersion>;
-  install(name: string, version: number): Promise<{ name: string; version: number; registered: boolean }>;
   seeds(): Promise<LaneSeedEntry[]>;
-  catalog(): Promise<LaneVersion[]>;
-  catalogRead(name: string, version: number): Promise<LaneCatalogDetail>;
   remove(name: string, options: { ifHash: string }): Promise<void>;
   installBuiltin(name: string, expected: { seedHash: string; expect: 'installed' | 'absent'; ifHash?: string }): Promise<LaneEntry>;
   copies(): Promise<LaneCopySummary[]>;

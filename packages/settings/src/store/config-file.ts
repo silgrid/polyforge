@@ -28,18 +28,7 @@ export class ConfigConflict extends Error {
   }
 }
 
-// Routing and admission must still check all bindings, but a broken policy in
-// one workspace cannot prevent another workspace from taking a ticket.
-function selectPolicies(config: RuntimeConfig, scope: Section) {
-  for (const [path, ws] of Object.entries(config.workspace)) {
-    if (typeof scope === 'object' && 'workspace' in scope && path === scope.workspace) continue;
-    for (const [name, project] of Object.entries(ws.project ?? {})) {
-      ws.project![name] = { hub: project.hub };
-    }
-  }
-}
-
-function load(path: string, scope?: Section) {
+function load(path: string) {
   let text = '';
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
@@ -49,7 +38,6 @@ function load(path: string, scope?: Section) {
   let doc: ReturnType<typeof parse> | undefined;
   try {
     doc = parse(text);
-    if (scope) selectPolicies(doc.config, scope);
     checkConfig(doc.config);
     return doc;
   } catch (error) {
@@ -92,7 +80,7 @@ export function configFile(filename?: string) {
   }
 
   function routing(): ConfigDocument {
-    return visible(load(path, 'host').config);
+    return visible(load(path).config);
   }
 
   function read(): ConfigDocument;
@@ -100,7 +88,7 @@ export function configFile(filename?: string) {
   function read(section?: Section) {
     if (!section) return visible(load(path).config);
     const id = sectionId(section);
-    return snapshot(load(path, id), id);
+    return snapshot(load(path), id);
   }
 
   function update<S extends Section>(requested: S, patch: SectionPatch<S>, { cas }: Version) {

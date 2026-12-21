@@ -36,13 +36,6 @@ export function laneErrorStatus(code: LaneErrorCode, unavailable = 503): number 
   }
 }
 
-export function catalogQuery(q: URLSearchParams): { name: string; version: number } | undefined {
-  if (!q.has('version')) return undefined;
-  const name = q.get('name') ?? '', raw = q.get('version') ?? '';
-  if (!name || !/^[1-9]\d*$/.test(raw)) throw new LaneRequestError('Expected lane name and positive version');
-  return { name, version: Number(raw) };
-}
-
 export const laneErrorCode = (code: LaneErrorCode) => code === 'lane-readonly' ? 'lane-builtin-readonly' : code;
 
 const allowed = (data: LaneBody, keys: readonly string[]) => {
@@ -54,11 +47,6 @@ const text = (data: LaneBody, key: string, required = true): string | undefined 
   if (typeof value !== 'string' || (required && !value)) throw new LaneRequestError(`Expected ${key}`);
   return value as string;
 };
-const integer = (value: unknown, key: string, min = 0): number => {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min) throw new LaneRequestError(`Expected ${key}`);
-  return value;
-};
-
 export function parseLaneBody(row: Operation, body: unknown): LaneBody {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LaneRequestError('Expected a JSON object');
   const data = body as LaneBody;
@@ -69,10 +57,6 @@ export function parseLaneBody(row: Operation, body: unknown): LaneBody {
   if (row.method === 'POST' && row.path === '/api/lanes/publish') {
     allowed(data, ['name']);
     return { name: text(data, 'name') };
-  }
-  if (row.method === 'POST' && row.path === '/api/lanes/install') {
-    allowed(data, ['name', 'version']);
-    return { name: text(data, 'name'), version: integer(data.version, 'version', 1) };
   }
   if (row.method === 'POST' && row.path === '/api/lanes/builtin') {
     allowed(data, ['name', 'seedHash', 'expect', 'ifHash']);
@@ -129,22 +113,12 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.list: return { lanes: await lanes.list() };
     case laneOps.read: return await lanes.read(name(query.get('name')));
     case laneOps.seeds: return { seeds: await lanes.seeds() };
-    case laneOps.catalog: {
-      const detail = catalogQuery(query);
-      if (!detail) return { lanes: await lanes.catalog() };
-      const catalog = lanes as typeof lanes & { catalogRead(name: string, version: number): Promise<unknown> };
-      return { detail: await catalog.catalogRead(detail.name, detail.version) };
-    }
     case laneOps.remove: {
       const p = payload();
       await lanes.remove(name(p.name), { ifHash: name(p.ifHash) });
       return { ok: true };
     }
     case laneOps.publish: return await lanes.publish(name(payload().name));
-    case laneOps.install: {
-      const p = payload();
-      return await lanes.install(name(p.name), p.version as number);
-    }
     case laneOps.installBuiltin: {
       const p = payload();
       return await lanes.installBuiltin(name(p.name), {

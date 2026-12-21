@@ -48,6 +48,14 @@ export function pendingProjectImportFiles(dataDir: string): { path: string; entr
   }).filter(row => row.entries.length > 0);
 }
 
+/** The one transition spelling: an imported file's `butler.auto_start` reads as `auto_run` until its upload resolves. */
+export function importedProjectSettings(settings: Record<string, unknown>): unknown {
+  const butler = settings.butler;
+  if (!butler || typeof butler !== 'object' || Array.isArray(butler) || !('auto_start' in butler)) return settings;
+  const { auto_start: start, ...rest } = butler as Record<string, unknown>;
+  return { ...settings, butler: { ...rest, ...(rest.auto_run === undefined ? { auto_run: start } : {}) } };
+}
+
 /** The old settings a project still carries in its pending import file, if any. */
 export function pendingProjectSettings(dataDir: string, hub: string, project: string): Record<string, unknown> | undefined {
   for (const { entries } of pendingProjectImportFiles(dataDir)) {

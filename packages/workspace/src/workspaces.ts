@@ -4,7 +4,7 @@ import { access, lstat, mkdir, realpath, rename as renamePath, rmdir, stat } fro
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { ConfigConflict, dataDir, defaultConfigPath, readSmallFile, writeFileAtomic } from '@polyforge/settings';
-import type { ConfigFile, ProjectSettings, WorkspaceSection } from '@polyforge/settings';
+import type { ConfigFile, ProjectBinding, WorkspaceSection } from '@polyforge/settings';
 import { createClientState } from '@polyforge/settings/service';
 import { matchWorkspace, object as record } from '@polyforge/contract';
 import type { Binding, BindingConflict, BuiltinState, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason } from '@polyforge/contract';
@@ -17,7 +17,7 @@ import type { Pair, WorkspaceActivity, WorkspaceScope } from './workspace-index.
 
 type Data = Record<string, unknown>;
 type Change = { body: Data; verify(): void };
-type Projects = Record<string, ProjectSettings>;
+type Projects = Record<string, ProjectBinding>;
 type Entry = { path: string; name: string };
 export interface WorkspaceSource {
   file: ConfigFile;
@@ -74,7 +74,7 @@ function bindingHash(hub: string, versions: string[]) {
   return createHash('sha256').update(JSON.stringify([hub, versions])).digest('hex');
 }
 
-function initialize(path: string, profile: string | null, memoryPolicy: 'unmapped' | 'inserted' | 'unchanged'): InitResult {
+function initialize(path: string, profile: string | null, memoryPolicy: 'unmapped' | 'unchanged'): InitResult {
   try { return { ok: true, profile, notesFile: init(path).notes_path, memoryPolicy }; }
   catch (error) { return { ok: false, profile, error: (error as Error).message }; }
 }

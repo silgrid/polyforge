@@ -534,9 +534,10 @@ func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	}
 	claim("e2e", "initial placement")
 	w3Unmapped(t, inst, d, "w3new")
-	if err := fixtureProject(t, d.config, ws, "w3new", map[string]any{"hub": "default", "models": fixtureHostChain[:1]}); err != nil {
+	if err := fixtureProject(t, d.config, ws, "w3new", map[string]any{"hub": "default"}); err != nil {
 		t.Fatal(err)
 	}
+	fixtureProjectSettings(t, inst, "w3new", w079Models(fixtureHostChain[0]))
 	engineReloadOK(t, d.sock, "default")
 	claim("e2e", "original project after reload")
 	claim("w3new", "added project after reload")

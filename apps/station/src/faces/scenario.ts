@@ -135,7 +135,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
         } catch (error) {
           if (error instanceof LaneRequestError) throw failure(400, error.message);
           if (error instanceof LaneError) {
-            const status = laneErrorStatus(error.code, row === laneOps.install ? 502 : 503);
+            const status = laneErrorStatus(error.code);
             throw failure(status, error.message, { code: laneErrorCode(error.code),
               ...(row.method !== 'GET' ? { ok: false, outcome: 'refused' } : {}) });
           }

@@ -113,7 +113,7 @@ export function executionPages(services: StationServices, factory: string, regis
     } catch (error) {
       if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
       if (error instanceof LaneError) {
-        const status = laneErrorStatus(error.code, row === laneOps.install ? 502 : 503);
+        const status = laneErrorStatus(error.code);
         throw new HttpError(status, error.message, { code: laneErrorCode(error.code),
           ...(row.method !== 'GET' ? { ok: false, outcome: 'refused' } : {}) });
       }

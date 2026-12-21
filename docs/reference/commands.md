@@ -143,9 +143,9 @@ What each group covers:
   handles one-shot tasks. `pf ops` covers environments and forced recovery.
 - **Workflows:** `pf workflows` lists the installed local lanes, inspects and
   validates them (read-only; never calls the registry). Use the Workflows page
-  to create or edit a workflow copy, clone, install, and explicitly update,
-  reinstall or delete a lane; built-ins are read-only in place and there is no
-  share button.
+  to create or edit a workflow copy, clone, and explicitly update, reinstall or
+  delete a built-in lane; built-ins are read-only in place and there is no share
+  button.
 - **Diagnostics:** `pf doctor` examines every Cell and reports configuration,
   workspace, connection and harness health. Every Cell of the machine may be unbound. See [the doctor checks](../../skills/polyforge/verbs/doctor.md#the-checks)
   for the individual probes and explicit prune options. `pf version` reports

@@ -27,7 +27,7 @@ test('project settings accept the closed settings shape without a hub binding', 
   assert.deepEqual(parseProjectSettings({}), {});
   const key = parseProjectSettings(sample, 'project');
   assert.equal(key, sample);
-  assert.deepEqual(parseProjectSettings({ butler: { auto_start: true } }), { butler: { auto_run: true } });
+  assert.deepEqual(parseProjectSettings({ task: { models: [] } }).task?.models, []);
 });
 
 test('project settings reject unknown keys and any hub binding', () => {
@@ -77,6 +77,7 @@ test('config checks apply the caller wording to every primitive rule', () => {
 
 test('project settings validate butler filing rules and step fields', () => {
   refuses({ butler: { auto_run: 1 } }, 'settings.butler.auto_run');
+  refuses({ butler: { auto_start: true } }, 'settings.butler.auto_start');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: [], min: 1, every_minutes: 5 }] } }, 'settings.butler.file[0].count');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: ['pf'], min: 0, every_minutes: 5 }] } }, 'settings.butler.file[0].min');
   assert.deepEqual(parseProjectSettings({ step: {} }).step, {});

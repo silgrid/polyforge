@@ -70,14 +70,8 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 
 	writePlanExtra(t, inst, wiA, nil, nil, map[string]any{"session_turn": true, "by_step": map[string][]map[string]any{"fix": {holdAction("fix", hold)}}})
 	d := newSessionDaemon(t, inst, optAPIKey(issued.Plain))
-	path := d.configPath()
-	section := map[string]string{"workspace": d.workspace}
-	ws, _ := fixtureSection(t, path, section)
-	project := ws["project"].(map[string]any)[v1Project].(map[string]any)
-	project["butler"] = map[string]any{"auto_start": true}
-	if err := fixtureProject(t, path, d.workspace, v1Project, project); err != nil {
-		t.Fatal(err)
-	}
+	fixtureProjectSettings(t, inst, v1Project, map[string]any{"butler": map[string]any{"auto_run": true}})
+	cfg := d.configPath()
 	d.start()
 	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wiA) })
 
@@ -85,7 +79,7 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	waitHeld(t, hold, 60*time.Second)
 	checkReadyWake(t, d, []string{wiA})
 	if !d.status(t).Auto {
-		t.Fatal("project auto_start was not applied")
+		t.Fatal("project auto_run was not applied")
 	}
 
 	// Determinism guard: the key is still valid, so no denial signal
@@ -101,10 +95,11 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 
 	// Project edits trigger real discovery without waiting for the one-minute timer.
 	refresh := func(model string) {
-		project["task"] = map[string]any{"models": []string{model}}
-		if err := fixtureProject(t, path, d.workspace, v1Project, project); err != nil {
-			t.Fatal(err)
-		}
+		fixtureProjectSettings(t, inst, v1Project, map[string]any{
+			"butler": map[string]any{"auto_run": true},
+			"task":   map[string]any{"models": []string{model}},
+		})
+		w3Update(t, cfg, "host", map[string]any{"default_models": []string{model}})
 		if code, body := w348UDS(t, d.sock, "POST", "/config/reload", nil, ""); code != 200 {
 			t.Fatalf("reload project: %d %s", code, body)
 		}
