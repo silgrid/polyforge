@@ -198,7 +198,7 @@
    page scrolling as a whole. */
 @media (min-width: 901px) {
   @container (min-width: 651px) {
-    .work-content { display: flex; flex-direction: column; height: 100%; }
+    .work-content:has(> .work-columns) { display: flex; flex-direction: column; height: 100%; }
     .work-content > .work-columns { flex: 1 1 0; min-height: 0; }
     .work-columns { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
     .work-list-pane { grid-template-rows: auto minmax(0, 1fr); min-height: 0; }

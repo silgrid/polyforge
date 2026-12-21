@@ -129,8 +129,10 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
           </div>
         </section>
         <section aria-label="工作流说明">
-          <h2>正文</h2>
-          <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(files)}/></div>
+          <details className="wf-brief">
+            <summary>正文</summary>
+            <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(files)}/></div>
+          </details>
         </section>
         {briefs.length > 0 && <section aria-label="步骤说明">
           <h2>说明文件</h2>

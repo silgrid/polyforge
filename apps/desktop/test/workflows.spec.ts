@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/pages/WorkflowPage.tsx, apps/desktop/src/renderer/workflow-*.tsx, apps/desktop/src/renderer/workflow-analysis.tsx, apps/desktop/src/renderer/lane-analysis-client.ts, packages/ui/src/workflow/**
+// carries: apps/desktop/src/renderer/pages/WorkflowPage.tsx, apps/desktop/src/renderer/workflow-*.tsx, apps/desktop/src/renderer/workflow-analysis.tsx, apps/desktop/src/renderer/lane-analysis-client.ts, packages/ui/src/workflow/**, packages/ui/src/workitem/work-items-view.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
@@ -380,6 +380,15 @@ test('search, in-place detail with real model chain, explicit update and ifHash 
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   await expect(detail(page).getByRole('heading', { name: 'team-review' })).toBeVisible();
   await expect(detail(page).getByText('本地已修改')).toBeVisible();
+  const notes = detail(page).getByRole('region', { name: '工作流说明' });
+  const body = notes.locator('details.wf-brief');
+  await expect(body).not.toHaveAttribute('open', '');
+  await expect(body.locator('summary')).toHaveText('正文');
+  await expect(notes.getByText('正文内容')).toBeHidden();
+  await body.locator('summary').click();
+  await expect(notes.getByText('正文内容')).toBeVisible();
+  await body.locator('summary').click();
+  await expect(notes.getByText('正文内容')).toBeHidden();
   await search.fill('');
   await list(page).getByRole('button', { name: /^develop/ }).click();
   await expect(detail(page).getByText('内置 · 只读')).toBeVisible();
@@ -835,6 +844,39 @@ test('App composition: the workflow editor renders the real SessionPanel through
   await composer.fill('请补充 review 步骤');
   await composer.press('Enter');
   await expect(editor.getByText('请补充 review 步骤')).toBeVisible();
+});
+
+test('wide workflow page: the content surface grows with long summary content', async ({ page }) => {
+  const summary = `${'很长的摘要说明，用来验证宽窗口下内容区高度随内容增长。'.repeat(60)}摘要末尾`;
+  const lane = { name: 'long-summary', source: 'workspace', version: 0, builtin: false, versionLabel: '1',
+    hash: `sha256:${'2'.repeat(64)}`, header: { format: 1, lane: 'long-summary', summary, steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } };
+  await page.route(url => url.pathname.startsWith('/api/lanes'), route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/lanes') return route.fulfill({ json: { lanes: [lane] } });
+    if (path === '/api/lanes/copies') return route.fulfill({ json: { copies: [] } });
+    if (path === '/api/lanes/versions') return route.fulfill({ json: { versions: [] } });
+    if (path !== '/api/lanes/read') return route.fallback();
+    return route.fulfill({ json: { files: { 'LANE.md': '---\nformat: 1\n---\n短正文' }, header: lane.header,
+      pin: { source: 'workspace', name: lane.name, version: 0, hash: lane.hash },
+      hash: lane.hash, builtin: false, readonly: false, versionLabel: '1' } });
+  });
+  expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流' }).click();
+  const main = page.locator('main.work-workspace.wf-page');
+  await expect(page.getByRole('region', { name: '工作流详情' }).locator('.wf-summary')).toContainText('摘要末尾');
+  const wide = await main.evaluate(el => {
+    const box = el.querySelector('.wf-content') as HTMLElement;
+    return { mainClientHeight: el.clientHeight, mainScrollHeight: el.scrollHeight, boxClientHeight: box.clientHeight, boxScrollHeight: box.scrollHeight, surface: getComputedStyle(box).backgroundColor, canvas: getComputedStyle(el).backgroundColor };
+  });
+  expect(wide.mainScrollHeight).toBeGreaterThan(wide.mainClientHeight);
+  expect(wide.boxScrollHeight).toBeLessThanOrEqual(wide.boxClientHeight + 1);
+  expect(wide.boxClientHeight).toBeGreaterThanOrEqual(wide.mainScrollHeight - 1);
+  expect(wide.surface).not.toBe(wide.canvas);
 });
 
 const versionHash = (char: string) => `sha256:${char.repeat(64)}`;
