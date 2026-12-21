@@ -373,10 +373,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   }
   function ensureTicket(project: string, wi: string) {
     if (closed) return;
-    const projectRow = rows.get(project);
-    if (!projectRow) return;
     const existing = tickets.get(project)?.get(wi);
     if (existing) return;
+    const projectRow = rows.get(project);
+    if (!projectRow) return;
     const map = tickets.get(project) ?? new Map<string, ReturnType<typeof create>>();
     tickets.set(project, map);
     const binding = bindings.get(bindingKey(project, wi)) ?? {};
@@ -386,8 +386,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       if (current?.get(wi) === row) {
         current.delete(wi);
         if (!current.size) tickets.delete(project);
+        if (ticketOwners.get(wi) === project) ticketOwners.delete(wi);
       }
-      if (ticketOwners.get(wi) === project) ticketOwners.delete(wi);
     });
     map.set(wi, row);
     ticketOwners.set(wi, project);
@@ -406,10 +406,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       if (project) removeTicket(project, event.wi);
       return;
     }
+    if (closed) return;
     const run = event;
     const { project } = run.lane;
-    const open = !closed && ticketOpen(run) && rows.has(project);
-    if (!open) {
+    if (!ticketOpen(run)) {
       removeTicket(project, run.wi);
       return;
     }

@@ -237,7 +237,7 @@ test('a new ticket wake is run.opened and a restarted active ticket wakes run.re
   const x = setup(t);
   await x.open('fresh');
   const first = await x.startTicket('fresh');
-  await tick(t, 1_000);
+  await tick(t, 0);
   assert.deepEqual(x.turns[0].events.map(e => e.kind), ['run.opened']);
   assert.match(x.turns[0].prompt, /# fresh — .*fresh\/lane\/LANE\.md/);
   first.stop();

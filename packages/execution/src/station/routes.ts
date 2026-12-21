@@ -71,16 +71,9 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
     if (identity.kind === 'butler' && path === '/agent/start') {
       if (identity.claims.wi) {
         if (body.role !== 'step') throw new PfError('AUTH-403', '票管家只能操作本票');
-        if (typeof body.wi === 'string' && body.wi && body.wi !== identity.claims.wi) {
-          throw new PfError('AUTH-403', 'Wrong work item');
-        }
       } else if (body.role !== 'ticket-butler') {
         throw new PfError('AUTH-403', '项目管家只能拉起票管家');
       }
-    }
-    if (identity.kind === 'butler' && identity.claims.wi && typeof body.wi === 'string' && body.wi &&
-        body.wi.startsWith('wi_') && body.wi !== identity.claims.wi) {
-      throw new PfError('AUTH-403', 'Wrong work item');
     }
     let project = body.project;
     if (typeof body.wi === 'string') {

@@ -445,7 +445,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       async inbox(address, query) {
         readable(address);
         const rows = store.inbox(address, query);
-        if (principal.kind === 'butler' && principal.wi !== undefined) return rows.filter(message => ticketOf(message) === principal.wi);
+        if (principal.kind === 'butler' && principal.wi !== undefined && address === own) return rows.filter(message => ticketOf(message) === principal.wi);
         return rows;
       },
       async ack(address, id, reply) {

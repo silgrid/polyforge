@@ -254,6 +254,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const { wi, step, resume, context, harness, model, effort } = input;
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
     const run = guard.get(wi);
+    if (!resume && run.status === 'active' && run.awaiting === 'session' && run.session && run.step === step) {
+      return { session: run.session, step, round: run.round };
+    }
     if (run.awaiting !== 'butler') throw new Error('Run is busy');
     const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
@@ -401,11 +404,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     return { state: 'queued' };
   }
   async function agent(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
-    if (p.kind === 'butler') {
-      if (input.role === 'step' && !p.wi) throw new Error('项目管家只能拉起票管家');
-      if (input.wi !== p.wi && input.role === 'step') throw new Error('Wrong work item');
-      if (input.role === 'ticket-butler' && p.wi) throw new Error('票管家只能操作本票');
-    }
     if (input.role === 'step') return step(input, p, signal);
     if (input.role === 'ticket-butler') return ticketButlerRole(input, p, signal);
     throw new Error('Expected --role ticket-butler|step');

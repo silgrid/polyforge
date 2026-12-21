@@ -135,8 +135,7 @@ function butlerClaims(services: StationServices, claims: Claims): LocalActorCont
   const connection = services.hubs.get(claims.cell);
   const session = services.sessions.store.sessions.get(claims.session);
   const wi = claims.wi || undefined;
-  const projects = connection?.projects as (NonNullable<typeof connection>['projects'] & { rowFor?: NonNullable<typeof connection>['projects']['rowFor'] }) | undefined;
-  const row = projects?.rowFor ? projects.rowFor(claims.project, wi) : wi === undefined ? projects?.rows.get(claims.project) : undefined;
+  const row = connection?.projects.rowFor(claims.project, wi);
   if (!connection || !session || !session.butler || !services.sessions.hosts.has(claims.session) ||
       session.butler.cell !== claims.cell || session.butler.project !== claims.project ||
       (session.butler.wi ?? undefined) !== wi ||
@@ -318,11 +317,7 @@ export async function localReply(svc: LocalServices, ctx: LocalActorContext, inp
 }
 
 export async function localInbox(svc: LocalServices, ctx: LocalActorContext, query: Query): Promise<Message[]> {
-  const rows = await svc.mailbox.local(ctx.actor).inbox(query);
-  if (ctx.kind === 'butler' && ctx.workItem) {
-    return rows.filter(message => (message.workItem ?? message.ref?.wi) === ctx.workItem);
-  }
-  return rows;
+  return svc.mailbox.local(ctx.actor).inbox(query);
 }
 
 export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id: unknown): Promise<LocalMessageStatus> {

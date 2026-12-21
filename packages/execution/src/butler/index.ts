@@ -315,8 +315,7 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
   function wakeOpened(data: unknown) {
     if (opened || stopped) return;
     opened = true;
-    // Leave a short window for an operator tool already starting this run to win before the ticket session attaches.
-    queue.wake(`run.opened:${wi}`, { kind: 'run.opened', wi, data }, 1000);
+    queue.wake(`run.opened:${wi}`, { kind: 'run.opened', wi, data }, 0);
   }
   function listen(topic: string, receive: (event: Event) => void, since: Cursor | null = null) {
     if (listeners.has(topic) || stopped) return;

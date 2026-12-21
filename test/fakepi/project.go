@@ -169,6 +169,9 @@ func (e projectWake) startTicketButler() error {
 func (e projectWake) playProject(d *driveEnv) error {
 	switch e.Kind {
 	case "wi.ready", "wi.submitted":
+		if script, _ := loadPlan(e.WI); script == nil {
+			return nil
+		}
 		return e.startTicketButler()
 	case "ticket.accept_requested":
 		raw, err := e.call("show")

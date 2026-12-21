@@ -85,6 +85,7 @@ export function createBrain({ sessionId: session, harness }) {
           if (kind === 'wi.ready' || kind === 'wi.submitted') {
             pf('agent', 'start', '--role', 'ticket-butler', wi);
             record('delegated', { wi });
+            used = 52000;
           } else if (kind === 'ticket.accept_requested') {
             const run = pf('run', 'show', wi);
             if (run.status === 'active' && run.awaiting === 'acceptance') {

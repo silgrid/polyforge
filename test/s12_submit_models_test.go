@@ -135,7 +135,7 @@ func TestManualModelsSurviveReclaim(t *testing.T) {
 	d2.pf(t, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	wantDispatchModels(t, d2, wi, capA, "fix=pi:fixture/s12-r1", "review=pi:fixture/s12-r1", "review=pi:fixture/s12-r1")
-	if step := d2.watch(t, wi).Execution.Steps["review"]; step.Status != "done" {
+	if step := d2.watch(t, wi).Execution.Steps["review"]; step.Status != "accept" {
 		t.Fatalf("reclaimed review: %+v", step)
 	}
 }

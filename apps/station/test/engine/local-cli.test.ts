@@ -36,10 +36,11 @@ test('real station host routes serve the local CLI directory and mailbox without
     { wi: 'wi_1', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: stepSession.id, step: 'work', round: 1, seq: 2 },
     { wi: 'wi_2', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: targetSession.id, step: 'work', round: 1, seq: 2 },
   ];
+  const fixtureRows = new Map([['fixture', { view: () => ({ sessionId: butlerSession.id }) }]]);
   services.hubs.set('default', {
     machine: 'm-default',
     guard: { list: () => runs },
-    projects: { rows: new Map([['fixture', { view: () => ({ sessionId: butlerSession.id }) }]]) },
+    projects: { rows: fixtureRows, rowFor: (project: string, wi?: string) => wi === undefined ? fixtureRows.get(project) : undefined },
     projectOf: () => undefined,
     directory: () => ({ cell: 'default', mappings: [{ cell: 'default', workspace: root, projects: ['fixture'] }], executions: [
       { cell: 'default', project: 'fixture', wi: 'wi_1', status: 'active', step: 'work', round: 1, session: stepSession.id,
@@ -48,7 +49,7 @@ test('real station host routes serve the local CLI directory and mailbox without
         ledger: [{ seq: 1, change: { kind: 'run.opened' } }] },
     ], butlers: [] }),
   } as never);
-  services.hubs.set('other', { machine: 'm-other', guard: { list: () => [] }, projects: { rows: new Map() },
+  services.hubs.set('other', { machine: 'm-other', guard: { list: () => [] }, projects: { rows: new Map(), rowFor: () => undefined },
     projectOf: () => undefined, directory: () => ({ cell: 'other', mappings: [], executions: [], butlers: [] }) } as never);
   const tokens = new TokenRegistry();
   const router = new Router({ hubs: { resolve: () => ({ profile: 'default' }) } });

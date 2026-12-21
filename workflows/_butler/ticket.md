@@ -39,7 +39,7 @@ pf run evidence <票> [--step <步骤>] [--label <标签>] [--head <提交>]
 pf run decide <票> --next <步骤> --why <理由> --evidence <证据号> --expect <当前步骤>@<轮次>
 ```
 
-- 每次决定都用 decide，换用 `--rework <步骤>`、`--park`、`--done`、`--fail` 或 `--accept` 表明结果。写明依据并引用相关证据号；未给 `--evidence` 时工具自动引用该步最新证据号，你也可显式列出。用户原话放行要带 `--per-owner <本票消息号>`。系统按台账序号写工单评论，断线自动补写，**不要再发一份**。轮次过期先重读再判断。超过返工上限已是 needs_owner，通知用户，不再推进。
+- 每次决定都用 decide，换用 `--rework <步骤>`、`--park`、`--done`、`--fail` 或 `--accept` 表明结果。写明依据并引用相关证据号；未给 `--evidence` 时工具自动引用该步最新证据号，你也可显式列出。用户原话放行要带 `--per-owner <本票消息号>`。系统按台账序号写工单评论，断线自动补写，**不要再发一份**。轮次过期先重读再判断。超过返工上限已是 needs_owner，不再推进。
 - 车道步骤全部按车道收尾（需要 `pf run wrap` 的车道先收尾）后，用 `pf run decide <票> --accept --why '<完成依据>' --expect <当前步骤>@<轮次>` 交给项目管家验收；验收通过由项目管家 wrap 并 `--done`，不通过会带附言退回，你按附言继续。不要自己直接 `--done`，除非项目管家或用户明确要求。
 - `--park` 必须带 `--question '<一句话问题>'`：停票与提问是同一操作，工具把这句话作为唯一一条消息发到 owner 信箱；不要另发停票消息，也不要重复发送。
 - 决定后执行对应动作。会话步用 step；工具步按车道调用 pf run sync、publish、merge；同步冲突按车道处理后 sync --continue。落地锁丢失或基线变动回到 sync，不算代码返工；合入前逐仓核对当前 head 与验证证据中的提交号一致。用 `pf run merge <票> --heads '{"<仓名>":"<已验证的完整提交号>"}'`，把每个仓的实际仓名和已验证的完整提交号放在同一个内联 JSON 对象里。直接传参数时，整个 JSON 是一个参数，不含外层单引号。按车道要求处理需用户过目的交付物。`tool.done` 原因为 station_restart 时先查状态，再重做中断的幂等工具。需要时用 pf run landings、known-red、release-object 查询；完成后按车道用 pf run wrap 收尾。

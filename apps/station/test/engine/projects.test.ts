@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -646,7 +646,7 @@ test('ticket rows bind cwd/context and the ticket model chain, attach only on th
   assert.equal(a.view().sessionId, undefined);
   assert.equal(b.view().sessionId, undefined);
   assert.equal(prompts.length, 0);
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(0);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(a.view().model, 'local/other');
@@ -687,7 +687,7 @@ test('ticket rows bind cwd/context and the ticket model chain, attach only on th
   mapping.cwd = mapped;
   await projects.reconcile();
   await setImmediate();
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(0);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length, 4));
   const againA = projects.rowFor('demo', 'wi_a')!;
@@ -719,7 +719,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_f', lane, {});
   await setImmediate();
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(0);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length, 1));
   await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_f'), undefined));
@@ -728,7 +728,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   const lane2 = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_g', lane2, {});
   await setImmediate();
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(0);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length, 2));
   const parked = projects.rowFor('demo', 'wi_g')!;
@@ -768,7 +768,7 @@ test('a parked ticket releases its process at round end and resumes the same ses
   const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_q', lane, {});
   await setImmediate();
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(0);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length, 1));
   const row = projects.rowFor('demo', 'wi_q')!;
@@ -783,6 +783,38 @@ test('a parked ticket releases its process at round end and resumes the same ses
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(row.view().sessionId, id);
   assert.equal(station.sessions.hosts.has(id), true);
+});
+
+test('a failed reclaim keeps no ticket butler and a discarded ticket reopens with exactly one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { guard, projects, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
+  const ticketSessions = () => [...station.sessions.store.sessions.values()].filter(session => session.butler?.wi === 'wi_h' && !session.archived);
+  await guard.open('wi_h', lane, {});
+  await setImmediate();
+  t.mock.timers.tick(0);
+  await setImmediate();
+  await t.waitFor(() => assert.equal(prompts.length, 1));
+  const old = projects.rowFor('demo', 'wi_h')!.view().sessionId!;
+  assert.equal(ticketSessions().length, 1);
+  await guard.apply('wi_h', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, guard.get('wi_h'));
+  await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_h'), undefined));
+  assert.equal(ticketSessions().length, 0);
+  await assert.rejects(guard.reclaim('wi_h', async () => { throw new Error('reclaim failed'); }), /reclaim failed/);
+  assert.equal(projects.tickets.size, 0);
+  assert.equal(ticketSessions().length, 0);
+  await guard.discard('wi_h', () => { renameSync(join(root, 'wi_h'), join(root, 'wi_h.quarantined')); });
+  assert.equal(projects.tickets.size, 0);
+  await guard.open('wi_h', lane, {});
+  await setImmediate();
+  t.mock.timers.tick(0);
+  await setImmediate();
+  await t.waitFor(() => assert.equal(prompts.length, 2));
+  assert.equal(projects.tickets.size, 1);
+  assert.equal(projects.ticketsOf('demo').length, 1);
+  assert.equal(ticketSessions().length, 1);
+  assert.notEqual(projects.rowFor('demo', 'wi_h')!.view().sessionId, old);
 });
 
 test('a handbook change resumes the old session and hands over to a new generation; a session without book starts cold', async t => {
@@ -837,7 +869,7 @@ test('running-ticket mail stays out of the project migrate and resolves to the t
     .some(message => message.text === 'running ticket mail'), true);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox(`session:${projectId}`))
     .some(message => message.text === 'running ticket mail'), false);
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(0);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length >= 1, true));
   const ticketId = projects.rowFor('demo', 'wi_m')!.view().sessionId!;
