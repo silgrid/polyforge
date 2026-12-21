@@ -3,13 +3,13 @@ import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
   configFile, dataDir as defaultDataDir, defaultConfigPath, defaultDaemonSocket, defaultMaxConcurrentJobs, DefaultProfile,
-  deployEnvFileName, durationMs, resolveHost,
+  deployEnvFileName, durationMs, importLegacyProjectSettings, resolveHost,
   type HostConfig, type Plan, type RuntimeConfig,
 } from '@polyforge/settings';
 import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
 import { checkButlerReady } from '@polyforge/execution';
-import { PfError } from '@polyforge/kernel';
+import { errorText, PfError } from '@polyforge/kernel';
 import { CreateWorkItemRequest } from '@polyforge/hub';
 import { ANALYSIS_ROUTES, registerAnalysis, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
 import { TaskSlots } from '@polyforge/session/service';
@@ -386,6 +386,8 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
   const env = { ...opts.env, HOME: opts.home };
   const cfgPath = launch.config ? resolve(opts.cwd, launch.config) : defaultConfigPath(env);
   const dataDir = resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, env));
+  try { await importLegacyProjectSettings(cfgPath, dataDir); }
+  catch (error) { opts.log(`project settings import: ${errorText(error)}`); }
   let doc: RuntimeConfig;
   let host: Required<HostConfig>;
   try {

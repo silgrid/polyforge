@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { configFile } from '../src/index.ts';
-import { importLegacyProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, uploadableProjectSettings } from '../src/project-import.ts';
+import { importLegacyProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport } from '../src/project-import.ts';
 
 function fixture(t: TestContext, source: string) {
   const root = mkdtempSync(join(tmpdir(), 'import-'));
@@ -14,7 +14,7 @@ function fixture(t: TestContext, source: string) {
   return { config, data };
 }
 
-test('legacy project keys move out of config once into a pending file and upload with auto_run', async t => {
+test('legacy project keys move out of config once into a pending file with their original shape', async t => {
   const { config, data } = fixture(t, `[hub.default]
 server = "http://hub.invalid"
 [workspace."/ws"]
@@ -33,7 +33,6 @@ project.q.hub = "default"
   assert.equal(files.length, 1);
   assert.match(files[0]!.path, /project-settings-2026-01-02T03-04-05-000Z\.json$/);
   assert.deepEqual(pendingProjectSettings(data, 'default', 'p'), { models: ['pi:a'], butler: { auto_start: true } });
-  assert.deepEqual(uploadableProjectSettings(pendingProjectSettings(data, 'default', 'p')!), { models: ['pi:a'], butler: { auto_run: true } });
   assert.deepEqual(await importLegacyProjectSettings(config, data), []);
   assert.equal(pendingProjectImportFiles(data).length, 1);
 });

@@ -146,21 +146,6 @@ func TestLegacyYamlRefused(t *testing.T) {
 		t.Fatalf("missing file and line on a failing check: %+v", broken.Checks)
 	}
 	fixtureRawConfig(t, cfg, before)
-	policyStatus := func(want string) {
-		t.Helper()
-		for _, c := range doctor().Checks {
-			if c.Name == "workspace memory policy" {
-				if c.Status != want {
-					t.Fatalf("memory policy: %+v, want %s", c, want)
-				}
-				return
-			}
-		}
-		t.Fatal("missing workspace memory policy check")
-	}
-	policyStatus("warn")
-	w079Project(t, cfg, ws, "e2e", map[string]any{"memory_policy": map[string]any{"record": []string{"policy note"}, "skip": []string{}}})
-	policyStatus("pass")
 	if w3SHA(t, yaml) != original || strings.Contains(w3Text(t, cfg), "legacy") {
 		t.Fatal("legacy workspace file was changed or imported")
 	}

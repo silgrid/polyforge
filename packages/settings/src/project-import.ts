@@ -1,10 +1,12 @@
-// One-time import of the project settings that used to live in config.toml: the pending upload file,
-// its archived copy and the reader the transition uses until the file is resolved.
-import { existsSync, mkdirSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
+// Project settings import from config.toml: the pending upload file, its archived copy and the
+// reader the transition uses until the file is resolved.
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { at, withWriteLock, writeHooked } from '@polyforge/kernel';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
-import { configFile } from './store/config-file.ts';
-import type { ProjectSettings } from './model/config-file.ts';
+import { checkConfig, type ConfigDocument } from './model/config-file.ts';
+import { ConfigConflict } from './store/config-file.ts';
+import { parse, render } from './store/config-toml.ts';
 
 export interface PendingProjectSettings {
   hub: string;
@@ -54,47 +56,49 @@ export function pendingProjectSettings(dataDir: string, hub: string, project: st
   }
 }
 
-/** The old project keys moved out of config.toml, kept for the archive and the upload retry. */
-export async function importLegacyProjectSettings(cfgPath: string, dataDir: string, now = () => new Date()): Promise<PendingProjectSettings[]> {
-  const file = configFile(cfgPath);
-  const doc = file.read();
-  const entries: PendingProjectSettings[] = [];
-  const pendingUpdates: { workspace: string; snapshot: { cas: string }; projects: Record<string, ProjectSettings> }[] = [];
-  for (const [workspace, ws] of Object.entries(doc.workspace)) {
-    const snapshot = file.read({ workspace });
-    let changed = false;
-    const projects = { ...ws.project };
-    for (const [project, section] of Object.entries(ws.project ?? {})) {
-      const { hub, ...legacy } = section as unknown as Record<string, unknown>;
-      if (!Object.keys(legacy).length) continue;
-      entries.push({ hub: String(hub), project, workspace, settings: legacy });
-      projects[project] = { hub: String(hub) } as ProjectSettings;
-      changed = true;
-    }
-    if (changed) pendingUpdates.push({ workspace, snapshot, projects });
-  }
-  if (!entries.length) return [];
-  const dir = projectImportsDir(dataDir);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stamp = now().toISOString().replace(/[:.]/g, '-');
-  let path = join(dir, `project-settings-${stamp}.json`);
-  for (let n = 1; existsSync(path); n++) path = join(dir, `project-settings-${stamp}-${n}.json`);
-  writeFileAtomic(path, JSON.stringify({ pending: entries }), { mode: 0o600 });
-  for (const update of pendingUpdates) {
-    await file.update({ workspace: update.workspace }, { project: update.projects }, update.snapshot);
-  }
-  return entries;
+function readLoose(path: string): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''; throw error; }
 }
 
-/** The settings shape AIHub stores: the old auto_start key becomes auto_run. */
-export function uploadableProjectSettings(settings: Record<string, unknown>): Record<string, unknown> {
-  const copy = JSON.parse(JSON.stringify(settings)) as Record<string, unknown>;
-  const butler = copy.butler as Record<string, unknown> | undefined;
-  if (butler && typeof butler === 'object' && 'auto_start' in butler) {
-    if (!('auto_run' in butler)) butler.auto_run = butler.auto_start;
-    delete butler.auto_start;
-  }
-  return copy;
+/** The old project keys moved out of config.toml, kept for the archive and the upload retry. */
+export async function importLegacyProjectSettings(cfgPath: string, dataDir: string, now = () => new Date()): Promise<PendingProjectSettings[]> {
+  return withWriteLock(cfgPath, () => {
+    const text = readLoose(cfgPath);
+    if (!text) return [];
+    const parsed = parse(text);
+    const entries: PendingProjectSettings[] = [];
+    const patches: { workspace: string; value: Record<string, unknown> }[] = [];
+    for (const [workspace, ws] of Object.entries(parsed.config.workspace as unknown as Record<string, Record<string, unknown>>)) {
+      const sections = (ws.project ?? {}) as Record<string, Record<string, unknown>>;
+      let changed = false;
+      const nextProjects: Record<string, Record<string, unknown>> = {};
+      for (const [project, section] of Object.entries(sections)) {
+        const { hub, ...legacy } = section;
+        if (!Object.keys(legacy).length) { nextProjects[project] = section; continue; }
+        entries.push({ hub: String(hub ?? ''), project, workspace, settings: legacy });
+        nextProjects[project] = { hub };
+        changed = true;
+      }
+      if (changed) patches.push({ workspace, value: { ...ws, project: nextProjects } });
+    }
+    if (!entries.length) return [];
+    let source = text;
+    for (const patch of patches) {
+      const doc = parse(source);
+      source = doc.section({ workspace: patch.workspace }).replace(render({ workspace: patch.workspace }, patch.value));
+    }
+    checkConfig(parse(source).config as ConfigDocument);
+    const dir = projectImportsDir(dataDir);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const stamp = now().toISOString().replace(/[:.]/g, '-');
+    let path = join(dir, `project-settings-${stamp}.json`);
+    for (let n = 1; existsSync(path); n++) path = join(dir, `project-settings-${stamp}-${n}.json`);
+    writeFileAtomic(path, JSON.stringify({ pending: entries }), { mode: 0o600 });
+    if (readLoose(cfgPath) !== text) throw new ConfigConflict();
+    writeHooked(cfgPath, Buffer.from(source), 0o600, () => at('config.before-rename'), () => at('config.after-rename'));
+    return entries;
+  });
 }
 
 /** Moves resolved entries to the archived file; the pending file is re-read after the network awaits. */

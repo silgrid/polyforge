@@ -10,7 +10,7 @@ import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox, DirectReplies, DirectoryContribution } from '@polyforge/messaging';
-import { configFile, importLegacyProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, uploadableProjectSettings, type PendingProjectSettings } from '@polyforge/settings';
+import { configFile, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
@@ -125,7 +125,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     // A hand edit can invalidate a project before the next mapping reload.
     let ws;
     try { ws = file.read({ workspace: cwd }).value; }
-    catch { throw new PfError('DAEMON-414', settingsUnreadable); }
+    catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
     const section = ws?.project?.[project];
     if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
     const pending = pendingProjectSettings(cfg.hostDataDir, hub, project);
@@ -392,8 +392,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     });
   }
   async function recover() {
-    try { await importLegacyProjectSettings(cfg.configPath, cfg.hostDataDir); }
-    catch (error) { log(`project settings import: ${errorText(error)}`); }
     const tickets: string[] = [];
     if (existsSync(root)) for (const wi of readdirSync(root)) {
       if (wi.includes('.quarantined.')) continue;
@@ -500,7 +498,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
           try {
             const current = await client.getProjectSettings(entry.project);
             if ((current.settings_rev ?? 0) === 0) {
-              await client.putProjectSettings(entry.project, { settings: uploadableProjectSettings(entry.settings), expected_rev: 0 });
+              await client.putProjectSettings(entry.project, { settings: parseProjectSettings(entry.settings), expected_rev: 0 });
             }
             resolved.push(entry);
           } catch (error) {

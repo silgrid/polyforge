@@ -64,8 +64,7 @@ test('the isolated project has a real local inventory and ready tickets before s
   assert.equal(doc.hub.default.user_id, user);
   assert.equal(doc.hub.default.machine_id, 'scenario');
   assert.ok(!Object.hasOwn(doc.hub.default, 'api_key'));
-  assert.equal(doc.workspace[env.HOME].project.scenario.hub, 'default');
-  assert.equal(doc.workspace[env.HOME].project.scenario.butler.auto_run, false);
+  assert.deepEqual(doc.workspace[env.HOME].project.scenario, { hub: 'default' });
   assert.ok(existsSync(binaries.step) && existsSync(binaries.pi));
   assert.ok(!existsSync(join(env.HOME, 'station.sock')));
 });
