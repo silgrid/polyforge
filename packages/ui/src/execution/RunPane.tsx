@@ -201,7 +201,6 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   // The host sends no butler row state, so an open panel reads again while visible: faster until every row settles.
   useEffect(() => {
     if (!open || !connectionKey) return;
-    butlers.reload();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') butlers.reload();
     }, unsettled ? 2_000 : 15_000);

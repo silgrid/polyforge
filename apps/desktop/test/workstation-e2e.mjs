@@ -21,6 +21,7 @@ const repoDir = fileURLToPath(new URL('../../../', import.meta.url));
 const host = '127.0.0.1';
 const timeout = 10_000;
 const check = expect.configure({ timeout });
+const mainPane = (page) => page.locator('.shell-center');
 const nativeAuthorizeUrl = 'https://claude.com/cai/oauth/authorize?code=true&response_type=code&state=fixture-state&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback';
 const nativeAuthorizeCode = 'fixture-code#fixture-state';
 const exchanges = [
@@ -453,7 +454,7 @@ function countStreams(page) {
 }
 
 async function transcript(page, role, text) {
-  const message = page.getByRole('region', { name: '会话历史' })
+  const message = mainPane(page).getByRole('region', { name: '会话历史' })
     .locator(`article[data-role="${role}"]:not([data-streaming])`).getByText(text, { exact: true });
   await check(message).toBeVisible();
   assert.equal(await message.textContent(), text);
@@ -462,7 +463,7 @@ async function transcript(page, role, text) {
 async function verifyExchange(page, { prompt, reply }) {
   await transcript(page, 'user', prompt);
   await transcript(page, 'assistant', reply);
-  await check(page.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
+  await check(mainPane(page).getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
 }
 
 /**
@@ -470,7 +471,7 @@ async function verifyExchange(page, { prompt, reply }) {
  * route, which zooms on a click and closes on Esc; then the reply.
  */
 async function verifyImageExchange(page, reply) {
-  const picture = page.getByRole('region', { name: '会话历史' }).getByRole('list', { name: '消息图片', exact: true })
+  const picture = mainPane(page).getByRole('region', { name: '会话历史' }).getByRole('list', { name: '消息图片', exact: true })
     .getByRole('button', { name: '放大查看：消息图片 1', exact: true });
   await check(picture).toBeVisible();
   await expect.poll(() => picture.locator('img').evaluate(image => image.naturalWidth), { timeout }).toBe(1);
@@ -480,7 +481,7 @@ async function verifyImageExchange(page, reply) {
   await page.keyboard.press('Escape');
   await check(zoom).toBeHidden();
   await transcript(page, 'assistant', reply);
-  await check(page.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
+  await check(mainPane(page).getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
 }
 
 /**
@@ -773,8 +774,8 @@ async function run() {
     for (const exchange of exchanges) {
       const id = await createSession(page, 'project', exchange.harness);
       ids.set(exchange.harness, id);
-      const model = page.getByRole('button', { name: '选择模型', exact: true });
-      const effort = page.getByRole('button', { name: '选择 Effort', exact: true });
+      const model = mainPane(page).getByRole('button', { name: '选择模型', exact: true });
+      const effort = mainPane(page).getByRole('button', { name: '选择 Effort', exact: true });
       const pi = exchange.harness === 'pi';
       await model.click();
       await page.getByRole('option', { name: pi ? /^Pi Standard fixture$/ : /^Claude Opus Fixture/ }).click();
@@ -783,7 +784,7 @@ async function run() {
       await check(effort).toHaveText(pi ? 'Effort 极高' : 'Effort 最高');
       // Before the runtime reports, the model title names only the requested model.
       await check(model).not.toHaveAttribute('title', /运行时/);
-      const permission = page.getByRole('button', { name: /^会话权限，/ });
+      const permission = mainPane(page).getByRole('button', { name: /^会话权限，/ });
       // The menu is the host's preset table for this harness (GET …/permissions): the presets by name and strength
       // tag, all startable here (Pi's under the policy extension); a preset this host cannot start would be listed, not
       // choosable, with the host's own reason.
@@ -862,7 +863,7 @@ async function run() {
       assert.equal(result.status(), 200);
       await check(pane.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
     }
-    await check(page.getByText(/实时事件已连接/)).toHaveCount(2);
+    await check(mainPane(page).getByText(/实时事件已连接/)).toHaveCount(2);
     splitStreams.stop();
     assert.deepEqual(splitStreams.counts, { streams: 0, watches: 2 });
     await leftComposer.fill('左侧草稿');
@@ -881,9 +882,9 @@ async function run() {
     let queuedPosts = 0;
     const countQueued = request => { if (request.method() === 'POST' && request.postData()?.includes('请在本轮结束后执行')) queuedPosts++; };
     page.on('request', countQueued);
-    await page.getByRole('textbox', { name: '消息', exact: true }).fill('请在本轮结束后执行');
-    await page.getByRole('button', { name: '排队', exact: true }).click();
-    const queue = page.getByRole('region', { name: '待发送', exact: true });
+    await mainPane(page).getByRole('textbox', { name: '消息', exact: true }).fill('请在本轮结束后执行');
+    await mainPane(page).getByRole('button', { name: '排队', exact: true }).click();
+    const queue = mainPane(page).getByRole('region', { name: '待发送', exact: true });
     const held = queue.getByRole('listitem').filter({ hasText: '请在本轮结束后执行' });
     await check(held).toHaveAttribute('data-state', 'held');
     await check(held.getByRole('status')).toHaveCount(0);
@@ -891,17 +892,17 @@ async function run() {
     await check(held).toHaveCount(0);
     page.off('request', countQueued);
     assert.equal(queuedPosts, 0);
-    await page.getByRole('textbox', { name: '消息', exact: true }).fill('先完成当前工具步骤');
-    const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '引导', exact: true }).click());
+    await mainPane(page).getByRole('textbox', { name: '消息', exact: true }).fill('先完成当前工具步骤');
+    const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => mainPane(page).getByRole('button', { name: '引导', exact: true }).click());
     assert.equal(guided.status(), 200);
     assert.equal(guided.request().postDataJSON().streamingBehavior, 'steer');
     const piSteer = queue.getByRole('listitem').filter({ hasText: '先完成当前工具步骤' });
     await check(piSteer).toHaveAttribute('data-state', 'delivered');
     await check(piSteer.getByRole('status')).toHaveCount(0);
-    const stopped = await postResponse(page, `/api/agent/${piId}`, 'abort', () => page.getByRole('button', { name: '停止', exact: true }).click());
+    const stopped = await postResponse(page, `/api/agent/${piId}`, 'abort', () => mainPane(page).getByRole('button', { name: '停止', exact: true }).click());
     assert.equal(stopped.status(), 200);
-    await check(page.getByText('已暂停', { exact: true })).toBeVisible();
-    await check(page.getByRole('button', { name: '恢复', exact: true })).toBeVisible();
+    await check(mainPane(page).getByText('已暂停', { exact: true })).toBeVisible();
+    await check(mainPane(page).getByRole('button', { name: '恢复', exact: true })).toBeVisible();
     // Stopped before Pi took it in: it says so, to be retried or taken back.
     await check(queue.getByRole('listitem').getByRole('alert')).toHaveText(['未送达：回合已停止，这条消息没有送达。']);
     await piSteer.getByRole('button', { name: '撤销', exact: true }).click();
@@ -911,7 +912,7 @@ async function run() {
     await page.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).click();
     const claudeId = ids.get('claude');
     await send(page, claudeId, 'approve');
-    const permission = page.getByRole('button', { name: '允许一次', exact: true });
+    const permission = mainPane(page).getByRole('button', { name: '允许一次', exact: true });
     await check(permission).toBeVisible();
     const answered = await postResponse(page, `/api/agent/${claudeId}`, 'extension_ui_response', () => permission.click());
     assert.equal(answered.status(), 200);
@@ -920,7 +921,7 @@ async function run() {
     console.log('PASS Claude permission answer reaches native CLI');
 
     await send(page, claudeId, 'tool sequence');
-    const tools = page.getByRole('region', { name: '工具活动' });
+    const tools = mainPane(page).getByRole('region', { name: '工具活动' });
     await check(tools.getByText('已完成', { exact: true }).first()).toBeVisible();
     await check(tools.getByText('结果未知', { exact: true })).toBeVisible();
     const missingFile = tools.locator('summary').filter({ hasText: 'not found' });
@@ -929,16 +930,16 @@ async function run() {
     const toolResult = missingFile.locator('..').getByLabel('工具结果', { exact: true });
     await check(toolResult).toBeVisible();
     await check(toolResult).toHaveText('not found');
-    await check(page.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
+    await check(mainPane(page).getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
     console.log('PASS Claude live tool completion, error output, and unknown result');
 
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=';
-    const fileInput = page.locator('.session-attachments input[type=file]');
-    const pendingAttachments = page.getByRole('list', { name: '待发送附件', exact: true });
+    const fileInput = mainPane(page).locator('.session-attachments input[type=file]');
+    const pendingAttachments = mainPane(page).getByRole('list', { name: '待发送附件', exact: true });
     await fileInput.setInputFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
     await check(pendingAttachments.getByRole('listitem').filter({ hasText: 'pixel.png' })).toBeVisible();
-    await check(page.getByRole('textbox', { name: '消息', exact: true })).toHaveValue('');
-    const sent = await postResponse(page, `/api/agent/${claudeId}`, 'prompt', () => page.getByRole('button', { name: '发送', exact: true }).click());
+    await check(mainPane(page).getByRole('textbox', { name: '消息', exact: true })).toHaveValue('');
+    const sent = await postResponse(page, `/api/agent/${claudeId}`, 'prompt', () => mainPane(page).getByRole('button', { name: '发送', exact: true }).click());
     assert.equal(sent.status(), 200);
     assert.deepEqual(sent.request().postDataJSON(), { type: 'prompt', message: '', images: [{ type: 'image', mimeType: 'image/png', data: png }] });
     await verifyImageExchange(page, '你好，received 1 image(s)');
@@ -948,7 +949,7 @@ async function run() {
     const uploaded = page.waitForResponse(response => /^\/api\/sessions\/[^/]+\/uploads$/.test(new URL(response.url()).pathname) &&
       response.request().method() === 'POST');
     await fileInput.setInputFiles({ name: 'review notes.txt', mimeType: 'text/plain', buffer: Buffer.from('attachment content\n') });
-    const composer = page.getByRole('textbox', { name: '消息', exact: true });
+    const composer = mainPane(page).getByRole('textbox', { name: '消息', exact: true });
     const upload = await uploaded;
     assert.equal(upload.status(), 200);
     const attachmentPath = (await upload.json()).path;
@@ -957,7 +958,7 @@ async function run() {
     // The draft stays empty: the file is a pending attachment that the send appends as @path.
     await check(pendingAttachments.getByRole('listitem').filter({ hasText: 'review notes.txt' })).toBeVisible();
     await check(composer).toHaveValue('');
-    await page.getByRole('button', { name: '移除附件 review notes.txt', exact: true }).click();
+    await mainPane(page).getByRole('button', { name: '移除附件 review notes.txt', exact: true }).click();
     await check(pendingAttachments).toHaveCount(0);
     console.log('PASS browser uploads an ordinary file into the workspace and keeps it as a pending attachment');
 
@@ -1222,11 +1223,11 @@ async function run() {
     console.log('PASS browser reads and quotes team messages and sends exactly one explicit reply to the Cell\'s AIHub');
 
     await send(page, claudeId, 'browser-steer');
-    const steerButton = page.getByRole('button', { name: '引导', exact: true });
+    const steerButton = mainPane(page).getByRole('button', { name: '引导', exact: true });
     await check(steerButton).toBeVisible();
-    await check(page.getByRole('button', { name: '排队', exact: true })).toBeDisabled();
-    await page.getByRole('textbox', { name: '消息', exact: true }).fill('先确认目录');
-    await check(page.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
+    await check(mainPane(page).getByRole('button', { name: '排队', exact: true })).toBeDisabled();
+    await mainPane(page).getByRole('textbox', { name: '消息', exact: true }).fill('先确认目录');
+    await check(mainPane(page).getByRole('button', { name: '停止', exact: true })).toBeEnabled();
     const steered = await postResponse(page, `/api/agent/${claudeId}`, 'prompt', () => steerButton.click());
     assert.equal(steered.status(), 200);
     assert.equal(steered.request().postDataJSON().streamingBehavior, 'steer');
@@ -1273,7 +1274,7 @@ async function run() {
     }
 
     await verifyExchange(page, { prompt: 'approve', reply: '你好，allow' });
-    const restoredTools = page.getByRole('region', { name: '工具活动' });
+    const restoredTools = mainPane(page).getByRole('region', { name: '工具活动' });
     await check(restoredTools.getByText('已完成', { exact: true }).first()).toBeVisible();
     await check(restoredTools.getByText('失败', { exact: true }).first()).toBeVisible();
     await check(restoredTools.getByText('结果未知', { exact: true }).first()).toBeVisible();
@@ -1288,7 +1289,7 @@ async function run() {
     console.log('PASS Claude resumes the original native transcript on the first send after restart');
 
     // A user message's own actions (pi-web): 新会话 forks before it, 从此处编辑 continues the same session from before it.
-    const userMessage = text => page.getByRole('region', { name: '会话历史' }).locator('article[data-role="user"]')
+    const userMessage = text => mainPane(page).getByRole('region', { name: '会话历史' }).locator('article[data-role="user"]')
       .filter({ has: page.getByText(text, { exact: true }) });
     for (const [exchange, anchor] of [[exchanges[0], 'browser-queue'], [exchanges[1], 'approve']]) {
       const sourceId = ids.get(exchange.harness);
@@ -1305,7 +1306,7 @@ async function run() {
       const { sessionId } = await created.json();
       assert.ok(sessionId && sessionId !== sourceId);
       await verifyExchange(page, exchange);
-      const transcript = page.getByRole('region', { name: '会话历史' });
+      const transcript = mainPane(page).getByRole('region', { name: '会话历史' });
       await check(transcript.getByText(anchor, { exact: true })).toHaveCount(0);
       const child = await (await page.request.get(`${origin}/api/sessions/${sessionId}`)).json();
       assert.equal(child.sessionId, sessionId);
