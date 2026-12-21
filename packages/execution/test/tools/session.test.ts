@@ -196,3 +196,8 @@ test('one session records a failed command and a handoff; a changed head invalid
   save(repo, 'more', 'x'); commit(repo);
   assert.deepEqual(await check(), ['stale', 'stale', 'stale']);
 });
+
+test('the ticket-butler role is refused until ticket rows land', async t => {
+  const w = world(t, header);
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'ticket-butler', wi: w.wi }), /ticket-butler 角色要等 #604 L2b-2 才启用/);
+});

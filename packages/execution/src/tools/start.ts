@@ -361,20 +361,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   }
   async function agent(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
     if (input.role === 'step') return step(input, p, signal);
-    if (input.role === 'ticket-butler') {
-      const candidate = candidateSpec(input.harness, input.model, input.effort);
-      if (candidate) {
-        const read = readCandidate(candidate);
-        if (!read.ok) throw new Error(`Invalid model candidate: ${read.refusal}`);
-        const picks = candidatePicksOf(read);
-        if (picks === undefined || !modelRef(picks.requested.model)) throw new Error('Invalid session model candidate');
-        if (harnessFacts[read.harness].model.requiresProvider && picks.requested.model.provider === undefined) {
-          throw new Error(`${harnessFacts[read.harness].displayName} candidate requires provider/model`);
-        }
-      }
-      void start({ wi: input.wi }, p).catch(error => options.log?.(`agent start ${input.wi}: ${error instanceof Error ? error.message : String(error)}`));
-      return { state: 'queued' as const };
-    }
+    if (input.role === 'ticket-butler') throw new Error('ticket-butler 角色要等 #604 L2b-2 才启用');
     throw new Error('Expected --role ticket-butler|step');
   }
   return { start, agent, stop, ended, close, release, takeBrief };

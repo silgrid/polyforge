@@ -600,15 +600,7 @@ export function createBrain() {
     const batch = JSON.parse(lines.find(line => line.startsWith('{"hub":')));
     for (const {kind, wi} of batch.events) {
       const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['run', verb, wi, ...args], {encoding: 'utf8'}));
-      const launch = (step, ...args) => {
-        const flags = [];
-        for (let i = 0; i < args.length; i++) {
-          if (args[i] === '--model') { const [h, ...m] = args[i + 1].split(':'); flags.push('--harness', h, '--model', m.join(':')); i++; }
-          else if (args[i] === '--note') flags.push('--context', args[++i]);
-          else flags.push(args[i]);
-        }
-        return JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, step, ...flags], {encoding: 'utf8'}));
-      };
+      const launch = (step, ...args) => JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, step, ...args], {encoding: 'utf8'}));
       if (kind === 'wi.ready' || kind === 'wi.submitted') run('start');
       else if (kind !== 'step.ended' && kind !== 'step.handed_off') continue;
       const r = run('show');
@@ -623,7 +615,8 @@ export function createBrain() {
         const start = changes.at(-2);
         if (last.cause !== 'exit_model_class' || last.session !== start.session) throw Error('Unexpected exit');
         const models = r.settings.step?.[r.step]?.models ?? r.settings.models;
-        launch(r.step, '--model', models[models.indexOf(start.model) + 1]);
+        const [harness, ...rest] = models[models.indexOf(start.model) + 1].split(':');
+        launch(r.step, '--harness', harness, '--model', rest.join(':'));
       } else {
         const h = r.handoff;
         const decide = (...args) => run('decide', ...args, '--why', r.step + ': ' + h.body, '--expect', r.step + '@' + r.round);

@@ -45,9 +45,9 @@ of their project only (`pf msg send --to agent:…` or `--member … [--channel 
 and `pf msg reply/status` plus `pf msg inbox --agent` stay inside their own
 local mailbox. `pf agent self|list|show` reads the same local directory; it
 needs no AIHub or selected project, and `--to` / `--member` are exclusive.
-`pf agent start` launches a ticket butler or a step session:
+`pf agent start` launches an agent:
 `--role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]`
-queues the ticket's butler, and
+is parsed but currently refused (`ticket-butler 角色要等 #604 L2b-2 才启用`), and
 `--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
 starts or resumes one step session (`POST /agent/start`). A step agent
 cannot call it.

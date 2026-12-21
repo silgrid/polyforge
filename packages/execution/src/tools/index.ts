@@ -29,7 +29,6 @@ export type ToolOptions = StartOptions & ProjectServices & {
   progress?(run: Run, draftReason?: string): Promise<void> | void;
   canReclaim?(wi: string): Promise<boolean>;
   inject?(run: Run, step: string): Promise<string>;
-  log?(line: string): void;
 };
 type Ticket = { wi: string };
 export type ToolInputs = {

@@ -190,21 +190,7 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 }
 
 func (e projectWake) start(step string, args ...string) ([]byte, error) {
-	argv := []string{"--json", "agent", "start", "--role", "step", e.WI, step}
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--note":
-			argv = append(argv, "--context", args[i+1])
-			i++
-		case "--model":
-			harness, model, _ := strings.Cut(args[i+1], ":")
-			argv = append(argv, "--harness", harness, "--model", model)
-			i++
-		default:
-			argv = append(argv, args[i])
-		}
-	}
-	cmd := exec.Command(harnessPf(), argv...)
+	cmd := exec.Command(harnessPf(), append([]string{"--json", "agent", "start", "--role", "step", e.WI, step}, args...)...)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -334,7 +320,7 @@ func (e projectWake) answer(d *driveEnv) error {
 		return nil
 	}
 	d.journal("owner_answer", map[string]any{"wi": e.WI, "id": e.Data.ID, "text": e.Data.Text})
-	_, err = e.start(r.Step, "--note", e.Data.Text)
+	_, err = e.start(r.Step, "--context", e.Data.Text)
 	return err
 }
 
@@ -555,7 +541,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 					return fmt.Errorf("missing confirmed handoff or interrupted session for %s", e.WI)
 				}
 				note := fmt.Sprintf("Previous attempt (read-only reference): %s\nHandoff %s@%d (%s): %s", history.session, h.Step, h.Round, h.Session, h.Body)
-				return step(r.Step, "--note", note)
+				return step(r.Step, "--context", note)
 			}
 			history.exitLimit = script.ProjectExitLimit
 			flags, park := history.retry(r)
@@ -686,12 +672,13 @@ func (h dispatchHistory) retry(r projectRun) ([]string, string) {
 		if i < 0 || i+1 >= len(candidates) {
 			return nil, "model_wait: " + h.cause
 		}
-		return []string{"--model", candidates[i+1], "--note", "Previous attempt (read-only reference): " + h.session}, ""
+		harness, model, _ := strings.Cut(candidates[i+1], ":")
+		return []string{"--harness", harness, "--model", model, "--context", "Previous attempt (read-only reference): " + h.session}, ""
 	case "ended_without_result":
 		if h.failures >= 3 {
 			return nil, "step " + r.Step + " ended without handoff 3 times: " + h.cause
 		}
-		return []string{"--resume", "--note", "The turn ended without `pf step handoff`. Please hand off."}, ""
+		return []string{"--resume", "--context", "The turn ended without `pf step handoff`. Please hand off."}, ""
 	case "exit_other":
 		limit := 2
 		if h.exitLimit == 3 {

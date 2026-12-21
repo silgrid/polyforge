@@ -76,10 +76,7 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
       const continuing = path === '/agent/start' && body.role === 'step' && c.held().some(run => run.wi === body.wi);
       c.admission(String(project), continuing);
     }
-    if (identity.kind === 'butler') {
-      if (project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
-      if (identity.claims.wi && body.wi !== identity.claims.wi) throw new PfError('AUTH-403', 'Wrong work item');
-    }
+    if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
   }
   const answer = await c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
   if (path === '/run/start') {
