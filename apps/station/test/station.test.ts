@@ -101,9 +101,17 @@ function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = fa
   return { adapter, calls };
 }
 
+const teardowns = new WeakMap<TestContext, (() => unknown)[]>();
+
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(await fs.realpath(tmpdir()), 'pf-station-test-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const cleanups: (() => unknown)[] = [];
+  teardowns.set(t, cleanups);
+  // One hook: close every fixture before deleting the root, or an unfinished workflow write collides with rm.
+  t.after(async () => {
+    for (const cleanup of cleanups.reverse()) await cleanup();
+    await rm(root, { recursive: true, force: true });
+  });
   const workspace = join(root, 'work');
   const web = join(root, 'web');
   const state = join(root, 'state');
@@ -119,9 +127,10 @@ async function setup(t: TestContext) {
 }
 
 async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter) {
+  const cleanups = teardowns.get(t)!;
   const station = createStation(config, { pi: adapter, claude });
   station.server.listen(0, '127.0.0.1');
-  t.after(() => station.close());
+  cleanups.push(() => station.close());
   await once(station.server, 'listening');
   const target = (station.server.address() as AddressInfo).port;
   const seen: { host?: string; origin?: string }[] = [];
@@ -137,7 +146,7 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
   });
   proxy.listen(0, '127.0.0.1');
   await once(proxy, 'listening');
-  t.after(() => { proxy.close(); proxy.closeAllConnections(); });
+  cleanups.push(() => { proxy.close(); proxy.closeAllConnections(); });
   const address = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
   const stationOrigin = config.origin.origin;
   const fetchImpl: typeof fetch = (url, options) => new Promise((resolve, reject) => {
@@ -155,7 +164,7 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
     req.end(options?.body);
   });
   const api = new PageTransport(stationOrigin, false, fetchImpl);
-  t.after(() => api.close());
+  cleanups.push(() => api.close());
   const raw = (url: string, options?: RequestInit) => fetchImpl(stationOrigin + url, options);
   return { api, raw, seen, server: station.server, close: station.close };
 }
