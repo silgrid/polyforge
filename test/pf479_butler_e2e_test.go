@@ -319,13 +319,17 @@ func butlerMainLine(t *testing.T, harness string) {
 	}
 
 	opening := h.waitTurn(t, "prompt", 1, 60*time.Second)[0]
-	book, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "_butler", "handbook.md"))
-	if err != nil {
-		t.Fatal(err)
+	parts := make([]string, 0, 3)
+	for _, name := range []string{"common.md", "project.md", "ticket.md"} {
+		book, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "_butler", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts = append(parts, string(book))
 	}
-	handbook := strings.TrimSpace(string(book))
+	handbook := strings.Join(parts, "\n\n")
 	if opening.Actor != "butler" || opening.Harness != harness || opening.Project != v1Project || opening.Hub != butlerCell ||
-		handbook == "" || !strings.HasPrefix(opening.Text, handbook) || h.turns(t)[0].Kind != "prompt" ||
+		handbook == "" || !strings.HasPrefix(opening.Text, handbook) || strings.Count(opening.Text, handbook) != 1 || h.turns(t)[0].Kind != "prompt" ||
 		len(opening.Events) != 1 || opening.Events[0].Kind != "wi.ready" || opening.Events[0].WI != wi || opening.Events[0].Data.Lane != vehicleLane {
 		t.Fatalf("unexpected opening: %+v", opening)
 	}
@@ -353,7 +357,8 @@ func butlerMainLine(t *testing.T, harness string) {
 	prompts := turnsOf(h.turns(t), "prompt")
 	if len(prompts) != 2 || prompts[1].Session != opening.Session || len(prompts[1].Events) != 1 ||
 		prompts[1].Events[0].Kind != "step.handed_off" || prompts[1].Events[0].WI != wi || prompts[1].Events[0].Data.Step != "fix" ||
-		!strings.Contains(prompts[1].Text, handbook) || wake.WI != wi || wake.Slug != slug || wake.Text != question || wake.ID == "" {
+		strings.Contains(prompts[1].Text, handbook) || !strings.Contains(prompts[1].Text, "# "+wi+" — "+filepath.Join(dir, "lane", "LANE.md")) ||
+		wake.WI != wi || wake.Slug != slug || wake.Text != question || wake.ID == "" {
 		t.Fatalf("unexpected wake: %+v, prompts %v", wake, len(prompts))
 	}
 	var row butlerRow
@@ -373,7 +378,8 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Helper()
 		note := h.waitTurn(t, "handover", 1, 60*time.Second)[0]
 		second := h.waitTurn(t, "inherit", 1, 60*time.Second)[0]
-		if note.Session != opening.Session || second.Session == opening.Session || second.Actor != "butler" || second.Harness != harness {
+		if note.Session != opening.Session || second.Session == opening.Session || second.Actor != "butler" || second.Harness != harness ||
+			!strings.HasPrefix(second.Text, handbook) || strings.Count(second.Text, handbook) != 1 {
 			t.Fatalf("generation 2's opening: %+v", second)
 		}
 		for _, c := range carries {
@@ -513,6 +519,7 @@ func butlerMainLine(t *testing.T, harness string) {
 	}
 	resumed := h.waitTurn(t, "prompt", 6, 30*time.Second)[5]
 	if resumed.PID != restart.PID || resumed.Session != second.Session || len(resumed.Events) != 0 ||
+		!strings.HasPrefix(resumed.Text, handbook) || strings.Count(resumed.Text, handbook) != 1 ||
 		!strings.Contains(resumed.Text, "[local message id="+sent.ID+" from=user:owner@localhost source=user]\n"+ping) {
 		t.Fatalf("post-restart prompt: %+v", resumed)
 	}

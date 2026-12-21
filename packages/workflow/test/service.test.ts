@@ -107,18 +107,26 @@ test('all factory definitions materialize on initialize with shared briefs and a
   assert.deepEqual((await readdir(join(workspace, '.polyforge/workflows/_installed'))).filter(n => n.includes('.tmp')), []);
 });
 
-test('handbook stays editable locally; initialization is idempotent and never republishes over an existing manifest', async t => {
+test('each handbook part stays editable locally; initialization is idempotent and never republishes over an existing manifest', async t => {
   const factory = await makeFactory(t);
   const workspace = await temp(t, 'workspace-');
   const root = await temp(t, 'handbook-');
   await mkdir(join(root, '_butler'), { recursive: true });
-  await writeFile(join(root, '_butler/handbook.md'), 'factory');
+  const parts = ['common', 'project', 'ticket'] as const;
+  for (const part of parts) await writeFile(join(root, `_butler/${part}.md`), `factory ${part}`);
   const { handbook } = workflow({ workspace: root, factory: root, version: 1 });
-  assert.equal(await handbook.read(), 'factory');
-  await handbook.write('custom');
-  assert.equal(await handbook.read(), 'custom');
-  await handbook.reset();
-  assert.equal(await handbook.read(), 'factory');
+  for (const part of parts) {
+    assert.equal(await handbook.read(part), `factory ${part}`);
+    await handbook.write(part, `custom ${part}`);
+    assert.equal(await handbook.read(part), `custom ${part}`);
+  }
+  await handbook.reset('common');
+  assert.equal(await handbook.read('common'), 'factory common');
+  assert.equal(await handbook.read('project'), 'custom project');
+  await handbook.reset('project');
+  await handbook.reset('ticket');
+  for (const part of parts) assert.equal(await handbook.read(part), `factory ${part}`);
+  await assert.rejects(handbook.read('other' as never), /未知的管家手册部分/);
 
   await initializeWorkspace(factory, workspace);
   const before = await readFile(join(workspace, '.polyforge/workflows/_installed/manifest.json'), 'utf8');

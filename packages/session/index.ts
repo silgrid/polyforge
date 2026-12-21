@@ -145,7 +145,7 @@ export type LifecycleRound = {
   /** The round's asynchronous usage refresh, when the adapter exposes one. */
   usage?: Promise<void>;
 };
-/** Text prepared at attach for the first accepted business input; handbooks are skipped for workflow-system input. */
+/** Text prepared at attach for the first accepted business input; non-butler workflow-system input skips handbooks. */
 export type SessionPreface = { handbooks?: string; handover?: string };
 /**
  * A session's injected lifecycle: `prepare` builds the attach's first-input preface (consumed once on acceptance);
@@ -558,7 +558,7 @@ export function sessions(options: SessionOptions) {
     }
     const prepared = internal ? undefined : prefaces.get(input.id);
     const lifecycle = prepared ? lifecycles.get(input.id) : undefined;
-    const preface = prepared ? [source === 'workflow-system' ? undefined : prepared.handbooks, prepared.handover]
+    const preface = prepared ? [source === 'workflow-system' && !item.butler ? undefined : prepared.handbooks, prepared.handover]
       .filter(Boolean).join('\n\n') : '';
     const reservation = host.reserve({ ...input, ...(preface ? { text: `${preface}\n\n${input.text}` } : {}), source });
     if (reservation.outcome === 'deferred') return reservation;

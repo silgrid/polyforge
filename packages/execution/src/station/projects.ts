@@ -10,7 +10,7 @@ import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
-import type { workflow } from '@polyforge/workflow';
+import { butlerHandbookParts, type workflow } from '@polyforge/workflow';
 import { candidatePicks, contentFactsOf, projectButler, readyLanes, type Guard } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 
@@ -158,10 +158,11 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     function lifecycleFor(): SessionLifecycle {
       return {
         async prepare() {
-          const [general, projectText] = await Promise.all([
-            source.handbook.read().catch(() => undefined), readProjectHandbook().catch(() => undefined),
+          const [parts, projectText] = await Promise.all([
+            Promise.all(butlerHandbookParts.map(part => source.handbook.read(part).catch(() => undefined))),
+            readProjectHandbook().catch(() => undefined),
           ]);
-          const handbooks = [general, projectText].filter((text): text is string => typeof text === 'string' && text.length > 0)
+          const handbooks = [...parts, projectText].filter((text): text is string => typeof text === 'string' && text.length > 0)
             .join('\n\n');
           if (pendingHandover) consumingHandover = true;
           return { ...(handbooks ? { handbooks } : {}), ...(pendingHandover ? { handover: pendingHandover } : {}) };
@@ -214,8 +215,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     }
     const pendingSubmissions = submissions.get(project) ?? new Set<string>();
     submissions.set(project, pendingSubmissions);
-    const driver = projectButler({ ...scope, machine, root, bus, guard, pendingSubmissions, settings: config.butler, handbook: source.handbook,
-      projectHandbook: readProjectHandbook,
+    const driver = projectButler({ ...scope, machine, root, bus, guard, pendingSubmissions, settings: config.butler,
       queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
       filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
         async createReady({ project, lane, goal, idem }) {

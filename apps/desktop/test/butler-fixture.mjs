@@ -42,8 +42,10 @@ export function butlerDefaults() {
         content: '# 删掉旧的任务页\n\n## 分析\n\n- 改 3 个文件，只动页面。\n- 建议：任务页的分析卡片挪进运行态。\n\n## 验收\n\n- 页面里没有旧入口。',
         prepAsks: [{ trigger: '改变产品行为', text: '旧入口直接删，不留跳转？推荐：直接删。' }] },
     ],
-    handbook: { project: { text: '# polyforge 项目手册\n发版前先过集成批次。', updatedAt: minutes(-120) },
-      general: { text: '# 通用手册\n需要人裁决的事一律问人。', modified: false, factoryUpdated: false } },
+    handbook: { memory: { text: '# polyforge 项目手册\n发版前先过集成批次。', updatedAt: minutes(-120) },
+      common: { text: '# 通用手册\n需要人裁决的事一律问人。', modified: false, factoryUpdated: false },
+      project: { text: '# 项目管家手册\n按车道照看项目。', modified: false, factoryUpdated: false },
+      ticket: { text: '# 票管家手册\n按本票车道推进。', modified: false, factoryUpdated: false } },
     runs: {
       wi_run473: {
         hub: 'default', project: 'polyforge',
@@ -66,7 +68,7 @@ export function createButler(options, sessions) {
     context:[assistant('正在写 syncFactory 的测试。')], older:[assistant('上一页的检查记录')], running:true });
   const messages = state.rows.flatMap(row => row.pending.map(item => ({ ...item, hub:row.cell, project:row.project,
     from:`butler:${row.cell}/${row.project}`, text:item.title, ref:{wi:item.slug, step:item.step}, read:false })));
-  const factory = state.handbook.general.text;
+  const factory = Object.fromEntries(['common', 'project', 'ticket'].map(part => [part, state.handbook[part].text]));
   const writes = [];
   for (const row of state.rows) {
     if (!row.sessionId) continue;
@@ -149,13 +151,13 @@ export function createButler(options, sessions) {
     if (pathname === '/api/butler/handbook') {
       if (method === 'PUT') {
         writes.push({ handbook: input });
-        if (input.part === 'general') Object.assign(state.handbook.general, { text: input.text, modified: input.text !== factory });
-        else Object.assign(state.handbook.project, { text: input.text, updatedAt: new Date().toISOString() });
+        if (input.part === 'memory') Object.assign(state.handbook.memory, { text: input.text, updatedAt: new Date().toISOString() });
+        else Object.assign(state.handbook[input.part], { text: input.text, modified: input.text !== factory[input.part] });
       }
       return send(response, state.handbook);
     }
     if (pathname === '/api/butler/handbook/restore' && method === 'POST') {
-      Object.assign(state.handbook.general, { text: factory, modified: false });
+      Object.assign(state.handbook[input.part], { text: factory[input.part], modified: false });
       return send(response, state.handbook);
     }
     const [, cell, project, action] = /^\/api\/butler\/([^/]+)\/([^/]+)\/(restart)$/.exec(pathname) ?? [];

@@ -240,7 +240,7 @@ test('an analysis waiting for the owner is a 分析 card; its detail shows the c
     .toEqual([{ wi: 'wi_ana480', profile: 'default', workspace: '/fixture/work', action: 'confirm' }]);
 });
 
-test('手册: the project part and this host\'s general copy are edited; the general one goes back to the shipped copy', async ({ page }) => {
+test('手册: the project part and this host\'s three copies are edited; each copy goes back to the shipped one', async ({ page }) => {
   await openPane(page);
   await pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('button', { name: '手册', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'polyforge 的管家手册' });
@@ -248,17 +248,25 @@ test('手册: the project part and this host\'s general copy are edited; the gen
   await expect(text).toHaveValue(/发版前先过集成批次/);
   await text.fill('# polyforge 项目手册\n门禁红先看是否偶发。');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dialog.getByRole('status')).toHaveText('已保存，管家下次醒来时读取');
-  await dialog.getByRole('radio', { name: '通用手册' }).check();
-  await expect(dialog.getByRole('button', { name: '恢复出厂' })).toBeDisabled();
-  await dialog.getByRole('textbox', { name: '通用手册' }).fill('# 通用手册\n改过的副本。');
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dialog).toContainText('已修改');
-  await dialog.getByRole('button', { name: '恢复出厂' }).click();
-  await expect(dialog.getByRole('textbox', { name: '通用手册' })).toHaveValue('# 通用手册\n需要人裁决的事一律问人。');
+  await expect(dialog.getByRole('status')).toHaveText('已保存，下次管家进程拉起时生效（经交接换代）');
+  for (const [label, factoryText] of [
+    ['通用手册', '# 通用手册\n需要人裁决的事一律问人。'],
+    ['项目管家手册', '# 项目管家手册\n按车道照看项目。'],
+    ['票管家手册', '# 票管家手册\n按本票车道推进。'],
+  ] as const) {
+    await dialog.getByRole('radio', { name: label }).check();
+    await expect(dialog.getByRole('button', { name: '恢复出厂' })).toBeDisabled();
+    await dialog.getByRole('textbox', { name: label }).fill(`# ${label}\n改过的副本。`);
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(dialog).toContainText('已修改');
+    await dialog.getByRole('button', { name: '恢复出厂' }).click();
+    await expect(dialog.getByRole('textbox', { name: label })).toHaveValue(factoryText);
+  }
   expect((await writes(page)).flatMap(write => write.handbook ? [write.handbook] : [])).toEqual([
-    { cell: 'default', project: 'polyforge', part: 'project', text: '# polyforge 项目手册\n门禁红先看是否偶发。' },
-    { cell: 'default', project: 'polyforge', part: 'general', text: '# 通用手册\n改过的副本。' },
+    { cell: 'default', project: 'polyforge', part: 'memory', text: '# polyforge 项目手册\n门禁红先看是否偶发。' },
+    { cell: 'default', project: 'polyforge', part: 'common', text: '# 通用手册\n改过的副本。' },
+    { cell: 'default', project: 'polyforge', part: 'project', text: '# 项目管家手册\n改过的副本。' },
+    { cell: 'default', project: 'polyforge', part: 'ticket', text: '# 票管家手册\n改过的副本。' },
   ]);
 });
 

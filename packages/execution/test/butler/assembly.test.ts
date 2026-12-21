@@ -11,13 +11,13 @@ import { sessions, type Adapter } from '@polyforge/session/service';
 import { workflow, formatLane } from '@polyforge/workflow';
 import { Guard, Slots, projectButler, type ButlerTurn, type DecisionComment } from '../../src/index.ts';
 
-test('the scoped session gets the current handbook and frozen lane on workflow events, leaving mailbox unread untouched', async t => {
+test('the scoped session gets frozen lane paths on workflow events without handbook or lane text, leaving mailbox unread untouched', async t => {
   const workspace = await mkdtemp(join(tmpdir(), 'butler-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const factory = join(import.meta.dirname, '../../../../workflows');
   const { handbook, lanes } = workflow({ workspace, factory, version: 1 });
-  assert.match(await handbook.read(), /取消必须先得到用户明确同意/);
-  await handbook.write('synthetic instructions');
+  assert.match(await handbook.read('common'), /取消必须先得到用户明确同意/);
+  await handbook.write('common', 'synthetic instructions');
   const root = join(workspace, 'runs');
   const scope = { hub: 'local', project: 'toy' };
   const address = butlerAddress(scope);
@@ -90,7 +90,7 @@ test('the scoped session gets the current handbook and frozen lane on workflow e
   const turns: ButlerTurn[] = [];
   let turn = Promise.withResolvers<void>();
   const start = async (guard: Guard) => {
-    const b = projectButler({ ...scope, root, machine: 'here', guard, bus, handbook,
+    const b = projectButler({ ...scope, root, machine: 'here', guard, bus,
       capabilities: () => ({ declared: new Set(), have: null }), queue: { ready: async () => [] },
       async turn(input) { turns.push(input); turn.resolve(); }, onError(e) { turn.reject(e); },
     });
@@ -111,9 +111,8 @@ test('the scoped session gets the current handbook and frozen lane on workflow e
   await first.guard.apply(wi, { kind: 'step.handed_off', session: id });
   await flush();
   assert.deepEqual(turns[0].events.map(e => e.kind), ['step.handed_off']);
-  assert.match(turns[0].prompt, /synthetic instructions/);
-  assert.match(turns[0].prompt, /frozen instruction/);
-  assert.doesNotMatch(turns[0].prompt, /edited instruction/);
+  assert.ok(turns[0].prompt.includes(`# ${wi} — ${join(root, wi, 'lane', 'LANE.md')}`));
+  assert.doesNotMatch(turns[0].prompt, /synthetic instructions|frozen instruction|edited instruction/);
   const decided = await first.guard.apply(wi, { kind: 'decision', action: 'next', target: 'probe', why: 'retry' }, first.guard.get(wi));
   await assert.rejects(first.written, /lost reply/);
   b.stop();
@@ -121,15 +120,15 @@ test('the scoped session gets the current handbook and frozen lane on workflow e
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   await mailbox.for(principal, scope).send('owner', address, { text: 'resume toy', ref: { wi } });
-  await handbook.reset();
+  await handbook.reset('common');
   const second = makeGuard();
   await second.guard.recover();
   await second.written;
   await start(second.guard);
   await flush();
   assert.deepEqual(turns[1].events.map(e => e.kind), ['run.recovered']);
-  assert.match(turns[1].prompt, /取消必须先得到用户明确同意/);
-  assert.doesNotMatch(turns[1].prompt, /resume toy/);
+  assert.ok(turns[1].prompt.includes(`# ${wi} — ${join(root, wi, 'lane', 'LANE.md')}`));
+  assert.doesNotMatch(turns[1].prompt, /取消必须先得到用户明确同意|resume toy/);
   assert.equal((await box.inbox(address, { unread: true })).length, 1);
   assert.equal(attempts, 1);
   assert.ok(comments[0].body.startsWith(`[ledgerSeq=${decided.seq}]`));

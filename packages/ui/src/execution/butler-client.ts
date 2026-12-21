@@ -28,11 +28,16 @@ export type ButlerRow = {
   pending: ButlerPending[];
 };
 export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number };
+export type HandbookFactoryPart = 'common' | 'project' | 'ticket';
+export type HandbookPart = 'memory' | HandbookFactoryPart;
+type FactoryHandbook = { text: string; modified: boolean; factoryUpdated: boolean };
 export type Handbook = {
-  /** The project's part (AIHub memory); `updatedAt` its newest version. */
-  project: { text: string; updatedAt?: string };
-  /** The host's copy of the shipped general part: `modified` once edited, `factoryUpdated` a newer shipped one waits. */
-  general: { text: string; modified: boolean; factoryUpdated: boolean };
+  /** The project's own book (AIHub memory); `updatedAt` its newest version. */
+  memory: { text: string; updatedAt?: string };
+  /** The host's copy of each shipped factory part: `modified` once edited, `factoryUpdated` a newer shipped one waits. */
+  common: FactoryHandbook;
+  project: FactoryHandbook;
+  ticket: FactoryHandbook;
 };
 
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
@@ -97,12 +102,12 @@ export async function saveHandoverThreshold(handoverThreshold: number): Promise<
 export async function readHandbook(cell: string, project: string, signal?: AbortSignal): Promise<Handbook> {
   return await hostJson(`/api/butler/handbook?${new URLSearchParams({ cell, project })}`, { signal }) as Handbook;
 }
-export async function saveHandbook(cell: string, project: string, part: 'project' | 'general', body: string): Promise<Handbook> {
+export async function saveHandbook(cell: string, project: string, part: HandbookPart, body: string): Promise<Handbook> {
   return await hostJson('/api/butler/handbook', { method: 'PUT', body: { cell, project, part, text: body } }) as Handbook;
 }
-/** The general part back to the shipped copy. */
-export async function restoreHandbook(cell: string, project: string): Promise<Handbook> {
-  return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project } }) as Handbook;
+/** One factory part back to the shipped copy. */
+export async function restoreHandbook(cell: string, project: string, part: HandbookFactoryPart): Promise<Handbook> {
+  return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project, part } }) as Handbook;
 }
 
 export type RunSummary = { executor?: string; local?: boolean };

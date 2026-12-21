@@ -54,7 +54,7 @@ test('scenario replay is manual only: no gate round selects it, not even --relea
   assert.equal(selected('SC', 1, 'HEAD'), 'no');
   assert.equal(selected('Q', 0, 'HEAD'), 'yes');
   // changes to the replay inputs do not trigger it either: SC never blocks a release
-  for (const path of ['packages/execution/src/x.ts', '_butler/a', 'workflows/_butler/handbook.md', 'tools/scenario/lib/check.mjs']) {
+  for (const path of ['packages/execution/src/x.ts', '_butler/a', 'workflows/_butler/common.md', 'workflows/_butler/project.md', 'workflows/_butler/ticket.md', 'tools/scenario/lib/check.mjs']) {
     put(path, 'test');
     commit();
     assert.equal(selected('SC', 0, 'HEAD^'), 'no', path);

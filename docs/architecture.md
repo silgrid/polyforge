@@ -240,10 +240,11 @@ its usage refresh to the butler threshold check without delaying ordinary
 turns; a settled write failure rejects `submitted` and `done` together rather
 than reporting acceptance, while a post-write unconfirmed 502 stays
 non-refusal for request IDs. The butler attach prepares each generation's
-first input preface (general and project handbooks once, system input only
-its handover), retains a failed switch's handover for the next attach, and a
-stopped or retired butler session starts only through its bound project
-attach profile.
+first input preface (the factory handbooks and the project's handbook once per
+process start, including for workflow-system input, while a non-butler
+workflow-system input gets only its handover), retains a failed switch's
+handover for the next attach, and a stopped or retired butler session starts
+only through its bound project attach profile.
 
 Stored sessions distinguish their kind. Ordinary sessions have none; a `butler`
 session binds a project generation and a `workflow` session binds

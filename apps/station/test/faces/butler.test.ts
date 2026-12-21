@@ -25,7 +25,9 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const root = mkdtempSync(join(tmpdir(), 'butler-pages-'));
   const state = join(root, 'state'), factory = join(root, 'factory');
   mkdirSync(join(factory, '_butler'), { recursive: true });
-  writeFileSync(join(factory, '_butler', 'handbook.md'), '# 通用手册\n通用规矩正文\n');
+  for (const part of ['common', 'project', 'ticket']) {
+    writeFileSync(join(factory, '_butler', `${part}.md`), `# ${part} 手册\n${part} 规矩正文\n`);
+  }
   const settingsReply = (uri: string) => {
     const match = /^\/api\/v1\/projects\/([^/]+)$/.exec(uri);
     if (!match) return { status: 200, body: '{}' };
@@ -90,8 +92,16 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   services.handbook = undefined;
   const at = { cell: 'default', project: 'alpha' };
   assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part: 'other', text: 'x' })).status, 400);
-  assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part: 'general', text: '新规矩' })).body.general.text, '新规矩');
-  assert.match((await call('POST', '/api/butler/handbook/restore', at)).body.general.text, /通用规矩正文/);
+  assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part: 'memory', text: 'x' })).status, 400);
+  for (const part of ['common', 'project', 'ticket']) {
+    const saved = await call('PUT', '/api/butler/handbook', { ...at, part, text: `${part} 新规矩` });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body[part].text, `${part} 新规矩`);
+    const restored = await call('POST', '/api/butler/handbook/restore', { ...at, part });
+    assert.equal(restored.status, 200);
+    assert.match(restored.body[part].text, new RegExp(`${part} 规矩正文`));
+  }
+  assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part: 'memory' })).status, 400);
   const header = { lane: 'sample', steps: [{ id: 'work', run: 'session' }] };
   for (const h of [a, b]) await h.guard.open('wi_1', { project: 'alpha', header }, {});
   const engine = station.engine()!;

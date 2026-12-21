@@ -40,7 +40,7 @@ async function fixture(t) {
   const runtime = join(root, 'runtime');
   const output = join(root, 'out');
   await mkdir(join(workflows, '_butler'), { recursive: true });
-  await writeFile(join(workflows, '_butler', 'handbook.md'), 'book');
+  for (const part of ['common', 'project', 'ticket']) await writeFile(join(workflows, '_butler', `${part}.md`), `book ${part}`);
   await mkdir(join(workflows, 'micro'), { recursive: true });
   await mkdir(join(skill, 'hooks'), { recursive: true });
   await mkdir(formatSkill, { recursive: true });
@@ -137,8 +137,8 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   // The service's TypeScript is inside station.mjs (build-station.mjs): only the Pi extensions are .ts.
   assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), []);
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')), []);
-  assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_butler/handbook.md', 'workflows/_shared/scripts/step.py',
-    'workflows/micro/LANE.md', 'workflows/micro/run.sh']);
+  assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_butler/common.md', 'workflows/_butler/project.md',
+    'workflows/_butler/ticket.md', 'workflows/_shared/scripts/step.py', 'workflows/micro/LANE.md', 'workflows/micro/run.sh']);
   assert.deepEqual(names.filter(name => name.startsWith('web/')).sort(), ['web/assets/index-test.js', 'web/index.html']);
   assert.deepEqual(names.filter(name => name.startsWith('bin/')).sort(), ['bin/pf', 'bin/pf.mjs']);
   assert.deepEqual(names.filter(name => name.startsWith('runtime/')).sort(), ['runtime/LICENSE', 'runtime/bin/node']);
