@@ -600,11 +600,20 @@ export function createBrain() {
     const batch = JSON.parse(lines.find(line => line.startsWith('{"hub":')));
     for (const {kind, wi} of batch.events) {
       const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['run', verb, wi, ...args], {encoding: 'utf8'}));
+      const launch = (step, ...args) => {
+        const flags = [];
+        for (let i = 0; i < args.length; i++) {
+          if (args[i] === '--model') { const [h, ...m] = args[i + 1].split(':'); flags.push('--harness', h, '--model', m.join(':')); i++; }
+          else if (args[i] === '--note') flags.push('--context', args[++i]);
+          else flags.push(args[i]);
+        }
+        return JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, step, ...flags], {encoding: 'utf8'}));
+      };
       if (kind === 'wi.ready' || kind === 'wi.submitted') run('start');
       else if (kind !== 'step.ended' && kind !== 'step.handed_off') continue;
       const r = run('show');
       if (r.status !== 'active' || r.awaiting !== 'butler') continue;
-      if (!r.step) run('step', 'fix');
+      if (!r.step) launch('fix');
       else if (kind === 'step.ended') {
         const prefix = '# ' + wi + ' — ';
         const lane = lines.find(line => line.startsWith(prefix)).slice(prefix.length);
@@ -614,16 +623,16 @@ export function createBrain() {
         const start = changes.at(-2);
         if (last.cause !== 'exit_model_class' || last.session !== start.session) throw Error('Unexpected exit');
         const models = r.settings.step?.[r.step]?.models ?? r.settings.models;
-        run('step', r.step, '--model', models[models.indexOf(start.model) + 1]);
+        launch(r.step, '--model', models[models.indexOf(start.model) + 1]);
       } else {
         const h = r.handoff;
         const decide = (...args) => run('decide', ...args, '--why', r.step + ': ' + h.body, '--expect', r.step + '@' + r.round);
         if (r.step === 'fix' && h.status === 'done') {
           decide('--next', 'review');
-          run('step', 'review');
+          launch('review');
         } else if (h.status === 'fail' && h.header.verdict === 'redo') {
           decide('--rework', 'fix');
-          run('step', 'fix', '--resume');
+          launch('fix', '--resume');
         } else if (h.status === 'done' && h.header.verdict === 'merge') decide('--done');
         else throw Error('Unexpected handoff');
       }

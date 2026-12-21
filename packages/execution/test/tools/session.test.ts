@@ -38,7 +38,7 @@ test('the pinned workspace snapshot supplies the frozen header, brief and obliga
     assert.deepEqual(input.profile.access, original.steps[0].access);
     return start(p, input, signal);
   };
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   assert.match(w.calls.at(-1)!, /first body[\s\S]*first brief/);
   save(w.dir, 'artifacts/one', 'done');
   const check = await w.tools.call(w.owner, '/run/check', { wi: w.wi, step: 'work' });
@@ -50,9 +50,9 @@ test('only a spawned retry that exits during startup consumes another dispatch',
   const { wi, tools, owner, guard, calls } = w;
   await w.start();
   const model = 'pi:fixture/model';
-  await tools.call(owner, '/run/step', { wi, step: 'work', model });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work', harness: 'pi', model: 'fixture/model' });
   await tools.ended('s', 'exit_other');
-  const retry = () => tools.call(owner, '/run/step', { wi, step: 'work', resume: true });
+  const retry = () => tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work', resume: true });
   const failure = new Error('Could not start the session runtime.');
   const before = guard.get(wi);
   w.options.sessions!.resume = async () => { throw failure; };
@@ -77,7 +77,7 @@ test('only a spawned retry that exits during startup consumes another dispatch',
 test('an invalid access value is refused before issuing a dispatch', async t => {
   const w = world(t, { ...header, steps: [{ ...header.steps[0], access: { files: 'invalid' } }] });
   await w.start();
-  await assert.rejects(w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' }), /access/);
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' }), /access/);
   assert.equal(w.guard.get(w.wi).awaiting, 'butler');
 });
 
@@ -85,7 +85,7 @@ test('only a new conversation takes the current dispatch language', async t => {
   let language = 'zh';
   const w = world(t, header, { dispatch: () => ({ env: {}, language, revoke() {} }) });
   await w.start();
-  const step = (resume: boolean) => w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', resume });
+  const step = (resume: boolean) => w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work', resume });
   await step(false);
   assert.match(w.calls.at(-1)!, /Language: Simplified Chinese \(zh-CN\)\./);
   await w.tools.ended('s');
@@ -106,13 +106,13 @@ test('claim freezes the pin, repos and settings; resume delivers mail before new
   assert.equal((await w.start()).lane.lane_pin.hash, w.pin.hash);
   assert.equal(calls.length, 2);
   assert.equal(readFileSync(join(dir, 'lane/step.md'), 'utf8'), 'do work');
-  await assert.rejects(tools.call(owner, '/run/step', { wi, step: 'work', resume: true }), /previous/);
-  assert.equal((await tools.call(owner, '/run/step', { wi, step: 'work' })).session, 's');
+  await assert.rejects(tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work', resume: true }), /previous/);
+  assert.equal((await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' }) as { session: string }).session, 's');
   assert.equal(calls.at(-2), 'start project');
   assert.match(calls.at(-1)!, /lane text[\s\S]*do work/);
   await tools.call(owner, '/run/stop', { wi });
   assert.equal(guard.get(wi).awaiting, 'butler');
-  await tools.call(owner, '/run/step', { wi, step: 'work', resume: true, note: 'again' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work', resume: true, context: 'again' });
   assert.deepEqual(calls.slice(-3, -1), ['resume', 'mail s:formal']);
   assert.match(calls.at(-1)!, /again/);
   assert.equal(w.ordinary.at(-1), 's');
@@ -123,7 +123,7 @@ test('claim freezes the pin, repos and settings; resume delivers mail before new
 test('a deferred brief waits for availability before ordinary mail and keeps the resumed formal order', async t => {
   const w = world(t, header);
   await w.start();
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
   w.calls.length = 0;
   w.ordinary.length = 0;
@@ -137,7 +137,7 @@ test('a deferred brief waits for availability before ordinary mail and keeps the
     if (attempts === 1) return { accepted: false, deferred: true, reason: 'steer-not-ready' };
     return deliver(p, input, signal);
   };
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', resume: true });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work', resume: true });
   assert.equal(attempts, 1);
   assert.equal(w.calls.includes(`mail s:formal`), true);
   assert.deepEqual(w.ordinary, []);
@@ -151,7 +151,7 @@ test('a deferred brief waits for availability before ordinary mail and keeps the
 test('a delayed brief failure stops the listener and ends the same Step without an unhandled rejection', async t => {
   const w = world(t, header);
   await w.start();
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
   w.calls.length = 0;
   w.ordinary.length = 0;
@@ -163,7 +163,7 @@ test('a delayed brief failure stops the listener and ends the same Step without 
     if (attempts === 1) return { accepted: false, deferred: true, reason: 'steer-not-ready' };
     throw new Error('502 bad gateway');
   };
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work', resume: true });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work', resume: true });
   assert.equal(attempts, 1);
   wake?.();
   for (let i = 0; i < 10 && attempts < 2; i++) await new Promise(resolve => setTimeout(resolve, 0));
@@ -179,7 +179,7 @@ test('one session records a failed command and a handoff; a changed head invalid
   const w = world(t, header);
   const { tools, wi, owner, worker, dir, repo } = w;
   await w.start();
-  await tools.call(owner, '/run/step', { wi, step: 'work' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
   const check = async () => (await tools.call(owner, '/run/check', { wi, step: 'work' })).map(c => c.status);
   assert.deepEqual(await check(), ['missing', 'missing', 'missing']);
   const lease = await tools.call(worker, '/step/run', { phase: 'begin', label: 'red', heavy: true, repo: 'r', argv: ['false'] });

@@ -45,6 +45,12 @@ of their project only (`pf msg send --to agent:…` or `--member … [--channel 
 and `pf msg reply/status` plus `pf msg inbox --agent` stay inside their own
 local mailbox. `pf agent self|list|show` reads the same local directory; it
 needs no AIHub or selected project, and `--to` / `--member` are exclusive.
+`pf agent start` launches a ticket butler or a step session:
+`--role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]`
+queues the ticket's butler, and
+`--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
+starts or resumes one step session (`POST /agent/start`). A step agent
+cannot call it.
 Preserve the message ID for an owner decision. A question alone
 does not park a run. Distinguish `ack --id` in the mailbox from the
 conversation read cursor below; local `reply` sends to the original sender,
@@ -56,6 +62,8 @@ sender once. Never invent an answer.
 ## Command
 
 ```
+pf agent start --role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]
+pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent self | pf agent list [--channel …] [--role …] [--name …] [--all] | pf agent show (--to … | --member … [--channel …])
 pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]
 pf msg reply <id> --text <text> | pf msg status <id>

@@ -64,7 +64,7 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
   const path = req.path as keyof ToolInputs;
   const principal: ToolPrincipal = identity.kind === 'user' ? { kind: 'user' } : { kind: identity.kind,
     wi: identity.claims.wi, session: identity.claims.session };
-  if (path.startsWith('/run/')) {
+  if (path.startsWith('/run/') || path === '/agent/start') {
     let project = body.project;
     if (typeof body.wi === 'string') {
       const run = c.guard.list().find(run => run.wi === body.wi);
@@ -72,11 +72,14 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
       project = run?.lane.project ?? item!.project;
       body.wi = run?.wi ?? item!.id;
     }
-    if (path === '/run/start' || path === '/run/step') {
-      const continuing = path === '/run/step' && c.held().some(run => run.wi === body.wi);
+    if (path === '/run/start' || path === '/agent/start') {
+      const continuing = path === '/agent/start' && body.role === 'step' && c.held().some(run => run.wi === body.wi);
       c.admission(String(project), continuing);
     }
-    if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
+    if (identity.kind === 'butler') {
+      if (project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
+      if (identity.claims.wi && body.wi !== identity.claims.wi) throw new PfError('AUTH-403', 'Wrong work item');
+    }
   }
   const answer = await c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
   if (path === '/run/start') {

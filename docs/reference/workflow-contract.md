@@ -193,7 +193,7 @@ merge from a green-looking paragraph.
 
 `pf run start <wi>` claims and snapshots. Read `pf run show <wi>` for the
 current step and round, settings, recent results and open questions.
-`pf run step <wi> <step> [--note TEXT] [--resume] [--model MODEL]` starts a
+`pf agent start --role step <wi> <step> [--context TEXT] [--resume] [--harness H --model M [--effort E]]` starts a
 session asynchronously. A resumed Step replays a formal owner answer before its
 brief. After a station restart, the Guard ledger's direct continuation of the
 same claim, ticket, session and step (`step.ended` with `station_restart`,

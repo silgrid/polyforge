@@ -14,7 +14,15 @@ function play(message) {
     else if (!['step.handed_off', 'step.overtime', 'step.ended'].includes(kind)) continue;
     const r = run('show');
     if (r.status !== 'active' || r.awaiting !== 'butler') continue;
-    const step = (...args) => run('step', ...args);
+    const step = (name, ...args) => {
+      const flags = [];
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === '--model') { const [h, ...m] = args[i + 1].split(':'); flags.push('--harness', h, '--model', m.join(':')); i++; }
+        else if (args[i] === '--note') flags.push('--context', args[++i]);
+        else flags.push(args[i]);
+      }
+      return JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, name, ...flags], { encoding: 'utf8' }));
+    };
     const decide = (why, ...args) => run('decide', ...args, '--why', why, '--expect', `${r.step}@${r.round}`);
     if (!r.step) step('fix');
     else if (r.handoff?.round === r.round) {

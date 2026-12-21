@@ -75,7 +75,7 @@ project.demo.hub = "default"
   // a step session's working directory is its capsule, where the stand-in writes its launch record
   const launches = join(queued.capsule_path, 'launches');
   await call('/run/start', { wi: item.slug });
-  await call('/run/step', { wi: item.id, step: 'work' });
+  await call('/agent/start', { role: 'step', wi: item.id, step: 'work' });
   let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
   const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
   for (let i = 0; i < 200 && !handed; i++) {

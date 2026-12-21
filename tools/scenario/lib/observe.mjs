@@ -71,7 +71,7 @@ export function observe(services, input, send, replyOwner) {
       record(id, 'checks', { step, seq, rows: result });
       event('check', id, { step, seq });
     }
-    if (point === 'session' && path === '/run/step') {
+    if (point === 'session' && path === '/agent/start') {
       const file = join(tickets[byId.get(id)].dir, 'logs/fakepi.jsonl');
       while (guard.get(id).session === result.session) {
         if (rows(file).some(e => e.type === 'open_turn')) return interrupt(id);

@@ -98,7 +98,7 @@ verdict: fixup
 ### 管家：核对后决定
 
 - `pf run start <票>` 认领；`show <票>` 看当前步骤、轮次和最近交接。
-  `pf run step <票> <步骤>` 开会话，退回说明用 `--note`，续开用 `--resume`。
+  `pf agent start --role step <票> <步骤>` 开会话，退回说明用 `--context`，续开用 `--resume`。
 - `pf run check <票> <步骤>` 逐项看 `owes` 的 `ok`、`missing`、`stale`。
   `pf run evidence <票>` 可按 `--step`、`--label`、`--head` 找记录。
   在场不等于通过：还要对照正文查退出码、提交、单元和命令覆盖。

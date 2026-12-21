@@ -75,6 +75,27 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     if (positionals.length) throw new Error('Unexpected project argument');
     return send({ project: name, from: values.from as string, to: values.to as string });
   }
+  if (path === '/agent/start') {
+    const { values, positionals } = parse(args, ['--role', '--harness', '--model', '--effort', '--cwd', '--context'], ['--resume']);
+    const role = values.role;
+    if (role !== 'step' && role !== 'ticket-butler') throw new Error('Expected --role ticket-butler|step');
+    const [wi, step] = positionals;
+    if (!wi || wi.startsWith('--')) throw new Error('Expected work item');
+    const common = {
+      ...(values.harness !== undefined && { harness: values.harness }),
+      ...(values.model !== undefined && { model: values.model }),
+      ...(values.effort !== undefined && { effort: values.effort }),
+      ...(values.context !== undefined && { context: body(values.context as string) }),
+    };
+    if (role === 'step') {
+      if (!step || positionals.length !== 2) throw new Error('Expected step name');
+      if (values.cwd !== undefined) throw new Error('Unexpected --cwd');
+      return send({ role, wi, step, ...common, ...(values.resume && { resume: true }) });
+    }
+    if (positionals.length !== 1) throw new Error('Unexpected ticket-butler argument');
+    if (values.resume) throw new Error('Unexpected --resume');
+    return send({ role, wi, ...common, ...(values.cwd !== undefined && { cwd: values.cwd }) });
+  }
   const [wi, ...tail] = args;
   if (!wi || wi.startsWith('--')) throw new Error('Expected work item');
   if (path === '/run/decide') {
@@ -93,10 +114,10 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
       ...(values.evidence && { evidence: [...values.evidence as string[], ...positionals] }),
       ...(values['per-owner'] && { perOwner: required('per-owner') }) });
   }
-  if (path === '/run/step' || path === '/run/check') {
-    const { values, positionals } = parse(tail, path === '/run/step' ? ['--model', '--note'] : [], path === '/run/step' ? ['--resume'] : []);
+  if (path === '/run/check') {
+    const { positionals } = parse(tail);
     if (positionals.length !== 1) throw new Error('Expected step name');
-    return send({ wi, step: positionals[0], ...values });
+    return send({ wi, step: positionals[0] });
   }
   if (path === '/run/evidence' || path === '/run/sync' || path === '/run/merge') {
     const { values, positionals } = parse(tail, path === '/run/evidence' ? ['--step', '--label', '--head'] : path === '/run/merge' ? ['--heads'] : [], path === '/run/sync' ? ['--continue'] : []);
@@ -123,7 +144,6 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
 export const verbs: Record<string, Verb> = {
   run: {
     usage: `pf run <${toolOps.filter(r => r.path.startsWith('/run/')).map(r => r.path.slice(5)).join('|')}> [wi] [options]\n` +
-      '       pf run step <wi> <step> [--resume] [--model MODEL] [--note TEXT]\n' +
       '       pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]\n' +
       '       pf run check <wi> <step>\n' +
       '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +

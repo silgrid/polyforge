@@ -19,7 +19,7 @@ func TestDriverEndToEnd(t *testing.T) {
 	d := gateProject(t, inst)
 	dir := submitGatePlan(t, d, wi)
 	d.pf(t, "run", "start", wi)
-	d.pf(t, "run", "step", wi, "fix")
+	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
 }

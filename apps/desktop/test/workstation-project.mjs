@@ -12,6 +12,7 @@ export function projectTurn(main, trace, wi, question, prompt) {
     return JSON.parse(raw);
   }
   const run = (verb, ...args) => pf('run', verb, wi, ...args);
+  const start = (step, ...args) => pf('agent', 'start', '--role', 'step', wi, step, ...args);
   try {
     if (process.env.PF_STEP === 'fix' && process.env.PF_WI_ID === wi) {
       const opening = prompt.split('\n\n', process.env.PF_ROUND === '1' ? 2 : 1).join('\n\n');
@@ -27,12 +28,12 @@ export function projectTurn(main, trace, wi, question, prompt) {
     if (events.includes('wi.submitted')) {
       const started = run('start');
       record({ started: started.wi, events });
-      run('step', 'fix');
+      start('fix');
     } else if (events.includes('run.resumed')) {
       const reply = pf('msg', 'inbox').find(m => m.from === 'owner' && m.ref?.wi === wi);
       if (!reply) throw new Error('missing owner reply');
       record({ reply });
-      run('step', 'fix', '--resume', '--note', reply.text);
+      start('fix', '--resume', '--context', reply.text);
     } else if (events.includes('step.handed_off')) {
       const { step, round, handoff } = run('show');
       if (handoff?.status !== 'ask') throw new Error('missing question');

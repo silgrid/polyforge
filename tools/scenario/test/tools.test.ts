@@ -11,7 +11,7 @@ test('the scenario binds exactly the tool operations and rejects unrelated princ
   const mounted = scenario({ tools, toolOps });
   assert.deepEqual(tools.paths.toSorted(), toolOps.map(row => row.path).sort());
   for (const row of toolOps) {
-    const expected = row.path.startsWith('/run/') ? ['user', 'butler'] : ['step'];
+    const expected = row.path.startsWith('/run/') || row.path === '/agent/start' ? ['user', 'butler'] : ['step'];
     assert.deepEqual(row.allow, expected);
     for (const kind of ['none', 'device', 'user', 'butler', 'step', 'task'] as const) {
       if (!expected.includes(kind)) await assert.rejects(tools.bindings[row.path]({ kind }, {}, new AbortController().signal), /Forbidden/);
@@ -19,7 +19,7 @@ test('the scenario binds exactly the tool operations and rejects unrelated princ
   }
   assert.equal(mounted.operations.length, toolOps.length);
   await mounted.call(w.owner, 'socket POST /run/start', { body: { wi: w.wi } });
-  await tools.cli(w.owner, ['run', 'step', w.wi, 'work']);
+  await tools.cli(w.owner, ['agent', 'start', '--role', 'step', w.wi, 'work']);
   const result = await tools.cli(w.worker, ['step', 'run', '--repo', 'r', '--label', 'probe', '--', process.execPath, '-e', 'console.log("world")']);
   assert.equal(result.exit, 0);
   assert.equal((await tools.call(w.owner, '/run/evidence', { wi: w.wi }))[0].label, 'probe');
@@ -47,10 +47,11 @@ test('every tool operation is reachable from the CLI with its own arguments', as
     seen.add(`/${verb}/${sub}`);
   }
   const run = (sub: string, ...args: string[]) => cli('run', sub, w.wi, ...args);
+  const start = (...args: string[]) => cli('agent', 'start', '--role', 'step', w.wi, ...args);
   await run('start');
-  await run('step', 'work');
+  await start('work');
   await run('stop');
-  await run('step', 'work', '--resume');
+  await start('work', '--resume');
   git(w.repo, 'config', 'user.name', 'Test');
   git(w.repo, 'config', 'user.email', 'test@example.invalid');
   save(w.repo, 'two', 'changed');
@@ -74,7 +75,7 @@ test('failed launches end their evidence and release the heavy slot before the s
   const w = world(t, { format: 1, summary: 'Launch', lane: 'sample', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] });
   const tools = scenarioTools(w.options);
   await w.start();
-  await tools.cli(w.owner, ['run', 'step', w.wi, 'work']);
+  await tools.cli(w.owner, ['agent', 'start', '--role', 'step', w.wi, 'work']);
   const launch = (cmd: string) => tools.cli(w.worker, ['step', 'run', '--heavy', '--', cmd]);
   assert.equal((await launch(`${w.dir}/missing`)).exit, 127);
   await assert.rejects(launch('bad\0command'), { code: 'ERR_INVALID_ARG_VALUE' });

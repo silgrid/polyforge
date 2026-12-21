@@ -218,7 +218,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ...rows('socket', ['host', 'step', 'butler'], ['POST /msg/send']),
     ...rows('socket', ['host', 'butler'], [
       '* /aihub/{path...}', 'POST /analysis/enqueue', 'POST /jobs/{wi}/answer', 'POST /jobs/{wi}/cancel',
-      'GET /msg/inbox', 'POST /msg/ack', 'POST /run/start', 'POST /run/step', 'POST /run/show',
+      'GET /msg/inbox', 'POST /msg/ack', 'POST /run/start', 'POST /agent/start', 'POST /run/show',
       'POST /run/evidence', 'POST /run/check', 'POST /run/decide', 'POST /run/sync', 'POST /run/publish',
       'POST /run/merge', 'POST /run/stop', 'POST /run/wrap', 'POST /run/landings', 'POST /run/known-red',
       'POST /run/release-object',
@@ -239,7 +239,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ...rows('socket', host, ['GET /events']),
     ...rows('socket', ['host', 'step', 'butler'], ['POST /msg/send']),
     ...rows('socket', ['host', 'butler'], [
-      'GET /msg/inbox', 'POST /msg/ack', 'POST /run/start', 'POST /run/step', 'POST /run/show',
+      'GET /msg/inbox', 'POST /msg/ack', 'POST /run/start', 'POST /agent/start', 'POST /run/show',
       'POST /run/evidence', 'POST /run/check', 'POST /run/decide', 'POST /run/sync', 'POST /run/publish',
       'POST /run/merge', 'POST /run/stop', 'POST /run/wrap', 'POST /run/landings', 'POST /run/known-red',
       'POST /run/release-object',

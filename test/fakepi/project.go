@@ -63,7 +63,7 @@ func (s projectSettings) candidates(step string) []string {
 // stepEntry is one entry of the scripted project step list (plan.
 // ProjectSteps): a step name, with the `:tool` suffix naming a tool step
 // the butler drives with `pf run <name>` — sync, publish, merge — instead
-// of a session dispatch (`pf run step`).
+// of a session dispatch (`pf agent start --role step`).
 type stepEntry struct {
 	name string
 	tool bool
@@ -189,6 +189,32 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+func (e projectWake) start(step string, args ...string) ([]byte, error) {
+	argv := []string{"--json", "agent", "start", "--role", "step", e.WI, step}
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--note":
+			argv = append(argv, "--context", args[i+1])
+			i++
+		case "--model":
+			harness, model, _ := strings.Cut(args[i+1], ":")
+			argv = append(argv, "--harness", harness, "--model", model)
+			i++
+		default:
+			argv = append(argv, args[i])
+		}
+	}
+	cmd := exec.Command(harnessPf(), argv...)
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return nil, fmt.Errorf("start %s: %w: %s", step, err, ee.Stderr)
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r projectRun) nextStep(steps []stepEntry, start int) stepEntry {
 	if start < 0 {
 		start = 0
@@ -308,7 +334,7 @@ func (e projectWake) answer(d *driveEnv) error {
 		return nil
 	}
 	d.journal("owner_answer", map[string]any{"wi": e.WI, "id": e.Data.ID, "text": e.Data.Text})
-	_, err = e.call("step", r.Step, "--note", e.Data.Text)
+	_, err = e.start(r.Step, "--note", e.Data.Text)
 	return err
 }
 
@@ -404,7 +430,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 			return nil
 		}
 		step := func(name string, flags ...string) error {
-			_, err := e.call("step", append([]string{name}, flags...)...)
+			_, err := e.start(name, flags...)
 			return err
 		}
 		decide := func(why string, args ...string) error {

@@ -68,6 +68,13 @@ function workspaceRules(options: StartOptions, project: string): WorkspaceRules 
   if (!content.trim()) return undefined;
   return { path, content };
 }
+function candidateSpec(harness?: string, model?: string, effort?: string): string | undefined {
+  const any = harness !== undefined || model !== undefined || effort !== undefined;
+  if (!any) return;
+  if (!harness) throw new Error('Invalid model candidate: expected --harness with --model');
+  if (!model) throw new Error('Invalid model candidate: expected --model');
+  return `${harness}:${model}${effort ? `:${effort}` : ''}`;
+}
 function stepCandidate(options: StartOptions, run: Run, step: string, explicit?: string): Pick<Start, 'harness' | 'requested'> {
   const project: ProjectSettings = run.settings;
   const name = explicit ?? (project.step?.[step]?.models ?? project.models)?.[0];
@@ -239,7 +246,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (session) await ended(session, 'stopped');
     return guard.get(wi);
   }
-  async function step({ wi, step, resume, note, model }: ToolInputs['/run/step'], p: ToolPrincipal, signal?: AbortSignal) {
+  async function step(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
+    const { wi, step, resume, context, harness, model, effort } = input;
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
     const run = guard.get(wi);
     if (run.awaiting !== 'butler') throw new Error('Run is busy');
@@ -253,8 +261,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const cwd = join(root, wi);
     const lane = join(cwd, 'lane');
     const read = (name: string) => readFileSync(join(lane, name), 'utf8');
-    if (resume && model !== undefined) throw new Error('Cannot set --model on --resume');
-    const candidate = resume ? undefined : stepCandidate(options, run, step, model);
+    if (resume && (harness !== undefined || model !== undefined || effort !== undefined)) throw new Error('Cannot set --model on --resume');
+    const explicit = candidateSpec(harness, model, effort);
+    const candidate = resume ? undefined : stepCandidate(options, run, step, explicit);
     const selectedHarness = resume ? options.sessionHarness?.(previous!) : candidate!.harness;
     const access = sessionAccess(spec.access);
     const accessRefusal = selectedHarness === 'antigravity' ? agyStepRefusal(access) : undefined;
@@ -262,7 +271,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const rules = workspaceRules(options, run.lane.project);
     const ruleText = (selectedHarness === 'claude' || selectedHarness === 'antigravity') && rules
       ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
-    const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), ruleText, `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
+    const text = [`${wi} · ${step}@${run.round + 1}`, conciseRule(), read('LANE.md'), read(spec.brief), frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json', await options.inject?.(run, step), ruleText, `Handoffs: ${join(cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
     const settings = (run.settings as ProjectSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     await guard.slots.acquire('job', key(wi), signal);
@@ -291,7 +300,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       const entry: Entry = { wi, dispatch };
       issued.set(id, entry);
       await options.mailbox?.hold?.(id);
-      const selected = resume && last?.kind === 'step.started' ? last.model : model ?? (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
+      const selected = resume && last?.kind === 'step.started' ? last.model : explicit ?? (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
       const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
       if (startupExit) throw failure;
       // A resumed conversation already has its original language instruction.
@@ -350,5 +359,23 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       throw error;
     }
   }
-  return { start, step, stop, ended, close, release, takeBrief };
+  async function agent(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
+    if (input.role === 'step') return step(input, p, signal);
+    if (input.role === 'ticket-butler') {
+      const candidate = candidateSpec(input.harness, input.model, input.effort);
+      if (candidate) {
+        const read = readCandidate(candidate);
+        if (!read.ok) throw new Error(`Invalid model candidate: ${read.refusal}`);
+        const picks = candidatePicksOf(read);
+        if (picks === undefined || !modelRef(picks.requested.model)) throw new Error('Invalid session model candidate');
+        if (harnessFacts[read.harness].model.requiresProvider && picks.requested.model.provider === undefined) {
+          throw new Error(`${harnessFacts[read.harness].displayName} candidate requires provider/model`);
+        }
+      }
+      void start({ wi: input.wi }, p).catch(error => options.log?.(`agent start ${input.wi}: ${error instanceof Error ? error.message : String(error)}`));
+      return { state: 'queued' as const };
+    }
+    throw new Error('Expected --role ticket-butler|step');
+  }
+  return { start, agent, stop, ended, close, release, takeBrief };
 }

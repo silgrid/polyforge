@@ -27,7 +27,7 @@ func TestLocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 		return r.Step == "fix" && r.Awaiting == "butler" && r.Seq == 3
 	})
 	d.pf(t, "run", "decide", wi, "--next", "review", "--expect", "fix@1", "--why", "fix handed off")
-	d.pf(t, "run", "step", wi, "review")
+	d.pf(t, "agent", "start", "--role", "step", wi, "review")
 	waitHeld(t, hold, time.Until(deadline))
 	if got := strings.TrimSpace(gitRun(t, dir, "-C", "poison", "rev-parse", "--show-prefix")); got != "" {
 		t.Fatalf("not a nested repo: %s", got)

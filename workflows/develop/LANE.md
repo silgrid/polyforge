@@ -78,7 +78,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
 ## 步骤
 
 ### build（会话）
-- 开：认领后第一步；或任何一步把票退回 build 时。退回时 `pf run step <票> build --note "<退回原因，指向证据>"`。
+- 开：认领后第一步；或任何一步把票退回 build 时。退回时 `pf agent start --role step <票> build --context "<退回原因，指向证据>"`。
 - 交接后跑 `pf run check <票> build`。按 `units.json` 逐单元用 `pf run evidence <票> --head <提交>` 分别查测试提交的 `unit-red` 和后续实现提交的 `unit-green`，按硬底线 5 核对；决定引用本轮 unit-red、unit-green 和 fast 的证据号（未给 `--evidence` 时工具自动引用该步最新一条）。
 - build 的完成条件就一句，照做：交接 status=done，且当前 head 上有 label=fast、exit=0 的证据，即进 review；不因其他理由返工 build。
 - 文档票（每条验收都是 doc、改动全在 `docs/` 或 `*.md`）：`units.json` 为 `[]`，不要求 unit-red/unit-green。

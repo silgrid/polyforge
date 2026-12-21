@@ -27,3 +27,13 @@ test('step run executes direct argv in this shell environment and returns its ac
   const hand = await toolCommand(['step', 'handoff', '--status', 'ask', '--body', '@' + join(dir, 'handoff.md')], async (_, body) => body);
   assert.deepEqual(hand.value, { status: 'ask', body: 'report' });
 });
+
+test('agent start reads role flags and an @file context', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-start-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(join(dir, 'ctx.md'), 'context body');
+  const r = await toolCommand(['agent', 'start', '--role', 'ticket-butler', 'w', '--harness', 'pi', '--model', 'p/m',
+    '--cwd', dir, '--context', '@' + join(dir, 'ctx.md')], async (path, input) => ({ path, input }));
+  assert.deepEqual(r.value, { path: '/agent/start', input: { role: 'ticket-butler', wi: 'w', harness: 'pi', model: 'p/m', cwd: dir, context: 'context body' } });
+  await assert.rejects(toolCommand(['agent', 'start', 'w'], async () => {}), /role/);
+});

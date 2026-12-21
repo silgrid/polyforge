@@ -15,7 +15,7 @@ test('owner pause closes the dispatch, resume wakes the butler, cancel fails onl
   });
   const { tools, wi, owner, guard } = w;
   await w.start();
-  await tools.call(owner, '/run/step', { wi, step: 'work' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
   assert.match(w.calls.at(-1)!, /recalled/);
   assert.equal((await tools.pause(wi)).status, 'needs_owner');
   assert.deepEqual(w.calls.slice(-2), ['revoke', 'stop']);
@@ -42,7 +42,7 @@ test('ticket settings survive replay and never change an active dispatch', async
   await guard.recover();
   assert.equal(guard.get(wi).settings.extra, true);
   assert.deepEqual(guard.get(wi).settings.models, ['claude:chosen']);
-  await tools.call(owner, '/run/step', { wi, step: 'work' });
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
   await guard.settings(wi, () => ({ settings: {}, result: null }));
   assert.equal(guard.get(wi).session, 's');
 });
@@ -50,7 +50,7 @@ test('ticket settings survive replay and never change an active dispatch', async
 test('a stale handoff cannot append after another caller closed the step', async t => {
   const w = world(t, header);
   await w.start();
-  await w.tools.call(w.owner, '/run/step', { wi: w.wi, step: 'work' });
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
   const send = () => w.tools.call(w.worker, '/step/handoff', { status: 'done', body: 'ok' });
   const both = await Promise.allSettled([send(), send()]);
   assert.equal(both.filter(x => x.status === 'fulfilled').length, 1);

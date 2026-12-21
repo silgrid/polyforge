@@ -1,4 +1,4 @@
-import type { Principal } from '@polyforge/contract';
+import type { CandidateHarness, Principal } from '@polyforge/contract';
 import { auditEnabled, frozenLane, heads } from './snapshot.ts';
 export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
@@ -29,11 +29,14 @@ export type ToolOptions = StartOptions & ProjectServices & {
   progress?(run: Run, draftReason?: string): Promise<void> | void;
   canReclaim?(wi: string): Promise<boolean>;
   inject?(run: Run, step: string): Promise<string>;
+  log?(line: string): void;
 };
 type Ticket = { wi: string };
 export type ToolInputs = {
   '/run/start': Ticket;
-  '/run/step': Ticket & { step: string; resume?: boolean; model?: string; note?: string };
+  '/agent/start':
+    | (Ticket & { role: 'step'; step: string; resume?: boolean; harness?: CandidateHarness; model?: string; effort?: string; context?: string })
+    | (Ticket & { role: 'ticket-butler'; harness?: CandidateHarness; model?: string; effort?: string; cwd?: string; context?: string });
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
@@ -67,7 +70,7 @@ export function runTools(options: ToolOptions) {
     '/run/sync': gitTool(options, 'sync'),
     '/run/publish': gitTool(options, 'publish'),
     '/run/merge': gitTool(options, 'merge'),
-    '/run/step': life.step,
+    '/agent/start': life.agent,
     '/run/stop': life.stop,
     '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
     '/step/run': command,

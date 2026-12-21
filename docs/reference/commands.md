@@ -178,7 +178,6 @@ The station returns JSON for these tools.
 | Invocation | Action |
 | --- | --- |
 | `pf run start <wi>` | Claim the item and freeze its lane and project settings. |
-| `pf run step <wi> <step> [--resume] [--model MODEL] [--note TEXT]` | Start or resume a step session. Its result arrives separately. |
 | `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
 | `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`. |
@@ -1072,6 +1071,8 @@ an item. Do not confuse a mailbox ID with a team conversation's sequence.
 ## `pf agent` and local messages
 
 ```
+pf agent start --role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]
+pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent self
 pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>]
               [--workspace <path>] [--project <name>] [--cell <name>] [--wi <id>]
@@ -1083,7 +1084,15 @@ pf msg status <id>
 pf msg inbox --agent [--since <id>] [--unread]
 ```
 
-These commands use the station's host-scoped directory and local mailbox and
+`pf agent start` launches an agent through the station's tool route
+(`POST /agent/start`). With `--role step` it starts or resumes one step
+session of an open work item and returns its session, step and round; with
+`--role ticket-butler` it queues the work item's ticket butler and returns
+`{"state":"queued"}`. `--harness`, `--model` and `--effort` choose an explicit
+session candidate; `--context` injects text (or an `@file`) into the brief;
+`--cwd` applies to the ticket butler.
+
+These local directory and mailbox commands use the station's host-scoped directory and local mailbox and
 need no AIHub or Cell mapping; an explicit `--profile` still selects the Cell whose
 local Machine ID is normalized. `pf agent` lists recoverable local agents and
 shows one resolved member; `--to` and `--member` are mutually exclusive, and
