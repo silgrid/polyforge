@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { configFile, isPlaceholder, normalizeModels, PlaceholderPrefix } from '@polyforge/settings';
-import { projectModels, taskModels, workspaces } from '../src/index.ts';
+import { projectButlerModels, projectModels, taskModels, ticketButlerModels, workspaces } from '../src/index.ts';
 import { tempDir } from './temporary.ts';
 
 const errText = (fn: () => unknown): string => {
@@ -59,6 +59,25 @@ test('projectModels prefers project models, falls back to host defaults, and kee
   assert.deepEqual(projectModels({}, host), host);
   assert.deepEqual(projectModels({ models: [] }, host), []);
   assert.equal(projectModels({}, undefined), undefined);
+});
+
+test('butler model chains fall back ticket then project butler then project then host defaults', () => {
+  const host = ['pi:host/default'];
+  const chain = {
+    models: ['pi:project'],
+    butler: { project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } },
+  };
+  assert.deepEqual(projectButlerModels(chain, host), ['pi:butler-project']);
+  assert.deepEqual(ticketButlerModels(chain, host), ['pi:butler-ticket']);
+  assert.deepEqual(projectButlerModels({ ...chain, butler: { ticket: { models: ['pi:butler-ticket'] } } }, host), ['pi:project']);
+  assert.deepEqual(ticketButlerModels({ ...chain, butler: { ticket: { models: ['pi:butler-ticket'] } } }, host), ['pi:butler-ticket']);
+  assert.deepEqual(projectButlerModels({ ...chain, butler: { project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } } }, host), ['pi:butler-project']);
+  assert.deepEqual(ticketButlerModels({ models: ['pi:project'] }, host), ['pi:project']);
+  assert.deepEqual(ticketButlerModels({}, host), host);
+  assert.equal(ticketButlerModels({}, undefined), undefined);
+  assert.deepEqual(ticketButlerModels({ ...chain, butler: { project: { models: ['pi:butler-project'] }, ticket: { models: [] } } }, host), []);
+  assert.deepEqual(ticketButlerModels({ ...chain, butler: { project: { models: [] } } }, host), []);
+  assert.deepEqual(projectButlerModels({ ...chain, butler: { project: { models: [] } } }, host), []);
 });
 
 test('binding writes store only the hub and legacy config project keys are refused', async () => {

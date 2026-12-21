@@ -14,7 +14,7 @@ import { configFile, importedProjectSettings, pendingProjectImportFiles, pending
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
-import { freezeSettings, isRepoClone, projectModels, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
+import { freezeSettings, isRepoClone, projectButlerModels, projectModels, registeredWorkspacePaths, repoCloneDir, taskModels, ticketButlerModels } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
   runTools, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
@@ -133,7 +133,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       let parsed;
       try { parsed = parseProjectSettings(raw); }
       catch (error) { throw new PfError('DAEMON-414', `项目设置不合法：${errorText(error)}`); }
-      return { ...parsed, models: projectModels(parsed, c.live.getDefaultModels()) };
+      const defaults = c.live.getDefaultModels();
+      const project = projectButlerModels(parsed, defaults);
+      const ticket = ticketButlerModels(parsed, defaults);
+      return { ...parsed, models: projectModels(parsed, defaults),
+        ...(parsed.butler && { butler: { ...parsed.butler,
+          ...(project !== undefined && { project: { models: project } }),
+          ...(ticket !== undefined && { ticket: { models: ticket } }),
+        } }) };
     };
     let record;
     try { record = await client.getProjectSettings(project); }

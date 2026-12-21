@@ -63,7 +63,7 @@ collect → land → full-gate → close → wrap。首次和没有修补时从 
 1. 先查 `pf run show <票>`。工具遍历全部任务仓。对照 `claim.json` 的 `lane.repos`，逐仓核实目标、票分支和干净 head。修补仓从本批固定提交起步，只含本轮获准且已审的修补；其余仓必须仍在各自固定提交。至少一仓有修补。先复核各仓远端目标仍在固定提交。人工合并（`merge.by = human`）、跳过合并、拒修、清单过期或核对不符时跳过三个工具，交回门禁建票。
 2. 逐步用 `pf run decide` 记录决定、证据号和当前轮次。`pf run sync <票>` 取得落地锁。逐仓比对返回的 `base` 与本批固定提交、`head` 与独立评审通过的提交。任一基线移动、冲突或 head 改变即停止，不能把同步产生的新内容当作已审修补。
 3. 全部相符才 `pf run publish <票>`。逐仓核对修补 PR 和已审 head，未修仓应为 `unchanged`。核实映射与评审交接完全一致，再从胶囊根用 `pf run merge <票> --heads @artifacts/integrate/reviewed-heads.json` 指明评审给出的完整映射。由工具在锁内检查目标并合入，返回后释放锁。只认逐仓 `merged` 的实际合入提交；`waiting`、`base-moved` 或部分成功都不算全部落地。
-4. 将逐仓结果和 PR 通过 `--note` 交 land。land 只核实并记录门禁用的提交，不执行落地。
+4. 将逐仓结果和 PR 用 `pf agent start --role step <票> land --context '<逐仓结果和 PR>'` 交 land。land 只核实并记录门禁用的提交，不执行落地。
 full-gate 在固定提交上用 `pf step run --heavy` 留 full-gate 证据。全绿标记 `green/<日期>-<序号>`；失败按下节归因。close 登记结果、提交和后续票，wrap 汇总结论并收尾。
 
 ## 何时问人

@@ -18,14 +18,14 @@ description: 票管家的执行与交接手册。按车道推进本票并核对�
 - `run.recovered`、`run.resumed`：重新看状态、交接和已作决定，从尚未完成的动作继续，不重复之前的决定。已有步骤会话时不再开一份。
 - wake prompt 末尾的 `# 正式答复 <票> — <消息号>` 块是系统保存的正式 owner 答复：
   原文按用户原话处理，不另作推断；`冻结车道：` 是答复时的车道快照。
-  需要续跑时用 `pf run step <票> <步骤> --note '<原文>'`，或按当前冻结车道动作，不重复派发同一答复。
+  需要续跑时用 `pf agent start --role step <票> <步骤> --context '<原文>'`，或按当前冻结车道动作，不重复派发同一答复。
 - 在步骤边界收到当前轮交接（含重启后待处理的交接），先用 `pf --json file show <票>` 核对本项目本票。仍在 running 时，把最新目标和正文的验收节（Acceptance 或验收）分别与认领时胶囊根的 `work-item.goal` 和 `work-item.md` 对照。忽略空行、行首尾空白和其他章节的修改。读不到先重试，不凭交接猜测。
 - 目标或验收变了，由你按车道决定重规划：只发 `pf run decide <票> --park --question '<一句话问题>' --why 'replan: <具体变化>' --expect <步骤>@<轮次>`，停止推进，等退回草稿、重新提交认领后从首步开始。普通停票不使用这个前缀；已进入收尾的票不退草稿。
 
 ```text
 pf run start <票>
 pf run show <票>
-pf run step <票> <步骤>
+pf agent start --role step <票> <步骤>
 ```
 
 ## 你自己能做的
@@ -44,4 +44,4 @@ pf run decide <票> --next <步骤> --why <理由> --evidence <证据号> --expe
 - `--park` 必须带 `--question '<一句话问题>'`：停票与提问是同一操作，工具把这句话作为唯一一条消息发到 owner 信箱；不要另发停票消息，也不要重复发送。
 - 决定后执行对应动作。会话步用 step；工具步按车道调用 pf run sync、publish、merge；同步冲突按车道处理后 sync --continue。落地锁丢失或基线变动回到 sync，不算代码返工；合入前逐仓核对当前 head 与验证证据中的提交号一致。用 `pf run merge <票> --heads '{"<仓名>":"<已验证的完整提交号>"}'`，把每个仓的实际仓名和已验证的完整提交号放在同一个内联 JSON 对象里。直接传参数时，整个 JSON 是一个参数，不含外层单引号。按车道要求处理需用户过目的交付物。`tool.done` 原因为 station_restart 时先查状态，再重做中断的幂等工具。需要时用 pf run landings、known-red、release-object 查询；完成后按车道用 pf run wrap 收尾。
 - 是否退回、是否另开跟进票，按当前车道和证据判断，不套用固定流程。需要跟进时用 `pf file create --project <项目> --goal '<目标>'` 建草稿，写清问题、证据位置和预期结果。
-- 无交接结束、超时或卡住时先核实状态，仍在跑且确需重启才用 pf run stop。对同一问题只重试一次：给 pf run step 加 `--resume` 续开；再遇到就问用户。等模型额度超过一小时（`step.model_wait`）或就绪超过半小时仍无人领（`wi.held`），提醒用户原因和可选动作，不自行改执行人或模型。
+- 无交接结束、超时或卡住时先核实状态，仍在跑且确需重启才用 pf run stop。对同一问题只重试一次：给 `pf agent start --role step <票> <步骤>` 加 `--resume` 续开；再遇到就问用户。等模型额度超过一小时（`step.model_wait`）或就绪超过半小时仍无人领（`wi.held`），提醒用户原因和可选动作，不自行改执行人或模型。

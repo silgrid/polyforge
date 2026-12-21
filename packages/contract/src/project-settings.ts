@@ -21,7 +21,7 @@ export interface ProjectSettings {
   models?: string[];
   task?: { models: string[] };
   memory_policy?: { record?: string[]; skip?: string[] };
-  butler?: { auto_run?: boolean; file?: FilingRule[] };
+  butler?: { auto_run?: boolean; file?: FilingRule[]; project?: { models: string[] }; ticket?: { models: string[] } };
   step?: Record<string, StepSettings>;
 }
 
@@ -145,7 +145,12 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
       configFields({ record: policy, skip: policy }, [], reason)(v, k);
       configRequireValue('record' in v || 'skip' in v, k, reason);
     },
-    butler: configFields({ auto_run: bool, file: configList(rule) }, [], reason),
+    butler: configFields({
+      auto_run: bool,
+      file: configList(rule),
+      project: configFields<{ models: unknown }>({ models }, ['models'], reason),
+      ticket: configFields<{ models: unknown }>({ models }, ['models'], reason),
+    }, [], reason),
     step: configNamed(nonblank, step, reason),
   };
 }

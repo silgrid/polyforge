@@ -227,7 +227,8 @@ export class Guard {
     }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
     this.#emit(wi, kind, { wi, seq: run.seq, status: run.status, step: run.step, round: run.round,
-      ...('cause' in change && { cause: change.cause }) });
+      ...('cause' in change && { cause: change.cause }),
+      ...(change.kind === 'decision' && { awaiting: run.awaiting }) });
     point('afterEvent');
     if (prev) this.#comment(prev, entry);
     if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {

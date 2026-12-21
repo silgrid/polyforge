@@ -172,6 +172,8 @@ keeps its last in-memory values.
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
 | `butler.auto_run` | Whether ready tickets start automatically on this project. |
 | `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The lane's ready-filing permission is still a repository rule. |
+| `butler.project.models` | Candidate chain for the project butler, falling back to project `models`, then `host.default_models`, then Pi. |
+| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `butler.project.models`, then project `models`, `host.default_models`, and Pi. |
 | `step.<id>.models` | Candidate chain for the named session step. Use `verify` for develop and epic verification. |
 | `step.<id>.params` | String parameters keyed by names declared in the lane. |
 | `step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
@@ -196,10 +198,13 @@ Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
 `gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
 candidates. A step uses its own AIHub project `step.<id>.models`, otherwise
-the project's `models`, otherwise `host.default_models`. A project's butler uses the project's `models`
-when present, otherwise `host.default_models`, otherwise the Pi default model;
-an explicitly empty `models` list is kept and does not fall back to
-`host.default_models`; the butler then uses the Pi default model.
+the project's `models`, otherwise `host.default_models`. A project's butler
+uses `butler.project.models`, otherwise the project's `models`, otherwise
+`host.default_models`, otherwise the Pi default model. A ticket butler uses
+`butler.ticket.models`, otherwise `butler.project.models`, otherwise the
+project's `models`, `host.default_models`, and Pi. An explicitly empty chain
+is kept and does not fall back to the next chain; when it ends empty, the
+butler uses the Pi default model.
 
 Antigravity's account (`GET /api/settings/agy-account`, `GET`/`POST /api/settings/agy-login`,
 owner-only), installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are

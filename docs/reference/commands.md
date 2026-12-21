@@ -180,7 +180,7 @@ The station returns JSON for these tools.
 | `pf run start <wi>` | Claim the item and freeze its lane and project settings. |
 | `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
-| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`. |
+| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`; `--rework STEP` takes an optional `--note TEXT`. |
 | `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups. |
@@ -188,12 +188,20 @@ The station returns JSON for these tools.
 | `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. Supply `--project NAME` outside the project butler. |
 
 A decision takes exactly one action: `--next STEP`, `--rework STEP`,
-`--park`, `--done` or `--fail`. Cite evidence with repeated `--evidence ID`;
-a decision that cites none automatically references the step's latest
-recorded evidence. `--park` requires `--question TEXT` and sends that
-question to the owner's inbox in the same operation — exactly one message
-per park, never a separate send. Use `--per-owner MESSAGE_ID` only for an
-explicit owner instruction on the item. If the expected step or round has
+`--accept`, `--park`, `--done` or `--fail`. `--accept` is allowed only while
+the run awaits the butler and moves it to `awaiting: "acceptance"`; there
+only `--done`, `--rework`, `--park` and `--fail` are allowed. Cite evidence
+with repeated `--evidence ID`; a decision that cites none automatically
+references the step's latest recorded evidence. `--park` requires
+`--question TEXT` and sends that question to the owner's inbox in the same
+operation — exactly one message per park, never a separate send. `--note
+TEXT` is valid only with `--rework`: while the run stays active the rework
+and its note are one operation and the note is sent to the butler mailbox;
+when the rework exceeds `max_rework` the run becomes `needs_owner` and the
+note instead becomes an owner question card beginning
+「验收退回超出返工上限：」. An acceptance rejection is a `--rework` too and
+shares the same `max_rework` allowance. Use `--per-owner MESSAGE_ID` only for
+an explicit owner instruction on the item. If the expected step or round has
 changed, read the run again before deciding. For example:
 
 ```sh
