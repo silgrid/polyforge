@@ -4842,7 +4842,9 @@ webui/tsconfig.json	apps	-	webui/tsconfig.json	C04
 webui/vite.config.ts	apps	-	webui/vite.config.ts	C04
 workflows/_archive/README.md	workflow	-	workflows/_archive/README.md	-
 workflows/_authoring/SKILL.md	workflow	-	workflows/_authoring/SKILL.md	C01
-workflows/_butler/handbook.md	workflow	-	workflows/_butler/handbook.md	-
+workflows/_butler/common.md	workflow	-	workflows/_butler/common.md	-
+workflows/_butler/project.md	workflow	-	workflows/_butler/project.md	-
+workflows/_butler/ticket.md	workflow	-	workflows/_butler/ticket.md	-
 workflows/_butler/pending.mjs	workflow	-	workflows/_butler/pending.mjs	C01
 workflows/_butler/watch.mjs	workflow	-	workflows/_butler/watch.mjs	C01
 workflows/_schema/rehearsal-1.schema.json	workflow	-	workflows/_schema/rehearsal-1.schema.json	C01

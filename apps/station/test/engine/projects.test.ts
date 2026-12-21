@@ -20,6 +20,8 @@ import { projectDrivers } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
 
+const manuals = ['通用手册', '项目管家手册', '票管家手册', '项目专属手册'];
+
 async function setup(t: TestContext, models: string[], ready = false, butler = { auto_run: true },
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
     beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean;
@@ -31,7 +33,9 @@ async function setup(t: TestContext, models: string[], ready = false, butler = {
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
   mkdirSync(join(root, '_butler'));
-  writeFileSync(join(root, '_butler', 'handbook.md'), '项目手册');
+  writeFileSync(join(root, '_butler', 'common.md'), '通用手册');
+  writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册');
+  writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册');
   const prompts: string[] = [], children: ChildProcess[] = [], turns: string[] = [];
   const mapping = { cwd, broken: false, task: 'pi:first', disabled: false };
   const bin = join(root, 'catalog.cjs');
@@ -354,7 +358,7 @@ for (const echoUser of [false, true]) {
     await t.waitFor(() => { assert.equal(prompts.length, 2); assert.equal(row.view().generation, 2); }, { timeout: 10_000 });
     assert.match(prompts[0], /"auto_run":true/);
     assert.match(prompts[0], /"kind":"wi.ready","wi":"ticket"/);
-    for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[0]!.split(manual).length - 1, 1);
+    for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
     assert.match(prompts[1], /请简要记录本轮交接/);
     const nextId = row.view().sessionId!;
     assert.equal(row.view().lastHandoverAt, undefined);
@@ -369,7 +373,7 @@ for (const echoUser of [false, true]) {
     assert.match(handoverPrompt, /上一代管家交接/);
     assert.match(handoverPrompt, /SUMMARY_578/);
     assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|"kind":"wi\.ready"|请简要记录本轮交接/);
-    for (const part of ['项目手册', '项目专属手册', '上一代管家交接：']) {
+    for (const part of [...manuals, '上一代管家交接：']) {
       assert.equal(handoverPrompt.split(part).length - 1, 1, part);
     }
     assert.ok(row.view().lastHandoverAt);
@@ -458,7 +462,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(held, 1);
   assert.match(prompts[0], /private mail/);
-  for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[0]!.split(manual).length - 1, 1);
+  for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
   assert.match(prompts[1], /请简要记录本轮交接/);
   const during = station.sessions.admit({ id: oldId, text: 'during switch', source: 'agent' });
   assert.equal(during instanceof Promise, false);
@@ -479,7 +483,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
   assert.match(batch, /SUMMARY_578/);
   assert.doesNotMatch(batch, /OLD_REPLY_578|请简要记录本轮交接/);
-  for (const manual of ['项目手册', '项目专属手册']) assert.equal(batch.split(manual).length - 1, 1, manual);
+  for (const manual of manuals) assert.equal(batch.split(manual).length - 1, 1, manual);
   assert.equal(prompts.filter(prompt => prompt.includes('private mail')).length, 1);
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
@@ -529,7 +533,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   assert.doesNotMatch(batch, /OLD_REPLY_578|trigger handover/);
   assert.ok(batch.indexOf('上一代管家交接') >= 0);
   assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
-  for (const manual of ['项目手册', '项目专属手册']) assert.equal(batch.split(manual).length - 1, 1, manual);
+  for (const manual of manuals) assert.equal(batch.split(manual).length - 1, 1, manual);
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
 });
@@ -579,14 +583,14 @@ test('direct agent input gets each handbook once on first and restored attach', 
     await result.turn.done;
   };
   await admit('first direct');
-  for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[0]!.split(manual).length - 1, 1);
+  for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
   await admit('second direct');
   assert.equal(prompts[1], 'second direct');
   await row.restart();
   await admit('restored direct');
   assert.equal(prompts.length, 3);
   assert.match(prompts[2], /restored direct/);
-  for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[2]!.split(manual).length - 1, 1);
+  for (const manual of manuals) assert.equal(prompts[2]!.split(manual).length - 1, 1, manual);
 });
 
 test('a stopped butler session cannot start through an ordinary profile while history stays readable and attach works', async t => {

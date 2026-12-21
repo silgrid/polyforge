@@ -23,7 +23,6 @@ function setup(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
   const root = mkdtempSync(join(tmpdir(), 'project-'));
   t.after(() => rmSync(root, { recursive: true }));
-  const handbook = { read: async () => 'factory handbook' };
   const turns: ButlerTurn[] = [], errors: unknown[] = [];
   let rows: ReturnType<typeof row>[] = [];
   const reads: string[][] = [];
@@ -45,7 +44,7 @@ function setup(t: TestContext) {
     writeFileSync(join(root, wi, 'lane', 'LANE.md'), `## 硬底线\n${wi} needs xyz`);
   }
   const options: ButlerOptions = {
-    ...scope, root, handbook, machine: 'a', bus, guard,
+    ...scope, root, machine: 'a', bus, guard,
     queue: { async ready(project, machine) { reads.push([project, machine]); return rows; } },
     capabilities: () => ({ declared: new Set(['gpu']), have: new Set() }),
     async turn(input) { turns.push(input); }, onError: error => errors.push(error),
@@ -79,8 +78,8 @@ test('the project wake list excludes progress, normal tools, slot churn and hear
   assert.deepEqual(x.turns[0].events.map(e => e.kind), [
     'step.stalled', 'step.model_wait', 'step.handed_off', 'step.ended', 'step.overtime', 'landing.lost', 'run.recovered', 'tool.done',
   ]);
-  assert.match(x.turns[0].prompt, /a needs xyz/);
-  assert.match(x.turns[0].prompt, /factory handbook/);
+  assert.match(x.turns[0].prompt, /# a — .*a\/lane\/LANE\.md/);
+  assert.doesNotMatch(x.turns[0].prompt, /a needs xyz|factory handbook/);
   assert.deepEqual(x.errors, []);
 });
 
@@ -191,9 +190,8 @@ test('ready discovery revisits only tickets explicitly returned for a new plan',
   assert.deepEqual(x.turns.flatMap(turn => turn.events.map(e => [e.kind, e.wi])), [['wi.submitted', 'draft']]);
 });
 
-test('restart combines only idle runs and unclaimed work, using the local handbook', async t => {
+test('restart combines only idle runs and unclaimed work without handbook or lane text in the wake', async t => {
   const x = setup(t);
-  x.options.handbook.read = async () => 'local handbook';
   for (const wi of ['idle', 'running', 'parked']) await x.open(wi);
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
   await x.guard.apply('parked', { kind: 'decision', action: 'park', why: 'wait' }, x.guard.get('parked'));
@@ -204,8 +202,9 @@ test('restart combines only idle runs and unclaimed work, using the local handbo
   assert.equal(x.turns[0].autoStart, true);
   assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
   assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['run.recovered', 'wi.ready']);
-  assert.match(x.turns[0].prompt, /local handbook/);
-  assert.doesNotMatch(x.turns[0].prompt, /running|parked|factory handbook/);
+  assert.match(x.turns[0].prompt, /# idle — .*idle\/lane\/LANE\.md/);
+  assert.match(x.turns[0].prompt, /# new — .*new\/lane\/LANE\.md/);
+  assert.doesNotMatch(x.turns[0].prompt, /idle needs xyz|running|parked|local handbook|factory handbook/);
   b.stop();
   await b.start();
   await tick(t);
@@ -270,7 +269,8 @@ test('pending owner answers wake once through the recovery event with frozen lan
   assert.deepEqual(x.turns[0].events.map(e => e.kind), ['run.recovered']);
   assert.match(x.turns[0].prompt, /FORMAL_ANSWER/);
   assert.match(x.turns[0].prompt, /FROZEN_LANE/);
-  assert.match(x.turns[0].prompt, /a needs xyz/);
+  assert.match(x.turns[0].prompt, /# a — .*a\/lane\/LANE\.md/);
+  assert.doesNotMatch(x.turns[0].prompt, /a needs xyz/);
   assert.equal(ownerAnswers(x.root, 'a')[0]?.state, 'consumed');
   b.stop();
   await b.start();

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readyOrder } from '@polyforge/contract/host';
 export * from './ready.ts';
@@ -15,7 +14,6 @@ export interface ButlerTurn {
 }
 export interface ButlerOptions {
   hub: string; project: string; machine: string; root: string;
-  handbook: { read(): Promise<string> };
   settings?: ProjectSettings['butler'];
   pendingSubmissions?: Set<string>;
   bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
@@ -28,7 +26,6 @@ export interface ButlerOptions {
     /** Use file create --ready so the project's ready_lanes and primary checks also apply at write time. */
     createReady(input: { project: string; lane: string; goal: string; idem: string }): Promise<void>;
   };
-  projectHandbook?(): Promise<string | undefined>;
   /** Resolve only when the project session has finished this entire turn. */
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;
@@ -69,15 +66,11 @@ export function projectButler(options: ButlerOptions) {
     try {
       const events = [...batch.values()];
       const tickets = new Set(events.map(e => e.wi));
-      const opened = new Set(runs().map(run => run.wi));
-      const lanes = [...tickets].filter((wi): wi is string => !!wi).map(wi => {
-        const path = join(options.root, wi, 'lane', 'LANE.md');
-        return opened.has(wi) ? `# ${wi} — ${path}\n${readFileSync(path, 'utf8')}` : `# ${wi} — 开跑后读 ${path}`;
-      });
+      const lanes = [...tickets].filter((wi): wi is string => !!wi)
+        .map(wi => `# ${wi} — ${join(options.root, wi, 'lane', 'LANE.md')}`);
       const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => pendingOwnerAnswers(options.root, wi));
       const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
-      const prompt = [await options.handbook.read(), await options.projectHandbook?.(),
-        JSON.stringify({ hub, project, auto_run: autoStart, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
+      const prompt = [JSON.stringify({ hub, project, auto_run: autoStart, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
       if (stopped) return;
       bus.publish(butlerTopic, 'butler.wake', snapshot());
       await options.turn({ hub, project, autoStart, events, prompt });

@@ -22,7 +22,7 @@ test('mounted operations freeze the local lane and keep every check result', asy
   const factory = join(import.meta.dirname, '../../../workflows');
   const tickets = { W1: { checks: [] } };
   const { call, handbook } = await assemble(setup, { scenarioTools, workflow, factory, version: 1, options, bus }, tickets, []);
-  assert.ok(await handbook.read());
+  assert.ok(await handbook.read('common'));
   const p = { kind: 'butler' };
   const { lane: snapshot } = await call(p, '/run/start', { wi: 'W1' });
   assert.equal(snapshot.lane_pin.source, 'workspace');

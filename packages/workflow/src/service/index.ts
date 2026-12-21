@@ -33,6 +33,14 @@ export type LaneSessionPort = {
   list(): Promise<readonly string[]> | readonly string[];
 };
 
+export const butlerHandbookParts = ['common', 'project', 'ticket'] as const;
+export type ButlerHandbookPart = (typeof butlerHandbookParts)[number];
+
+function handbookFile(part: string): string {
+  if (!(butlerHandbookParts as readonly string[]).includes(part)) throw new Error(`未知的管家手册部分：${part}`);
+  return `_butler/${part}.md`;
+}
+
 export type WorkflowOptions = {
   factory: string;
   workspace: string;
@@ -825,11 +833,17 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
     const { files } = await read(name);
     return registryCall('发布注册表', () => registry!.publish(name, files));
   }
-  const book = '_butler/handbook.md';
   const handbook = {
-    read: () => readFile(join(existsSync(join(local, book)) ? local : factory, book), 'utf8'),
-    write: (md: string) => writeAsync(join(local, book), Buffer.from(md), 0o644),
-    reset: () => import('node:fs/promises').then(fs => fs.rm(join(local, book), { force: true })),
+    read: async (part: ButlerHandbookPart) => {
+      const book = handbookFile(part);
+      return await readFile(join(existsSync(join(local, book)) ? local : factory, book), 'utf8');
+    },
+    write: async (part: ButlerHandbookPart, md: string) => {
+      await writeAsync(join(local, handbookFile(part)), Buffer.from(md), 0o644);
+    },
+    reset: async (part: ButlerHandbookPart) => {
+      await rm(join(local, handbookFile(part)), { force: true });
+    },
   };
   return {
     lanes: {

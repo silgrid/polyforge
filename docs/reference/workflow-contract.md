@@ -282,7 +282,7 @@ version history, comparison and starting from an older version read those
 records. Check a copy offline with
 `pf workflows validate .polyforge/workflows/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The same lookup
-applies to the shared butler handbook at `.polyforge/workflows/_butler/handbook.md`.
+applies to the three butler handbooks at `.polyforge/workflows/_butler/{common,project,ticket}.md`.
 
 ### A user lane, end to end
 
