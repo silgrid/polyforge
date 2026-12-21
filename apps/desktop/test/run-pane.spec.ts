@@ -325,17 +325,18 @@ test('待你确认的卡片不在运行浮窗答复：跳转到对应项目的�
 test('a butler row first read while starting shows its session once the host starts it, without a manual refresh', async ({ page }) => {
   const row = { cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-late', harness: 'pi', generation: 1,
     messages: ['管家就绪了'], pending: [] };
-  let reads = 0;
+  let started = false;
   await page.route('**/api/butler', async route => {
     if (route.request().method() !== 'GET' || new URL(route.request().url()).pathname !== '/api/butler') return route.continue();
-    reads++;
-    const view = reads < 3 ? { rows: [{ ...row, state: 'starting', sessionId: undefined }], handoverThreshold: 600_000 }
-      : { rows: [{ ...row, cwd: '/fixture/work' }], handoverThreshold: 600_000 };
+    const view = started ? { rows: [{ ...row, cwd: '/fixture/work' }], handoverThreshold: 600_000 }
+      : { rows: [{ ...row, state: 'starting', sessionId: undefined }], handoverThreshold: 600_000 };
     await route.fulfill({ json: view });
   });
   await openPane(page, { rows: [row] }, 0);
   const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
-  await expect(butler.getByText('管家就绪了')).toBeVisible({ timeout: 8_000 });
+  await expect(butler.getByText('管家会话正在启动…')).toBeVisible();
+  started = true;
+  await expect(butler.getByText('管家就绪了')).toBeVisible({ timeout: 5_000 });
 });
 
 test('a Pi butler without a configured model names the Pi default model in its status line', async ({ page }) => {
