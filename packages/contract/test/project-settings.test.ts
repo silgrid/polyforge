@@ -6,7 +6,8 @@ const sample: ProjectSettings = {
   models: ['pi:example/model', 'claude:demo:high'],
   task: { models: ['pi:task-model'] },
   memory_policy: { record: ['决定'], skip: [] },
-  butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }] },
+  butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }],
+    project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } },
   step: {
     build: { models: ['pi:build-model'], params: { mode: 'strict' }, skip: false },
     merge: { by: 'human' },
@@ -83,6 +84,14 @@ test('project settings validate butler filing rules and step fields', () => {
   refuses({ butler: { auto_start: true } }, 'settings.butler.auto_start');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: [], min: 1, every_minutes: 5 }] } }, 'settings.butler.file[0].count');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: ['pf'], min: 0, every_minutes: 5 }] } }, 'settings.butler.file[0].min');
+  refuses({ butler: { project: {} } }, 'settings.butler.project.models');
+  refuses({ butler: { project: { models: ['bad'] } } }, 'settings.butler.project.models[0]');
+  refuses({ butler: { project: { models: ['pi:a'], extra: true } } }, 'settings.butler.project.extra');
+  refuses({ butler: { ticket: { models: 'pi:a' } } }, 'settings.butler.ticket.models');
+  refuses({ butler: { ticket: { models: ['pi:a', 'pi:a'] } } }, 'settings.butler.ticket.models[1]');
+  refuses({ butler: { ticket: { models: ['pi:a'] }, project: { models: ['pi:a'], extra: true } } }, 'settings.butler.project.extra');
+  assert.deepEqual(parseProjectSettings({ butler: { project: { models: ['pi:project'] }, ticket: { models: [] } } }),
+    { butler: { project: { models: ['pi:project'] }, ticket: { models: [] } } });
   assert.deepEqual(parseProjectSettings({ step: {} }).step, {});
   refuses({ step: { ' ': {} } }, 'settings.step. ');
   refuses({ step: { build: {} } }, 'settings.step.build');

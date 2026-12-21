@@ -9,6 +9,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
+import { projectButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
 import { candidatePicks, contentFactsOf, projectButler, readyLanes, type Guard } from '../index.ts';
@@ -39,7 +40,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     }
   }
   const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
-  const driverKey = (cwd: string, config: Partial<ProjectSettings>) => JSON.stringify([cwd, config.models, config.butler]);
+  const projectChain = (config: Partial<ProjectSettings>) => projectButlerModels(config, config.models);
+  const driverKey = (cwd: string, config: Partial<ProjectSettings>) =>
+    JSON.stringify([cwd, projectChain(config), config.butler?.auto_run, config.butler?.file]);
   let closed = false;
   function create(project: string, cwd: string, config: Partial<ProjectSettings>) {
     const scope = { hub, project };
@@ -66,10 +69,11 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return stopped;
     }
     async function select() {
-      if (!config.models?.length) return await station.available('pi', 'butler') ? { harness: 'pi' as const, requested: undefined } : undefined;
+      const chain = projectChain(config);
+      if (!chain?.length) return await station.available('pi', 'butler') ? { harness: 'pi' as const, requested: undefined } : undefined;
       let catalog: ReturnType<typeof piCatalog> | undefined;
       let agyCatalog: Catalog | null | undefined;
-      for (const candidate of config.models) {
+      for (const candidate of chain) {
         const pick = candidatePicks(candidate);
         if (!pick || !await station.available(pick.harness, 'butler').catch(() => false)) continue;
         if (pick.harness === 'pi') {

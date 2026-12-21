@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { WrapType } from '@polyforge/memory';
 import { handoffs } from './records.ts';
+import { project as replayRun } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
 import { BatchAttr, RehearsalAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
 import { git } from './git.ts';
@@ -109,11 +110,20 @@ export function projectTools(options: ToolOptions) {
     const run = options.guard.get(wi);
     const root = join(options.root, wi);
     const dir = join(root, 'artifacts');
-    const last = handoffs(root).at(-1);
-    // Owner wrap decides done first, consuming one more round than the butler path.
-    const round = run.status === 'done' ? run.round - 1 : run.round;
-    const handed = last?.status === 'done' && last.step === run.step && last.round === round;
-    const summary = (text(dir, 'wrap.md').trim() || (handed ? last.body.trim() : '')).slice(0, 2048);
+    const last = handoffs(root).findLast(h => h.status === 'done');
+    const handed = last !== undefined && (() => {
+      let current: ReturnType<typeof replayRun> | undefined;
+      let recorded = false;
+      for (const entry of options.guard.ledger(wi)) {
+        current = replayRun(wi, current, entry);
+        const change = entry.change;
+        if (change.kind === 'step.handed_off' && change.session === last.session &&
+            current.step === last.step && current.round === last.round) recorded = true;
+        else if (recorded && change.kind === 'step.started') return false;
+      }
+      return recorded;
+    })();
+    const summary = (text(dir, 'wrap.md').trim() || (handed ? last!.body.trim() : '')).slice(0, 2048);
     if (!summary || !options.attrs) throw new Error('Expected wrap summary and work item service');
     const report = JSON.parse(text(dir, 'wrap/wrap.json') || '{}');
     const patch: Record<string, unknown> = {};
@@ -164,9 +174,9 @@ export function projectTools(options: ToolOptions) {
         else if (f.claim_slug) checks.add(f.claim_slug);
       }
     }
-    const memory = hub && handed && await wrapMemory(hub, lane.project, wi, run.step);
+    const memory = hub && handed && last && await wrapMemory(hub, lane.project, wi, last.step);
     const result = { summary, followups: [...followups], encode_checks: [...checks],
-      ...(handed && { conclusion: last.body.trim().slice(0, 2048) }), ...(memory && { memory }) };
+      ...(handed && last && { conclusion: last.body.trim().slice(0, 2048) }), ...(memory && { memory }) };
     await options.attrs(wi, { ...patch, wrap_report: result });
     return result;
   }

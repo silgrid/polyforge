@@ -213,6 +213,11 @@ names, `bug` for any other).
 A return to earlier work. The butler records a counted return with
 `pf run decide --rework` and names the missing evidence or correction.
 When `max_rework` is exhausted, the guard parks the next counted return.
+`pf run decide --accept` moves a run awaiting the butler to
+`awaiting: "acceptance"`, where only done, rework, park and fail are
+allowed; an acceptance rejection is also a counted return, and
+`--rework ... --note TEXT` sends the note to the butler mailbox while the
+run stays active.
 Retrying a transient error or syncing after the base moves can instead
 be a normal next action if the lane says so. The distinction is a decision,
 not a substring in a failure message.

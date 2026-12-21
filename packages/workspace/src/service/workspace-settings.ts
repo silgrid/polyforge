@@ -16,6 +16,14 @@ export function projectModels(project: Pick<ContractProjectSettings, 'models'>, 
   return project.models ?? defaultModels;
 }
 
+export function projectButlerModels(project: ContractProjectSettings, defaultModels?: string[]) {
+  return project.butler?.project?.models ?? projectModels(project, defaultModels);
+}
+
+export function ticketButlerModels(project: ContractProjectSettings, defaultModels?: string[]) {
+  return project.butler?.ticket?.models ?? projectButlerModels(project, defaultModels);
+}
+
 export function taskModels(project: ContractProjectSettings, defaultModels?: string[]) {
   return project.task?.models ?? projectModels(project, defaultModels);
 }

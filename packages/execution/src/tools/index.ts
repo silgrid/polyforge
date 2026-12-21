@@ -39,7 +39,7 @@ export type ToolInputs = {
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
-  '/run/decide': Ticket & Omit<Decision, 'kind'> & { expect: Expect; question?: string };
+  '/run/decide': Ticket & Omit<Decision, 'kind'> & { expect: Expect; question?: string; note?: string };
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
@@ -96,7 +96,11 @@ export function runTools(options: ToolOptions) {
       guard.get(wi);
       return evidence(dir(wi), filter);
     },
-    '/run/decide': async ({ wi, expect, question, ...decision }: ToolInputs['/run/decide']) => {
+    '/run/decide': async ({ wi, expect, question, note, ...decision }: ToolInputs['/run/decide']) => {
+      if (note !== undefined) {
+        if (decision.action !== 'rework') throw new Error('--note requires --rework');
+        if (typeof note !== 'string' || !note.trim()) throw new Error('Expected note text');
+      }
       if (decision.action === 'park') {
         delete decision.target;
         if (isReplanBlock(decision.why)) {
@@ -111,12 +115,22 @@ export function runTools(options: ToolOptions) {
       }
       try {
         const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+        const scope = { hub: options.hub, project: run.lane.project };
+        const box = () => {
+          if (!options.mailbox) throw new Error('Mailbox service unavailable');
+          return options.mailbox.for({ kind: 'butler' }, scope);
+        };
         // The park and its question are one operation: exactly one owner message per recorded park.
         if (question !== undefined) {
-          if (!options.mailbox) throw new Error('Mailbox service unavailable');
-          const scope = { hub: options.hub, project: run.lane.project };
-          await options.mailbox.for({ kind: 'butler' }, scope)
-            .send(butlerAddress(scope), 'owner', { text: question, ref: { wi } });
+          await box().send(butlerAddress(scope), 'owner', { text: question, ref: { wi } });
+        }
+        if (note !== undefined) {
+          if (run.status === 'active') {
+            // The rework and its note are one operation: the note waits at the butler mailbox.
+            await box().send(butlerAddress(scope), butlerAddress(scope), { text: note, ref: { wi } });
+          } else {
+            await box().send(butlerAddress(scope), 'owner', { text: `验收退回超出返工上限：${note}`, ref: { wi } });
+          }
         }
         return { run, ledgerSeq: run.seq };
       } finally {

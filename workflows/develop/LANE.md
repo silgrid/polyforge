@@ -88,7 +88,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
 - 交接后读交接头的 `verdict`：
   - `merge` → sync；
   - `fixup` → fixup（同一 review 轮只一次 fixup；fixup 之后不再回 review）；
-  - `redo` → 退回 build，`--note` 写 review 的阻断项编号。
+  - `redo` → 退回 build：`pf run decide <票> --rework build --why … --expect …`，再 `pf agent start --role step <票> build --context '<review 的阻断项编号>'`。
 
 ### fixup（会话）
 - 只在 review 判 fixup 后开。每条阻断项都要有先红后绿的修复（`fixup-red`/`fixup-green`），且只改 review 指出的范围。
@@ -104,7 +104,7 @@ build → review → sync → verify → publish → merge → wrap。review 判
   再对每条命令 `pf step run --label plan-light ...`。
 - 交接后 `pf run check <票> verify`：每条计划命令在当前 head 上都有记录。
   - 全部 exit 0 → publish。
-  - 有红：读 `artifacts/verify/report.md` 和对应日志。能定位到本票的改动 → 退回 build（`--note` 指向证据号）。
+  - 有红：读 `artifacts/verify/report.md` 和对应日志。能定位到本票的改动 → 退回 build：`pf run decide <票> --rework build --why … --expect …`，再 `pf agent start --role step <票> build --context '<证据号>'`。
     定位不到 → 按「硬底线」2–4 判断是偶发还是早就红；都不是 → 问 owner。
   - 同一 head、同一 units.json、同一 change-analysis 的上一轮已经红过：不要再跑一遍，直接问 owner（重跑 / 接受红 / 取消）。
 

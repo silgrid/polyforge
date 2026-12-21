@@ -37,3 +37,14 @@ test('agent start reads role flags and an @file context', async t => {
   assert.deepEqual(r.value, { path: '/agent/start', input: { role: 'ticket-butler', wi: 'w', harness: 'pi', model: 'p/m', cwd: dir, context: 'context body' } });
   await assert.rejects(toolCommand(['agent', 'start', 'w'], async () => {}), /role/);
 });
+
+test('run decide passes --accept and a rework note, refusing misplaced notes', async () => {
+  const accepted = await toolCommand(['run', 'decide', 'a', '--accept', '--why', 'delivered', '--expect', 'a@2'], async (path, input) => ({ path, input }));
+  assert.deepEqual(accepted.value, { path: '/run/decide', input: { wi: 'a', action: 'accept', why: 'delivered', expect: { step: 'a', round: 2 } } });
+  const noted = await toolCommand(['run', 'decide', 'a', '--rework', 'b', '--note', '缺证据', '--why', 'acceptance: missing', '--expect', 'a@2'], async (path, input) => ({ path, input }));
+  assert.deepEqual(noted.value, { path: '/run/decide', input: {
+    wi: 'a', action: 'rework', target: 'b', note: '缺证据', why: 'acceptance: missing', expect: { step: 'a', round: 2 },
+  } });
+  await assert.rejects(toolCommand(['run', 'decide', 'a', '--next', 'b', '--note', 'x', '--why', 'ok', '--expect', 'a@2'], async () => {}), /Unexpected --note/);
+  await assert.rejects(toolCommand(['run', 'decide', 'a', '--rework', 'b', '--note', ' ', '--why', 'ok', '--expect', 'a@2'], async () => {}), /Expected --note text/);
+});

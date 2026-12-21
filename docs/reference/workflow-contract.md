@@ -210,12 +210,18 @@ never opens the first round ahead of it. On wake, reread the run and check the h
 `pf run stop <wi>` stops the session; it does not cancel the ticket.
 
 Record one decision with `pf run decide <wi> --expect <step>@<round>
---why TEXT` and exactly one of `--next ID`, `--rework ID`, `--park`,
-`--done`, `--fail`. Cite evidence with repeated `--evidence ID`; a
+--why TEXT` and exactly one of `--next ID`, `--rework ID`, `--accept`,
+`--park`, `--done`, `--fail`. Cite evidence with repeated `--evidence ID`; a
 decision that cites none automatically references the step's latest
 recorded evidence. A stale expectation is refused: reread before acting.
-Only `--rework` spends the rework allowance. Decisions go in the ledger
-and on the work item; retry pending comments after a disconnect.
+`--accept` moves an active run from `awaiting: "butler"` to
+`awaiting: "acceptance"`; an acceptance rejection is a `--rework` and shares
+the same `max_rework` allowance. Only `--rework` spends the rework allowance.
+`--rework ID --note TEXT` sends that note to the butler mailbox while the run
+stays active; when the rework exceeds the allowance the run becomes
+`needs_owner` and the note becomes an owner question card beginning
+「验收退回超出返工上限：」. Decisions go in the ledger and on the work item;
+retry pending comments after a disconnect.
 
 `--park` requires `--question TEXT` and sends that question to the
 owner's inbox in the same operation — exactly one message per park,

@@ -5,7 +5,7 @@ import { ButlerAskJump } from './ButlerAsk.tsx';
 import type { ButlerPending } from './butler-client.ts';
 import type { AskJump } from './ButlerAsk.tsx';
 
-const labels = { next: '推进', rework: '返工', park: '暂停', done: '完成', fail: '失败' };
+const labels = { next: '推进', rework: '返工', accept: '送验', park: '暂停', done: '完成', fail: '失败' };
 export function RunDetail({ run, ledger, renderStep, asks, onAskJump, stepLabel }: {
   run: Run; ledger: readonly LedgerEntry[];
   /** Renders a Step session by id in the app's record-mode SessionPanel. */
