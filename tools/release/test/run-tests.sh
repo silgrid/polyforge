@@ -127,6 +127,7 @@ mkdir -p "$DBH"
 no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
 no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
 no 'dev-build.sh android：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" android --version 0.3.0-rc.5
+no 'dev-build.sh aihub：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" aihub --version 0.3.0-rc.5
 DBA=$T/devbuild-android; DBA_LOG=$T/devbuild-android.log
 mkdir -p "$DBA/tools/release/lib" "$DBA/packages/contract/src" "$DBA/apps/android/app" "$DBA/bt"
 cp "$KIT/../dev-build.sh" "$DBA/tools/"; cp "$LIB/content-digest.mjs" "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$LIB/android-source.sh" "$DBA/tools/release/lib/"
@@ -246,6 +247,84 @@ JS
   [[ $(head -n 1 "$HOST/$v21.content-digest") == "$(node "$DB2/tools/release/lib/content-digest.mjs" native-host "$HOST/$v21")  $v21" ]]
 }
 ok 'dev-build.sh host：写 .content-digest 侧车，清理旧版本时连 .content-digest 一起删' dev_build_host_case "$T" "$LIB"
+dev_build_aihub_case() {   # dev_build_aihub_case T LIB REPO: fake make/go/docker; naming, sidecars, digest stability, sql_frozen
+  local T0=$1 LIBDIR=$2 REPO0=$3 H=$1/ab-home R=$1/ab-repo BIN=$1/ab-bin LOG=$1/ab-logs
+  local dl=$H/.polyforge/dev-builds/aihub vdef v1=0.3.0-dev.20261217.1 v2=0.3.0-dev.20261217.2 v3=0.3.0-dev.20261217.3 a f out dig dig2 want
+  set -e
+  mkdir -p "$H" "$R/tools/release/lib" "$R/packages/contract/src" "$R/deploy/sql/v0.3.17" "$R/.polyforge" "$R/cmd/aihub" "$BIN" "$LOG"
+  cp "$LIBDIR/../../dev-build.sh" "$R/tools/"
+  cp "$LIBDIR/aihub-build.sh" "$LIBDIR/entry.sh" "$LIBDIR/content-digest.mjs" "$LIBDIR/client-package-check.mjs" "$LIBDIR/dev-channel-version.mjs" "$R/tools/release/lib/"
+  cp "$REPO0/packages/contract/src/release-order.mjs" "$R/packages/contract/src/"
+  printf 'package main\nfunc main() {}\n' > "$R/cmd/aihub/main.go"
+  printf '#!/bin/sh\n# usage: deploy.sh v<version> --on-server --package <dir>\necho deploy\n' > "$R/.polyforge/deploy.sh"
+  chmod +x "$R/.polyforge/deploy.sh"
+  printf 'select 1;\n' > "$R/deploy/sql/v0.3.17/upgrade.sql"
+  printf 'services: {}\n' > "$R/deploy/docker-compose.yml"
+  printf 'FROM debian:bookworm-slim\nCOPY aihub /aihub\n' > "$R/deploy/Dockerfile"
+  printf '%s\n' '#!/bin/sh' 'printf "%s GOOS=%s GOARCH=%s\n" "$*" "${GOOS:-}" "${GOARCH:-}" >> "$FAKE_MAKE_LOG"' 'out=' 'for a; do case $a in OUT=*) out=${a#OUT=} ;; esac; done' 'printf "stamped %s %s\n" "$*" "${GOARCH:-}" > "$out"' > "$BIN/make"
+  printf '%s\n' '#!/bin/sh' 'printf "%s GOOS=%s GOARCH=%s\n" "$*" "${GOOS:-}" "${GOARCH:-}" >> "$FAKE_GO_LOG"' 'out=' 'while [ $# -gt 0 ]; do if [ "$1" = -o ]; then out=$2; shift 2; else shift; fi; done' 'cat cmd/aihub/main.go > "$out"' 'printf "%s\n" "$GOARCH" >> "$out"' > "$BIN/go"
+  cat > "$BIN/docker" <<'SH'
+#!/bin/bash
+printf 'docker %s\n' "$*" >> "$FAKE_DOCKER_LOG"
+case "$1 $2" in
+  "buildx build")
+    shift 2; arch=; tag=; dest=
+    while (( $# )); do case $1 in
+      --platform) arch=${2#linux/}; shift 2 ;; -t) tag=$2; shift 2 ;;
+      --output) [[ $2 == *dest=* ]] && { dest=${2#*dest=}; dest=${dest%%,*}; }; shift 2 ;; *) shift ;; esac; done
+    sha=$(sha256sum aihub | cut -d' ' -f1)
+    id=$(printf 'id-%s-%s' "$arch" "$sha" | sha256sum | cut -d' ' -f1)
+    mdig=$(printf 'manifest-%s' "$id" | sha256sum | cut -d' ' -f1)
+    mkdir -p "$FAKE_DOCKER_STATE"; printf '%s\n' "$sha" > "$FAKE_DOCKER_STATE/$tag.sha"
+    printf '[{"Id":"sha256:%s","Os":"linux","Architecture":"%s","Config":{"Entrypoint":["/aihub"],"Cmd":null}}]\n' "$id" "$arch" > "$FAKE_DOCKER_STATE/$tag.inspect"
+    d=$FAKE_DOCKER_STATE/tar-$RANDOM; mkdir -p "$d"
+    printf '{"schemaVersion":2,"manifests":[{"digest":"sha256:%s"}]}\n' "$mdig" > "$d/index.json"
+    printf '[{"Config":"blobs/sha256/%s","Layers":[]}]\n' "$id" > "$d/manifest.json"
+    tar -cf "$dest" -C "$d" index.json manifest.json; rm -rf "$d" ;;
+  "image inspect") cat "$FAKE_DOCKER_STATE/${3:-}.inspect" ;;
+  "run "*)
+    shift; entry=; tag=
+    while (( $# )); do case $1 in --entrypoint) entry=$2; shift 2 ;; *aihub:*) tag=$1; shift ;; *) shift ;; esac; done
+    case $entry in sha256sum) printf '%s  /aihub\n' "$(cat "$FAKE_DOCKER_STATE/$tag.sha")" ;; /aihub) v=${tag#pf286-devbuild-aihub-}; printf 'v%s\n' "${v%-aihub:*}" ;; esac ;;
+  "exec "*) printf '200' ;;
+esac
+exit 0
+SH
+  chmod +x "$BIN/make" "$BIN/go" "$BIN/docker"
+  git init -q -b main "$R" && git -C "$R" -c user.email=t@t -c user.name=t add -A && git -C "$R" -c user.email=t@t -c user.name=t commit -q -m one && git -C "$R" tag v0.3.0-rc.5
+  ab_run() { local home=$1 label=$2; shift 2; env HOME="$home" PATH="$BIN:$PATH" FAKE_DOCKER_LOG="$LOG/docker-$label.log" FAKE_DOCKER_STATE="$LOG/state-$label" FAKE_GO_LOG="$LOG/go-$label.log" FAKE_MAKE_LOG="$LOG/make-$label.log" PF_DEV_CHANNEL_ORIGIN=http://127.0.0.1:9 bash "$R/tools/dev-build.sh" aihub "$@" 2>&1; }
+  vdef=0.3.0-dev.$(date -u +%Y%m%d).1
+  out=$(ab_run "$H" default) || { echo "$out"; return 1; }
+  for a in arm64 amd64; do for f in polyforge-aihub-$vdef-$a.tar.zst polyforge-aihub-$vdef-$a.json; do test -f "$dl/$f.sha256" && test -f "$dl/$f.content-digest"; done; done
+  test -f "$dl/polyforge-aihub-deploy-$vdef.tar.gz.content-digest" && [[ $out == *"$dl/polyforge-aihub-deploy-$vdef.tar.gz"* ]]
+  out=$(ab_run "$H" v1 --version "$v1") || { echo "$out"; return 1; }
+  files=("polyforge-aihub-deploy-$v1.tar.gz" "polyforge-aihub-$v1-arm64.tar.zst" "polyforge-aihub-$v1-amd64.tar.zst" "polyforge-aihub-$v1-arm64.json" "polyforge-aihub-$v1-amd64.json")
+  dig=$(head -n 1 "$dl/polyforge-aihub-deploy-$v1.tar.gz.content-digest"); dig=${dig%%  *}
+  [[ $dig =~ ^[0-9a-f]{64}$ ]]
+  for f in "${files[@]}"; do
+    test -f "$dl/$f" && test -f "$dl/$f.sha256" && test -f "$dl/$f.content-digest" &&
+      [[ $(head -n 1 "$dl/$f.sha256") == "$(sha256sum "$dl/$f" | cut -d' ' -f1)  $f" && $(cat "$dl/$f.content-digest") == "$dig  $f" ]]
+  done
+  want=$(PATH="$BIN:$PATH" node "$R/tools/release/lib/content-digest.mjs" aihub "$dl/polyforge-aihub-deploy-$v1.tar.gz" --source "$R")
+  [[ $dig == "$want" && $(tar -xOzf "$dl/polyforge-aihub-deploy-$v1.tar.gz" ./released-versions) == v0.3.0-rc.5 ]]
+  grep -q "dev-build VERSION=v$v1 COMMIT=.*GOOS=linux GOARCH=arm64" "$LOG/make-v1.log" &&
+    grep -q "dev-build VERSION=v$v1 COMMIT=.*GOOS=linux GOARCH=amd64" "$LOG/make-v1.log" &&
+    grep -q -- '-trimpath -buildvcs=false' "$LOG/go-v1.log" && grep -q 'GOOS=linux GOARCH=amd64' "$LOG/go-v1.log"
+  grep -q "buildx create --name pf286-devbuild-aihub-$v1-builder" "$LOG/docker-v1.log" &&
+    grep -q "buildx build --builder pf286-devbuild-aihub-$v1-builder --platform linux/arm64" "$LOG/docker-v1.log" &&
+    grep -q "buildx build --builder pf286-devbuild-aihub-$v1-builder --platform linux/amd64" "$LOG/docker-v1.log" &&
+    grep -q "buildx rm pf286-devbuild-aihub-$v1-builder" "$LOG/docker-v1.log" &&
+    grep -q "image rm pf286-devbuild-aihub-$v1-aihub:arm64" "$LOG/docker-v1.log" && ! grep -q 'docker save' "$LOG/docker-v1.log"
+  ab_run "$H" v2 --version "$v2" > /dev/null || return 1
+  dig2=$(head -n 1 "$dl/polyforge-aihub-deploy-$v2.tar.gz.content-digest")
+  [[ ${dig2%%  *} == "$dig" && $(head -n 1 "$dl/polyforge-aihub-$v1-arm64.tar.zst.sha256") != "$(head -n 1 "$dl/polyforge-aihub-$v2-arm64.tar.zst.sha256")" ]]
+  printf 'select 2;\n' > "$R/deploy/sql/v0.3.17/upgrade.sql"
+  git -C "$R" -c user.email=t@t -c user.name=t commit -q -am edited-sql
+  if ab_run "$T0/ab-home2" fail --version "$v3" > "$LOG/fail.out" 2>&1; then echo 'SQL 冻结应失败'; return 1; fi
+  grep -q '目录冻结不成立' "$LOG/fail.out" && [[ ! -e "$T0/ab-home2/.polyforge/dev-builds/aihub/polyforge-aihub-deploy-$v3.tar.gz" ]] &&
+    ! grep -q 'buildx build' "$LOG/docker-fail.log"
+}
+ok 'dev-build.sh aihub：缺省取号、两架构镜像与部署包、各侧车与输出命名、不同 N 摘要相同、SQL 冻结失败不出部署包' dev_build_aihub_case "$T" "$LIB" "$REPO"
 ok '开发频道版本选择：读 index/manifest 当天最大 N 加 1，读不到从 1 起' node --test "$HERE/dev-channel-version.test.mjs"
 
 # ---------------------------------------------------------------- a throwaway signing key
@@ -468,7 +547,7 @@ ok 'pf（dry-run）：三个平台的 aihub，darwin 的 pf-pty' bash -c '
      $out == *"--version 0.3.0-rc.5 "* ]] || { printf "%s\n" "$out"; exit 1; }' _ "$LIB"
 mkdir -p "$T/digest"
 printf '%s  linux-amd64/pf\n%s  linux-amd64/aihub\n' "$(printf a%.0s {1..64})" "$(printf c%.0s {1..64})" > "$T/digest/SHA256SUMS"
-ok 'aihub 步：用 linux-<arch> 的 aihub 与 SHA256SUMS 行' bash -c 'grep -q "W/pf-artifact/linux-\$arch/aihub" "$1" && grep -q "f=\"linux-\$arch/aihub\"" "$1"' _ "$LIB/steps/aihub.sh"
+ok 'aihub 步：用 linux-<arch> 的 aihub 与 SHA256SUMS 行' bash -c 'grep -q "artifacts/linux-\$arch/aihub" "$1" && grep -q "f=\"linux-\$arch/aihub\"" "$1" && grep -q "aihub_build_images" "$2"' _ "$LIB/aihub-build.sh" "$LIB/steps/aihub.sh"
 ok 'preflight、gates、package、bundle-check、handoff、dev-release.sh 不再有镜像、安装包与 dev 频道的分支' bash -c '
   ! grep -nE "builds_images|FULL_IMAGE|BASE_LEVEL|STAGE0|host_tag|installer/|base/amd64|DEVLIST|last_full_file" "$@"' \
   _ "$LIB/steps/preflight.sh" "$LIB/steps/gates.sh" "$LIB/steps/package.sh" "$LIB/steps/handoff.sh" "$LIB/steps/bundle-check.sh" "$KIT/dev-release.sh" "$LIB/common.sh"
@@ -678,11 +757,18 @@ printf 'select 1; -- edited\n' > "$FZ/deploy/sql/v1.0.0/upgrade.sql"; fz commit 
 no 'sql_frozen：改了已发版 tag 里的目录 → 拒绝' bash -c '. "$1"; sql_frozen "$2" HEAD v1.0.0 "$3"' _ "$LIB/common.sh" "$FZ" "$FZ_REL"
 no 'sql_frozen：记录的发布提交读不到（不能比对）→ 拒绝' bash -c '. "$1"; sql_frozen "$2" HEAD "$(printf 0%.0s {1..40})"' _ "$LIB/common.sh" "$FZ"
 eq 'shipped_revs：仓库的 v* tag 加 releases.tsv 记的提交（第 6 列）' "v1.0.0 $FZ_REL" bash -c '
-  . "$1"; REPO=$2; STATE_DIR=$3; mkdir -p "$3"
+  . "$1"; mkdir -p "$3"
   printf "0.3.0-rc.2\tbundle\tt\tw\tf\t%s\n0.3.0-dev.28\tbundle\tt\tw\tf\n" "$4" > "$3/releases.tsv"
-  shipped_revs | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state" "$FZ_REL"
+  shipped_revs "$2" "$3" | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state" "$FZ_REL"
 eq 'released_versions：v* tag 加 releases.tsv 记的版本（加 v），排序去重' 'v0.3.0-dev.28 v0.3.0-rc.2 v1.0.0' bash -c '
-  . "$1"; REPO=$2; STATE_DIR=$3; released_versions | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state"
+  . "$1"; released_versions "$2" "$3" | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state"
+ok 'aihub-build.sh：不读发布配置，ARCHES/aihub_kit/released_versions/sql_frozen 参数显式传入' bash -c '
+  unset PF_RELEASE_CONFIG; PF_RELEASE_CONFIG=/nonexistent; export PF_RELEASE_CONFIG
+  . "$1"
+  [[ ${ARCHES[*]} == "arm64 amd64" ]] || exit 1
+  [[ $(released_versions "$2" "$3" | tr "\n" " ") == "v0.3.0-dev.28 v0.3.0-rc.2 v1.0.0 " ]] || exit 1
+  sql_frozen "$2" "$4" v1.0.0 > /dev/null || exit 1
+  mkdir -p "$5/out" && aihub_kit "$5/src" "$5/out/k.tar.gz" 1765000000 "$5/versions"' _ "$LIB/aihub-build.sh" "$FZ" "$T/fz-state" "$FZ_REL" "$AK"
 # A fragmented file (.polyforge/fragments.conf) ships whole: the freeze refuses a commit whose fragments still wait.
 ok 'fragments_assembled：没有 fragments.conf → 通过' bash -c '. "$1"; fragments_assembled "$2" HEAD' _ "$LIB/common.sh" "$FZ"
 mkdir -p "$FZ/.polyforge" "$FZ/docs/notes.d"; printf 'doc=docs/notes.md docs/notes.d\nsection=^## v\n' > "$FZ/.polyforge/fragments.conf"
@@ -694,9 +780,11 @@ ok 'fragments_assembled：停下时说出片段和 assemble 命令' bash -c '. "
 fz rm -q -r docs/notes.d .polyforge && fz commit -q -m frag-assembled
 ok 'preflight 与 freeze 都核对片段已拼接' bash -c 'grep -q "verdict .没有等待拼接的片段.* fragments_assembled \"\$REPO\" HEAD" "$1" && [[ $(grep -c "fragments_assembled \"\$REPO\" \"\$commit\"" "$2") == 2 ]]' _ "$LIB/steps/preflight.sh" "$LIB/steps/freeze.sh"
 ok 'preflight：有 aihub 步的计划核对目录冻结（sql_frozen 对 HEAD 与已发版本）' bash -c '
-  grep -q "^! in_plan \"\$MODE\" aihub || verdict .*sql_frozen \"\$REPO\" HEAD \$(shipped_revs)" "$1"' _ "$LIB/steps/preflight.sh"
+  grep -q "^! in_plan \"\$MODE\" aihub || verdict .*sql_frozen \"\$REPO\" HEAD \$(shipped_revs \"\$REPO\" \"\$STATE_DIR\")" "$1"' _ "$LIB/steps/preflight.sh"
 ok 'aihub 步：打包前再核目录冻结，部署包带上 released-versions' bash -c '
-  grep -q "sql_frozen \"\$REPO\" \"\$(cat \"\$W/source-commit.txt\")\" \$(shipped_revs)" "$1" && grep -q "released_versions > " "$1"' _ "$LIB/steps/aihub.sh"
+  grep -q "sql_frozen \"\$repo\" \"\$commit\" \$(shipped_revs \"\$repo\" \"\$state_dir\")" "$1" &&
+  grep -q "released_versions \"\$repo\" \"\$state_dir\" > " "$1" &&
+  grep -q "aihub_deploy_package" "$2"' _ "$LIB/aihub-build.sh" "$LIB/steps/aihub.sh"
 no 'aihub_kit：快照的 deploy.sh 没有服务器模式（--on-server）→ 失败' bash -c '
   . "$1"; mkdir -p "$2/old/.polyforge" "$2/old/deploy/sql" && printf "#!/bin/sh\necho deploy\n" > "$2/old/.polyforge/deploy.sh" &&
   printf "services: {}\n" > "$2/old/deploy/docker-compose.yml" && aihub_kit "$2/old" "$2/d.tar.gz" 1765000000 "$2/versions"' _ "$LIB/common.sh" "$AK"
@@ -782,8 +870,8 @@ ok 'aihub_image_ok：停下时说出哪一项（版本：实际与应为）' ai_
 ok 'aihub_image_ok：停下时说出哪一项（入口：实际的入口）' ai_says inspect="$AI/sh.json" 入口 /bin/sh /aihub
 ok 'aihub.sh：五项核对与入口、平台都交给 aihub_image_ok（inspect 存进 W/aihub），失败即停' bash -c '
   grep -q "docker image inspect \"\$tag\" > \"\$out/inspect-\$arch.json\"" "$1" &&
-  grep -q "digest=\$(aihub_image_ok \"\$arch\" \"\$VERSION\" \"\$out/image-\$arch.tar\" \"\$out/inspect-\$arch.json\" \"\$want\" \"\$got\" \"\$version\" \"\${answered:-000}\") ||" "$1" &&
-  ! grep -q "manifests | length" "$1"' _ "$LIB/steps/aihub.sh"
+  grep -q "digest=\$(aihub_image_ok \"\$arch\" \"\$version\" \"\$out/image-\$arch.tar\" \"\$out/inspect-\$arch.json\" \"\$want\" \"\$got\" \"\$version_out\" \"\${answered:-000}\") ||" "$1" &&
+  ! grep -q "manifests | length" "$2"' _ "$LIB/aihub-build.sh" "$LIB/steps/aihub.sh"
 
 # ---------------------------------------------------------------- the Mac package's UPGRADE.md
 UT=$T/templates
@@ -1681,7 +1769,7 @@ FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
-cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$LIB/android-source.sh" "$FKK/lib/"
+cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$LIB/aihub-build.sh" "$LIB/release-version.mjs" "$LIB/android-source.sh" "$FKK/lib/"
 mkdir -p "$FKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$FKR/packages/contract/src/"
 mkdir -p "$FKR/tools/release/lib" "$FKR/.polyforge" && cp "$REPO/tools/release/lib/env-fingerprint.sh" "$FKR/tools/release/lib/"
 echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
@@ -1841,7 +1929,7 @@ RK=$T/rk
 RKR=$RK/repo
 RKK=$RKR/tools/release
 mkdir -p "$RKK/lib/steps" "$RK/rc" "$RK/state" "$RK/artifacts/base" "$RKR/apps" "$RKR/.polyforge"
-cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$LIB/android-source.sh" "$RKK/lib/"
+cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$LIB/aihub-build.sh" "$LIB/release-version.mjs" "$LIB/android-source.sh" "$RKK/lib/"
 mkdir -p "$RKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$RKR/packages/contract/src/"
 cp "$KIT/../../.polyforge/rehearse.sh" "$RKR/.polyforge/"
 printf 'LAST_VERSION=0.3.0-dev.89\n' > "$RK/state/last-release.env"

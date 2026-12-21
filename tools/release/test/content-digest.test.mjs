@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { androidDigest, canonicalJson, hostTarDigest, linuxClientDigest, macAppDigest, machoCodePrefix } from '../lib/content-digest.mjs';
+import { aihubDigest, androidDigest, canonicalJson, hostTarDigest, linuxClientDigest, macAppDigest, machoCodePrefix } from '../lib/content-digest.mjs';
 
 const cli = fileURLToPath(new URL('../lib/content-digest.mjs', import.meta.url));
 const hex64 = /^[0-9a-f]{64}$/;
@@ -245,6 +245,67 @@ test('android digest tracks the source snapshot and certificate but not snapshot
   const cliRun = spawnSync(process.execPath, [cli, 'android', apk, tarA], { encoding: 'utf8', env: { ...process.env } });
   assert.equal(cliRun.status, 0, cliRun.stderr);
   assert.equal(cliRun.stdout, `${dirDigest}\n`);
+});
+
+function aihubSource(root, name, { dockerfile = 'FROM debian:bookworm-slim\nCOPY aihub /aihub\n', source = 'package main\n' } = {}) {
+  const src = makeDir(root, `aihub-src-${name}`);
+  makeDir(src, 'cmd/aihub'); makeDir(src, 'deploy');
+  put(src, 'cmd/aihub/main.go', source);
+  put(src, 'deploy/Dockerfile', dockerfile);
+  return src;
+}
+
+function fakeAihubGo(root) {
+  return put(makeDir(root, 'aihub-bin'), 'go', '#!/bin/sh\nout=; while [ $# -gt 0 ]; do if [ "$1" = -o ]; then out=$2; shift 2; else shift; fi; done\ncat cmd/aihub/main.go > "$out"\nprintf "%s\\n" "$GOOS/$GOARCH" >> "$out"\n', 0o755);
+}
+
+function aihubDeploy(root, name, { released = 'v0.3.0-rc.5\n', sql = 'select 1;\n', extra = '' } = {}) {
+  const kit = makeDir(root, `aihub-kit-${name}`);
+  makeDir(kit, 'sql/v0.3.17');
+  put(kit, 'deploy.sh', '#!/bin/sh\necho deploy\n', 0o755);
+  put(kit, 'docker-compose.yml', 'services: {}\n');
+  put(kit, 'released-versions', released);
+  put(kit, 'sql/v0.3.17/upgrade.sql', sql);
+  if (extra) put(kit, 'extra.txt', extra);
+  const out = join(root, `polyforge-aihub-deploy-0.3.0-dev.20261221.1-${name}.tar.gz`);
+  execFileSync('tar', ['--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '-czf', out, '-C', kit, '.']);
+  return out;
+}
+
+test('aihub digest covers unstamped binaries, Dockerfile and deploy package files, not released-versions or archive metadata', t => {
+  const root = temp(t), src = aihubSource(root, 'base'), go = fakeAihubGo(root);
+  const a = aihubDeploy(root, 'a', { released: 'v0.3.0-rc.5\n' });
+  const b = aihubDeploy(root, 'b', { released: 'v0.3.0-rc.5\nv0.3.0-dev.20261221.1\n' });
+  const digest = aihubDigest(a, { source: src, go });
+  assert.match(digest, hex64);
+  assert.equal(aihubDigest(b, { source: src, go }), digest);
+  const dir = makeDir(root, 'out');
+  put(dir, 'polyforge-aihub-deploy-0.3.0-dev.20261221.1.tar.gz', readFileSync(a));
+  put(dir, 'polyforge-aihub-0.3.0-dev.20261221.1-arm64.tar.zst', 'archive bytes do not count');
+  assert.equal(aihubDigest(join(dir, 'polyforge-aihub-0.3.0-dev.20261221.1-arm64.tar.zst'), { source: src, go }), digest);
+  assert.notEqual(aihubDigest(aihubDeploy(root, 'c', { sql: 'select 2;\n' }), { source: src, go }), digest);
+  assert.notEqual(aihubDigest(aihubDeploy(root, 'd', { extra: 'changed\n' }), { source: src, go }), digest);
+  const dockerSrc = aihubSource(root, 'docker', { dockerfile: 'FROM debian:bookworm-slim\nRUN true\n' });
+  assert.notEqual(aihubDigest(a, { source: dockerSrc, go }), digest);
+  assert.notEqual(aihubDigest(a, { source: aihubSource(root, 'code', { source: 'package main // changed\n' }), go }), digest);
+});
+
+test('aihub CLI accepts the deploy package, image archive or description path', t => {
+  const root = temp(t), src = aihubSource(root, 'cli'), go = fakeAihubGo(root), dir = makeDir(root, 'out');
+  const deploy = join(dir, 'polyforge-aihub-deploy-0.3.0-dev.20261221.1.tar.gz');
+  put(dir, 'polyforge-aihub-deploy-0.3.0-dev.20261221.1.tar.gz', readFileSync(aihubDeploy(root, 'cli')));
+  put(dir, 'polyforge-aihub-0.3.0-dev.20261221.1-arm64.tar.zst', 'stamped archive');
+  put(dir, 'polyforge-aihub-0.3.0-dev.20261221.1-arm64.json', '{}');
+  const env = { ...process.env, PATH: `${dirname(go)}:${process.env.PATH}` };
+  const want = `${aihubDigest(deploy, { source: src, go })}\n`;
+  for (const file of [deploy, join(dir, 'polyforge-aihub-0.3.0-dev.20261221.1-arm64.tar.zst'), join(dir, 'polyforge-aihub-0.3.0-dev.20261221.1-arm64.json')]) {
+    const run = spawnSync(process.execPath, [cli, 'aihub', file, '--source', src], { encoding: 'utf8', env });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, want);
+  }
+  const bad = spawnSync(process.execPath, [cli, 'aihub', join(root, 'missing.tar.gz'), '--source', src], { encoding: 'utf8', env });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /content-digest:/);
 });
 
 test('CLI prints the digest, overlaps the module API and refuses bad input', t => {
