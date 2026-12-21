@@ -489,6 +489,8 @@ func TestOtherProjectKeysDoNotRefuse(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "w079ghost"}})
+	w113EnsureProject(t, inst, "w079ghost")
+	w079Project(t, inst, "w079ghost", w079Models("pi:fixture/w079-other"))
 	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079-own"))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()

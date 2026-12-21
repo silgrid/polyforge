@@ -62,10 +62,8 @@ async function writeFactoryLane(factory: string, name: string, shared = true, ex
 }
 
 function memoryRegistry(files: Record<string, LaneFiles[]>) {
-  const calls: { list: number; archive: string[]; publish: string[]; install: string[] } = { list: 0, archive: [], publish: [], install: [] };
-  let failInstall = false;
+  const calls: { archive: string[]; publish: string[] } = { archive: [], publish: [] };
   const registry: LaneRegistry = {
-    async list() { calls.list++; return Object.entries(files).flatMap(([name, versions]) => versions.map((_, i) => ({ name, version: i + 1 }))); },
     async archive(name, version) {
       calls.archive.push(`${name}@${version}`);
       const row = files[name]?.[version - 1];
@@ -73,12 +71,8 @@ function memoryRegistry(files: Record<string, LaneFiles[]>) {
       return { ...row };
     },
     async publish(name, copy) { calls.publish.push(name); (files[name] ??= []).push({ ...copy }); return { name, version: files[name].length }; },
-    async install(name, version) {
-      calls.install.push(`${name}@${version}`);
-      if (failInstall) { failInstall = false; throw new Error('project registry offline'); }
-    },
   };
-  return { registry, calls, failInstall: (value: boolean) => { failInstall = value; } };
+  return { registry, calls };
 }
 
 test('all factory definitions materialize on initialize with shared briefs and an atomic manifest', async t => {
@@ -254,28 +248,20 @@ test('same-name custom lanes are preserved as conflict, built-ins are read-only,
   assert.equal((await lanes.seeds()).find(s => s.name === 'alpha')?.status, 'available');
 });
 
-test('registry installs are independent editable copies, recover old pins, distinguish local vs registration failure, and retry', async t => {
+test('publishing uploads lane files and registry pins recover archived content', async t => {
   const factory = await makeFactory(t);
   const workspace = await temp(t, 'registry-');
   await initializeWorkspace(factory, workspace);
   const tiny = laneFiles('tiny', false);
-  const registry = memoryRegistry({ tiny: [tiny], alpha: [laneFiles('alpha')] });
+  const registry = memoryRegistry({ tiny: [tiny] });
   const { lanes } = workflow({ workspace, factory, version: 1, registry: registry.registry });
-  await assert.rejects(lanes.install('alpha', 1), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict');
-  registry.failInstall(true);
-  await assert.rejects(lanes.install('tiny', 1), (err: unknown) => err instanceof LaneError && err.code === 'lane-unavailable' && /project registration failed/.test(err.message));
-  assert.ok(existsSync(join(workspace, '.polyforge/workflows/tiny/LANE.md')));
-  const installed = await lanes.install('tiny', 1);
-  assert.deepEqual(installed, { name: 'tiny', version: 1, registered: true });
-  assert.deepEqual(registry.calls.install, ['tiny@1', 'tiny@1']);
-  const row = await lanes.read('tiny');
-  assert.equal(row.pin.source, 'workspace');
-  assert.equal(row.pin.version, 0);
-  assert.equal(row.builtin, false);
-  assert.equal(row.versionLabel, '1');
-  const originalPin = { ...row.pin };
-  const edited = { ...row.files, 'steps/work.md': 'edit\n' };
-  await writeLane(lanes, 'tiny', edited, { ifHash: row.hash });
+  const saved = await writeLane(lanes, 'tiny', tiny);
+  assert.equal(saved.pin.source, 'workspace');
+  assert.equal(saved.pin.version, 0);
+  assert.equal(saved.builtin, false);
+  const originalPin = { ...saved.pin };
+  const edited = { ...saved.files, 'steps/work.md': 'edit\n' };
+  const updated = await writeLane(lanes, 'tiny', edited, { ifHash: saved.hash });
   assert.equal((await lanes.publish('tiny')).version, 2);
   assert.equal(registry.calls.publish.at(-1), 'tiny');
   const old = await lanes.snapshot('tiny', join(workspace, 'old-tiny'), originalPin);
@@ -288,45 +274,29 @@ test('registry installs are independent editable copies, recover old pins, disti
   await assert.rejects(lanes.snapshot('tiny', join(workspace, 'bad-reg'), { ...registryPin, hash: 'sha256:' + '2'.repeat(64) }), /hash/);
   await assert.rejects(lanes.snapshot('tiny', join(workspace, 'bad-reg-v'), { ...registryPin, version: 9 }), (err: unknown) => err instanceof LaneError && err.code === 'lane-unavailable');
   await assert.rejects(lanes.snapshot('tiny', join(workspace, 'bad'), { ...originalPin, hash: 'sha256:' + '1'.repeat(64) }), /hash/);
-  await lanes.remove('tiny', { ifHash: contentHash(edited) });
+  await lanes.remove('tiny', { ifHash: updated.hash });
   assert.equal((await lanes.snapshot('tiny', join(workspace, 'after-delete'), originalPin)).pin.hash, originalPin.hash);
   await assert.rejects(lanes.read('tiny'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
 });
 
-test('list never calls the registry; catalog is the only registry listing; broken entries carry errors', async t => {
+test('list reads local lanes without the registry and broken entries carry errors', async t => {
   const factory = await makeFactory(t);
   const workspace = await temp(t, 'offline-');
   await initializeWorkspace(factory, workspace);
   const broken = join(workspace, '.polyforge/workflows/broken');
   await mkdir(broken, { recursive: true });
   await writeFile(join(broken, 'LANE.md'), 'not yaml');
-  for (const mode of ['throw', 'never'] as const) {
-    let listed = 0;
-    const registry: LaneRegistry = {
-      list: () => {
-        listed++;
-        if (mode === 'throw') return Promise.reject(new Error('offline'));
-        return new Promise(() => {});
-      },
-      async archive() { throw new Error('offline'); },
-      async publish() { throw new Error('offline'); },
-      async install() { throw new Error('offline'); },
-    };
-    const { lanes } = workflow({ workspace, factory, version: 1, registry });
-    const rows = await lanes.list();
-    assert.equal(listed, 0);
-    assert.ok(rows.some(r => r.name === 'alpha' && r.builtin === true));
-    const bad = rows.find(r => r.name === 'broken');
-    assert.ok(bad?.error);
-    const row = await lanes.read('alpha');
-    assert.equal(row.header.lane, 'alpha');
-    if (mode === 'throw') {
-      await assert.rejects(lanes.catalog(), (err: unknown) => err instanceof LaneError && err.code === 'lane-unavailable');
-    } else {
-      const race = await Promise.race([lanes.catalog().then(() => 'listed'), new Promise(r => setTimeout(() => r('pending'), 20))]);
-      assert.equal(race, 'pending');
-    }
-  }
+  const registry: LaneRegistry = {
+    async archive() { throw new Error('offline'); },
+    async publish() { throw new Error('offline'); },
+  };
+  const { lanes } = workflow({ workspace, factory, version: 1, registry });
+  const rows = await lanes.list();
+  assert.ok(rows.some(r => r.name === 'alpha' && r.builtin === true));
+  const bad = rows.find(r => r.name === 'broken');
+  assert.ok(bad?.error);
+  const row = await lanes.read('alpha');
+  assert.equal(row.header.lane, 'alpha');
 });
 
 test('two workspaces are independent; two projects in one workspace share the set and the write queue', async t => {
@@ -518,40 +488,4 @@ test('update, delete and write check the opened content and reject stale or miss
   await assert.rejects(writeLane(lanes, 'gamma', laneFiles('gamma', false), { ifHash: 'sha256:' + '0'.repeat(64) }), laneCode('lane-conflict'));
   await lanes.remove('gamma', { ifHash: contentHash(laneFiles('gamma', false)) });
   await assert.rejects(writeLane(lanes, 'gamma', laneFiles('gamma', false), { ifHash: contentHash(laneFiles('gamma', false)) }), laneCode('lane-conflict'));
-});
-
-test('registry retry keeps identical content and rejects changed content or version', async t => {
-  const factory = await makeFactory(t);
-  const workspace = await temp(t, 'retry-identity-');
-  await initializeWorkspace(factory, workspace);
-  const tiny = laneFiles('tiny', false);
-  const registry = memoryRegistry({ tiny: [tiny, { ...tiny, 'steps/work.md': 'v2\n' }] });
-  const { lanes } = workflow({ workspace, factory, version: 1, registry: registry.registry });
-  registry.failInstall(true);
-  await assert.rejects(lanes.install('tiny', 1), laneCode('lane-unavailable'));
-  await lanes.install('tiny', 1);
-  await assert.rejects(lanes.install('tiny', 2), laneCode('lane-conflict'));
-  await writeLane(lanes, 'tiny', { ...tiny, 'steps/work.md': 'local\n' }, { ifHash: contentHash(tiny) });
-  await assert.rejects(lanes.install('tiny', 1), laneCode('lane-conflict'));
-});
-
-test('catalogRead fetches one archive summary and steps on demand', async t => {
-  const factory = await makeFactory(t);
-  const workspace = await temp(t, 'catalog-read-');
-  await initializeWorkspace(factory, workspace);
-  const tiny = laneFiles('tiny', false);
-  const registry = memoryRegistry({ tiny: [tiny] });
-  const { lanes } = workflow({ workspace, factory, version: 1, registry: registry.registry });
-  const meta = await lanes.catalogRead('tiny', 1);
-  assert.equal(meta.name, 'tiny');
-  assert.equal(meta.version, 1);
-  assert.equal(meta.summary, 'lane tiny');
-  assert.equal(meta.steps[0]?.id, 'work');
-  assert.deepEqual(registry.calls.archive, ['tiny@1']);
-  await lanes.list();
-  assert.equal(registry.calls.archive.length, 1);
-  assert.equal(registry.calls.list, 0);
-  await assert.rejects(lanes.catalogRead('tiny', 0), laneCode('lane-invalid'));
-  await assert.rejects(lanes.catalogRead('missing', 1), laneCode('lane-unavailable'));
-  await assert.rejects(workflow({ workspace, factory, version: 1 }).lanes.catalogRead('tiny', 1), laneCode('lane-unavailable'));
 });

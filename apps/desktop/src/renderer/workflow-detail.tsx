@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
 import { LaneGraph, isBuiltin, laneBody, runText, shortHash, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { readProjectSettings } from '@polyforge/ui/hub';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { WorkflowHistory } from './workflow-history.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
@@ -27,7 +28,7 @@ export function useWorkflowModels(workspace: string | undefined, project: string
         config = value as Record<string, unknown>;
         const hub = projectHub(config, workspace, project);
         if (!hub) { setModels(configModels(config, undefined, workspace, project)); return; }
-        const answer = await hostJson(`/api/projects/${encodeURIComponent(hub)}/${encodeURIComponent(project)}/settings`, { signal: controller.signal });
+        const answer = await readProjectSettings(hub, project, controller.signal);
         if (!controller.signal.aborted) setModels(configModels(config, answer, workspace, project));
       } catch (error) {
         if (!controller.signal.aborted) setModels({ host: config ? (configModels(config, undefined, workspace, project).host) : [], error: errorText(error) });

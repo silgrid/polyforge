@@ -53,15 +53,13 @@ test('doctor warns on placeholder first candidates unless workspace models overr
 test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
   const lanes = 'steps:\n  - { id: fix }\n';
   const bad = await settingsEnv('', { step: { fix: { models: ['claude-opus-5-5'] } } }, lanes);
-  writeFileSync(bad.cfgPath, 'step.fix = { models = ["claude-opus-5-5"] }\n', { flag: 'a' });
-  let row = find((await doctorJSON(bad.env)).doc, 'config');
+  let row = find((await doctorJSON(bad.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'fail');
-  assert.ok(row.detail.includes('project.polyforge.step') && row.detail.includes('设置 › AIHub › 项目'), row.detail);
+  assert.match(row.detail, /invalid project settings/);
   const bad2 = await settingsEnv('', { step: { fix: { harness: 'claude', models: ['claude:claude-opus-5-5'] } } }, lanes);
-  writeFileSync(bad2.cfgPath, 'step.fix = { harness = "claude", models = ["claude:claude-opus-5-5"] }\n', { flag: 'a' });
-  row = find((await doctorJSON(bad2.env)).doc, 'config');
+  row = find((await doctorJSON(bad2.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'fail');
-  assert.ok(row.detail.includes('project.polyforge.step') && row.detail.includes('设置 › AIHub › 项目'), row.detail);
+  assert.match(row.detail, /invalid project settings/);
   const good = await settingsEnv('', { step: { fix: { models: ['claude:claude-opus-5-5', 'pi:prov/m'] } } }, lanes);
   row = find((await doctorJSON(good.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'pass', row.detail);

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneStep, LaneVersion, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
+import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneVersion, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
 import { formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
 import {
@@ -43,13 +43,11 @@ export type WorkflowOptions = {
 };
 
 export interface LaneRegistry {
-  list(): Promise<LaneVersion[]>;
   archive(name: string, version: number): Promise<LaneFiles>;
   publish(name: string, files: LaneFiles): Promise<LaneVersion>;
-  install(name: string, version: number): Promise<void>;
 }
 
-export function laneRegistry(hub: { doRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> }, project: string): LaneRegistry {
+export function laneRegistry(hub: { doRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> }): LaneRegistry {
   const path = '/api/v1/workflows';
   const versions = (name: string) => `${path}/${encodeURIComponent(name)}/versions`;
   async function request(method: string, url: string, body?: unknown) {
@@ -58,12 +56,8 @@ export function laneRegistry(hub: { doRaw(method: string, path: string, body?: u
     return JSON.parse(raw.toString());
   }
   return {
-    list: () => request('GET', path),
     archive: (name, version) => request('GET', `${versions(name)}/${version}`),
     publish: (name, files) => request('POST', versions(name), { files }),
-    async install(name, version) {
-      await request('PUT', `/api/v1/projects/${encodeURIComponent(project)}/workflow-installs/${encodeURIComponent(name)}`, { version });
-    },
   };
 }
 
@@ -480,15 +474,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
     }
     return rows;
   }
-  async function catalog(): Promise<LaneVersion[]> {
-    return registryCall('读取注册表列表', () => registry!.list());
-  }
-  async function catalogRead(name: string, revision: number): Promise<{ name: string; version: number; summary: string; steps: LaneStep[] }> {
-    laneName(name);
-    if (!Number.isSafeInteger(revision) || revision < 1) throw new LaneError('lane-invalid', 'invalid lane version');
-    const header = await registryCall('读取注册表归档', async () => validateLaneFiles(name, await registry!.archive(name, revision)));
-    return { name, version: revision, summary: header.summary, steps: header.steps };
-  }
   async function remove(name: string, options: { ifHash: string }) {
     laneName(name);
     if (!options || typeof options.ifHash !== 'string' || !options.ifHash) {
@@ -610,63 +595,6 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
         versionLabel: seed.versionLabel, header: seed.header,
       };
     });
-  }
-  async function install(name: string, revision: number) {
-    laneName(name);
-    const hub = registry;
-    if (!hub) throw new LaneError('lane-unavailable', '未连接车道注册表');
-    const files = await registryCall('读取注册表归档', () => hub.archive(name, revision));
-    try { validateLaneFiles(name, files); }
-    catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
-    const hash = contentHash(files);
-    try {
-      await withWorkspaceWrite(workspace, async () => {
-        const laneManifest = await beginWrite();
-        const manifest = await readManifest(workspace);
-        if (!manifest) throw new LaneError('lane-not-found', 'workspace workflows are not initialized');
-        const target = customDir(name);
-        if (conflictInstalledCustom(manifest, name)) throw conflictError(name);
-        const doc = laneManifest ?? emptyLaneManifest();
-        const existing = doc.lanes[name];
-        const last = latestVersion(existing);
-        const registrySource = existing?.source.kind === 'registry' && existing.source.revision === revision && last?.hash === hash;
-        if (existsSync(target)) {
-          let dirHash: string | undefined;
-          try { dirHash = contentHash(await loadLane(target, name, local)); } catch { /* not a retry */ }
-          if (!registrySource || dirHash !== hash) {
-            throw new LaneError('lane-conflict', `a lane named ${name} already exists in this workspace`);
-          }
-          return;
-        }
-        if (manifest.builtins[name]?.state === 'installed' || manifest.builtins[name]?.state === 'conflict'
-            || existsSync(join(factory, name, 'LANE.md'))) {
-          throw new LaneError('lane-conflict', `a lane named ${name} already exists in this workspace`);
-        }
-        if (existing && !registrySource) {
-          throw new LaneError('lane-conflict', `a lane named ${name} already exists in this workspace`);
-        }
-        await writeContent(workspace, files);
-        if (!registrySource) {
-          const entry: LaneManifestEntry = existing
-            ? { id: existing.id, source: { kind: 'registry', revision }, versions: [...existing.versions] }
-            : { id: newCopyId(), source: { kind: 'registry', revision }, versions: [] };
-          putVersion(entry, hash, String(revision));
-          doc.lanes[name] = entry;
-          await writeLaneManifest(workspace, doc);
-        }
-        await writeCustomDir(workspace, name, files);
-      });
-    } catch (err) {
-      if (err instanceof LaneError) throw err;
-      throw new LaneError('lane-unavailable', `local install of ${name}@${revision} failed: ${errorText(err)}`, { cause: err });
-    }
-    try {
-      await registryCall('项目登记', () => hub.install(name, revision));
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      throw new LaneError('lane-unavailable', `local install of ${name}@${revision} succeeded; project registration failed (retryable): ${detail}`, { cause: err });
-    }
-    return { name, version: revision, registered: true };
   }
   function checkedLaneName(value: unknown): string {
     if (typeof value !== 'string') throw new LaneError('lane-invalid', 'lane name must be a string');
@@ -905,7 +833,7 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
   };
   return {
     lanes: {
-      list, read, readEntry, remove, install, installBuiltin, seeds, catalog, catalogRead, publish, snapshot, frozen,
+      list, read, readEntry, remove, installBuiltin, seeds, publish, snapshot, frozen,
       initialize: () => initializeWorkspace(factory, workspace), reconcile,
       listCopies, readCopy, writeCopy, openCopy, discardCopy, saveCopy, versions, versionContent, startFromVersion,
     },

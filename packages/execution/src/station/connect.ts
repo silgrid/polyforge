@@ -148,7 +148,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const lanes = (project: string, online = true) => {
     const cwd = workspace(project);
     return workflow({ factory: cfg.workflowsDir, workspace: cwd, version: 1,
-      registry: online ? laneRegistry(client, project) : undefined, sessions: laneSessionPort(sessions, cwd) });
+      registry: online ? laneRegistry(client) : undefined, sessions: laneSessionPort(sessions, cwd) });
   };
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();

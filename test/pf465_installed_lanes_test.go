@@ -249,35 +249,6 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	}
 	first := run("a new host's first work item", vehicleLane, original.Pin)
 
-	// Registry install under a different name succeeds; publishing over an installed built-in name refuses.
-	alias := "alias-lane"
-	nodeScript(t, inst.adminKey, `
-		import { workflow, laneRegistry } from '@polyforge/workflow';
-		import { httpHub } from './test/ts/http-hub.mts';
-		import { readFileSync } from 'node:fs';
-		const [factory, workspace, server, project, sourceName, alias] = process.argv.slice(1);
-		const registry = laneRegistry(httpHub(server, readFileSync(0, 'utf8')), project);
-		const { lanes } = workflow({ factory, workspace, version: 1, registry });
-		const copy = await lanes.openCopy({ kind: 'clone', name: alias, source: sourceName });
-		await lanes.saveCopy(copy.id);
-		const saved = await lanes.read(alias);
-		const published = await lanes.publish(alias);
-		await lanes.remove(alias, { ifHash: saved.hash });
-		const installed = await lanes.install(alias, published.version);
-		if (!installed.registered) throw new Error('registry install was not registered');
-		const same = await lanes.publish(sourceName);
-		let code = '';
-		try { await lanes.install(sourceName, same.version); } catch (e) { code = e?.code ?? ''; }
-		if (code !== 'lane-conflict') throw new Error('installing over an installed built-in was not refused: ' + code);
-	`, factory, d.workspace, inst.url, v1Project, vehicleLane, alias)
-	localAlias := filepath.Join(d.workspace, ".polyforge", "workflows", alias)
-	if _, err := os.Stat(filepath.Join(localAlias, "LANE.md")); err != nil {
-		t.Fatalf("registry install left no independent copy: %v", err)
-	}
-	appendTo(t, filepath.Join(localAlias, "LANE.md"), "# edited on this host\n")
-	editedAlias := api.LanePin{Source: "workspace", Name: alias, Version: 0, Hash: dirLaneHash(t, localAlias)}
-	run("a work item on the edited registry copy", alias, editedAlias)
-
 	d.stop()
 	appendTo(t, filepath.Join(factory, "develop", "LANE.md"), "# release b\n")
 	appendTo(t, filepath.Join(factory, vehicleLane, "LANE.md"), "# release b\n")
@@ -289,10 +260,6 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	if got := showInstalled(t, d, "develop"); got.Pin != develop.Pin || strings.Contains(got.Files["_shared/steps/review.md"], "release b") {
 		t.Fatalf("package swap changed installed develop content: %+v", got.Pin)
 	}
-	if got := dirLaneHash(t, localAlias); got != editedAlias.Hash {
-		t.Fatalf("package swap changed custom lane: %s, want %s", got, editedAlias.Hash)
-	}
-	run("a work item on the unchanged custom copy after upgrade", alias, editedAlias)
 
 	// Explicit built-in update is independent and picks up the changed shared brief.
 	nodeScript(t, "", `

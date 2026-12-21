@@ -105,7 +105,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
   }
   if (selected) {
     const { workspace, project, hub, factory, version, profile: selectedProfile } = selected;
-    const { lanes } = workflow({ workspace, factory, version, registry: laneRegistry(hub, project) });
+    const { lanes } = workflow({ workspace, factory, version, registry: laneRegistry(hub) });
     function name(value: unknown) {
       if (typeof value !== 'string' || !value) throw new PfError('HTTP-400', 'Expected lane name.');
       return value;

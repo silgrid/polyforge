@@ -150,8 +150,8 @@ export async function laneOf(c: LaneOfSource, project: string, bundle: string, p
     const { plan } = await c.routedCellMapping();
     if (!pin) return laneFor(factory, plan, project, bundle);
     const workspace = workspaceFor(plan, project) || factory;
-    const registry = pin.source === 'registry' ? laneRegistry(await c.aihub(), project) : undefined;
-    return (await lanesAt(factory, workspace).read(bundle, pin)).header;
+    const registry = pin.source === 'registry' ? laneRegistry(await c.aihub()) : undefined;
+    return (await workflow({ factory, workspace: workspace || factory, version: 1, registry }).lanes.read(bundle, pin)).header;
   } catch { return null; }
 }
 

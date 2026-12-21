@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  contentHash, initializeWorkspace, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles, type LaneRegistry,
+  contentHash, initializeWorkspace, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles,
   type LaneSessionPort,
 } from '../index.ts';
 import { writeLane } from './write-lane.ts';
@@ -470,35 +470,6 @@ test('discard deletes unsaved new copies with close/archive and resets saved cop
   assert.equal(port.calls.length, 0);
   await lanes.discardCopy(edit.id);
   assert.equal((await lanes.readCopy(edit.id)).files['steps/work.md'], formal.files['steps/work.md']);
-});
-
-test('registry install records source and first version, retry checks source revision and content hash, and local save switches to workspace', async t => {
-  const { factory, workspace, manifestPath, local } = await setup(t);
-  const tiny = laneFiles('tiny');
-  let failInstall = false;
-  const registry: LaneRegistry = {
-    async list() { return []; },
-    async archive(name) { if (name !== 'tiny') throw new Error('missing'); return { ...tiny }; },
-    async publish() { throw new Error('unused'); },
-    async install() { if (failInstall) { failInstall = false; throw new Error('project registry offline'); } },
-  };
-  const installed = workflow({ factory, workspace, version: 1, registry }).lanes;
-  failInstall = true;
-  await assert.rejects(installed.install('tiny', 1), isCode('lane-unavailable'));
-  const doc = JSON.parse(await readFile(manifestPath, 'utf8'));
-  assert.deepEqual(doc.lanes.tiny.source, { kind: 'registry', revision: 1 });
-  assert.deepEqual(doc.lanes.tiny.versions.map((v: { label: string }) => v.label), ['1']);
-  assert.equal((await installed.read('tiny')).versionLabel, '1');
-  await installed.install('tiny', 1);
-  assert.equal((await readdir(join(local, 'tiny'))).includes('LANE.md'), true);
-  const edit = await installed.openCopy({ kind: 'edit', name: 'tiny' });
-  await installed.writeCopy(edit.id, { path: 'steps/work.md', content: 'local\n' });
-  await installed.saveCopy(edit.id);
-  const savedDoc = JSON.parse(await readFile(manifestPath, 'utf8'));
-  assert.deepEqual(savedDoc.lanes.tiny.source, { kind: 'workspace' });
-  assert.equal(savedDoc.lanes.tiny.versions.length, 2);
-  assert.equal(savedDoc.lanes.tiny.versions[0].label, '1');
-  await assert.rejects(installed.install('tiny', 1), isCode('lane-conflict'));
 });
 
 test('save copies only LANE.md and referenced briefs; extra copy files are ignored and never pending', async t => {

@@ -93,7 +93,7 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatalf("revoke machine key: %v", err)
 	}
 
-	// Project edits trigger real discovery without waiting for the one-minute timer.
+	// Changing the host default chain triggers a reload and real discovery without waiting for the one-minute timer.
 	refresh := func(model string) {
 		fixtureProjectSettings(t, inst, v1Project, map[string]any{
 			"butler": map[string]any{"auto_run": true},

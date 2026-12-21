@@ -41,6 +41,9 @@ test('project settings reject unknown keys and any hub binding', () => {
 
 test('project settings validate unique canonical model candidates and task harnesses', () => {
   refuses({ models: ['demo'] }, 'settings.models[0]');
+  refuses({ models: ['codex:demo'] }, 'settings.models[0]');
+  refuses({ models: ['pi:'] }, 'settings.models[0]');
+  refuses({ models: 'pi:demo' }, 'settings.models');
   refuses({ models: ['pi:demo', 'pi: demo'] }, 'settings.models[1]');
   refuses({ task: { models: ['antigravity:gemini-4-neon-low'] } }, 'settings.task.models');
   refuses({ task: [] }, 'settings.task');

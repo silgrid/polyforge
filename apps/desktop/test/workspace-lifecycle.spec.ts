@@ -76,7 +76,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await workspaceTab(page, '维护').click();
   await detail(page).getByRole('button', { name: '注销工作空间' }).click();
   const remove = page.getByRole('dialog', { name: '注销工作空间' });
-  await expect(remove.getByText(/移除登记、项目映射和记忆策略；目录和文件都保留/)).toBeVisible();
+  await expect(remove.getByText(/移除登记和项目映射；目录和文件都保留/)).toBeVisible();
   await page.route('**/api/workspaces/deregister', route => route.fulfill({ status: 409,
     json: { error: '请先关闭终端。', blockers: ['请先关闭终端。'] } }), { times: 1 });
   await remove.getByRole('button', { name: '注销', exact: true }).click();

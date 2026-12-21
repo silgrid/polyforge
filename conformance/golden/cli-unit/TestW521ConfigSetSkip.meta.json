@@ -1,7 +1,0 @@
-{
-  "commit": "ab180fe2d294f235f2ffc87da14118d5d2f6e773",
-  "describe": "v0.3.0-rc.5-502-gab180fe2d",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsEffectiveChainsReadTheHostCatalog,TestW36ConfigWritesTheByLeaf,TestW521ConfigSetSkip,TestW521WorkflowsReportSkippableAndSkip,TestW78ConfigWorkflowsParams,TestWorkflowsReadListsBundlesAndSteps",
-  "recorded_at": "2026-12-21T09:15:09.712Z"
-}

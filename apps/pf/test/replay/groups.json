@@ -11,9 +11,7 @@
  "config_workflows": [
   "TestWorkflowsReadDaemonUnreachable",
   "TestWorkflowsReadDegradesOneBrokenBundle",
-  "TestWorkflowsReadListsBundlesAndSteps",
   "TestWorkflowsReadListsLaneFacts",
-  "TestWorkflowsReadReportsWriteGate",
   "TestWorkflowsUsageGlobalJSONBeforeVerb"
  ],
  "d30_queue_readable": [
@@ -363,9 +361,6 @@
  "w286_validate_mirror": [
   "TestW286ValidateJudgesADraftMirrorAsAUserLane"
  ],
- "w286_workflows_host_catalog": [
-  "TestW286WorkflowsEffectiveChainsReadTheHostCatalog"
- ],
  "w286_workflows_show": [
   "TestW286WorkflowsShowBuiltinMirrorAndRefusals",
   "TestW286WorkflowsShowShippedLanes",
@@ -393,9 +388,6 @@
   "TestW350ExplicitRouteReplacesTheRefusal",
   "TestW350UnreadableIndexFailsBusinessClosed"
  ],
- "w36_by_key": [
-  "TestW36ConfigWritesTheByLeaf"
- ],
  "w433_lane_set_wiring": [
   "TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet"
  ],
@@ -413,12 +405,6 @@
   "TestW516QueueFollowsTheLaneAcceptance",
   "TestW516ShippedLanesAcceptance",
   "TestW516SubmitFollowsTheLaneAcceptance"
- ],
- "w521_skip_key": [
-  "TestW521ConfigSetSkip"
- ],
- "w521_workflows_skip": [
-  "TestW521WorkflowsReportSkippableAndSkip"
  ],
  "w72_analysis_write_cli": [
   "TestW72AnalysisWriteAllowedOnlyInAnalysisTask"
@@ -439,7 +425,6 @@
   "TestW78DoctorNamesAnUndeclaredParam"
  ],
  "w78_params": [
-  "TestW78ConfigWorkflowsParams",
   "TestW78OverrideParamFlags"
  ],
  "w79_params_verb": [
