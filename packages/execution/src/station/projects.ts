@@ -10,7 +10,7 @@ import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
-import { butlerHandbookParts, type workflow } from '@polyforge/workflow';
+import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
 import { candidatePicks, contentFactsOf, projectButler, readyLanes, type Guard } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 
@@ -159,7 +159,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return {
         async prepare() {
           const [parts, projectText] = await Promise.all([
-            Promise.all(butlerHandbookParts.map(part => source.handbook.read(part).catch(() => undefined))),
+            Promise.all(butlerHandbookPreface.map(part => source.handbook.read(part).catch(() => undefined))),
             readProjectHandbook().catch(() => undefined),
           ]);
           const handbooks = [...parts, projectText].filter((text): text is string => typeof text === 'string' && text.length > 0)

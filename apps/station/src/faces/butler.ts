@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { write } from '@polyforge/kernel';
 import { maxHandbookBytes } from '@polyforge/execution';
-import { butlerHandbookParts, type ButlerHandbookPart } from '@polyforge/workflow';
+import { butlerHandbookParts, isButlerHandbookPart } from '@polyforge/workflow';
 import { owner, type StationServices } from '../services.ts';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
@@ -30,9 +30,6 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     const usage = item.sessionId && services.sessions.contextUsage(owner, { id: item.sessionId });
     return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
-  }
-  function isFactoryPart(value: unknown): value is ButlerHandbookPart {
-    return typeof value === 'string' && (butlerHandbookParts as readonly string[]).includes(value);
   }
   async function book(driver: ReturnType<typeof row>) {
     const project = await services.handbook?.read(driver.pair);
@@ -63,13 +60,13 @@ export function butlerPages(services: StationServices, state: string): PageBindi
       if (part === 'memory') {
         if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
         await services.handbook.write(driver.pair, text);
-      } else if (isFactoryPart(part)) await driver.source.handbook.write(part, text);
+      } else if (isButlerHandbookPart(part)) await driver.source.handbook.write(part, text);
       else throw new HttpError(400, '请选择要编辑的手册。');
       return book(driver);
     }),
     'POST /api/butler/handbook/restore': post(async ({ cell, project, part }) => {
       const driver = row(cell, project);
-      if (!isFactoryPart(part)) throw new HttpError(400, '请选择要恢复的工厂手册。');
+      if (!isButlerHandbookPart(part)) throw new HttpError(400, '请选择要恢复的工厂手册。');
       await driver.source.handbook.reset(part);
       return book(driver);
     }),

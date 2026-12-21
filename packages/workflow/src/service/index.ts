@@ -35,9 +35,14 @@ export type LaneSessionPort = {
 
 export const butlerHandbookParts = ['common', 'project', 'ticket'] as const;
 export type ButlerHandbookPart = (typeof butlerHandbookParts)[number];
+/** The preface reads project first so its 「下面的硬规矩」 points to common below. */
+export const butlerHandbookPreface = ['project', 'ticket', 'common'] as const satisfies readonly ButlerHandbookPart[];
+export function isButlerHandbookPart(value: unknown): value is ButlerHandbookPart {
+  return typeof value === 'string' && (butlerHandbookParts as readonly string[]).includes(value);
+}
 
 function handbookFile(part: string): string {
-  if (!(butlerHandbookParts as readonly string[]).includes(part)) throw new Error(`未知的管家手册部分：${part}`);
+  if (!isButlerHandbookPart(part)) throw new Error(`未知的管家手册部分：${part}`);
   return `_butler/${part}.md`;
 }
 

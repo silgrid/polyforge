@@ -320,7 +320,7 @@ func butlerMainLine(t *testing.T, harness string) {
 
 	opening := h.waitTurn(t, "prompt", 1, 60*time.Second)[0]
 	parts := make([]string, 0, 3)
-	for _, name := range []string{"common.md", "project.md", "ticket.md"} {
+	for _, name := range []string{"project.md", "ticket.md", "common.md"} {
 		book, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "_butler", name))
 		if err != nil {
 			t.Fatal(err)
