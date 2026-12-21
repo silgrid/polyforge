@@ -275,21 +275,27 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       if (closed) break;
       const cwd = wanted.has(project) ? c.plan().workspaceFor(project) : '';
       const enabled = cwd && !station.disabled(cwd);
-      const old = rows.get(project);
       let config: Partial<ProjectSettings> | undefined;
+      let failure: PfError | undefined;
       try { if (enabled) config = await settings(project); }
       catch (error) {
         if (!(error instanceof PfError)) throw error;
-        if (error.code === 'DAEMON-414') {
-          log(`${hub}/${project}: ${errorText(error)}`);
+        failure = error;
+      }
+      if (closed) break;
+      const old = rows.get(project);
+      if (failure) {
+        if (failure.code === 'DAEMON-414') {
+          log(`${hub}/${project}: ${errorText(failure)}`);
           // Only a same-workspace edit can leave frozen runs with this driver.
           if (old?.pair.workspace === cwd) continue;
-        } else if (error.code !== 'DAEMON-412') throw error;
+        } else if (failure.code !== 'DAEMON-412') throw failure;
       }
       if (config && old?.key === driverKey(cwd, config)) { await old.refresh(); continue; }
       if (old) {
         rows.delete(project);
         await old.stop();
+        if (closed) break;
       }
       if (config) await ensure(project, cwd, config);
     }

@@ -23,6 +23,7 @@ import { createStation } from '../../src/station.ts';
 async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true },
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
     beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean;
+    beforeSettings?: () => Promise<void> | void;
     piAvailable?: boolean; antigravityAvailable?: boolean;
     antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>);
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean }) {
@@ -96,6 +97,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
     plan: () => ({ projects: () => ['demo'], workspaceFor: () => mapping.cwd }) } as unknown as HubEngine;
   const settings = async () => {
+    if (extra?.beforeSettings) await extra.beforeSettings();
     if (mapping.broken) throw new PfError('DAEMON-414', 'broken workspace');
     if (mapping.disabled) throw new PfError('DAEMON-412', 'unmapped');
     return { models, butler: { ...butler }, task: { models: [mapping.task] } };
@@ -181,6 +183,27 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
     assert.equal(children.length, 1);
   });
 }
+
+test('reconcile rereads the row after awaiting settings and keeps a row ensured meanwhile', async t => {
+  const hooks: { beforeSettings?: () => Promise<void> | void } = {};
+  const { mapping, projects, settings, cwd } = await setup(t, ['pi:local/small'], false, { auto_start: false }, hooks);
+  const next = join(cwd, 'next');
+  mkdirSync(next);
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  hooks.beforeSettings = async () => { entered.resolve(); await gate.promise; };
+  mapping.cwd = next;
+  const reconciling = projects.reconcile();
+  await entered.promise;
+  hooks.beforeSettings = undefined;
+  const config = await settings();
+  await projects.ensure('demo', next, config);
+  const swapped = projects.rows.get('demo')!;
+  gate.resolve();
+  await reconciling;
+  assert.equal(swapped.view().cwd, next);
+  assert.equal(projects.rows.get('demo'), swapped);
+});
 
 test('a task-only edit preserves the project session; removing the mapping stops it', async t => {
   const { mapping, row, projects, children } = await setup(t, ['pi:local/small'], true);

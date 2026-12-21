@@ -364,6 +364,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   let poll: NodeJS.Timeout | undefined;
   let validation: NodeJS.Timeout | undefined;
   let alignmentTimer: NodeJS.Timeout | undefined;
+  let alignmentPending = false;
   let verifying: Promise<number> | undefined;
   let queries: Promise<void> | undefined;
   async function mail() {
@@ -474,18 +475,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   function reconcile() {
     return queued(align);
   }
-  async function alignProjectSettings() {
-    if (controller.signal.aborted) return;
-    for (const project of c.plan().projects()) {
-      if (controller.signal.aborted) return;
-      try { await client.getProject(project); }
-      catch (error) { log(`${hub}/${project}: ${errorText(error)}`); }
-    }
-  }
-  async function periodicAlign() {
-    await alignProjectSettings();
-    await align();
-  }
   async function align() {
     if (controller.signal.aborted) return;
     await catalogue();
@@ -499,7 +488,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       run();
       poll = setInterval(run, 60_000);
       validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);
-      alignmentTimer = setInterval(() => void queued(periodicAlign).catch(error => log(errorText(error))), ALIGNMENT_INTERVAL_MS);
+      alignmentTimer = setInterval(() => {
+        if (alignmentPending) return;
+        alignmentPending = true;
+        void queued(align).catch(error => log(errorText(error))).finally(() => { alignmentPending = false; });
+      }, ALIGNMENT_INTERVAL_MS);
       alignmentTimer.unref?.();
     }
   }

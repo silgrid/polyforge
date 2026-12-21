@@ -1,7 +1,7 @@
 import { durationNanos } from '@polyforge/kernel';
 import {
-  candidateList, fields, hubNamePattern, list, named, projectNamePattern, projectSettingsSchema, requireValue,
-  type Check, type FilingRule, type ProjectSettings as ProjectSettingsValues, type StepSettings,
+  configCandidateList, configChecks, configFields, configList, configNamed, configRequireValue, hubNamePattern,
+  projectNamePattern, projectSettingsSchema, type FilingRule, type ProjectSettings as ProjectSettingsValues, type StepSettings,
 } from '@polyforge/contract';
 
 export type { FilingRule, StepSettings };
@@ -62,40 +62,35 @@ export type SectionPatch<S extends Section> = S extends 'host' ? Patch<HostConfi
 export interface Version { cas: string }
 export type Snapshot<T> = Version & { value: T };
 
-const text = (valid: (s: string) => boolean): Check => (v, k) => requireValue(typeof v === 'string' && valid(v), k);
-const nonblank = (s: string) => s.trim().length > 0;
-const string = text(nonblank);
-const bool: Check = (v, k) => requireValue(typeof v === 'boolean', k);
-const positive: Check = (v, k) => requireValue(typeof v === 'number' && v > 0 && Number.isFinite(v), k);
-const count: Check = (v, k) => { positive(v, k); requireValue(Number.isSafeInteger(v), k); };
+const { text, nonblank, string, bool, positive, count } = configChecks();
 const path = text(s => /^(?:~)?\//.test(s) && !s.includes('\0'));
-const models = candidateList();
+const models = configCandidateList();
 const duration = (s: string) => (durationNanos(s) ?? 0n) > 0n;
 
-const host = fields<HostConfig>({
+const host = configFields<HostConfig>({
   socket: path, max_jobs: count, max_tasks: count, heavy_slots: count, heavy_load_threshold: positive,
   default_models: models, step_timeout: text(duration), stall_window: text(s => (durationNanos(s) ?? 0n) !== 0n),
-  command_path: list(text(s => s.startsWith('/') && !/[:\0]/.test(s)), true),
+  command_path: configList(text(s => s.startsWith('/') && !/[:\0]/.test(s)), true),
   claude_bin: text(s => nonblank(s) && !s.includes('\0')),
   agent_language: text(s => s === 'zh' || s === 'en'), harness_root: path, operator_agent_dir: path,
-  transient_error_patterns: list(string), model_error_patterns: list(string), slow_model_median: text(duration),
+  transient_error_patterns: configList(string), model_error_patterns: configList(string), slow_model_median: text(duration),
   slow_model_p90: text(duration), container_engine: text(s => s === 'docker' || s === 'podman'),
 }, []);
 
-const hub = fields<HubInput>({
+const hub = configFields<HubInput>({
   server: text(s => /^https?:\/\/(?:\[[\da-f:]+\]|[\w.-]+)(?::[1-9]\d*)?\/?$/i.test(s) && URL.canParse(s)),
   api_key: string, user_id: string, machine_id: string, heartbeat_every: text(duration), max_jobs: count,
 }, ['server']);
 
-const project = fields<ProjectSettings>({ hub: string, ...projectSettingsSchema() }, ['hub']);
-const workspace = fields<WorkspaceSection>({
-  name: string, disabled: bool, project: named(name => projectNamePattern.test(name), project),
+const project = configFields<ProjectSettings>({ hub: string, ...projectSettingsSchema() }, ['hub']);
+const workspace = configFields<WorkspaceSection>({
+  name: string, disabled: bool, project: configNamed(name => projectNamePattern.test(name), project),
 }, ['name']);
 
 const validPath = (p: string) => p.startsWith('/') && !/[\x00-\x1f\x7f]/.test(p) &&
   p.slice(1).split('/').every(part => part !== '' && part !== '.' && part !== '..');
-const document = fields<ConfigDocument>({
-  host, hub: named(name => hubNamePattern.test(name), hub), workspace: named(validPath, workspace),
+const document = configFields<ConfigDocument>({
+  host, hub: configNamed(name => hubNamePattern.test(name), hub), workspace: configNamed(validPath, workspace),
 }, []);
 
 export function checkConfig(value: ConfigDocument): void {
@@ -103,11 +98,11 @@ export function checkConfig(value: ConfigDocument): void {
   const mapped = new Map<string, string>();
   const paths = Object.keys(value.workspace);
   for (const path of paths) {
-    requireValue(!paths.some(other => path.startsWith(`${other}/`)), `nested workspace ${path}`);
+    configRequireValue(!paths.some(other => path.startsWith(`${other}/`)), `nested workspace ${path}`);
     for (const [name, settings] of Object.entries(value.workspace[path].project ?? {})) {
-      requireValue(Object.hasOwn(value.hub, settings.hub), `unknown hub for ${name}`);
+      configRequireValue(Object.hasOwn(value.hub, settings.hub), `unknown hub for ${name}`);
       const id = `${settings.hub}/${name}`;
-      requireValue(!mapped.has(id), `duplicate mapping ${id} in ${mapped.get(id)} and ${path}`);
+      configRequireValue(!mapped.has(id), `duplicate mapping ${id} in ${mapped.get(id)} and ${path}`);
       mapped.set(id, path);
     }
   }
