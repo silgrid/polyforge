@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { harnessFacts, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
-import type { Bus } from '@polyforge/events';
+import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
@@ -159,7 +159,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const awaitingButler = new Map<string, { project: string; at: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project)) });
-  const guard: Guard = new Guard({ root, hub, slots, bus,
+  const guard: Guard = new Guard({ root, hub, slots, bus, log,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages },
     get stepTimeoutMs() { return Number(c.live.getStepTimeout()) / 1e6; },
@@ -295,6 +295,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
+    log,
+    bindTicket: (project, wi, binding) => projects.bindTicket(project, wi, binding),
+    resolveTicketProject: async wi => guard.list().find(run => run.wi === wi)?.lane.project ??
+      (await client.getWorkItem(wi).catch(() => undefined))?.project,
+    ticketStartFailed: ({ project, wi, error, code }) => {
+      if (!project) { log(`ticket.start_failed ${wi}: ${error}`); return; }
+      bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error, ...(code && { code }) });
+    },
     workspaceOf: project => { try { return workspace(project); } catch { return undefined; } },
     sessionHarness: id => sessions.store.sessions.get(id)?.harness,
     canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
@@ -353,6 +361,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await tools.call(principal, '/run/start', { wi }, signal);
   }
   const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
+  guard.onChange(event => projects.syncTicket(event));
   async function catalogue() {
     const failed = new Set<string>();
     for (const ws of c.plan().workspaces()) {
@@ -468,9 +477,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (guard.list().some(run => run.wi === wi)) continue;
       void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
         const run = guard.get(wi);
-        const driver = projects.rows.get(run.lane.project)?.driver;
+        const driver = projects.rowFor(run.lane.project, run.wi)?.driver;
         if (!driver || run.status !== 'active') return;
         driver.watch(wi);
+        projects.rowFor(run.lane.project)?.driver.watch(wi);
         // This asynchronous claim may have missed the project's startup snapshot.
         if (run.awaiting === 'butler') bus.publish(`run/${hub}/${wi}`, 'run.recovered', { wi, seq: run.seq });
       }).catch(error => log(errorText(error)));
@@ -618,7 +628,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     ownerAnswerRecorded(wi: string) {
       const run = guard.list().find(row => row.wi === wi);
       if (!run) return;
-      projects.rows.get(run.lane.project)?.driver.ownerReady(wi);
+      projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady(wi);
     },
     admission, mayAttach, submit, reclaim, released: checks.released,
     turnLimits() {

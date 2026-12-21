@@ -2,7 +2,7 @@
 
 One station runs on a host. It connects to one or more AIHubs. **AIHub
 owns shared facts; the station owns execution.** A lane is data, not a
-process. The project butler is an AI session, not a second daemon.
+process. The project and ticket butlers are AI sessions, not a second daemon.
 
 ## Processes and trust boundaries
 
@@ -239,15 +239,18 @@ releases its native turn before the session admits the next input and carries
 its usage refresh to the butler threshold check without delaying ordinary
 turns; a settled write failure rejects `submitted` and `done` together rather
 than reporting acceptance, while a post-write unconfirmed 502 stays
-non-refusal for request IDs. The butler attach prepares each generation's
-first input preface (the factory handbooks and the project's handbook once per
+non-refusal for request IDs. A butler attach prepares each generation's
+first input preface (its role handbooks plus the project's handbook once per
 process start, including for workflow-system input, while a non-butler
 workflow-system input gets only its handover), retains a failed switch's
 handover for the next attach, and a stopped or retired butler session starts
-only through its bound project attach profile.
+only through its bound butler attach profile. Handbook changes switch
+generations through a handover; old sessions without a handbook hash start
+fresh.
 
 Stored sessions distinguish their kind. Ordinary sessions have none; a `butler`
-session binds a project generation and a `workflow` session binds
+session binds a project generation with an optional ticket id and handbook hash,
+and a `workflow` session binds
 `{workspace, id}` to one workspace edit copy (`_drafts/<wf_id>/`). Workflow
 sessions are opened and continued on the host only, keep the copy as cwd with
 access locked to `files: 'workspace'` and `network: 'off'`, refuse fork and
@@ -383,16 +386,20 @@ before acknowledging the source.
    tools per hub, restores that hub's runs, then activates project butlers.
    A project name alone does not identify a connection.
 2. **Wake.** `pf submit` notifies the local station. A project butler wakes
-   for work, step results, owner messages and recovery. It rereads state;
-   an event is not a command to repeat an action. Clients resume by topic
-   and epoch/sequence or take a snapshot when history no longer suffices.
-3. **Claim.** `pf run start` binds a work item to a capsule, its repos,
-   frozen settings and a lane snapshot. The hub retains `lane_pin` for
-   recovery. There is no workflow state machine hidden in the loader.
-4. **Act.** The butler reads `LANE.md` and calls a tool or opens a step
+   for ready work, ticket acceptance/finish and filing rules; a ticket butler
+   wakes for its ticket's steps, messages, recovery and formal answers. Each
+   rereads state; an event is not a command to repeat an action. Clients resume
+   by topic and epoch/sequence or take a snapshot when history no longer suffices.
+3. **Claim.** `pf run start` (or `pf agent start --role ticket-butler`) binds
+   a work item to a capsule, its repos, frozen settings and a lane snapshot;
+   the guard hook keeps exactly one ticket butler row for every open ticket.
+   The hub retains `lane_pin` for recovery. There is no workflow state machine
+   hidden in the loader.
+4. **Act.** The ticket butler reads `LANE.md` and calls a tool or opens a step
    session. Inside the session the agent obtains a plan, runs commands and
-   hands off. The butler checks evidence against current heads and records
-   each decision on the ticket. See [the contract](reference/workflow-contract.md).
+   hands off. The ticket butler checks evidence against current heads and
+   records each decision; on completion it asks for acceptance, and the project
+   butler wraps and closes or returns the ticket. See [the contract](reference/workflow-contract.md).
 5. **Persist and recover.** The guard serializes mutations per work item,
    records state and the decision ledger, checks the expected step and
    round, counts rework and manages leases and slots. On restart it ends

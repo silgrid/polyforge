@@ -165,6 +165,7 @@ class Station implements EngineHost {
       return;
     }
     const { cell, project } = actor.claims;
+    if (actor.claims.wi) throw new PfError('DAEMON-403', 'Ready filing requires a project butler');
     if (!project || input?.project !== project || input.source !== wistatus.SourceButler) throw new PfError('DAEMON-403', 'Expected the butler’s own project and source');
     const connection = this.#connection(this.#registry.resolve(cell));
     const row = connection.projects.rows.get(project);

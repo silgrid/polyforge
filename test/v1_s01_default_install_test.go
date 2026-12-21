@@ -62,7 +62,7 @@ func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Du
 		}
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, ",") != "run.opened,step.started,step.handed_off,decision,step.started,step.handed_off,decision" {
+	if strings.Join(kinds, ",") != "run.opened,step.started,step.handed_off,decision,step.started,step.handed_off,decision,decision" {
 		t.Fatalf("unexpected run lifecycle (no recovery expected): %v", kinds)
 	}
 	if run.Rework == nil || *run.Rework != 0 {
@@ -84,9 +84,16 @@ func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Du
 		eventBody(t, start, &opened)
 		eventBody(t, end, &closed)
 		eventBody(t, snap.Events[3+3*i], &decision)
-		if (step == "fix" && (decision.Action != "next" || decision.Target != "review")) ||
-			(step == "review" && decision.Action != "done") || snap.Execution.Steps[step].Status != decision.Action {
-			t.Errorf("%s decision %+v, watch %+v", step, decision, snap.Execution.Steps[step])
+		if step == "fix" {
+			if decision.Action != "next" || decision.Target != "review" || snap.Execution.Steps[step].Status != decision.Action {
+				t.Errorf("%s decision %+v, watch %+v", step, decision, snap.Execution.Steps[step])
+			}
+		} else {
+			var done struct{ Action string }
+			eventBody(t, snap.Events[len(snap.Events)-1], &done)
+			if decision.Action != "accept" || done.Action != "done" || snap.Execution.Steps[step].Status != "accept" {
+				t.Errorf("%s decision %+v done %+v, watch %+v", step, decision, done, snap.Execution.Steps[step])
+			}
 		}
 		if h.Step != step || h.Status != "done" || h.Round != 1+2*i || h.Body != step+" completed." ||
 			h.Session == "" || contains(sessions, h.Session) || opened.Step != step || opened.Session != h.Session || closed.Session != h.Session {

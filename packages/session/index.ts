@@ -394,9 +394,11 @@ export function sessions(options: SessionOptions) {
       if (profile.kind !== 'interactive' || !profile.env?.PF_BUTLER_TOKEN) {
         throw refused(409, '管家会话只能由项目管家启动。', { accepted: false });
       }
+      if (item.archived) throw refused(409, '管家会话已归档。', { accepted: false });
       const key = item.butler;
       const latest = key ? [...store.sessions.values()]
-        .filter(row => row.kind === 'butler' && row.butler?.cell === key.cell && row.butler?.project === key.project)
+        .filter(row => row.kind === 'butler' && !row.archived && row.butler?.cell === key.cell &&
+          row.butler?.project === key.project && row.butler?.wi === key.wi)
         .sort((a, b) => b.butler!.generation - a.butler!.generation)[0] : undefined;
       if (latest && latest.id !== item.id) throw refused(409, '管家会话已退役。', { accepted: false });
     }
@@ -406,7 +408,8 @@ export function sessions(options: SessionOptions) {
     let exitCause: string | undefined;
     const driver: Adapter = { ...adapter, async start(input) {
       if (profile.kind === 'interactive') return adapter.start({ ...input, env: butler ? {
-        ...profile.env, PF_ACTOR: 'butler', PF_PROFILE: butler.cell, PF_BUTLER_PROJECT: butler.project, PF_SESSION_ID: id,
+        ...profile.env, PF_ACTOR: 'butler', PF_PROFILE: butler.cell, PF_BUTLER_PROJECT: butler.project,
+        ...(butler.wi && { PF_BUTLER_WI: butler.wi }), PF_SESSION_ID: id,
       } : profile.env });
       const env: Record<string, string> = { ...profile.env, NODE_COMPILE_CACHE: nodeCompileCacheDir(options.state) };
       if (env.PF_STEP) env.PF_COMMIT_TRAILER = commitTrailer(item.requested?.model?.id ?? '', item.harness);

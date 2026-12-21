@@ -1095,10 +1095,13 @@ pf msg inbox --agent [--since <id>] [--unread]
 `pf agent start` launches an agent through the station's tool route
 (`POST /agent/start`). With `--role step` it starts or resumes one step
 session of an open work item and returns its session, step and round.
-`--role ticket-butler` is parsed but currently refused (`ticket-butler 角色要等 #604 L2b-2 才启用`).
-`--harness`, `--model` and `--effort` choose an explicit session candidate;
-`--context` injects text (or an `@file`) into the brief; `--cwd` is kept for
-the ticket butler when it is enabled.
+`--role ticket-butler` validates the candidate and starts the ticket run in
+the background, returning `{ "state": "queued" }`; `--cwd` and `--context`
+bind to that ticket butler session. A project butler may only start a ticket
+butler; a ticket butler may only start steps of its own ticket; a step token
+cannot call this route. `--harness`, `--model` and `--effort` choose an
+explicit session candidate and `--context` injects text (or an `@file`) into
+the brief.
 
 These local directory and mailbox commands use the station's host-scoped directory and local mailbox and
 need no AIHub or Cell mapping; an explicit `--profile` still selects the Cell whose

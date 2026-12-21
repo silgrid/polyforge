@@ -47,16 +47,24 @@ export type Session = {
   butler?: ButlerSessionKey;
   workflow?: WorkflowSessionKey;
 };
-/** The project a butler session looks after (its Cell and project) and its generation: a handover starts the next. */
-export type ButlerSessionKey = { cell: string; project: string; generation: number };
+/** A project or ticket butler session: its Cell and project, generation, ticket and handbook hash when bound. */
+export type ButlerSessionKey = { cell: string; project: string; generation: number; wi?: string; book?: string };
 export type { WorkflowSessionKey };
 export type SessionKind =
   | { kind: 'butler'; butler: ButlerSessionKey }
   | { kind: 'workflow'; workflow: WorkflowSessionKey };
-/** A butler session's key as meta.json keeps it: exactly the three fields. */
+const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
+const handbookHash = /^[0-9a-f]{64}$/;
+/** A butler session's key as meta.json keeps it: exactly its known fields, with wi and book checked by shape. */
 export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   const key = record(value);
-  return key !== undefined && Object.keys(key).length === 3 && isProfile(key.cell) && isProject(key.project) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1;
+  if (key === undefined) return false;
+  const keys = Object.keys(key);
+  if (keys.some(name => !['cell', 'project', 'generation', 'wi', 'book'].includes(name))) return false;
+  if (keys.length !== 3 + (key.wi !== undefined ? 1 : 0) + (key.book !== undefined ? 1 : 0)) return false;
+  return isProfile(key.cell) && isProject(key.project) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1 &&
+    (key.wi === undefined || (typeof key.wi === 'string' && workItemId.test(key.wi))) &&
+    (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
 };
 /** A workflow session's binding as meta.json keeps it: exactly its workspace root and copy id. */
 export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey => {

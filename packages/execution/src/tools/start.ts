@@ -6,7 +6,7 @@ import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, t
 import type { ProjectSettings as Project } from '@polyforge/settings';
 import type { Mailbox, MailDispatch, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
-import { write } from '@polyforge/kernel';
+import { asPfError, errorText, write } from '@polyforge/kernel';
 import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
 import { EventTaskWIPNotApplied } from '../gitops/index.ts';
@@ -43,6 +43,10 @@ export type StartOptions = {
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
   workspaceOf?(project: string): string | undefined;
   sessionHarness?(id: string): Harness | undefined;
+  log?(line: string): void;
+  bindTicket?(project: string, wi: string, binding: { cwd?: string; context?: string; candidate?: string }): void;
+  resolveTicketProject?(wi: string): Promise<string | undefined> | string | undefined;
+  ticketStartFailed?(input: { project?: string; wi: string; error: string; code?: string }): void;
 };
 
 type WorkspaceRules = { readonly path: string; readonly content: string };
@@ -359,9 +363,51 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       throw error;
     }
   }
+  function ticketCandidate(harness?: string, model?: string, effort?: string) {
+    const explicit = candidateSpec(harness, model, effort);
+    if (!explicit) return undefined;
+    const candidate = readCandidate(explicit);
+    if (!candidate.ok) throw new Error(`Invalid model candidate: ${candidate.refusal}`);
+    const picks = candidatePicksOf(candidate);
+    if (picks === undefined || !modelRef(picks.requested.model)) throw new Error('Invalid session model candidate');
+    if (harnessFacts[candidate.harness].model.requiresProvider && picks.requested.model.provider === undefined) {
+      throw new Error(`${harnessFacts[candidate.harness].displayName} candidate requires provider/model`);
+    }
+    return explicit;
+  }
+  async function ticketButlerRole(input: Extract<ToolInputs['/agent/start'], { role: 'ticket-butler' }>, p: ToolPrincipal, signal?: AbortSignal) {
+    if (!input.wi.trim()) throw new Error('Expected work item');
+    const candidate = ticketCandidate(input.harness, input.model, input.effort);
+    if (input.cwd !== undefined && (typeof input.cwd !== 'string' || !input.cwd.trim())) throw new Error('Expected --cwd path');
+    const project = input.project ?? await Promise.resolve(options.resolveTicketProject?.(input.wi)).catch(() => undefined);
+    if (project) options.bindTicket?.(project, input.wi, {
+      ...(input.cwd !== undefined && { cwd: input.cwd }),
+      ...(input.context !== undefined && { context: input.context }),
+      ...(candidate !== undefined && { candidate }),
+    });
+    void start({ wi: input.wi }, p, signal).catch(async error => {
+      const text = errorText(error);
+      const refusal = asPfError(error);
+      const code = refusal?.code;
+      let claimHeld = /CLAIM_HELD/.test(text);
+      if (!claimHeld && refusal?.code === 'CORE-409' && refusal.extra?.text) {
+        try { claimHeld = JSON.parse(refusal.extra.text)?.reason === 'CLAIM_HELD'; } catch { /* not the structured claim hold */ }
+      }
+      if (claimHeld) { options.log?.(`ticket-butler ${input.wi}: ${text}`); return; }
+      const owner = project ?? await Promise.resolve(options.resolveTicketProject?.(input.wi)).catch(() => undefined);
+      options.ticketStartFailed?.({ ...(owner && { project: owner }), wi: input.wi, error: text, ...(code && { code }) });
+      options.log?.(`ticket-butler ${input.wi}: ${text}`);
+    });
+    return { state: 'queued' };
+  }
   async function agent(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
+    if (p.kind === 'butler') {
+      if (input.role === 'step' && !p.wi) throw new Error('项目管家只能拉起票管家');
+      if (input.wi !== p.wi && input.role === 'step') throw new Error('Wrong work item');
+      if (input.role === 'ticket-butler' && p.wi) throw new Error('票管家只能操作本票');
+    }
     if (input.role === 'step') return step(input, p, signal);
-    if (input.role === 'ticket-butler') throw new Error('ticket-butler 角色要等 #604 L2b-2 才启用');
+    if (input.role === 'ticket-butler') return ticketButlerRole(input, p, signal);
     throw new Error('Expected --role ticket-butler|step');
   }
   return { start, agent, stop, ended, close, release, takeBrief };

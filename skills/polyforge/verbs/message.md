@@ -47,10 +47,13 @@ local mailbox. `pf agent self|list|show` reads the same local directory; it
 needs no AIHub or selected project, and `--to` / `--member` are exclusive.
 `pf agent start` launches an agent:
 `--role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]`
-is parsed but currently refused (`ticket-butler 角色要等 #604 L2b-2 才启用`), and
-`--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
+validates the candidate and starts the ticket run in the background, returning
+`{state:'queued'}`; `--cwd` and `--context` bind to the ticket butler session,
+and a project butler may only start ticket butlers while a ticket butler may
+only start steps of its own ticket. `--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
 starts or resumes one step session (`POST /agent/start`). A step agent
-cannot call it.
+cannot call it. Mail for a running ticket resolves to its ticket butler; a
+ticket butler reads and acknowledges only its own ticket's mail.
 Preserve the message ID for an owner decision. A question alone
 does not park a run. Distinguish `ack --id` in the mailbox from the
 conversation read cursor below; local `reply` sends to the original sender,

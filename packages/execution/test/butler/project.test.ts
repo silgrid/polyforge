@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
-import { Guard, Slots, projectButler, recordOwnerAnswer, ownerAnswers, type ButlerOptions, type ButlerTurn } from '../../src/index.ts';
+import { Guard, Slots, projectButler, ticketButler, recordOwnerAnswer, ownerAnswers, type ButlerOptions, type ButlerTurn } from '../../src/index.ts';
 
 function row(id: string, heldBy = '', capabilities: string[] = []) {
   return { item: { id, project: 'toy', bundle_name: 'tiny', priority: 'normal', created_at: '' },
@@ -55,14 +55,20 @@ function setup(t: TestContext) {
     await butler.start();
     return butler;
   }
-  return { root, bus, guard, notify, open, options, start, turns, errors, reads, set: (...list: typeof rows) => { rows = list; } };
+  async function startTicket(wi: string) {
+    const butler = ticketButler({ ...options, wi, turn: input => options.turn(input) });
+    t.after(() => butler.stop());
+    await butler.start();
+    return butler;
+  }
+  return { root, bus, guard, notify, open, options, start, startTicket, turns, errors, reads, set: (...list: typeof rows) => { rows = list; } };
 }
 
-test('the project wake list excludes progress, normal tools, slot churn and heartbeats', async t => {
+test('a ticket wake list excludes progress, normal tools, slot churn and heartbeats', async t => {
   const x = setup(t);
   await x.open('a');
   await x.guard.apply('a', { kind: 'step.started', session: 'live', step: 'probe' });
-  await x.start();
+  await x.startTicket('a');
   const run = (kind: string, data = {}) => x.notify('run/local/a', kind, { wi: 'a', ...data });
   for (const kind of ['step.progress', 'step.started', 'slots.changed', 'hub.heartbeat', 'tool.done']) run(kind);
   x.notify('session/live', 'session.row');
@@ -83,23 +89,22 @@ test('the project wake list excludes progress, normal tools, slot churn and hear
   assert.deepEqual(x.errors, []);
 });
 
-test('busy work drains as one later event batch and a failed delivery retries without losing events', async t => {
+test('busy project work drains as one later event batch and a failed delivery retries without losing events', async t => {
   const x = setup(t);
   const gate = Promise.withResolvers<void>();
   await x.open('a');
   await x.open('b');
-  await x.guard.apply('a', { kind: 'step.started', step: 'probe', session: 's1' });
   x.options.turn = async input => {
     x.turns.push(input);
     if (x.turns.length === 1) await gate.promise;
     if (x.turns.length === 2) throw new Error('offline');
   };
   await x.start();
-  const event = (wi: string, kind: string) => x.notify(`run/local/${wi}`, kind, { wi });
-  event('a', 'step.handed_off');
+  const accept = (wi: string) => x.notify(`run/local/${wi}`, 'run.decided', { wi, status: 'active', awaiting: 'acceptance', step: '', round: 1 });
+  accept('a');
   await tick(t);
   assert.equal(x.turns.length, 1);
-  event('b', 'step.ended');
+  accept('b');
   await tick(t, 10_000);
   gate.resolve();
   await setImmediate();
@@ -108,7 +113,7 @@ test('busy work drains as one later event batch and a failed delivery retries wi
   await tick(t, 20_000);
   assert.equal(x.turns.length, 3);
   assert.equal(x.turns[2].events.length, 1);
-  assert.equal(x.turns[2].events[0].kind, 'step.ended');
+  assert.equal(x.turns[2].events[0].kind, 'ticket.accept_requested');
   assert.equal(x.turns[2].events[0].wi, 'b');
   assert.equal(x.errors.length, 1);
 });
@@ -144,7 +149,7 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
   x.set(row('d'));
   x.notify('run/local/a', 'run.decided', { wi: 'a', status: 'done' });
   await tick(t);
-  assert.deepEqual(x.turns[2].events.map(e => e.wi), ['d']);
+  assert.deepEqual(x.turns[2].events.map(e => [e.wi, e.kind]), [['a', 'ticket.finished'], ['d', 'wi.ready']]);
   assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[1] === 'wi.ready').length, 3);
   assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[0] === 'butler/local/toy').length, 3);
   assert.match(x.turns[0].prompt, /a\/lane\/LANE.md/);
@@ -190,25 +195,67 @@ test('ready discovery revisits only tickets explicitly returned for a new plan',
   assert.deepEqual(x.turns.flatMap(turn => turn.events.map(e => [e.kind, e.wi])), [['wi.submitted', 'draft']]);
 });
 
-test('restart combines only idle runs and unclaimed work without handbook or lane text in the wake', async t => {
+test('project restart wakes acceptance checks and unclaimed work without handbook or lane text', async t => {
   const x = setup(t);
-  for (const wi of ['idle', 'running', 'parked']) await x.open(wi);
+  for (const wi of ['idle', 'running', 'accept']) await x.open(wi);
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
-  await x.guard.apply('parked', { kind: 'decision', action: 'park', why: 'wait' }, x.guard.get('parked'));
-  x.set(row('idle'), row('parked'), row('running'), row('new'));
+  await x.guard.apply('accept', { kind: 'decision', action: 'accept', why: 'ready' }, x.guard.get('accept'));
+  x.set(row('idle'), row('running'), row('accept'), row('new'));
   x.options.settings = { auto_run: true };
   const b = await x.start();
   await tick(t);
   assert.equal(x.turns[0].autoStart, true);
   assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
-  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['run.recovered', 'wi.ready']);
-  assert.match(x.turns[0].prompt, /# idle — .*idle\/lane\/LANE\.md/);
+  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['ticket.accept_requested', 'wi.ready']);
+  assert.match(x.turns[0].prompt, /# accept — .*accept\/lane\/LANE\.md/);
   assert.match(x.turns[0].prompt, /# new — .*new\/lane\/LANE\.md/);
-  assert.doesNotMatch(x.turns[0].prompt, /idle needs xyz|running|parked|local handbook|factory handbook/);
+  assert.doesNotMatch(x.turns[0].prompt, /idle needs xyz|running|lane\/LANE\.md.*idle|local handbook|factory handbook/);
   b.stop();
   await b.start();
   await tick(t);
   assert.deepEqual(x.turns[1].events, x.turns[0].events);
+});
+
+test('a parked ticket does not start its ticket butler on restart unless an owner answer waits', async t => {
+  const x = setup(t);
+  await x.open('parked');
+  await x.guard.apply('parked', { kind: 'decision', action: 'park', why: 'owner' }, x.guard.get('parked'));
+  const b = await x.startTicket('parked');
+  await tick(t);
+  assert.equal(x.turns.length, 0);
+  recordOwnerAnswer(x.root, 'parked', { id: 'ans-1', wi: 'parked', project: 'toy', text: 'ANSWER', at: new Date().toISOString() });
+  b.stop();
+  await b.start();
+  await tick(t);
+  assert.equal(x.turns.length, 1);
+  assert.equal(x.turns[0].events[0].kind, 'run.recovered');
+  assert.match(x.turns[0].prompt, /ANSWER/);
+  assert.equal(ownerAnswers(x.root, 'parked')[0]?.state, 'consumed');
+});
+
+test('a new ticket wake is run.opened and a restarted active ticket wakes run.recovered', async t => {
+  const x = setup(t);
+  await x.open('fresh');
+  const first = await x.startTicket('fresh');
+  await tick(t, 1_000);
+  assert.deepEqual(x.turns[0].events.map(e => e.kind), ['run.opened']);
+  assert.match(x.turns[0].prompt, /# fresh — .*fresh\/lane\/LANE\.md/);
+  first.stop();
+  await x.guard.apply('fresh', { kind: 'step.started', step: 'probe', session: 's1' });
+  await x.guard.apply('fresh', { kind: 'step.ended', session: 's1' });
+  const second = await x.startTicket('fresh');
+  await tick(t);
+  assert.deepEqual(x.turns[1].events.map(e => e.kind), ['run.recovered']);
+  second.stop();
+});
+
+test('project start failure is a ticket event while CLAIM_HELD surfaces only as a ticket start failure event from the route', async t => {
+  const x = setup(t);
+  await x.open('a');
+  await x.start();
+  x.notify('wi/local/toy', 'ticket.start_failed', { wi: 'a', error: 'no-model', code: 'DAEMON-416' });
+  await tick(t);
+  assert.deepEqual(x.turns[0].events.map(e => [e.kind, e.wi]), [['ticket.start_failed', 'a']]);
 });
 
 test('blocked work is reminded once per uninterrupted wait, preserving the wait across disconnection', async t => {
@@ -263,7 +310,7 @@ test('pending owner answers wake once through the recovery event with frozen lan
   await x.guard.apply('a', { kind: 'decision', action: 'park', why: 'question' }, x.guard.get('a'));
   recordOwnerAnswer(x.root, 'a', { id: 'ans-1', wi: 'a', project: 'toy', text: 'FORMAL_ANSWER',
     at: new Date().toISOString(), frozenLane: { marker: 'FROZEN_LANE' } });
-  const b = await x.start();
+  const b = await x.startTicket('a');
   await tick(t);
   assert.equal(x.turns.length, 1);
   assert.deepEqual(x.turns[0].events.map(e => e.kind), ['run.recovered']);
@@ -301,7 +348,7 @@ test('a session turn end alone is not a failed step when a handoff arrives', asy
   const x = setup(t);
   await x.open('a');
   await x.guard.apply('a', { kind: 'step.started', step: 'probe', session: 'live' });
-  await x.start();
+  await x.startTicket('a');
   x.notify('session/live', 'step.ended');
   await x.guard.apply('a', { kind: 'step.handed_off', session: 'live' });
   x.notify('run/local/a', 'step.handed_off', { wi: 'a' });

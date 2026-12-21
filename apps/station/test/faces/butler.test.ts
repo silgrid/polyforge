@@ -118,6 +118,22 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(b.guard.get('wi_1').status, 'active');
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=alpha')).body.ledger.length, 2);
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=beta')).status, 404);
+  const archived: string[] = [];
+  for (let i = 0; i < 21; i++) {
+    const session = services.sessions.store.create('pi', root, undefined,
+      { kind: 'butler', butler: { cell: 'default', project: 'alpha', generation: 1, wi: `wi_ended_${i}`, book: 'a'.repeat(64) } });
+    session.createdAt = i;
+    services.sessions.store.update(session, { archived: true });
+    archived.push(session.id);
+  }
+  const listedEnded = await call('GET', '/api/butler');
+  const alphaRow = listedEnded.body.rows.find((item: { cell: string; project: string }) => item.cell === 'default' && item.project === 'alpha');
+  assert.equal(alphaRow.ended.length, 20);
+  assert.equal(alphaRow.ended.every((item: { wi: string; sessionId: string; harness: string; cwd: string }) =>
+    item.wi && item.sessionId && item.harness === 'pi' && item.cwd === root), true);
+  const queried = await call('GET', '/api/butler?wi=wi_ended_0');
+  const queriedRow = queried.body.rows.find((item: { cell: string; project: string }) => item.cell === 'default' && item.project === 'alpha');
+  assert.deepEqual(queriedRow.ended.map((item: { wi: string }) => item.wi), ['wi_ended_0']);
   services.disabled = p => p === join(root, 'second');
   await services.reconcile();
   assert.equal(b.projects.rows.size, 0);

@@ -2,9 +2,11 @@
 
 Start with a **work item**: what result do you want, and how will you
 recognize it? Choose a **lane** for the work and submit it from the host
-that should run it. Its **project butler** follows that lane, opens sessions
-and records decisions. You can inspect the evidence or answer a question
-without having to keep your original chat open.
+that should run it. Its **project butler** starts a **ticket butler** for the
+ticket; the ticket butler follows the lane, opens sessions and records
+decisions, and the project butler checks the deliverables before closing it.
+You can inspect the evidence or answer a question without having to keep your
+original chat open.
 
 ## The sixteen terms
 
@@ -79,12 +81,18 @@ lists the steps and what each owes. The body tells the butler when to
 proceed, go back or ask. In the workflow editor, the main path follows
 list order; `back` draws return arrows, not mandatory transitions.
 
-The **project butler** is one AI session per project on a connection, not
-one per ticket. Submission, step completion, messages and recovery wake
-it. It reads the current run before choosing an action. A **tool** does a
-defined operation such as synchronizing a branch. The **guard** serializes
-updates, checks the expected step and round, limits rework, and owns the
-locks and capacity. It does not decide whether a review is persuasive.
+The **project butler** is one AI session per project on a connection. It
+opens tickets, starts a **ticket butler** for each open ticket, and checks the
+deliverables when the ticket asks for acceptance; the **ticket butler** is one
+AI session per open ticket (active, or parked without being returned to draft)
+and handles that ticket's steps, handoffs, questions, messages and recovery.
+A **tool** does a defined operation such as synchronizing a branch. The
+**guard** serializes updates, checks the expected step and round, limits
+rework, and owns the locks and capacity. It does not decide whether a review
+is persuasive. A ticket that completes asks for acceptance (`--accept`);
+the project butler wraps it and decides `--done`, or returns it with
+`--rework --note`. Finished ticket sessions are archived and can be opened
+read-only.
 
 ### Memory
 
@@ -352,8 +360,11 @@ at aihub — a status change, a claim, a session end — refreshes at once).
 Read the ticket comments for decisions and evidence IDs. Use `pf watch`
 for current progress. An agent mailbox addresses a concrete session or a bound
 butler across harnesses; ordinary mail keeps `user:owner@localhost` separate from
-the formal `owner` decision box. The project butler can ask the owner and park the
-item. A step can message its own butler. `pf answer` records a formal owner answer
+the formal `owner` decision box. A ticket's butler can ask the owner and park the
+item; while its ticket run is open, mail to the logical butler address goes to
+that ticket butler (or waits there until it is up), and a ticket butler reads and
+acknowledges only its own ticket's mail. A step can message its own butler.
+`pf answer` records a formal owner answer
 for the current dispatch or routes it to the butler when no step is running; a pending
 answer stays with that dispatch and is not promised to another generation. Sending a
 message does not by itself change the ticket's state. Cancellation needs owner consent.

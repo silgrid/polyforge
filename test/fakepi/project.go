@@ -144,14 +144,84 @@ func (d *driveEnv) projectPrompt(message string) {
 		emitAssistantTurn(d, "", "missing project wake")
 		return
 	}
-	answers := ownerAnswers(message)
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "wi.ready", "wi.submitted", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
+		case "wi.ready", "wi.submitted", "ticket.accept_requested", "ticket.finished", "ticket.start_failed":
 		default:
 			continue
 		}
-		// Wake prompts include the pinned lane path, even for a ticket not yet opened.
+		queue, _ := ticketTurns.LoadOrStore(event.WI, &ticketQueue{})
+		queue.(*ticketQueue).enqueue(func() {
+			if err := event.playProject(d); err != nil {
+				d.journal("project_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
+			}
+		})
+	}
+	emitAssistantTurn(d, "Project wake received.", "")
+}
+
+func (e projectWake) startTicketButler() error {
+	cmd := exec.Command(harnessPf(), "--json", "agent", "start", "--role", "ticket-butler", e.WI)
+	_, err := cmd.Output()
+	return err
+}
+
+func (e projectWake) playProject(d *driveEnv) error {
+	switch e.Kind {
+	case "wi.ready", "wi.submitted":
+		return e.startTicketButler()
+	case "ticket.accept_requested":
+		raw, err := e.call("show")
+		if err != nil {
+			return err
+		}
+		var r projectRun
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return err
+		}
+		if r.Status != "active" || r.Awaiting != "acceptance" {
+			return nil
+		}
+		if _, err := e.call("wrap"); err != nil {
+			return err
+		}
+		_, err = e.call("decide", "--done", "--why", "验收通过", "--expect", fmt.Sprintf("%s@%d", r.Step, r.Round))
+		return err
+	case "ticket.finished":
+		d.journal("ticket_finished", map[string]any{"wi": e.WI})
+		return nil
+	case "ticket.start_failed":
+		d.journal("ticket_start_failed", map[string]any{"wi": e.WI})
+		return nil
+	default:
+		return nil
+	}
+}
+
+func (d *driveEnv) ticketPrompt(message string) {
+	emitUserMessage(message)
+	var batch struct {
+		Project string
+		Events  []projectWake
+	}
+	for _, line := range strings.Split(message, "\n") {
+		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &batch) == nil && batch.Events != nil {
+			break
+		}
+	}
+	if batch.Project != os.Getenv("PF_BUTLER_PROJECT") || batch.Events == nil {
+		// A direct letter into the ticket session is accepted by the session itself.
+		emitAssistantTurn(d, "已处理来信", "")
+		return
+	}
+	answers := ownerAnswers(message)
+	for _, event := range batch.Events {
+		switch event.Kind {
+		case "run.opened", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
+		default:
+			continue
+		}
+		// Wake prompts include the pinned lane path for the ticket.
 		prefix := "# " + event.WI + " — "
 		var dir string
 		for _, line := range strings.Split(message, "\n") {
@@ -174,7 +244,7 @@ func (d *driveEnv) projectPrompt(message string) {
 			}
 		})
 	}
-	emitAssistantTurn(d, "Project wake received.", "")
+	emitAssistantTurn(d, "Ticket wake received.", "")
 }
 
 func (e projectWake) call(verb string, args ...string) ([]byte, error) {
@@ -392,13 +462,6 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 		steps = []stepEntry{{name: "fix"}, {name: "review"}}
 	}
 	var newClaim bool
-	if e.Kind == "wi.submitted" || e.Kind == "wi.ready" {
-		_, err := os.Stat(filepath.Join(dir, "ledger.jsonl"))
-		newClaim = os.IsNotExist(err)
-		if _, err := e.call("start"); err != nil {
-			return err
-		}
-	}
 	// A tool step's call answers synchronously — no wake follows it — so
 	// one play drives past every tool step until a session step is
 	// dispatched (the next wake's business) or the run closes.
@@ -437,7 +500,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 						return err
 					}
 				}
-				return decide(r.Step+" landed", "--done")
+				return decide(r.Step+" landed", "--accept")
 			}
 			if err := decide(r.Step+" landed", "--next", next.name); err != nil {
 				return err
@@ -515,7 +578,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 						return err
 					}
 				}
-				return decide(r.Step+" handed off", "--done")
+				return decide(r.Step+" handed off", "--accept")
 			}
 			if err := decide(r.Step+" handed off", "--next", next.name); err != nil {
 				return err

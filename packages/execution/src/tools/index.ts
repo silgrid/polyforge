@@ -35,7 +35,7 @@ export type ToolInputs = {
   '/run/start': Ticket;
   '/agent/start':
     | (Ticket & { role: 'step'; step: string; resume?: boolean; harness?: CandidateHarness; model?: string; effort?: string; context?: string })
-    | (Ticket & { role: 'ticket-butler'; harness?: CandidateHarness; model?: string; effort?: string; cwd?: string; context?: string });
+    | (Ticket & { role: 'ticket-butler'; harness?: CandidateHarness; model?: string; effort?: string; cwd?: string; context?: string; project?: string });
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };

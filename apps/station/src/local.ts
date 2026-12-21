@@ -65,7 +65,7 @@ function sessionContext(id: string, cell?: string): LocalActorContext {
 }
 
 type StepInput = { session: string; scope: Project; cell?: string; wi?: string; step?: string; round?: number; dispatch?: MailDispatch };
-type ButlerInput = { session: string; scope: Project; generation?: number };
+type ButlerInput = { session: string; scope: Project; generation?: number; wi?: string };
 
 function stepContext(input: StepInput): LocalActorContext {
   const cell = input.cell ?? input.scope.hub;
@@ -84,17 +84,18 @@ function butlerContext(input: ButlerInput): LocalActorContext {
     kind: 'butler', address: `session:${input.session}` as LocalAddress,
     actor: { kind: 'butler', address: `session:${input.session}` as LocalAddress, ...(input.generation !== undefined && { generation: input.generation }) },
     directoryActor: { kind: 'butler', cell: input.scope.hub, project: input.scope.project,
-      ...(input.generation !== undefined && { generation: input.generation }) },
+      ...(input.wi !== undefined && { wi: input.wi }), ...(input.generation !== undefined && { generation: input.generation }) },
     session: input.session, scope: input.scope, cell: input.scope.hub, ...(input.generation !== undefined && { generation: input.generation }),
+    ...(input.wi !== undefined && { workItem: input.wi }),
   };
 }
 
 export { userContext as localUserContext, stepContext as localStepContext, butlerContext as localButlerContext };
 
-export function scenarioLocalContext(scope: Project, caller: { kind: string; session?: string; step?: string; round?: number }): LocalActorContext {
+export function scenarioLocalContext(scope: Project, caller: { kind: string; session?: string; step?: string; round?: number; wi?: string }): LocalActorContext {
   if (caller.kind === 'user') return userContext(scope.hub);
-  if (caller.kind === 'step') return { ...stepContext({ session: caller.session ?? 'fixture', scope, wi: 'fixture', step: caller.step ?? 'work', round: caller.round ?? 1 }), fixture: true };
-  if (caller.kind === 'butler') return { ...butlerContext({ session: caller.session ?? 'fixture', scope, generation: 1 }), fixture: true };
+  if (caller.kind === 'step') return { ...stepContext({ session: caller.session ?? 'fixture', scope, wi: caller.wi ?? 'fixture', step: caller.step ?? 'work', round: caller.round ?? 1 }), fixture: true };
+  if (caller.kind === 'butler') return { ...butlerContext({ session: caller.session ?? 'fixture', scope, generation: 1, ...(caller.wi && { wi: caller.wi }) }), fixture: true };
   throw new PfError('AUTH-403', 'Local messages serve user, step and butler callers.');
 }
 
@@ -108,10 +109,10 @@ export function stationSessionID(services: StationServices, headers: Readonly<Re
   return marker;
 }
 
-export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string): { principal: MailPrincipal; address: LocalAddress; session?: string } {
-  const principal: MailPrincipal = kind === 'step' ? { kind: 'step', session: session! } : { kind: 'butler' };
+export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string, wi?: string): { principal: MailPrincipal; address: LocalAddress; session?: string; wi?: string } {
+  const principal: MailPrincipal = kind === 'step' ? { kind: 'step', session: session! } : { kind: 'butler', ...(wi && { wi }) };
   const address: LocalAddress = kind === 'step' ? `session:${session}` as LocalAddress : butlerAddress(scope);
-  return { principal, address, ...(kind === 'step' ? { session } : {}) };
+  return { principal, address, ...(kind === 'step' ? { session } : {}), ...(kind === 'butler' && wi && { wi }) };
 }
 
 function stepClaims(services: StationServices, claims: Claims): LocalActorContext {
@@ -133,13 +134,16 @@ function butlerClaims(services: StationServices, claims: Claims): LocalActorCont
   if (!claims.cell || !claims.project || !claims.session) throw new PfError('AUTH-403', 'Butler dispatch is incomplete.');
   const connection = services.hubs.get(claims.cell);
   const session = services.sessions.store.sessions.get(claims.session);
-  const row = connection?.projects.rows.get(claims.project);
+  const wi = claims.wi || undefined;
+  const projects = connection?.projects as (NonNullable<typeof connection>['projects'] & { rowFor?: NonNullable<typeof connection>['projects']['rowFor'] }) | undefined;
+  const row = projects?.rowFor ? projects.rowFor(claims.project, wi) : wi === undefined ? projects?.rows.get(claims.project) : undefined;
   if (!connection || !session || !session.butler || !services.sessions.hosts.has(claims.session) ||
       session.butler.cell !== claims.cell || session.butler.project !== claims.project ||
+      (session.butler.wi ?? undefined) !== wi ||
       session.butler.generation !== claims.spawnN || !row || row.view().sessionId !== claims.session) {
     throw new PfError('AUTH-403', 'Butler dispatch is not active.');
   }
-  return butlerContext({ session: claims.session, scope: { hub: claims.cell, project: claims.project }, generation: claims.spawnN });
+  return butlerContext({ session: claims.session, scope: { hub: claims.cell, project: claims.project }, generation: claims.spawnN, ...(wi && { wi }) });
 }
 
 export function stationLocalContext(services: StationServices, identity: Identity,
@@ -314,7 +318,11 @@ export async function localReply(svc: LocalServices, ctx: LocalActorContext, inp
 }
 
 export async function localInbox(svc: LocalServices, ctx: LocalActorContext, query: Query): Promise<Message[]> {
-  return svc.mailbox.local(ctx.actor).inbox(query);
+  const rows = await svc.mailbox.local(ctx.actor).inbox(query);
+  if (ctx.kind === 'butler' && ctx.workItem) {
+    return rows.filter(message => (message.workItem ?? message.ref?.wi) === ctx.workItem);
+  }
+  return rows;
 }
 
 export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id: unknown): Promise<LocalMessageStatus> {

@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Guard, Slots, type GuardOptions, type LaneSnapshot } from '../../src/index.ts';
+import { Guard, Slots, ticketOpen, type GuardOptions, type LaneSnapshot, type Run } from '../../src/index.ts';
 
 const lane: LaneSnapshot = {
   project: 'p', header: { lane: 'example', steps: [
@@ -330,4 +330,37 @@ test('three independent queues enforce host-wide ceilings and FIFO across hubs',
     assert.equal(peak, limits[kind]);
   }));
   assert.equal(slots.pause().running, 0);
+});
+
+test('ticketOpen is the one condition for a ticket that needs a ticket butler', () => {
+  const run = (status: Run['status'], awaiting: Run['awaiting']) => ({ status, awaiting } as Run);
+  assert.equal(ticketOpen(run('active', 'butler')), true);
+  assert.equal(ticketOpen(run('active', 'acceptance')), true);
+  assert.equal(ticketOpen(run('needs_owner', 'owner')), true);
+  assert.equal(ticketOpen(run('needs_owner', null)), false);
+  assert.equal(ticketOpen(run('done', null)), false);
+  assert.equal(ticketOpen(run('fail', null)), false);
+});
+
+test('guard onChange sees commit, replay and discard, and a throwing listener never blocks publish or landing', async t => {
+  const logs: string[] = [];
+  const { g, root, options, events } = await fixture(t, { log: line => logs.push(line) });
+  const seen: string[] = [];
+  g.onChange(run => {
+    seen.push('removed' in run ? `removed:${run.wi}` : `${run.wi}:${run.seq}:${run.status}:${run.awaiting}`);
+    throw new Error('listener failed');
+  });
+  await g.open('w', lane, {});
+  await g.apply('w', { kind: 'decision', action: 'next', target: 'review', why: 'ok' }, g.get('w'));
+  assert.ok(events.includes('run.opened') && events.includes('run.decided'));
+  assert.equal(logs.filter(line => line.includes('listener failed')).length, 2);
+  await g.apply('w', { kind: 'decision', action: 'done', why: 'done' }, g.get('w'));
+  await g.discard('w', () => {});
+  assert.equal(seen.at(-1), 'removed:w');
+  const replayed: string[] = [];
+  const fresh = new Guard({ ...options, root, log: () => {} });
+  fresh.onChange(run => replayed.push('removed' in run ? `removed:${run.wi}` : `${run.wi}:${run.seq}`));
+  await fresh.open('w', lane, {});
+  assert.ok(replayed.includes('w:3'), JSON.stringify(replayed));
+  await fresh.close();
 });

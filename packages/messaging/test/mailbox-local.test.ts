@@ -471,3 +471,36 @@ test('old Step mail freezes its source dispatch for same-round replies and rejec
   dispatch.round = 2;
   await assert.rejects(butler.reply(sent.id, { text: 'late' }), { code: 'CORE-409' });
 });
+
+test('a ticket butler reads and acknowledges only its own ticket mail in the logical mailbox', async t => {
+  const f = fixture(t);
+  const from = 'butler:red/demo';
+  await f.service.local({ kind: 'user' }).send({ to: from, text: 'q-a', ref: { wi: 'wi_a' }, scope });
+  await f.service.local({ kind: 'user' }).send({ to: from, text: 'q-b', ref: { wi: 'wi_b' }, scope });
+  await f.service.local({ kind: 'user' }).send({ to: from, text: 'own', ref: { wi: 'wi_a' }, scope });
+  await f.service.local({ kind: 'user' }).send({ to: from, text: 'foreign', ref: { wi: 'wi_b' }, scope });
+  const ticketA = f.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
+  assert.deepEqual((await ticketA.inbox(from)).map(message => message.text).sort(), ['own', 'q-a']);
+  const foreign = (await f.service.for({ kind: 'butler' }, scope).inbox(from)).find(message => message.text === 'foreign')!;
+  await assert.rejects(ticketA.ack(from, foreign.id), { code: 'AUTH-403' });
+  const own = (await ticketA.inbox(from)).find(message => message.text === 'own')!;
+  await ticketA.ack(from, own.id);
+  assert.equal((await ticketA.inbox(from)).find(message => message.id === own.id)?.read, true);
+  // A project butler (no wi) still sees every message.
+  assert.equal((await f.service.for({ kind: 'butler' }, scope).inbox(from)).length, 4);
+});
+
+test('migrate keeps open-ticket mail for its ticket butler and projects only closed or unanchored mail', async t => {
+  const f = fixture(t, { ticketOpen: (_scope, wi) => wi === 'wi_open' });
+  const from = 'butler:red/demo';
+  for (const [text, wi] of [['open', 'wi_open'], ['closed', 'wi_closed'], ['none', undefined]] as const) {
+    await f.service.local({ kind: 'user' }).send({ to: from, text, ...(wi ? { ref: { wi } } : {}), scope });
+  }
+  await f.service.migrate(scope, { session: idB, generation: 2 });
+  const inB = rows(f.state, `session:${idB}`).filter(row => typeof row.text === 'string');
+  assert.deepEqual(inB.map(row => row.text).sort(), ['closed', 'none']);
+  assert.deepEqual((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).map(row => row.text), ['open']);
+  await f.service.migrate(scope, { session: idA, generation: 1 }, 'wi_open');
+  assert.deepEqual(rows(f.state, `session:${idA}`).filter(row => typeof row.text === 'string').map(row => row.text), ['open']);
+  assert.equal((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).length, 0);
+});

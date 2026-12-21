@@ -10,7 +10,7 @@ const header: LaneHeader = {format:1, lane:'custom', summary:'example', steps:[
   {id:'begin', run:'session', brief:'begin.md'}, {id:'check', run:'session', brief:'check.md'},
 ]};
 const why = ReplanReasonPrefix + 'owner changed scope';
-const butler = {kind:'butler'} as const;
+const butler = (wi: string) => ({kind:'butler', wi} as const);
 function setup(t: Parameters<typeof world>[0]) {
   const closed: string[] = [];
   const state = { ready:false, lost:false, closeFails:false };
@@ -39,10 +39,10 @@ function setup(t: Parameters<typeof world>[0]) {
     return {guard,tools};
   };
   const step = async (step: string) => {
-    await w.tools.call(butler,'/agent/start',{role: 'step', wi:w.wi,step});
+    await w.tools.call(butler(w.wi),'/agent/start',{role: 'step', wi:w.wi,step});
     await w.tools.call(w.worker,'/step/handoff',{status:'done',body:'complete'});
   };
-  const park = (reason = why) => w.tools.call(butler,'/run/decide',{wi:w.wi,action:'park',why:reason,expect:w.guard.get(w.wi)});
+  const park = (reason = why) => w.tools.call(butler(w.wi),'/run/decide',{wi:w.wi,action:'park',why:reason,expect:w.guard.get(w.wi)});
   return {...w,state,closed,restart,read,step,park};
 }
 
@@ -69,7 +69,7 @@ test('an explicit plan change rewinds a later step and retries the interrupted c
   assert.equal(w.read('run.json'), snapshot);
   assert.deepEqual(guard.get(wi), JSON.parse(snapshot));
   await assert.rejects(tools.resume(wi), /claim/);
-  const start = () => tools.call(butler,'/run/start',{wi});
+  const start = () => tools.call(butler(wi),'/run/start',{wi});
   await assert.rejects(start(), /ready/);
   assert.equal(guard.slots.snapshot().job, 0);
   assert.equal(w.calls.filter(c=>c.startsWith('claim')).length,1);
@@ -86,8 +86,8 @@ test('an explicit plan change rewinds a later step and retries the interrupted c
   assert.equal(git(w.repo,'branch','--show-current'),'task');
   assert.equal(git(w.repo,'rev-parse','HEAD'),head);
   assert.equal(w.read('repos/r/work'),'dirty');
-  await assert.rejects(tools.call(butler,'/agent/start',{role: 'step', wi,step:'begin',resume:true}),/No previous/);
-  await tools.call(butler,'/agent/start',{role: 'step', wi,step:'begin'});
+  await assert.rejects(tools.call(butler(wi),'/agent/start',{role: 'step', wi,step:'begin',resume:true}),/No previous/);
+  await tools.call(butler(wi),'/agent/start',{role: 'step', wi,step:'begin'});
   assert.equal(guard.get(wi).session,'s');
   await guard.close();
 });

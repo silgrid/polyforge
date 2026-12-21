@@ -24,11 +24,25 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     if (!driver) throw new HttpError(404, '这个项目在本机没有管家。');
     return driver;
   }
-  async function view(driver: ReturnType<typeof row>) {
+  function endedRows(cell: string, project: string, wanted?: string) {
+    const latest = new Map<string, NonNullable<ReturnType<typeof services.sessions.store.sessions.get>>>();
+    for (const session of services.sessions.store.sessions.values()) {
+      const key = session.butler;
+      if (session.kind !== 'butler' || !key || key.cell !== cell || key.project !== project || !key.wi || !session.archived) continue;
+      const current = latest.get(key.wi);
+      if (!current || key.generation > current.butler!.generation) latest.set(key.wi, session);
+    }
+    let rows = [...latest.entries()].map(([wi, session]) => ({ wi, sessionId: session.id, harness: session.harness, cwd: session.cwd, at: session.createdAt }))
+      .sort((a, b) => b.at - a.at);
+    rows = wanted === undefined ? rows.slice(0, 20) : rows.filter(item => item.wi === wanted);
+    return rows.map(({ at: _at, ...item }) => item);
+  }
+  async function view(driver: ReturnType<typeof row>, wanted?: string) {
     const item = driver.view();
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
     const usage = item.sessionId && services.sessions.contextUsage(owner, { id: item.sessionId });
     return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }),
+      ended: endedRows(item.cell, item.project, wanted),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
   }
   async function book(driver: ReturnType<typeof row>) {
@@ -39,7 +53,8 @@ export function butlerPages(services: StationServices, state: string): PageBindi
   }
   return {
     'GET /api/butler': async call => {
-      const rows = await Promise.all([...services.hubs.values()].flatMap(h => [...h.projects.rows.values()].map(view)));
+      const wanted = call.url.searchParams.get('wi') ?? undefined;
+      const rows = await Promise.all([...services.hubs.values()].flatMap(h => [...h.projects.rows.values()].map(driver => view(driver, wanted))));
       call.verify();
       json(call.res, 200, { handoverThreshold: services.threshold(), rows });
     },

@@ -51,7 +51,7 @@ function optionalScope(call: Call): Project | undefined {
   return { hub: call.c.hub, project };
 }
 type MailContext = { kind: 'step' | 'butler' | 'user' | 'agent'; address: LocalAddress; scope?: Project;
-  principal?: MailPrincipal; session?: string };
+  principal?: MailPrincipal; session?: string; wi?: string };
 type MailCall = MailContext;
 function mail(call: Call): MailContext {
   const { req, c, services, body, query } = call;
@@ -71,8 +71,9 @@ function mail(call: Call): MailContext {
   const project = String(who.claims.project ?? '');
   if (!project || !c.projects.rows.has(project)) throw bad('Expected a mapped project');
   const scope = { hub: c.hub, project };
-  const party = formalParty(scope, who.kind as 'step' | 'butler', who.claims.session);
-  return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: party.session };
+  const party = formalParty(scope, who.kind as 'step' | 'butler', who.claims.session, who.claims.wi || undefined);
+  return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: party.session,
+    ...(party.wi && { wi: party.wi }) };
 }
 function hubUserId(value: string): string | undefined {
   const parsed = parseAddress(value);
@@ -82,7 +83,7 @@ function hubUserId(value: string): string | undefined {
 function formalBox(call: Call, ctx: MailContext) {
   if (!ctx.scope) throw bad('Expected a mapped project');
   const principal: MailPrincipal = ctx.kind === 'step' ? { kind: 'step', session: ctx.session! } :
-    ctx.kind === 'butler' ? { kind: 'butler' } : { kind: 'user' };
+    ctx.kind === 'butler' ? { kind: 'butler', ...(ctx.wi && { wi: ctx.wi }) } : { kind: 'user' };
   return { address: ctx.address, scope: ctx.scope, box: call.services.mailbox.for(principal, ctx.scope) };
 }
 export const executionRoutes = [
@@ -103,7 +104,9 @@ export const executionRoutes = [
     const content = call.body as Content;
     if (ctx.kind === 'step' || ctx.kind === 'butler') {
       const { address, box, scope } = formalBox(call, ctx);
-      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, content);
+      const ticket = call.req.identity.kind === 'step' ? call.req.identity.claims.wi : undefined;
+      const anchored: Content = ticket && !content.ref?.wi ? { ...content, ref: { ...content.ref, wi: ticket } } : content;
+      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, anchored);
     }
     let target = to;
     if (to === 'butler') {

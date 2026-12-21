@@ -45,6 +45,9 @@ export function jobTicket<R>(op: Operation, route: EngineBind<R>, handle: (call:
       if (local?.status === 'needs_owner' && local.awaiting === null) throw new PfError('DAEMON-409', 'A fresh claim is required after replanning');
     }
     const wi = local?.wi ?? manual?.work_item_id ?? item!.id;
+    if (req.identity.kind === 'butler' && req.identity.claims.wi && wi !== req.identity.claims.wi) {
+      throw new PfError('AUTH-403', 'Wrong work item');
+    }
     if (!local && !c.guard.list().some(run => run.wi === wi)) {
       if (op === socket.postJobsAnswer) {
         throw new PfError('DAEMON-409', `No step agent to wake for ${ref}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
@@ -65,6 +68,20 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
   const principal: ToolPrincipal = identity.kind === 'user' ? { kind: 'user' } : { kind: identity.kind,
     wi: identity.claims.wi, session: identity.claims.session };
   if (path.startsWith('/run/') || path === '/agent/start') {
+    if (identity.kind === 'butler' && path === '/agent/start') {
+      if (identity.claims.wi) {
+        if (body.role !== 'step') throw new PfError('AUTH-403', '票管家只能操作本票');
+        if (typeof body.wi === 'string' && body.wi && body.wi !== identity.claims.wi) {
+          throw new PfError('AUTH-403', 'Wrong work item');
+        }
+      } else if (body.role !== 'ticket-butler') {
+        throw new PfError('AUTH-403', '项目管家只能拉起票管家');
+      }
+    }
+    if (identity.kind === 'butler' && identity.claims.wi && typeof body.wi === 'string' && body.wi &&
+        body.wi.startsWith('wi_') && body.wi !== identity.claims.wi) {
+      throw new PfError('AUTH-403', 'Wrong work item');
+    }
     let project = body.project;
     if (typeof body.wi === 'string') {
       const run = c.guard.list().find(run => run.wi === body.wi);
@@ -77,11 +94,16 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
       c.admission(String(project), continuing);
     }
     if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
+    if (identity.kind === 'butler' && typeof body.wi === 'string' && body.wi && identity.claims.wi && body.wi !== identity.claims.wi) {
+      throw new PfError('AUTH-403', 'Wrong work item');
+    }
+    if (path === '/agent/start' && body.role === 'ticket-butler' && typeof project === 'string') body.project = project;
   }
   const answer = await c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
   if (path === '/run/start') {
     const run = c.guard.get(String(body.wi));
-    c.projects.rows.get(run.lane.project)?.driver.watch(run.wi);
+    c.projects.rowFor(run.lane.project, run.wi)?.driver.watch(run.wi);
+    c.projects.rowFor(run.lane.project)?.driver.watch(run.wi);
   }
   return answer;
 }

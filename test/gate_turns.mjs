@@ -1,5 +1,5 @@
-// A scripted project session for the two gate fixtures. The guard never
-// interprets verdicts; read the accepted hand-off, not the step's script.
+// A scripted model for the gate fixtures: the project role only pulls ticket butlers and accepts their work,
+// the ticket role drives this ticket's steps. The guard never interprets verdicts; read the accepted hand-off.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 
@@ -12,19 +12,32 @@ export function guard() {
 
 export function createBrain() {
   return { stop() {}, tokens: () => 100, prompt(text) {
-    const batch = JSON.parse(text.split('\n').find(line => line.startsWith('{"hub":')));
-    for (const { kind, wi } of batch.events) {
-      const call = (verb, ...args) => JSON.parse(execFileSync('pf', ['--json', 'run', verb, wi, ...args], { encoding: 'utf8' }));
-      const start = (step, ...args) => JSON.parse(execFileSync('pf', ['--json', 'agent', 'start', '--role', 'step', wi, step, ...args], { encoding: 'utf8' }));
-      if (kind === 'wi.submitted' || kind === 'wi.ready') {
-        call('start');
-        const run = call('show');
-        if (!run.step) start(run.lane === 'release' ? 'release' : 'fix');
-      } else if (kind === 'step.ended' || kind === 'run.resumed') {
-        const run = call('show');
-        if (run.status === 'active' && run.awaiting === 'butler') start(run.step);
-      } else if (kind === 'step.handed_off') {
-        const { step, round, handoff } = call('show');
+    const lines = text.split('\n');
+    const batch = JSON.parse(lines.find(line => line.startsWith('{"hub":')));
+    const pf = (...args) => JSON.parse(execFileSync('pf', ['--json', ...args], { encoding: 'utf8' }));
+    if (!process.env.PF_BUTLER_WI) {
+      for (const { kind, wi } of batch.events) {
+        if (kind === 'wi.submitted' || kind === 'wi.ready') pf('agent', 'start', '--role', 'ticket-butler', wi);
+        else if (kind === 'ticket.accept_requested') {
+          const r = pf('run', 'show', wi);
+          if (r.status === 'active' && r.awaiting === 'acceptance') {
+            pf('run', 'wrap', wi);
+            pf('run', 'decide', wi, '--done', '--why', '验收通过', '--expect', `${r.step}@${r.round}`);
+          }
+        }
+      }
+      return 'Project wake read.';
+    }
+    for (const { wi, kind } of batch.events) {
+      const call = (verb, ...args) => pf('run', verb, wi, ...args);
+      const start = (step, ...args) => pf('agent', 'start', '--role', 'step', wi, step, ...args);
+      if (!['run.opened', 'step.ended', 'run.resumed', 'step.handed_off'].includes(kind)) continue;
+      const r = call('show');
+      if (r.status !== 'active' || r.awaiting !== 'butler') continue;
+      if (!r.step) start(r.lane === 'release' ? 'release' : 'fix');
+      else if (kind === 'step.ended' || kind === 'run.resumed') start(r.step);
+      else {
+        const { step, round, handoff } = r;
         const decide = (...choice) => call('decide', ...choice, '--why', step + ': ' + handoff.body, '--expect', step + '@' + round);
         if (step === 'review' && handoff.header.verdict === 'redo') {
           decide('--rework', 'fix');
@@ -32,7 +45,7 @@ export function createBrain() {
         } else if (handoff.status === 'fail') {
           decide('--fail');
         } else if (handoff.status === 'done' && step === 'review' && handoff.header.verdict === 'merge') {
-          decide('--done');
+          decide('--accept');
         } else if (handoff.status === 'done' && (step === 'release' || step === 'fix')) {
           const next = step === 'release' ? 'verify' : 'review';
           decide('--next', next);

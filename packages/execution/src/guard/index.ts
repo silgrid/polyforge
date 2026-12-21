@@ -26,6 +26,7 @@ export interface GuardOptions {
   landing?: LandingOptions;
   capsule?: CapsuleOptions;
   crashpoint?(point: Crashpoint, wi: string, kind: LedgerEntry['change']['kind']): void;
+  log?(line: string): void;
 }
 
 function budget(run: Run, fallback: number) {
@@ -64,7 +65,14 @@ export class Guard {
   #closed = false;
   readonly #retries = new Set<NodeJS.Timeout>();
   #progress?: (run: Run) => Promise<void> | void;
+  #change?: (run: Run | { wi: string; removed: true }) => void;
   onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
+  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#change = listener; }
+  #changed(event: Run | { wi: string; removed: true }) {
+    if (!this.#change) return;
+    try { this.#change(event); }
+    catch (error) { (this.#options.log ?? this.#options.capsule?.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
+  }
 
   get(wi: string): Run {
     const run = this.#runs.get(wi);
@@ -218,6 +226,7 @@ export class Guard {
     else this.#dispatches.delete(wi);
     point('afterAppend');
     this.#runs.set(wi, run);
+    this.#changed(structuredClone(run));
     this.#store.snapshot(run);
     point('afterSnapshot');
     if (change.kind !== 'run.settings') {
@@ -316,6 +325,7 @@ export class Guard {
       this.#dispatches.delete(wi);
       this.#capsules.delete(wi);
       this.#runs.delete(wi);
+      this.#changed({ wi, removed: true });
       this.slots.release('job', `${this.#options.hub}/${wi}`);
     });
   }
@@ -360,6 +370,7 @@ export class Guard {
     if (!takeover) await this.#capsule(wi)?.clearLocks();
     this.#store.snapshot(run);
     this.#runs.set(wi, run);
+    this.#changed(structuredClone(run));
     // A crash after appending the resume can leave the local record behind.
     const pending = this.#store.pending(wi);
     if (pending && pending.seq !== run.seq) this.#store.clearPending(wi);
