@@ -23,20 +23,13 @@ val testCa = providers.gradleProperty("pf.testCa").orNull
 // Without the property the release defaults below are unchanged.
 data class DevBuild(val versionName: String, val versionCode: Int)
 val devBuild = providers.gradleProperty("pf.devVersion").orNull?.let { raw ->
-    val m = Regex("""^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-dev\.([0-9]{8})\.([1-9][0-9]*)$""")
+    val m = Regex("""^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-dev\.([0-9]{8})\.([0-9]+)$""")
         .matchEntire(raw) ?: throw GradleException("pf.devVersion 必须是 X.Y.Z-dev.YYYYMMDD.N：$raw")
     val n = m.groupValues[2].toIntOrNull()
-    if (n == null || n > 99) throw GradleException("pf.devVersion 的 N 必须在 1..99：$raw")
+    if (n == null || n !in 1..99) throw GradleException("pf.devVersion 的 N 必须在 1..99：$raw")
     DevBuild(raw, m.groupValues[1].substring(2).toInt() * 100 + n)
 }
 val genRedroidRes = layout.buildDirectory.dir("generated/s0-redroid-res").get().asFile
-val genDevRes = layout.buildDirectory.dir("generated/pf-dev-res").get().asFile
-if (devBuild != null) {
-    File(genDevRes, "values/strings.xml").apply {
-        parentFile.mkdirs()
-        writeText("<resources><string name=\"app_name\">Polyforge Dev</string></resources>\n")
-    }
-}
 
 android {
     namespace = "dev.polyforge.android"
@@ -55,7 +48,10 @@ android {
 
     buildTypes {
         getByName("debug") {
-            if (devBuild != null) applicationIdSuffix = ".dev"
+            if (devBuild != null) {
+                applicationIdSuffix = ".dev"
+                resValue("string", "app_name", "Polyforge Dev")
+            }
             ndk { abiFilters += listOf("arm64-v8a") }
             buildConfigField("boolean", "S0_LOG_AUTH_URL", "false")
         }
@@ -69,14 +65,8 @@ android {
     }
 
     sourceSets {
-        getByName("debug") {
-            kotlin.directories.add("src/s0/kotlin")
-            if (devBuild != null) res.directories.add(genDevRes.path)
-        }
-        getByName("redroid") {
-            res.directories.add(genRedroidRes.path); kotlin.directories.add("src/s0/kotlin")
-            if (devBuild != null) res.directories.add(genDevRes.path)
-        }
+        getByName("debug") { kotlin.directories.add("src/s0/kotlin") }
+        getByName("redroid") { res.directories.add(genRedroidRes.path); kotlin.directories.add("src/s0/kotlin") }
     }
 
     packaging {
@@ -84,7 +74,7 @@ android {
         jniLibs { useLegacyPackaging = true }
     }
 
-    buildFeatures { buildConfig = true; compose = true }
+    buildFeatures { buildConfig = true; compose = true; resValues = devBuild != null }
 
     testOptions { unitTests.isReturnDefaultValues = false }
 
