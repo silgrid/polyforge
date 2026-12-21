@@ -2013,6 +2013,17 @@
           "go": "MaxRunning",
           "type": "int",
           "omitempty": true
+        },
+        {
+          "name": "settings",
+          "go": "Settings",
+          "type": "json.RawMessage",
+          "omitempty": true
+        },
+        {
+          "name": "settings_rev",
+          "go": "SettingsRev",
+          "type": "int"
         }
       ]
     },
@@ -2168,6 +2179,21 @@
           "go": "Description",
           "type": "string",
           "omitempty": true
+        }
+      ]
+    },
+    "api/ProjectSettingsRequest.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.ProjectSettingsRequest",
+      "fields": [
+        {
+          "name": "settings",
+          "go": "Settings",
+          "type": "json.RawMessage"
+        },
+        {
+          "name": "expected_rev",
+          "go": "ExpectedRev",
+          "type": "int"
         }
       ]
     },

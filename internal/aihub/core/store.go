@@ -137,7 +137,11 @@ CREATE TABLE IF NOT EXISTS projects (
   updated_at  TEXT NOT NULL,
   -- the cap on running and wrapping work items a claim checks
   -- (deploy/sql/v0.3.13 adds the column to an existing database)
-  max_running INTEGER NOT NULL DEFAULT 8 CHECK (max_running BETWEEN 1 AND 1000)
+  max_running INTEGER NOT NULL DEFAULT 8 CHECK (max_running BETWEEN 1 AND 1000),
+  -- the project settings JSON object and its compare-and-swap revision
+  -- (the window SQL adds them to an existing database)
+  settings     TEXT NOT NULL DEFAULT '{}',
+  settings_rev INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS project_members (

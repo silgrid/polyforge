@@ -766,6 +766,58 @@ func TestDeployV250RepoInventorySQL(t *testing.T) {
 	})
 }
 
+// ---- the real project settings dir (deploy/sql/v0.3.17) ----
+
+func realSQLOf(t *testing.T, ver, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "deploy", "sql", ver, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func newV0317World(t *testing.T) *deployWorld {
+	t.Helper()
+	return newSQLWorldVers(t, "v0.3.16", []string{"v0.3.17"}, []sqlVer{{"v0.3.17",
+		realSQLOf(t, "v0.3.17", "upgrade.sql"), realSQLOf(t, "v0.3.17", "rollback.sql"), realSQLOf(t, "v0.3.17", "probe.sql")}}, nil)
+}
+
+func TestDeployV0317ProjectSettingsSQL(t *testing.T) {
+	t.Run("good deploy", func(t *testing.T) {
+		d := newV0317World(t)
+		out, err := d.run("", "v0.3.17", "--confirm", "v0.3.17")
+		if err != nil {
+			t.Fatalf("deploy failed: %v\n%s", err, out)
+		}
+		for _, want := range []string{
+			"upgrade SQL v0.3.17: not yet applied (probe: 2) - runs in the window",
+			"upgrade SQL:    applied v0.3.17", "deployed=v0.3.17 previous=v0.3.16",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q\n%s", want, out)
+			}
+		}
+		if cols := dbTableCols(t, d.dbPath(), "projects"); !hasCol(cols, "settings") || !hasCol(cols, "settings_rev") {
+			t.Errorf("projects columns after deploy: %v", cols)
+		}
+	})
+	t.Run("post-swap failure rolls it back", func(t *testing.T) {
+		d := newV0317World(t)
+		d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v0.3.17")
+		out, err := d.run("", "v0.3.17", "--confirm", "v0.3.17")
+		if exitCode(err) != 10 {
+			t.Fatalf("want exit 10, got %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.17") {
+			t.Errorf("no schema rollback line\n%s", out)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "projects"); hasCol(cols, "settings") || hasCol(cols, "settings_rev") {
+			t.Errorf("projects columns after rollback: %v", cols)
+		}
+	})
+}
+
 // ---- the real heartbeat migration dir ----
 //
 // deploy.sh selects window SQL only by the LOCAL release tags in

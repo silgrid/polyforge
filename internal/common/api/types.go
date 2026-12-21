@@ -272,6 +272,10 @@ type Project struct {
 	// claim past it is refused CLAIM_HELD. Always at least 1 on a store
 	// that has the column.
 	MaxRunning int `json:"max_running,omitempty"`
+	// Settings is the project settings JSON object; a project list omits it.
+	Settings json.RawMessage `json:"settings,omitempty"`
+	// SettingsRev is the compare-and-swap revision of Settings: 0 until set.
+	SettingsRev int `json:"settings_rev"`
 }
 
 type ProjectRepo struct {
@@ -421,6 +425,13 @@ type ProjectPatchRequest struct {
 	RemoveMembers *[]string        `json:"remove_members,omitempty"`
 	Repos         *[]ProjectRepo   `json:"repos,omitempty"`
 	MaxRunning    *int             `json:"max_running,omitempty"`
+}
+
+// ProjectSettingsRequest is the PUT /api/v1/projects/{id}/settings body:
+// the JSON object to store and the revision the writer read.
+type ProjectSettingsRequest struct {
+	Settings    json.RawMessage `json:"settings"`
+	ExpectedRev int             `json:"expected_rev"`
 }
 
 // MachineHeartbeat is the POST /api/v1/machines/heartbeat body: machine

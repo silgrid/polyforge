@@ -107,7 +107,7 @@ func TestProjectsListByCaller(t *testing.T) {
 		}
 	}
 
-	// The member's rows are the whole project, the same body
+	// The member's rows are the whole project except settings, the same body
 	// GET /api/v1/projects/{id} answers: description, status and the
 	// membership rows with roles (the caller's own role among them).
 	var l w290List
@@ -115,11 +115,17 @@ func TestProjectsListByCaller(t *testing.T) {
 		t.Fatalf("member list: %d %s", code, body)
 	}
 	roles := map[string]string{}
-	for _, p := range l.Items {
+	for i := range l.Items {
+		p := l.Items[i]
 		var one api.Project
 		if code, body := e.do(t, "GET", "/api/v1/projects/"+p.Name, memberKey, nil, &one); code != http.StatusOK {
 			t.Fatalf("member get %s: %d %s", p.Name, code, body)
 		}
+		if p.Settings != nil || string(one.Settings) != "{}" {
+			t.Fatalf("list row %s settings = %s, project read = %s", p.Name, p.Settings, one.Settings)
+		}
+		p.Settings = one.Settings
+		l.Items[i] = p
 		if !reflect.DeepEqual(one, p) {
 			t.Fatalf("list row %+v differs from the project read %+v", p, one)
 		}

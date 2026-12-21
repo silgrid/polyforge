@@ -35,6 +35,12 @@
         "null"
       ]
     },
+    "settings": {
+      "description": "json.RawMessage: any JSON value"
+    },
+    "settings_rev": {
+      "type": "integer"
+    },
     "status": {
       "type": "string"
     },
@@ -49,6 +55,7 @@
     "members",
     "name",
     "repos",
+    "settings_rev",
     "status",
     "updated_at"
   ],

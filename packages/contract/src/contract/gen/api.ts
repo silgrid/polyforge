@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 95 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 95;
+/** The 96 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 96;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -991,6 +991,8 @@ export interface Project {
   created_at: string; // CreatedAt string
   updated_at: string; // UpdatedAt string
   max_running?: number; // MaxRunning int
+  settings?: unknown; // Settings json.RawMessage
+  settings_rev: number; // SettingsRev int
 }
 export const Project: GoType<Project> = go.struct("api.Project", () => [
   go.field("id", go.string),
@@ -1002,6 +1004,8 @@ export const Project: GoType<Project> = go.struct("api.Project", () => [
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
   go.field("max_running", go.int, 'omitempty'),
+  go.field("settings", go.raw, 'omitempty'),
+  go.field("settings_rev", go.int),
 ]);
 
 /** api.ProjectCreateRequest (conformance/schema/api/ProjectCreateRequest.schema.json) */
@@ -1088,6 +1092,16 @@ export const ProjectRepo: GoType<ProjectRepo> = go.struct("api.ProjectRepo", () 
   go.field("name", go.string),
   go.field("url", go.string),
   go.field("description", go.string, 'omitempty'),
+]);
+
+/** api.ProjectSettingsRequest (conformance/schema/api/ProjectSettingsRequest.schema.json) */
+export interface ProjectSettingsRequest {
+  settings: unknown; // Settings json.RawMessage
+  expected_rev: number; // ExpectedRev int
+}
+export const ProjectSettingsRequest: GoType<ProjectSettingsRequest> = go.struct("api.ProjectSettingsRequest", () => [
+  go.field("settings", go.raw),
+  go.field("expected_rev", go.int),
 ]);
 
 /** api.QueryAnswerBody (conformance/schema/api/QueryAnswerBody.schema.json) */

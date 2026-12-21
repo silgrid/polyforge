@@ -4,6 +4,7 @@ package core
 // hash-only and returned in plaintext exactly once at issuance.
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -926,6 +927,9 @@ func nullableJSON(ids []string) any {
 
 var projectNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-_]{0,39}$`)
 
+// MaxProjectSettingsBytes bounds the stored project settings JSON object.
+const MaxProjectSettingsBytes = 64 * 1024
+
 // CreateProjectRequest is the projects create body.
 type CreateProjectRequest = api.ProjectCreateRequest
 
@@ -973,16 +977,17 @@ func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string)
 
 func (m *AdminManager) GetProject(idOrName string) (*api.Project, error) {
 	var p api.Project
-	var repos string
-	err := m.db.QueryRow(`SELECT id, name, description, status, repos, created_at, updated_at, max_running
+	var repos, settings string
+	err := m.db.QueryRow(`SELECT id, name, description, status, repos, created_at, updated_at, max_running, settings, settings_rev
 		FROM projects WHERE id=?1 OR name=?1`, idOrName).
-		Scan(&p.ID, &p.Name, &p.Description, &p.Status, &repos, &p.CreatedAt, &p.UpdatedAt, &p.MaxRunning)
+		Scan(&p.ID, &p.Name, &p.Description, &p.Status, &repos, &p.CreatedAt, &p.UpdatedAt, &p.MaxRunning, &settings, &p.SettingsRev)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
 	if err != nil {
 		return nil, err
 	}
+	p.Settings = json.RawMessage(settings)
 	_ = json.Unmarshal([]byte(repos), &p.Repos)
 	if p.Repos == nil {
 		p.Repos = []api.ProjectRepo{}
@@ -1099,6 +1104,7 @@ func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) 
 		if err != nil {
 			return nil, 0, err
 		}
+		p.Settings = nil
 		out = append(out, *p)
 	}
 	return out, total, nil
@@ -1230,6 +1236,64 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 		return nil, err
 	}
 	return m.GetProject(projectID)
+}
+
+// ProjectSettingsRequest is the PUT /api/v1/projects/{id}/settings body.
+type ProjectSettingsRequest = api.ProjectSettingsRequest
+
+// PutProjectSettings replaces a project's settings object under a
+// compare-and-swap on settings_rev; a successful write bumps the revision.
+func (m *AdminManager) PutProjectSettings(idOrName string, req ProjectSettingsRequest) (*api.Project, error) {
+	settings, err := projectSettingsText(req.Settings)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var projectID string
+	var rev int
+	err = tx.QueryRow(`SELECT id, settings_rev FROM projects WHERE id=?1 OR name=?1`, idOrName).Scan(&projectID, &rev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if rev != req.ExpectedRev {
+		return nil, Fail(api.ErrCoreConflict, "", "project %q settings_rev is %d, not expected_rev %d", idOrName, rev, req.ExpectedRev)
+	}
+	if _, err := tx.Exec(`UPDATE projects SET settings=?1, settings_rev=settings_rev+1, updated_at=?2 WHERE id=?3`,
+		settings, Now(), projectID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return m.GetProject(projectID)
+}
+
+// projectSettingsText validates that raw is one JSON object within the size
+// bound and answers its compact text; the service stores it without reading keys.
+func projectSettingsText(raw json.RawMessage) (string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	var value any
+	if len(trimmed) == 0 || json.Unmarshal(trimmed, &value) != nil {
+		return "", Fail(api.ErrCoreBadInput, "", "settings must be a JSON object")
+	}
+	if _, ok := value.(map[string]any); !ok {
+		return "", Fail(api.ErrCoreBadInput, "", "settings must be a JSON object")
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, trimmed); err != nil {
+		return "", Fail(api.ErrCoreBadInput, "", "settings must be a JSON object")
+	}
+	if compact.Len() > MaxProjectSettingsBytes {
+		return "", Fail(api.ErrCoreTooLarge, "", "settings is %d bytes; the bound is %d", compact.Len(), MaxProjectSettingsBytes)
+	}
+	return compact.String(), nil
 }
 
 // countMaintainers answers the project's maintainer count inside tx.

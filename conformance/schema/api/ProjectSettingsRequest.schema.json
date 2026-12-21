@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectSettingsRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "expected_rev": {
+      "type": "integer"
+    },
+    "settings": {
+      "description": "json.RawMessage: any JSON value"
+    }
+  },
+  "required": [
+    "expected_rev",
+    "settings"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectSettingsRequest",
+  "type": "object"
+}

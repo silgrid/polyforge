@@ -273,6 +273,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/projects", s.auth(s.hListProjects))
 	m.HandleFunc("GET /api/v1/projects/{id}", s.auth(s.hGetProject))
 	m.HandleFunc("PATCH /api/v1/projects/{id}", s.auth(s.hPatchProject))
+	// The project settings write requires admin or project maintainer, the
+	// same gate as PATCH. Reachability: a step agent cannot reach it — a
+	// step process holds no aihub key and the daemon's /aihub proxy refuses
+	// step and task identities.
+	m.HandleFunc("PUT /api/v1/projects/{id}/settings", s.auth(s.hPutProjectSettings))
 	// Steps hold no AIHub key. The handlers require a maintainer or admin.
 	m.HandleFunc("POST /api/v1/projects/{id}/deactivate", s.auth(s.hDeactivateProject))
 	m.HandleFunc("POST /api/v1/projects/{id}/restore", s.auth(s.hRestoreProject))
@@ -2173,8 +2178,8 @@ func (s *Server) hSearchUsers(w http.ResponseWriter, r *http.Request, idn *ident
 // projects, narrowed by the one readable-project rule every multi-object
 // read uses (readableProjects) — an unscoped admin key lists every
 // project, any other key the projects its user is a member of (any role)
-// within the key's project scope. Each row is the whole project, the
-// same body GET /api/v1/projects/{id} answers a reader.
+// within the key's project scope. Each row is the project without its
+// settings object; GET /api/v1/projects/{id} answers the whole project.
 func (s *Server) hListProjects(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	readable, err := s.readableProjects(idn)
 	if err != nil {
@@ -2267,8 +2272,30 @@ func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, p)
 }
 
+// hPutProjectSettings serves PUT /api/v1/projects/{id}/settings: the
+// project maintainer or admin replaces the settings JSON object under the
+// revision the request read; a stale revision answers CORE-409.
+func (s *Server) hPutProjectSettings(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	projectID, err := s.projectIDOf(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if err := s.requireProjectMaintainer(idn, projectID, "project settings"); err != nil {
+		return err
+	}
+	var req core.ProjectSettingsRequest
+	if err := decodeBody(r, &req); err != nil {
+		return err
+	}
+	p, err := s.Admin.PutProjectSettings(r.PathValue("id"), req)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, p)
+}
+
 // requireProjectMaintainer is the shared authorization of the project
-// state doors (deactivate/restore): a project-scoped key
+// state and settings doors: a project-scoped key
 // may only touch its own project, then a global admin or a maintainer
 // of THAT project passes — every other caller answers AUTH-403 naming
 // the required role (AC4).
