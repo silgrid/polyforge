@@ -314,7 +314,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun dismissDialog() { m.dialog = null }
 
     override fun openS0() {
-        try { startActivity(Intent().setClassName(this, "$packageName.S0Activity")) } catch (_: ActivityNotFoundException) { }
+        try { startActivity(Intent().setClassName(this, "dev.polyforge.android.S0Activity")) } catch (_: ActivityNotFoundException) { }
     }
 
     override fun openWebViewUpdate() {

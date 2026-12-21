@@ -17,7 +17,26 @@ plugins {
 // top-level literal and raise it when the app needs a newer host.
 val minHost = "0.3.0-dev.26"
 val testCa = providers.gradleProperty("pf.testCa").orNull
+
+// One property, -Ppf.devVersion=<X.Y.Z-dev.YYYYMMDD.N>, derives the dev-channel APK beside the release one: version,
+// .dev package suffix and「Polyforge Dev」. versionCode = YYMMDD*100+N needs N 1..99 to stay ordered within a day.
+// Without the property the release defaults below are unchanged.
+data class DevBuild(val versionName: String, val versionCode: Int)
+val devBuild = providers.gradleProperty("pf.devVersion").orNull?.let { raw ->
+    val m = Regex("""^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-dev\.([0-9]{8})\.([1-9][0-9]*)$""")
+        .matchEntire(raw) ?: throw GradleException("pf.devVersion 必须是 X.Y.Z-dev.YYYYMMDD.N：$raw")
+    val n = m.groupValues[2].toIntOrNull()
+    if (n == null || n > 99) throw GradleException("pf.devVersion 的 N 必须在 1..99：$raw")
+    DevBuild(raw, m.groupValues[1].substring(2).toInt() * 100 + n)
+}
 val genRedroidRes = layout.buildDirectory.dir("generated/s0-redroid-res").get().asFile
+val genDevRes = layout.buildDirectory.dir("generated/pf-dev-res").get().asFile
+if (devBuild != null) {
+    File(genDevRes, "values/strings.xml").apply {
+        parentFile.mkdirs()
+        writeText("<resources><string name=\"app_name\">Polyforge Dev</string></resources>\n")
+    }
+}
 
 android {
     namespace = "dev.polyforge.android"
@@ -27,8 +46,8 @@ android {
         applicationId = "dev.polyforge.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.3.0-rc.2"
+        versionCode = devBuild?.versionCode ?: 9
+        versionName = devBuild?.versionName ?: "0.3.0-rc.2"
         // A20 = go (owner's real-phone S0, 2026-12-02): the embedded Tailscale node ships and is the default mode;
         // 「使用手机上的 Tailscale App」 stays as the fallback setting.
         buildConfigField("boolean", "EMBEDDED_TS_ENABLED", "true")
@@ -36,12 +55,13 @@ android {
 
     buildTypes {
         getByName("debug") {
+            if (devBuild != null) applicationIdSuffix = ".dev"
             ndk { abiFilters += listOf("arm64-v8a") }
             buildConfigField("boolean", "S0_LOG_AUTH_URL", "false")
         }
         create("redroid") {
             initWith(getByName("debug"))
-            applicationIdSuffix = ""
+            applicationIdSuffix = if (devBuild != null) ".dev" else ""
             ndk { abiFilters.clear(); abiFilters += listOf("x86_64") }
             buildConfigField("boolean", "S0_LOG_AUTH_URL", "true")
             matchingFallbacks += listOf("debug")
@@ -49,8 +69,14 @@ android {
     }
 
     sourceSets {
-        getByName("debug") { kotlin.directories.add("src/s0/kotlin") }
-        getByName("redroid") { res.directories.add(genRedroidRes.path); kotlin.directories.add("src/s0/kotlin") }
+        getByName("debug") {
+            kotlin.directories.add("src/s0/kotlin")
+            if (devBuild != null) res.directories.add(genDevRes.path)
+        }
+        getByName("redroid") {
+            res.directories.add(genRedroidRes.path); kotlin.directories.add("src/s0/kotlin")
+            if (devBuild != null) res.directories.add(genDevRes.path)
+        }
     }
 
     packaging {

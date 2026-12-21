@@ -11,6 +11,7 @@ entries when only the signature block differs), and the x86_64 build must carry 
 versionCode and signing certificate.
 
   android-smoke.py same-source --release APK --rebuilt APK --smoke APK
+  android-smoke.py same-source-arm64 --release APK --rebuilt APK
   android-smoke.py run --apk SMOKE_APK [--release-apk APK] --station DIR --web DIR --work DIR
                        --prefix pf286-smoke-redroid-<tag> [--deadline EPOCH] [--image REDROID_IMAGE]
   android-smoke.py --self-test
@@ -45,7 +46,6 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
-PKG = "dev.polyforge.android"
 REDROID_IMAGE = "redroid/redroid:15.0.0_64only-latest@sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee"
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The shell's own words and content descriptions (V/android Screens.kt; AND4 owns them). One place to follow a rename.
@@ -93,9 +93,17 @@ def boot_verdict(marker):
 def parse_badging(text):
     m = re.search(r"^package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'", text, re.M)
     abi = re.search(r"^native-code: (.*)$", text, re.M)
+    activity = re.search(r"^launchable-activity: name='([^']*)'", text, re.M)
     return {"package": m.group(1), "versionCode": m.group(2), "versionName": m.group(3),
+            "activity": activity.group(1) if activity else None,
             "abi": abi.group(1).replace("'", "").split() if abi else [],
             "debuggable": "application-debuggable" in text} if m else None
+
+
+def launcher_component(facts):
+    """The package/activity component am start needs, from aapt2 badging."""
+    pkg, activity = facts.get("package"), facts.get("activity")
+    return f"{pkg}/{activity}" if pkg and activity else None
 
 
 def parse_cert(text):
@@ -118,7 +126,7 @@ def entry_diff(a, b):
     return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
 
 
-def crash_lines(main_log, crash_log, pkg=PKG):
+def crash_lines(main_log, crash_log, pkg):
     """The app's crashes in a logcat: the crash buffer, FATAL EXCEPTION blocks, ANRs and native fatal signals."""
     bad = [l for l in crash_log.splitlines() if pkg in l]
     lines = main_log.splitlines()
@@ -182,14 +190,20 @@ def apk_facts(path):
     return facts
 
 
-def same_source(release, rebuilt, smoke):
-    r, d, s = apk_facts(release), apk_facts(rebuilt), apk_facts(smoke)
-    print(f"INFO 发布的 APK：{release}\n     sha256 {r['sha256']}，ABI {','.join(r.get('abi', []))}，versionName {r.get('versionName')}"
-          f" versionCode {r.get('versionCode')}，证书 {r.get('cert')}，debuggable={r.get('debuggable')}")
-    print("INFO 发布的 APK 只含 arm64-v8a，Redroid 是 x86_64：发布文件不能在 Redroid 上原生运行（钉住的 Redroid 镜像带 arm64"
-          " 原生桥 libnb.so，只能经二进制翻译跑，不等于真 arm64 手机）。所以冒烟主跑同一源码的 x86_64 redroid 构建（原生），"
-          "另经翻译跑一遍发布文件本身；下面先证明这份源码就是发布 APK 的源码。")
+def print_release(path, r):
+    print(f"INFO 发布的 APK：{path}\n     sha256 {r['sha256']}，包名 {r.get('package')}，ABI {','.join(r.get('abi', []))}，"
+          f"versionName {r.get('versionName')} versionCode {r.get('versionCode')}，证书 {r.get('cert')}，"
+          f"debuggable={r.get('debuggable')}")
+
+
+def arm64_matches(release, rebuilt, r, d):
+    """(ok) whether the arm64 rebuild is the release APK: same package, byte for byte or entry for entry."""
     ok = True
+    if r.get("package") == d.get("package"):
+        print(f"PASS 同一源码重建的 arm64 debug APK 包名 = 发布 APK 的包名（{r.get('package')}）")
+    else:
+        ok = False
+        print(f"FAIL 同一源码重建的 arm64 debug APK 包名 {d.get('package')} ≠ 发布 APK 的包名 {r.get('package')}")
     if d["sha256"] == r["sha256"]:
         print(f"PASS 同一源码重建的 arm64 debug APK 与发布 APK 逐字节相同（{d['sha256']}）")
     else:
@@ -200,7 +214,24 @@ def same_source(release, rebuilt, smoke):
             ok = False
             print(f"FAIL 这份源码重建的 arm64 debug APK 不是发布的 APK：{len(diff)} 个条目不同（{', '.join(diff[:8])}）。"
                   "V/android 在 pin 之后变了：用 android-pin.sh 的源码存档，或 ANDROID_SMOKE_SRC=<APK 的源码目录>")
-    for k in ("versionName", "versionCode", "cert"):
+    return ok
+
+
+def same_source_arm64(release, rebuilt):
+    """Only the arm64 rebuild comparison, for dev-publish (which does not run the Redroid smoke)."""
+    r, d = apk_facts(release), apk_facts(rebuilt)
+    print_release(release, r)
+    return 0 if arm64_matches(release, rebuilt, r, d) else 1
+
+
+def same_source(release, rebuilt, smoke):
+    r, d, s = apk_facts(release), apk_facts(rebuilt), apk_facts(smoke)
+    print_release(release, r)
+    print("INFO 发布的 APK 只含 arm64-v8a，Redroid 是 x86_64：发布文件不能在 Redroid 上原生运行（钉住的 Redroid 镜像带 arm64"
+          " 原生桥 libnb.so，只能经二进制翻译跑，不等于真 arm64 手机）。所以冒烟主跑同一源码的 x86_64 redroid 构建（原生），"
+          "另经翻译跑一遍发布文件本身；下面先证明这份源码就是发布 APK 的源码。")
+    ok = arm64_matches(release, rebuilt, r, d)
+    for k in ("package", "versionName", "versionCode", "cert"):
         if r.get(k) and r.get(k) == s.get(k):
             print(f"PASS x86_64 冒烟构建的 {k} = 发布 APK 的 {k}（{r[k]}）")
         else:
@@ -223,6 +254,7 @@ class Smoke:
         self.work = os.path.abspath(a.work)
         self.out = os.path.join(self.work, "out")
         self.pass_name = "x86_64"
+        self.pkg = ""
         self.shots = os.path.join(self.out, "shots", self.pass_name)
         os.makedirs(self.shots, exist_ok=True)
         self.results = []
@@ -302,7 +334,7 @@ class Smoke:
         self.tap(n)
 
     def cdp(self, expr):
-        pid = self.adb("shell", "pidof", PKG).strip()
+        pid = self.adb("shell", "pidof", self.pkg).strip()
         if not pid:
             raise RuntimeError("App 没在运行")
         self.sh(["adb", "-s", self.serial, "forward", f"tcp:{self.cdp_port}", f"localabstract:webview_devtools_remote_{pid}"])
@@ -443,21 +475,27 @@ class Smoke:
         return st
 
     def steps(self, apk):
-        self.adb("uninstall", PKG)   # a fresh install: no data of an earlier pass
+        facts = apk_facts(apk)
+        self.pkg = facts.get("package") or ""
+        component = launcher_component(facts)
+        if not self.pkg or not component:
+            raise RuntimeError(f"aapt2 badging 读不出包名/launchable-activity：{apk}")
+        pkg = self.pkg
+        self.adb("uninstall", pkg)   # a fresh install: no data of an earlier pass
         self.adb("logcat", "-c")
         self.adb("logcat", "-b", "crash", "-c")
         r = self.sh(["adb", "-s", self.serial, "install", apk], timeout=180)
-        abi = re.search(r"primaryCpuAbi=(\S+)", self.adb("shell", "pm", "dump", PKG))
+        abi = re.search(r"primaryCpuAbi=(\S+)", self.adb("shell", "pm", "dump", pkg))
         self.check("01a 全新安装", r.returncode == 0, f"{(r.stdout.strip().splitlines() or [''])[-1]} primaryCpuAbi={abi.group(1) if abi else '?'}")
         # A fresh install with alerts on asks for notifications at its first start, a system dialog over the host list:
         # granted beforehand, as a user would.
-        g = self.sh(["adb", "-s", self.serial, "shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS"])
+        g = self.sh(["adb", "-s", self.serial, "shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS"])
         self.check("01a 通知权限预先授予", g.returncode == 0 and not g.stdout.strip(), (g.stdout + g.stderr).strip()[:200])
-        self.adb("shell", "am", "force-stop", PKG)
-        out = self.adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", timeout=60)
+        self.adb("shell", "am", "force-stop", pkg)
+        out = self.adb("shell", "am", "start", "-W", "-n", component, timeout=60)
         total = re.search(r"TotalTime: (\d+)", out)
         cold = re.search(r"LaunchState: (\w+)", out)
-        pid = self.adb("shell", "pidof", PKG).strip()
+        pid = self.adb("shell", "pidof", pkg).strip()
         self.check("01b 冷启动：进程起来、Activity 前台", bool(pid) and "Status: ok" in out,
                    f"LaunchState={cold.group(1) if cold else '?'} TotalTime={total.group(1) if total else '?'}ms")
         self.shot("01-cold-start")
@@ -488,15 +526,15 @@ class Smoke:
                    json.dumps({k: (st or {}).get(k) for k in ("shell", "appShell", "rendered")}))
         ok, why = boot_verdict((st or {}).get("marker"))
         self.check("04c 页面启动标记：ready、没有 data-pf-fatal", ok and "error" not in (st or {}), why if "error" not in (st or {}) else st["error"])
-        creds = self.adb("shell", f"run-as {PKG} ls no_backup")
+        creds = self.adb("shell", f"run-as {pkg} ls no_backup")
         self.check("04d 壳存了设备凭据（no_backup/cred-*）", "cred-" in creds, creds.strip().replace("\n", " "))
         time.sleep(2)
         self.shot("04-host-page")
 
         dev = devs[0]["id"] if devs else None
         st_del = self.http("DELETE", f"/api/devices/{dev}", cookie=self.owner_cookie())[0] if dev else 0
-        self.adb("shell", "am", "force-stop", PKG)
-        self.adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", timeout=60)
+        self.adb("shell", "am", "force-stop", pkg)
+        self.adb("shell", "am", "start", "-W", "-n", component, timeout=60)
         dlg = self.wait_for(30, text=UI["revoked"])
         if dlg is None:   # the shell did not reopen the last host by itself: open it from the list
             row = self.wait_for(10, desc=f"host-{self.origin}")
@@ -504,7 +542,7 @@ class Smoke:
                 self.tap(row)
                 dlg = self.wait_for(30, text=UI["revoked"])
         self.shot("05-revoked")
-        creds = self.adb("shell", f"run-as {PKG} ls no_backup")
+        creds = self.adb("shell", f"run-as {pkg} ls no_backup")
         self.check("05a 主机撤销设备 → 冷启动时壳提示「已被主机移除」", st_del == 200 and dlg is not None, f"DELETE={st_del}")
         self.check("05b 壳删除了设备凭据（no_backup 下没有 cred-*）", "cred-" not in creds, creds.strip().replace("\n", " "))
         if dlg is not None:
@@ -516,7 +554,7 @@ class Smoke:
 
         main = self.adb("logcat", "-d", timeout=60)
         crash = self.adb("logcat", "-d", "-b", "crash", timeout=60)
-        bad = crash_lines(main, crash)
+        bad = crash_lines(main, crash, pkg)
         self.check("06a logcat 没有 App 崩溃/ANR", not bad, " | ".join(bad[:3])[:300])
         self.check("06b logcat 没有主机密钥", self.key not in main)
 
@@ -577,21 +615,24 @@ def self_test():
         print(("PASS " if cond else "FAIL ") + name)
         ok &= bool(cond)
 
-    b = ("package: name='dev.polyforge.android' versionCode='4' versionName='0.3.0-dev.27' platformBuildVersionName='16'\n"
+    b = ("package: name='com.example.dev' versionCode='26122101' versionName='0.3.0-dev.20261221.1' platformBuildVersionName='16'\n"
+         "launchable-activity: name='com.example.MainActivity'  label='Polyforge Dev' icon=''\n"
          "application-debuggable\nnative-code: 'x86_64'\n")
     f = parse_badging(b)
-    expect("badging: version, abi, debuggable", f == {"package": PKG, "versionCode": "4", "versionName": "0.3.0-dev.27",
-                                                      "abi": ["x86_64"], "debuggable": True})
+    expect("badging: package, version, launchable activity, abi, debuggable",
+           f == {"package": "com.example.dev", "versionCode": "26122101", "versionName": "0.3.0-dev.20261221.1",
+                 "activity": "com.example.MainActivity", "abi": ["x86_64"], "debuggable": True})
+    expect("badging: launcher component is package/activity", launcher_component(f) == "com.example.dev/com.example.MainActivity")
     expect("badging: garbage → None", parse_badging("nope") is None)
     expect("cert", parse_cert("Signer #1 certificate SHA-256 digest: " + "a" * 64 + "\n") == "a" * 64)
     main = ("12-03 04:00:00.000  100  100 E AndroidRuntime: FATAL EXCEPTION: main\n"
-            "12-03 04:00:00.000  100  100 E AndroidRuntime: Process: dev.polyforge.android, PID: 100\n"
-            "12-03 04:00:01.000  200  200 E ActivityManager: ANR in dev.polyforge.android (dev.polyforge.android/.MainActivity)\n"
+            "12-03 04:00:00.000  100  100 E AndroidRuntime: Process: com.example.dev, PID: 100\n"
+            "12-03 04:00:01.000  200  200 E ActivityManager: ANR in com.example.dev (com.example.dev/com.example.MainActivity)\n"
             "12-03 04:00:02.000  300  300 E AndroidRuntime: FATAL EXCEPTION: main\n"
             "12-03 04:00:02.000  300  300 E AndroidRuntime: Process: com.other.app, PID: 300\n")
-    expect("crash: FATAL EXCEPTION of the app and its ANR, not another app's", len(crash_lines(main, "")) == 2)
-    expect("crash: crash buffer lines of the app", crash_lines("", "x dev.polyforge.android y\nother\n") == ["x dev.polyforge.android y"])
-    expect("crash: a clean log", crash_lines("I PF-SHELL: page started\n", "") == [])
+    expect("crash: FATAL EXCEPTION of the app and its ANR, not another app's", len(crash_lines(main, "", "com.example.dev")) == 2)
+    expect("crash: crash buffer lines of the app", crash_lines("", "x com.example.dev y\nother\n", "com.example.dev") == ["x com.example.dev y"])
+    expect("crash: a clean log", crash_lines("I PF-SHELL: page started\n", "", "com.example.dev") == [])
     with tempfile.TemporaryDirectory() as d:
         def mk(name, entries):
             p = os.path.join(d, name)
@@ -634,6 +675,9 @@ def main():
     s.add_argument("--release", required=True)
     s.add_argument("--rebuilt", required=True)
     s.add_argument("--smoke", required=True)
+    sa = sub.add_parser("same-source-arm64")
+    sa.add_argument("--release", required=True)
+    sa.add_argument("--rebuilt", required=True)
     r = sub.add_parser("run")
     r.add_argument("--apk", required=True)
     r.add_argument("--release-apk", default="")
@@ -646,6 +690,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == "same-source":
         return same_source(a.release, a.rebuilt, a.smoke)
+    if a.cmd == "same-source-arm64":
+        return same_source_arm64(a.release, a.rebuilt)
     # timeout(1) sends SIGTERM at the step's budget: clean up (containers, station) before leaving.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt("SIGTERM")))
     try:

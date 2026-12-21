@@ -146,6 +146,30 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   ip link set pf1 up && ip link set pf0 up && exec go test -race -tags ts_omit_logtail ./...')
 ```
 
+### Dev APK
+
+开发版 APK 用同一构建，只加一个 Gradle 属性 `-Ppf.devVersion=<X.Y.Z-dev.YYYYMMDD.N>`（N 1..99，N>99 拒绝）派生；
+不带属性时默认构建与正式应用名不变：
+
+- applicationId `dev.polyforge.android.dev`，应用名「Polyforge Dev」，与正式版并存；
+- versionName 即传入的开发版号，versionCode = `YYMMDD×100+N`（版本日期后六位 × 100 + N）；
+- 复用 `debug` 构建类型与默认 `~/.android/debug.keystore`，`android-pin.sh` 记 `signing=debug` 和 `certSha256`；发布链不提供正式
+  Android 发布密钥，换机器/换 `HOME` 会换签名证书，换证书或换出包机器后已装用户必须先卸载再重装；
+- 开发版独立安装、独立数据（Keystore/凭据/内置 Tailscale 状态都按包名隔离），是独立 tailnet 节点，需在各主机单独配对；
+- 只走 dev 频道（`channels/dev/android/latest`），不进入正式/rc 频道。
+
+```sh
+tools/dev-build.sh android [--version X.Y.Z-dev.YYYYMMDD.N]   # 本地开发 APK，输出到 ~/.polyforge/dev-builds/android/
+./gradlew --offline --no-daemon :app:assembleDebug -Ppf.devVersion=0.3.0-dev.20261221.1
+```
+
+`tools/dev-build.sh android` 的 `--version` 缺省时取当天开发频道的下一个版本号（与 host/client 模式一致），构建前先跑
+`./build-aar.sh`；Gradle 直接把 `pf.devVersion` 传给上述构建。核对证书指纹（与 `android.json`/频道信封的 `certSha256` 比较）：
+
+```sh
+apksigner verify --print-certs <apk> | grep 'Signer #1 certificate SHA-256 digest'
+```
+
 ## Tests
 
 ```sh
