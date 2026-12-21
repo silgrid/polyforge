@@ -132,7 +132,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const merge = (raw: unknown) => {
       let parsed;
       try { parsed = parseProjectSettings(raw); }
-      catch { throw new PfError('DAEMON-414', settingsUnreadable); }
+      catch (error) { throw new PfError('DAEMON-414', `项目设置不合法：${errorText(error)}`); }
       return { ...parsed, models: projectModels(parsed, c.live.getDefaultModels()) };
     };
     let record;

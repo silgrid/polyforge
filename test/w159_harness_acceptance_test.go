@@ -366,7 +366,11 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeMicro())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
 	t.Run("refusal", func(t *testing.T) {
-		w079RefusalOutput(t, wi, out, code, "项目设置读不到（AIHub 不可达或设置不合法）")
+		w079RefusalOutput(t, wi, out, code, "项目设置不合法",
+			"Invalid project settings: settings.step.review.harness (allowed: models, skip, by, params)", "settings.step.review.harness")
+		if strings.Contains(out, "项目设置读不到") {
+			t.Fatalf("submit refusal conflates invalid project settings with an unreachable AIHub: %q", out)
+		}
 	})
 	t.Run("unclaimed", func(t *testing.T) {
 		w079StayQueued(t, d, inst, []w079RefusedWI{{wi: wi, capDir: w113RunDir(d, wi)}})

@@ -64,7 +64,8 @@ project.b.hub = "default"
   t.after(async () => { await engine.shutdown('test'); rmSync(root, { recursive: true, force: true }); });
   await engine.start();
   const c = services.hub('default') as Connection;
-  const refusal = { code: 'DAEMON-414', detail: '项目设置读不到（AIHub 不可达或设置不合法）' };
+  const unreadable = { code: 'DAEMON-414', detail: '项目设置读不到（AIHub 不可达或设置不合法）' };
+  const invalid = { code: 'DAEMON-414', detail: '项目设置不合法：Invalid project settings: settings.models[0]' };
   assert.deepEqual((await c.settings('b')).task?.models, ['pi:task']);
   assert.deepEqual((await c.settings('b')).models, ['pi:host']);
   const submitted = t.mock.method(services.sources, 'submitted');
@@ -74,10 +75,10 @@ project.b.hub = "default"
   state.set('a', { settings: { models: ['invalid:candidate'] }, rev: 2 });
   await c.reconcile();
   assert.equal(c.projects.rows.get('a'), driver);
-  await assert.rejects(c.settings('a'), refusal);
+  await assert.rejects(c.settings('a'), invalid);
   const submittedBefore = submitted.mock.callCount();
-  await assert.rejects(c.submit('wi_a'), refusal);
-  await assert.rejects(c.claims.claim('wi_a'), refusal);
+  await assert.rejects(c.submit('wi_a'), invalid);
+  await assert.rejects(c.claims.claim('wi_a'), invalid);
   assert.equal(submitted.mock.callCount(), submittedBefore);
   assert.equal(claims, 0);
   assert.deepEqual(c.claims.pending(), []);
@@ -87,7 +88,7 @@ project.b.hub = "default"
   down = true;
   await c.reconcile();
   assert.equal(c.projects.rows.get('a'), driver);
-  await assert.rejects(c.settings('a'), refusal);
+  await assert.rejects(c.settings('a'), unreadable);
   down = false;
   state.set('a', { settings: { models: ['pi:next'], step: { sync: { params: { mode: 'next' } } } }, rev: 3 });
   await c.reconcile();

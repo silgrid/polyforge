@@ -513,7 +513,7 @@ func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	fixtureProjectSettings(t, inst, "e2e", w079Models("unprefixed"))
 	wiA := w113SessionWI(t, inst, "e2e", "w079 bad project", envelopeMicro())
 	out, code := d.pf(inst, "submit", wiA)
-	w079Refused(t, d, inst, wiA, out, code, "项目设置读不到")
+	w079Refused(t, d, inst, wiA, out, code, "项目设置不合法", "Invalid project settings: settings.models[0]")
 	wiB := w113SessionWI(t, inst, "acme-ops", "good project", envelopeMicro())
 	w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, nil, nil)
 }
