@@ -761,7 +761,9 @@ async function run() {
     assert.equal(updated, await bindingHash());
     assert.notEqual(registered().cas, beforeBinding.cas);
     assert.equal(registered().value.project.teamroom.hub, 'messages-e2e');
-    assert.deepEqual(policies(), ['default', 'memory-e2e', 'messages-e2e']);
+    // Binding writes only the hub mapping; project memory policy lives in AIHub settings, not config.toml.
+    assert.deepEqual(policies(), []);
+    assert.deepEqual(Object.keys(registered().value.project.teamroom), ['hub']);
     const staleBinding = await page.request.put(`${origin}/api/workspaces/binding`, {
       headers: { origin }, data: { ...bound.request().postDataJSON(), projects: [] },
     });
@@ -769,7 +771,7 @@ async function run() {
     assert.equal(updated, await bindingHash());
     assert.equal(registered().value.project.teamroom.hub, 'messages-e2e');
     await bindDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
-    console.log('PASS settings validates the project, binds with the version read, initializes policy and refuses a stale edit');
+    console.log('PASS settings validates the project, binds with the version read, writes only the hub mapping and refuses a stale edit');
 
     const ids = new Map();
     for (const exchange of exchanges) {
@@ -1495,7 +1497,11 @@ async function run() {
     await expectReadOnly();
     await projectDetail.getByRole('button', { name: '去设置 › 项目', exact: true }).click();
     await check(dashSettingsAt).toHaveText('AIHub');
-    await check(dashSettingsTab).toHaveText('项目');
+    await check(dashSettings.getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
+    const dashProjectPage = dashSettings.getByRole('region', { name: 'AIHub 详情', exact: true });
+    await check(dashProjectPage.getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+    await check(dashProjectPage.getByRole('tablist', { name: 'polyforge 设置', exact: true }).getByRole('tab', { name: '概况', exact: true }))
+      .toHaveAttribute('aria-selected', 'true');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
     await dash.getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
     await check(dashSettingsAt).toHaveText('AIHub');
