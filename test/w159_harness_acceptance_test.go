@@ -344,47 +344,62 @@ func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
 	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 }
 
-// ⑥ the retired `harness` key refuses the claim
-// (DAEMON-414, the WI stays queued) and doctor fails it; a prefixed
-// chain passes doctor's claude check (the check runs because a resolved
-// candidate is claude:…) without ever showing the token, and a missing
-// claude binary fails it.
+// The retired `harness` key in AIHub project settings refuses the claim
+// (DAEMON-414, the WI stays queued) and fails doctor's workspace yaml row;
+// a prefixed chain passes doctor's claude check (the check runs because a
+// resolved candidate is claude:…) without ever showing the token, and a
+// missing claude binary fails it.
 func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	// The persona's built-in version is below the station's verification minimum.
 	claudeBin, claudeVersion := w159VersionShim(t, "2.1.326"), "2.1.326"
 	d, cfg, _ := w159HarnessRoot(t, inst, ws, claudeBin)
-	// Boot with a valid mapping; a boot refusal would never exercise claim admission.
-	valid := string(w22Read(t, cfg))
-	w079Edit(t, cfg, valid+"\nstep.review = {harness = \"claude\", models = [\"claude-opus-5-5\"]}\n")
+	project := func(review map[string]any) map[string]any {
+		return w079Steps(map[string]any{
+			"fix":    w079Models("claude:claude-opus-5-5", "claude:claude-sonnet-5"),
+			"review": review,
+		})
+	}
+	// The daemon booted with valid project settings; a boot refusal would never exercise claim admission.
+	fixtureProjectSettings(t, inst, "e2e", project(map[string]any{"harness": "claude", "models": []string{"claude-opus-5-5"}}))
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeMicro())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
 	t.Run("refusal", func(t *testing.T) {
-		w079RefusalOutput(t, wi, out, code, "config.toml", "project.e2e.step.review.harness")
+		w079RefusalOutput(t, wi, out, code, "项目设置读不到（AIHub 不可达或设置不合法）")
 	})
 	t.Run("unclaimed", func(t *testing.T) {
 		w079StayQueued(t, d, inst, []w079RefusedWI{{wi: wi, capDir: w113RunDir(d, wi)}})
 		d.pfWant(inst, -1, "watch", "--host")
 	})
 	t.Run("doctor", func(t *testing.T) {
-
 		env := w079Env{home: d.home, config: cfg, socket: d.sock}
-		doc := w079PfWant(t, inst, 1, env, "--json", "doctor")
-		if !strings.Contains(doc, "config.toml") || !strings.Contains(doc, "project.e2e.step.review.harness") {
-			t.Fatalf("doctor does not report the retired key: %s", doc)
+		doctorRow := func(t *testing.T, wantExit int) *w113DoctorCheck {
+			t.Helper()
+			doc := w113DoctorJSON(t, w079PfWant(t, inst, wantExit, env, "--json", "doctor"))
+			for i := range doc.Checks {
+				if doc.Checks[i].Name == "workspace yaml" {
+					return &doc.Checks[i]
+				}
+			}
+			t.Fatalf("doctor output has no workspace yaml row: %+v", doc.Checks)
+			return nil
+		}
+		row := doctorRow(t, 1)
+		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.step.review.harness") {
+			t.Fatalf("doctor workspace yaml row does not report the retired key: %+v", row)
 		}
 		// the key gone, the unprefixed id refuses on its own
-		w079Edit(t, cfg, valid+"\nstep.review.models = [\"claude-opus-5-5\"]\n")
-		doc = w079PfWant(t, inst, 1, env, "--json", "doctor")
-		if !strings.Contains(doc, "config.toml") || !strings.Contains(doc, "project.e2e.step.review.models[0]") {
-			t.Fatalf("doctor does not report the unprefixed candidate: %s", doc)
+		fixtureProjectSettings(t, inst, "e2e", project(map[string]any{"models": []string{"claude-opus-5-5"}}))
+		row = doctorRow(t, 1)
+		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.step.review.models[0]") {
+			t.Fatalf("doctor workspace yaml row does not report the unprefixed candidate: %+v", row)
 		}
 
 		// fixed: doctor's claude check passes on the fake (verified version,
 		// token set) and never prints the token
-		w079Edit(t, cfg, valid)
-		doc = w079PfWant(t, inst, -1, env, "--json", "doctor")
+		fixtureProjectSettings(t, inst, "e2e", w159Project)
+		doc := w079PfWant(t, inst, -1, env, "--json", "doctor")
 		if strings.Contains(doc, w159Token) {
 			t.Fatal("doctor output carries the token value")
 		}

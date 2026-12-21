@@ -96,7 +96,8 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 	need("skills/polyforge/SKILL.md", skill, "`verbs/override.md`", "A claim freezes its settings",
 		"With `step.merge.skip = true`, publish and wrap without landing")
 	need("skills/polyforge/verbs/doctor.md", w254Read(t, "skills/polyforge/verbs/doctor.md"),
-		"project step settings check in `config.toml`", "`project.<name>.step.<id>`",
+		"This report name identifies the project step settings check in AIHub project settings; `skip` when AIHub is unreachable.",
+		"`project.<name>.step.<id>`",
 		"An unknown step, undeclared parameter or placeholder first candidate is a warning")
 	need("skills/polyforge/verbs/override.md", w254Read(t, "skills/polyforge/verbs/override.md"),
 		"--skip", "--unskip", "An unskip cannot undo a project-level skip",
