@@ -135,7 +135,7 @@ stage_kinds() {
     host) echo native-host aihub ;;
     client) echo mac linux-client android ;;
     full) echo native-host aihub mac linux-client android ;;
-    dev-publish) echo native-host mac linux-client ;;
+    dev-publish) echo native-host mac linux-client android ;;
     *) return 1 ;;
   esac
 }
@@ -426,6 +426,8 @@ dev_input_version() {
       polyforge-host-*-darwin-arm64.tar) v=${name#polyforge-host-}; v=${v%-darwin-arm64.tar} ;;
       Polyforge-*-arm64.dmg) v=${name#Polyforge-}; v=${v%-arm64.dmg} ;;
       Polyforge-*-linux-amd64.tar.gz) v=${name#Polyforge-}; v=${v%-linux-amd64.tar.gz} ;;
+      polyforge-android-*-arm64.apk) v=${name#polyforge-android-}; v=${v%-arm64.apk} ;;
+      polyforge-android-*-src.tar.gz) v=${name#polyforge-android-}; v=${v%-src.tar.gz} ;;
       *) continue ;;
     esac
     [[ -n $v ]] || continue
@@ -434,12 +436,16 @@ dev_input_version() {
   [[ -n $found ]] || return 1
   printf '%s\n' "$found"
 }
-# dev_input_files VERSION: the five files of a dev-publish input directory.
+# dev_input_files VERSION: the six files of a dev-publish input directory.
 dev_input_files() {
   local v=$1 p
   for p in linux-amd64 linux-arm64 darwin-arm64; do printf 'polyforge-host-%s-%s.tar\n' "$v" "$p"; done
   printf 'Polyforge-%s-arm64.dmg\nPolyforge-%s-linux-amd64.tar.gz\n' "$v" "$v"
+  dev_android_apk "$v"
 }
+# dev_android_apk VERSION / dev_android_snapshot VERSION: the Android input names of a dev-publish directory.
+dev_android_apk() { printf 'polyforge-android-%s-arm64.apk\n' "$1"; }
+dev_android_snapshot() { printf 'polyforge-android-%s-src.tar.gz\n' "$1"; }
 # dev_input_sidecar DIR FILE: the content digest in DIR/FILE.content-digest (one line "<64 hex>  FILE").
 dev_input_sidecar() {
   local dir=$1 f=$2 sidecar line digest
@@ -451,20 +457,25 @@ dev_input_sidecar() {
   [[ $line == "$digest  $f" && $digest =~ ^[0-9a-f]{64}$ ]] || { echo "$f.content-digest 格式不对（要 <64 位小写 hex>  $f）" >&2; return 1; }
   printf '%s\n' "$digest"
 }
-# dev_content_digest FILE: the content digest of one dev-publish input, recomputed from its bytes.
+# dev_content_digest FILE: the content digest of one dev-publish input, recomputed from its bytes (the Android APK
+# from its source snapshot beside it and its signing certificate).
 dev_content_digest() {
   local f=$1 name=${1##*/}
   case $name in
     polyforge-host-*.tar) node "$LIB/content-digest.mjs" native-host "$f" ;;
     Polyforge-*.dmg) node "$LIB/content-digest.mjs" mac-app "$f" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" ;;
     Polyforge-*.tar.gz) node "$LIB/content-digest.mjs" linux-client "$f" ;;
+    polyforge-android-*.apk) node "$LIB/content-digest.mjs" android "$f" "${f%-arm64.apk}-src.tar.gz" ;;
     *) echo "未知的 dev-publish 输入类型：$f" >&2; return 1 ;;
   esac
 }
-# dev_input_check DIR VERSION: the five files exist, are regular, and each has one-line .sha256 and .content-digest
-# sidecars; .sha256 matches the file and .content-digest matches the digest recomputed from the file.
+# dev_input_check DIR VERSION: the six files and the Android source snapshot exist and are regular, each published file
+# has one-line .sha256 and .content-digest sidecars; .sha256 matches the file and .content-digest matches the digest
+# recomputed from the file (and the snapshot).
 dev_input_check() {
-  local dir=$1 v=$2 f sha line want got
+  local dir=$1 v=$2 f sha line want got snap
+  snap=$(dev_android_snapshot "$v")
+  [[ -f $dir/$snap && ! -L $dir/$snap ]] || { echo "缺少 $snap（$dir）" >&2; return 1; }
   for f in $(dev_input_files "$v"); do
     [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
     [[ -f $dir/$f.sha256 && ! -L $dir/$f.sha256 ]] || { echo "缺少 $f.sha256（$dir）" >&2; return 1; }
@@ -490,7 +501,7 @@ dev_live_content_digest() {
   [[ -z $digest ]] || printf '%s\n' "$digest"
 }
 # dev_selected_series DIR VERSION ROOT: the dev-publish series whose content differs from the live dev channel of ROOT
-# (native-host once for all three platforms, mac, linux-client); a live series without contentDigest counts as changed.
+# (native-host once for all three platforms, mac, linux-client, android); a live series without contentDigest counts as changed.
 dev_selected_series() {
   local dir=$1 v=$2 root=$3 f digest old picked=''
   for f in "${PLATFORMS[@]}"; do
@@ -506,6 +517,10 @@ dev_selected_series() {
   digest=$(dev_input_sidecar "$dir" "$f") || return 1
   old=$(dev_live_content_digest "$root" linux-client/linux-amd64) || return 1
   [[ -n $old && $old == "$digest" ]] || picked+=' linux-client'
+  f=$(dev_android_apk "$v")
+  digest=$(dev_input_sidecar "$dir" "$f") || return 1
+  old=$(dev_live_content_digest "$root" android) || return 1
+  [[ -n $old && $old == "$digest" ]] || picked+=' android'
   printf '%s\n' "${picked# }"
 }
 # dev_mac_min_macos DMG: the Mac app's LSMinimumSystemVersion from the DMG's Polyforge Dev.app Info.plist.
@@ -987,17 +1002,42 @@ android_min_host() {
   fi
   printf '%s\n' "$v"
 }
-# android_snapshot SRC DEST: the Android source tree SRC (V/android layout) copied to DEST without build outputs, Gradle
-# and Kotlin caches, local.properties and __pycache__, but with build/tsbridge/{tsbridge.aar,licenses-go.json} (the
-# reproducible AAR the app links: build-aar.sh). android-pin.sh archives it next to the APK; android-smoke rebuilds
-# the released APK from it to prove it is the APK's source (lane TESTA).
-android_snapshot() {
-  local src=$1 dest=$2 f
-  [[ -f $src/app/build.gradle.kts && -f $src/build/tsbridge/tsbridge.aar ]] || { echo "android: $src 不是带 tsbridge.aar 的 V/android 源码" >&2; return 1; }
-  rm -rf "$dest" && mkdir -p "$dest/build/tsbridge" || return 1
-  (cd "$src" && tar --exclude=./build --exclude=./app/build --exclude=./.gradle --exclude=./.kotlin --exclude=./local.properties \
-    --exclude=__pycache__ -cf - .) | tar -xf - -C "$dest" || return 1
-  for f in tsbridge.aar licenses-go.json; do cp "$src/build/tsbridge/$f" "$dest/build/tsbridge/$f" || return 1; done
+# shellcheck source=android-source.sh
+. "$LIB/android-source.sh"
+# android_env_source: load ANDROID_ENV, else PF_RELEASE_ANDROID_ENV, else ~/.local/pf286-android-env.sh when present.
+android_env_source() {
+  local env=${ANDROID_ENV:-${PF_RELEASE_ANDROID_ENV:-$HOME/.local/pf286-android-env.sh}}
+  [[ -f $env ]] || return 0
+  # shellcheck disable=SC1090
+  . "$env"
+}
+# android_rebuild_same_source SRC VERSION RELEASE_APK BUILD_LOG SAME_LOG [full|arm64]: rebuild SRC offline and compare its
+# arm64 debug APK with RELEASE_APK (full also builds x86_64 and runs same-source; dev versions pass pf.devVersion).
+android_rebuild_same_source() {
+  local src=$1 version=$2 release=$3 build_log=$4 same_log=$5 mode=${6:-full}
+  local rebuilt=$src/app/build/outputs/apk/debug/app-debug.apk smoke=$src/app/build/outputs/apk/redroid/app-redroid.apk
+  local prop=() kinds=() check=()
+  [[ $(node "$LIB/release-version.mjs" kind "$version" 2> /dev/null) == dev ]] && prop=(-Ppf.devVersion="$version")
+  if [[ $mode == full ]]; then
+    kinds=(:app:assembleDebug :app:assembleRedroid)
+    check=(same-source --release "$release" --rebuilt "$rebuilt" --smoke "$smoke")
+  else
+    kinds=(:app:assembleDebug)
+    check=(same-source-arm64 --release "$release" --rebuilt "$rebuilt")
+  fi
+  run_in "$src" "$build_log" ./gradlew --offline --no-daemon --console=plain -q "${kinds[@]}" "${prop[@]}" || return 1
+  run_to "$same_log" python3 -I "$LIB/smoke/android-smoke.py" "${check[@]}" || { [[ ! -f $same_log ]] || cat "$same_log"; return 1; }
+  dry || cat "$same_log"
+}
+# android_apk_gate APK CHECKER: run the APK's source check_apk_hooks.py --owner with the build-tools aapt2. Dry-run
+# aware: prints the command instead of running it.
+android_apk_gate() {
+  local apk=$1 checker=$2 bt
+  bt=$(android_build_tools)
+  # shellcheck disable=SC2016
+  if dry; then printf '    $ PATH=%s:$PATH python3 -I %s --owner %s\n' "$bt" "$checker" "$apk"; return 0; fi
+  [[ -x $bt/aapt2 ]] || { echo "找不到 aapt2（ANDROID_BUILD_TOOLS 或 ~/Android/Sdk/build-tools）" >&2; return 1; }
+  PATH="$bt:$PATH" python3 -I "$checker" --owner "$apk"
 }
 # arm64_runs IMAGE: an arm64 container of IMAGE (local; preflight passes the recorded arm64 host image) runs `uname -m`
 # and says aarch64, i.e. the Docker host emulates arm64 for the images, drill and export steps (A2: binfmt's

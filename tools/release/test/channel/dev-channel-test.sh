@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# dev-publish end to end against a fake VM: the five input files with their .sha256 and .content-digest sidecars,
-# the version read from them, content-based series selection (host group / Mac / Linux), native-envelope signing
-# (minClient from the tar, content digest from the sidecar), stage.mjs signing the Mac/Linux envelopes,
-# install-mac-dev.sh rendered only with the Mac series, the full stage -> rehearse -> publish-vm -> prune-vm pipeline
-# on channel dev, the all-unchanged refusal and no release state.
+# dev-publish end to end against a fake VM: the six input files (and Android source snapshot) with their .sha256 and
+# .content-digest sidecars, the version read from them, content-based series selection (host group / Mac / Linux /
+# Android), native-envelope signing (minClient from the tar, content digest from the sidecar), stage.mjs signing the
+# Mac/Linux/Android envelopes, Android pin/same-source/gate with the fixed Redroid skip, install-mac-dev.sh rendered
+# only with the Mac series, the full stage -> rehearse -> publish-vm -> prune-vm pipeline on channel dev, the
+# all-unchanged refusal and no release state.
 # Throwaway key, temp config, temp mirror/VM: no network, no real key, no real channel.
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -23,6 +24,7 @@ write_content_digest() {   # write_content_digest DIR FILE: rewrite FILE.content
     polyforge-host-*.tar) d=$(node "$KITDIR/lib/content-digest.mjs" native-host "$dir/$f") ;;
     Polyforge-*.dmg) d=$(node "$KITDIR/lib/content-digest.mjs" mac-app "$dir/$f" --dmg-tools "$T/dmgtools") ;;
     Polyforge-*.tar.gz) d=$(node "$KITDIR/lib/content-digest.mjs" linux-client "$dir/$f") ;;
+    polyforge-android-*.apk) d=$(node "$KITDIR/lib/content-digest.mjs" android "$dir/$f" "$dir/${f%-arm64.apk}-src.tar.gz") ;;
     *) echo "unknown fixture $f" >&2; return 1 ;;
   esac
   printf '%s  %s\n' "$d" "$f" > "$dir/$f.content-digest"
@@ -46,7 +48,24 @@ repack_file() {   # repack_file DIR VERSION linux|mac ASAR_ENTRY...
   rm -rf "$tmp"
 }
 
-mkdir -p "$T/bin" "$T/target" "$T/dmgtools" "$T/home"
+mkdir -p "$T/bin" "$T/target" "$T/dmgtools" "$T/home" "$T/bt"
+cat > "$T/bt/aapt2" <<'BT'
+#!/bin/sh
+for last; do :; done
+pkg=$(sed -n 's/^package=//p' "$last"); v=$(sed -n 's/^version=//p' "$last"); code=$(sed -n 's/^code=//p' "$last")
+echo "package: name='$pkg' versionCode='$code' versionName='$v'"
+echo "minSdkVersion:'26'"
+echo "native-code: 'arm64-v8a'"
+BT
+cat > "$T/bt/apksigner" <<'BT'
+#!/bin/sh
+for last; do :; done
+cert=$(sed -n 's/^cert=//p' "$last")
+echo "Signer #1 certificate DN: C=US, O=Android, CN=Android Debug"
+echo "Signer #1 certificate SHA-256 digest: $cert"
+BT
+chmod +x "$T/bt/aapt2" "$T/bt/apksigner"
+export ANDROID_BUILD_TOOLS=$T/bt
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
 openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem" 2> /dev/null
 chmod 600 "$T/key.pem"
@@ -178,6 +197,42 @@ make_mac() {   # make_mac DIR VERSION SEED
   (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
   write_content_digest "$dir" "$f"
 }
+make_android() {   # make_android DIR VERSION SEED: a debuggable dev APK fixture and its source snapshot
+  local dir=$1 v=$2 seed=$3 tmp apk snap cert code
+  cert=$(printf 'c%.0s' {1..64})
+  apk=polyforge-android-$v-arm64.apk
+  snap=polyforge-android-$v-src.tar.gz
+  tmp=$(mktemp -d)
+  mkdir -p "$tmp/android/app" "$tmp/android/build/tsbridge" "$tmp/android/e2e"
+  printf 'val minHost = "0.3.0-dev.26"\n' > "$tmp/android/app/build.gradle.kts"
+  printf 'aar\n' > "$tmp/android/build/tsbridge/tsbridge.aar" && printf '{}\n' > "$tmp/android/build/tsbridge/licenses-go.json"
+  printf 'seed=%s\n' "$seed" > "$tmp/android/variant.txt"
+  printf '%s\n' "$cert" > "$tmp/android/cert.txt"
+  printf 'import sys\nprint("PASS fake apk gate", sys.argv[-1])\n' > "$tmp/android/e2e/check_apk_hooks.py"
+  cat > "$tmp/android/gradlew" <<'GRADLEW'
+#!/bin/bash
+version=
+for a; do case $a in -Ppf.devVersion=*) version=${a#-Ppf.devVersion=} ;; esac; done
+seed=$(sed -n 's/^seed=//p' variant.txt); cert=$(cat cert.txt)
+d=${version#*-dev.}; d=${d%.*}; n=${version##*.}
+code=$(( 10#${d:2:6} * 100 + 10#$n ))
+mkdir -p app/build/outputs/apk/debug
+printf 'APKI\nversion=%s\npackage=dev.polyforge.android.dev\ncode=%s\nseed=%s\ncert=%s\n' "$version" "$code" "$seed" "$cert" > app/build/outputs/apk/debug/app-debug.apk
+GRADLEW
+  chmod +x "$tmp/android/gradlew"
+  tar -czf "$dir/$snap" -C "$tmp" android
+  rm -rf "$tmp"
+  if [[ $v == *-dev.* ]]; then
+    local d=${v#*-dev.} n=${v##*.}
+    d=${d%.*}
+    code=$(( 10#${d:2:6} * 100 + 10#$n ))
+  else
+    code=9
+  fi
+  printf 'APKI\nversion=%s\npackage=dev.polyforge.android.dev\ncode=%s\nseed=%s\ncert=%s\n' "$v" "$code" "$seed" "$cert" > "$dir/$apk"
+  (cd "$dir" && sha256sum "$apk") > "$dir/$apk.sha256"
+  write_content_digest "$dir" "$apk"
+}
 make_clients() {   # make_clients DIR VERSION MAC_SEED LINUX_SEED
   make_mac "$1" "$2" "$3"
   make_linux "$1" "$2" "$4"
@@ -187,6 +242,7 @@ make_input() {   # make_input DIR VERSION [SEED]
   rm -rf "$dir"; mkdir -p "$dir"
   make_host "$dir" "$v" "$seed"
   make_clients "$dir" "$v" "$seed" "$seed"
+  make_android "$dir" "$v" "$seed"
 }
 dev_release() {   # dev_release ARGS...
   env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
@@ -224,13 +280,18 @@ B=$T/bad-cd-lines; make_input "$B" "$v1"; printf '%s  x\n%s  y\n' "$(printf 'a%.
 blocked 'dev-publish：.content-digest 不是单行 → 拒绝' 'content-digest 必须恰好一行' dev_release --from "$B"
 B=$T/bad-cd-stale; make_input "$B" "$v1"; printf '%064d  Polyforge-%s-linux-amd64.tar.gz\n' 0 "$v1" > "$B/Polyforge-$v1-linux-amd64.tar.gz.content-digest"
 blocked 'dev-publish：侧车与重算的内容摘要不符 → 拒绝（不只看侧车）' '侧车过期' dev_release --from "$B"
+B=$T/bad-snap; make_input "$B" "$v1"; rm "$B/polyforge-android-$v1-src.tar.gz"
+blocked 'dev-publish：缺安卓源码快照 → 拒绝' "缺少 polyforge-android-.*-src\\.tar\\.gz" dev_release --from "$B"
+B=$T/bad-apk-cd; make_input "$B" "$v1"; printf '%064d  polyforge-android-%s-arm64.apk\n' 0 "$v1" > "$B/polyforge-android-$v1-arm64.apk.content-digest"
+blocked 'dev-publish：安卓 APK 侧车过期 → 拒绝（从快照与证书重算）' '侧车过期' dev_release --from "$B"
 
-ok 'dev-publish dry-run：列出签名/build，不建运行目录' bash -c '
+ok 'dev-publish dry-run：列出签名/build、安卓同源重建与固定跳过 Redroid 的原因，不建运行目录' bash -c '
   before=$(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l)
   out=$(env HOME="$2/home" RELEASE_SESSIONS="$2/sessions" RELEASE_RAW="$2/raw" RELEASE_RUN_LOCK="$2/run.lock" \
     RELEASE_STATE_DIR="$2/state" DIST_MAX_DISK_PCT=101 bash "$1/dev-release.sh" dev-publish --from "$2/in1" --dry-run 2>&1)
   rc=$?
   [[ $rc == 0 && $out == *"native-envelope.mjs sign"*"--channel dev "*"--min-client 0.3.0-rc.5 "* &&
+     $out == *"same-source-arm64"* && $out == *"本机无 binder/KVM"* &&
      $out == *"stage.mjs build"* && $out != *"--site-builder"* && $out == *"$3"* ]] &&
   (( $(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l) == before ))' _ "$KITDIR" "$T" "$v1"
 
@@ -248,7 +309,20 @@ ok 'v1：三个平台的 native-host 信封（channel dev、minClient 来自 tar
     python3 -I -c "import base64,json,re,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"channel\"]==\"dev\" and p[\"version\"]==sys.argv[2] and p[\"kind\"]==\"native-host\" and p[\"minClient\"]==\"0.3.0-rc.5\" and re.fullmatch(r\"[0-9a-f]{64}\", p[\"contentDigest\"])" "$1/dl/channels/dev/bundle/$p/manifest-$3.json" "$3" || exit 1
   done
   test -f "$1/dl/channels/dev/mac/Polyforge-$3-arm64.dmg" &&
-  test -f "$1/dl/channels/dev/linux-client/linux-amd64/Polyforge-$3-linux-amd64.tar.gz"' _ "$VMROOT" "$T" "$v1"
+  test -f "$1/dl/channels/dev/linux-client/linux-amd64/Polyforge-$3-linux-amd64.tar.gz" &&
+  ls "$1/dl/channels/dev/android/polyforge-android-$3+"*.apk > /dev/null' _ "$VMROOT" "$T" "$v1"
+ok 'v1：android 信封（channel dev、versionName/versionCode、contentDigest、debug 签名）与 APK 上线' bash -c '
+  python3 -I - "$1" "$2" "$3" "$4" <<"PY"
+import base64, json, re, sys
+root, v, digest, min_host = sys.argv[1:]
+p = json.loads(base64.b64decode(json.load(open(f"{root}/dl/channels/dev/android/manifest-{v}.json"))["payload"]))
+assert p["kind"] == "android-apk" and p["channel"] == "dev" and p["version"] == v and p["contentDigest"] == digest
+assert p["versionName"] == v and p["signing"] == "debug" and p["minHost"] == min_host
+assert re.fullmatch(r"polyforge-android-" + re.escape(v) + r"\+[0-9]+-arm64\.apk", p["file"])
+PY' _ "$VMROOT" "$v1" "$(cut -d' ' -f1 "$T/in1/polyforge-android-$v1-arm64.apk.content-digest")" 0.3.0-dev.26
+ok 'v1：dev-publish 的 stage 日志有固定跳过 Redroid 的原因行，APK 安全门已运行' bash -c '
+  log="$1/raw/$(basename "$2")/steps/01-stage.log"
+  grep -q "本机无 binder/KVM" "$log" && grep -q "PASS fake apk gate" "$log"' _ "$T" "$R1"
 ok 'v1：mac 信封只含 DMG（file=dmg，无 dmg/zip 字段）；Linux 信封 platform linux/amd64；index 是 dev' bash -c '
   python3 -I - "$1" "$2" <<"PY"
 import base64, json, sys
@@ -485,6 +559,54 @@ ok 'live 缺 digest：Mac 到 v8 且带 contentDigest，主机留 v4、Linux 留
   jq -e --arg v "$3" \
     "(.pointers | keys | all(startswith(\"dl/channels/dev/mac/\") or . == \"dl/channels/dev/index.json\" or . == \"site/install-mac-dev.sh\")) and
      (.files | keys | all(startswith(\"dl/channels/dev/mac/\")))" "$2/channel/plan.json" > /dev/null' _ "$VMROOT" "$R8" "$v8" "$v4" "$v6" "$v8_digest"
+
+v9=0.3.0-dev.$today.9
+make_input "$T/in9" "$v9" seed2
+make_host "$T/in9" "$v9" host4
+make_mac "$T/in9" "$v9" mac5
+make_linux "$T/in9" "$v9" linux6
+make_android "$T/in9" "$v9" seed9
+install_sha8=$(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1)
+ok 'android-only v9：只发安卓系列，不碰 install-mac-dev.sh' dev_release --from "$T/in9"
+R9=$(for d in "$T/sessions"/*-286-dev-"$today"-9-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+v9_date=${v9#*-dev.}; v9_date=${v9_date%.*}; v9_N=${v9##*.}
+v9_code=$(( 10#${v9_date:2:6} * 100 + 10#$v9_N ))
+v9_digest=$(cut -d' ' -f1 "$T/in9/polyforge-android-$v9-arm64.apk.content-digest")
+ok 'android-only v9：android 到 v9 且带 contentDigest，主机/Mac/Linux 留旧版，只上传 android' bash -c '
+  android=$1/dl/channels/dev/android/manifest.json
+  [[ $(jq -r .payload "$android" | base64 -d | jq -r .version) == "$3" ]] &&
+  [[ $(jq -r .payload "$android" | base64 -d | jq -r .contentDigest) == "$9" ]] &&
+  [[ $(jq -r .payload "$android" | base64 -d | jq -r .versionName) == "$3" ]] &&
+  [[ $(jq -r .payload "$android" | base64 -d | jq -r .versionCode) == "$6" ]] &&
+  [[ $(jq -r .payload "$android" | base64 -d | jq -r .file) == "polyforge-android-$3+$6-arm64.apk" ]] &&
+  test -f "$1/dl/channels/dev/android/polyforge-android-$3+$6-arm64.apk" &&
+  [[ $(cat "$1/latest/dev/android") == "polyforge-android-$3+$6-arm64.apk" ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/bundle/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$4" ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/mac/manifest.json" | base64 -d | jq -r .version) == "$5" ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/linux-client/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$7" ]] &&
+  [[ $(sha256sum "$1/site/install-mac-dev.sh" | cut -d" " -f1) == "$8" ]] &&
+  jq -e --arg v "$3" --arg h "$4" --arg m "$5" --arg l "$7" \
+    ".live.android == \$v and .live.mac == \$m and .live[\"bundle/linux-amd64\"] == \$h and .live[\"linux-client/linux-amd64\"] == \$l" "$2/channel/plan.json" > /dev/null &&
+  jq -e --arg v "$3" \
+    "(.pointers | keys | all(startswith(\"dl/channels/dev/android/\") or . == \"dl/channels/dev/index.json\")) and
+     (.files | keys | all(startswith(\"dl/channels/dev/android/\")))" "$2/channel/plan.json" > /dev/null &&
+  ! grep -q "install-mac-dev.sh" "$2/channel/post-check.txt" &&
+  grep -q "/channels/dev/android/" "$2/channel/post-check.txt" &&
+  ! grep -Eq "/channels/dev/(bundle|mac|linux-client)/" "$2/channel/post-check.txt"' \
+  _ "$VMROOT" "$R9" "$v9" "$v4" "$v8" "$v9_code" "$v6" "$install_sha8" "$v9_digest"
+
+v10=0.3.0-dev.$today.10
+B=$T/bad-pkg; make_input "$B" "$v10" seed10
+apk=polyforge-android-$v10-arm64.apk
+sed -i 's/^package=.*/package=dev.polyforge.android/' "$B/$apk"
+(cd "$B" && sha256sum "$apk") > "$B/$apk.sha256"
+blocked 'dev-publish：APK 包名不是 dev 包 → 拒绝' '包名是 dev\.polyforge\.android' dev_release --from "$B"
+B=$T/bad-vname; make_input "$B" "$v10" seed10
+sed -i "s/^version=.*/version=0.3.0-dev.$today.9/" "$B/$apk"
+(cd "$B" && sha256sum "$apk") > "$B/$apk.sha256"
+blocked 'dev-publish：APK versionName 与发布版本不符 → 拒绝' 'versionName 是 0\.3\.0-dev\..*9，应为' dev_release --from "$B"
+ok '被拒的安卓发布没有改 android 指针（仍是 v9）' bash -c '
+  [[ $(jq -r .payload "$1/dl/channels/dev/android/manifest.json" | base64 -d | jq -r .version) == "$2" ]]' _ "$VMROOT" "$v9"
 
 printf '\ndev-channel-test：通过 %d 失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

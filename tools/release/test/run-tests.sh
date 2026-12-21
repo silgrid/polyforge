@@ -122,6 +122,29 @@ DBH=$T/dev-build-home
 mkdir -p "$DBH"
 no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
 no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
+no 'dev-build.sh android：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" android --version 0.3.0-rc.5
+DBA=$T/devbuild-android; DBA_LOG=$T/devbuild-android.log
+mkdir -p "$DBA/tools/release/lib" "$DBA/packages/contract/src" "$DBA/apps/android/app" "$DBA/bt"
+cp "$KIT/../dev-build.sh" "$DBA/tools/"; cp "$LIB/content-digest.mjs" "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$LIB/android-source.sh" "$DBA/tools/release/lib/"
+cp "$REPO/packages/contract/src/release-order.mjs" "$DBA/packages/contract/src/"
+printf 'val minHost = "0.3.0-dev.26"\n// versionName = devBuild?.versionName ?: "0.3.0-rc.2"\n' > "$DBA/apps/android/app/build.gradle.kts"
+printf '#!/bin/sh\necho aar >> "$BUILD_LOG"\nmkdir -p build/tsbridge\nprintf "aar\\n" > build/tsbridge/tsbridge.aar\nprintf "{}\\n" > build/tsbridge/licenses-go.json\n' > "$DBA/apps/android/build-aar.sh"
+printf '#!/bin/sh\necho "gradlew $*" >> "$BUILD_LOG"\nmkdir -p app/build/outputs/apk/debug\nprintf "APK %%s\\n" "$*" > app/build/outputs/apk/debug/app-debug.apk\n' > "$DBA/apps/android/gradlew"
+chmod +x "$DBA/apps/android/build-aar.sh" "$DBA/apps/android/gradlew"
+printf '#!/bin/sh\nfor last; do :; done\necho "Signer #1 certificate SHA-256 digest: %s"\n' "$(printf 'c%.0s' {1..64})" > "$DBA/bt/apksigner"
+chmod +x "$DBA/bt/apksigner"
+ok 'dev-build.sh android：先 build-aar，同一 pf.devVersion 跑单测与 assemble，产出 APK、两个侧车与源码快照' bash -c '
+  v=$5; dl=$1/.polyforge/dev-builds/android; out=$(env HOME="$1" BUILD_LOG="$2" ANDROID_BUILD_TOOLS="$3" bash "$4/tools/dev-build.sh" android --version "$v" 2>&1) || { echo "$out"; exit 1; }
+  apk=polyforge-android-$v-arm64.apk; snap=polyforge-android-$v-src.tar.gz
+  [[ $out == *"$dl/$apk"* ]] && test -f "$dl/$apk" && test -f "$dl/$apk.sha256" && test -f "$dl/$apk.content-digest" && test -f "$dl/$snap" &&
+  [[ $(head -n 1 "$2") == aar ]] && grep -q "gradlew .*-Ppf.devVersion=$v :app:testDebugUnitTest :app:assembleDebug" "$2" &&
+  [[ $(head -n 1 "$dl/$apk.content-digest") == "$(ANDROID_BUILD_TOOLS="$3" node "$4/tools/release/lib/content-digest.mjs" android "$dl/$apk" "$dl/$snap")  $apk" ]] &&
+  [[ $(cut -d " " -f1 "$dl/$apk.sha256") == "$(sha256sum "$dl/$apk" | cut -d " " -f1)" ]] &&
+  tar -tzf "$dl/$snap" | grep -q "^android/build/tsbridge/tsbridge.aar$" &&
+  ! tar -tzf "$dl/$snap" | grep -q "^android/app/build/"' _ "$DBA" "$DBA_LOG" "$DBA/bt" "$DBA" 0.3.0-dev.20261217.9
+ok 'dev-build.sh android：缺省版本取当天开发频道下一个号（读不到从 1 起）' bash -c '
+  v="0.3.0-dev.$(date -u +%Y%m%d).1"; out=$(env HOME="$1" BUILD_LOG="$2" ANDROID_BUILD_TOOLS="$3" PF_DEV_CHANNEL_ORIGIN=http://127.0.0.1:9 bash "$4/tools/dev-build.sh" android 2>&1) || { echo "$out"; exit 1; }
+  [[ $out == *"$1/.polyforge/dev-builds/android/polyforge-android-$v-arm64.apk"* ]]' _ "$DBA" "$T/devbuild-android-default.log" "$DBA/bt" "$DBA"
 DB=$T/devbuild-clean; mkdir -p "$DB/tools/release/lib" "$DB/packages/contract/src" "$DB/apps/desktop" "$DB/node_modules/ssh2/build"
 cp "$KIT/../dev-build.sh" "$DB/tools/"; cp "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$LIB/content-digest.mjs" "$DB/tools/release/lib/"
 cp "$REPO/packages/contract/src/release-order.mjs" "$DB/packages/contract/src/"
@@ -283,6 +306,7 @@ ok 'host、full：pf → aihub → package → bundle-check → host-smoke（共
 eq 'stage_kinds host' 'native-host aihub' stage_kinds host
 eq 'stage_kinds client' 'mac linux-client android' stage_kinds client
 eq 'stage_kinds full' 'native-host aihub mac linux-client android' stage_kinds full
+eq 'stage_kinds dev-publish' 'native-host mac linux-client android' stage_kinds dev-publish
 no 'stage_kinds：未知模式' stage_kinds site
 eq 'keep_going_step：只有两个冒烟' 'host-smoke android-smoke' bash -c '. "$1"; for s in $(plan_for full); do keep_going_step "$s" && printf "%s " "$s"; done | sed "s/ $//"' _ "$LIB/common.sh"
 eq 'PLATFORMS：三个平台的主机 Bundle' 'linux-amd64 linux-arm64 darwin-arm64' echo "${PLATFORMS[*]}"
@@ -349,16 +373,23 @@ no 'dev_input_sidecar：侧车缺了拒绝' dev_input_sidecar "$DS/in" Polyforge
 printf 'garbage\n' > "$DS/in/Polyforge-0.3.0-dev.20261217.7-linux-amd64.tar.gz.content-digest"
 no 'dev_input_sidecar：格式不对拒绝' dev_input_sidecar "$DS/in" Polyforge-0.3.0-dev.20261217.7-linux-amd64.tar.gz
 for f in $(dev_input_files 0.3.0-dev.20261217.7); do printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/in/$f.content-digest"; done
-for s in mac linux-client/linux-amd64 bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live" "$s" "$(printf 'a%.0s' {1..64})"; done
+eq 'dev_input_files：含 android APK' polyforge-android-0.3.0-dev.20261217.7-arm64.apk \
+  bash -c '. "$1"; dev_input_files 0.3.0-dev.20261217.7 | tail -n 1' _ "$LIB/common.sh"
+for s in mac linux-client/linux-amd64 android bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live" "$s" "$(printf 'a%.0s' {1..64})"; done
 eq 'dev_selected_series：内容全同 → 空（不发布）' '' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
 live_dev "$DS/live" mac "$(printf 'b%.0s' {1..64})"
 eq 'dev_selected_series：Mac 变化 → mac' 'mac' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
 live_dev "$DS/live" mac
 eq 'dev_selected_series：live 缺 contentDigest 视为有变化' 'mac' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" mac "$(printf 'a%.0s' {1..64})"
+rm "$DS/live/dl/channels/dev/android/manifest.json"
+eq 'dev_selected_series：首轮线上无 android manifest → android' 'android' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" android "$(printf 'a%.0s' {1..64})"
 live_dev "$DS/live" linux-client/linux-amd64 "$(printf 'b%.0s' {1..64})"
-eq 'dev_selected_series：Mac 缺摘要且 Linux 不同 → mac linux-client' 'mac linux-client' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+eq 'dev_selected_series：Linux 变化 → linux-client' 'linux-client' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" linux-client/linux-amd64 "$(printf 'a%.0s' {1..64})"
 live_dev "$DS/live" bundle/linux-arm64 "$(printf 'b%.0s' {1..64})"
-eq 'dev_selected_series：主机任一平台不同 → 主机整组 native-host' 'native-host mac linux-client' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+eq 'dev_selected_series：主机任一平台不同 → 主机整组 native-host' 'native-host' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
 ok 'dl-block.caddy 的 latest 路由与 latest_alias 认的系列一致' bash -c '
   got=$(grep -o "^	import latest [a-z]* [a-z/0-9-]*" "$1" | awk "{print \$3 \"/\" \$4}" | LC_ALL=C sort | tr "\n" " ")
@@ -1191,6 +1222,12 @@ eq 'android-pin.sh → android_item 的 payload 带 minHost' 0.3.0-dev.26 \
   env RELEASE_ARTIFACTS="$MH/art" bash -c '. "$1"; android_item 0.3.0-dev.27 | jq -r .payload.minHost' _ "$LIB/common.sh"
 ok 'android-pin.sh：同一 APK 再 pin（不带源码）→ 保留原记录与 minHost' bash -c '
   "${@:2}" > /dev/null && [[ $(jq -r .minHost "$1/art/android/0.3.0-dev.27/android.json") == 0.3.0-dev.26 ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-dev.27 "$MHSHA"
+AR_SHA=$(sha256sum "$MH/art/android/0.3.0-dev.27/android-src.tar.gz" | cut -d' ' -f1)
+AR_INODE=$(stat -c %i "$MH/art/android/0.3.0-dev.27/android-src.tar.gz")
+ok 'android-pin.sh：同一 APK 与源码再 pin（--resume stage 重入）→ 保留已有源码存档' env AR_SHA="$AR_SHA" AR_INODE="$AR_INODE" bash -c '
+  "${@:2}" > /dev/null && f=$1/art/android/0.3.0-dev.27/android-src.tar.gz &&
+  [[ $(sha256sum "$f" | cut -d " " -f1) == "$AR_SHA" && $(stat -c %i "$f") == "$AR_INODE" &&
+     $(jq -r .sourceSha256 "$1/art/android/0.3.0-dev.27/android.json") == "$AR_SHA" ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-dev.27 "$MHSHA" "$MH/good"
 no 'android-pin.sh：源码目录没有 val minHost → 拒绝' "${PIN[@]}" "$MH/app.apk" 0.3.0-dev.28 "$MHSHA" "$MH/none"
 ok 'android-pin.sh：minHost 读不出时什么都不写' test ! -e "$MH/art/android/0.3.0-dev.28"
 ok 'android-pin.sh：不带源码目录 → 没有 minHost（主页不显示主机要求）' bash -c '
@@ -1640,7 +1677,7 @@ FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
-cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$FKK/lib/"
+cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$LIB/android-source.sh" "$FKK/lib/"
 mkdir -p "$FKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$FKR/packages/contract/src/"
 mkdir -p "$FKR/tools/release/lib" "$FKR/.polyforge" && cp "$REPO/tools/release/lib/env-fingerprint.sh" "$FKR/tools/release/lib/"
 echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
@@ -1736,18 +1773,24 @@ tar -czf "$FK/from/Polyforge-$v90-linux-amd64.tar.gz" -C "$lt" 0.3.0-dev
 mt=$(mktemp -d); mkdir -p "$mt/Polyforge Dev.app/Contents/Resources"
 printf '<plist/>\n' > "$mt/Polyforge Dev.app/Contents/Info.plist"; printf 'asar\n' > "$mt/Polyforge Dev.app/Contents/Resources/app.asar"
 tar -cf "$FK/from/Polyforge-$v90-arm64.dmg" -C "$mt" "Polyforge Dev.app"
-rm -rf "$ht" "$lt" "$mt"
+printf 'apk\n' > "$FK/from/polyforge-android-$v90-arm64.apk"
+at=$(mktemp -d); mkdir -p "$at/android/app" "$at/android/build/tsbridge"
+printf 'val minHost = "0.3.0-dev.26"\n' > "$at/android/app/build.gradle.kts"
+printf 'aar\n' > "$at/android/build/tsbridge/tsbridge.aar"; printf '{}\n' > "$at/android/build/tsbridge/licenses-go.json"
+tar -czf "$FK/from/polyforge-android-$v90-src.tar.gz" -C "$at" android
+rm -rf "$ht" "$lt" "$mt" "$at"
 for f in $(dev_input_files "$v90"); do
   (cd "$FK/from" && sha256sum "$f") > "$FK/from/$f.sha256"
   case $f in
     polyforge-host-*.tar) d=$(node "$LIB/content-digest.mjs" native-host "$FK/from/$f") ;;
     Polyforge-*.dmg) d=$(node "$LIB/content-digest.mjs" mac-app "$FK/from/$f" --dmg-tools "$FK/dmgtools") ;;
+    polyforge-android-*.apk) d=$(ANDROID_BUILD_TOOLS="$DBA/bt" node "$LIB/content-digest.mjs" android "$FK/from/$f" "$FK/from/polyforge-android-$v90-src.tar.gz") ;;
     *) d=$(node "$LIB/content-digest.mjs" linux-client "$FK/from/$f") ;;
   esac
   printf '%s  %s\n' "$d" "$f" > "$FK/from/$f.content-digest"
 done
 echo 1 > "$FK/rc/stage"
-FK_RC=$(env PF_DMG_TOOLS="$FK/dmgtools" RELEASE_SESSIONS="$FK/s-dp" RELEASE_RAW="$FK/r-dp" RELEASE_STATE_DIR="$FK/state" RELEASE_RUN_LOCK="$FK/lock" \
+FK_RC=$(env PF_DMG_TOOLS="$FK/dmgtools" ANDROID_BUILD_TOOLS="$DBA/bt" RELEASE_SESSIONS="$FK/s-dp" RELEASE_RAW="$FK/r-dp" RELEASE_STATE_DIR="$FK/state" RELEASE_RUN_LOCK="$FK/lock" \
   RELEASE_WATCH_TICK=0.1 RELEASE_WATCH_GRACE=1 bash "$FKK/dev-release.sh" dev-publish --from "$FK/from" > "$FK/dp.out" 2>&1; echo $?)
 ok 'dev-release.sh（假 kit）：dev-publish 失败后的续跑命令用 --from 与 --resume，不带 --version' bash -c '
   [[ $1 == 1 ]] && grep -q -- "--from $2/from --resume stage" "$2/dp.out" && ! grep -q -- "--version" "$2/dp.out"' _ "$FK_RC" "$FK"
@@ -1794,7 +1837,7 @@ RK=$T/rk
 RKR=$RK/repo
 RKK=$RKR/tools/release
 mkdir -p "$RKK/lib/steps" "$RK/rc" "$RK/state" "$RK/artifacts/base" "$RKR/apps" "$RKR/.polyforge"
-cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$RKK/lib/"
+cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$LIB/android-source.sh" "$RKK/lib/"
 mkdir -p "$RKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$RKR/packages/contract/src/"
 cp "$KIT/../../.polyforge/rehearse.sh" "$RKR/.polyforge/"
 printf 'LAST_VERSION=0.3.0-dev.89\n' > "$RK/state/last-release.env"

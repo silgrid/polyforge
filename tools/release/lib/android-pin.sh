@@ -56,13 +56,17 @@ else
   say "已存档：$dir/$file"
 fi
 if [[ -n $tree ]]; then
-  [[ ! -e $dir/android-src.tar.gz ]] || die "$dir 已有源码存档（不覆盖）"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   android_snapshot "$tree" "$tmp/android" || die "源码快照失败：$tree"
-  tar -czf "$dir/android-src.tar.gz" -C "$tmp" android
-  chmod 0444 "$dir/android-src.tar.gz"
-  jq --arg s "$(sha256sum "$dir/android-src.tar.gz" | cut -d ' ' -f1)" --arg t "$tree" --arg m "$min_host" '.sourceSha256 = $s | .sourceTree = $t | .minHost = $m' \
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$tmp" -cf - android | gzip -n > "$tmp/android-src.tar.gz"
+  new_sha=$(sha256sum "$tmp/android-src.tar.gz" | cut -d ' ' -f1)
+  if [[ -e $dir/android-src.tar.gz ]]; then
+    [[ $(sha256sum "$dir/android-src.tar.gz" | cut -d ' ' -f1) == "$new_sha" ]] || die "$dir 已有另一个源码存档（不覆盖）"
+  else
+    install -m 0444 "$tmp/android-src.tar.gz" "$dir/android-src.tar.gz"
+  fi
+  jq --arg s "$new_sha" --arg t "$tree" --arg m "$min_host" '.sourceSha256 = $s | .sourceTree = $t | .minHost = $m' \
     "$dir/android.json" > "$tmp/a.json" && install -m 0644 "$tmp/a.json" "$dir/android.json"
   say "源码已存档：$dir/android-src.tar.gz（android-smoke 用它重建并核对发布 APK）"
 fi

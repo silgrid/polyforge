@@ -202,8 +202,10 @@ A tracked host upgrade refreshes this host's own page automatically once it comm
   environment › Developer tools copies. `~/.local` lives on the host's state
   volume and `~/.local/bin` comes first on the `PATH` of the host's
   terminals, sessions and work-item steps.
-- **The Android app (dev channel).** The home page's dev-channel section
-  offers the Android app (arm64, Android 8.0 and later). Pair it from
+- **The Android app (dev channel).** The Android app (arm64, Android 8.0
+  and later) is published on the dev channel at
+  [channels/dev/android/latest](https://dl.polyforge.silgrid.ai/channels/dev/android/latest);
+  the home page does not offer it. Pair it from
   Settings › Host › Remote access › Phones by scanning the QR code in the
   app: a remote host's code carries its certificate's fingerprint, which
   the app checks and then trusts for that host alone; a Mac local host is

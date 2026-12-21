@@ -3,12 +3,14 @@
 // version with unchanged content has the same digest. Only paths, types, permission bits, symlink targets and file
 // bytes count; container metadata (tar order/mtime/owner/pax, DMG/HFS+ timestamps, gzip header) and the version stamps
 // (release.json, pf.mjs/station.mjs version and commit literals, Mach-O code signature tail, CodeResources) do not.
-// mac-app reuses client-package-check.mjs's extractDmg/walk so there is one DMG extraction.
-// CLI: node content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR]
+// mac-app reuses client-package-check.mjs's extractDmg/walk so there is one DMG extraction. android digests the source
+// snapshot (from android_snapshot) plus the signing certificate, never the APK's manifest or dex (which embed version).
+// CLI: node content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] |
+//                              android APK SNAPSHOT
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { extractDmg, walk } from './client-package-check.mjs';
@@ -78,8 +80,8 @@ function treeEntries(root, transform, skip = () => false) {
   return out;
 }
 
-function digestOf(series, entries) {
-  return sha256(Buffer.from(canonicalJson({ schema: 1, series, entries })));
+function digestOf(series, entries, extra = {}) {
+  return sha256(Buffer.from(canonicalJson({ schema: 1, series, ...extra, entries })));
 }
 
 function hostRelease(data) {
@@ -203,6 +205,46 @@ export function macAppDigest(dmg, { dmgTools = '' } = {}) {
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
+function buildTool(name) {
+  if (process.env.ANDROID_BUILD_TOOLS) return join(process.env.ANDROID_BUILD_TOOLS, name);
+  const base = join(process.env.HOME ?? homedir(), 'Android', 'Sdk', 'build-tools');
+  if (existsSync(base)) {
+    const dirs = readdirSync(base).filter(entry => statSync(join(base, entry)).isDirectory())
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (dirs.length) return join(base, dirs.at(-1), name);
+  }
+  return name;
+}
+
+function androidCertSha256(apk) {
+  let out;
+  try { out = execFileSync(buildTool('apksigner'), ['verify', '--print-certs', apk], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (error) { throw new Error(`apksigner failed on ${basename(apk)}: ${message(error)}`); }
+  const match = /^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$/m.exec(out);
+  if (!match) throw new Error('apksigner printed no signing certificate');
+  return match[1];
+}
+
+function androidSnapshotRoot(source, work) {
+  if (lstatSync(source).isDirectory()) return source;
+  const tree = join(work, 'tree');
+  mkdirSync(tree);
+  try { execFileSync('tar', ['-xzf', source, '-C', tree, '--no-same-owner'], { stdio: ['ignore', 'ignore', 'pipe'] }); }
+  catch (error) { throw new Error(`unreadable source snapshot ${basename(source)}: ${message(error)}`); }
+  const names = readdirSync(tree);
+  return names.length === 1 && statSync(join(tree, names[0])).isDirectory() ? join(tree, names[0]) : tree;
+}
+
+/** Content digest of an Android APK's source snapshot (every file and mode, AAR included) plus its signing certificate. */
+export function androidDigest(apk, source) {
+  const work = mkdtempSync(join(tmpdir(), 'pf-digest-android-'));
+  try {
+    const certSha256 = androidCertSha256(apk);
+    const entries = treeEntries(androidSnapshotRoot(source, work));
+    return digestOf('android', entries, { certSha256 });
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
 function main(args) {
   let parsed;
   try {
@@ -211,9 +253,10 @@ function main(args) {
     console.error(`content-digest: ${message(error)}`);
     return 2;
   }
-  const [series, file] = parsed.positionals;
-  if (!file || parsed.positionals.length !== 2) {
-    console.error('usage: content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR]');
+  const [series, file, source] = parsed.positionals;
+  const arity = series === 'android' ? 3 : 2;
+  if (!file || parsed.positionals.length !== arity) {
+    console.error('usage: content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] | android APK SNAPSHOT');
     return 2;
   }
   try {
@@ -221,6 +264,7 @@ function main(args) {
     if (series === 'native-host') digest = hostTarDigest(file);
     else if (series === 'linux-client') digest = linuxClientDigest(file);
     else if (series === 'mac-app') digest = macAppDigest(file, { dmgTools: parsed.values['dmg-tools'] });
+    else if (series === 'android') digest = androidDigest(file, source);
     else {
       console.error(`content-digest: unknown series ${series}`);
       return 2;

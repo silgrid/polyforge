@@ -447,8 +447,10 @@ a switch only moves forward (an update is taken when the chosen channel's
 latest is newer than what runs, never a downgrade).
 `tools/release/dev-release.sh --channel release|rc|dev` publishes to any of
 them; only the target directory differs (`--channel` has no default; the
-home page is <https://polyforge.silgrid.ai>, with one download section per
-channel). Every version the run accepts and the order it checks against what
+home page is <https://polyforge.silgrid.ai>, with download sections for
+`release` and `rc` only; the dev channel, including its Android APK at
+`https://dl.polyforge.silgrid.ai/channels/dev/android/latest`, is not shown
+on the home page). Every version the run accepts and the order it checks against what
 is live follow the release order above: `0.3.0-rc.N`, a development build
 `0.3.0-rc.N.dev.M` (before `0.3.0-rc.N`), `0.3.0`.
 One run publishes one commit: the HEAD of a dedicated release worktree,
@@ -534,24 +536,6 @@ confirmed plan. For a target from v0.3.0-dev.30 on, the plan also names the
 AIHub's own snapshots under `<data>/backups` that the next backup would
 remove (the AIHub keeps the newest `--backup-keep`, default 3); the deploy
 itself takes and removes none.
-
-The home page shows the dev channel's entry only to a visitor whose key
-hashes to a line of the VM's developer list,
-`/etc/polyforge/site/dev-channel-hashes` (apps/site/README.md). The list is
-the members of the `polyforge` project on the public AIHub: the sha256
-(`key_hash`) of each member's unrevoked api keys, exported by the
-admin-only `GET /api/v1/projects/{id}/key-hashes`. The release machine's
-`tools/release/vm/refresh-dev-list.sh` exports it and writes it through
-the VM's `pf-dev-hashes`, the forced command of a key whose only power is
-replacing that one root-owned file (each line 64 lowercase hex digits, a
-size cap, an atomic rename; any refusal or failure leaves the old list);
-the publishing account still cannot write it. `publish-vm` runs the
-refresh once after every publish to `release`, `rc` or `dev`; run it by
-hand after a member joins or leaves or a key is revoked. A failed refresh
-fails `publish-vm` without undoing the publish, and resuming `publish-vm`
-then retries only the refresh. Setup and boundaries:
-[tools/release/vm/PROVISION.md](../../tools/release/vm/PROVISION.md),
-"Developer list".
 
 ## The test gate
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { canonicalJson, hostTarDigest, linuxClientDigest, macAppDigest, machoCodePrefix } from '../lib/content-digest.mjs';
+import { androidDigest, canonicalJson, hostTarDigest, linuxClientDigest, macAppDigest, machoCodePrefix } from '../lib/content-digest.mjs';
 
 const cli = fileURLToPath(new URL('../lib/content-digest.mjs', import.meta.url));
 const hex64 = /^[0-9a-f]{64}$/;
@@ -200,6 +200,51 @@ test('Mach-O prefix strips the code signature of fat binaries too', () => {
   };
   assert.deepEqual(machoCodePrefix(fat(sliceA)), machoCodePrefix(fat(sliceB)));
   assert.notDeepEqual(machoCodePrefix(fat(sliceA)), machoCodePrefix(fat(macho(2, 'tail-a'))));
+});
+
+function fakeApksigner(root) {
+  const dir = makeDir(root, 'build-tools-36.1.0');
+  put(dir, 'apksigner', '#!/bin/sh\nfor last; do :; done\ncert=$(sed -n "s/^cert=//p" "$last")\necho "Signer #1 certificate SHA-256 digest: $cert"\n', 0o755);
+  return dir;
+}
+
+function androidTree(root, { extra = '', mode = 0o644 } = {}) {
+  const dir = makeDir(root, 'android');
+  makeDir(dir, 'app');
+  makeDir(dir, 'build/tsbridge');
+  put(dir, 'app/build.gradle.kts', 'val minHost = "0.3.0-dev.26"\n');
+  put(dir, 'build/tsbridge/tsbridge.aar', 'aar bytes\n');
+  put(dir, 'variant.txt', `seed ${extra}\n`, mode);
+  return dir;
+}
+
+test('android digest tracks the source snapshot and certificate but not snapshot container metadata', t => {
+  const root = temp(t);
+  const tools = fakeApksigner(root);
+  const cert = 'c'.repeat(64), other = 'd'.repeat(64);
+  const apk = put(root, 'a.apk', `cert=${cert}\n`);
+  const apkOther = put(root, 'c.apk', `cert=${other}\n`);
+  const treeA = androidTree(join(root, 'ta'));
+  const treeB = androidTree(join(root, 'tb'));
+  const tarA = join(root, 'snap-a.tar.gz'), tarB = join(root, 'snap-b.tar.gz');
+  execFileSync('bash', ['-c', 'tar --sort=name --mtime=@1000 --owner=0 --group=0 -C "$1" -cf - android | gzip -n > "$2"', '_', dirname(treeA), tarA]);
+  const orderB = ['android/variant.txt', 'android/build/tsbridge/tsbridge.aar', 'android/build/tsbridge', 'android/build',
+    'android/app/build.gradle.kts', 'android/app', 'android'];
+  tarOf(root, dirname(treeB), tarB, { order: orderB, mtime: '@2000' });
+  execFileSync('bash', ['-c', 'gzip -n -c "$1" > "$2"', '_', tarB, tarB + '.gz']);
+  const old = process.env.ANDROID_BUILD_TOOLS;
+  t.after(() => { if (old === undefined) delete process.env.ANDROID_BUILD_TOOLS; else process.env.ANDROID_BUILD_TOOLS = old; });
+  process.env.ANDROID_BUILD_TOOLS = tools;
+  const dirDigest = androidDigest(apk, treeA);
+  assert.match(dirDigest, hex64);
+  assert.equal(androidDigest(apk, tarA), dirDigest);
+  assert.equal(androidDigest(apk, tarB + '.gz'), dirDigest);
+  assert.notEqual(androidDigest(apkOther, treeA), dirDigest);
+  assert.notEqual(androidDigest(apk, androidTree(join(root, 'tc'), { extra: 'changed' })), dirDigest);
+  assert.notEqual(androidDigest(apk, androidTree(join(root, 'td'), { mode: 0o755 })), dirDigest);
+  const cliRun = spawnSync(process.execPath, [cli, 'android', apk, tarA], { encoding: 'utf8', env: { ...process.env } });
+  assert.equal(cliRun.status, 0, cliRun.stderr);
+  assert.equal(cliRun.stdout, `${dirDigest}\n`);
 });
 
 test('CLI prints the digest, overlaps the module API and refuses bad input', t => {

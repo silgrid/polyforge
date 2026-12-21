@@ -149,10 +149,12 @@ if [[ ${MODE:-} == dev-publish ]]; then
   ENVELOPE_MJS=${ENVELOPE_MJS:-$LIB/envelope.mjs}
   SITE_TEMPLATE=$APPS/site/install-mac-dev.sh
   SEGFETCH=$APPS/site/segfetch.sh
+  apk=$FROM/$(dev_android_apk "$VERSION")
+  say 'android：dev-publish 固定不跑 Redroid 冒烟（本机无 binder/KVM），只做同源重建比对与 APK 安全门'
   if dry; then
     selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client 均与线上一致），拒绝发布'
-    note "dev-publish：内容有变化的系列 $selected；输入 $FROM 的 5 件（各带 .sha256 与 .content-digest）"
+    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android 均与线上一致），拒绝发布'
+    note "dev-publish：内容有变化的系列 $selected；输入 $FROM 的 6 件（各带 .sha256 与 .content-digest）和 Android 源码快照"
     if [[ " $selected " == *" native-host "* ]]; then
       note "签 3 个 native-host 信封（channel dev，minClient 取自 tar 的 .release.json，content-digest 取自侧车）"
       for platform in "${PLATFORMS[@]}"; do
@@ -176,6 +178,11 @@ if [[ ${MODE:-} == dev-publish ]]; then
     if [[ " $selected " == *" linux-client "* ]]; then
       note "Linux 客户端 $FROM/Polyforge-$VERSION-linux-amd64.tar.gz 随本次上传"
     fi
+    if [[ " $selected " == *" android "* ]]; then
+      note "安卓 APK：校验包名 dev.polyforge.android.dev 与 versionName = $VERSION；android-pin.sh 存档源码到 $ARTIFACTS/android/$VERSION/"
+      android_rebuild_same_source "$W/android-src" "$VERSION" "$apk" "$L/android-rebuild.log" "$L/android-same-source.log" arm64
+      note "APK 安全门：python3 -I $W/android-src/e2e/check_apk_hooks.py --owner $apk"
+    fi
     sign_channel "$L/stage.log" build --input "$W/channel-input/items.json" --mirror "$MIRROR_ROOT" --out "$CW" \
       --run "$(channel_run_name "$DIST_CHANNEL" "$VERSION")" --envelope "$ENVELOPE_MJS" --key-name "$DIST_KEY_NAME" \
       --public-key "$DIST_PUBKEY" --published "$PUBLISHED"
@@ -184,7 +191,7 @@ if [[ ${MODE:-} == dev-publish ]]; then
   check "签名器 $ENVELOPE_MJS 存在" test -f "$ENVELOPE_MJS"
   dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
   selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-  [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client 均与线上一致），拒绝发布'
+  [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android 均与线上一致），拒绝发布'
   say "内容有变化的系列：$selected"
   mac=$FROM/Polyforge-$VERSION-arm64.dmg
   linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
@@ -195,9 +202,29 @@ if [[ ${MODE:-} == dev-publish ]]; then
     node "$LIB/client-package-check.mjs" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" "${check_files[@]}" ||
       die "dev-publish 客户端包检查失败（见上；$FROM）"
   fi
-  rm -rf "$CW" "$W/channel-input" "$W/bundle"
+  rm -rf "$CW" "$W/channel-input" "$W/bundle" "$W/android-src"
   mkdir -p "$W/channel-input" "$W/bundle"
   items=()
+  android=
+  if [[ " $selected " == *" android "* ]]; then
+    bt=$(android_build_tools)
+    [[ -x $bt/aapt2 ]] || die "dev-publish：找不到 aapt2（$bt）"
+    badging=$("$bt/aapt2" dump badging "$apk") || die "dev-publish：读不出安卓 APK 的 badging（$apk）"
+    pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")
+    vname=$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+    [[ $pkg == dev.polyforge.android.dev ]] || die "dev-publish：APK 的包名是 ${pkg:-读不出}，dev 版必须是 dev.polyforge.android.dev（$apk）"
+    [[ $vname == "$VERSION" ]] || die "dev-publish：APK 的 versionName 是 ${vname:-读不出}，应为 $VERSION（$apk）"
+    snap=$FROM/$(dev_android_snapshot "$VERSION")
+    tree=$W/android-src
+    mkdir -p "$tree"
+    tar -xzf "$snap" -C "$tree" --strip-components=1 || die "解不开安卓源码快照 $snap"
+    android_env_source
+    run bash "$LIB/android-pin.sh" "$apk" "$VERSION" "$(sha256sum "$apk" | cut -d ' ' -f1)" "$tree" || die 'android-pin 失败'
+    android_rebuild_same_source "$tree" "$VERSION" "$apk" "$L/android-rebuild.log" "$L/android-same-source.log" arm64 ||
+      die "安卓 APK 的同源重建比对失败（$apk）"
+    android_apk_gate "$apk" "$tree/e2e/check_apk_hooks.py" || die "安卓 APK 安全门失败（$apk）"
+    android=$(android_item "$VERSION") || die "本版本的 Android APK 与记录不符（$ARTIFACTS/android/$VERSION/）"
+  fi
   if [[ " $selected " == *" native-host "* ]]; then
     for platform in "${PLATFORMS[@]}"; do
       tar=$FROM/polyforge-host-$VERSION-$platform.tar
@@ -234,6 +261,11 @@ if [[ ${MODE:-} == dev-publish ]]; then
     cd=$(dev_input_sidecar "$FROM" "Polyforge-$VERSION-linux-amd64.tar.gz") || die 'Linux 客户端的 .content-digest 读不了'
     items+=("$(jq -cn --arg f "$linux_client" --arg n "Polyforge-$VERSION-linux-amd64.tar.gz" --arg cd "$cd" \
       '{kind: "linux-client", arch: "amd64", file: $f, name: $n, contentDigest: $cd, payload: {}}')")
+  fi
+  if [[ -n $android ]]; then
+    acd=$(dev_input_sidecar "$FROM" "$(dev_android_apk "$VERSION")") || die '安卓 APK 的 .content-digest 读不了'
+    items+=("$(jq -c --arg cd "$acd" '. + {contentDigest: $cd}' <<< "$android")")
+    say "android-apk：$(jq -r '"\(.name)（versionName \(.payload.versionName)，versionCode \(.payload.versionCode)）"' <<< "$android")"
   fi
   printf '%s\n' "${items[@]}" | jq -s --arg c "$DIST_CHANNEL" --arg v "$VERSION" --arg p "$PUBLISHED" \
     '{channel: $c, version: $v, published: $p, items: .}' > "$W/channel-input/items.json"

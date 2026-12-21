@@ -164,7 +164,10 @@ tools/dev-build.sh android [--version X.Y.Z-dev.YYYYMMDD.N]   # 本地开发 APK
 ```
 
 `tools/dev-build.sh android` 的 `--version` 缺省时取当天开发频道的下一个版本号（与 host/client 模式一致），构建前先跑
-`./build-aar.sh`；Gradle 直接把 `pf.devVersion` 传给上述构建。核对证书指纹（与 `android.json`/频道信封的 `certSha256` 比较）：
+`./build-aar.sh`；Gradle 直接把 `pf.devVersion` 传给上述构建（同一个属性用于 `:app:testDebugUnitTest` 与
+`:app:assembleDebug`）。产品写到 `~/.polyforge/dev-builds/android/`：`polyforge-android-<版本>-arm64.apk`、它的
+`.sha256` 与 `.content-digest` 侧车，以及源码快照 `polyforge-android-<版本>-src.tar.gz`（发布 `dev-publish` 的输入）。
+核对证书指纹（与 `android.json`/频道信封的 `certSha256` 比较）：
 
 ```sh
 apksigner verify --print-certs <apk> | grep 'Signer #1 certificate SHA-256 digest'

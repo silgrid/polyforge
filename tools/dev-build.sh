@@ -7,12 +7,66 @@ usage() {
   echo '       tools/dev-build.sh client [--os linux|darwin] [--app-release VERSION] [--rcodesign FILE] [--dmg-tools DIR]' >&2
   echo '       (client: the local dev client; --os defaults to this machine;' >&2
   echo '        off macOS a darwin build needs --rcodesign/--dmg-tools or the RCODESIGN/PF_DMG_TOOLS variables)' >&2
+  echo '       tools/dev-build.sh android [--version X.Y.Z-dev.YYYYMMDD.N]' >&2
   exit 2
 }
 
-[[ ${1:-} == host || ${1:-} == client ]] || usage
+[[ ${1:-} == host || ${1:-} == client || ${1:-} == android ]] || usage
 mode=$1
 shift
+if [[ $mode == android ]]; then
+  fixed_version=''
+  while (( $# )); do
+    [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
+    case $1 in
+      --version) fixed_version=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+  cd "$repo"
+  unset NODE_ENV TAR_OPTIONS
+  android_env=${ANDROID_ENV:-$HOME/.local/pf286-android-env.sh}
+  if [[ -z ${ANDROID_HOME:-} && -f $android_env ]]; then
+    # shellcheck source=/dev/null
+    . "$android_env"
+  fi
+  if [[ -n $fixed_version ]]; then
+    version=$(node --input-type=module -e '
+      import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+      if (parseReleasePayloadVersion(process.argv[1])?.kind !== "dev") throw new Error(`not a dev version: ${process.argv[1]}`);
+      console.log(process.argv[1]);' "$fixed_version")
+  else
+    base=$(node --input-type=module -e '
+      import { readFileSync } from "node:fs"; import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+      const m = /versionName = devBuild\?\.versionName \?: "([^"]+)"/.exec(readFileSync("apps/android/app/build.gradle.kts", "utf8"));
+      const p = m && parseReleasePayloadVersion(m[1]);
+      if (!p) throw new Error("apps/android/app/build.gradle.kts has no default versionName");
+      console.log(p.anchor.split("-")[0]);')
+    version=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$base" "$(date -u +%Y%m%d)")
+  fi
+  # shellcheck source=tools/release/lib/android-source.sh
+  . "$repo/tools/release/lib/android-source.sh"
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  (cd apps/android && ./build-aar.sh)
+  android_snapshot apps/android "$work/android" || { printf '安卓源码快照失败\n' >&2; exit 1; }
+  out=$HOME/.polyforge/dev-builds/android
+  apk=polyforge-android-$version-arm64.apk
+  snap=polyforge-android-$version-src.tar.gz
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$work" -cf - android | gzip -n > "$work/$snap"
+  (cd apps/android && ./gradlew --offline --no-daemon --console=plain -Ppf.devVersion="$version" :app:testDebugUnitTest :app:assembleDebug)
+  install -m 0644 apps/android/app/build/outputs/apk/debug/app-debug.apk "$work/$apk"
+  (cd "$work" && sha256sum "$apk") > "$work/$apk.sha256"
+  digest=$(node "$repo/tools/release/lib/content-digest.mjs" android "$work/$apk" "$work/$snap")
+  printf '%s  %s\n' "$digest" "$apk" > "$work/$apk.content-digest"
+  mkdir -p "$out"
+  install -m 0644 "$work/$apk" "$work/$snap" "$work/$apk.sha256" "$work/$apk.content-digest" "$out/"
+  echo "$out/$apk"
+  echo "安卓开发版 $version（未上频道）"
+  exit 0
+fi
 if [[ $mode == client ]]; then
   os='' rcodesign='' dmg_tools='' app_release=''
   while (( $# )); do

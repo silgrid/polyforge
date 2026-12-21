@@ -62,12 +62,9 @@ else
   run android_snapshot "$tree" "$src"
   say "源码：$tree（当前内容的快照 → $src）"
 fi
-run_in "$src" "$L/android-smoke-build.log" ./gradlew --offline --no-daemon --console=plain -q :app:assembleDebug :app:assembleRedroid
-rebuilt=$src/app/build/outputs/apk/debug/app-debug.apk
 smoke_apk=$src/app/build/outputs/apk/redroid/app-redroid.apk
-run_to "$L/android-smoke-same-source.log" python3 -I "$LIB/smoke/android-smoke.py" same-source \
-  --release "$release_apk" --rebuilt "$rebuilt" --smoke "$smoke_apk" || { cat "$L/android-smoke-same-source.log"; die '冒烟构建不是发布 APK 的同一源码'; }
-dry || cat "$L/android-smoke-same-source.log"
+android_rebuild_same_source "$src" "$VERSION" "$release_apk" "$L/android-smoke-build.log" "$L/android-smoke-same-source.log" full ||
+  die '冒烟构建不是发布 APK 的同一源码'
 # This release's own station and page: the linux-amd64 native tar's. A client run packages no Bundle: the channel's
 # live one (the mirror's verified pointer and tar; common.sh live_native).
 host=$W/bundle/linux-amd64/polyforge-host-$VERSION-linux-amd64.tar

@@ -107,13 +107,9 @@ if dry; then note "门 3 测试开关：knob-audit 步骤 rc 0，W/knob-audit/re
 apk=$(find "$up/files/dl/channels/$DIST_CHANNEL/android" -name '*.apk' 2> /dev/null | head -n 1)
 dry && stages_kind "$MODE" android && apk="$up/files/dl/channels/$DIST_CHANNEL/android/<本版本的 APK>"
 apk_gate() {
-  local checker=$P/android/e2e/check_apk_hooks.py bt
+  local checker=$P/android/e2e/check_apk_hooks.py
   [[ -f $W/android-src/e2e/check_apk_hooks.py ]] && checker=$W/android-src/e2e/check_apk_hooks.py
-  bt=$(android_build_tools)
-  # shellcheck disable=SC2016  # the literal $PATH is what the dry run shows
-  if dry; then printf '    $ PATH=%s:$PATH python3 -I %s --owner %s\n' "$bt" "$checker" "$apk"; return 0; fi
-  [[ -x $bt/aapt2 ]] || { echo "找不到 aapt2（ANDROID_BUILD_TOOLS 或 ~/Android/Sdk/build-tools）"; return 1; }
-  PATH="$bt:$PATH" python3 -I "$checker" --owner "$apk"
+  android_apk_gate "$apk" "$checker"
 }
 if [[ -n $apk ]]; then gate 4 'APK（无导出的测试钩子、无测试 CA）' "$out/gate4.log" apk_gate; else skip 4 APK '本次没有上传 APK'; fi
 

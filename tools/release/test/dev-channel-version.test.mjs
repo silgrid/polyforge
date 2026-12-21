@@ -19,6 +19,7 @@ test('chooses one above the highest same-day N on the dev channel, and starts at
     '/channels/dev/index.json': envelope({ schema: 2, kind: 'channel-index', channel: 'dev', version: '0.3.0-dev.20261217.2' }),
     '/channels/dev/mac/manifest.json': envelope({ schema: 2, kind: 'mac-app', channel: 'dev', version: '0.3.0-dev.20261217.5' }),
     '/channels/dev/bundle/linux-amd64/manifest.json': envelope({ schema: 1, kind: 'native-host', channel: 'dev', version: '0.3.0-dev.20261218.4' }),
+    '/channels/dev/android/manifest.json': envelope({ schema: 2, kind: 'android-apk', channel: 'dev', version: '0.3.0-dev.20261219.4' }),
   };
   const server = createServer((request, response) => {
     const body = files[request.url];
@@ -31,6 +32,6 @@ test('chooses one above the highest same-day N on the dev channel, and starts at
   const origin = `http://127.0.0.1:${server.address().port}`;
   assert.equal(await run(origin, '20261217'), '0.3.0-dev.20261217.6');
   assert.equal(await run(origin, '20261218'), '0.3.0-dev.20261218.5');
-  assert.equal(await run(origin, '20261219'), '0.3.0-dev.20261219.1');
+  assert.equal(await run(origin, '20261219'), '0.3.0-dev.20261219.5');
   assert.equal(await run('http://127.0.0.1:9', '20261217'), '0.3.0-dev.20261217.1');
 });
