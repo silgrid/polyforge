@@ -165,3 +165,13 @@ export interface MemorySearch {
   /** "session" / "step" */
   writerKind?: string;
 }
+
+/** The PUT /api/v1/projects/{id}/settings body: the settings object and the revision it replaces. */
+export interface ProjectSettingsWrite {
+  settings: unknown;
+  expected_rev: number | bigint;
+}
+export const ProjectSettingsWrite: GoType<ProjectSettingsWrite> = go.struct('api.ProjectSettingsWrite', () => [
+  go.field('settings', go.raw),
+  go.field('expected_rev', go.int),
+]);

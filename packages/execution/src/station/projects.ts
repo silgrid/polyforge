@@ -18,7 +18,7 @@ import type { StationWiring } from './connect.ts';
 const owner = { kind: 'user' } as const;
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
-  root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Partial<ProjectSettings>) {
+  root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Promise<Partial<ProjectSettings>>) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
@@ -277,7 +277,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       const enabled = cwd && !station.disabled(cwd);
       const old = rows.get(project);
       let config: Partial<ProjectSettings> | undefined;
-      try { if (enabled) config = settings(project); }
+      try { if (enabled) config = await settings(project); }
       catch (error) {
         if (!(error instanceof PfError)) throw error;
         if (error.code === 'DAEMON-414') {

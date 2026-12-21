@@ -27,6 +27,7 @@ import { laneSessionPort } from '../workflow/lane-session.ts';
 const exec = promisify(execFile);
 const active = (run: Run) => run.status === 'active';
 const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
+const ALIGNMENT_INTERVAL_MS = 60_000;
 
 /** The station's process inputs the engine connection reads (apps/station's EngineOptions satisfies this shape). */
 export interface EngineInputs {
@@ -118,7 +119,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }
   }
   const file = configFile(cfg.configPath);
-  const settings = (project: string) => {
+  const settings = async (project: string) => {
     const cwd = workspace(project);
     // A hand edit can invalidate a project before the next mapping reload.
     let ws;
@@ -141,7 +142,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   const awaitingButler = new Map<string, { project: string; at: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
-    lanes: project => lanes(project).lanes, settings: item => freezeSettings(settings(item.project)) });
+    lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project)) });
   const guard: Guard = new Guard({ root, hub, slots, bus,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages },
@@ -175,7 +176,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {},
       workspaceRoots: () => registeredWorkspacePaths(file) }),
     resolve: async project => {
-      const list = taskModels(settings(project))?.filter(candidate => {
+      const list = taskModels(await settings(project))?.filter(candidate => {
         const pick = candidatePicks(candidate);
         return pick !== undefined && harnessFacts[pick.harness]?.uses.task === true;
       });
@@ -214,13 +215,13 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (item.waiting_for?.length) reject('DEPENDENCY_BLOCKED', 'work item has unfinished blockers');
     const row = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id);
     if (row?.claim.heldBy) reject('CLAIM_HELD', row.claim.heldBy);
-    const config = settings(project);
+    const config = await settings(project);
     const submitted = await claims.submit(id, models);
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
     admission(submitted.project);
     const cwd = workspace(project);
     const missing = missingClones(cwd, repositories);
-    await projects.ensure(project, cwd, cwd === checked ? config : settings(project));
+    await projects.ensure(project, cwd, cwd === checked ? config : await settings(project));
     awaitingButler.set(id, { project, at });
     station.sources.submitted(hub, submitted.project, id);
     const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
@@ -362,6 +363,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   let poll: NodeJS.Timeout | undefined;
   let validation: NodeJS.Timeout | undefined;
+  let alignmentTimer: NodeJS.Timeout | undefined;
   let verifying: Promise<number> | undefined;
   let queries: Promise<void> | undefined;
   async function mail() {
@@ -465,9 +467,24 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   // Page writes and hub reloads can overlap while a project session is starting.
   let alignment = Promise.resolve();
-  function reconcile() {
-    alignment = alignment.then(align, align);
+  function queued(task: () => Promise<void>) {
+    alignment = alignment.then(task, task);
     return alignment;
+  }
+  function reconcile() {
+    return queued(align);
+  }
+  async function alignProjectSettings() {
+    if (controller.signal.aborted) return;
+    for (const project of c.plan().projects()) {
+      if (controller.signal.aborted) return;
+      try { await client.getProject(project); }
+      catch (error) { log(`${hub}/${project}: ${errorText(error)}`); }
+    }
+  }
+  async function periodicAlign() {
+    await alignProjectSettings();
+    await align();
   }
   async function align() {
     if (controller.signal.aborted) return;
@@ -482,12 +499,15 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       run();
       poll = setInterval(run, 60_000);
       validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);
+      alignmentTimer = setInterval(() => void queued(periodicAlign).catch(error => log(errorText(error))), ALIGNMENT_INTERVAL_MS);
+      alignmentTimer.unref?.();
     }
   }
   async function stop() {
     controller.abort();
     clearInterval(poll);
     clearInterval(validation);
+    clearInterval(alignmentTimer);
     await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error))), station.directReplies?.detach(hub)]);
     await Promise.all([analysis.close(), guard.close(), queries]);
   }

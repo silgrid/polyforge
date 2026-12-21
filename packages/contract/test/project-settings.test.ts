@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseProjectSettings, type ProjectSettings } from '../src/project-settings.ts';
+
+const sample: ProjectSettings = {
+  models: ['pi:example/model', 'claude:demo:high'],
+  task: { models: ['pi:task-model'] },
+  memory_policy: { record: ['决定'], skip: [] },
+  butler: { auto_start: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }] },
+  step: {
+    build: { models: ['pi:build-model'], params: { mode: 'strict' }, skip: false },
+    merge: { by: 'human' },
+  },
+};
+
+function refuses(value: unknown, key: string) {
+  assert.throws(() => parseProjectSettings(value), (error: Error & { key?: string }) => {
+    assert.equal(error.key, key);
+    assert.match(error.message, /^(Invalid project settings|Expected list): /);
+    assert.ok(error.message.includes(key));
+    return true;
+  });
+}
+
+test('project settings accept the closed settings shape without a hub binding', () => {
+  assert.deepEqual(parseProjectSettings(sample), sample);
+  assert.deepEqual(parseProjectSettings({}), {});
+  const key = parseProjectSettings(sample, 'project');
+  assert.equal(key, sample);
+});
+
+test('project settings reject unknown keys and any hub binding', () => {
+  assert.throws(() => parseProjectSettings({ hub: 'demo' }), (error: Error & { key?: string }) => {
+    assert.equal(error.key, 'settings.hub');
+    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: models, task, memory_policy, butler, step\)/);
+    return true;
+  });
+  refuses({ models: ['pi:demo'], extra: true }, 'settings.extra');
+});
+
+test('project settings validate unique canonical model candidates and task harnesses', () => {
+  refuses({ models: ['demo'] }, 'settings.models[0]');
+  refuses({ models: ['pi:demo', 'pi: demo'] }, 'settings.models[1]');
+  refuses({ task: { models: ['antigravity:gemini-4-neon-low'] } }, 'settings.task.models');
+  refuses({ task: [] }, 'settings.task');
+  assert.deepEqual(parseProjectSettings({ models: ['pi:demo', 'claude:demo'] }).models, ['pi:demo', 'claude:demo']);
+});
+
+test('project settings validate memory policy lists and require one of them', () => {
+  refuses({ memory_policy: {} }, 'settings.memory_policy');
+  refuses({ memory_policy: { record: ['a', 'a'] } }, 'settings.memory_policy.record');
+  refuses({ memory_policy: { skip: [' '] } }, 'settings.memory_policy.skip[0]');
+  assert.deepEqual(parseProjectSettings({ memory_policy: { skip: [] } }).memory_policy, { skip: [] });
+});
+
+test('project settings validate butler filing rules and step fields', () => {
+  refuses({ butler: { auto_start: 1 } }, 'settings.butler.auto_start');
+  refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: [], min: 1, every_minutes: 5 }] } }, 'settings.butler.file[0].count');
+  refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: ['pf'], min: 0, every_minutes: 5 }] } }, 'settings.butler.file[0].min');
+  assert.deepEqual(parseProjectSettings({ step: {} }).step, {});
+  refuses({ step: { ' ': {} } }, 'settings.step. ');
+  refuses({ step: { build: {} } }, 'settings.step.build');
+  refuses({ step: { build: { skip: true, by: 'human' } } }, 'settings.step.build');
+  refuses({ step: { build: { params: {} } } }, 'settings.step.build.params');
+  refuses({ step: { build: { params: { '2bad': 'x' } } } }, 'settings.step.build.params.2bad');
+  refuses({ step: { build: { params: { ok: 'a\nb' } } } }, 'settings.step.build.params.ok');
+  refuses({ step: { build: { params: { ok: 'x'.repeat(257) } } } }, 'settings.step.build.params.ok');
+  refuses({ step: { build: { by: 'robot' } } }, 'settings.step.build.by');
+});

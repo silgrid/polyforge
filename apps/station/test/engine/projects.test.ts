@@ -95,7 +95,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       claim: { heldBy: '', capabilities: [] } }] : [] },
     capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
     plan: () => ({ projects: () => ['demo'], workspaceFor: () => mapping.cwd }) } as unknown as HubEngine;
-  const settings = () => {
+  const settings = async () => {
     if (mapping.broken) throw new PfError('DAEMON-414', 'broken workspace');
     if (mapping.disabled) throw new PfError('DAEMON-412', 'unmapped');
     return { models, butler: { ...butler }, task: { models: [mapping.task] } };
@@ -128,7 +128,7 @@ for (const repair of [true, false]) {
     const next = join(cwd, 'next');
     mkdirSync(next);
     const submit = async () => {
-      await projects.ensure('demo', mapping.cwd, settings());
+      await projects.ensure('demo', mapping.cwd, await settings());
       station.sources.submitted('local', 'demo', 'ticket');
       await projects.rows.get('demo')!.driver.refresh();
     };
