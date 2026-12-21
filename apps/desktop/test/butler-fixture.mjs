@@ -75,7 +75,7 @@ export function createButler(options, sessions) {
       context: [user('开场：读手册，起盯事件脚本。'), ...(row.messages ?? []).map(assistant)], running: false, lastMessageAt: now, counted: 0,
       seenAt: now, archived: false });
   }
-  const view = ({ messages, ...row }) => row.sessionId ? { cwd: '/fixture/work', ...row } : row;
+  const view = ({ messages, ...row }) => ({ cwd: '/fixture/work', ...row });
   const send = (response, value, status = 200) => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(value));

@@ -17,6 +17,8 @@ export type ButlerPending = {
 };
 export type ButlerRow = {
   cell: string; project: string; state: ButlerState; reason?: string;
+  /** The workspace directory whose project settings hold its model chain. */
+  cwd: string;
   /** The butler's host session: not a row of the session list, opened by id. */
   sessionId?: string; harness?: Harness; model?: string;
   /** The session's generation: a handover starts the next one. */

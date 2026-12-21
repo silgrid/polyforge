@@ -21,8 +21,10 @@ async function openPane(page: Page, butler: Record<string, unknown> | true = tru
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText(String(attention));
-  await expect(tool(page)).toHaveAttribute('aria-description', new RegExp(`${attention} 件待你处理`));
+  if (attention) {
+    await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText(String(attention));
+    await expect(tool(page)).toHaveAttribute('aria-description', new RegExp(`${attention} 件待你处理`));
+  } else await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page)).toBeVisible();
 }
@@ -318,4 +320,50 @@ test('待你确认的卡片不在运行浮窗答复：跳转到对应项目的�
   await expect(detail).toBeVisible();
   await expect(detail.getByRole('button', { name: '待你确认 · 去管家处回答' })).toHaveCount(0);
   await expect(detail.getByText('待你确认', { exact: true })).toBeVisible();
+});
+
+test('a butler row first read while starting shows its session once the host starts it, without a manual refresh', async ({ page }) => {
+  const row = { cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-late', harness: 'pi', generation: 1,
+    messages: ['管家就绪了'], pending: [] };
+  let reads = 0;
+  await page.route('**/api/butler', async route => {
+    if (route.request().method() !== 'GET' || new URL(route.request().url()).pathname !== '/api/butler') return route.continue();
+    reads++;
+    const view = reads < 3 ? { rows: [{ ...row, state: 'starting', sessionId: undefined }], handoverThreshold: 600_000 }
+      : { rows: [{ ...row, cwd: '/fixture/work' }], handoverThreshold: 600_000 };
+    await route.fulfill({ json: view });
+  });
+  await openPane(page, { rows: [row] }, 0);
+  const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
+  await expect(butler.getByText('管家就绪了')).toBeVisible({ timeout: 8_000 });
+});
+
+test('a Pi butler without a configured model names the Pi default model in its status line', async ({ page }) => {
+  const rows = [{ cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-pi', harness: 'pi', generation: 1, pending: [] }];
+  await openPane(page, { rows }, 0);
+  const status = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).locator('.butler-status');
+  await expect(status).toContainText('模型 Pi 默认模型');
+});
+
+test('an empty butler session explains that the handbook arrives with its first event', async ({ page }) => {
+  const empty = { sessionId: 'butler-empty', context: { messages: [], entryIds: [], hasMore: false } };
+  await page.route('**/api/sessions/butler-empty**', route => route.request().method() === 'GET'
+    && new URL(route.request().url()).pathname === '/api/sessions/butler-empty' ? route.fulfill({ json: empty }) : route.continue());
+  const rows = [{ cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-empty', harness: 'pi', generation: 1, pending: [] }];
+  await openPane(page, { rows }, 0);
+  const session = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).locator('.butler-session');
+  await expect(session).toContainText('管家还没有收到事件；收到第一个事件时，手册会随事件一起发给它。');
+  await expect(session.getByText('开启一段新对话。')).toHaveCount(0);
+});
+
+test('去设置模型 opens the workspace bindings tab that holds the butler\'s project model chain', async ({ page }) => {
+  await openPane(page);
+  const status = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).locator('.butler-status');
+  await status.getByRole('button', { name: '去设置模型 ›' }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await expect(settings).toBeVisible();
+  const detail = settings.getByRole('region', { name: '工作空间详情', exact: true });
+  await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
+  await expect(detail.getByRole('tab', { name: '项目绑定', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(detail).toContainText('/fixture/work');
 });

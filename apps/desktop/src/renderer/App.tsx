@@ -153,7 +153,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, quoteTeamMessage, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, continueSession, newSession, switchHarness } = state;
+    recordFork, forkFrom, continueSession, newSession, switchHarness, configureWorkspace } = state;
   // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
   const renderStep = (session: string) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />
@@ -325,8 +325,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
           workspaceRevision={workspaceRevision}
           catalogs={panelModels?.catalogs} stepSettings={stepSettingsView(panelModels)} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
+          onOpenModelSettings={configureWorkspace}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
             label={`${row.project} 的管家会话`} showLocation={false} session={butler}
+            emptyNote="管家还没有收到事件；收到第一个事件时，手册会随事件一起发给它。"
             composer={composers?.sessions.get(butler.id) ?? emptyComposer}
             updateComposer={update => updateSessionComposer(connection.key, butler.id, update)}
             sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}

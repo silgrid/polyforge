@@ -102,8 +102,9 @@ function useAnalyses(workspaces: readonly string[], open: boolean, revision: num
   return rows;
 }
 
-function ButlerStatus({ row, labels, catalogs, onRestart, onHandbook }: {
+function ButlerStatus({ row, labels, catalogs, onRestart, onHandbook, onOpenModelSettings }: {
   row: ButlerRow; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs; onRestart: () => Promise<void>; onHandbook: () => void;
+  onOpenModelSettings?: (cwd: string) => void;
 }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   return <div className="butler-status" role="status" data-state={row.state}>
@@ -111,12 +112,13 @@ function ButlerStatus({ row, labels, catalogs, onRestart, onHandbook }: {
     {row.context && <span>上下文 {kilo(row.context.used)} / {kilo(row.context.threshold)}</span>}
     {row.generation > 0 && <span>第 {row.generation} 个会话</span>}
     {row.lastHandoverAt && <span>上次交接 {clockTime.format(new Date(row.lastHandoverAt))}</span>}
-    {row.harness && row.model && <span>模型 {labels.candidateLabel(`${row.harness}:${row.model}`, catalogs)}</span>}
+    {row.harness && <span>模型 {row.model ? labels.candidateLabel(`${row.harness}:${row.model}`, catalogs) : 'Pi 默认模型'}</span>}
     <button type="button" className="run-link" onClick={onHandbook}>手册</button>
     <button type="button" className="run-link" disabled={state.busy} onClick={async () => {
       setState({ busy: true });
       try { await onRestart(); setState({}); } catch (error) { setState({ error: errorText(error) }); }
     }}>{state.busy ? '正在重启…' : '重启'}</button>
+    <button type="button" className="run-link" onClick={() => onOpenModelSettings?.(row.cwd)}>去设置模型 ›</button>
     {state.error && <span className="run-error" role="alert">{state.error}</span>}
   </div>;
 }
@@ -158,6 +160,7 @@ type Props = {
   closeIcon: ReactNode;
   workspaceRevision?: number;
   onOpenAIHubSettings?: () => void;
+  onOpenModelSettings?: (cwd: string) => void;
   /** The registered workspaces: their work items whose analysis waits for the owner show as 分析 cards. */
   workspaces?: readonly string[];
   /** The work-item display vocabulary (ui/workitem's labels), injected by the shell: see WorkLabels. */
@@ -172,7 +175,7 @@ type Props = {
  * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
 export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, stepSettings,
-  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], labels, renderButler, renderStep }: Props) {
+  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, onOpenModelSettings, workspaces = [], labels, renderButler, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
@@ -194,6 +197,16 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   const rows = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
   const ambiguous = (row: ButlerRow) => rows.filter(item => item.project === row.project).length > 1;
   const active = rows.find(row => rowKey(row) === tab) ?? rows[0];
+  const unsettled = !rows.length || rows.some(row => row.state === 'starting' || row.state === 'restarting' || (row.state === 'running' && !row.sessionId));
+  // The host sends no butler row state, so an open panel reads again while visible: faster until every row settles.
+  useEffect(() => {
+    if (!open || !connectionKey) return;
+    butlers.reload();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') butlers.reload();
+    }, unsettled ? 2_000 : 15_000);
+    return () => clearInterval(timer);
+  }, [open, connectionKey, unsettled, butlers.reload]);
 
   function focusAsk(target: AskJump) {
     const key = rowKey(target);
@@ -301,6 +314,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
             : <>
               {active && <div className="run-butler" role="tabpanel" aria-label={`${active.project} 的管家`}>
                 <ButlerStatus key={rowKey(active)} row={active} labels={labels} catalogs={catalogs} onHandbook={() => setHandbook(active)}
+                  onOpenModelSettings={onOpenModelSettings}
                   onRestart={async () => {
                     const row = await restartButler(active.cell, active.project);
                     if (row) butlers.replace(row); else butlers.reload();

@@ -168,6 +168,8 @@ export type SessionPanelProps = {
   landmark?: 'main' | 'region';
   /** The root's accessible name. */
   label?: string;
+  /** Shown while the session has no messages, in place of the generic empty note. */
+  emptyNote?: string;
   /** The 「工作空间 · 主机」 place above the composer; the state and 总结 stay without it. */
   showLocation?: boolean;
   /** A turn ended (finished, stopped or failed). */
@@ -209,7 +211,7 @@ export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'comp
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true }: PanelProps) {
+  label = '当前会话', showLocation = true, emptyNote }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
@@ -1799,7 +1801,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
 
 
-  return { transport, session, location, label, id, key, cached, history, readFailure, live, arrivals, reply, activity,
+  return { transport, session, location, label, emptyNote, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, savePosition, followReply, runtimeModel,
