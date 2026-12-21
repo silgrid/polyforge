@@ -338,10 +338,9 @@ ok 'dev：mac-app 只发 DMG、linux-client、native-host 成功（无 site buil
     "$4/payloads/bundle-linux-amd64-manifest-0.3.0-dev.20261217.1.json" &&
   test ! -e "$4/upload/files/site/index.html"' \
   _ "$STAGE_MJS" "$T/items-dev.json" "$T/mirror-dev" "$T/o-dev" "$ENV" "$T/pub.pem" "$T/key.pem" "$DEV_CD"
-for jq_expr in 'del(.items[0].contentDigest)' '.items[0].contentDigest = "bad"' '.items[1].contentDigest = "bad"' \
-  '.items[2].contentDigest = "bad"' 'del(.items[2].contentDigest)'; do
+for jq_expr in '.items[0].contentDigest = "bad"' '.items[1].contentDigest = "bad"' '.items[2].contentDigest = "bad"'; do
   jq "$jq_expr" "$T/items-dev.json" > "$T/items-dev-bad.json"
-  refuses "dev：条目 contentDigest 缺失或格式不对（$jq_expr）→ 拒绝" 'contentDigest' \
+  refuses "dev：条目 contentDigest 格式不对（$jq_expr）→ 拒绝" 'invalid contentDigest' \
     node "$STAGE_MJS" build --input "$T/items-dev-bad.json" --mirror "$T/mirror-dev-bad" --out "$T/o-dev-bad" \
       --run 20261202T000000Z-dev-0-3-0-dev-20261217-1 --envelope "$ENV" --key-name dev --public-key "$T/pub.pem" \
       --published 2026-12-02T00:00:00Z < "$T/key.pem"

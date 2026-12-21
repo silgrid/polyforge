@@ -148,9 +148,8 @@ test('dev channel takes only dev versions and rc takes only stable or rc', t => 
   refused(devWithRc.sign(), /dev host version/);
 });
 
-test('dev signing requires a valid content digest and verify checks its format when present', t => {
+test('dev signing accepts an optional valid content digest and verify checks its format when present', t => {
   const dev = fixture(t, { channel: 'dev', version: '0.3.0-dev.20261217.1' });
-  refused(dev.sign({ 'content-digest': undefined }), /requires --content-digest/);
   refused(dev.sign({ 'content-digest': 'A'.repeat(64) }), /--content-digest/);
   refused(dev.sign({ 'content-digest': 'a'.repeat(63) }), /--content-digest/);
   assert.equal(dev.sign().status, 0);
@@ -159,6 +158,11 @@ test('dev signing requires a valid content digest and verify checks its format w
   refused(dev.check({ envelope: dev.record({ ...dev.payload, contentDigest: 'bad' }, 'dev') }), /contentDigest/);
   const { contentDigest, ...withoutDigest } = dev.payload;
   assert.equal(dev.check({ envelope: dev.record(withoutDigest, 'dev') }).status, 0);
+  const bare = fixture(t, { channel: 'dev', version: '0.3.0-dev.20261217.1' });
+  assert.equal(bare.sign({ 'content-digest': undefined }).status, 0);
+  const barePayload = JSON.parse(Buffer.from(JSON.parse(readFileSync(bare.manifest)).payload, 'base64').toString('utf8'));
+  assert.equal('contentDigest' in barePayload, false);
+  assert.equal(bare.check().status, 0);
   const rc = fixture(t);
   assert.equal(rc.sign().status, 0);
   const rcPayload = JSON.parse(Buffer.from(JSON.parse(readFileSync(rc.manifest)).payload, 'base64').toString('utf8'));
@@ -315,12 +319,12 @@ test('stage refuses incorrect native envelopes, selections or tar bytes without 
   assert.equal(existsSync(out), false);
 });
 
-test('stage requires contentDigest on channel dev and native-host items must match the signed payload', t => {
+test('stage validates contentDigest format and native-host items must match the signed payload', t => {
   const keys = generateKeyPairSync('ed25519');
   const f = fixture(t, { keys, channel: 'dev', version: '0.3.0-dev.20261217.1' });
   assert.equal(f.sign().status, 0);
   const empty = join(f.root, 'empty');
-  refused(buildHost(f, keys, empty, { contentDigest: undefined }).result, /contentDigest is required on channel dev/);
+  refused(buildHost(f, keys, empty, { contentDigest: 'bad' }).result, /invalid contentDigest/);
   refused(buildHost(f, keys, empty, { contentDigest: 'b'.repeat(64) }).result, /native-host contentDigest mismatch/);
   success(buildHost(f, keys, empty).result);
   const payload = JSON.parse(readFileSync(join(f.root, 'staged', 'payloads', 'bundle-linux-amd64-manifest-0.3.0-dev.20261217.1.json')));

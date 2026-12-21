@@ -164,7 +164,7 @@ dev_build_host_case() {   # dev_build_host_case T LIB: fake host build with pinn
   printf '#!/bin/bash\nout=; url=; while (( $# )); do case $1 in -o) out=$2; shift 2 ;; --*) shift ;; -*) shift ;; *) url=$1; shift ;; esac; done\ncase $url in *tailscale_1.0.0_amd64.tgz) cp "$FAKE_TS_TGZ" "$out" ;; *LICENSE) cp "$FAKE_TS_LICENSE" "$out" ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/curl"
   printf '#!/bin/bash\ncase "$*" in *"rev-parse HEAD"*) printf "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n" ;; *archive*) tar -cf - -T /dev/null ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/git"
   printf '#!/bin/bash\nfor a; do last=$a; done\ncase "$*" in *build:web*) mkdir -p "$last"; printf "web\\n" > "$last/index.html" ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/npm"
-  printf '#!/bin/bash\nout=; while (( $# )); do case $1 in -o) out=$2; shift 2 ;; *) shift ;; esac; done\nprintf "aihub\\n" > "$out"\n' > "$T0/dbh-bin/go"
+  printf '#!/bin/bash\nprintf "%%s " "$*" >> "$FAKE_GO_LOG"; printf "\\n" >> "$FAKE_GO_LOG"\nout=; while (( $# )); do case $1 in -o) out=$2; shift 2 ;; *) shift ;; esac; done\nprintf "aihub\\n" > "$out"\n' > "$T0/dbh-bin/go"
   chmod +x "$T0/dbh-bin/"*
   mkdir -p "$DB2/tools/release/lib" "$DB2/apps/pf/scripts" "$DB2/apps/station/bundle" "$HOST"
   cp "$LIBDIR/../../dev-build.sh" "$DB2/tools/" && cp "$LIBDIR/content-digest.mjs" "$LIBDIR/client-package-check.mjs" "$DB2/tools/release/lib/"
@@ -207,8 +207,9 @@ JS
     printf '%064d  %s\n' 0 "${f##*/}" > "$f.content-digest"
   done
   out=$(env HOME="$HGH" PATH="$T0/dbh-bin:$PATH" FAKE_TS_TGZ="$T0/dbh-ts.tgz" FAKE_TS_LICENSE="$T0/dbh-ts-license" \
-    bash "$DB2/tools/dev-build.sh" host --os linux --arch amd64 --min-client 0.3.0 --base-version 0.3.0 \
+    FAKE_GO_LOG="$T0/dbh-go.log" bash "$DB2/tools/dev-build.sh" host --os linux --arch amd64 --min-client 0.3.0 --base-version 0.3.0 \
       --version 0.3.0-dev.20261217.21 --runtime-tarball "$T0/dbh-runtime.tar.xz" --hostop "$DB2/hostop.mjs" 2>&1) || { echo "$out"; exit 1; }
+  grep -q -- '-buildvcs=false' "$T0/dbh-go.log"
   v21=polyforge-host-0.3.0-dev.20261217.21-linux-amd64.tar
   test -f "$HOST/$v21" && test -f "$HOST/$v21.sha256" && test -f "$HOST/$v21.content-digest"
   test ! -e "$HOST/polyforge-host-0.3.0-dev.20261217.18-linux-amd64.tar" &&
@@ -1719,13 +1720,34 @@ echo dirty > "$FKR/apps/untracked"
 FK_RC=$(fk_run vr --resume package)
 ok '续跑：发布 worktree 不干净 → 拒绝' bash -c '[[ $1 != 0 ]] && grep -q "工作树不干净" "$2/vr.out"' _ "$FK_RC" "$FK"
 rm -f "$FKR/apps/untracked"
-mkdir -p "$FK/from"
-for f in $(dev_input_files 0.3.0-dev.20261217.90); do
-  printf 'x\n' > "$FK/from/$f"
-  printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$FK/from/$f.content-digest"
+cp "$LIB/content-digest.mjs" "$LIB/client-package-check.mjs" "$FKK/lib/"
+mkdir -p "$FK/from" "$FK/dmgtools"
+printf '#!/bin/sh\ncp "$2" "$3"\n' > "$FK/dmgtools/dmg"
+printf '#!/bin/sh\nimage=$2; for last; do :; done\ntar -xf "$image" -C "$last"\n' > "$FK/dmgtools/hfsplus"
+chmod +x "$FK/dmgtools/"*
+v90=0.3.0-dev.20261217.90
+ht=$(mktemp -d)
+printf '{"version":"%s","platform":"linux/amd64","commit":"%s","minClient":"0.3.0"}\n' "$v90" "$(printf 'a%.0s' {1..40})" > "$ht/.release.json"
+for p in linux-amd64 linux-arm64 darwin-arm64; do
+  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$ht" -cf "$FK/from/polyforge-host-$v90-$p.tar" .release.json
+done
+lt=$(mktemp -d); mkdir -p "$lt/0.3.0-dev/resources"; printf 'asar\n' > "$lt/0.3.0-dev/resources/app.asar"
+tar -czf "$FK/from/Polyforge-$v90-linux-amd64.tar.gz" -C "$lt" 0.3.0-dev
+mt=$(mktemp -d); mkdir -p "$mt/Polyforge Dev.app/Contents/Resources"
+printf '<plist/>\n' > "$mt/Polyforge Dev.app/Contents/Info.plist"; printf 'asar\n' > "$mt/Polyforge Dev.app/Contents/Resources/app.asar"
+tar -cf "$FK/from/Polyforge-$v90-arm64.dmg" -C "$mt" "Polyforge Dev.app"
+rm -rf "$ht" "$lt" "$mt"
+for f in $(dev_input_files "$v90"); do
+  (cd "$FK/from" && sha256sum "$f") > "$FK/from/$f.sha256"
+  case $f in
+    polyforge-host-*.tar) d=$(node "$LIB/content-digest.mjs" native-host "$FK/from/$f") ;;
+    Polyforge-*.dmg) d=$(node "$LIB/content-digest.mjs" mac-app "$FK/from/$f" --dmg-tools "$FK/dmgtools") ;;
+    *) d=$(node "$LIB/content-digest.mjs" linux-client "$FK/from/$f") ;;
+  esac
+  printf '%s  %s\n' "$d" "$f" > "$FK/from/$f.content-digest"
 done
 echo 1 > "$FK/rc/stage"
-FK_RC=$(env RELEASE_SESSIONS="$FK/s-dp" RELEASE_RAW="$FK/r-dp" RELEASE_STATE_DIR="$FK/state" RELEASE_RUN_LOCK="$FK/lock" \
+FK_RC=$(env PF_DMG_TOOLS="$FK/dmgtools" RELEASE_SESSIONS="$FK/s-dp" RELEASE_RAW="$FK/r-dp" RELEASE_STATE_DIR="$FK/state" RELEASE_RUN_LOCK="$FK/lock" \
   RELEASE_WATCH_TICK=0.1 RELEASE_WATCH_GRACE=1 bash "$FKK/dev-release.sh" dev-publish --from "$FK/from" > "$FK/dp.out" 2>&1; echo $?)
 ok 'dev-release.sh（假 kit）：dev-publish 失败后的续跑命令用 --from 与 --resume，不带 --version' bash -c '
   [[ $1 == 1 ]] && grep -q -- "--from $2/from --resume stage" "$2/dp.out" && ! grep -q -- "--version" "$2/dp.out"' _ "$FK_RC" "$FK"

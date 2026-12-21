@@ -474,7 +474,7 @@ dev_input_check() {
     [[ $(grep -c . "$dir/$f.sha256") == 1 ]] || { echo "$f.sha256 必须恰好一行" >&2; return 1; }
     want=$(dev_input_sidecar "$dir" "$f") || return 1
     got=$(dev_content_digest "$dir/$f") || { echo "$f 算不出内容摘要" >&2; return 1; }
-    [[ $got == "$want" ]] || { echo "$f.content-digest 与重算的内容摘要不符" >&2; return 1; }
+    [[ $got == "$want" ]] || { echo "$f 的 .content-digest 侧车过期：与重算的内容摘要不符" >&2; return 1; }
   done
 }
 # dev_live_content_digest ROOT SERIES: the contentDigest in ROOT/dl/channels/dev/SERIES/manifest.json's payload;

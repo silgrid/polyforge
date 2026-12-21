@@ -14,8 +14,8 @@
 //   {"kind":"mac-app"|"android-apk","file":"/abs/path","name"?:…,"contentDigest"?:"<64 hex>","payload"?:{extra fields}}
 //        a mac-app item may add "dmg":"/abs/<name>.dmg": uploaded to mac/ beside the zip and named in the payload as
 //        dmg {file, size, sha256} (pf-channel references it like the zip: promote, prune, latest.dmg)
-//        contentDigest is written into the signed payload as contentDigest; channel dev requires it on every non-site
-//        item so the dev channel can compare series content across versions.
+//        contentDigest is written into the signed payload as contentDigest when the item carries it (dev-publish
+//        always sets it so the dev channel can compare series content across versions).
 //   {"kind":"linux-client","arch":"amd64","file":"/abs/<name>.tar.gz","payload"?:{…}}
 //        the Linux client (linux-client/linux-<arch>, payload platform linux/<arch>)
 //   {"kind":"aihub","arch":"amd64"|"arm64","file":"/abs/polyforge-aihub-<v>-<arch>.tar.zst","deploy":"/abs/polyforge-aihub-deploy-<v>.tar.gz",
@@ -306,7 +306,6 @@ async function build(args) {
       if (item.contentDigest !== undefined && !contentDigestPattern.test(String(item.contentDigest))) {
         fail(`${item.kind}: invalid contentDigest`);
       }
-      if (channel === 'dev' && item.contentDigest === undefined) fail(`${item.kind}: contentDigest is required on channel dev`);
     }
     if (item.kind === 'native-host') {
       const series = Object.keys(NATIVE_PLATFORMS).find(s => NATIVE_PLATFORMS[s] === item.platform);

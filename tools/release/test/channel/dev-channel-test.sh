@@ -223,7 +223,7 @@ blocked 'dev-publish：.content-digest 格式不对 → 拒绝' 'content-digest 
 B=$T/bad-cd-lines; make_input "$B" "$v1"; printf '%s  x\n%s  y\n' "$(printf 'a%.0s' {1..64})" "$(printf 'b%.0s' {1..64})" > "$B/Polyforge-$v1-linux-amd64.tar.gz.content-digest"
 blocked 'dev-publish：.content-digest 不是单行 → 拒绝' 'content-digest 必须恰好一行' dev_release --from "$B"
 B=$T/bad-cd-stale; make_input "$B" "$v1"; printf '%064d  Polyforge-%s-linux-amd64.tar.gz\n' 0 "$v1" > "$B/Polyforge-$v1-linux-amd64.tar.gz.content-digest"
-blocked 'dev-publish：侧车与重算的内容摘要不符 → 拒绝（不只看侧车）' 'content-digest 与重算的内容摘要不符' dev_release --from "$B"
+blocked 'dev-publish：侧车与重算的内容摘要不符 → 拒绝（不只看侧车）' '侧车过期' dev_release --from "$B"
 
 ok 'dev-publish dry-run：列出签名/build，不建运行目录' bash -c '
   before=$(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l)
@@ -340,6 +340,12 @@ blocked 'dev-publish --dry-run：全部系列内容未变 → 拒绝' '内容没
 ok '内容未变的真实与 dry-run 拒绝不建运行目录、不改线上' bash -c '
   [[ $(find "$1/sessions" -mindepth 1 -maxdepth 1 | wc -l) == "$2" ]] &&
   [[ $(jq -r .payload "$3/dl/channels/dev/mac/manifest.json" | base64 -d | jq -r .version) == "$4" ]]' _ "$T" "$before" "$VMROOT" "$v2"
+B=$T/same-stale; make_input "$B" "$v3" seed2
+printf '%064d  Polyforge-%s-linux-amd64.tar.gz\n' 0 "$v3" > "$B/Polyforge-$v3-linux-amd64.tar.gz.content-digest"
+stale_out=$(dev_release --from "$B" 2>&1); stale_rc=$?
+ok '全部内容未变但侧车过期 → 报侧车过期而非无变化' bash -c '[[ $1 == 1 && $2 == *"侧车过期"* && $2 != *"内容没有变化"* ]]' _ "$stale_rc" "$stale_out"
+stale_dry=$(dev_release --from "$B" --dry-run 2>&1); stale_dry_rc=$?
+ok 'dry-run 同样先重算侧车：过期报侧车过期而非无变化' bash -c '[[ $1 == 1 && $2 == *"侧车过期"* && $2 != *"内容没有变化"* ]]' _ "$stale_dry_rc" "$stale_dry"
 
 v4=0.3.0-dev.$today.4
 make_input "$T/in4" "$v4" seed2
@@ -462,14 +468,15 @@ ok '旧线上数据：手动发布的 Mac 信封没有 contentDigest' bash -c '
 v8=0.3.0-dev.$today.8
 make_input "$T/in8" "$v8" seed2
 make_host "$T/in8" "$v8" host4
-make_mac "$T/in8" "$v8" mac8
+make_mac "$T/in8" "$v8" mac5
 make_linux "$T/in8" "$v8" linux6
-ok 'live 缺 contentDigest 视为有变化：v8 只补发 Mac 系列' dev_release --from "$T/in8"
+ok 'live 缺 contentDigest 视为有变化：内容与线上相同也只补发 Mac 系列' dev_release --from "$T/in8"
 R8=$(for d in "$T/sessions"/*-286-dev-"$today"-8-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+v8_digest=$(cut -d' ' -f1 "$T/in8/Polyforge-$v8-arm64.dmg.content-digest")
 ok 'live 缺 digest：Mac 到 v8 且带 contentDigest，主机留 v4、Linux 留 v6，只上传 Mac 与安装脚本' bash -c '
   mac=$1/dl/channels/dev/mac/manifest.json
   [[ $(jq -r .payload "$mac" | base64 -d | jq -r .version) == "$3" ]] &&
-  [[ $(jq -r .payload "$mac" | base64 -d | jq -r ".contentDigest | length") == 64 ]] &&
+  [[ $(jq -r .payload "$mac" | base64 -d | jq -r .contentDigest) == "$6" ]] &&
   [[ $(jq -r .payload "$1/dl/channels/dev/bundle/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$4" ]] &&
   [[ $(jq -r .payload "$1/dl/channels/dev/linux-client/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$5" ]] &&
   grep -q "^PF_VERSION=.$(printf '%s' "$3").$" "$1/site/install-mac-dev.sh" &&
@@ -477,7 +484,7 @@ ok 'live 缺 digest：Mac 到 v8 且带 contentDigest，主机留 v4、Linux 留
     ".live.mac == \$v and .live[\"bundle/linux-amd64\"] == \$h and .live[\"linux-client/linux-amd64\"] == \$l" "$2/channel/plan.json" > /dev/null &&
   jq -e --arg v "$3" \
     "(.pointers | keys | all(startswith(\"dl/channels/dev/mac/\") or . == \"dl/channels/dev/index.json\" or . == \"site/install-mac-dev.sh\")) and
-     (.files | keys | all(startswith(\"dl/channels/dev/mac/\")))" "$2/channel/plan.json" > /dev/null' _ "$VMROOT" "$R8" "$v8" "$v4" "$v6"
+     (.files | keys | all(startswith(\"dl/channels/dev/mac/\")))" "$2/channel/plan.json" > /dev/null' _ "$VMROOT" "$R8" "$v8" "$v4" "$v6" "$v8_digest"
 
 printf '\ndev-channel-test：通过 %d 失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

@@ -13,7 +13,7 @@ const signRequired = ['sha256', 'published', 'out'];
 const contentDigestPattern = /^[0-9a-f]{64}$/;
 const usage = 'Usage: node tools/release/native-envelope.mjs sign|verify --tar TAR --channel release|rc|dev|test --version V\n'
   + `  --platform ${platforms.join('|')} --min-client V --public-key PEM\n`
-  + '  sign: --sha256 HEX --published UTC --out FILE [--content-digest HEX] (private PEM on stdin; dev requires it)\n'
+  + '  sign: --sha256 HEX --published UTC --out FILE [--content-digest HEX] (private PEM on stdin)\n'
   + '  verify: --envelope FILE';
 
 function checkTar(tar, digest, { version, platform, minClient }) {
@@ -46,9 +46,6 @@ function main([command, ...args]) {
   const contentDigest = o['content-digest'];
   if (contentDigest !== undefined && !contentDigestPattern.test(contentDigest)) {
     throw new Error('Expected --content-digest as 64 lowercase hex characters');
-  }
-  if (command === 'sign' && channel === 'dev' && contentDigest === undefined) {
-    throw new Error('A dev host envelope requires --content-digest');
   }
   if (command === 'sign') {
     checkTar(tar, o.sha256, selected);

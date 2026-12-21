@@ -165,6 +165,7 @@ if [[ $MODE == dev-publish ]]; then
   [[ -n $DEV_RESUMED_VERSION && $DEV_RESUMED_VERSION == "$VERSION" ]] ||
     dev_version_newer "$MIRROR_ROOT" "$VERSION" || die "版本 $VERSION 不比开发频道已有版本新"
   if [[ -z $RESUME ]]; then
+    dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
     selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
     [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client 均与线上一致），拒绝发布'
   fi

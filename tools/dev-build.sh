@@ -233,7 +233,7 @@ else
 fi
 
 node apps/pf/scripts/build.mjs --outfile "$artifact/pf" --version "$version" --commit "$commit"
-GOWORK=off CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$artifact/aihub" ./cmd/aihub
+GOWORK=off CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -o "$artifact/aihub" ./cmd/aihub
 git archive "$commit" workflows skills/polyforge skills/output-format skills/lane-authoring | tar -x -C "$artifact"
 npm run build:web -w polyforge-client -- --outDir "$work/web"
 node apps/station/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch" --version "$version" --min-client "$min_client" \
