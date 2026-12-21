@@ -150,9 +150,10 @@
 #     --force    allow re-deploying the running version / a downgrade
 #                (versions are ordered by the product's release order,
 #                VORD_AWK below: v0.3.0-rc.2 is older than v0.3.0-rc.10,
-#                v0.3.0-rc.4.dev.2 than v0.3.0-rc.4, v0.3.0-dev.20261217.1 provenance-ok: release-order example
-#                than v0.3.0.dev.1, and all of them than v0.3.0). A provenance-ok: release-order example
-#                downgrade is refused even with --force when the running
+#                v0.3.0-rc.4.dev.2 than v0.3.0-rc.4, and all of them than
+#                v0.3.0). provenance-ok: release-order example
+#                v0.3.0-dev.20261217.1 is older than v0.3.0.dev.1. provenance-ok: release-order example
+#                A downgrade is refused even with --force when the running
 #                version's tree carries a deploy/sql dir the target's tree
 #                does not: no rollback SQL runs for a downgrade - roll the
 #                schema back by hand. A changed shipped deploy/sql dir is
