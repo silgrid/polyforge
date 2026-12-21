@@ -208,7 +208,8 @@ make_android() {   # make_android DIR VERSION SEED: a debuggable dev APK fixture
   printf 'aar\n' > "$tmp/android/build/tsbridge/tsbridge.aar" && printf '{}\n' > "$tmp/android/build/tsbridge/licenses-go.json"
   printf 'seed=%s\n' "$seed" > "$tmp/android/variant.txt"
   printf '%s\n' "$cert" > "$tmp/android/cert.txt"
-  printf 'import sys\nprint("PASS fake apk gate", sys.argv[-1])\n' > "$tmp/android/e2e/check_apk_hooks.py"
+  printf 'import os, sys\nsys.exit(1) if os.path.exists(os.path.join(os.path.dirname(__file__), "fail-gate")) else print("PASS fake apk gate", sys.argv[-1])\n' > "$tmp/android/e2e/check_apk_hooks.py"
+  [[ $seed != *gatefail* ]] || : > "$tmp/android/e2e/fail-gate"
   cat > "$tmp/android/gradlew" <<'GRADLEW'
 #!/bin/bash
 version=
@@ -607,6 +608,13 @@ sed -i "s/^version=.*/version=0.3.0-dev.$today.9/" "$B/$apk"
 blocked 'dev-publish：APK versionName 与发布版本不符 → 拒绝' 'versionName 是 0\.3\.0-dev\..*9，应为' dev_release --from "$B"
 ok '被拒的安卓发布没有改 android 指针（仍是 v9）' bash -c '
   [[ $(jq -r .payload "$1/dl/channels/dev/android/manifest.json" | base64 -d | jq -r .version) == "$2" ]]' _ "$VMROOT" "$v9"
+v11=0.3.0-dev.$today.11
+B=$T/no-pin; make_input "$B" "$v11" gatefail
+blocked 'dev-publish：APK 安全门失败 → 拒绝' '安卓 APK 安全门失败' dev_release --from "$B"
+ok '被拒的 APK 不被存档（无 android.json）' test ! -e "$T/data/artifacts/android/$v11/android.json"
+B=$T/reuse-version; make_input "$B" "$v11" seed11
+ok '同一版本重建不报存档冲突并发布成功' dev_release --from "$B"
+ok '同版本重试后 android 指针为 v11' test "$(jq -r .payload "$VMROOT/dl/channels/dev/android/manifest.json" | base64 -d | jq -r .version)" = "$v11"
 
 printf '\ndev-channel-test：通过 %d 失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

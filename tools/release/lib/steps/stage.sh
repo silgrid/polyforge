@@ -219,10 +219,10 @@ if [[ ${MODE:-} == dev-publish ]]; then
     mkdir -p "$tree"
     tar -xzf "$snap" -C "$tree" --strip-components=1 || die "解不开安卓源码快照 $snap"
     android_env_source
-    run bash "$LIB/android-pin.sh" "$apk" "$VERSION" "$(sha256sum "$apk" | cut -d ' ' -f1)" "$tree" || die 'android-pin 失败'
     android_rebuild_same_source "$tree" "$VERSION" "$apk" "$L/android-rebuild.log" "$L/android-same-source.log" arm64 ||
       die "安卓 APK 的同源重建比对失败（$apk）"
     android_apk_gate "$apk" "$tree/e2e/check_apk_hooks.py" || die "安卓 APK 安全门失败（$apk）"
+    run bash "$LIB/android-pin.sh" "$apk" "$VERSION" "$(sha256sum "$apk" | cut -d ' ' -f1)" "$tree" || die 'android-pin 失败'
     android=$(android_item "$VERSION") || die "本版本的 Android APK 与记录不符（$ARTIFACTS/android/$VERSION/）"
   fi
   if [[ " $selected " == *" native-host "* ]]; then
