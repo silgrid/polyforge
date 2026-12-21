@@ -2330,7 +2330,7 @@ done
 # absent here (TestReuseNeedsNoLocalOldTag).
 # Server mode has no git: the release kit made this check when it cut the
 # package - its preflight and aihub step refuse a tree whose deploy/sql dirs
-# differ from any tag that shipped them (common.sh sql_frozen) - and step 0
+# differ from any tag that shipped them (tools/release/lib/aihub-build.sh sql_frozen) - and step 0
 # checked the package's sql/ against the seal it wrote (pkg_sql_check).
 if [ -n "$PKG" ]; then
   TREE_DIRS=""

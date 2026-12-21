@@ -33,7 +33,7 @@ VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop
 # repository root (* spans /); after --not, paths taken out again: only another check's own test files (they run
 # there and nothing here reads them). Every check also has VERIFY_KIT_IN: its command and runner (this file,
 # common.sh), the workspaces' package.json and the lockfile (also in the toolchain fingerprint). Shared groups:
-VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh package.json package-lock.json)
+VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh tools/release/lib/aihub-build.sh package.json package-lock.json)
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
 # (apps/station/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
 CLIENT_TS=('apps/desktop/*' 'packages/*' 'apps/pf/*' 'apps/station/*' 'apps/hostop/state/*' tsconfig.base.json)

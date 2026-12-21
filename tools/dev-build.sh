@@ -92,6 +92,7 @@ if [[ $mode == aihub ]]; then
     version=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$LINE" "$(date -u +%Y%m%d)")
   fi
   commit=$(git rev-parse HEAD)
+  dirty=$(git status --porcelain -- deploy .polyforge/deploy.sh) || die '读不了工作树里 deploy/ 的改动'; [[ -z $dirty ]] || die 'deploy/ 或 .polyforge/deploy.sh 有未提交改动：sql_frozen 核对的是提交，先提交或还原再打包'
   out=$HOME/.polyforge/dev-builds/aihub
   work=$(mktemp -d)
   pfx="pf286-devbuild-aihub-$version-"
@@ -105,13 +106,15 @@ if [[ $mode == aihub ]]; then
   artifacts=$work/pf-artifact
   logs=$work/logs
   mkdir -p "$staged" "$artifacts" "$logs"
+  sums=()
   for arch in "${ARCHES[@]}"; do
     mkdir -p "$artifacts/linux-$arch"
     env CGO_ENABLED=0 GOOS=linux GOARCH="$arch" make -C "$repo" dev-build \
       VERSION="v$version" COMMIT="$commit" OUT="$artifacts/linux-$arch/aihub" > "$logs/aihub-build-linux-$arch.log" 2>&1 ||
       die "aihub linux-$arch 编译失败（见 $logs/aihub-build-linux-$arch.log）"
+    sums+=("linux-$arch/aihub")
   done
-  (cd "$artifacts" && sha256sum linux-arm64/aihub linux-amd64/aihub > SHA256SUMS)
+  (cd "$artifacts" && sha256sum "${sums[@]}" > SHA256SUMS)
   aihub_deploy_package "$repo" "$staged" "$version" "$repo" "$commit" "${RELEASE_STATE_DIR:-}" "$work/aihub-released-versions"
   aihub_build_images "$repo" "$staged" "$version" "$artifacts" "$logs" "$pfx" "$builder" "${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}"
   digest=$(node "$repo/tools/release/lib/content-digest.mjs" aihub "$staged/polyforge-aihub-deploy-$version.tar.gz" --source "$repo")

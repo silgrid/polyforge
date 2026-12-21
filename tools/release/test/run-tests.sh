@@ -319,12 +319,14 @@ SH
   dig2=$(head -n 1 "$dl/polyforge-aihub-deploy-$v2.tar.gz.content-digest")
   [[ ${dig2%%  *} == "$dig" && $(head -n 1 "$dl/polyforge-aihub-$v1-arm64.tar.zst.sha256") != "$(head -n 1 "$dl/polyforge-aihub-$v2-arm64.tar.zst.sha256")" ]]
   printf 'select 2;\n' > "$R/deploy/sql/v0.3.17/upgrade.sql"
+  if ab_run "$T0/ab-home-dirty" dirty --version "$v3" > "$LOG/dirty.out" 2>&1; then echo 'SQL 未提交改动应被拒'; return 1; fi
+  grep -q '未提交改动' "$LOG/dirty.out" && [[ ! -e "$T0/ab-home-dirty/.polyforge/dev-builds/aihub/polyforge-aihub-deploy-$v3.tar.gz" ]]
   git -C "$R" -c user.email=t@t -c user.name=t commit -q -am edited-sql
   if ab_run "$T0/ab-home2" fail --version "$v3" > "$LOG/fail.out" 2>&1; then echo 'SQL 冻结应失败'; return 1; fi
   grep -q '目录冻结不成立' "$LOG/fail.out" && [[ ! -e "$T0/ab-home2/.polyforge/dev-builds/aihub/polyforge-aihub-deploy-$v3.tar.gz" ]] &&
     ! grep -q 'buildx build' "$LOG/docker-fail.log"
 }
-ok 'dev-build.sh aihub：缺省取号、两架构镜像与部署包、各侧车与输出命名、不同 N 摘要相同、SQL 冻结失败不出部署包' dev_build_aihub_case "$T" "$LIB" "$REPO"
+ok 'dev-build.sh aihub：缺省取号、两架构镜像与部署包、各侧车与输出命名、不同 N 摘要相同、SQL 未提交改动被拒、SQL 冻结失败不出部署包' dev_build_aihub_case "$T" "$LIB" "$REPO"
 ok '开发频道版本选择：读 index/manifest 当天最大 N 加 1，读不到从 1 起' node --test "$HERE/dev-channel-version.test.mjs"
 
 # ---------------------------------------------------------------- a throwaway signing key

@@ -6,7 +6,7 @@
 #                  (manifest-<v>.json, uploaded as is), platform and minClient
 #       aihub ×2   W/aihub/polyforge-aihub-<v>-<arch>.tar.zst (aihub.sh) with the deploy package
 #                  W/aihub/polyforge-aihub-deploy-<v>.tar.gz, payload imageId, manifestDigest, aihub.sha256
-#                  (lib/common.sh aihub_items)
+#                  (tools/release/lib/aihub-build.sh aihub_items)
 #       mac-app    W/delivery/Polyforge-<v>-arm64.zip (arch arm64, minMacOS 14.0, signing adhoc, security) and its DMG
 #                  W/delivery/Polyforge-<v>-arm64.dmg (stage.mjs: payload dmg {file, size, sha256})
 #       linux-client  W/delivery/Polyforge-<v>-linux-amd64.tar.gz (platform linux/amd64, security)

@@ -809,12 +809,12 @@ tailscale_dir() {
   fi
   printf '%s\n' "$dir"
 }
+# shellcheck source=aihub-build.sh
+. "$LIB/aihub-build.sh"
 # tailscale_build VERSION DIR: cross-build the darwin/arm64 tailscale and tailscaled from the tailscale.com module
 # VERSION, plus that module source's LICENSE, into DIR (the caller moves it into place; nothing half-built is kept).
 # The build module copies the tailscale.com module's own go.mod/go.sum — so its release's own requirements, verified
 # against its go.sum, are the inputs — and builds with the ts_omit_logtail tag the shipped node uses (no logtail).
-# shellcheck source=aihub-build.sh
-. "$LIB/aihub-build.sh"
 # shellcheck source=tailscale-build.sh
 . "$LIB/tailscale-build.sh"
 # tailscale_source_dir PLATFORM: the Bundle's embedded Tailscale node built from source for PLATFORM (darwin-arm64
