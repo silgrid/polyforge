@@ -766,7 +766,7 @@ func TestDeployV250RepoInventorySQL(t *testing.T) {
 	})
 }
 
-// ---- the real project settings dir (deploy/sql/v0.3.17) ----
+// ---- the real project settings dir ----
 
 func realSQLOf(t *testing.T, ver, name string) string {
 	t.Helper()

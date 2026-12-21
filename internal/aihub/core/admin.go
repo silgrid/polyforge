@@ -1248,29 +1248,33 @@ func (m *AdminManager) PutProjectSettings(idOrName string, req ProjectSettingsRe
 	if err != nil {
 		return nil, err
 	}
-	tx, err := m.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
 	var projectID string
-	var rev int
-	err = tx.QueryRow(`SELECT id, settings_rev FROM projects WHERE id=?1 OR name=?1`, idOrName).Scan(&projectID, &rev)
+	err = m.db.QueryRow(`SELECT id FROM projects WHERE id=?1 OR name=?1`, idOrName).Scan(&projectID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if rev != req.ExpectedRev {
+	res, err := m.db.Exec(`UPDATE projects SET settings=?1, settings_rev=settings_rev+1, updated_at=?2
+		WHERE id=?3 AND settings_rev=?4`, settings, Now(), projectID, req.ExpectedRev)
+	if err != nil {
+		return nil, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		var rev int
+		err = m.db.QueryRow(`SELECT settings_rev FROM projects WHERE id=?1`, projectID).Scan(&rev)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
+		}
+		if err != nil {
+			return nil, err
+		}
 		return nil, Fail(api.ErrCoreConflict, "", "project %q settings_rev is %d, not expected_rev %d", idOrName, rev, req.ExpectedRev)
-	}
-	if _, err := tx.Exec(`UPDATE projects SET settings=?1, settings_rev=settings_rev+1, updated_at=?2 WHERE id=?3`,
-		settings, Now(), projectID); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
 	}
 	return m.GetProject(projectID)
 }

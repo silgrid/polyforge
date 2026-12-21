@@ -5,6 +5,7 @@ package core
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -49,5 +50,33 @@ func TestProjectSettingsDefaultsAndCAS(t *testing.T) {
 	}
 	if _, err := env.Admin.PutProjectSettings("missing", ProjectSettingsRequest{Settings: json.RawMessage(`{}`)}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("missing project: %v, want CORE-404", err)
+	}
+	const writers = 8
+	errs := make(chan error, writers)
+	for i := 0; i < writers; i++ {
+		go func(i int) {
+			_, err := env.Admin.PutProjectSettings("alpha", ProjectSettingsRequest{
+				Settings:    json.RawMessage(`{"writer":` + strconv.Itoa(i) + `}`),
+				ExpectedRev: 2,
+			})
+			errs <- err
+		}(i)
+	}
+	ok, conflicts := 0, 0
+	for i := 0; i < writers; i++ {
+		switch err := <-errs; {
+		case err == nil:
+			ok++
+		case IsCode(err, api.ErrCoreConflict):
+			conflicts++
+		default:
+			t.Fatalf("concurrent write: %v", err)
+		}
+	}
+	if ok != 1 || conflicts != writers-1 {
+		t.Fatalf("concurrent CAS: %d succeeded, %d conflicted", ok, conflicts)
+	}
+	if after, err := env.Admin.GetProject("alpha"); err != nil || after.SettingsRev != 3 || !strings.Contains(string(after.Settings), `"writer":`) {
+		t.Fatalf("after concurrent CAS: %+v %v", after, err)
 	}
 }
