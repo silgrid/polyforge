@@ -81,7 +81,10 @@ test('host package versions: dev versions order by base, date and sequence; rele
   for (let i = 0; i < order.length; i++) {
     for (let j = 0; j < order.length; j++) assert.equal(compareHostVersions(order[i]!, order[j]!), Math.sign(i - j), `${order[i]} ${order[j]}`);
   }
-  // Development versions and ordinary releases compare deterministically in both directions.
+  assert.equal(compareHostVersions('0.3.0-rc.5', '0.3.0-dev.20261217.1'), -1);
+  assert.equal(compareHostVersions('0.3.0-dev.20261217.1', '0.3.0'), -1);
+  assert.equal(compareHostVersions('0.3.0-dev.20261217.1', '0.3.0.dev.1'), -1);
+  assert.equal(compareHostVersions('0.3.0-dev.31', '0.3.0-rc.5'), -1);
   for (const [a, b] of [['0.3.0-dev.20261217.1', '0.3.0-rc.5'], ['0.3.0-dev.20261217.1', '0.3.0'], ['0.3.1-dev.20261217.1', '0.3.0-rc.9']]) {
     const forward = compareHostVersions(a!, b!), backward = compareHostVersions(b!, a!);
     assert.equal(Math.sign(forward), -Math.sign(backward), `${a} ${b}`);
@@ -103,7 +106,8 @@ test('newerRelease covers development versions in their own order', { timeout: 1
   for (let i = 0; i < order.length; i++) {
     for (let j = 0; j < order.length; j++) assert.equal(newerRelease(order[i]!, order[j]!), i > j, `${order[i]} ${order[j]}`);
   }
-  assert.equal(newerRelease('0.3.0-dev.20261217.1', '0.3.0-rc.5') !== newerRelease('0.3.0-rc.5', '0.3.0-dev.20261217.1'), true);
+  assert.equal(newerRelease('0.3.0-dev.20261217.1', '0.3.0-rc.5'), true);
+  assert.equal(newerRelease('0.3.0-rc.5', '0.3.0-dev.20261217.1'), false);
 });
 
 test('the minClient check uses the base release of a development client', { timeout: 10_000 }, () => {

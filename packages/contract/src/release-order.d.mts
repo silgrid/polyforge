@@ -1,4 +1,4 @@
-export type ReleaseVersionKind = 'stable' | 'rc' | 'bridge' | 'development' | 'legacy-dev' | 'gmi';
+export type ReleaseVersionKind = 'stable' | 'rc' | 'bridge' | 'development' | 'dev' | 'legacy-dev' | 'gmi';
 
 export interface ParsedReleaseVersion {
   version: string;

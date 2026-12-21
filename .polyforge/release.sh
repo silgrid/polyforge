@@ -82,7 +82,9 @@
 #   - the version is --version, never computed: it must be an rc or a
 #     development version and be strictly above (the release order) every
 #     other release tag on ORIGIN; a commit already carrying another release
-#     tag on origin refuses. --version's tag already on origin at the same
+#     tag on origin refuses. Date-form development tags (kind dev) are
+#     ignored by both checks: an rc is cut from their commit and ranks below
+#     them. --version's tag already on origin at the same
 #     commit is RESUMED exactly like a formal release; on another commit it
 #     refuses;
 #   - the binary is built from `git archive <commit>` (the whole tree) in a
@@ -571,7 +573,8 @@ key() {
 gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n1)" = "$1" ]; }
 # release_order admit <tag>: 0 when <tag> is a dev-channel version (an rc
 # or a development build). release_order filter: the release tags among the
-# lines on stdin. release_order rank <tag>: of the release tags on stdin
+# lines on stdin, except date-form development builds (kind dev).
+# release_order rank <tag>: of the release tags on stdin
 # other than <tag>, prints "notgt" and every one not below <tag>, then
 # "prev" and the highest one below it.
 release_order() {
@@ -588,7 +591,7 @@ release_order() {
     }
     const tags = [...new Set(readFileSync(0, "utf8").split("\n"))].filter(t => parseReleaseTag(t));
     if (cmd === "filter") {
-      for (const t of tags) console.log(t);
+      for (const t of tags) if (parseReleaseTag(t).kind !== "dev") console.log(t);
     } else {
       let prev = "";
       const notgt = [];
@@ -921,7 +924,8 @@ if [ -n "$DEV" ]; then
   # 1b (dev). the version is --version: its tag on origin at this commit is
   # resumed, on another commit refused; this commit under another release
   # tag refuses; it must rank above every other release tag on origin
-  # (release_order).
+  # (release_order). Date-form development tags (kind dev) are ignored by
+  # both checks: an rc is cut from their commit and ranks below them.
   TAG="$DEV_VERSION"
   _tc=$(tag_commit "$LS" "$TAG")
   if [ -n "$_tc" ] && [ "$_tc" != "$COMMIT" ]; then
@@ -929,7 +933,7 @@ if [ -n "$DEV" ]; then
   fi
   _other=$(printf '%s\n' "$LS" | awk -v c="$COMMIT" '$1 == c {print $2}' | sed -n 's|^refs/tags/||p' | sed 's/\^{}$//' | release_order filter | grep -vx "$TAG" | sort -Vu | tr '\n' ' ' | sed 's/ $//' || true)
   [ -z "$_other" ] || die "commit $COMMIT already carries release tag(s) $_other on $REMOTE: one commit is released under one version; nothing published, a human decides"
-  _rank=$(printf '%s\n' "$LS" | sed -n 's|^[0-9a-f]*[[:space:]]*refs/tags/||p' | sed 's/\^{}$//' | release_order rank "$TAG") \
+  _rank=$(printf '%s\n' "$LS" | sed -n 's|^[0-9a-f]*[[:space:]]*refs/tags/||p' | sed 's/\^{}$//' | release_order filter | release_order rank "$TAG") \
     || die "cannot order the release tags on $REMOTE against $TAG ($RELEASE_ORDER_MJS); nothing published"
   _notgt=$(printf '%s\n' "$_rank" | sed -n 's/^notgt//p')
   PREVTAG=$(printf '%s\n' "$_rank" | sed -n 's/^prev //p')

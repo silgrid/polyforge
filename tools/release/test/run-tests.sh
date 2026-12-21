@@ -77,6 +77,9 @@ no '开发频道版本日期必须 8 位' version_valid 0.3.0-dev.2026121.1
 ok '开发频道版本属于 0.3.0 线' version_in_line 0.3.0-dev.20261217.1
 eq '开发频道版本 dev 内按日期与 N 排序 1' 1 version_cmp 0.3.0-dev.20261217.2 0.3.0-dev.20261217.1
 eq '开发频道版本 dev 内按日期与 N 排序 2' -1 version_cmp 0.3.0-dev.20261217.10 0.3.0-dev.20261218.1
+eq '日期式开发版排在其 rc 之后' 1 version_cmp 0.3.0-dev.20261217.1 0.3.0-rc.10
+eq '日期式开发版排在 X.dev.M 之前' -1 version_cmp 0.3.0-dev.20261217.1 0.3.0.dev.1
+eq '两段式 dev.N 仍排在 rc 之前' -1 version_cmp 0.3.0-dev.31 0.3.0-rc.1
 ok '属于 0.3.0 线' version_in_line 0.3.0-dev.7
 no '不属于 0.3.0 线' version_in_line 0.4.0-dev.1
 eq 'tag' dev23 version_tag 0.3.0-dev.23
@@ -105,7 +108,8 @@ no '格式错' version_cmp 0.3.0-dev.x 0.3.0-dev.1
 no 'beta 不比' version_cmp 0.3.0-beta.1 0.3.0-dev.1
 # The release order (packages/contract/src/release-order.mjs): every pair compares by position.
 VERSION_ORDER=(0.2.9 0.3.0-dev.9 0.3.0-dev.10 0.3.0-dev.31 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.3 0.3.0-rc.3.1 0.3.0-rc.4.dev.1
-  0.3.0-rc.4.dev.2 0.3.0-rc.4 0.3.0-rc.10 0.3.0.dev.1 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
+  0.3.0-rc.4.dev.2 0.3.0-rc.4 0.3.0-rc.10 0.3.0-dev.20261217.1 0.3.0-dev.20261217.10 0.3.0-dev.20261218.1
+  0.3.0.dev.1 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
 order_ok() {
   local i j want got
   for i in "${!VERSION_ORDER[@]}"; do
@@ -116,7 +120,7 @@ order_ok() {
     done
   done
 }
-ok '发布顺序 dev.N < rc.N < 正式版（两两比较）' order_ok
+ok '发布顺序：dev.N、rc、日期式 dev、X.dev.M、正式版（两两比较）' order_ok
 
 DBH=$T/dev-build-home
 mkdir -p "$DBH"

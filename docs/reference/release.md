@@ -14,17 +14,22 @@ third-party tools. A signed payload uses the bare version; a Git tag adds
 exactly one lowercase `v`. Neither form accepts whitespace, build metadata
 or leading zeroes in numbers. A bare version is at most 128 characters.
 
-Compare the three core numbers first. Within a core, the order of existing
-lines is `-dev.N`, `-gmi.N`, `-rc.N`, then the stable version. Serials are
-compared as exact integers. The proposed migration bridge `0.3.0-rc.3.1`
-sorts after `0.3.0-rc.3`; it is not a general extra numeric segment.
+Compare the three core numbers first. Within a core, the per-core ranks are
+pre-releases (including the two-part `-dev.N` line, `-gmi.N` and `-rc.N`) 0,
+date-form development versions `X-dev.YYYYMMDD.N` 1, development builds
+`X.dev.N` 2, and the stable version 3. Serials are compared as exact
+integers. The proposed migration bridge `0.3.0-rc.3.1` sorts after
+`0.3.0-rc.3`; it is not a general extra numeric segment.
 
-An `X.dev.N` version sorts immediately before its anchor `X`, with `N`
-a positive integer in ascending order for a shared anchor. The anchor is
-an `-rc.N` or stable version. For example:
+All pre-releases of a core sort below its date-form development versions,
+which sort by date and then `N`, below its `X.dev.N` builds, below the
+stable version. The two-part `X-dev.N` form stays an ordinary pre-release.
+An `X.dev.N` version sorts immediately before its anchor `X`, with `N` a
+positive integer in ascending order for a shared anchor. The anchor is an
+`-rc.N` or stable version. For example:
 
 ```
-0.3.0-rc.3 < 0.3.0-rc.3.1 < 0.3.0-rc.4.dev.1 < 0.3.0-rc.4.dev.2 < 0.3.0-rc.4 < 0.3.0
+0.3.0-rc.3 < 0.3.0-rc.3.1 < 0.3.0-rc.4.dev.1 < 0.3.0-rc.4 < 0.3.0-dev.20261217.1 < 0.3.0-dev.20261217.10 < 0.3.0-dev.20261218.1 < 0.3.0.dev.1 < 0.3.0
 ```
 
 The dependency-free implementation is `packages/contract/src/release-order.mjs`.
@@ -452,7 +457,9 @@ home page is <https://polyforge.silgrid.ai>, with download sections for
 `https://dl.polyforge.silgrid.ai/channels/dev/android/latest`, is not shown
 on the home page). Every version the run accepts and the order it checks against what
 is live follow the release order above: `0.3.0-rc.N`, a development build
-`0.3.0-rc.N.dev.M` (before `0.3.0-rc.N`), `0.3.0`.
+`0.3.0-rc.N.dev.M` (before `0.3.0-rc.N`), a date-form development version
+`0.3.0-dev.YYYYMMDD.N` (after every `0.3.0` pre-release, before
+`0.3.0.dev.M` and `0.3.0`), `0.3.0`.
 One run publishes one commit: the HEAD of a dedicated release worktree,
 detached on that commit and clean. A run builds, smoke-tests and rehearses
 before it publishes, and `--until rehearse` stops with nothing published.
@@ -507,7 +514,9 @@ development build `vX.Y.Z-rc.N.dev.M` (`vX.Y.Z.dev.M` before a stable
 `v0.3.0-rc.4.dev.1`; the retired `vX.Y.Z-dev.N` line takes no new
 release — and `.polyforge/deploy.sh` deploys it like any release, both
 ordering versions by the release order above (a development build below
-its anchor) — still the only two entry points. The dev
+its anchor, a date-form development version after every pre-release of
+its core and below `X.dev.M` and the stable version) — still the only two
+entry points. The dev
 release publishes what a formal release does (the annotated tag, the image
 `ghcr.io/silgrid/polyforge-aihub:<tag>`, a GitHub release with the same
 three assets, marked a pre-release) and runs the same checks, except three

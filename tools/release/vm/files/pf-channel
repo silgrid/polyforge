@@ -130,9 +130,11 @@ def _release_key(anchor, development):
     core = tuple(map(int, coreText.split('.')))
     if not pre:
         if development:
-            return (core, 1, ((0, int(development), 0, 0),))
-        return (core, 2, ())
+            return (core, 2, ((0, int(development), 0, 0),))
+        return (core, 3, ())
     ids = [(0, int(x), 0, 0) if x.isdigit() else (1, x) for x in pre.split('.')]
+    if re.match(r'^dev\.[0-9]{8}\.[1-9][0-9]*$', pre):
+        return (core, 1, tuple(ids))
     if development:
         last = ids[-1]
         ids[-1] = (0, last[1], -1, int(development))

@@ -155,8 +155,9 @@ func sign(n int) int {
 // TestReleaseDevChannelTakesAnRcVersion: --channel dev releases
 // vX.Y.Z-rc.N above every older pre-release tag of its X.Y.Z (its previous
 // release is the newest of them), and a development build of the next rc
-// above the bridge; a version below a release tag is refused; beta.N is no
-// version of the channel.
+// above the bridge; date-form development tags are ignored by the
+// same-commit and rank checks, so an rc can be cut above them; a version
+// below a release tag is refused; beta.N is no version of the channel.
 func TestReleaseDevChannelTakesAnRcVersion(t *testing.T) {
 	const rc = "v0.3.0-rc.1"
 	build := `RELEASE_BUILD_CMD=mkdir -p artifacts/release-$TAG; echo aihub-bin > artifacts/release-$TAG/aihub`
@@ -189,6 +190,35 @@ func TestReleaseDevChannelTakesAnRcVersion(t *testing.T) {
 		}
 		if relIndex(w.calls(), "docker build -f deploy/Dockerfile -t ghcr.io/silgrid/polyforge-aihub:"+dev) < 0 {
 			t.Errorf("the image must be tagged %s: %v", dev, w.calls())
+		}
+	})
+	t.Run("rc above a date-form dev tag", func(t *testing.T) {
+		w, commit := newDevWorld(t, "v0.2.4", "v0.3.0-rc.5", "v0.3.0-dev.20261217.1")
+		out, err := w.run([]string{build}, "--channel", "dev", "--version", "v0.3.0-rc.6", "--commit", commit, "--dry-run")
+		if err != nil {
+			t.Fatalf("an rc dry-run above a date-form dev tag must pass: %v\n%s", err, out)
+		}
+		if want := "version v0.3.0-rc.6 (previous release v0.3.0-rc.5)"; !strings.Contains(out, want) {
+			t.Errorf("dry-run output lacks %q:\n%s", want, out)
+		}
+		if p := devPublished(w.calls()); len(p) > 0 {
+			t.Fatalf("a dry-run published: %v", p)
+		}
+	})
+	t.Run("rc from the commit carrying a date-form dev tag", func(t *testing.T) {
+		const devTag = "v0.3.0-dev.20261217.1"
+		w, commit := newDevWorld(t, "v0.2.4", "v0.3.0-rc.5")
+		relGit(t, w.work, "tag", "-a", "-m", devTag, devTag, commit)
+		relGit(t, w.work, "push", "-q", "origin", "refs/tags/"+devTag)
+		out, err := w.run([]string{build}, "--channel", "dev", "--version", "v0.3.0-rc.6", "--commit", commit, "--dry-run")
+		if err != nil {
+			t.Fatalf("an rc dry-run from a date-form dev tag's commit must pass: %v\n%s", err, out)
+		}
+		if want := "version v0.3.0-rc.6 (previous release v0.3.0-rc.5)"; !strings.Contains(out, want) {
+			t.Errorf("dry-run output lacks %q:\n%s", want, out)
+		}
+		if p := devPublished(w.calls()); len(p) > 0 {
+			t.Fatalf("a dry-run published: %v", p)
 		}
 	})
 	for _, c := range []struct{ name, version, want string }{
@@ -276,4 +306,41 @@ func TestDeployDevelopmentBuildOrder(t *testing.T) {
 			t.Fatalf("the anchor over its development build is an upgrade: %v\n%s", err, out)
 		}
 	})
+}
+
+// TestDeployDateFormDevBuildOrder: a date-form development target
+// vX.Y.Z-dev.YYYYMMDD.N upgrades a running rc and takes every deploy/sql dir
+// of its tree after that rc as a candidate, while staying below X.dev.M and
+// the stable version.
+func TestDeployDateFormDevBuildOrder(t *testing.T) {
+	const target = "v0.3.0-dev.20261217.1"
+	t.Run("over the rc with its tree's sql dirs", func(t *testing.T) {
+		d := newDeployWorld(t, "v0.3.0-rc.5")
+		d.release("v0.3.0-rc.5", true, digOld, digOld)
+		for _, v := range []string{"v0.3.0", "v0.3.17"} {
+			dir := filepath.Join(d.repo, "deploy", "sql", v)
+			wf(t, filepath.Join(dir, "upgrade.sql"), testUpgradeSQL, 0o644)
+			wf(t, filepath.Join(dir, "rollback.sql"), testRollbackSQL, 0o644)
+			wf(t, filepath.Join(dir, "probe.sql"), testProbeSQL, 0o644)
+		}
+		d.git("add", "-A")
+		d.git("commit", "-q", "-m", "sql")
+		d.release(target, true, digNew, digNew)
+		out, err := d.run("", target, "--dry-run")
+		if err != nil || strings.Contains(out, "OLDER") ||
+			!strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v0.3.0 v0.3.17") {
+			t.Fatalf("a date-form development target over rc.5 is an upgrade naming v0.3.0 and v0.3.17: %v\n%s", err, out)
+		}
+	})
+	for _, old := range []string{"v0.3.0.dev.1", "v0.3.0"} {
+		t.Run("below "+old, func(t *testing.T) {
+			d := newDeployWorld(t, old)
+			d.release(old, true, digOld, digOld)
+			d.release(target, true, digNew, digNew)
+			out, err := d.run("", target, "--dry-run")
+			if exitCode(err) != 1 || !strings.Contains(out, target+" is OLDER than the running "+old) {
+				t.Fatalf("a date-form development target over %s is a downgrade: %v\n%s", old, err, out)
+			}
+		})
+	}
 }

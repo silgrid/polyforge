@@ -9,12 +9,13 @@ import (
 )
 
 var releaseSpelling = regexp.MustCompile(`^(?:((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.(?:0|[1-9][0-9]*))?)\.dev\.([1-9][0-9]*)|(?:(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:dev\.[0-9]{8}\.[1-9][0-9]*|(?:dev|gmi|rc)\.(?:0|[1-9][0-9]*)))?|0\.3\.0-rc\.3\.1))\z`)
+var dateDevSpelling = regexp.MustCompile(`^dev\.[0-9]{8}\.[1-9][0-9]*\z`)
 
 const maxReleasePayloadLength = 128
 
-// releaseKey orders release versions: the core numbers, then the rank (a
-// pre-release, a development build of a stable version, the stable version),
-// then the pre-release identifiers.
+// releaseKey orders release versions: the core numbers, then the rank
+// (0 pre-release, 1 date-form development X-dev.YYYYMMDD.N, 2 development
+// build X.dev.M, 3 stable), then the pre-release identifiers.
 type releaseKey struct {
 	core [3]string
 	rank int
@@ -47,9 +48,9 @@ func parseReleaseTag(tag string) (key releaseKey, ok bool) {
 	copy(key.core[:], strings.Split(coreText, "."))
 	if pre == "" {
 		if development != "" {
-			key.rank, key.ids = 1, []releaseID{{numeric: true, num: development, dev: "0"}}
+			key.rank, key.ids = 2, []releaseID{{numeric: true, num: development, dev: "0"}}
 		} else {
-			key.rank = 2
+			key.rank = 3
 		}
 		return key, true
 	}
@@ -59,6 +60,10 @@ func parseReleaseTag(tag string) (key releaseKey, ok bool) {
 		} else {
 			key.ids = append(key.ids, releaseID{text: x})
 		}
+	}
+	if dateDevSpelling.MatchString(pre) {
+		key.rank = 1
+		return key, true
 	}
 	if development != "" {
 		last := &key.ids[len(key.ids)-1]

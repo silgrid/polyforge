@@ -248,6 +248,12 @@ func TestLatestTag(t *testing.T) {
 	if got := LatestTag([]string{"v0.3.0-rc.4", "v0.3.0-rc.4.dev.5", "v0.3.0-rc.3.1"}); got != "v0.3.0-rc.4" {
 		t.Fatalf("an RC ranks above its development builds: %q", got)
 	}
+	if got := LatestTag([]string{"v0.3.0-dev.31", "v0.3.0-rc.1", "v0.3.0-dev.20261217.1", "v0.3.0-dev.20261217.10"}); got != "v0.3.0-dev.20261217.10" {
+		t.Fatalf("a date-form development build ranks above rc, by date then serial: %q", got)
+	}
+	if got := LatestTag([]string{"v0.3.0-dev.20261217.1", "v0.3.0.dev.1", "v0.3.0"}); got != "v0.3.0" {
+		t.Fatalf("X.dev.M and the stable version rank above date-form development builds: %q", got)
+	}
 	if got := LatestTag([]string{"v0.3.0-beta.1", "v0.3.0-rc.04", "v0.2.4"}); got != "v0.2.4" {
 		t.Fatalf("only release spellings count: %q", got)
 	}

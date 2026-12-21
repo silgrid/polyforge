@@ -1063,11 +1063,14 @@ auto_rollback() {
 # python3 and awk but no node: SemVer precedence (build metadata +...
 # ignored, numbers compared as exact integers, numeric identifiers below
 # alphanumeric ones, ASCII order under LC_ALL=C, a shorter prefix first),
-# except that a development build X.dev.M (X an rc or stable version) sorts
-# just below its anchor X, after every version below X. So
+# except for the per-core ranks: pre-releases 0 (the two-part X-dev.N form
+# included), date-form development versions X-dev.YYYYMMDD.N 1 (after every
+# pre-release of X, by date then N), development builds X.dev.M 2 (just
+# below their anchor X), stable 3. So
 # v0.3.0-rc.3 < v0.3.0-rc.3.1 < v0.3.0-rc.4.dev.1 < v0.3.0-rc.4 <
-# v0.3.0.dev.1 < v0.3.0 < v0.3.13. TestDeployVordFollowsTheReleaseOrder
-# keeps it on conformance/tables/release-versions.json.
+# v0.3.0-dev.20261217.1 < v0.3.0-dev.20261218.1 < v0.3.0.dev.1 < v0.3.0 <
+# v0.3.13. TestDeployVordFollowsTheReleaseOrder keeps it on
+# conformance/tables/release-versions.json.
 VORD_AWK='function vnum(x, y) {
       x = x ""; y = y ""; sub(/^0+/, "", x); sub(/^0+/, "", y)
       if (length(x) != length(y)) return (length(x) < length(y)) ? -1 : 1
@@ -1094,10 +1097,11 @@ VORD_AWK='function vnum(x, y) {
       pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
       split(a, x, "."); split(b, y, ".")
       for (i = 1; i <= 3; i++) { r = vnum(x[i], y[i]); if (r) return r }
-      ra = (pa != "") ? 0 : (da != "") ? 1 : 2; rb = (pb != "") ? 0 : (db != "") ? 1 : 2
+      ra = (pa == "") ? ((da != "") ? 2 : 3) : (pa ~ /^dev\.[0-9]{8}\.[1-9][0-9]*$/) ? 1 : 0
+      rb = (pb == "") ? ((db != "") ? 2 : 3) : (pb ~ /^dev\.[0-9]{8}\.[1-9][0-9]*$/) ? 1 : 0
       if (ra != rb) return (ra < rb) ? -1 : 1
-      if (ra == 1) return vnum(da, db)
-      if (ra == 2) return 0
+      if (ra == 2) return vnum(da, db)
+      if (ra == 3) return 0
       na = split(pa, x, "."); nb = split(pb, y, ".")
       for (i = 1; i <= na && i <= nb; i++) {
         r = vid(x[i], y[i]); if (r) return r
