@@ -48,10 +48,6 @@ disabled = false
 
 [workspace."/work/demo".project.demo]
 hub = "default"
-models = ["claude:sonnet"]
-step.build.params = { pi_subagents = "off" }
-step.merge = { by = "human" }
-butler.auto_start = false
 ```
 
 ### Reading and saving
@@ -143,29 +139,47 @@ Registration sets up the layout: workspace notes (`AGENTS.md`, else
 initialization from the workspace page if it fails after registration.
 A workspace's local lanes live in `.polyforge/workflows/<lane>/`.
 
-### Project settings
+### Project binding
 
-`[workspace."<path>".project.<project>]` names one project's settings.
-The required `hub` names a configured connection. The same `(hub, project)`
-cannot be mapped twice; different projects in one workspace can use
-different hubs. Change the binding through workspace management, not by
-editing a project's other preferences. A hub with no enabled mappings is
-unbound: it serves reads but executes no tickets. In particular, a machine
-whose every Cell is unbound is legal too, and its station runs all the same.
-A project uses the serving Cell's loaded config, not another hub's mapping.
+`[workspace."<path>".project.<project>]` binds one project to a connection;
+`hub` is its only configuration key. The same `(hub, project)` cannot be
+mapped twice; different projects in one workspace can use different hubs.
+Change the binding through workspace management. A hub with no enabled
+mappings is unbound: it serves reads but executes no tickets. In particular,
+a machine whose every Cell is unbound is legal too, and its station runs all
+the same. A project uses the serving Cell's loaded config, not another hub's mapping.
 
 | Key | Meaning |
 | --- | --- |
 | `hub` | The profile that owns this project mapping. |
+
+### Project settings
+
+Project settings live on the AIHub project, shared by every host:
+Settings › AIHub › 项目 (or `GET`/`PUT /api/projects/{hub}/{project}/settings`
+on the station, forwarded to AIHub with `expected_rev`). The host reads them
+through the AIHub client and validates them with `parseProjectSettings`;
+an unreachable AIHub or invalid settings is `DAEMON-414`, and the butler
+keeps its last in-memory values.
+
+| Key | Meaning |
+| --- | --- |
 | `models` | Ordered project candidates, falling back to `host.default_models` when absent. |
 | `task.models` | Candidates for one-shot tasks, otherwise project then host defaults. |
-| `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. Binding initializes policy without overwriting existing choices. |
-| `butler.auto_start` | Whether to start this project's butler automatically. |
+| `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
+| `butler.auto_run` | Whether ready tickets start automatically on this project. |
 | `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The lane's ready-filing permission is still a repository rule. |
 | `step.<id>.models` | Candidate chain for the named session step. Use `verify` for develop and epic verification. |
 | `step.<id>.params` | String parameters keyed by names declared in the lane. |
 | `step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
 | `step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route. |
+
+A project's `max_running` stays a project column changed with `PATCH
+/api/v1/projects/{id}`; every other project preference is this settings object.
+On upgrade, old keys in `config.toml` are moved to
+`<data-dir>/imports/project-settings-<time>.json` and uploaded once when the
+AIHub project has no settings (`settings_rev == 0`); see
+[upgrade notes](../upgrade.md) and docs/upgrade.d/597.md.
 
 #### Models and parameters
 
@@ -178,8 +192,8 @@ shared model chains keep Antigravity for other uses and skip it for tasks.
 Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
 `gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
-candidates. A step uses its own `models`, otherwise the project's `models`,
-otherwise `host.default_models`. A project's butler uses the project's `models`
+candidates. A step uses its own AIHub project `step.<id>.models`, otherwise
+the project's `models`, otherwise `host.default_models`. A project's butler uses the project's `models`
 when present, otherwise `host.default_models`, otherwise the Pi default model;
 an explicitly empty `models` list is kept and does not fall back to
 `host.default_models`; the butler then uses the Pi default model.
@@ -204,7 +218,8 @@ precedence is lane default < project < work item. Keys start with
 a lowercase letter, followed by lowercase letters, digits or underscores,
 up to 64 characters. Each value is one line of at most 256 bytes in UTF-8. Empty strings are allowed, empty parameter tables are not. Use
 `pf override <wi>` to inspect values and sources. Use
-`pf override <wi> --step <id> --param <name>=<value>` to change one,
+`pf override <wi> --step <id> --param <name>=<value>` to change one
+(for example `step.build.params = { pi_subagents = "off" }`),
 `--clear-param <name>` to reveal the underlying value. Neither changes
 other tickets. The session receives the effective `PF_PARAM_<NAME>`.
 

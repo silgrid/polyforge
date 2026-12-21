@@ -8,14 +8,11 @@
 //   - "workspace scratch": every scratch/ entry outside the categories and
 //     every batch past its retention, by full path, no cap;
 //     --prune-scratch removes only the stale batches.
-//   - "workspace memory policy": projects using the built-in policy.
 
 import { join } from 'node:path';
-import type { DoctorRun } from './ladder.ts';
 import {
   ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries,
 } from '@polyforge/workspace';
-import { diagnosticString } from '@polyforge/kernel';
 import { capRows, type DoctorCheck } from './report.ts';
 import { errorText } from '@polyforge/kernel';
 
@@ -83,29 +80,6 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
     c.status = 'pass';
     c.detail = `every mapped workspace keeps the layout (root: .repo/, capsules/, scratch/, www/, .polyforge/, CLAUDE.md, CLAUDE.local.md, AGENTS.md, go.work, go.work.sum and dot-entries; .polyforge/: the legacy v1 repo-map/, watchers/)`;
   }
-  return c;
-}
-
-export function memoryPolicyCheck(cfg: DoctorRun['cfg'], wss: readonly string[]): DoctorCheck {
-  const c: DoctorCheck = { name: 'workspace memory policy', status: 'pass', detail: '' };
-  const missing: string[] = [];
-  let count = 0;
-  for (const ws of wss) {
-    for (const project of cfg.mapping.projectsOf(ws) ?? []) {
-      count++;
-      if (!cfg.document.workspace[ws]?.project?.[project]?.memory_policy) {
-        missing.push(`workspace.${diagnosticString(ws)}.project.${project}.memory_policy`);
-      }
-    }
-  }
-  if (!missing.length) {
-    c.detail = `every mapped project declares a memory_policy in config.toml (${count})`;
-    return c;
-  }
-  c.status = 'warn';
-  c.detail = capRows(missing)
-    .map(key => `config.toml declares no ${key} — the step prompts carry the built-in default policy; edit the project in Settings › Workspaces`)
-    .join('; ');
   return c;
 }
 

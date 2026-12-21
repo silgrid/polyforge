@@ -67,7 +67,7 @@ test('a stale binding or changed project while checking access cannot overwrite 
   const first = await bind(path, ['lib']);
   assert.equal(first.configHash, await hash());
   const ws = workspaces(file);
-  assert.deepEqual(ws.read(path).value?.project?.lib.memory_policy, defaultMemoryPolicy());
+  assert.equal(ws.read(path).value?.project?.lib.memory_policy, undefined);
   await ws.updateProject(path, 'lib', { models: ['pi:new'] }, ws.read(path));
   await assert.rejects(bind(path, [], 'default', { expectHash: first.configHash }), { code: 'HTTP-409' });
   hooks.check = async () => { await ws.rename(path, 'Changed', ws.read(path)); };

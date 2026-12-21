@@ -82,9 +82,35 @@ export function statusDoc(machineID: string, opts: { workflowsDir?: string; step
 /** Go aiSever's hub: per-project GET /api/v1/projects/<name>/ready-queue (known → 200, else 404), `{}` for the rest. */
 export function readyQueueHub(known: Set<string>, status = 0, body = ''): HubHandler {
   return ({ path }) => {
+    if (status !== 0) return { status, body };
     const m = /^\/api\/v1\/projects\/([^/]+)\/ready-queue$/.exec(path);
     if (m) {
-      if (status !== 0) return { status, body };
+      const name = decodeURIComponent(m[1]!);
+      if (known.has(name)) return { body: `{"project":"${name}","items":[],"running":[],"paused":[]}` };
+      return { status: 404, body: '{"code":"CORE-404","detail":"no such project"}' };
+    }
+    return { body: '{}' };
+  };
+}
+
+/** A fake AIHub serving project settings (GET project) and ready queues for known projects. */
+export function settingsHub(settings: Record<string, Record<string, unknown>>, known = new Set<string>()): HubHandler {
+  return ({ method, path, body }) => {
+    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(path);
+    if (project) {
+      const name = decodeURIComponent(project[1]!);
+      if (!known.has(name) && !(name in settings)) return { status: 404, body: '{"code":"CORE-404","detail":"no such project"}' };
+      return { body: JSON.stringify({ id: name, name, status: 'active', settings: settings[name] ?? {}, settings_rev: 1 }) };
+    }
+    const put = /^\/api\/v1\/projects\/([^/]+)\/settings$/.exec(path);
+    if (put && method === 'PUT') {
+      const name = decodeURIComponent(put[1]!);
+      const parsed = JSON.parse(body) as { settings: Record<string, unknown> };
+      settings[name] = parsed.settings;
+      return { body: JSON.stringify({ id: name, name, status: 'active', settings: settings[name], settings_rev: 2 }) };
+    }
+    const m = /^\/api\/v1\/projects\/([^/]+)\/ready-queue$/.exec(path);
+    if (m) {
       const name = decodeURIComponent(m[1]!);
       if (known.has(name)) return { body: `{"project":"${name}","items":[],"running":[],"paused":[]}` };
       return { status: 404, body: '{"code":"CORE-404","detail":"no such project"}' };

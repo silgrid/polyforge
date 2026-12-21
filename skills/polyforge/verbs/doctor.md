@@ -102,7 +102,7 @@ manifest are reported distinctly, never silently replaced by package files.
 | `daemon command path` | `pf`, `git` and applicable build tools resolve on the station's command path. | Check `host.command_path` and the actual tool installation; a shell profile need not apply here. |
 | `workspace mapping` | Each hub has usable enabled mappings. An unbound hub still serves reads. | Map the project in Settings › Workspaces. Check nested roots and duplicate hub/project mappings. |
 | `workspace dirs` | every mapped workspace pre-exists as a directory | the missing path(s), named |
-| `workspace yaml` | This report name identifies the project step settings check in `config.toml`. | Review stale step IDs, undeclared parameters and placeholder models against the effective `LANE.md`. |
+| `workspace yaml` | This report name identifies the project step settings check in AIHub project settings; `skip` when AIHub is unreachable. | Review stale step IDs, undeclared parameters and placeholder models against the effective `LANE.md`, and pending imports (请 maintainer 打开项目设置确认导入). |
 | `workflow lanes` | the daemon's package lane seeds (its workflows dir) and every mapped workspace's installed lane set (built-in content library plus custom `.polyforge/workflows/<lane>/`) load through the one lane loader under the workflow contract — the same judgement as `pf workflows validate` — and no work item in preparation of a mapped project is bound to a lane its installed set does not carry; the same row separately validates package seeds and each mapped workspace's installed set, diagnosing an uninitialized workspace or an initialized empty manifest rather than falling back to package files; `skip` while the daemon does not answer | `fail` naming every `WFC-*` defect of a package seed with its file:line and YAML path (a claim on such a lane is refused); `warn` naming every defect of an installed lane (`WFC-122` included: only that lane is unavailable), any uninitialized/empty workspace diagnosis, and listing each queued work item bound to a missing lane (`WFC-123`: a claim refuses it and it stays queued) — fix the installed lane, re-bind the work item (`pf file edit <wi> --bundle <lane>`) or cancel it |
 | `lanes available` | every mapped project has a lane to run work items on — one of its mapped workspace's installed lanes (built-ins or custom); `skip` while the daemon does not answer | `warn` naming each project with no lane — add one in the workspace (`.polyforge/workflows/`) or on the host page (工作流), or reinstall a built-in lane |
 | `aihub projects` | every mapped project is known to aihub and readable with the api key (its ready-queue read — the project-member face the daemon uses; no admin role needed) | the project AND its workspace, named (an ambiguous inverse or duplicate surfaces through the config check, both workspaces named) |
@@ -138,8 +138,8 @@ the capsule rows (`capsule retention`, `rebuildable artifacts`,
 hub the execution plane is closed. Even on a machine whose every Cell is
 unbound, the station still starts.
 
-For stale step settings, compare `project.<name>.step.<id>` and
-`project.<name>.step.<id>.params.<key>` with the effective lane header.
+For stale step settings in AIHub project settings, compare
+`project.<name>.step.<id>` and `project.<name>.step.<id>.params.<key>` with the effective lane header.
 An unknown step, undeclared parameter or placeholder first candidate is a
 warning. Correct the ID, declare the parameter in the lane header or remove
 its project value in Settings. A parameter value must be one line of at
@@ -147,8 +147,7 @@ most 256 bytes. If the station reports no workflows directory, configured
 step keys are unchecked, not validated. An unreadable package root fails
 the check; an unreadable workspace installed set warns for that workspace,
 and an uninitialized or initialized-empty workspace is diagnosed there.
-A missing project `memory_policy` warns and uses the built-in default.
-Use Settings › Workspaces to supply it; the check does not write it.
+An absent `memory_policy` uses the built-in default; the check does not write it.
 
 ## Verification scope
 
@@ -165,7 +164,6 @@ several Cells map once, in the first Cell's rows —
 | Check | `pass` | `warn` | `skip` |
 |---|---|---|---|
 | `workspace layout` | The workspace has the expected managed layout. | Unexpected loose entries, misplaced documents or an outdated layout section. | Directory missing. |
-| `workspace memory policy` | Mapped projects have the expected memory policy. | Review project settings. | No mapping. |
 | `workspace scratch` | the scratch/ category layout is kept (raw/ 3 days, tasks/ 14 days, sessions/ 14 days): no entry outside the categories and no batch past its retention (or `--prune-scratch` removed the stale batches — the detail lists each path) | every entry outside the categories — a loose top-level file, an unknown top-level directory, a category occupied by a file or symlink, a loose file inside a category — each by its full path with no row cap, however old: move it by hand or delete it, `--prune-scratch` never removes them. Batches (a category's immediate subdirectory, one directory per run) whose newest change — the later of mtime and ctime, of every path under the batch, so a download keeping old mtimes is not stale on arrival — is strictly past their category's retention; run `pf doctor --prune-scratch` to remove them. Also a `scratch` that is a symlink or a file (never scanned or pruned), and an entry that could not be read (skipped, the rest still judged) | no mapping |
 
 Stale scratch is reported, not removed, by default: the doctor is a probe

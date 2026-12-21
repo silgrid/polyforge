@@ -119,6 +119,8 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       workspaces: page.url().includes('empty=1') ? [] : [{ path: home, name: 'polyforge', bindings: [
         { profile:'public', projects: options.projects ?? ['polyforge'] }] }, { path:'/workspace/web',name:'web',bindings:[] }] });
     if (pathname === '/api/client-state') return send({state:{}});
+    if (pathname === '/api/projects/public/polyforge/settings') return send({ settings: { models: ['claude:project/model'],
+      step: { build: { models: ['pi:step/model'] } } }, settings_rev: 1 });
     if (pathname === '/api/settings') return send({ config: { host: { value: { default_models: ['pi:host/model'] } }, hub: {}, workspace: {
       [home]: { value: { name: 'polyforge', project: { polyforge: { hub: 'public', models: ['claude:project/model'],
         step: { build: { models: ['pi:step/model'] } } } } } } } } });

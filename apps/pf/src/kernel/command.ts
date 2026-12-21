@@ -194,7 +194,7 @@ const extensionPoints: readonly [string, string][] = [
   ['config.toml [workspace."<path>".project.<p>.step.<id>] models, skip', 'Model candidates'],
   ['harnessFacts (packages/contract/src/candidate.ts)', 'Harness facts and lookup'],
   ['config.toml [host] default_models', 'Host default chain'],
-  ['config.toml [workspace."<path>".project.<p>] memory_policy', 'Memory policy'],
+  ['AIHub project settings memory_policy', 'Memory policy'],
   ['config.toml [workspace."<path>".project.<p>] hub', 'Workspace mapping'],
   ['config.toml [host]', 'Daemon knobs'],
   ['config.toml [host] claude_bin, packages/host/src/agy-install.ts', 'Harness installations and Step rules'],

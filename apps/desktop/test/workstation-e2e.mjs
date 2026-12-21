@@ -711,7 +711,7 @@ async function run() {
         binding.getByRole('checkbox', { name: new RegExp(`^${name}`) }).check(),
       ]);
       assert.equal(reply.status(), 200);
-      assert.equal((await reply.json()).init.memoryPolicy, 'inserted');
+      assert.equal((await reply.json()).init.memoryPolicy, 'unchanged');
       assert.equal(registered().value.project[name].hub, hub);
       await check(binding.getByRole('checkbox', { name: new RegExp(`^${name}`) })).toBeChecked();
     }
@@ -722,7 +722,7 @@ async function run() {
     await initDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
     await check(sidebar.getByTitle(project, { exact: true })).toContainText('default·polyforge memory-e2e·sandbox');
     const policies = () => Object.values(registered().value.project).filter(row => row.memory_policy).map(row => row.hub).sort();
-    assert.deepEqual(policies(), ['default', 'memory-e2e']);
+    assert.deepEqual(policies(), []);
     assert.match(await readFile(join(project, 'AGENTS.md'), 'utf8'), /^<!-- polyforge:managed:version="1\.0" -->\n<!-- polyforge:layout -->\n/);
     for (const dir of ['capsules', 'scratch/raw', 'scratch/tasks', 'scratch/sessions']) assert.ok((await stat(join(project, dir))).isDirectory(), dir);
     assert.equal((await stat(configPath)).mode & 0o777, 0o600);

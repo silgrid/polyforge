@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LANE_FORMAT } from '@polyforge/contract';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { doctorJSON, fakeStation, find, initializeLanes, installLane, machine, readyQueueHub, setProject, Temps, writeLane } from './helpers.ts';
+import { doctorJSON, fakeStation, find, initializeLanes, installLane, machine, settingsHub, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -14,25 +14,25 @@ afterEach(async () => {
 });
 const T = { timeout: 60_000 };
 
-async function settingsEnv(host: string, project: string, lanes: string) {
+async function settingsEnv(host: string, settings: Record<string, unknown>, lanes: string) {
   const wf = t.dir('c8-wf-');
   if (lanes !== '') writeLane(wf, 'autopilot', lanes);
-  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: readyQueueHub(new Set(['polyforge'])) });
+  const map: Record<string, Record<string, unknown>> = { polyforge: settings };
+  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: settingsHub(map, new Set(['polyforge'])) });
   const m = machine(t, st.socket, ['polyforge'], host);
-  if (project) writeFileSync(m.cfgPath, project + '\n', { flag: 'a' });
   initializeLanes(m.ws.polyforge!, wf);
-  return { ...m, wf };
+  return { ...m, wf, settings: map };
 }
 
 test('a valid step model and host default pass', T, async () => {
-  const m = await settingsEnv('default_models = ["pi:covered"]', 'step.fix = { models = ["pi:covered"] }', 'steps:\n  - { id: fix }\n');
+  const m = await settingsEnv('default_models = ["pi:covered"]', { step: { fix: { models: ['pi:covered'] } } }, 'steps:\n  - { id: fix }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(status, 'pass', detail);
   assert.ok(!detail.includes('retired'), detail);
 });
 
 test('TestW78DoctorNamesAnUndeclaredParam', T, async () => {
-  const m = await settingsEnv('', 'step.fix = { params = { nope = "x" } }\nstep.gate = { models = ["pi:c"] }', 'steps:\n  - { id: fix }\n');
+  const m = await settingsEnv('', { step: { fix: { params: { nope: 'x' } }, gate: { models: ['pi:c'] } } }, 'steps:\n  - { id: fix }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(status, 'warn');
   assert.ok(detail.includes('1 param value(s) set a param no lane of the set declares for its step') && detail.includes('project.polyforge.step.fix.params.nope'), detail);
@@ -40,11 +40,11 @@ test('TestW78DoctorNamesAnUndeclaredParam', T, async () => {
 });
 
 test('doctor warns on placeholder first candidates unless workspace models override them', T, async () => {
-  const m = await settingsEnv('default_models = ["pi:example-gateway/model-a"]', '', 'steps:\n  - { id: sync }\n  - { id: work }\n');
+  const m = await settingsEnv('default_models = ["pi:example-gateway/model-a"]', {}, 'steps:\n  - { id: sync }\n  - { id: work }\n');
   let row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'warn', row.detail);
   assert.ok(row.detail.includes('placeholder model') && row.detail.includes('polyforge/autopilot/sync') && row.detail.includes('polyforge/autopilot/work'), row.detail);
-  await setProject(m, { models: ['pi:prov/model-a'] });
+  m.settings.polyforge = { models: ['pi:prov/model-a'] };
   row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'pass', row.detail);
   assert.ok(!row.detail.includes('placeholder'));
@@ -52,27 +52,48 @@ test('doctor warns on placeholder first candidates unless workspace models overr
 
 test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
   const lanes = 'steps:\n  - { id: fix }\n';
-  const m = await settingsEnv('', 'step.fix = { models = ["claude-opus-5-5"] }', lanes);
-  let row = find((await doctorJSON(m.env)).doc, 'config');
+  const bad = await settingsEnv('', { step: { fix: { models: ['claude-opus-5-5'] } } }, lanes);
+  writeFileSync(bad.cfgPath, 'step.fix = { models = ["claude-opus-5-5"] }\n', { flag: 'a' });
+  let row = find((await doctorJSON(bad.env)).doc, 'config');
   assert.equal(row.status, 'fail');
   assert.ok(row.detail.includes('project.polyforge.step.fix.models[0]'), row.detail);
-  const bad = await settingsEnv('', 'step.fix = { harness = "claude", models = ["claude:claude-opus-5-5"] }', lanes);
-  row = find((await doctorJSON(bad.env)).doc, 'config');
+  const bad2 = await settingsEnv('', { step: { fix: { harness: 'claude', models: ['claude:claude-opus-5-5'] } } }, lanes);
+  writeFileSync(bad2.cfgPath, 'step.fix = { harness = "claude", models = ["claude:claude-opus-5-5"] }\n', { flag: 'a' });
+  row = find((await doctorJSON(bad2.env)).doc, 'config');
   assert.equal(row.status, 'fail');
   assert.ok(row.detail.includes('project.polyforge.step.fix.harness'), row.detail);
-  const good = await settingsEnv('', 'step.fix = { models = ["claude:claude-opus-5-5", "pi:prov/m"] }', lanes);
+  const good = await settingsEnv('', { step: { fix: { models: ['claude:claude-opus-5-5', 'pi:prov/m'] } } }, lanes);
   row = find((await doctorJSON(good.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'pass', row.detail);
+  const invalid = await settingsEnv('', { step: { fix: { models: ['claude-opus-5-5'] } } }, lanes);
+  row = find((await doctorJSON(invalid.env)).doc, 'workspace yaml');
+  assert.equal(row.status, 'fail');
+  assert.match(row.detail, /invalid project settings/);
+  const unreachable = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: 'wf', jobs: [], queue: {} }), hub: () => ({ status: 503, body: '{"code":"DAEMON-503","detail":"unreachable"}' }) });
+  row = find((await doctorJSON(machine(t, unreachable.socket, ['polyforge']).env)).doc, 'workspace yaml');
+  assert.equal(row.status, 'skip');
+  assert.match(row.detail, /^not run: project settings of polyforge could not be read: /);
+});
+
+test('doctor warns when an imported project settings file still waits for the maintainer', T, async () => {
+  const m = await settingsEnv('', {}, 'steps:\n  - { id: fix }\n');
+  const imports = join(m.env.POLYFORGE_DATA_DIR!, 'imports');
+  mkdirSync(imports, { recursive: true });
+  writeFileSync(join(imports, 'project-settings-test.json'), JSON.stringify({ pending: [
+    { hub: 'default', project: 'polyforge', workspace: m.ws.polyforge!, settings: {} },
+  ] }));
+  const row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
+  assert.equal(row.status, 'warn');
+  assert.ok(row.detail.includes('请 maintainer 打开项目设置确认导入'), row.detail);
 });
 
 test('TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet', T, async () => {
-  const m = await settingsEnv('', '', 'steps:\n  - { id: fix }\n');
+  const m = await settingsEnv('', { step: { fix: { models: ['pi:b'] }, draft: { models: ['pi:d'] }, gate: { models: ['pi:c'] } } }, 'steps:\n  - { id: fix }\n');
   const ws = m.ws.polyforge!;
   const notes = join(ws, '.polyforge', 'workflows', 'notes');
   mkdirSync(join(notes, 'steps'), { recursive: true });
   writeFileSync(join(notes, 'LANE.md'), '---\nformat: 1\nlane: notes\nsummary: test lane notes\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md}\n---\n');
   writeFileSync(join(notes, 'steps', 'draft.md'), '---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n');
-  await setProject(m, { step: { fix: { models: ['pi:b'] }, draft: { models: ['pi:d'] }, gate: { models: ['pi:c'] } } });
   let row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'warn');
   assert.ok(row.detail.includes('1 stale key(s)') && row.detail.includes('project.polyforge.step.gate') && !row.detail.includes('project.polyforge.step.draft'), row.detail);
@@ -133,7 +154,7 @@ test('TestW286DoctorEveryCellUnbound', T, async () => {
 test('TestDoctorConfigFailuresPointAtExtending', T, async (tt) => {
   const hint = 'docs/extending.md (pf help extensions)';
   await tt.test('workspace mapping', async () => {
-    const st = await fakeStation(t, { status: () => '{"machine_id":"m","jobs":[],"queue":{}}', hub: readyQueueHub(new Set()) });
+    const st = await fakeStation(t, { status: () => '{"machine_id":"m","jobs":[],"queue":{}}', hub: settingsHub({}, new Set()) });
     const m = machine(t, st.socket, ['polyforge']);
     rmSync(m.ws.polyforge!, { recursive: true, force: true });
     const row = find((await doctorJSON(m.env)).doc, 'workspace mapping');
@@ -141,11 +162,12 @@ test('TestDoctorConfigFailuresPointAtExtending', T, async (tt) => {
     assert.ok(row.detail.includes(hint), row.detail);
   });
   await tt.test('workspace yaml', async () => {
-    const m = await settingsEnv('', 'step.fix = { models = ["c"] }', 'steps:\n  - { id: fix }\n');
+    const m = await settingsEnv('', {}, 'steps:\n  - { id: fix }\n');
+    writeFileSync(m.cfgPath, 'step.fix = { models = ["c"] }\n', { flag: 'a' });
     let row = find((await doctorJSON(m.env)).doc, 'config');
     assert.equal(row.status, 'fail');
     assert.ok(row.detail.includes(hint), row.detail);
-    const valid = await settingsEnv('', 'step.fix = { models = ["pi:b"] }', 'steps:\n  - { id: fix }\n');
+    const valid = await settingsEnv('', { step: { fix: { models: ['pi:b'] } } }, 'steps:\n  - { id: fix }\n');
     row = find((await doctorJSON(valid.env)).doc, 'workspace yaml');
     assert.equal(row.status, 'pass');
     assert.ok(!row.detail.includes(hint));

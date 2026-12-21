@@ -72,7 +72,6 @@ export class HubEngine implements Hub {
     const live = new LiveState(cfg.mapping, cfg.claudeBin, ns(cfg.supervision.stepTimeoutMs), ns(cfg.supervision.stallWindowMs));
     const settings = resolveHost(startupFile.host);
     live.setHost(settings);
-    live.setProjects(profile, startupFile.workspace);
     this.live = live;
     this.core = new HubCore({
       profile, configPath, dataDir, server, machineID, launcher, heartbeatEveryMs, workflowsDir, flagPinned, startupFile,

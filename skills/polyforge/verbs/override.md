@@ -32,7 +32,7 @@ the current conversation or change a completed round. Report the effect
 scope (`model_effect_scope=next_dispatch`). A candidate names a harness and
 model with optional effort. Do not send duplicates or an empty list.
 A paused item keeps its overlays. Clearing restores frozen settings, not
-live project preferences.
+live project preferences in AIHub project settings.
 
 ## Skip rules
 

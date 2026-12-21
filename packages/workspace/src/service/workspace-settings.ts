@@ -1,4 +1,4 @@
-import { matchWorkspace, type LaneHeader } from '@polyforge/contract';
+import { matchWorkspace, type LaneHeader, type ProjectSettings as ContractProjectSettings } from '@polyforge/contract';
 import { ConfigConflict, resolvePath } from '@polyforge/settings';
 import type {
   ConfigFile, Patch, ProjectSettings, Snapshot, StepSettings, Version, WorkspaceSection,
@@ -12,15 +12,15 @@ export interface Workspace {
   projects: Record<string, ProjectSettings>;
 }
 
-export function projectModels(project: Pick<ProjectSettings, 'models'>, defaultModels?: string[]) {
+export function projectModels(project: Pick<ContractProjectSettings, 'models'>, defaultModels?: string[]) {
   return project.models ?? defaultModels;
 }
 
-export function taskModels(project: ProjectSettings, defaultModels?: string[]) {
+export function taskModels(project: ContractProjectSettings, defaultModels?: string[]) {
   return project.task?.models ?? projectModels(project, defaultModels);
 }
 
-export function staleKeys(projects: Record<string, ProjectSettings>, headers: readonly LaneHeader[]): string[] {
+export function staleKeys(projects: Record<string, ContractProjectSettings>, headers: readonly LaneHeader[]): string[] {
   const declared = new Map<string, Set<string>>();
   for (const lane of headers) for (const { id } of lane.steps) {
     const params = declared.get(id) ?? new Set<string>();

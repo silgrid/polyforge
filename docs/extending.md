@@ -19,9 +19,9 @@ where to look in the repository's own rules.
 
 ### Model candidates
 
-Use the project's step settings for model choices. `pf submit --models`
-selects candidates at submission. `pf override` changes an individual
-work item, not the workspace defaults.
+Use the project's step settings in AIHub project settings for model choices.
+`pf submit --models` selects candidates at submission. `pf override` changes
+an individual work item, not the project defaults.
 
 ### Harness facts and lookup
 
@@ -62,7 +62,8 @@ and precedence.
 ### Memory policy
 
 Choose what a project records at wrap and what its step agents recall.
-The workspace and project settings own this policy, not the lane header.
+AIHub project settings own `memory_policy`, not the lane header; an absent
+policy uses the built-in default.
 
 ### Workspace mapping
 

@@ -23,16 +23,6 @@ test('TestStateDefaultsAndSwaps', t => {
   assert.ok(new LiveState(null, '', 0n, 0n).getMapping().isEmpty());
 });
 
-test('TestPolicyCopies', () => {
-  const s = new LiveState(null, '', 0n, 0n);
-  s.setProjects('a', { '/ws': { name: 'ws', project: { p: { hub: 'a', memory_policy: { record: ['r'] } }, other: { hub: 'b' } } } });
-  s.project('/ws', 'p')!.memory_policy!.record![0] = 'mutated';
-  assert.equal(s.project('/ws', 'p')?.memory_policy?.record?.[0], 'r');
-  assert.equal(s.project('/ws', 'p')?.memory_policy?.skip, undefined);
-  assert.equal(s.project('/other', 'p'), undefined);
-  assert.equal(s.project('/ws', 'other'), undefined);
-});
-
 test('default models are copied and language follows the host', () => {
   const s = new LiveState(null, '', 0n, 0n);
   assert.deepEqual(s.getDefaultModels(), []);

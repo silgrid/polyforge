@@ -235,7 +235,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           throw error;
         }
       }, onError });
-    return { pair, source, driver, autoStart: config.butler?.auto_start === true, key: driverKey(cwd, config),
+    return { pair, source, driver, autoStart: config.butler?.auto_run === true, key: driverKey(cwd, config),
       attach: () => attach(),
       async start() { await Promise.all([driver.start(), attach().catch(onError)]); },
       async refresh() {

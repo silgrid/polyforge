@@ -125,6 +125,7 @@ const http = [
     'GET|POST /api/settings/claude-login',
     'GET|POST /api/settings/git-identity',
     'GET|POST /api/settings/github',
+    'GET|PUT /api/projects/{hub}/{project}/settings',
     'GET|POST /api/settings/projects',
     'GET /api/settings/projects/detail',
     'GET /api/settings/projects/users',

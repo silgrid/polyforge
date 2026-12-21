@@ -31,8 +31,10 @@ ticket — the section "Adopting an exported capsule chain" below; without it
 `--priority` defaults to `normal`. `--models` is a manual model-candidate
 list for this work item. Each candidate names its harness; separate the
 candidates with commas. A per-step ticket overlay takes precedence. The
-host default chain is `host.default_models` in `config.toml`. The project
-and step settings are frozen on claim. See docs/reference/config.md.
+host default chain is `host.default_models` in `config.toml`. Project
+models, task models and step settings live in AIHub project settings
+(Settings › AIHub › 项目) and are frozen on claim. See
+docs/reference/config.md.
 
 ## Before submitting: the placement precheck
 

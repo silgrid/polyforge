@@ -39,7 +39,7 @@ func TestQueuedParamsDocsContract(t *testing.T) {
 		w79Has(t, rel, text,
 			"| GET | `/jobs/{wi}/overrides` | `pf override <id>` first reads the local run's overlay",
 			"| GET | `/jobs/{wi}/params` | `pf override <id>` then reads the composed params view from the same connection.",
-			"each final value and its source: `step override` (ticket), `step` (the project's step settings frozen from `config.toml` at claim) or `lane` (the lane header default). No local capsule: `CORE-404`.",
+			"each final value and its source: `step override` (ticket), `step` (the project's AIHub step settings frozen at claim) or `lane` (the lane header default). No local capsule: `CORE-404`.",
 			"| POST | `/jobs/{wi}/overrides` | `pf override <id> --step …` changes the local ticket, not project settings.",
 			"While waiting for the owner without a session, changes stay `pending` in a local record for the next claim",
 			"`published` reports whether this revision was published. No local capsule: `CORE-404`.",

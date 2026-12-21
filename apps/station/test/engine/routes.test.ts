@@ -1,7 +1,7 @@
 // Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,7 +107,7 @@ interface World {
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
 }
 
-async function world(start = true, server = 'http://127.0.0.1:9'): Promise<World> {
+async function world(start = true, server = 'http://127.0.0.1:9', pending: Record<string, Record<string, unknown>> = {}): Promise<World> {
   const dir = await mkdtemp(join(tmpdir(), 'pf-routes-'));
   const home = join(dir, 'home');
   const conf = join(dir, 'conf');
@@ -126,6 +126,14 @@ async function world(start = true, server = 'http://127.0.0.1:9'): Promise<World
     '--api-key', 'k-routes', '--machine-id', 'm-routes', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
+  if (Object.keys(pending).length) {
+    const imports = join(dir, 'data', 'imports');
+    await mkdir(imports, { recursive: true });
+    await writeFile(join(imports, 'project-settings-test.json'), JSON.stringify({ pending: Object.entries(pending).map(([key, settings]) => {
+      const [hub, project] = key.split('/');
+      return { hub, project, workspace, settings };
+    }) }));
+  }
   const opts = { env, home, cwd: dir, log: () => {} };
   const services = headless(launch, opts);
   const engine = await createEngine(launch, opts, services);
@@ -234,14 +242,14 @@ test('GET /status: the Host aggregate without a profile (and for an agent), the 
   }
 });
 
-test('status aggregates auto_start across hubs without leaking it to another profile', T, async t => {
-  const w = await world();
+test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {
+  const w = await world(true, 'http://127.0.0.1:9', { 'default/p': {}, 'alpha/q': { butler: { auto_run: true } } });
   t.after(() => dispose(w));
   const auto = async (profile = '') => (await w.call('GET', '/status', user(profile))).json().auto;
   assert.equal(await auto(), false);
   const workspace = join(w.dir, 'ws');
   const ws = w.file.read({ workspace });
-  await w.file.update({ workspace }, { project: { ...ws.value!.project, q: { hub: 'alpha', butler: { auto_start: true } } } }, ws);
+  await w.file.update({ workspace }, { project: { ...ws.value!.project, q: { hub: 'alpha' } } }, ws);
   assert.equal((await w.call('POST', '/config/reload', user('alpha'))).status, 200);
   assert.equal(await auto('default'), false);
   assert.equal(await auto('alpha'), true);
@@ -298,7 +306,7 @@ test('host and per-hub ceilings reload from their own sections without an ops wr
 });
 
 test('mapping reload lists the new project butler before any submission and keeps existing drivers', T, async t => {
-  const w = await world();
+  const w = await world(true, 'http://127.0.0.1:9', { 'default/p': {}, 'default/q': {} });
   t.after(() => dispose(w));
   const { projects } = w.services.hub('default');
   const original = projects.rows.get('p');

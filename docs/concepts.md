@@ -166,7 +166,9 @@ machines.
 `config.toml` maps each registered workspace path to an AIHub and projects.
 This determines placement; a disconnected or unmapped project cannot run
 just because you have a clone. Even without mapped projects the station
-runs all the same. Use Settings to change the mapping. Repository rules
+runs all the same. Use Settings to change the mapping. Project settings
+(models, steps, memory policy, butler filing) live on the AIHub project page
+(Settings › AIHub › 项目) and apply to every host. Repository rules
 such as `.polyforge/verify-scope.conf` travel with the repository instead.
 
 ### Data plane vs execution plane (aihub vs daemon)

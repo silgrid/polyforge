@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { harnessFacts, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
+import { harnessFacts, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -10,7 +10,7 @@ import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox, DirectReplies, DirectoryContribution } from '@polyforge/messaging';
-import { configFile, UnmappedError } from '@polyforge/settings';
+import { configFile, importLegacyProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, uploadableProjectSettings, type PendingProjectSettings } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
@@ -119,15 +119,31 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }
   }
   const file = configFile(cfg.configPath);
+  const settingsUnreadable = '项目设置读不到（AIHub 不可达或设置不合法）';
   const settings = async (project: string) => {
     const cwd = workspace(project);
     // A hand edit can invalidate a project before the next mapping reload.
     let ws;
     try { ws = file.read({ workspace: cwd }).value; }
-    catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
+    catch { throw new PfError('DAEMON-414', settingsUnreadable); }
     const section = ws?.project?.[project];
     if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
-    return { ...section, models: projectModels(section, c.live.getDefaultModels()) };
+    const pending = pendingProjectSettings(cfg.hostDataDir, hub, project);
+    const merge = (raw: unknown) => {
+      let parsed;
+      try { parsed = parseProjectSettings(raw); }
+      catch { throw new PfError('DAEMON-414', settingsUnreadable); }
+      return { ...parsed, models: projectModels(parsed, c.live.getDefaultModels()) };
+    };
+    let record;
+    try { record = await client.getProjectSettings(project); }
+    catch {
+      // The transition keeps a project usable from its pending import until AIHub receives it.
+      if (pending) return merge(pending);
+      throw new PfError('DAEMON-414', settingsUnreadable);
+    }
+    if ((record.settings_rev ?? 0) === 0 && pending) return merge(pending);
+    return merge(record.settings);
   };
   const lanes = (project: string, online = true) => {
     const cwd = workspace(project);
@@ -180,7 +196,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         const pick = candidatePicks(candidate);
         return pick !== undefined && harnessFacts[pick.harness]?.uses.task === true;
       });
-      if (!list?.length) throw new Error(`task model candidates for project ${project} are not configured: set task.models, project models or host.default_models in config.toml`);
+      if (!list?.length) throw new Error(`task model candidates for project ${project} are not configured: set task.models or project models in AIHub project settings, or host.default_models in config.toml`);
       return list;
     }, now: opts.now });
   async function projectRepos(project: string): Promise<api.ProjectRepo[]> {
@@ -376,6 +392,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     });
   }
   async function recover() {
+    try { await importLegacyProjectSettings(cfg.configPath, cfg.hostDataDir); }
+    catch (error) { log(`project settings import: ${errorText(error)}`); }
     const tickets: string[] = [];
     if (existsSync(root)) for (const wi of readdirSync(root)) {
       if (wi.includes('.quarantined.')) continue;
@@ -466,6 +484,38 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await tasks.recover();
     await manual.reconcile(checks.manualGone);
   }
+  const stoppedImports = new Set<string>();
+  let uploadingImports = false;
+  async function uploadProjectImports() {
+    if (uploadingImports) return;
+    uploadingImports = true;
+    try {
+      for (const { path: filePath, entries } of pendingProjectImportFiles(cfg.hostDataDir)) {
+        if (!entries.some(entry => entry.hub === hub)) continue;
+        const resolved: PendingProjectSettings[] = [];
+        for (const entry of entries) {
+          if (entry.hub !== hub) continue;
+          const key = `${entry.hub}/${entry.project}`;
+          if (stoppedImports.has(key)) continue;
+          try {
+            const current = await client.getProjectSettings(entry.project);
+            if ((current.settings_rev ?? 0) === 0) {
+              await client.putProjectSettings(entry.project, { settings: uploadableProjectSettings(entry.settings), expected_rev: 0 });
+            }
+            resolved.push(entry);
+          } catch (error) {
+            const refusal = asPfError(error);
+            if (refusal?.httpStatus === 403) {
+              stoppedImports.add(key);
+              log(`${hub}/${entry.project}: project settings import needs a maintainer (403)`);
+            } else if (refusal?.httpStatus === 409) resolved.push(entry);
+            else log(`${hub}/${entry.project}: project settings import: ${errorText(error)}`);
+          }
+        }
+        resolvePendingImport(filePath, resolved);
+      }
+    } finally { uploadingImports = false; }
+  }
   // Page writes and hub reloads can overlap while a project session is starting.
   let alignment = Promise.resolve();
   function queued(task: () => Promise<void>) {
@@ -477,6 +527,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   async function align() {
     if (controller.signal.aborted) return;
+    void uploadProjectImports().catch(error => log(`project settings import: ${errorText(error)}`));
     await catalogue();
     await projects.reconcile();
     if (controller.signal.aborted) return;

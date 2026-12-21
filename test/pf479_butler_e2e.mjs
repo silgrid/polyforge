@@ -68,8 +68,8 @@ export function createBrain({ sessionId: session, harness }) {
         record('prompt', { text });
         return '已处理';
       }
-      const { hub, project, events, auto_start } = JSON.parse(line);
-      record('prompt', { hub, project, events, auto_start, text });
+      const { hub, project, events, auto_run } = JSON.parse(line);
+      record('prompt', { hub, project, events, auto_run, text });
       // Pi reports usage after the turn, Claude within it. Cross the threshold
       // after Pi parks the question, in the answer turn for Claude.
       if (exists('filing')) {

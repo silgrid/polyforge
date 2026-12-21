@@ -114,7 +114,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:git identity:', 'host'], ['doctor:server reach:', 'host'], ['doctor:auth:', 'host'],
   ['doctor:workspace mapping:', 'workspace'], ['doctor:aihub projects:', 'workspace'], ['doctor:workspace dirs:', 'workspace'],
   ['doctor:workspace yaml:', 'workspace'], ['doctor:workflow lanes:', 'workspace'], ['doctor:lanes available:', 'workspace'],
-  ['doctor:workspace layout:', 'workspace'], ['doctor:workspace memory policy:', 'workspace'], ['doctor:workspace repo clones:', 'workspace'],
+  ['doctor:workspace layout:', 'workspace'], ['doctor:workspace repo clones:', 'workspace'],
   ['doctor:light verification fallbacks:', 'workspace'], ['doctor:host prerequisites:', 'workspace'], ['doctor:environment declarations:', 'workspace'],
   ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
   ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
@@ -146,7 +146,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
 
 test('every registered check has exactly one pinned block and a page title', () => {
   const names = blocks.flatMap(([id]) => id.startsWith('doctor:') ? [id.slice('doctor:'.length, -1)] : []);
-  assert.equal(names.length, 26);
+  assert.equal(names.length, 25);
   assert.deepEqual(healthChecks.doctor.map(c => c.name).sort(), names.sort());
   const checks = names.map(name => ({ name, status: 'pass' as const, detail: '' }));
   for (const row of healthRows({ doctor: { ok: true, checks } })) {

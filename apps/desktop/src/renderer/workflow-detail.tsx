@@ -5,36 +5,35 @@ import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { WorkflowHistory } from './workflow-history.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
+import { configModels, projectHub } from './workflow-models.ts';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
   const label = entry.versionLabel || (entry.hash
     ? `sha256:${shortHash(entry.hash)}` : '');
   return versionText(label);
 }
-const strings = (value: unknown): string[] | undefined =>
-  Array.isArray(value) && value.every(item => typeof item === 'string') ? value as string[] : undefined;
-function configModels(config: Record<string, unknown>, workspace: string, project: string): WorkflowModels {
-  const host = strings((config.host as { value?: { default_models?: unknown } } | undefined)?.value?.default_models) ?? [];
-  const proj = project ? (config.workspace as Record<string, { value?: { project?: Record<string, unknown> } }> | undefined)
-    ?.[workspace]?.value?.project?.[project] as { models?: unknown; step?: Record<string, { models?: unknown }> } | undefined : undefined;
-  const projectModels = strings(proj?.models); const steps: Record<string, string[]> = {};
-  for (const [id, row] of Object.entries(proj?.step ?? {})) {
-    const chain = strings(row?.models); if (chain?.length) steps[id] = chain;
-  }
-  return { host, ...(projectModels ? { project: projectModels } : {}), ...(Object.keys(steps).length ? { steps } : {}) };
-}
 /** Reads this host's real model configuration for the selected workspace and project; unknown is not invented. */
 export function useWorkflowModels(workspace: string | undefined, project: string, revision = 0): WorkflowModels | undefined {
   const [models, setModels] = useState<WorkflowModels>(); useEffect(() => {
     if (!workspace) { setModels(undefined); return; }
     const controller = new AbortController(); setModels(undefined);
-    hostJson('/api/settings', { signal: controller.signal }).then(row => {
-      if (controller.signal.aborted) return; const config = (row as { config?: unknown }).config;
-      if (!config || typeof config !== 'object') { setModels({ host: [], error: '主机未返回模型配置' }); return; }
-      setModels(configModels(config as Record<string, unknown>, workspace, project));
-    }, error => {
-      if (!controller.signal.aborted) setModels({ host: [], error: errorText(error) });
-    }); return () => controller.abort();
+    void (async () => {
+      let config: Record<string, unknown> | undefined;
+      try {
+        const row = await hostJson('/api/settings', { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const value = (row as { config?: unknown }).config;
+        if (!value || typeof value !== 'object') { setModels({ host: [], error: '主机未返回模型配置' }); return; }
+        config = value as Record<string, unknown>;
+        const hub = projectHub(config, workspace, project);
+        if (!hub) { setModels(configModels(config, undefined, workspace, project)); return; }
+        const answer = await hostJson(`/api/projects/${encodeURIComponent(hub)}/${encodeURIComponent(project)}/settings`, { signal: controller.signal });
+        if (!controller.signal.aborted) setModels(configModels(config, answer, workspace, project));
+      } catch (error) {
+        if (!controller.signal.aborted) setModels({ host: config ? (configModels(config, undefined, workspace, project).host) : [], error: errorText(error) });
+      }
+    })();
+    return () => controller.abort();
   }, [workspace, project, revision]); return models;
 }
 function modelText(step: LaneStep, models?: WorkflowModels) {

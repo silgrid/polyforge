@@ -211,21 +211,8 @@ test('TestDoctorScratchSymlinkNeverPruned', T, async () => {
   statSync(precious);
 });
 
-test('TestDoctorMemoryPolicyWarnsUntilInit', T, async () => {
-  const { env, ws, m } = doctorWorkspace();
-  await setProject(m, { models: ['pi:a'] });
-  const before = readFileSync(m.cfgPath, 'utf8');
-  let row = find((await doctorJSON(env)).doc, 'workspace memory policy');
-  assert.equal(row.status, 'warn');
-  assert.ok(row.detail.includes('built-in default') && row.detail.includes(`workspace."${ws}".project.polyforge.memory_policy`), row.detail);
-  assert.equal(readFileSync(m.cfgPath, 'utf8'), before, 'doctor never rewrites the configuration');
-  await setProject(m, { models: ['pi:a'], memory_policy: { record: ['r'] } });
-  row = find((await doctorJSON(env)).doc, 'workspace memory policy');
-  assert.deepEqual(row, { status: 'pass', detail: 'every mapped project declares a memory_policy in config.toml (1)' });
-});
-
 test('TestDoctorWorkspaceChecksSkipWithoutMapping', T, async () => {
   const st = await fakeStation(t, { status: () => '{"machine_id":"m","jobs":[],"queue":{}}', hub: readyQueueHub(new Set()) });
   const { doc } = await doctorJSON(machine(t, st.socket, []).env);
-  for (const name of ['workspace layout', 'workspace scratch', 'workspace memory policy']) assert.deepEqual(find(doc, name), { status: 'skip', detail: 'not run: the mapping is absent' });
+  for (const name of ['workspace layout', 'workspace scratch']) assert.deepEqual(find(doc, name), { status: 'skip', detail: 'not run: the mapping is absent' });
 });

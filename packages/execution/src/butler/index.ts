@@ -37,7 +37,7 @@ export interface ButlerOptions {
 /** One subscription group and one model session per (hub, project). */
 export function projectButler(options: ButlerOptions) {
   const { hub, project, machine, guard, bus, onError } = options;
-  const autoStart = options.settings?.auto_start === true;
+  const autoStart = options.settings?.auto_run === true;
   const wiTopic = topics.wi(hub, project);
   const butlerTopic = topics.butler(hub, project);
   const runs = () => guard.list().filter(run => run.lane.project === project && !returnedToDraft(run));
@@ -77,7 +77,7 @@ export function projectButler(options: ButlerOptions) {
       const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => pendingOwnerAnswers(options.root, wi));
       const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
       const prompt = [await options.handbook.read(), await options.projectHandbook?.(),
-        JSON.stringify({ hub, project, auto_start: autoStart, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
+        JSON.stringify({ hub, project, auto_run: autoStart, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
       if (stopped) return;
       bus.publish(butlerTopic, 'butler.wake', snapshot());
       await options.turn({ hub, project, autoStart, events, prompt });

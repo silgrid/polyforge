@@ -9,23 +9,15 @@ import { fileHub, connectedHub, setBusy, statusOf } from './helpers-a.ts';
 
 const T = { timeout: 20_000 };
 
-test('TestReloadAppliesPolicyNextClaim: edits take effect at reload without mutating an earlier claim', T, async t => {
+test('reloading old config project keys does not change the mapping or reconcile projects', T, async t => {
   const c = fileHub(t);
-  const live = c.core.ports.live;
   c.write('memory_policy = { record = ["r"] }\nmodels = ["pi:prov/main"]\n');
-  assert.equal(live.project(c.ws, 'proj')?.memory_policy, undefined);
   const status = statusOf(await reloadConfig(c.core));
-  assert.equal(status['[workspace]'], 'next-claim/next-claim');
-  const claimed = live.project(c.ws, 'proj')!;
-  assert.deepEqual(claimed.memory_policy?.record, ['r']);
-  assert.equal(c.rt.mappingReconciliations, 1);
-  assert.deepEqual((await reloadConfig(c.core)).outcomes, []);
-  assert.equal(c.rt.mappingReconciliations, 1);
+  assert.equal(status['[workspace]'], undefined);
+  assert.equal(c.rt.mappingReconciliations, 0);
   c.write('');
   await reloadConfig(c.core);
-  assert.equal(live.project(c.ws, 'proj')?.memory_policy, undefined);
-  assert.deepEqual(claimed.models, ['pi:prov/main']);
-  assert.deepEqual(claimed.memory_policy?.record, ['r']);
+  assert.equal(c.rt.mappingReconciliations, 0);
 });
 
 test('only a changed, accepted workspace mapping reconciles projects', T, async t => {

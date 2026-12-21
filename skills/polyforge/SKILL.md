@@ -289,14 +289,14 @@ Nine standing rules, binding on every polyforge session:
 4. **Hand over an outcome, not a path.** When handing work to an
    executor, specify the outcome plus its acceptance criteria — never an
    execution path.
-5. **Each model candidate names its harness.** Use Settings for project
-   defaults in `config.toml`. A project selects a hub within a workspace.
-   Step defaults, the memory policy and the task model list belong to the
-   project. In Settings › Workspaces, check the project's `models` and
-   `step.<id>.models` before falling back to `host.default_models`.
-   If the station reports `DAEMON-414`, stop and report the invalid
-   setting, not its secret values. Have the owner correct the configuration
-   before retrying the claim.
+5. **Each model candidate names its harness.** A project selects a hub within
+   a workspace; its models, step defaults, memory policy, task model list and
+   butler filing rules live in AIHub project settings (Settings › AIHub › 项目).
+   In Settings › AIHub › 项目, check the project's `models` and
+   `step.<id>.models` before falling back to `host.default_models` in
+   `config.toml`. If the station reports `DAEMON-414`, stop and report the
+   invalid setting, not its secret values. Have the owner correct it before
+   retrying the claim.
    A claim freezes its settings. Project edits apply to newly claimed tickets.
    A re-claim or `pf answer` keeps the snapshot. For a model change on an
    existing ticket, use a step override for its next dispatch; this does not

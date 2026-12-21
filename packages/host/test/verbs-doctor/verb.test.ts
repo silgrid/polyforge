@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { healthChecks } from '@polyforge/contract';
 import { reloadCheck, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, initializeLanes, machine, readyQueueHub, runPf, setProject, statusDoc, Temps, writeLane } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, initializeLanes, machine, readyQueueHub, runPf, settingsHub, statusDoc, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -25,8 +25,10 @@ const T = { timeout: 60_000 };
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 
 /** A live station (GET /status, the given lane set) relaying /aihub to a ready-queue hub. */
-async function live(known: string[], opts: { workflowsDir?: string; stepPath?: string; hubStatus?: number; hubBody?: string } = {}) {
-  return fakeStation(t, { status: () => statusDoc('m-d', { workflowsDir: opts.workflowsDir, stepPath: opts.stepPath }), hub: readyQueueHub(new Set(known), opts.hubStatus ?? 0, opts.hubBody ?? '') });
+async function live(known: string[], opts: { workflowsDir?: string; stepPath?: string; hubStatus?: number; hubBody?: string; settings?: Record<string, Record<string, unknown>> } = {}) {
+  const hub = opts.hubStatus ? readyQueueHub(new Set(known), opts.hubStatus, opts.hubBody ?? '')
+    : settingsHub(opts.settings ?? Object.fromEntries(known.map(name => [name, {}])), new Set(known));
+  return fakeStation(t, { status: () => statusDoc('m-d', { workflowsDir: opts.workflowsDir, stepPath: opts.stepPath }), hub });
 }
 
 /** A step PATH with a pf in front, as the station puts its own pf's directory there; this host's PATH may have none. */
@@ -44,10 +46,10 @@ function hostFacts() {
 test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   hostFacts();
   const wf = join(repoRoot, 'workflows');
-  const st = await live(['polyforge'], { workflowsDir: wf, stepPath: stepPathWithPf() });
+  const st = await live(['polyforge'], { workflowsDir: wf, stepPath: stepPathWithPf(),
+    settings: { polyforge: { models: ['pi:prov/model-a'], memory_policy: { record: ['r'] } } } });
   const m = machine(t, st.socket, ['polyforge'], 'default_models = ["pi:prov/model-a"]');
   initializeLanes(m.ws.polyforge!, wf);
-  await setProject(m, { models: ['pi:prov/model-a'], memory_policy: { record: ['r'] } });
   writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
   const r = await doctorJSON(m.env);
   assert.deepEqual(r.doc.checks.map(c => c.name), healthChecks.doctor.map(c => c.name));
@@ -163,7 +165,7 @@ test('TestDoctorUnloadableConfigDoesNotFakeGreen', T, async () => {
     assert.deepEqual([x.status, x.detail], ['skip', 'config-dependent check not run: the config could not be loaded']);
     skips++;
   }
-  assert.equal(skips, 25, 'every rung of the ladder reports its skip');
+  assert.equal(skips, 24, 'every rung of the ladder reports its skip');
   assert.equal(r.doc.cells, undefined, 'no Cell is probed without a config');
 });
 
@@ -181,20 +183,21 @@ test('TestDoctorUsageErrorExit2', T, async () => {
 test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   const wf = t.dir();
   writeLane(wf, 'autopilot', 'steps:\n  - { id: fix }\n');
-  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: readyQueueHub(new Set(['polyforge'])) });
+  const settings: Record<string, Record<string, unknown>> = { polyforge: {} };
+  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: settingsHub(settings, new Set(['polyforge'])) });
   const m = machine(t, st.socket, ['polyforge']);
   initializeLanes(m.ws.polyforge!, wf);
   const fix = { models: ['pi:b'] };
   const yamlRow = async () => find((await doctorJSON(m.env)).doc, 'workspace yaml');
 
-  await setProject(m, { models: ['pi:a'], step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } });
+  settings.polyforge = { models: ['pi:a'], step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } };
   let y = await yamlRow();
   assert.equal(y.status, 'warn');
   assert.ok(y.detail.includes('project.polyforge.step.gate, ') && y.detail.includes('project.polyforge.step.verify-judge'), y.detail);
   assert.ok(!y.detail.includes('project.polyforge.step.fix') && !y.detail.includes('project.polyforge.step.default'), y.detail);
   assert.ok(y.detail.includes('docs/upgrade.md') && y.detail.includes('LANE.md'), y.detail);
 
-  await setProject(m, { step: { fix } });
+  settings.polyforge = { step: { fix } };
   assert.equal((await yamlRow()).status, 'pass');
 
   const bad = machine(t, st.socket, ['polyforge'], 'models = ["pi:b"]');
@@ -208,17 +211,16 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   assert.ok(y.detail.includes('unknown hub for ghost'), y.detail);
 
   // a station reporting no workflows dir
-  const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: readyQueueHub(new Set(['polyforge'])) });
+  const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: settingsHub({ polyforge: { step: { fix } } }, new Set(['polyforge'])) });
   const m2 = machine(t, old.socket, ['polyforge']);
-  await setProject(m2, { step: { fix } });
   y = find((await doctorJSON(m2.env)).doc, 'workspace yaml');
   assert.deepEqual(y, { status: 'warn', detail: '1 project(s) have unchecked per-step keys: the daemon reported no workflows dir' });
 
-  // the station down
+  // the AIHub unreachable through a dead daemon
   const m3 = machine(t, deadSocket(t), ['polyforge']);
-  await setProject(m3, { step: { fix } });
   y = find((await doctorJSON(m3.env)).doc, 'workspace yaml');
-  assert.deepEqual(y, { status: 'warn', detail: '1 project(s) have unchecked per-step keys: the daemon is unreachable, so its workflows dir is unknown' });
+  assert.equal(y.status, 'skip');
+  assert.match(y.detail, /^not run: project settings of polyforge could not be read: /);
 });
 
 test('TestDoctorReloadRow', T, () => {

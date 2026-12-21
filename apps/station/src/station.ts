@@ -52,6 +52,7 @@ import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
+import { projectSettingsPages } from './faces/project-settings.ts';
 import { createStationTeam, host as hostPages } from './faces/host.ts';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
@@ -507,6 +508,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     } }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state),
+    ...projectSettingsPages(services),
     'GET /api/sessions/{id}/images/{name}': image,
     'HEAD /api/sessions/{id}/images/{name}': image,
     'GET /api/stream': streamOpen,

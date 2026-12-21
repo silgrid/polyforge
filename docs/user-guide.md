@@ -61,8 +61,10 @@ In Settings › Workspaces register the directory and map the AIHub and
 projects you work in. Without a mapping the station still serves the reads but
 cannot run a ticket there. A mapping added later applies without a restart.
 One host can serve several AIHubs. Use `pf --profile <name> …` to address
-one explicitly. Business calls such as `pf queue --project <project>` go
-through the station. Check the connection with `pf doctor`.
+one explicitly. Project models, steps, memory policy and butler filing live
+on the AIHub project page (Settings › AIHub › 项目). Business calls such as
+`pf queue --project <project>` go through the station. Check the connection
+with `pf doctor`.
 
 Upgrading a host is a Bundle update — the launcher's transaction; a
 host's updates show on Settings › Host › This host. The dev.28 → dev.29

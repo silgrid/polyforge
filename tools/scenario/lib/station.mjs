@@ -12,7 +12,7 @@ export async function configure({ HOME: home }, hub, user) {
   await set({ hub: 'default' }, { server: hub.url, user_id: user, machine_id: 'scenario',
     api_key: readFileSync(hub.keyFile, 'utf8').trim() });
   await set({ workspace: home }, { name: 'scenario', project: {
-    scenario: { hub: 'default', butler: { auto_start: false } },
+    scenario: { hub: 'default', butler: { auto_run: false } },
   } });
   return path;
 }

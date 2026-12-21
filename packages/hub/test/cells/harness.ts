@@ -210,7 +210,6 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
   const file = o.file ?? { host: {}, hub: { [profile]: { server, api_key: apiKey } }, workspace: {} };
   const hub = o.hub ?? new FakeHub(apiKey);
   const live = new LiveState(workspacePlan(file, profile), file.host.claude_bin ?? '', 0n, 0n);
-  live.setProjects(profile, file.workspace);
   const rt: FakeRuntime = {
     jobs: [],
     queued: 0,

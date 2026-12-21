@@ -35,7 +35,7 @@ import { encodeDocument, parseOrdered } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { HEADER_MACHINE_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, newNonce, sign } from '../machinesign/index.ts';
 import { headerName, pathBytes, query, queryPart, responseText, segment, target, waitDuration } from './target.ts';
-import { CreateWorkItemRequest, ProjectSettingsWrite, type WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, type WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -328,14 +328,13 @@ function integerField(raw?: string): number | bigint | undefined {
 /** One project's stored settings object and revision as AIHub answers them. */
 export interface ProjectSettingsRecord {
   settings: unknown;
-  settings_rev: number | bigint;
+  settings_rev: number;
 }
 
-function projectSettingsRecord(data: Buffer | null): ProjectSettingsRecord {
-  return answerFields(data ?? Buffer.alloc(0), fields => ({
-    settings: fields.settings === undefined || fields.settings === 'null' ? {} : JSON.parse(fields.settings),
-    settings_rev: integerField(fields.settings_rev) ?? 0,
-  }));
+function projectSettingsRecord(project: api.Project): ProjectSettingsRecord {
+  const raw = project.settings;
+  const settings = raw instanceof GoRawJSON ? JSON.parse(raw.text) : raw ?? {};
+  return { settings, settings_rev: Number(project.settings_rev ?? 0) };
 }
 
 /** One executable ready-queue row and the facts of its content (the auto-pull's acceptance and analysis checks). */
@@ -865,11 +864,11 @@ export class AihubClient {
   }
   /** One project's stored settings and revision (absent fields read as their empty defaults). */
   async getProjectSettings(idOrName: string): Promise<ProjectSettingsRecord> {
-    return projectSettingsRecord(await this.getProject(idOrName));
+    return projectSettingsRecord(await this.#typed(api.Project, 'GET', '/api/v1/projects/' + p(idOrName)));
   }
   /** Replaces one project's settings under a compare-and-set on expected_rev; a stale revision is refused with 409. */
-  async putProjectSettings(idOrName: string, req: ProjectSettingsWrite): Promise<ProjectSettingsRecord> {
-    return projectSettingsRecord(await this.#call('PUT', '/api/v1/projects/' + p(idOrName) + '/settings', new GoTypedBody(ProjectSettingsWrite, req)));
+  async putProjectSettings(idOrName: string, req: api.ProjectSettingsRequest): Promise<ProjectSettingsRecord> {
+    return projectSettingsRecord(await this.#typed(api.Project, 'PUT', '/api/v1/projects/' + p(idOrName) + '/settings', new GoTypedBody(api.ProjectSettingsRequest, req)));
   }
   patchProject(idOrName: string, req: api.ProjectPatchRequest): Promise<Buffer | null> {
     return this.#raw('PATCH', '/api/v1/projects/' + p(idOrName), new GoTypedBody(api.ProjectPatchRequest, req));

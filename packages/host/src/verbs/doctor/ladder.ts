@@ -23,7 +23,7 @@ import {
   type DoctorCellHarnesses, type DoctorCheck, type DoctorSection, type Row,
 } from './report.ts';
 import { seams } from './seams.ts';
-import { memoryPolicyCheck, scratchCheck, workspaceLayoutCheck } from './workspace.ts';
+import { scratchCheck, workspaceLayoutCheck } from './workspace.ts';
 import { projectSettingsCheck } from './project-settings.ts';
 import { lanesAvailableCheck, workflowLanesCheck } from './lanes.ts';
 
@@ -154,7 +154,6 @@ export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.d
   'disk watermark': onceRow((r) => row(diskCheck(r.present))),
   'workspace repo clones': onceRow(repoClonesCheck),
   'light verification fallbacks': lightFallbacksCheck,
-  'workspace memory policy': (r) => row(memoryPolicyCheck(r.cfg, r.present)),
   'pf build': () => row(buildCheck()),
   'null device': () => row(devNullCheck(seams.devNull)),
   'audit tools': (r) => row(auditToolsCheck(seams.lookPath(r.env))),

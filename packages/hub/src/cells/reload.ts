@@ -4,7 +4,6 @@ import { compareNames } from './registry.ts';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError, asPfError, durationNanos, errorText } from '@polyforge/kernel';
 import { connection, validateHub } from '../config/connection.ts';
-import { projectsOf } from '../config/liveconfig.ts';
 import type { HubCore } from './core.ts';
 import { KeyRemovedOutcome, checkConnectionChange, checkServerChange } from './drain.ts';
 
@@ -128,7 +127,7 @@ async function reloadLocked(core: HubCore, file?: RuntimeConfig) {
       core.hubMaxConcurrentJobs = hub.max_jobs ?? 0;
       add('max_jobs', 'live', 'applied');
     }
-    const workspaceChanged = mappingChanged || !equal(projectsOf(profile, prev.workspace), projectsOf(profile, next.workspace));
+    const workspaceChanged = mappingChanged;
     const reconcile = workspaceChanged || !equal(prev.host.default_models ?? [], next.host.default_models ?? []);
     if (workspaceChanged) {
       let detail = '';
@@ -136,7 +135,6 @@ async function reloadLocked(core: HubCore, file?: RuntimeConfig) {
       else if (plan.isEmpty() && executionDisabled(core) === ExecDisabledNoWorkspace) detail = "this Cell's first workspace is mapped: its execution plane is open";
       add('[workspace]', 'next-claim', 'next-claim', detail);
     }
-    live.setProjects(profile, next.workspace);
     live.setMapping(mapping);
     if (!mapping.isEmpty()) setExecDisabled(core, ExecDisabledNoWorkspace, '');
     reopen = false;

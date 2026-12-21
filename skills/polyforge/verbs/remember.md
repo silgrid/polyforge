@@ -106,7 +106,7 @@ Only one step of a workflow writes a memory — the lane's wrap step (in a
 lane without one, its last step): the work item's ONE
 `experience.wrap` summary (title `<wi slug>: <what was done>`; body
 ≤ 2 KB: 做了什么、关键决定、遗留, guided by the workspace path's memory
-policy (`memory_policy` in project settings); an out-of-policy lesson worth
+policy (`memory_policy` in AIHub project settings); an out-of-policy lesson worth
 keeping carries a "建议新增条目：…" line and the `policy-proposal` tag). A
 step agent holds no aihub credential path: inside a step (`PF_WI_ID` and
 `PF_DAEMON_ID` set) `pf remember` is refused (DAEMON-403): the step stores

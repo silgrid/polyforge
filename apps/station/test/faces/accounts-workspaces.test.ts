@@ -352,14 +352,14 @@ test('binding checks every project, writes with the expected hash, then initiali
   assert.equal(bound.status, 200, JSON.stringify(bound.body));
   assert.deepEqual(bound.body, {
     workspace: { path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha', 'beta'] }] },
-    init: { ok: true, profile: 'default', notesFile: 'AGENTS.md', memoryPolicy: 'inserted' },
+    init: { ok: true, profile: 'default', notesFile: 'AGENTS.md', memoryPolicy: 'unchanged' },
     configHash: bound.body.configHash,
   });
   const seen = f.seen();
   assert.deepEqual(sorted(seen.filter(line => line.includes('/projects/'))), ['default|GET /aihub/api/v1/projects/alpha', 'default|GET /aihub/api/v1/projects/beta']);
   assert.deepEqual(f.writes(), ['default']);
   assert.deepEqual(f.mappings('default'), { [elsewhere]: ['gamma'], [path]: ['alpha', 'beta'] });
-  assert.deepEqual(f.policy('default'), { [path]: ['alpha', 'beta'] });
+  assert.deepEqual(f.policy('default'), {});
 
   const index = (await call('GET', '/api/workspaces')).body;
   const next = index.cells[0].configHash as string;
@@ -599,13 +599,13 @@ test('「从 A 解绑后绑到这里」 releases the project from A first (A kee
   assert.deepEqual(moved.body.workspace.bindings, [{ profile: 'default', projects: ['alpha'] }]);
   assert.deepEqual(f.writes(), ['default']);
   assert.deepEqual(f.mappings('default'), { [a]: ['beta'], [b]: ['alpha'] });
-  assert.deepEqual(f.policy('default'), { [a]: ['beta'], [b]: ['alpha'] });
+  assert.deepEqual(f.policy('default'), { [a]: ['beta'] });
   // A directory left with no project loses its mapping and its tables: the Cell may end up mapping only here.
   f.reset();
   const all = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'default', projects: ['alpha', 'beta'], expectHash: await hashOf(call), release: [a] });
   assert.equal(all.status, 200, JSON.stringify(all.body));
   assert.deepEqual(f.mappings('default'), { [b]: ['alpha', 'beta'] });
-  assert.deepEqual(f.policy('default'), { [b]: ['alpha', 'beta'] });
+  assert.deepEqual(f.policy('default'), {});
   // A release naming a directory clear of conflicts is a no-op: a retry after a lost answer is safe.
   const again = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'default', projects: ['alpha', 'beta'], expectHash: await hashOf(call), release: [a] });
   assert.equal(again.status, 200, JSON.stringify(again.body));

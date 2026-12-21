@@ -117,6 +117,7 @@ chains keep it for the uses it supports and skip it for tasks.
 ## Parameters and preparation
 
 - `params:` — use string defaults. Precedence is lane default < project < work item.
+  Project values live in AIHub project settings.
   The effective value reaches the step as `PF_PARAM_<NAME>`; the text of a
   brief is not a template. Keep model choices in Settings, not in the lane.
 - `acceptance: required` is the default. Include acceptance criteria and an
@@ -133,7 +134,7 @@ chains keep it for the uses it supports and skip it for tasks.
   tools, not a `landing_lock` header setting. If the target moves, sync
   again and verify the resulting heads before merging.
 - `develop` merges automatically by default. For a human merge use
-  `step.merge.by = "human"` in the project's settings. Wait for a verified
+  `step.merge.by = "human"` in AIHub project settings. Wait for a verified
   merge commit; both routes feed the next integration batch. For a
   publish-only result set `step.merge.skip = true` instead: go directly
   from publish to wrap and record `published`, not a landing. The choice

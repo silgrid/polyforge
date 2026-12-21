@@ -33,6 +33,12 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
     for (const project of projects) config += `project.${project}.hub = "${name}"\n`;
   }
   writeFileSync(join(root, 'config.toml'), config, { mode: 0o600 });
+  mkdirSync(join(root, 'data', 'imports'), { recursive: true });
+  writeFileSync(join(root, 'data', 'imports', 'project-settings-test.json'), JSON.stringify({ pending: [
+    { hub: 'default', project: 'alpha', workspace: join(root, 'default'), settings: {} },
+    { hub: 'default', project: 'beta', workspace: join(root, 'default'), settings: {} },
+    { hub: 'second', project: 'alpha', workspace: join(root, 'second'), settings: {} },
+  ] }));
   const launch = parseEngineArgs(['--config', join(root, 'config.toml'), '--workflows-dir', factory, '--socket', join(root, 'station.sock'),
     '--data-dir', join(root, 'data'), '--machine-id', 'fixture', '--heartbeat-every', '0']);
   const logs: string[] = [];

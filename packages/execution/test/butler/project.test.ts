@@ -198,7 +198,7 @@ test('restart combines only idle runs and unclaimed work, using the local handbo
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
   await x.guard.apply('parked', { kind: 'decision', action: 'park', why: 'wait' }, x.guard.get('parked'));
   x.set(row('idle'), row('parked'), row('running'), row('new'));
-  x.options.settings = { auto_start: true };
+  x.options.settings = { auto_run: true };
   const b = await x.start();
   await tick(t);
   assert.equal(x.turns[0].autoStart, true);

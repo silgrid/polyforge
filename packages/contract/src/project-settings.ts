@@ -21,7 +21,7 @@ export interface ProjectSettings {
   models?: string[];
   task?: { models: string[] };
   memory_policy?: { record?: string[]; skip?: string[] };
-  butler?: { auto_start?: boolean; file?: FilingRule[] };
+  butler?: { auto_run?: boolean; auto_start?: boolean; file?: FilingRule[] };
   step?: Record<string, StepSettings>;
 }
 
@@ -145,15 +145,21 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
       configFields({ record: policy, skip: policy }, [], reason)(v, k);
       configRequireValue('record' in v || 'skip' in v, k, reason);
     },
-    butler: configFields({ auto_start: bool, file: configList(rule) }, [], reason),
+    butler: configFields({ auto_run: bool, auto_start: bool, file: configList(rule) }, [], reason),
     step: configNamed(nonblank, step, reason),
   };
 }
 
 const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');
 
-/** Validates one AIHub project's settings object (without its hub binding) and returns it unchanged. */
+/** Validates one AIHub project's settings object (without its hub binding). */
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);
-  return value as ProjectSettings;
+  const settings = value as ProjectSettings;
+  // Transition: settings imported from the old config key carry auto_start; delete with the import reader.
+  if (settings.butler && settings.butler.auto_start !== undefined && settings.butler.auto_run === undefined) {
+    const { auto_start, ...butler } = settings.butler;
+    return { ...settings, butler: { ...butler, auto_run: auto_start } };
+  }
+  return settings;
 }

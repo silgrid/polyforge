@@ -20,7 +20,7 @@ import { projectDrivers } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
 
-async function setup(t: TestContext, models: string[], ready = false, butler = { auto_start: true },
+async function setup(t: TestContext, models: string[], ready = false, butler = { auto_run: true },
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
     beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean;
     beforeSettings?: () => Promise<void> | void;
@@ -125,7 +125,7 @@ for (const repair of [true, false]) {
   test(repair ? 'submission after repairing a remapped workspace wakes only its new session' :
     'an explicit submission follows a remap before its first turn', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const { mapping, projects, station, settings, prompts, turns, cwd, row } = await setup(t, [], true, { auto_start: false });
+    const { mapping, projects, station, settings, prompts, turns, cwd, row } = await setup(t, [], true, { auto_run: false });
     t.mock.method(station.sessions, 'contextUsage', () => undefined);
     const next = join(cwd, 'next');
     mkdirSync(next);
@@ -151,7 +151,7 @@ for (const repair of [true, false]) {
     t.mock.timers.tick(20_000);
     await t.waitFor(() => assert.equal(prompts.length, 1));
     assert.deepEqual(turns, [next]);
-    assert.match(prompts[0], /"auto_start":false/);
+    assert.match(prompts[0], /"auto_run":false/);
     assert.match(prompts[0], /"kind":"wi.submitted","wi":"ticket"/);
     assert.doesNotMatch(prompts[0], /"kind":"wi.ready"/);
     await projects.reconcile();
@@ -186,7 +186,7 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
 
 test('reconcile rereads the row after awaiting settings and keeps a row ensured meanwhile', async t => {
   const hooks: { beforeSettings?: () => Promise<void> | void } = {};
-  const { mapping, projects, settings, cwd } = await setup(t, ['pi:local/small'], false, { auto_start: false }, hooks);
+  const { mapping, projects, settings, cwd } = await setup(t, ['pi:local/small'], false, { auto_run: false }, hooks);
   const next = join(cwd, 'next');
   mkdirSync(next);
   const entered = Promise.withResolvers<void>();
@@ -220,13 +220,13 @@ test('a task-only edit preserves the project session; removing the mapping stops
   assert.ok(children[0].exitCode !== null || children[0].signalCode !== null);
 });
 
-test('reloading auto_start changes the projection independently of ready discovery', async t => {
-  const butler = { auto_start: false };
+test('reloading auto_run changes the projection independently of ready discovery', async t => {
+  const butler = { auto_run: false };
   const { projects, row } = await setup(t, ['pi:local/small'], true, butler);
   assert.deepEqual(row.driver.snapshot().ready, ['ticket']);
   assert.equal(projects.autoStart(), false);
   for (const value of [true, false]) {
-    butler.auto_start = value;
+    butler.auto_run = value;
     await projects.reconcile();
     assert.equal(projects.autoStart(), value);
   }
@@ -253,16 +253,16 @@ test('project startup skips unavailable candidates and matches provider in the w
 });
 
 test('no chain keeps the Pi default only when Pi is available, and an unavailable Antigravity candidate does not block later ones', async t => {
-  const unavailable = await setup(t, [], false, { auto_start: false }, { piAvailable: false, claudeAvailable: true });
+  const unavailable = await setup(t, [], false, { auto_run: false }, { piAvailable: false, claudeAvailable: true });
   assert.equal(unavailable.row.view().state, 'no-model');
   assert.equal(unavailable.row.view().sessionId, undefined);
   assert.equal(unavailable.station.sessions.store.sessions.size, 0);
   assert.equal(unavailable.children.length, 0);
-  const none = await setup(t, [], false, { auto_start: false }, { piAvailable: true, claudeAvailable: true });
+  const none = await setup(t, [], false, { auto_run: false }, { piAvailable: true, claudeAvailable: true });
   assert.equal(none.row.view().harness, 'pi');
   assert.equal(none.row.view().state, 'running');
   assert.equal(none.children.length, 1);
-  const chain = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_start: false },
+  const chain = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_run: false },
     { antigravityAvailable: false });
   assert.equal(chain.row.view().harness, 'pi');
   assert.equal(chain.row.view().model, 'local/small');
@@ -271,19 +271,19 @@ test('no chain keeps the Pi default only when Pi is available, and an unavailabl
 
 test('project startup skips a delisted Antigravity model, keeps a listed one, and treats an unreadable catalog as unknown', async t => {
   const models = [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }];
-  const skipped = await setup(t, ['antigravity:gemini-removed', 'pi:local/small'], false, { auto_start: false },
+  const skipped = await setup(t, ['antigravity:gemini-removed', 'pi:local/small'], false, { auto_run: false },
     { antigravityAvailable: true, antigravityCatalog: { models } });
   assert.equal(skipped.row.view().harness, 'pi');
   assert.equal(skipped.row.view().model, 'local/small');
   assert.equal(skipped.row.view().state, 'running');
   assert.equal(skipped.children.length, 1);
-  const listed = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_start: false },
+  const listed = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_run: false },
     { antigravityAvailable: true, antigravityCatalog: { models } });
   assert.equal(listed.row.view().harness, 'antigravity');
   assert.equal(listed.row.view().model, 'gemini-4-neon-low');
   assert.equal(listed.row.view().state, 'running');
   assert.equal(listed.children.length, 1);
-  const temporary = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_start: false },
+  const temporary = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_run: false },
     { antigravityAvailable: true, antigravityCatalog: () => { throw new Error('catalog probe temporarily unavailable'); } });
   assert.equal(temporary.row.view().harness, 'antigravity');
   assert.equal(temporary.row.view().state, 'running');
@@ -345,14 +345,14 @@ test('manual restart reopens the current conversation without a handover or mode
 });
 
 for (const echoUser of [false, true]) {
-  test(`ready discovery passes auto_start and hands the next generation its handbooks and handover on direct input (echo ${echoUser})`, async t => {
+  test(`ready discovery passes auto_run and hands the next generation its handbooks and handover on direct input (echo ${echoUser})`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { row, station, prompts, guard } = await setup(t, ['pi:local/small'], true, undefined,
       { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
     assert.equal(prompts.length, 0);
     t.mock.timers.tick(20_000);
     await t.waitFor(() => { assert.equal(prompts.length, 2); assert.equal(row.view().generation, 2); }, { timeout: 10_000 });
-    assert.match(prompts[0], /"auto_start":true/);
+    assert.match(prompts[0], /"auto_run":true/);
     assert.match(prompts[0], /"kind":"wi.ready","wi":"ticket"/);
     for (const manual of ['项目手册', '项目专属手册']) assert.equal(prompts[0]!.split(manual).length - 1, 1);
     assert.match(prompts[1], /请简要记录本轮交接/);
@@ -389,7 +389,7 @@ test('butler selection skips a candidate whose harness facts deny butler use', a
     ...harnessFacts,
     pi: { ...harnessFacts.pi, uses: { ...harnessFacts.pi.uses, butler: false } },
   };
-  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_start: false }, { facts, claudeAvailable: true });
+  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_run: false }, { facts, claudeAvailable: true });
   assert.equal(row.view().harness, 'claude');
 });
 
@@ -400,7 +400,7 @@ test('the butler reports no-model when no candidate supports butler use', async 
     claude: { ...harnessFacts.claude, uses: { ...harnessFacts.claude.uses, butler: false } },
   };
   const { row, children, projects } = await setup(t, ['pi:local/small', 'claude:local/small'], false,
-    { auto_start: false }, { facts, claudeAvailable: true });
+    { auto_run: false }, { facts, claudeAvailable: true });
   assert.equal(row.view().state, 'no-model');
   assert.equal(children.length, 0);
   assert.equal(projects.rows.size, 1);
@@ -413,7 +413,7 @@ test('createStation assembled services skip a candidate whose facts deny butler 
     ...originalPi, uses: { ...originalPi.uses, butler: false },
   };
   t.after(() => { (harnessFacts as unknown as { pi: HarnessFacts }).pi = originalPi; });
-  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_start: false },
+  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_run: false },
     { claudeAvailable: true, viaCreateStation: true });
   assert.equal(row.view().harness, 'claude');
 });
@@ -431,7 +431,7 @@ test('createStation assembled services report no-model without starting a proces
     (harnessFacts as unknown as { pi: HarnessFacts }).pi = originalPi;
     (harnessFacts as unknown as { claude: HarnessFacts }).claude = originalClaude;
   });
-  const { row, children } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_start: false },
+  const { row, children } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_run: false },
     { claudeAvailable: true, viaCreateStation: true });
   assert.equal(row.view().state, 'no-model');
   assert.equal(children.length, 0);
@@ -442,7 +442,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const summary = Promise.withResolvers<void>();
   let held = 0;
-  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_start: false },
+  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_run: false },
     { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   const scope = { hub: 'local', project: 'demo' };
@@ -496,7 +496,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   const summary = Promise.withResolvers<void>();
   let held = 0;
   let starts = 0;
-  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_start: false },
+  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_run: false },
     { echoUser: true, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       failStart: () => ++starts === 2, beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   t.after(() => summary.resolve());
@@ -536,7 +536,7 @@ test('a failed generation switch retains the handover and puts it before the nex
 
 test('a first write failure keeps the handover for retry and records it only on success', async t => {
   let fail = false;
-  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_start: false },
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false },
     { echoUser: true, failWrite: (_text, count) => count === 3 && fail,
       reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
   const oldId = row.view().sessionId!;
@@ -567,7 +567,7 @@ test('a first write failure keeps the handover for retry and records it only on 
 });
 
 test('direct agent input gets each handbook once on first and restored attach', async t => {
-  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_start: false });
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const admit = async (text: string) => {
@@ -590,7 +590,7 @@ test('direct agent input gets each handbook once on first and restored attach', 
 });
 
 test('a stopped butler session cannot start through an ordinary profile while history stays readable and attach works', async t => {
-  const { row, station } = await setup(t, ['pi:local/small'], false, { auto_start: false });
+  const { row, station } = await setup(t, ['pi:local/small'], false, { auto_run: false });
   const id = row.view().sessionId!;
   await station.sessions.stop({ kind: 'user' }, { id });
   assert.equal(station.sessions.hosts.has(id), false);
@@ -609,7 +609,7 @@ test('a stopped butler session cannot start through an ordinary profile while hi
 
 test('changing a butler model starts the next generation with the next token generation', async t => {
   const models = ['pi:local/small'];
-  const { row, projects, tokens } = await setup(t, models, false, { auto_start: false });
+  const { row, projects, tokens } = await setup(t, models, false, { auto_run: false });
   const mint = t.mock.method(tokens, 'mint');
   const oldId = row.view().sessionId!;
   const oldGeneration = row.view().generation;

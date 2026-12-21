@@ -45,13 +45,12 @@ test('placeholder prefixes are recognized only on valid model names', () => {
 test('TestTaskModelsPrecedence', () => {
   const models = ['pi:default'];
   const host = ['pi:host/default'];
-  const hub = 'demo';
-  assert.deepEqual(taskModels({ hub, models, task: { models: ['pi:task'] } }, host), ['pi:task']);
-  assert.deepEqual(taskModels({ hub, models }, host), models);
-  assert.equal(taskModels({ hub, step: { code: { models: ['pi:code'] } } }), undefined);
-  assert.deepEqual(taskModels({ hub, models, task: { models: [] } }, host), []);
-  assert.deepEqual(taskModels({ hub, models: [] }, host), []);
-  assert.deepEqual(taskModels({ hub, step: { code: { models: ['pi:code'] } } }, host), host);
+  assert.deepEqual(taskModels({ models, task: { models: ['pi:task'] } }, host), ['pi:task']);
+  assert.deepEqual(taskModels({ models }, host), models);
+  assert.equal(taskModels({ step: { code: { models: ['pi:code'] } } }), undefined);
+  assert.deepEqual(taskModels({ models, task: { models: [] } }, host), []);
+  assert.deepEqual(taskModels({ models: [] }, host), []);
+  assert.deepEqual(taskModels({ step: { code: { models: ['pi:code'] } } }, host), host);
 });
 
 test('projectModels prefers project models, falls back to host defaults, and keeps an explicit empty list', () => {

@@ -51,7 +51,9 @@ test('real station scenario: installed seeds, conflict status, explicit reinstal
       root: dir, hostRoot: null, cells: [], unregistered: [], workspaces: [
         { name: 'Demo', path: workspace, bindings: [{ profile: scope.hub, projects: [scope.project] }] },
       ],
-    } })); await page.route(origin + '/api/settings', route => route.fulfill({ json: { config: { host: { value: { default_models: ['pi:host/model'] } },
+    } }));
+    await page.route(origin + '/api/projects/team/lib/settings', route => route.fulfill({ json: { settings: { models: [], step: {} }, settings_rev: 1 } }));
+    await page.route(origin + '/api/settings', route => route.fulfill({ json: { config: { host: { value: { default_models: ['pi:host/model'] } },
       hub: {}, workspace: { [workspace]: { value: { name: 'Demo', project: { lib: { hub: scope.hub, models: [], step: {} } } } } } } } }));
     await page.goto(origin); await page.addScriptTag({ content: script(`
       import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';

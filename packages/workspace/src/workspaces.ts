@@ -9,7 +9,7 @@ import { createClientState } from '@polyforge/settings/service';
 import { matchWorkspace, object as record } from '@polyforge/contract';
 import type { Binding, BindingConflict, BuiltinState, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason } from '@polyforge/contract';
 import { failure as problem, PfError, readDirectoryEntries } from '@polyforge/kernel';
-import { defaultMemoryPolicy, PfRefusal, settled } from '@polyforge/contract/host';
+import { PfRefusal, settled } from '@polyforge/contract/host';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import { init } from './layout/workspace.ts';
 import { workspaces } from './service/workspace-settings.ts';
@@ -77,19 +77,6 @@ function bindingHash(hub: string, versions: string[]) {
 function initialize(path: string, profile: string | null, memoryPolicy: 'unmapped' | 'inserted' | 'unchanged'): InitResult {
   try { return { ok: true, profile, notesFile: init(path).notes_path, memoryPolicy }; }
   catch (error) { return { ok: false, profile, error: (error as Error).message }; }
-}
-
-function seedPolicy(projects: Projects, profile: string | null) {
-  let result: 'unmapped' | 'inserted' | 'unchanged' = 'unmapped';
-  for (const project of Object.values(projects)) {
-    if (profile !== null && project.hub !== profile) continue;
-    if (result === 'unmapped') result = 'unchanged';
-    if (!project.memory_policy) {
-      project.memory_policy = defaultMemoryPolicy();
-      result = 'inserted';
-    }
-  }
-  return result;
 }
 
 // Only history grants read access to removed session directories. Never take those paths from UI state.
@@ -531,13 +518,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     const target = snapshot(body.path);
     if (profile !== null && !writable((await index(true)).cells.find(cell => cell.profile === profile))) throw problem(409, '该 AIHub 当前不可写。');
     verify();
-    const project = target.value.project ?? {};
-    const policy = seedPolicy(project, profile);
-    const result = initialize(target.path, profile, policy);
-    if (result.ok && policy === 'inserted') {
-      await file.update({ workspace: target.path }, { project }, target);
-      await reload(target.value);
-    }
+    const result = initialize(target.path, profile, profile === null ? 'unmapped' : 'unchanged');
     return { init: result };
   }
 
@@ -605,7 +586,6 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     }
     const checks = names.map((name, i) => ({ name, ok: !(results[i] instanceof PfRefusal) }));
     if (checks.some(check => !check.ok)) throw problem(422, '有项目无法通过该 AIHub 读取，未写入配置。', { projects: checks });
-    const policy = seedPolicy(project, profile);
     if (bindingHash(read(() => file.read({ hub: profile })).cas, versions(sections())) !== expectHash) throw new ConfigConflict();
     let changed = false;
     try {
@@ -618,7 +598,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     } finally {
       if (changed) await source.reload(profile);
     }
-    const result = names.length ? initialize(path, profile, policy) : null;
+    const result = names.length ? initialize(path, profile, 'unchanged') : null;
     const after = await index(true);
     verify();
     return { workspace: after.workspaces.find(row => row.path === path)!, init: result,

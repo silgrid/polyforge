@@ -6,7 +6,7 @@ const sample: ProjectSettings = {
   models: ['pi:example/model', 'claude:demo:high'],
   task: { models: ['pi:task-model'] },
   memory_policy: { record: ['决定'], skip: [] },
-  butler: { auto_start: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }] },
+  butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }] },
   step: {
     build: { models: ['pi:build-model'], params: { mode: 'strict' }, skip: false },
     merge: { by: 'human' },
@@ -27,6 +27,7 @@ test('project settings accept the closed settings shape without a hub binding', 
   assert.deepEqual(parseProjectSettings({}), {});
   const key = parseProjectSettings(sample, 'project');
   assert.equal(key, sample);
+  assert.deepEqual(parseProjectSettings({ butler: { auto_start: true } }), { butler: { auto_run: true } });
 });
 
 test('project settings reject unknown keys and any hub binding', () => {
@@ -75,7 +76,7 @@ test('config checks apply the caller wording to every primitive rule', () => {
 });
 
 test('project settings validate butler filing rules and step fields', () => {
-  refuses({ butler: { auto_start: 1 } }, 'settings.butler.auto_start');
+  refuses({ butler: { auto_run: 1 } }, 'settings.butler.auto_run');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: [], min: 1, every_minutes: 5 }] } }, 'settings.butler.file[0].count');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: ['pf'], min: 0, every_minutes: 5 }] } }, 'settings.butler.file[0].min');
   assert.deepEqual(parseProjectSettings({ step: {} }).step, {});

@@ -1,4 +1,5 @@
 import type { projectDrivers } from '@polyforge/execution';
+import type { AihubClient } from '@polyforge/hub';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, ownerAnswers, recordOwnerAnswer, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
@@ -18,6 +19,7 @@ export type FormalCell = {
 };
 export interface Connected {
   root: string;
+  client: AihubClient;
   machine: string;
   guard: Guard;
   turnLimits(): TurnLimits;

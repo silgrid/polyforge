@@ -139,8 +139,8 @@ func TestParamsDocsContract(t *testing.T) {
 			t.Fatalf("%s: session rule 5 is missing", rel)
 		}
 		w78Has(t, rel+" (rule 5)", rule,
-			"Use Settings for project defaults in `config.toml`.",
-			"Step defaults, the memory policy and the task model list belong to the project.",
+			"its models, step defaults, memory policy, task model list and butler filing rules live in AIHub project settings",
+			"In Settings › AIHub › 项目, check the project's `models` and",
 			"A claim freezes its settings.",
 			"Use `pf override <wi>` to inspect the effective parameters and their sources for one run, not to change the workspace.",
 			"See `verbs/override.md` and docs/reference/config.md.",

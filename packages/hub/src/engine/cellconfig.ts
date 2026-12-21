@@ -54,6 +54,8 @@ export interface HubConfig {
   fileAPIKey: string;
   /** cells/<profile> under the Host data dir */
   dataDir: string;
+  /** the Host data dir the import files and layout live under */
+  hostDataDir: string;
   /** "" = the Cell dir (filled by the runtime) */
   harnessRoot: string;
   gitRemoteBase: string;
@@ -100,7 +102,7 @@ export function flagPinned(set: ReadonlySet<string>): Set<string> {
 
 /** The Host-wide part every Cell's Config starts from (Go Main's `base`). */
 export type HubBase = Omit<HubConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingServer' | 'fileAPIKey' |
-  'dataDir' | 'harnessRoot' | 'gitRemoteBase' | 'machineID' | 'executionDisabled' | 'hubMaxConcurrentJobs' | 'claudeBin'>;
+  'dataDir' | 'hostDataDir' | 'harnessRoot' | 'gitRemoteBase' | 'machineID' | 'executionDisabled' | 'hubMaxConcurrentJobs' | 'claudeBin'>;
 
 /** Go cellConfig: one Cell's Config from the Host base and its file (throws the refusal; the identity half is E5's). */
 export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubConfig> {
@@ -145,6 +147,7 @@ export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubC
     fileAPIKey: id.fileAPIKey,
     claudeBin: inp.flagClaudeBin || resolveHost(inp.file.host).claude_bin,
     dataDir,
+    hostDataDir: inp.hostRoot,
     harnessRoot: inp.harnessRoot !== '' ? join(inp.harnessRoot, 'cells', inp.profile) : '',
     executionDisabled: '',
     envWarnings: named ? [] : base.envWarnings,
