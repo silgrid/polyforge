@@ -147,16 +147,14 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
     // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults',
-    // 'default-chain' (the host default chain), and its 子代理 tab's 'subagents' and
-    // 'types' (子代理 is no page of its own).
+    // and its 子代理 tab's 'subagents' and 'types' (子代理 is no page of its own).
     { id: 'models', label: 'Harness', icon: 'spark', scope: 'host', keep: true, summary: harnessSummary,
       // A Harness named (M-DESIGN: Harness › Pi); a section alone opens the list, and the row picked shows it there.
       detail: target => Boolean(target.harness),
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
-      // The station kept an operator's own entry where it links the polyforge skill for Harness sessions (inventory b10).
-      notices: props => [props.issues?.skill ? { id: 'skill', content: props.issues.skill } : undefined],
       render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}-${Boolean(props.agyLoginEnabled)}`}
         props={props} active={active} harness={target.harness} section={target.section}
+        onOpenDefaultChain={() => navigate('workstation', { section: 'default-chain' })}
         claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
           enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />}
         agyPanel={(onAuthenticated, shown, revision) => <AgyLogin active={active && shown} hidden={!shown} revision={revision}

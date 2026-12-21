@@ -23,8 +23,8 @@ export function SettingsUpdateChannel() {
   return <Section title="Mac 应用" scope="device">
     <InlineRadio label="更新频道" className="pf-settings-row" value={state?.channel} options={options}
       disabled={fixed}
-      description={fixed ? '开发版只从开发频道读取主机版本和应用更新，不能更改。'
-        : '应用更新取这个频道和比它稳定的频道里最新的版本；新建主机的安装包、主机镜像和 AIHub 升级从这个频道取。只往新版本升级，不降级。'}
+      description={fixed ? '开发版固定用开发频道。'
+        : '应用更新、新建主机和 AIHub 升级都从这个频道取最新版，只升不降。'}
       onChange={state === undefined || fixed ? undefined : async value => {
         const next = value as ChannelName;
         const result = await bridge.set(next);

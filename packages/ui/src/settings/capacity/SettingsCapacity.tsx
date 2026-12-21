@@ -5,10 +5,10 @@ import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/setti
 import { Help, ReadState, Row, Section } from '@polyforge/ui/kit/components';
 
 const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer: boolean }> = {
-  max_tasks: { label: '同时运行的任务', hint: '整台主机同时运行的任务数上限。', integer: true },
-  max_jobs: { label: '同时运行的工单', hint: '整台主机同时运行的工单数上限。', integer: true },
-  heavy_slots: { label: '同时运行的重任务', hint: '全量测试、浏览器测试、镜像构建这类重任务同时运行的个数。', integer: true },
-  heavy_load_threshold: { label: '重任务负载闸门', hint: '负载（1 分钟平均）达到这个值时，新的重任务排队，已在运行的不受影响。', integer: false },
+  max_tasks: { label: '同时运行的任务', hint: '整台主机合计。', integer: true },
+  max_jobs: { label: '同时运行的工单', hint: '整台主机合计。', integer: true },
+  heavy_slots: { label: '同时运行的重任务', hint: '如全量测试、浏览器测试、镜像构建。', integer: true },
+  heavy_load_threshold: { label: '重任务负载闸门', hint: '1 分钟平均负载到这个值时，新的重任务排队。', integer: false },
 };
 
 /**

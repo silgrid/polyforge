@@ -1,11 +1,10 @@
 import { useDeferredValue, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { ConnectionModelPick, GatewayModel } from '../../kit/settings/connection-types.ts';
-import { ErrorDetail } from '../../kit/ui/index.ts';
-import { Button, Icon } from '../../kit/settings/ui.tsx';
-import { InlineStatus } from '../../kit/settings/inline.tsx';
-import type { InlinePhase } from '../../kit/settings/inline.tsx';
-import './connections.css';
+import type { ConnectionModelPick, GatewayModel } from './settings/connection-types.ts';
+import { ErrorDetail } from './ui/index.ts';
+import { Button, Icon } from './settings/ui.tsx';
+import { InlineStatus } from './settings/inline.tsx';
+import type { InlinePhase } from './settings/inline.tsx';
 
 const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 

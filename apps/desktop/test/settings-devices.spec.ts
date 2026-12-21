@@ -126,7 +126,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   const advanced = settings(page).locator('.pf-settings-remote-advanced');
   await expect(advanced).toHaveJSProperty('open', false);
   await advanced.locator('summary').click();
-  await expect(advanced.getByRole('group', { name: '安卓 App' })).toContainText('签名证书 SHA-256尚未发布（首个签名版发布后在此显示，安装前请核对）');
+  await expect(advanced.getByRole('group', { name: '安卓 App' })).toContainText('签名证书 SHA-256尚未发布');
   await advanced.locator('summary').click();
   await expect(block(page).getByText('还没有添加手机', { exact: true })).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
@@ -238,12 +238,12 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await block(page).getByText('了解更多', { exact: true }).click();
   await expect(ways.getByRole('listitem')).toHaveText([
     'Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。',
-    'iPhone 与其他手机浏览器：远程主机先在「对外访问 › 手机」里给 iPhone 装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。',
+    'iPhone 与其他手机浏览器：远程主机先装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后扫码。',
   ]);
   // QRLABEL's distinction: the address code of 对外访问 only opens the page; this page's code signs in.
   await expect(block(page)).toContainText('「添加手机」的码免输密钥，5 分钟内有效、只能用一次。');
   await expect(block(page)).toContainText('网址码只打开页面，要输入主机密钥。');
-  await expect(block(page)).toContainText('iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录');
+  await expect(block(page)).toContainText('主屏幕上的 Polyforge 与 Safari 不共用登录');
   // The host key cannot be changed anywhere: no sentence says what changing it does (S16).
   await expect(block(page)).not.toContainText('更换主机密钥');
   const browser = list(page).getByRole('listitem', { name: 'iPhone · 主屏幕' });
@@ -285,7 +285,7 @@ test('over cleartext HTTP the code says a phone browser cannot use it (only the 
 test('a phone\'s own page cannot add another phone and marks itself; an older host says it cannot pair @host30', async ({ page }, testInfo) => {
   await open(page, { canPair: false, devices: [row('0011223344556677', 'Galaxy S24', { current: true })] });
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
-  await expect(block(page).getByRole('note')).toHaveText('只有用主机密钥登录的页面能添加手机；手机上的页面不能再添加别的设备。');
+  await expect(block(page).getByRole('note')).toHaveText('只有用主机密钥登录的页面能添加手机。');
   const self = list(page).getByRole('listitem', { name: 'Galaxy S24' });
   await expect(self.getByText('此设备', { exact: true })).toBeVisible();
   await shoot(page, testInfo, 'device-page');

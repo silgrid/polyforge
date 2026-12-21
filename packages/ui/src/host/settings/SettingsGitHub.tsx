@@ -17,6 +17,7 @@ import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-github.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
+const accountHelp = 'git 推送、gh 和工单步骤共用这次登录。';
 const installSteps = new Set(['resolve', 'download', 'verify', 'extract', 'check']);
 
 const installText = (job: GitHubJob) => installStepText('gh', job, '校验和');
@@ -182,7 +183,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
 
   return <section className="pf-settings-github" aria-label="GitHub 授权">
     {!status && <Section id="account" title="GitHub 账号" scope="account">
-      <Help>在此主机登录 GitHub 后，git 推送、gh 和工单步骤共用这份授权。</Help>
+      <Help>{accountHelp}</Help>
       {connected ? <ReadState loading={reading || !readError} error={readError} what="GitHub 状态" onRetry={() => void load(true)} />
         : <Empty>未连接主机</Empty>}
     </Section>}
@@ -191,7 +192,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
 
     {status && <>
       <Section id="account" title="GitHub 账号" scope="account" actions={refresh}>
-        <Help>在此主机登录 GitHub 后，git 推送、gh 和工单步骤共用这份授权。</Help>
+        <Help>{accountHelp}</Help>
         <div role="group" aria-label="GitHub 账号">
         <Row label="账号" error={account?.state === 'error' ? account.error : undefined}>
           <span role="status"><StatusBadge label={accountBadge[0]} tone={accountBadge[1]} /></span>

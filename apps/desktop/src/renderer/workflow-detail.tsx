@@ -36,12 +36,19 @@ export function useWorkflowModels(workspace: string | undefined, project: string
     return () => controller.abort();
   }, [workspace, project, revision]); return models;
 }
-function modelText(step: LaneStep, models?: WorkflowModels) {
+function ModelCell({ step, models, onProjectOverride }: { step: LaneStep; models?: WorkflowModels; onProjectOverride?: () => void }) {
   const found = stepModel(step, models);
-  if (found.kind === 'tool') return '工具步骤不调用模型';
-  if (found.kind === 'unset') return '未知（未配置，请在 设置 › Harness 配置主机默认回退链）';
-  if (found.kind === 'unknown') return models?.error ? found.text : '未知（模型配置读取中）';
-  return `${found.models.join(' → ')}（${found.source}）`;
+  if (found.kind === 'tool') return <>工具步骤不调用模型</>;
+  const host = models?.host ?? [];
+  const own = models && !models.error ? models.steps?.[step.id] ?? models.project : undefined;
+  const source = models?.steps?.[step.id]?.length ? '步骤设置' : models?.project?.length ? '项目默认' : undefined;
+  const text = !models ? '未知（模型配置读取中）' : models.error ? `未知（${models.error}）`
+    : host.length ? `主机默认：${host.join(' → ')}` : '未配置：去项目设置或主机默认回退链';
+  return <div className="wf-model-cell">
+    <span>{text}</span>
+    {own?.length && source && <small>项目覆盖：{own.join(' → ')}（{source}）</small>}
+    {onProjectOverride && <button type="button" className="wf-project-override" onClick={onProjectOverride}>项目覆盖 ›</button>}
+  </div>;
 }
 function owesText(step: LaneStep) {
   if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
@@ -59,12 +66,13 @@ function Props({ header }: { header: LaneHeader }) {
 }
 /** One installed workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). */
 export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onUpdate, onDelete }: {
+  onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onUpdate, onDelete, onProjectOverride }: {
   entry: LaneEntry; detail: DetailState; models?: WorkflowModels; readOnly: boolean; canAnalyze: boolean; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
   onAnalyze: () => void; onEdit?: () => void; onClone?: () => void; onUpdate: () => Promise<void>; onDelete: () => Promise<void>;
+  onProjectOverride?: () => void;
 }) {
   const [confirming, setConfirming] = useState<'update' | 'delete'>(); const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
@@ -114,15 +122,15 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
           <h2>步骤详情</h2>
           <div className="wf-table-wrap" role="region" aria-label="步骤表" tabIndex={0}>
             <table className="wf-steps">
-              <thead><tr><th scope="col">#</th><th scope="col">编号</th><th scope="col">执行类型</th><th scope="col">时限</th>
-                <th scope="col">返工到</th><th scope="col">本机模型链</th><th scope="col">交付要求</th></tr></thead>
+              <thead><tr><th scope="col" className="wf-step-short">#</th><th scope="col" className="wf-step-short">编号</th><th scope="col" className="wf-step-short">执行类型</th><th scope="col" className="wf-step-short">时限</th>
+                <th scope="col" className="wf-step-short">返工到</th><th scope="col" className="wf-step-wide">本机模型链</th><th scope="col" className="wf-step-wide">交付要求</th></tr></thead>
               <tbody>{header.steps.map((step, index) => <tr key={`${index}-${step.id}`}>
-                <td>{index + 1}</td><td><code>{step.id}</code></td>
-                <td>{runText[step.run]}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
-                <td>{step.budget || '主机默认'}</td>
-                <td>{step.back?.join('、') || '—'}</td>
-                <td>{modelText(step, models)}</td>
-                <td>{owesText(step)}</td>
+                <td className="wf-step-short">{index + 1}</td><td className="wf-step-short"><code>{step.id}</code></td>
+                <td className="wf-step-short">{runText[step.run]}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
+                <td className="wf-step-short">{step.budget || '主机默认'}</td>
+                <td className="wf-step-short">{step.back?.join('、') || '—'}</td>
+                <td className="wf-step-wide"><ModelCell step={step} models={models} onProjectOverride={onProjectOverride} /></td>
+                <td className="wf-step-wide">{owesText(step)}</td>
               </tr>)}</tbody>
             </table>
           </div>

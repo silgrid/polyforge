@@ -113,7 +113,7 @@ export function skillIssue(links: readonly SkillLink[], home: string): string | 
   const kept = links.filter(link => link.outcome === 'kept').map(link => shown(link.target));
   const failed = links.filter(link => link.outcome === 'failed').map(link => shown(link.target));
   const notes = [
-    kept.length ? `${kept.join('、')} 已存在且非主机建立，会话将使用其中的 skill；移走后重启主机即可改用内置版本。` : '',
+    kept.length ? `会话用的是你自己的 ${kept.join('、')}；移走后重启主机即用内置版。` : '',
     failed.length ? `无法建立 ${failed.join('、')}，会话暂无其中的 skill。` : '',
   ].filter(Boolean);
   return notes.length ? notes.join(' ') : undefined;

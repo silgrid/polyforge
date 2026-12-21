@@ -84,7 +84,7 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(types(page)).toBeVisible();
   // The types Pi can use are a section of its 子代理 tab, after its settings; a custom type is one file both share.
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
-  await expect(types(page)).toContainText('自定义类型两个 Harness 共用同一份文件；对之后启动的子代理生效。');
+  await expect(types(page)).toContainText('两个 Harness 共用这些类型，对新启动的子代理生效。');
   // Where the files live folds into 「了解更多」.
   await expect(types(page).getByTestId('subagent-types-dir')).toBeHidden();
   await types(page).getByText('了解更多', { exact: true }).click();

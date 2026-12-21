@@ -172,7 +172,7 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
   const listed = phone ? phoneRows(rows) : [];
 
   return <section className="pf-settings-health" aria-label="健康检查">
-    <PageHead title="健康检查" description="检查此主机：pf doctor 的各项检查、主机服务、磁盘和下载源。"
+    <PageHead title="健康检查" description="检查此主机的服务、工具、磁盘和下载源。"
       actions={connected && read === 'done' ? running
         ? <Button size="small" disabled={pending === 'cancel'} onClick={() => void cancel()}>取消</Button>
         : <Button size="small" kind="primary" icon={<Icon name="check" />} disabled={Boolean(pending)} aria-busy={pending === 'run' || undefined}

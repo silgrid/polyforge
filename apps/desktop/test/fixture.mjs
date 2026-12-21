@@ -96,7 +96,7 @@ function createAihub(options) {
 function createProjectsHub(options = {}, aihub, created) {
   const users = structuredClone(options.users ?? projectUsers);
   const cells = structuredClone(options.cells ?? projectCells).map(cell => ({ ...cell, projects: (cell.projects ?? []).map(project => ({
-    id: `prj_${project.name}`, description: '', status: 'active', repos: [], ...project,
+    id: `prj_${project.name}`, description: '', status: 'active', repos: [], max_running: 8, settings: {}, settings_rev: 0, ...project,
     members: project.members.map(([id, role]) => ({ id, role })) })) }));
   let failure; // the next write's refusal, set through /__fixture/projects
   const send = (response, value, status = 200) => {
@@ -114,7 +114,7 @@ function createProjectsHub(options = {}, aihub, created) {
   const visible = cell => cell.projects.filter(project => (!cell.scope || cell.scope === project.id) && (meOf(cell).admin || roleOf(cell, project)));
   const row = (cell, project) => ({ id: project.id, name: project.name, status: project.status,
     ...(project.description ? { description: project.description } : {}), myRole: cell.old ? null : roleOf(cell, project),
-    memberCount: project.members.length, canManage: manages(cell, project) });
+    memberCount: project.members.length, canManage: manages(cell, project), maxRunning: project.max_running });
   const unsupported = { reason: 'unsupported', error: projectText.unsupported, code: 'HTTP-404', detail: 'HTTP-404: 404 page not found' };
   const detail = (cell, project) => ({ profile: cell.profile, project: row(cell, project), members: project.members.map(member => ({
     id: member.id, displayName: cell.old ? member.id : user(member.id)?.name ?? member.id, kind: cell.old ? 'unknown' : user(member.id)?.type ?? 'human',
@@ -195,6 +195,12 @@ function createProjectsHub(options = {}, aihub, created) {
     if (!project) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
     if (input.action?.startsWith('repo-')) return repoWrite(response, cell, project, input);
     if (!manages(cell, project)) return refuse(response, 403, projectText.manage, { code: 'AUTH-403', detail: 'AUTH-403: managing members needs the project maintainer role or admin' });
+    if (input.action === 'max-running') {
+      const value = input.maxRunning;
+      if (!Number.isSafeInteger(value) || value < 1 || value > 1000) return refuse(response, 400, '最大并发须为 1–1000 的整数。', { field: 'maxRunning' });
+      project.max_running = value;
+      return send(response, { ok: true, detail: detail(cell, project) });
+    }
     if (!user(input.user)) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
     const members = structuredClone(project.members);
     const existing = members.find(member => member.id === input.user);
@@ -302,17 +308,40 @@ function createProjectsHub(options = {}, aihub, created) {
     return refuse(response, 400, '不支持的用户操作。');
   }
 
+  function settingsRoute(request, response, method, hub, projectName, input) {
+    const cell = cells.find(item => item.profile === hub);
+    const project = cell && visible(cell).find(item => item.name === projectName);
+    if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
+    if (!project) return send(response, { error: '项目不存在，或你已不是该项目的成员。', code: 'CORE-404', detail: 'CORE-404: project not found' }, 404);
+    if (method === 'GET') return send(response, { settings: structuredClone(project.settings), settings_rev: project.settings_rev });
+    if (method !== 'PUT') return send(response, { error: 'Method not allowed.' }, 405);
+    if (!manages(cell, project)) return refuse(response, 403, '只有项目维护者或管理员能修改项目设置。', { code: 'AUTH-403' });
+    if (!input || typeof input !== 'object' || Array.isArray(input) || !input.settings || typeof input.settings !== 'object' || Array.isArray(input.settings)) {
+      return refuse(response, 400, '项目设置须为 JSON 对象。', { code: 'CORE-400' });
+    }
+    if (Buffer.byteLength(JSON.stringify(input.settings)) > 64 * 1024) return refuse(response, 413, '项目设置超过 64 KiB。', { code: 'CORE-413' });
+    if (input.expected_rev !== project.settings_rev) {
+      return refuse(response, 409, '项目设置已被他人修改，请刷新后重试。', { code: 'CORE-409' });
+    }
+    project.settings = structuredClone(input.settings);
+    project.settings_rev += 1;
+    return send(response, { settings: structuredClone(project.settings), settings_rev: project.settings_rev });
+  }
+
   /**
    * Changes AIHub behind the page's back: `{ profile, project, members }` replaces a project's members, `{ profile, project,
-   * repos }` its repos; `{ fail }` refuses the next write.
+   * repos }` its repos; `{ profile, project, settings, settings_rev }` its settings; `{ fail }` refuses the next write.
    */
   function mutate(input) {
     if (input.fail) failure = input.fail;
     const project = cells.find(cell => cell.profile === input.profile)?.projects.find(item => item.name === input.project);
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
     if (project && input.repos) project.repos = structuredClone(input.repos);
+    if (project && input.settings !== undefined) project.settings = structuredClone(input.settings);
+    if (project && input.settings_rev !== undefined) project.settings_rev = input.settings_rev;
+    if (project && input.max_running !== undefined) project.max_running = input.max_running;
   }
-  return { route, usersRoute, mutate };
+  return { route, usersRoute, mutate, settingsRoute };
 }
 
 /**
@@ -1191,6 +1220,9 @@ export function createFixture({ tls, assets } = {}) {
           } });
         }
         if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
+        const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
+        if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
+          decodeURIComponent(settingsRoute[1]), decodeURIComponent(settingsRoute[2]), input);
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
         }

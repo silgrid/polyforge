@@ -76,7 +76,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await workspaceTab(page, '维护').click();
   await detail(page).getByRole('button', { name: '注销工作空间' }).click();
   const remove = page.getByRole('dialog', { name: '注销工作空间' });
-  await expect(remove.getByText(/不删除目录、文件或 capsule/)).toBeVisible();
+  await expect(remove.getByText(/移除登记、项目映射和记忆策略；目录和文件都保留/)).toBeVisible();
   await page.route('**/api/workspaces/deregister', route => route.fulfill({ status: 409,
     json: { error: '请先关闭终端。', blockers: ['请先关闭终端。'] } }), { times: 1 });
   await remove.getByRole('button', { name: '注销', exact: true }).click();
@@ -117,8 +117,8 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   expect(patches).toEqual([]);
   await enabled.uncheck();
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
-  // Its page keeps the auto-claim warning in view.
-  await expect(detail(page).getByRole('note')).toHaveText('停用后保留项目绑定（AIHub default·polyforge），不再用于新会话或认领。');
+  // Its page says the project bindings stay.
+  await expect(detail(page).getByText('已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。')).toBeVisible();
   const disabled = workspaceList(page).getByRole('region', { name: '已停用' });
   await expect(workspaceList(page).locator(':scope > .pf-settings-list-row')).toHaveText([/^alpha/, /^beta/]);
   await expect(disabled.getByRole('button', { name: /^work/ })).toBeVisible();

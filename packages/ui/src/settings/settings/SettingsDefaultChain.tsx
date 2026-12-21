@@ -1,56 +1,17 @@
 import { useId, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { candidateHarnesses, effortLabel } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
-import { InlineAdd, useInlineGroup } from '../../kit/settings/inline.tsx';
-import { candidateEffort, candidateName, candidateText, connectedModels } from '../../kit/model-label.ts';
-import { ModelPicker } from './ModelPicker.tsx';
-import type { PickerModel } from './ModelPicker.tsx';
-import type { SettingsHarnessCatalogs } from '../../kit/model-label.ts';
+import { InlineAdd } from '../../kit/settings/inline.tsx';
+import { CandidateList, ChainModels, chainName, chainText, connectionModels } from '../../kit/model-chain.tsx';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Help, LearnMore, Section, useSettingsAction } from '../../kit/settings/ui.tsx';
+import { Empty, failureDetail, Help, LearnMore, Section, useSettingsAction } from '../../kit/settings/ui.tsx';
 
 /*
- * Harness › 默认值 › 主机默认回退链: host.default_models, the models a step tries in
- * order when neither its lane nor the workspace names its own. The capability tier is gone: the host lists and writes
- * this one row (settings-service.ts), and the page edits its ordered candidates in place.
+ * 主机 › 主机默认回退链: host.default_models, the models a step tries in order when neither its lane nor the
+ * workspace names its own. The page edits its ordered candidates in place.
  */
-const candidatePattern = new RegExp(`^(?:${candidateHarnesses.join('|')}):\\S+$`);
-const keyMoves: Record<string, (from: number, last: number) => number> = {
-  ArrowUp: from => from - 1, ArrowDown: from => from + 1, Home: () => 0, End: (_, last) => last,
-};
 type Picks = { models: string[] };
 const pickOne = (draft: { models: readonly string[] }) => draft.models.length ? undefined : '请至少选择一个模型。';
-
-/**
- * The models the host's model connections offer, as chain candidates (`<harness>:<model>`), named as every page names
- * them (model-label.ts): a model added in 设置 → Harness sits under the connection's internal key, `pi:polyforge-<uuid>/<model>`,
- * which the page never shows. A model whose own ID ends in an effort word (`deep:high`) cannot be one, pf would read that
- * segment as the effort: `effortEnding` names those.
- */
-function connectionModels(catalogs: SettingsHarnessCatalogs | undefined): { models: PickerModel[]; effortEnding: string[] } {
-  const rows = connectedModels(catalogs);
-  return {
-    models: rows.filter(row => !candidateEffort(row.candidate) && candidatePattern.test(row.candidate))
-      .map(({ candidate, name, connection }) => ({ id: candidate, name, detail: connection })),
-    effortEnding: [...new Set(rows.filter(row => candidateEffort(row.candidate)).map(row => row.model))],
-  };
-}
-
-/** How a candidate reads here: a model no connection lists says so in its row, and its line leaves the connection out. */
-type ChainName = { name: string; detail: string; effort?: string };
-
-function chainName(candidate: string, catalogs: SettingsHarnessCatalogs | undefined): ChainName {
-  const { name, connection, effort, listed } = candidateName(candidate, catalogs);
-  return { name, detail: listed && connection ? connection : '未在已配置的模型中', ...(effort ? { effort: effortLabel(effort) } : {}) };
-}
-
-/** A candidate in one line, for its buttons' names and the messages: 「gpt-6.2-sol · gmi-sub2 · 思考 高」. */
-const chainText = (candidate: string, catalogs: SettingsHarnessCatalogs | undefined) => {
-  const named = candidateName(candidate, catalogs);
-  return candidateText(named.listed ? named : { ...named, connection: undefined });
-};
 
 /** A removal waiting for its confirmation (every 删除 asks first, K12). A refusal stays in it while it is open, else comes as a toast (CU8). */
 type Removal = { index: number; busy?: boolean; error?: string; detail?: string };
@@ -124,13 +85,13 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
   const removing = removal && candidates?.[removal.index];
   const last = candidates?.length === 1;
   return <Section id="default-chain" title="主机默认回退链" scope="host" className="pf-settings-default-chain">
-    <Help>步骤没有自己的模型时，按顺序尝试这里的模型；工作流或工作空间为步骤配置的模型优先。</Help>
+    <Help>步骤没指定模型时，按顺序试这里的模型。</Help>
     {props.failures?.tiers && <ErrorDetail className="pf-settings-error" role="note" detail={props.failures.tiers.detail}>
       {props.failures.tiers.reason}</ErrorDetail>}
     {candidates?.length ? <CandidateList candidates={candidates} catalogs={catalogs} label={label} editable={editable} pending={action.pending} hintId={hintId}
       onMove={move} onRemove={askRemove} refusal={candidate => candidate === moved && action.error
         ? <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail> : undefined} /> :
-      <Empty>{candidates ? '未配置：选择模型后，没有自己模型的步骤按顺序使用它们。'
+      <Empty>{candidates ? '未配置。'
         : props.issues?.tiers ?? (props.polyforgeSettingsRead?.loading ? '正在读取…' : '候选模型未加载。')}</Empty>}
     {editable && candidates && (models.length ? <InlineAdd<Picks> label="添加模型" disabled={action.pending}
       values={{ models: [] }} validate={pickOne} onOpenChange={() => action.clearError()}
@@ -142,6 +103,7 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
     <p className="pf-settings-sr" role="status" aria-atomic="true">{announcement}</p>
     {!editable && candidates && <Help>只读：{workstation?.connected ? '此主机不支持在这里修改主机默认回退链。' : '未连接主机。'}</Help>}
     <LearnMore summary="回退链怎么用">
+      <p>工作流或工作空间给步骤指定的模型优先。</p>
       <p>步骤从首选模型开始，遇可回退故障时换下一个；Pi 模型须在此主机的模型连接里，没有的会被跳过。</p>
       <p>删除最后一个模型即可清空主机默认回退链。</p>
     </LearnMore>
@@ -157,96 +119,8 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
   </Section>;
 }
 
-/**
- * The models to add, checked from the host's model connections (no ID typed by hand); they join the chain in the order
- * checked. Enter saves the form (edited in place: no save button). `effortEnding`: the models pf cannot take as candidates.
- */
-function ChainModels({ choices, effortEnding }: { choices: readonly PickerModel[]; effortEnding: readonly string[] }) {
-  const { draft, set, saving } = useInlineGroup<Picks>();
-  const picked = draft.models;
-  if (!choices.length) return <p className="pf-settings-muted">已配置的模型都已在此档位中。</p>;
-  const label = new Map(choices.map(model => [model.id, `${model.name} · ${model.detail}`]));
-  return <>
-    <ModelPicker label="选择模型" state={{ status: 'done', models: choices }} selected={picked} typed={false} disabled={saving}
-      onToggle={(model, checked) => set('models', checked ? [...picked.filter(item => item !== model), model] : picked.filter(item => item !== model))} />
-    {picked.length > 0 && <p className="pf-settings-muted">按勾选顺序加入：{picked.map(model => label.get(model) ?? model).join(' → ')}</p>}
-    {effortEnding.length > 0 && <p className="pf-settings-muted">
-      ID 以 :high 等思考档位名结尾的模型不能加入：{effortEnding.join('、')}</p>}
-  </>;
-}
-
 function NoConnections({ onOpenConnections }: { onOpenConnections?: () => void }) {
   return <p className="pf-settings-muted pf-settings-chain-hint">请先在「安装与登录」里配置模型连接。
     {onOpenConnections && <button type="button" className="pf-settings-jump" onClick={onOpenConnections}>去安装与登录 ›</button>}
   </p>;
-}
-
-type Drag = { pointer: number; from: number; to: number };
-
-function CandidateList({ candidates, catalogs, label, editable, pending, hintId, onMove, onRemove, refusal }: {
-  candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined; label: (candidate: string) => string; editable: boolean;
-  pending: boolean; hintId: string;
-  onMove: (from: number, to: number) => void; onRemove: (index: number) => void;
-  /** A write's refusal about this candidate, under its row. */
-  refusal: (candidate: string) => ReactNode;
-}) {
-  const list = useRef<HTMLOListElement>(null);
-  const [drag, setDrag] = useState<Drag>();
-  const sortable = editable && candidates.length > 1;
-
-  function dropIndex(y: number, from: number) {
-    const rows = [...(list.current?.children ?? [])];
-    const index = rows.findIndex(row => {
-      const rect = row.getBoundingClientRect();
-      return y < rect.top + rect.height / 2;
-    });
-    const to = index < 0 ? rows.length : index;
-    return to > from ? to - 1 : to;
-  }
-
-  function keyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const moveTo = keyMoves[event.key];
-    if (event.key === 'Escape' && drag) {
-      event.preventDefault();
-      event.stopPropagation();
-      setDrag(undefined);
-      return;
-    }
-    if (!moveTo || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    event.preventDefault();
-    onMove(index, moveTo(index, candidates.length - 1));
-  }
-
-  function pointer(event: PointerEvent<HTMLButtonElement>, index: number) {
-    if (event.type === 'pointerdown') {
-      if (event.button !== 0 || pending) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setDrag({ pointer: event.pointerId, from: index, to: index });
-    } else if (drag?.pointer === event.pointerId) {
-      if (event.type === 'pointermove') setDrag({ ...drag, to: dropIndex(event.clientY, drag.from) });
-      else {
-        setDrag(undefined);
-        if (event.type === 'pointerup' && drag.to !== drag.from) onMove(drag.from, drag.to);
-      }
-    }
-  }
-
-  return <ol className="pf-settings-candidates" ref={list} data-dragging={drag ? true : undefined}>
-    {candidates.map((candidate, index) => { const shown = chainName(candidate, catalogs); return <li key={candidate} data-dragging={drag?.from === index || undefined}
-      data-drop={drag && drag.to === index && drag.from !== index ? (drag.to < drag.from ? 'before' : 'after') : undefined}>
-      <div className="pf-settings-candidate">
-        {sortable && <button type="button" className="pf-settings-handle" aria-label={`调整候选顺序：${label(candidate)}`} aria-describedby={hintId}
-          aria-keyshortcuts="ArrowUp ArrowDown Home End" title="拖动排序，或用方向键调整" aria-disabled={pending || undefined}
-          onKeyDown={event => keyDown(event, index)} onPointerDown={event => pointer(event, index)} onPointerMove={event => pointer(event, index)}
-          onPointerUp={event => pointer(event, index)} onPointerCancel={event => pointer(event, index)}>
-          <span className="pf-settings-grip" aria-hidden="true" />
-        </button>}
-        <span className="pf-settings-grow pf-settings-chain-model">{shown.name}
-          <span className="pf-settings-muted">{shown.detail}{shown.effort && ` · 思考 ${shown.effort}`}</span>
-          {index === 0 && <small>首选</small>}</span>
-        {editable && <Button size="small" kind="plain" disabled={pending} aria-label={`删除 ${label(candidate)}`} onClick={() => onRemove(index)}>删除</Button>}
-      </div>
-      {refusal(candidate)}
-    </li>; })}
-  </ol>;
 }

@@ -64,7 +64,7 @@ const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值'
 
 async function expectHarnessSections(page: Page) {
   await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']);
-  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '主机默认回退链', '子代理', '环境变量', 'AGENTS.md']);
+  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理', '环境变量', 'AGENTS.md']);
 }
 
 function json(response: ServerResponse, body: unknown, status = 200) {
@@ -287,7 +287,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   expect(Math.abs(detailBox.y - listBox.y)).toBeLessThan(1);
   expect(detailBox.width).toBeGreaterThan(listBox.width * 1.5);
   // Each section says once where it writes, on its tab.
-  for (const [tab, names] of [['安装与登录', ['安装状态', '授权状态（登录）']], ['模型', ['模型列表管理']], ['默认值', ['默认值', '主机默认回退链']]] as const) {
+  for (const [tab, names] of [['安装与登录', ['安装状态', '授权状态（登录）']], ['模型', ['模型列表管理']], ['默认值', ['默认值']]] as const) {
     await harnessTab(page, tab).click();
     for (const name of names) await expect(harnessSection(page, name).locator('.pf-settings-section-head .pf-settings-scope-tag')).toHaveCount(0);
   }
@@ -1199,11 +1199,10 @@ function recordWrites(page: Page) {
   return writes;
 }
 
-/** Harness › 默认值 › 主机默认回退链. */
+/** 主机 › 此主机 › 主机默认回退链. */
 async function openChain(page: Page) {
-  await goToSettings(page, 'Harness');
-  await harnessTab(page, '默认值').click();
-  return harnessSection(page, '主机默认回退链');
+  await goToSettings(page, '此主机');
+  return settings(page).getByRole('region', { name: '主机默认回退链', exact: true });
 }
 
 test('主机默认回退链 reads 未配置, adds models in the order checked, and reorders them', async ({ page }, info) => {
@@ -1212,10 +1211,8 @@ test('主机默认回退链 reads 未配置, adds models in the order checked, a
   await signIn(page);
   await openSettings(page);
   const chain = await openChain(page);
-  // The Harness page says once, beside its title, that it is this host's (UI-COPY A22); the section does not say it again.
-  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
   await expect(chain.locator('.pf-settings-scope-tag')).toHaveCount(0);
-  await expect(chain.getByText('未配置：选择模型后，没有自己模型的步骤按顺序使用它们。')).toBeVisible();
+  await expect(chain.getByText('未配置。')).toBeVisible();
   // 添加模型 picks from the host's configured models (no ID typed by hand); they join in the order checked.
   await chain.getByRole('button', { name: '添加模型', exact: true }).click();
   const add = chain.getByRole('group', { name: '添加模型', exact: true });
@@ -1379,7 +1376,7 @@ test('主机默认回退链: the last model\'s removal returns it to 未配置 o
   await expect(confirm).toHaveCount(0);
   await expect(feedback).toHaveText('主机默认回退链已恢复为未配置');
   await expect(chain.getByRole('listitem')).toHaveCount(0);
-  await expect(chain.getByText('未配置：选择模型后，没有自己模型的步骤按顺序使用它们。')).toBeVisible();
+  await expect(chain.getByText('未配置。')).toBeVisible();
   expect(storedTiers(info)).toEqual({});
   expect(configFile(configPath()).read({ hub: 'default' })).toEqual(other);
 });
@@ -1541,7 +1538,7 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
     const snapshot = await response.json();
     await route.fulfill({ response, json: { ...snapshot, issues: {
       ...snapshot.issues,
-      skill: '~/.claude/skills/polyforge 已存在且不是主机建立的链接，主机未替换。',
+      skill: '会话用的是你自己的 ~/.claude/skills/polyforge；移走后重启主机即用内置版。',
     } } });
   });
   writeFileSync(info.outputPath('station', 'no-daemon'), '1');
@@ -1554,7 +1551,8 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await expect(dialog.getByRole('button', { name: /^另有/ })).toHaveCount(0);
   await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveCount(0);
   await goToSettings(page, 'Harness');
-  await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveText('~/.claude/skills/polyforge 已存在且不是主机建立的链接，主机未替换。');
+  await expect(harnessPanel(page).locator('.pf-settings-page-head').getByRole('note')).toHaveCount(0);
+  await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveText('会话用的是你自己的 ~/.claude/skills/polyforge；移走后重启主机即用内置版。');
   await goToSettings(page, '连接');
   rmSync(info.outputPath('station', 'no-daemon'));
   await page.unroute(`${origin}/api/settings`);

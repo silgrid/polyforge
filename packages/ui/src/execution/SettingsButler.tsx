@@ -43,7 +43,7 @@ export function SettingsButler({ cell }: { cell: string }) {
   const rows = read?.value?.rows.filter(row => row.cell === cell) ?? [];
   const threshold = read?.value?.handoverThreshold;
   return <Section title="自动运行" scope="host" className="pf-settings-butlers" id="butlers">
-    <Help>主机为这个 AIHub 映射的每个项目各起一个管家，领取就绪的工单并盯着运行；需要你定的事在「运行态」里问你。</Help>
+    <Help>每个映射的项目有一个管家，自动领取就绪的工单；需要你定的事会在「运行态」问你。</Help>
     {!read ? <p className="pf-settings-muted" role="status">正在读取管家…</p>
       : read.error !== undefined ? <p className="pf-settings-error" role="alert">无法读取管家：{read.error}</p>
       : rows.length === 0 ? <Empty>没有映射的项目</Empty>
@@ -53,7 +53,7 @@ export function SettingsButler({ cell }: { cell: string }) {
         else setAgain(value => value + 1);
       }} />)}
     {threshold !== undefined && <InlineField label="交接阈值" value={String(threshold)} inputMode="numeric" mono
-      description="上下文用量到这里时，管家写交接并换一个新会话（tokens，不严格）。"
+      description="上下文约到这个值（tokens）时，管家交接给新会话。"
       validate={value => /^\d+$/.test(value) && Number(value) >= 50_000 && Number(value) <= 2_000_000 ? undefined : '请输入 50000 到 2000000 之间的整数。'}
       onSave={async value => {
         const next = await saveHandoverThreshold(Number(value));

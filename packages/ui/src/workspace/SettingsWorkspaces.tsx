@@ -8,7 +8,7 @@ import { newProjectName, takenProjects } from '@polyforge/contract';
 import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex } from '@polyforge/contract';
 import type { BindingResult, ProjectCandidates } from '@polyforge/contract';
 import { errorText, validProjectName } from '@polyforge/contract';
-import { aihubName, builtinBadge, cellName, mappedProjects, suggestedProject } from '@polyforge/ui/kit/browser';
+import { aihubName, builtinBadge, cellName, suggestedProject } from '@polyforge/ui/kit/browser';
 import { InitResults, takenText } from './WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from '@polyforge/ui/kit/components';
@@ -19,8 +19,8 @@ import './aihub-intro.css';
 import { connectionLost } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
-/** Where this page goes: the AIHub list of the 连接 page. */
-type Navigate = (page: 'cells', target?: { workspace?: string; section?: string }) => void;
+/** Where this page goes: the AIHub list and a project's page in its own mount. */
+type Navigate = (page: 'cells' | 'projects', target?: { cell?: string; project?: string; workspace?: string; section?: string }) => void;
 /** What the page reads and writes of the settings view's props (settings' types.ts SettingsViewProps, in step by hand). */
 type WorkspacesPageProps = {
   workspaces?: WorkspaceIndex;
@@ -148,7 +148,6 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, wor
   if (!index || !workspace) return <Empty>此工作空间已不在登记中</Empty>;
   const cells = bindable(index.cells);
   const { onRenameWorkspace, onSetWorkspaceDisabled } = props;
-  const mapped = mappedProjects(index.cells, workspace.bindings);
   return <>
     <PageHead object title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined}
       description={`主机位置：${workspace.path}`} />
@@ -161,11 +160,9 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, wor
       </div>
       <div data-settings-target="enabled">
         <InlineSwitch label="启用" checked={!workspace.disabled}
-          description={workspace.disabled ? '已停用：侧栏和选择器里不显示。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}
+          description={workspace.disabled ? '已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}
           onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
       </div>
-      {workspace.disabled && <p className="pf-settings-note" role="note">
-        {`停用后保留项目绑定${mapped.length ? `（${mapped.join('、')}）` : ''}，不再用于新会话或认领。`}</p>}
     </Section>
     </div>
     <div role="tabpanel" hidden={tab !== 'bindings'}>
@@ -174,7 +171,8 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, wor
       {cells.length ? <>
         <Help>勾选即保存；一个项目在同一 AIHub 只能绑一个工作空间。</Help>
         {cells.map(cell => <CellBinding key={cell.profile} props={props} index={index} workspace={workspace} cell={cell}
-          builtin={cell.builtin} readOnly={Boolean(index.unavailable || cell.unreadable)} createProject={createProject} />)}
+          builtin={cell.builtin} readOnly={Boolean(index.unavailable || cell.unreadable)} createProject={createProject}
+          onOpenProject={name => navigate('projects', { cell: cell.profile, project: name })} />)}
       </> : <>
         <Empty>暂无可用的 AIHub。</Empty>
         <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>
@@ -185,7 +183,7 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, wor
     <div role="tabpanel" hidden={tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
     {props.onDeregisterWorkspace && <Section title="注销">
-      <Row label="注销工作空间" help="移除登记和项目配置，保留目录、文件、capsule；会话留作只读历史。">
+      <Row label="注销工作空间" help="移除登记和项目配置；文件保留，会话变为只读历史。">
         <Button size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
       </Row>
     </Section>}
@@ -250,13 +248,15 @@ function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
  * A project this Cell maps to another workspace says so; ticking it is refused with that workspace's name, and
  * 「从 A 解绑后绑到这里」 then gives it up there first and binds it here (two pf writes, so nothing is ever held twice).
  */
-function CellBinding({ props, index, workspace, cell, builtin, readOnly, createProject }: {
+function CellBinding({ props, index, workspace, cell, builtin, readOnly, createProject, onOpenProject }: {
   props: WorkspacesPageProps; index: WorkspaceIndex; workspace: Workspace; cell: CellRef;
   /** The built-in AIHub's state when this Cell is it. */
   builtin?: BuiltinState;
   readOnly: boolean;
   /** Makes a project in this Cell's AIHub, for 「新建项目并绑定」. */
   createProject?: (profile: string, name: string) => Promise<unknown>;
+  /** Opens the project's page in 设置 › AIHub. */
+  onOpenProject?: (name: string) => void;
 }) {
   // The built-in AIHub not running: its projects cannot be read or chosen; the bound ones show greyed with the reason.
   const down = builtin ? builtinDownText[builtin] : undefined;
@@ -358,11 +358,11 @@ function CellBinding({ props, index, workspace, cell, builtin, readOnly, createP
     {cell.unreadable && <p className="pf-settings-error" role="note">无法读取此 AIHub 的配置，暂不能保存项目。</p>}
     {down ? <>
       <p className="pf-settings-note" role="note">{down}</p>
-      {bound.length > 0 && <ProjectChecks names={bound} descriptions={new Map()} listed={new Set(bound)} taken={taken} bound={bound} />}
+      {bound.length > 0 && <ProjectChecks names={bound} descriptions={new Map()} listed={new Set(bound)} taken={taken} bound={bound} onOpenProject={onOpenProject} />}
     </> : !candidates ? <p className="pf-settings-muted" role="status">正在读取项目列表…</p>
       : listed ? <ProjectChecks key={typedKey} names={[...listed.map(item => item.name), ...bound.filter(name => !listed.some(item => item.name === name))]}
         descriptions={new Map(listed.flatMap(item => item.description ? [[item.name, item.description]] : []))} listed={new Set(listed.map(item => item.name))}
-        taken={taken} bound={bound} onSave={readOnly || !onBindWorkspace ? undefined : projects => save(projects)} />
+        taken={taken} bound={bound} onSave={readOnly || !onBindWorkspace ? undefined : projects => save(projects)} onOpenProject={onOpenProject} />
       : <>
         {'error' in candidates ? <ErrorDetail className="pf-settings-muted" role="status" detail={candidates.error}>无法读取项目列表，请手动填写。</ErrorDetail>
           : <p className="pf-settings-muted">{'reason' in candidates ? reasonText[candidates.reason] : ''}</p>}
@@ -418,16 +418,18 @@ const typedProblem = (text: string) => {
 };
 
 /** The Cell's projects as checkboxes, each tick saved at once (InlineChecks). */
-function ProjectChecks({ names, descriptions, listed, taken, bound, onSave }: {
+function ProjectChecks({ names, descriptions, listed, taken, bound, onSave, onOpenProject }: {
   names: readonly string[]; descriptions: ReadonlyMap<string, string>; listed: ReadonlySet<string>;
   taken: ReadonlyMap<string, { path: string; name: string | null }>; bound: readonly string[]; onSave?: (projects: readonly string[]) => Promise<void>;
+  onOpenProject?: (name: string) => void;
 }) {
   return <InlineChecks label="项目" className="pf-settings-projects" values={bound} onChange={onSave} empty={<Empty>暂无可见项目</Empty>}
     options={names.map(name => {
       const place = taken.get(name);
       return { value: name, label: <span data-taken={place ? true : undefined}>{name}{descriptions.get(name) && <small>{descriptions.get(name)}</small>}
         {place && <small className="pf-settings-taken" title={place.path}>{takenText(place)}</small>}
-        {!listed.has(name) && <small>不在可见项目列表中</small>}</span> };
+        {!listed.has(name) && <small>不在可见项目列表中</small>}</span>,
+        ...(onOpenProject ? { action: <button type="button" className="pf-settings-jump" onClick={() => onOpenProject(name)}>项目设置 ›</button> } : {}) };
     })} />;
 }
 
@@ -450,7 +452,7 @@ function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
     <Button kind="primary" type="submit" disabled={action.pending}>{action.pending ? '正在注销…' : '注销'}</Button>
   </>}>
     <p>注销工作空间 <strong>{workspace.name}</strong>（<code>{workspace.path}</code>）？</p>
-    <p>移除登记、项目映射及其设置（包括记忆策略），不删除目录、文件或 capsule。会话保留为只读历史。</p>
+    <p>移除登记、项目映射和记忆策略；目录和文件都保留，会话变为只读历史。</p>
     {action.error && <p className="pf-settings-error" role="alert" style={{ whiteSpace: 'pre-line' }}>{action.error}</p>}
   </Dialog>;
 }

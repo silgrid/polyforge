@@ -195,20 +195,22 @@ function umaskRow(umask: string): HealthRow {
 /** The computer running the Linux app: without the profile on a restricting system the app's next start fails. */
 function linuxSandboxRow({ restricted, profile, command }: LinuxSandboxHealth): HealthRow {
   const row = { id: 'linux-sandbox', group: 'host', title: '此电脑的应用沙盒' } as const;
-  if (!restricted) return { ...row, status: 'pass', summary: '此电脑没有限制用户命名空间，Polyforge 应用的沙盒不需要额外配置。' };
-  if (profile) return { ...row, status: 'pass', summary: '此电脑限制了用户命名空间，Polyforge 应用的 AppArmor 配置已安装。' };
+  if (!restricted) return { ...row, status: 'pass', summary: '无需额外配置。' };
+  if (profile) return { ...row, status: 'pass', summary: 'AppArmor 配置已安装。' };
   return { ...row, status: 'warn', detail: command, action: copy(command),
-    summary: '此电脑限制了用户命名空间，缺少 Polyforge 应用的 AppArmor 配置，应用下次会启动不了。请在终端执行复制的命令（需要 sudo）。' };
+    summary: '缺少 Polyforge 的 AppArmor 配置，应用下次会启动不了；请在终端运行复制的命令（需 sudo）。' };
 }
 
 /** The Linux app's own computer as the health row needs it (shared/linux-sandbox.ts): the state and the command its fix copies. */
 export type LinuxSandboxHealth = { restricted: boolean; profile: boolean; command: string };
 
 /** The host's own certificate: in its last 60 days a 提醒 to rotate it, since the phones trust it as installed. */
+const certAfterRotate = '之后各设备要重新配对或重装证书。';
 function certExpiryRow(days: number | undefined): HealthRow | undefined {
   if (days === undefined || days > 60) return undefined;
+  const issue = `请用「修改对外地址 / 轮换证书」重新生成；${certAfterRotate}`;
   return { id: 'host-cert', group: 'host', title: '主机的 HTTPS 证书', status: days > 0 ? 'warn' : 'fail',
-    summary: days > 0 ? `还剩 ${days} 天过期，请用「修改对外地址 / 轮换证书」重新生成（重新生成后各设备需重新配对或重新安装证书）。` : '已过期，请用「修改对外地址 / 轮换证书」重新生成（重新生成后各设备需重新配对或重新安装证书）。' };
+    summary: days > 0 ? `还剩 ${days} 天过期，${issue}` : `已过期，${issue}` };
 }
 
 /** Every row of a check, in the page's order: by block, then 需要处理, 提醒, 正常, 未检查, as given within each. */

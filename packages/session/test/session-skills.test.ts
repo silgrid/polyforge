@@ -102,7 +102,7 @@ test("the operator's own entries are never replaced, and the settings note names
   assert.equal(await readFile(join(claude, 'SKILL.md'), 'utf8'), 'operator copy\n');
   assert.equal(await readlink(pi), own);
   const note = skillIssue(links, home);
-  assert.match(note ?? '', /~\/\.claude\/skills\/polyforge、~\/\.pi\/agent\/skills\/polyforge、~\/\.agents\/skills\/polyforge 已存在且非主机建立/);
+  assert.match(note ?? '', /会话用的是你自己的 ~\/\.claude\/skills\/polyforge、~\/\.pi\/agent\/skills\/polyforge、~\/\.agents\/skills\/polyforge；移走后重启主机即用内置版/);
 
   // A link of this workstation that is not the skill directory itself (another file of a release) is the operator's too.
   await rm(pi);
@@ -186,7 +186,7 @@ test("an operator's own output-format skill is kept, named in the settings note,
   await symlink(own, agyFormat);
   const links = await linkSessionSkills({ skill, home });
   assert.deepEqual(links.slice(3), [{ target: claudeFormat, outcome: 'kept' }, { target: piFormat, outcome: 'kept' }, { target: agyFormat, outcome: 'kept' }]);
-  assert.match(skillIssue(links, home) ?? '', /~\/\.claude\/skills\/output-format、~\/\.pi\/agent\/skills\/output-format、~\/\.agents\/skills\/output-format 已存在且非主机建立/);
+  assert.match(skillIssue(links, home) ?? '', /会话用的是你自己的 ~\/\.claude\/skills\/output-format、~\/\.pi\/agent\/skills\/output-format、~\/\.agents\/skills\/output-format；移走后重启主机即用内置版/);
 
   const without = await release('22222222-2222-4222-8222-222222222222');
   await linkSessionSkills({ skill: without, home });

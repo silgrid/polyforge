@@ -578,19 +578,23 @@ export function InlineRadio({ label, value, options, onChange, disabled, descrip
  * its name (a description, a note); `empty` shows without options.
  */
 export function InlineChecks({ label, values, options, onChange, disabled, description, className, empty }: {
-  label: string; values: readonly string[]; options: readonly { value: string; label: ReactNode }[];
+  label: string; values: readonly string[]; options: readonly { value: string; label: ReactNode; action?: ReactNode }[];
   onChange?: (values: readonly string[]) => Work; disabled?: boolean; description?: ReactNode; className?: string; empty?: ReactNode;
 }) {
   const instant = useInstant<readonly string[]>(values, onChange);
-  return <fieldset className={className ? `pf-inline-checks ${className}` : 'pf-inline-checks'} disabled={disabled || !instant.enabled}>
+  const locked = disabled || !instant.enabled;
+  return <fieldset className={className ? `pf-inline-checks ${className}` : 'pf-inline-checks'}>
     <legend>{label}<InlineStatus phase={instant.phase} /></legend>
     <div className="pf-inline-check-options">
-      {options.map(option => <label key={option.value}>
-        <input type="checkbox" checked={instant.value.includes(option.value)} onChange={event => instant.change(event.target.checked
-          ? options.map(item => item.value).filter(item => item === option.value || instant.value.includes(item))
-          : instant.value.filter(item => item !== option.value))} />
-        {option.label}
-      </label>)}
+      {options.map(option => <div key={option.value} className="pf-inline-check-row">
+        <label>
+          <input type="checkbox" checked={instant.value.includes(option.value)} disabled={locked} onChange={event => instant.change(event.target.checked
+            ? options.map(item => item.value).filter(item => item === option.value || instant.value.includes(item))
+            : instant.value.filter(item => item !== option.value))} />
+          {option.label}
+        </label>
+        {option.action}
+      </div>)}
     </div>
     {!options.length && empty}
     {description && <small className="pf-inline-description">{description}</small>}

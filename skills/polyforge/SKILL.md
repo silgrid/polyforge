@@ -125,7 +125,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
 | write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | workspace (edit copies under `.polyforge/workflows/_drafts/`) |
-| delete or reinstall a workflow / update a built-in workflow / install from AIHub / 删掉我的工作流 / 重装工作流 / 更新内置工作流 / 从 AIHub 安装工作流 | `verbs/workflow.md` (工作流 page; built-ins are read-only in place, update/reinstall/delete are explicit, no share button) | host page |
+| delete or reinstall a workflow / update a built-in workflow / 删掉我的工作流 / 重装工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page; built-ins are read-only in place, update/reinstall/delete are explicit, no share button) | host page |
 | what workflows are installed / is there a built-in update / 有哪些工作流 / 装了哪些工作流 / 内置工作流有没有更新 | `verbs/workflow.md` (`pf workflows`) | CLI |
 | install or upgrade / 装机或升级 | See docs/getting-started.md and docs/install.md | host page |
 | register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces; see docs/reference/config.md | host page |

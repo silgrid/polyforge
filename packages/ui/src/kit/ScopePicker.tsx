@@ -193,9 +193,17 @@ function faceOf(option: ScopeOption, group: ScopeGroup, groups: readonly ScopeGr
  * A popover of radio buttons (ChoiceSelect), not a native select with optgroups: a native select's closed face is its
  * selected option's text, and the face here is shorter than the choice (the project, not 「AIHub·项目」 under its workspace).
  */
-export function ScopePicker({ scope, className }: { scope: Scope; className?: string }) {
+export function ScopePicker({ scope, className, workspacesOnly }: { scope: Scope; className?: string; workspacesOnly?: boolean }) {
   const { mode, global, workspaces, workspace, groups, options, option } = scope;
   if (!workspaces.length) return null;
+  if (workspacesOnly) {
+    const choiceGroups: ChoiceGroup[] = [{ key: '', choices: workspaces.map(row => ({ value: row.path, label: row.name })) }];
+    return <div className={`scope-picker${className ? ` ${className}` : ''}`} role="group" aria-label="工作空间">
+      <ChoiceSelect className="scope-picker-select" label="工作空间" groups={choiceGroups} summary={workspace?.name ?? '工作空间'}
+        spoken={workspace?.name ?? '工作空间'} title={workspace?.name ?? '工作空间'} value={workspace?.path ?? ''}
+        onChange={next => scope.select(next, '')} />
+    </div>;
+  }
   const label = mode === 'cell' ? 'AIHub' : '项目';
   const none = mode === 'cell' ? '未配置 AIHub' : '未配置 AIHub · 项目';
   const several = !global && workspaces.length > 1;

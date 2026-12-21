@@ -2,8 +2,8 @@
 
 ## Triggers
 
-- EN: list installed lanes, inspect a workflow, write or change a lane's copy, clone or delete one, update or reinstall a built-in, install from AIHub, or work in a workflow session
-- 中文：有哪些已安装工作流、查看车道、新建或修改工作流副本、克隆或删除工作流、更新或重装内置工作流、从 AIHub 安装工作流、编辑工作流副本
+- EN: list installed lanes, inspect a workflow, write or change a lane's copy, clone or delete one, update or reinstall a built-in, or work in a workflow session
+- 中文：有哪些已安装工作流、查看车道、新建或修改工作流副本、克隆或删除工作流、更新或重装内置工作流、编辑工作流副本
 
 ## Commands
 
@@ -32,8 +32,8 @@ The 工作流 page opens create/edit/clone as a persistent workflow session boun
 to a copy under `.polyforge/workflows/_drafts/<wf_id>/`: per-file autosave
 writes only the copy, saving needs explicit confirmation and a new version
 (`YYYYMMDD.N`, UTC) is recorded when content changed, history compares and can
-start from an older version, and unsaved copies are listed for discard. It also
-installs from AIHub, updates/reinstalls/deletes built-ins, and runs analysis.
+start from an older version, and unsaved copies are listed for discard. It
+updates/reinstalls/deletes built-ins and runs analysis.
 Copies are not installed or claimable until saved; autosave never installs a
 lane. There is no share button and no factory-restore/copy-overwrite flow; a
 same-name custom lane is protected and a built-in deletion survives host

@@ -41,17 +41,23 @@ type Trace = { method: string; pathname: string; action?: string }[];
 /** The host's AIHub list (GET /api/settings) as the same profiles the projects read names: the fixture's own by default. */
 const settingsCells = (cells: { profile: string; server?: string }[] = [{ profile: 'default', server: 'https://hub.example.test' }]) => ({
   cells: cells.map(({ profile, server }) => ({ id: profile, name: profile, state: 'serving', server: server ?? `https://${profile}.example.test/`,
-    limit: 0, effectiveLimit: 8, workspaces: [] })), canAddCells: true, canWriteCells: true });
+    limit: 0, effectiveLimit: 8, workspaces: [] })), canAddCells: true, canWriteCells: true,
+  harnessCatalogs: {
+    pi: [{ id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture' },
+      { id: 'swift', name: 'Gateway Model', provider: 'gateway-fixture', providerName: 'gateway-fixture' }],
+    antigravity: [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', provider: 'antigravity', providerName: 'Antigravity' }],
+  } });
 
 type ProjectsHub = { profile: string; server?: string } & Record<string, unknown>;
 
-async function reset(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>) {
+async function reset(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: { workspaces?: Record<string, unknown> }) {
   const settings = settingsCells(projects?.cells);
-  expect((await page.request.post('/__fixture/reset', { data: projects ? { projects, settings } : { settings } })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/reset', { data: { ...(extra?.workspaces ? { workspaces: extra.workspaces } : {}),
+    ...(projects ? { projects } : {}), settings } })).ok()).toBe(true);
 }
 
-async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>) {
-  await reset(page, projects);
+async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: { workspaces?: Record<string, unknown> }) {
+  await reset(page, projects, extra);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -504,4 +510,132 @@ test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详
   await expect(aihubTab(page, '详情')).toHaveAttribute('aria-selected', 'true');
   await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
+});
+
+const boundWork = { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
+  cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }],
+  candidates: { default: [{ name: 'polyforge' }, { name: 'sandbox' }] } };
+const projectSettingsTabs = (page: Page, name = 'polyforge') => detail(page).getByRole('tablist', { name: `${name} 设置`, exact: true });
+const section = (page: Page, name: string) => detail(page).getByRole('region', { name, exact: true });
+const settingsPuts = (page: Page) => {
+  const puts: Record<string, unknown>[] = [];
+  page.on('request', request => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/projects/default/polyforge/settings') puts.push(request.postDataJSON());
+  });
+  return puts;
+};
+const seedProject = (page: Page, settings: Record<string, unknown>, settingsRev = 2, maxRunning = 4) =>
+  page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings, settings_rev: settingsRev, max_running: maxRunning } });
+
+test('project models use the shared chain editor, PUT with expected_rev, and task models leave out Antigravity', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, { models: ['pi:fixture/swift'] }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  // 概况: max_running is a PATCH through the project write route.
+  const patches: unknown[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/settings/projects') patches.push(request.postDataJSON());
+  });
+  const concurrency = detail(page).getByRole('textbox', { name: '最大并发', exact: true });
+  await expect(concurrency).toHaveValue('4');
+  await concurrency.fill('6');
+  await concurrency.press('Enter');
+  await expect.poll(() => patches).toEqual([{ action: 'max-running', profile: 'default', project: 'polyforge', maxRunning: 6 }]);
+  await expect(concurrency).toHaveValue('6');
+  // 模型: project default chain with the same candidate rows and picker as the host default chain.
+  await projectSettingsTabs(page).getByRole('tab', { name: '模型', exact: true }).click();
+  const models = section(page, '项目默认模型');
+  await expect(models.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^Fast Model\s*fixture.*首选/]);
+  await models.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = models.getByRole('group', { name: '添加模型', exact: true });
+  const picker = add.getByRole('group', { name: '选择模型', exact: true });
+  await picker.getByRole('checkbox', { name: /^Gateway Model/ }).check();
+  await picker.getByRole('checkbox', { name: /^Gateway Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { models: ['pi:fixture/swift', 'pi:gateway-fixture/swift'] }, expected_rev: 2 });
+  await expect(models.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^Fast Model/, /^Gateway Model/]);
+  // 任务模型 never offers an Antigravity candidate.
+  const task = section(page, '任务模型');
+  await task.getByRole('button', { name: '添加任务模型', exact: true }).click();
+  const taskPicker = task.getByRole('group', { name: '添加任务模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
+  await expect(taskPicker.getByRole('checkbox', { name: /^Fast Model/ })).toBeVisible();
+  await expect(taskPicker.getByRole('checkbox', { name: /Gemini/ })).toHaveCount(0);
+  await taskPicker.getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await taskPicker.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { models: ['pi:fixture/swift', 'pi:gateway-fixture/swift'], task: { models: ['pi:fixture/swift'] } }, expected_rev: 3 });
+});
+
+test('project steps, butler rules and memory edit structured settings; 409 rereads without merging', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, { models: ['pi:fixture/swift'], step: { build: { models: ['pi:fixture/swift'], params: { mode: 'fast' }, skip: true } },
+    butler: { auto_run: true, file: [{ lane: 'develop', goal: '修 bug', count: ['bug'], min: 1, every_minutes: 60 }] },
+    memory_policy: { record: ['doc.decision'], skip: ['noise'] } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '步骤', exact: true }).click();
+  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  await expect(detail(page).getByRole('region', { name: '步骤 work', exact: true })).toBeVisible();
+  await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  await expect(build.getByRole('switch', { name: '人工合并', exact: true })).not.toBeChecked();
+  await expect(build.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue(JSON.stringify({ mode: 'fast' }, null, 2));
+  // 管家: a structured rule form (no raw JSON field) writes the settings with expected_rev.
+  await projectSettingsTabs(page).getByRole('tab', { name: '管家', exact: true }).click();
+  await expect(section(page, '管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeChecked();
+  const rule = section(page, '建票规则').getByRole('region', { name: '建票规则 1', exact: true });
+  await expect(rule.getByLabel('车道', { exact: true })).toHaveValue('develop');
+  await expect(rule.getByLabel('建票目标', { exact: true })).toHaveValue('修 bug');
+  await expect(rule.getByRole('textbox', { name: /JSON/ })).toHaveCount(0);
+  await rule.getByLabel('建票目标', { exact: true }).fill('修发布问题');
+  await rule.getByLabel('建票目标', { exact: true }).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect((puts[0]!.settings as Record<string, any>).butler).toEqual({ auto_run: true,
+    file: [{ lane: 'develop', goal: '修发布问题', count: ['bug'], min: 1, every_minutes: 60 }] });
+  expect(puts[0]!.expected_rev).toBe(2);
+  // 记忆: record and skip lists stay structured, and save together.
+  await projectSettingsTabs(page).getByRole('tab', { name: '记忆', exact: true }).click();
+  const memory = section(page, '记忆');
+  await expect(memory.getByLabel('记忆记录', { exact: true })).toHaveValue('doc.decision');
+  await expect(memory.getByLabel('记忆跳过', { exact: true })).toHaveValue('noise');
+  await memory.getByLabel('记忆记录', { exact: true }).fill('doc.decision\nbug');
+  await memory.getByLabel('记忆记录', { exact: true }).press('Enter');
+  await expect.poll(() => puts.length).toBe(2);
+  expect((puts[1]!.settings as Record<string, any>).memory_policy).toEqual({ record: ['doc.decision', 'bug'], skip: ['noise'] });
+  expect(puts[1]!.expected_rev).toBe(3);
+  // Another writer moved the revision: the next save is refused with 409, rereads and raises the conflict prompt.
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings: {}, settings_rev: 5 } });
+  await projectSettingsTabs(page).getByRole('tab', { name: '模型', exact: true }).click();
+  const models = section(page, '项目默认模型');
+  await models.getByRole('button', { name: '添加模型', exact: true }).click();
+  await models.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^Gateway Model/ }).check();
+  await models.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^Gateway Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(3);
+  expect(puts[2]!.expected_rev).toBe(4);
+  await expect(detail(page).getByRole('alert').filter({ hasText: '项目设置已被他人修改，已重新读取，请重试。' }).first()).toBeVisible();
+  // The reread shows the server's settings: nothing of the refused write was merged.
+  await expect(models.getByText('未配置。')).toBeVisible();
+  await expect(models.locator('.pf-settings-candidates').getByRole('listitem')).toHaveCount(0);
+});
+
+test('a plain member reads project settings disabled with a maintainer note; workspace binding jumps to the project page', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  await projectRow(page, 'workbench').click();
+  await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
+  const concurrency = detail(page).getByRole('textbox', { name: '最大并发', exact: true });
+  await expect(concurrency).toHaveAttribute('readonly', '');
+  await expect(detail(page).getByText('只读：需要维护者（maintainer）权限才能修改项目设置。').first()).toBeVisible();
+  await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '模型', exact: true }).click();
+  await expect(section(page, '项目默认模型').getByRole('button', { name: '添加模型', exact: true })).toHaveCount(0);
+  await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '管家', exact: true }).click();
+  await expect(section(page, '管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeDisabled();
+  // 工作空间 › 项目绑定 › 项目设置 › opens this project's page.
+  await goToSettings(page, '工作空间');
+  const workDetail = settings(page).getByRole('region', { name: '工作空间详情', exact: true });
+  await settings(page).getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
+  await workDetail.getByRole('tab', { name: '项目绑定', exact: true }).click();
+  const cell = workDetail.getByRole('region', { name: 'AIHub default', exact: true });
+  await cell.locator('.pf-inline-check-row').filter({ hasText: 'polyforge' }).getByRole('button', { name: '项目设置 ›', exact: true }).click();
+  await expect(projectSettingsTabs(page)).toBeVisible();
+  await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
 });

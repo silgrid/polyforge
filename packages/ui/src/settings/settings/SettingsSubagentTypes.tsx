@@ -114,7 +114,7 @@ export function SubagentTypesSection({ types, harness, save }: {
     }
   };
   return <div className="pf-subagent-types" data-testid="subagent-types">
-    <Help>自定义类型两个 Harness 共用同一份文件；对之后启动的子代理生效。</Help>
+    <Help>两个 Harness 共用这些类型，对新启动的子代理生效。</Help>
     <LearnMore>模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：
       <code data-testid="subagent-types-dir">{types.dir}</code></LearnMore>
     <ul className="pf-subagent-types-list">

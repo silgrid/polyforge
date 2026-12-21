@@ -134,7 +134,6 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   expect(pi.model).toBe('default');
 
   await section(page).getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
-  await expect(settings(page).getByRole('heading', { name: 'Harness', exact: true, level: 2 })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: '主机默认回退链', exact: true })).toBeInViewport();
 });
 
@@ -194,7 +193,6 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
 
   await enabled.click();
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'claude', field: 'enabled', value: 'false' });
-  await expect(claudeSection.getByRole('note')).toHaveText('子代理已关闭；数量和模型在重新启用后生效。');
   await claudeSection.screenshot({ path: test.info().outputPath('claude.png') });
 });
 

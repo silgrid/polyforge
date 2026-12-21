@@ -56,3 +56,11 @@ test('membership changes keep the AIHub project patch schema', async () => {
   await projects.write(principal, { verify, body: { ...target, action: 'member-remove' } }, signal);
   assert.deepEqual(calls, [['demo', { members: [{ user_id: 'u', role: 'writer' }] }], ['demo', { remove_members: ['u'] }]]);
 });
+
+test('max_running writes through the project patch and rejects values outside 1..1000', async () => {
+  const { calls, projects } = fixture();
+  assert.deepEqual(await projects.write(principal, { verify, body: { action: 'max-running', profile, project: 'demo', maxRunning: 6 } }, signal), { ok: true });
+  assert.deepEqual(calls, [['demo', { max_running: 6 }]]);
+  await assert.rejects(async () => projects.write(principal, { verify, body: { action: 'max-running', profile, project: 'demo', maxRunning: 0 } }, signal), { code: 'HTTP-400' });
+  assert.deepEqual(calls, [['demo', { max_running: 6 }]]);
+});

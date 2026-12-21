@@ -174,7 +174,7 @@ test('running: the built-in AIHub is first with its details; no token or remove,
 // executionDisabledReason); a reason the host has no code for reads 已禁用 alone. No workspace mapped: 「去工作空间映射 ›」
 // opens 工作空间 (S11). Every AIHub runs on the Settings › Harness credentials, so no credential source row shows.
 const executionCases: { reason?: string; disabled?: boolean; value: string; fix?: string }[] = [
-  { reason: 'engine-down', value: '已禁用：执行引擎未运行', fix: '按页顶原因修正后，执行引擎会自动恢复。' },
+  { reason: 'engine-down', value: '已禁用：执行引擎未运行' },
   { reason: 'no-workspace', value: '已禁用：没有映射工作空间' },
   { value: '已禁用' },
   { disabled: false, value: '正常' },
@@ -186,8 +186,7 @@ for (const { reason, disabled = true, value, fix } of executionCases) {
     await aihubRows(page).filter({ hasText: 'team' }).click();
     await expect(fact(page, '工单执行')).toContainText(value);
     const row = detail(page).locator('.pf-settings-row').filter({ has: page.locator('.pf-settings-row-label', { hasText: '工单执行' }) });
-    if (fix) await expect(row.locator('.pf-settings-help')).toHaveText(fix);
-    else await expect(row.locator('.pf-settings-help')).toHaveCount(0);
+    await expect(row.locator('.pf-settings-help')).toHaveCount(0);
     await expect(detail(page).getByText(/pf --profile/)).toHaveCount(0);
     await expect(detail(page).getByText(/模型凭据来源|重启主机/)).toHaveCount(0);
     if (reason === 'no-workspace') {

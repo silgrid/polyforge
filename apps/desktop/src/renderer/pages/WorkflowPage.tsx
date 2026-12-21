@@ -18,10 +18,12 @@ function useNarrow(limit = 900) {
     update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update);
   }, [limit]); return narrow;
 }
-export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSession, renderSession, updateComposer, ...actions }: ScopeActions & {
+export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSession, renderSession, updateComposer, onOpenProjectSettings, ...actions }: ScopeActions & {
   initialWorkspace?: string; revision?: number; blocked?: string;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
   updateComposer?: (sessionId: string, update: (current: ComposerState) => ComposerState) => void;
+  /** Opens a project's 步骤 tab in 设置 › AIHub. */
+  onOpenProjectSettings?: (target: { cell: string; project: string }) => void;
 }) {
   const scope = useScope({ workspace: initialWorkspace }, 'pair', !blocked, revision); const workspace = scope.workspace?.path ?? '';
   const project = scope.option?.project ?? ''; const profile = scope.option?.profile;
@@ -38,12 +40,18 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
   const [analysisName, setAnalysisName] = useState<string>(); const [editor, setEditor] = useState<WorkflowEditorPlace>();
   const [entryDialog, setEntryDialog] = useState<{ kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean }>();
   const [copies, setCopies] = useState<{ loading: boolean; items: LaneCopySummary[]; error?: string }>({ loading: false, items: [] });
-  const [pageError, setPageError] = useState(''); const [improving, setImproving] = useState(false);
+  const [pageError, setPageError] = useState(''); const [improving, setImproving] = useState(false); const [choosingProject, setChoosingProject] = useState(false);
   const [resaveBusy, setResaveBusy] = useState(''); const [discard, setDiscard] = useState<LaneCopySummary>();
   const [discardBusy, setDiscardBusy] = useState(false); const [discardError, setDiscardError] = useState(''); const [discardConflict, setDiscardConflict] = useState(false);
   const loadedKey = useRef(''); const copiesKey = useRef('');
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
+  const projectChoices = scope.options.flatMap(item => item.project ? [{ cell: item.profile, project: item.project, label: item.label }] : []);
+  function openProjectOverride() {
+    if (!onOpenProjectSettings || !projectChoices.length) return;
+    if (projectChoices.length === 1) { const only = projectChoices[0]!; onOpenProjectSettings({ cell: only.cell, project: only.project }); return; }
+    setChoosingProject(true);
+  }
   const pendingIds = new Set(list.entries.filter(entry => entry.pending && entry.id).map(entry => entry.id!));
   const copyName = (copy: LaneCopySummary | undefined) => copy?.name || copy?.lastSavedName || '未命名工作流';
   useEffect(() => {
@@ -197,7 +205,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
               <h1>工作流</h1>
               <span className="wf-count" aria-label={`已安装 ${list.entries.length} 条`}>{list.entries.length}</span>
               {!readOnly && <Button kind="primary" onClick={() => openEntryDialog('new')}>新建</Button>}
-              <ScopePicker scope={scope}/>
+              <ScopePicker scope={scope} workspacesOnly />
             </header>
             <div className={`wf-layout${selectedName ? ' has-selection' : ''}`}>
               <nav className="wf-list" aria-label="工作流列表">
@@ -257,10 +265,11 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
                     </div>);
                   })()}
                 </section>
-                {!readOnly && <div className="wf-list-foot"><Button onClick={() => setInstallOpen(true)}>安装工作流…</Button></div>}
+                {!readOnly && <div className="wf-list-foot"><Button onClick={() => setInstallOpen(true)}>内置工作流…</Button></div>}
               </nav>
               {selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} models={models} readOnly={readOnly}
                 canAnalyze={places.length > 0} showBack={readOnly} client={client} copies={copies.items}
+                onProjectOverride={onOpenProjectSettings ? openProjectOverride : undefined}
                 copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title)}
                 onBack={() => setSelectedName(undefined)}
                 onRetry={() => setReadTick(value => value + 1)}
@@ -272,12 +281,21 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
           </>}
     </div>
     {client && <>
-      {installOpen && <WorkflowInstallDialog client={client} project={project} installed={list.entries}
+      {installOpen && <WorkflowInstallDialog client={client} installed={list.entries}
         onInstalled={name => setSelectedName(name)} onRefresh={() => setReloadTick(value => value + 1)}
         onClose={() => { setInstallOpen(false); setReloadTick(value => value + 1); }}/>}
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly} client={client}
         onClose={() => setAnalysisName(undefined)}
         onImprove={!readOnly && ensureSession && updateComposer ? (_place, suggestions) => { void improve(suggestions); } : undefined}/>}
+      {choosingProject && <Dialog title="选择项目" size="small" onClose={() => setChoosingProject(false)}
+        footer={<Button onClick={() => setChoosingProject(false)}>取消</Button>}>
+        <p>这个工作空间绑定了多个项目，先选要打开项目设置的项目。</p>
+        <div className="wf-project-choices">
+          {projectChoices.map(choice => <Button key={choice.cell + ':' + choice.project} onClick={() => {
+            setChoosingProject(false); onOpenProjectSettings?.({ cell: choice.cell, project: choice.project });
+          }}>{choice.label}</Button>)}
+        </div>
+      </Dialog>}
       {entryDialog && <Dialog title={entryDialog.kind === 'new' ? '新建工作流' : `克隆 ${entryDialog.source ?? ''}`}
         size="small" onClose={() => { if (!entryDialog.busy) setEntryDialog(undefined); }} onSubmit={() => void submitEntryDialog()}
         footer={<>

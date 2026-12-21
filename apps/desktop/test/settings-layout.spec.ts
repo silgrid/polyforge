@@ -200,9 +200,12 @@ test('AIHub: each AIHub\'s projects fold under its row; 详情 and 项目 are th
   await expect(projectsOf('AIHub team').getByRole('button')).toHaveText([/^delta/, /^gamma/]);
   await fold('AIHub default').click();
   await expect(projectsOf('AIHub default')).toHaveCount(0);
-  // A project picked: its AIHub, the 项目 tab, the project.
+  // A project picked: its own page and tabs in place of the AIHub's tabs.
   await projectsOf('AIHub team').getByRole('button', { name: /^delta/ }).click();
-  await expect(aihubTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
+  await expect(aihubTabs(page)).toHaveCount(0);
+  const projectTabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
+  await expect(projectTabs.getByRole('tab')).toHaveText(['概况', '模型', '步骤', '管家', '记忆']);
+  await expect(projectTabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true }))
     .toBeVisible();

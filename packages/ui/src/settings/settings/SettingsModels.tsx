@@ -9,7 +9,6 @@ import { candidateHarnesses, errorText, harnessFacts, harnessLabel } from '@poly
 import { effortLabel } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
-import { DefaultChainSection } from './SettingsDefaultChain.tsx';
 import { isEditableConnection, providerLabel } from '../../kit/settings/connection-types.ts';
 import type { EditableConnection } from '../../kit/settings/connection-types.ts';
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
@@ -147,7 +146,7 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
   const phone = usePhone();
   useEffect(() => setEditing(false), [registry?.choice, registry?.url]);
   if (!enabled || !registry || !write) return {};
-  const hint = `当前：${registry.url}。两个 Harness 共用，主包与官方源核对。`;
+  const hint = `当前：${registry.url}。两个 Harness 共用。`;
   const open = editing && !busy;
   const options = [
     { value: 'npmmirror', label: 'npmmirror 国内镜像（默认）' },
@@ -209,12 +208,12 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  */
 const harnessTabs = [
   { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
-  { id: 'defaults', label: '默认值', sections: ['defaults', 'default-chain'] }, { id: 'subagents', label: '子代理', sections: ['subagents', 'types'] },
+  { id: 'defaults', label: '默认值', sections: ['defaults'] }, { id: 'subagents', label: '子代理', sections: ['subagents', 'types'] },
   { id: 'env', label: '环境变量', sections: ['env'] }, { id: 'instructions', label: 'AGENTS.md', sections: ['instructions'] },
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
-export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel, agyPanel }: {
+export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel, agyPanel, onOpenDefaultChain }: {
   props: SettingsViewProps; active: boolean;
   claudePanel: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   agyPanel?: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
@@ -222,6 +221,8 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   harness?: Harness;
   /** The section it opens on (openSettings' `section`): a desktop shows the tab holding it. */
   section?: string;
+  /** Opens the host default chain on 主机 › 此主机. */
+  onOpenDefaultChain?: () => void;
 }) {
   const [harness, setHarness] = useState<Harness>(initial);
   const subagents = harnessFacts[harness].features.subagents;
@@ -298,14 +299,14 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
     void onRefreshSettings?.();
   }
 
-  /** 「去默认值 ›」 / 「去主机默认回退链 ›」: that section of the 默认值 tab, its first control focused. */
-  function goTo(id: 'defaults' | 'default-chain') {
+  /** 「去默认值 ›」: that section of the 默认值 tab, its first control focused. */
+  function goToDefaults() {
     flushSync(() => setTab('defaults'));
-    const section = page.current?.querySelector<HTMLElement>(`[data-settings-section="${id}"]`);
+    const section = page.current?.querySelector<HTMLElement>('[data-settings-section="defaults"]');
     section?.scrollIntoView({ block: 'start' });
     section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
   }
-  const links = (message?: string) => <ReferenceLinks message={message} onDefaults={() => goTo('defaults')} onChain={() => goTo('default-chain')} />;
+  const links = (message?: string) => <ReferenceLinks message={message} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />;
 
   /** A write through the host: on success the catalog and every session's model choice are read again. */
   function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
@@ -331,6 +332,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
     {!level.detail && <PageHead title="Harness" description="改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。"
       actions={onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
         aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />}
+    {!level.detail && props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}
     {/* Pi and Claude Code listed on the left, the one picked on the right. */}
     <div className="pf-settings-split pf-settings-harness-split">
     <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
@@ -429,15 +431,10 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
             !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
         </>}
       </Section>
-      {/* The host's, every Harness's. */}
-      <DefaultChainSection props={props} onOpenConnections={() => {
-        flushSync(() => setTab('setup'));
-        page.current?.querySelector<HTMLElement>('[data-settings-section="auth"]')?.scrollIntoView({ block: 'start' });
-      }} />
       </div>
       {subagents && <div role="tabpanel" hidden={!shows('subagents')}>
         <HarnessSubagents props={props} harness={harness} active={active && (phone ? !level.list : tab === 'subagents')}
-          onOpenDefaultChain={() => goTo('default-chain')} />
+          onOpenDefaultChain={onOpenDefaultChain} />
       </div>}
       <div role="tabpanel" hidden={!shows('env')}>
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />

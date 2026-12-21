@@ -2734,7 +2734,7 @@ test('the station links the Bundle skill for the harness sessions at start and n
   const { raw } = await serve(t, { ...config, skill }, fakeAdapter().adapter);
   const cookie = await stationCookie(raw);
   const settings = await jsonOf(await raw('/api/settings', { headers: { cookie } }));
-  assert.match(settings.issues.skill, /^~\/\.claude\/skills\/polyforge 已存在且非主机建立/);
+  assert.match(settings.issues.skill, /^会话用的是你自己的 ~\/\.claude\/skills\/polyforge；移走后重启主机即用内置版/);
   assert.equal(await fs.readlink(join(home, '.pi', 'agent', 'skills', 'polyforge')), skill);
   assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
 });

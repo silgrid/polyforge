@@ -1,20 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { errorText, type LaneCatalogDetail, type LaneClient, type LaneEntry, type LaneSeedEntry, type LaneVersion } from '@polyforge/contract';
+import { errorText, type LaneClient, type LaneEntry, type LaneSeedEntry } from '@polyforge/contract';
 import { versionText } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
-const runText: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
-/** Local built-in seeds and, on request, the AIHub catalog; nothing is overwritten and half-success is not shown as done. */
-export function WorkflowInstallDialog({ client, project, installed, onInstalled, onRefresh, onClose }: {
-  client: LaneClient; project: string; installed: readonly Pick<LaneEntry, 'name' | 'source' | 'builtin' | 'versionLabel'>[];
+
+/** Builds-in seeds: install, update or reinstall without overwriting a same-name custom workflow. */
+export function WorkflowInstallDialog({ client, onInstalled, onRefresh, onClose }: {
+  client: LaneClient; installed?: readonly Pick<LaneEntry, 'name' | 'source' | 'builtin' | 'versionLabel'>[];
   onInstalled: (name: string) => void; onRefresh?: () => void; onClose: () => void;
 }) {
   const alive = useRef(true); useEffect(() => () => { alive.current = false; }, []);
   const [tick, setTick] = useState(0); const [seeds, setSeeds] = useState<LaneSeedEntry[]>([]);
   const [seedsLoading, setSeedsLoading] = useState(true); const [seedsError, setSeedsError] = useState('');
   const [busy, setBusy] = useState(''); const [seedError, setSeedError] = useState('');
-  const [catalogRequested, setCatalogRequested] = useState(false); const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalog, setCatalog] = useState<LaneVersion[]>(); const [catalogError, setCatalogError] = useState('');
-  const [details, setDetails] = useState<Record<string, { loading?: boolean; detail?: LaneCatalogDetail; error?: string }>>({});
   useEffect(() => {
     let active = true; setSeedsLoading(true); setSeedsError('');
     client.seeds().then(rows => {
@@ -37,36 +34,6 @@ export function WorkflowInstallDialog({ client, project, installed, onInstalled,
       if (alive.current) onClose();
     } catch (error) {
       if (alive.current) { setSeedError(`${seed.name}：${errorText(error)}`); setTick(value => value + 1); }
-      onRefresh?.();
-    } finally { if (alive.current) setBusy(''); }
-  }
-  async function readCatalog() {
-    if (catalogLoading) return; setCatalogRequested(true); setCatalogLoading(true); setCatalogError('');
-    if (!project) {
-      if (alive.current) { setCatalogLoading(false); setCatalogError('当前工作空间未绑定 AIHub · 项目，无法从 AIHub 安装。'); }
-      return;
-    }
-    try {
-      const rows = await client.catalog(); if (alive.current) { setCatalog(Array.isArray(rows) ? rows : []); setCatalogLoading(false); }
-    } catch (error) {
-      if (alive.current) { setCatalogLoading(false); setCatalogError(errorText(error)); }
-    }
-  }
-  async function loadDetail(lane: LaneVersion) {
-    const key = `${lane.name}@${lane.version}`;
-    setDetails(current => ({ ...current, [key]: { loading: true } }));
-    try { const detail = await client.catalogRead(lane.name, lane.version); if (alive.current) setDetails(current => ({ ...current, [key]: { detail } })); }
-    catch (error) { if (alive.current) setDetails(current => ({ ...current, [key]: { error: errorText(error) } })); }
-  }
-  async function installCatalog(lane: LaneVersion) {
-    const key = `${lane.name}@${lane.version}`; if (busy) return;
-    setBusy(key); setCatalogError(''); try {
-      await client.install(lane.name, lane.version); onInstalled(lane.name);
-      if (alive.current) onClose();
-    } catch (error) {
-      if (!alive.current) return; const text = errorText(error);
-      setCatalogError(/project registration failed|项目登记|登记失败/i.test(text)
-        ? `本地已安装 ${lane.name}@${lane.version}，但项目登记失败：${text}；可重试登记。` : text);
       onRefresh?.();
     } finally { if (alive.current) setBusy(''); }
   }
@@ -93,37 +60,6 @@ export function WorkflowInstallDialog({ client, project, installed, onInstalled,
           {seed.status === 'installed' && <Button disabled={!!busy} busy={busy === seed.name} onClick={() => void installSeed(seed)}>重装</Button>}
           {seed.status === 'conflict' && <span className="wf-muted">不可覆盖</span>}
         </div>)}
-    </section>
-    <section className="wf-install-section" aria-label="从 AIHub 安装">
-      <h3>AIHub</h3>
-      {!catalogRequested && <Button onClick={() => void readCatalog()}>从 AIHub 安装…</Button>}
-      {catalogRequested && <>
-        {catalogLoading && <p className="wf-muted" role="status">正在读取 AIHub 工作流列表…</p>}
-        {catalogError && <div className="wf-install-error" role="alert">
-          <p className="wf-error">{catalogError}</p>
-          <Button size="small" onClick={() => void readCatalog()}>重试</Button>
-        </div>}
-        {catalog && !catalog.length && <p className="wf-muted">AIHub 暂无其他可安装的工作流。</p>}
-        {catalog?.map(lane => {
-          const local = installed.find(entry => entry.name === lane.name), key = `${lane.name}@${lane.version}`, info = details[key];
-          const retry = !!local && local.source === 'workspace' && !local.builtin && local.versionLabel === String(lane.version);
-          return <div key={key} className="wf-install-row" data-catalog={key}>
-            <div><strong>{lane.name}</strong> <span className="wf-pill">{versionText(String(lane.version))}</span>
-              {retry && <small className="wf-muted">本地已有同版本，可重试项目登记。</small>}
-              {local && !retry && <small className="wf-error">该名称已存在本地工作流，不提供覆盖。</small>}
-              {info?.loading && <p className="wf-muted" role="status">正在读取 {key} 详情…</p>}
-              {info?.error && <div className="wf-install-error" role="alert"><p className="wf-error">读取详情失败：{info.error}</p>
-                <Button size="small" onClick={() => void loadDetail(lane)}>重试</Button></div>}
-              {info?.detail && <div><p className="wf-muted">{info.detail.summary || '（无简介）'}</p>
-                <ol className="wf-muted" aria-label={`${key} 步骤`}>{info.detail.steps.map(step => <li key={step.id}><code>{step.id}</code> · {runText[step.run] ?? step.run}
-                  {step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · 返工到 ${step.back.join('、')}` : ''}</li>)}</ol></div>}</div>
-            {!info?.detail && !info?.loading && !info?.error && <Button size="small" disabled={!!busy} onClick={() => void loadDetail(lane)}>查看</Button>}
-            {!local && <Button disabled={!!busy} busy={busy === key} onClick={() => void installCatalog(lane)}>安装 {lane.name} {versionText(String(lane.version))}</Button>}
-            {retry && <Button disabled={!!busy} busy={busy === key} onClick={() => void installCatalog(lane)}>重试登记</Button>}
-          </div>;
-        })}
-        {!catalogLoading && catalog && <div><Button size="small" onClick={() => void readCatalog()}>刷新 AIHub 列表</Button></div>}
-      </>}
     </section>
   </Dialog>;
 }

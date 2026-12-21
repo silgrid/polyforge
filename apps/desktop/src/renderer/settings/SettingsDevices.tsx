@@ -165,7 +165,7 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
       {addressQr}
       {phone ? <Help>添加手机请在电脑上操作；这里可以移除已添加的手机。</Help> : <>
         {full && canPair && <Help>已满 {list!.max} 台，请先移除不用的手机。</Help>}
-        {list && !list.canPair && <p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机；手机上的页面不能再添加别的设备。</p>}
+        {list && !list.canPair && <p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机。</p>}
         <div className="pf-settings-actions">
           <a className="desktop-button" data-kind="secondary" data-size="small" href={androidApp.downloadUrl} target="_blank" rel="noreferrer noopener">
             <Icon name="download" />下载安卓 App</a>
@@ -174,10 +174,10 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
           <p>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</p>
           <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
             <li>Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。</li>
-            <li>iPhone 与其他手机浏览器：远程主机先在「对外访问 › 手机」里给 iPhone 装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。</li>
+            <li>iPhone 与其他手机浏览器：远程主机先装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后扫码。</li>
           </ul>
           <p>网址码只打开页面，要输入主机密钥。</p>
-          <p>iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录：第一次从主屏幕打开若要求登录，再生成一个码，在主屏幕 App 里粘贴配对链接（扫码后在页面点「复制配对链接」，或点二维码旁的「复制配对链接」发到手机），也可以输入主机密钥。</p>
+          <p>主屏幕上的 Polyforge 与 Safari 不共用登录：打开时要求登录，就再生成一个码，点「复制配对链接」粘贴进去，或输入主机密钥。</p>
           <p>每台设备有自己的登录，可在下面单独移除。</p>
         </LearnMore>
         {shown && <div className="pf-settings-panel pf-settings-devices-pair" role="group" aria-label="配对二维码">
@@ -193,7 +193,7 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
                 {shown.cleartext && <StatusBadge label="明文" tone="amber" />}</p>
               {expired ? <p className="pf-settings-error" role="status">二维码已过期，请重新生成。</p>
                 : <p role="timer" aria-live="off" aria-label="剩余有效时间">{`${countdown(remaining * 1000)} 后失效`}</p>}
-              <small className="pf-settings-muted">一次性码，5 分钟内有效；别截图外发，重新生成后旧码失效。</small>
+              <small className="pf-settings-muted">一次性码，别截图外发。</small>
               {copied && <p className="pf-settings-muted" role="status">已复制配对链接：5 分钟内在手机主屏幕 App 里粘贴。</p>}
               <div className="pf-settings-actions">
                 <Button size="small" kind={expired ? 'primary' : 'secondary'} icon={<Icon name="refresh" />} disabled={pending === 'pair'}
@@ -225,7 +225,7 @@ export function AndroidSigningCertificate() {
   const fingerprint = androidApp.certificateSha256;
   return <div role="group" aria-label="安卓 App">
     <Row label="签名证书 SHA-256" className="pf-settings-devices-cert">{fingerprint ? <code>{fingerprintText(fingerprint)}</code>
-      : <span className="pf-settings-muted">尚未发布（首个签名版发布后在此显示，安装前请核对）</span>}</Row>
+      : <span className="pf-settings-muted">尚未发布</span>}</Row>
   </div>;
 }
 

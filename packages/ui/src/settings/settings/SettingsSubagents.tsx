@@ -210,7 +210,6 @@ function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
   return <>
     <InlineSwitch label="启用子代理" checked={values.enabled} description="关闭后新会话不能派子代理；运行中的会话重开后生效。"
       onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
-    {!values.enabled && <p className="pf-settings-muted" role="note">子代理已关闭；数量和模型在重新启用后生效。</p>}
     <InlineField label="子代理数量" value={limit === null ? '' : String(limit)} inputMode="numeric" maxLength={3} placeholder={`默认（${native}）`}
       description={`每个会话同时运行的上限，${min}–${max}；留空用默认 ${native}。`}
       validate={next => next.trim() === '' || (/^\d+$/.test(next.trim()) && Number(next) >= min && Number(next) <= max) ? undefined : refusal}

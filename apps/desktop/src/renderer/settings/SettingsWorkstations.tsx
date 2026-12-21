@@ -14,6 +14,7 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { RepinHostPanel } from './SshLoginPanel.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
+import { DefaultChainSection } from '@polyforge/ui/settings/models';
 import { HostSection } from '../pages/ConfigSections.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
@@ -108,6 +109,7 @@ function ShownHost({ props, target, navigate, hosts }: {
       {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}
     </Section>}
     {workstation && <HostCapacity props={props} hostSection={<HostSection />} />}
+    {workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}
     </div>
     {/* A phone app signs in itself (owner Q1): its page has no 「退出此浏览器」. A browser has no tabs: it stays last. */}
     {connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} />}

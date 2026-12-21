@@ -8,8 +8,8 @@ import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionMode
   ModelProbeResult, SetModelsInput } from '../../kit/settings/connection-types.ts';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineGroup, useInlineGroup } from '../../kit/settings/inline.tsx';
 import type { InlinePhase } from '../../kit/settings/inline.tsx';
-import { ModelPicker, pickOf } from './ModelPicker.tsx';
-import type { ProbeState } from './ModelPicker.tsx';
+import { ModelPicker, pickOf } from '../../kit/model-picker.tsx';
+import type { ProbeState } from '../../kit/model-picker.tsx';
 import type { SettingsPiAuthorization } from '../../kit/settings/types.ts';
 import { Button } from '../../kit/settings/ui.tsx';
 import './connections.css';

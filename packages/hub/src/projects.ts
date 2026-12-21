@@ -45,7 +45,7 @@ const builtinDown: Partial<Record<AihubState, string>> = {
 };
 
 type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
-  | 'repo-add' | 'repo-edit' | 'repo-remove';
+  | 'max-running' | 'repo-add' | 'repo-edit' | 'repo-remove';
 type Verify = () => void;
 
 function isRole(value: unknown): value is ProjectRole {
@@ -162,6 +162,7 @@ export function projectOf(value: unknown, me: ProjectsMe | undefined):
     row: {
       id, name, status: doc?.status === 'deactivated' ? 'deactivated' : 'active',
       ...(description ? { description } : {}), myRole, memberCount: members.length, canManage: canManage(me, id, myRole),
+      ...(typeof doc?.max_running === 'number' && Number.isSafeInteger(doc.max_running) ? { maxRunning: doc.max_running } : {}),
     },
     members, repos, ...(block ? { reposBlock: block } : {}),
   };
@@ -206,6 +207,11 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
     case 'list':
       if (code === 'AUTH-403') return '无权读取此 AIHub 的项目列表。';
       break;
+    case 'max-running':
+      if (code === 'AUTH-403') return '只有项目维护者或管理员能修改最大并发。';
+      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
+      if (code === 'CORE-400') return '最大并发须为 1–1000 的整数。';
+      break;
     case 'whoami':
       break;
     case 'repo-add':
@@ -228,7 +234,7 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
  * output).
  */
 function failure(action: Action, result: PfRefusal) {
-  const write = action === 'create' || action.startsWith('member-') || action.startsWith('repo-');
+  const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-');
   const extra: Data = { detail: result.reason(), ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
   const text = refusalText(action, result);
   if (text === projectsText.unsupported) extra.unsupported = true;
@@ -263,12 +269,13 @@ type WriteInput =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
   | { action: 'member-remove'; profile: string; project: string; user: string }
+  | { action: 'max-running'; profile: string; project: string; maxRunning: number }
   | RepoWrite;
 
 const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
 
 /** `field`: the request field the refusal is about, so the page shows it under that field. */
-function refusedInput(message: string, field?: 'name' | 'url' | 'description') {
+function refusedInput(message: string, field?: 'name' | 'url' | 'description' | 'maxRunning') {
   return problem(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
 }
 
@@ -340,6 +347,15 @@ function writeInput(input: Data): WriteInput {
     return { action, profile, name, ...(description ? { description } : {}) };
   }
   if (action === 'repo-add' || action === 'repo-edit' || action === 'repo-remove') return repoInput(input, action, profile, keys);
+  if (action === 'max-running') {
+    if (keys !== 'action,maxRunning,profile,project') throw refusedInput('最大并发的请求无效。');
+    const { project, maxRunning } = input;
+    if (!isProject(project)) throw refusedInput('项目名称无效。');
+    if (typeof maxRunning !== 'number' || !Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 1000) {
+      throw refusedInput('最大并发须为 1–1000 的整数。', 'maxRunning');
+    }
+    return { action, profile, project, maxRunning };
+  }
   if (action !== 'member-add' && action !== 'member-role' && action !== 'member-remove') throw refusedInput('不支持的项目操作。');
   const expected = action === 'member-remove' ? 'action,profile,project,user' : 'action,profile,project,role,user';
   if (keys !== expected) throw refusedInput('成员操作的请求无效。');
@@ -365,6 +381,8 @@ function writeCall(input: Exclude<WriteInput, RepoWrite>): ProjectWrite {
       return { op: 'projects members set-role', run: ctx => projectsMembersSetRole(ctx, { project: input.project, user: input.user, role: input.role }) };
     case 'member-remove':
       return { op: 'projects members remove', run: ctx => projectsMembersRemove(ctx, { project: input.project, users: [input.user] }) };
+    case 'max-running':
+      return { op: 'projects patch', run: ctx => projectsPatch(ctx, { project: input.project, maxRunning: input.maxRunning }) };
   }
 }
 

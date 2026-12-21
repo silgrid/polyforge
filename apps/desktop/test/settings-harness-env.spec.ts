@@ -183,10 +183,10 @@ test('a sign-in written by hand offers no button; a reserved name may be deleted
   await openEnv(page, 'Claude Code');
   const env = section(page);
   const key = env.locator('[data-env="ANTHROPIC_API_KEY"]');
-  await expect(key).toContainText('认证变量：在「授权状态」或直接在 settings.json 里管理');
+  await expect(key).toContainText('认证变量，在「授权状态」管理');
   await expect(key.getByRole('button')).toHaveCount(0);
   const reserved = env.locator('[data-env="PATH"]');
-  await expect(reserved).toContainText('由 polyforge 设置，不能在这里修改');
+  await expect(reserved).toContainText('polyforge 自用，不能修改');
   await expect(reserved.getByRole('button', { name: '删除 PATH', exact: true })).toBeVisible();
   // A value shown, then another tab and back: masked again, and not left in the page.
   const own = env.locator('[data-env="OWN_SECRET"]');

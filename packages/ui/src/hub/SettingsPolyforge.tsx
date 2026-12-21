@@ -188,7 +188,7 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
     onOpen={() => setAdded(undefined)} onClose={() => setAdding(false)}
     onAdded={profile => { setAdding(false); select(profile); setAdded(profile); }} />;
   const head = <>
-    <PageHead title={merged ? 'AIHub' : '连接'} description={merged ? '此主机连接的 AIHub：每个的详情、项目与用户。' : '此主机连接的 AIHub 及其配置。'}
+    <PageHead title={merged ? 'AIHub' : '连接'}
       actions={connected && onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={read?.loading} onClick={() => {
         void onRefreshSettings();
         void merged?.projects.loadList();
@@ -228,9 +228,9 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
         {reason && !phone && <Help>{reason}</Help>}
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
-        {merged && profile && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
+        {merged && profile && !merged.project && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
         {merged && profile && tab === 'projects' ? <ProjectsView props={props} navigate={navigate} projects={merged.projects}
-          pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision }} />
+          pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision, section: merged.target.section }} />
         : merged && profile && tab === 'users' ? <SettingsUsers props={props} target={merged.target} only={profile} />
         : builtinSelected
         ? <BuiltinDetails state={builtinState}
@@ -340,7 +340,6 @@ function executionText(cell: SettingsCell) {
  */
 function executionHelp(cell: SettingsCell): string | undefined {
   if (!cell.executionDisabled) return;
-  if (cell.executionDisabledReason === 'engine-down') return '按页顶原因修正后，执行引擎会自动恢复。';
 }
 
 function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rotate, move, remove, versionSection, butler }: {

@@ -25,7 +25,7 @@ const app = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeCli
 /** The node's phase in one sentence; 'serving' carries the phones' address, the rest say what to do. */
 export function mobileAccessText(state: MobileAccessState): { text: string; tone?: 'green' | 'amber' | 'red' } {
   switch (state.phase) {
-    case 'off': return { text: '已关闭：手机将连不上本主机。打开后节点随主机自动运行，不弹窗。', tone: 'amber' };
+    case 'off': return { text: '已关闭。', tone: 'amber' };
     case 'wait-login': return { text: '请在浏览器中完成 Tailscale 登录；下方可重新打开登录页。' };
     case 'publish': return { text: '登录完成，正在配置对外访问（Serve 与主机地址）…' };
     case 'signed-out': return { text: '内置 Tailscale 节点尚未登录。' };
@@ -129,7 +129,7 @@ export function SettingsMobileAccess() {
     {certUrl && <IphoneCertInstall url={certUrl} />}
     {bridge && local && state && view && <section className="pf-settings-group" aria-label="手机的网络">
       <SectionHead title="手机的网络（内置 Tailscale 节点）" scope="host" />
-      <InlineSwitch label="允许手机连接" checked={state.enabled} description="关闭后内置 Tailscale 节点随主机停止，健康检查也不再显示它的行。"
+      <InlineSwitch label="允许手机连接" checked={state.enabled} description="关闭后手机连不上此主机。"
         onChange={on => run(() => bridge.setEnabled(on))} />
       <p className="pf-settings-note" role="note"><StatusBadge label={state.phase === 'serving' ? '正常' : '提醒'} tone={view.tone} />{view.text}</p>
       {state.enabled && <>

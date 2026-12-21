@@ -20,11 +20,10 @@ export function SettingsFeedback({ connected }: { connected: boolean }) {
   return <>
     {head}
     <Section title="反馈问题">
-      <Help>提交前会逐项给你看要附带的内容，可以删掉不想发的。将公开发布到 GitHub。</Help>
+      <Help>提交前可逐项删掉不想附带的内容；内容会公开。</Help>
       {feedback && <div><Button kind="primary" size="small" onClick={() => feedback({})}>反馈问题</Button></div>}
     </Section>
     <Section title="我的反馈">
-      <Help>你提交过的反馈就是你在 GitHub 上开的 issue，处理进度也在那里。</Help>
       <div><a className="feedback-entry" href={feedbackMyIssuesUrl} target="_blank" rel="noopener noreferrer">在 GitHub 查看我的 issue</a></div>
     </Section>
   </>;

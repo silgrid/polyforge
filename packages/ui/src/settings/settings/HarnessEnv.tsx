@@ -64,7 +64,7 @@ function NewValue() {
 }
 
 const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」的网关管理',
-  signin: '认证变量：在「授权状态」或直接在 settings.json 里管理', reserved: '由 polyforge 设置，不能在这里修改' };
+  signin: '认证变量，在「授权状态」管理', reserved: 'polyforge 自用，不能修改' };
 
 /**
  * A Harness's 环境变量 tab: one read each time it shows (a desktop's; a phone reads nothing), then the list with its
@@ -125,9 +125,8 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
 
   return <Section id="env" title="环境变量" scope="host" className="pf-settings-harness-env">
     <Help>{harness === 'claude'
-      ? '写在 Claude Code 自己的 ~/.claude/settings.json 的 env 里，在终端里直接运行 claude 也生效。'
-      : 'Pi 没有自己的环境变量配置：由主机启动 Pi 时带上，在终端里直接运行 pi 不带这些变量。'}
-      新开的会话和新派发的步骤生效，运行中的会话重开后生效。</Help>
+      ? '对新会话和新步骤生效；运行中的会话要重开。'
+      : '在终端里直接运行 pi 不带这些变量；对新会话和新步骤生效，运行中的会话要重开。'}</Help>
     <p className="pf-settings-muted" role="note">这些值对 {label} 的所有会话和步骤可见，包括密钥。</p>
     {!load ? <ReadState loading what="环境变量" />
       : load.unsupported ? <Help>此主机版本没有环境变量设置，请先升级主机。</Help> : <>
@@ -172,7 +171,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
             <GroupField name="name" label="变量名" layout="row" mono maxLength={128} validate={nameProblem} placeholder="例如 HTTPS_PROXY" />
             <NewValue />
           </InlineAdd>)}
-        <LearnMore>名字里含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的变量（不分大小写）当作密钥，值默认遮住，点「显示」才读出；其余的直接显示。改值后回车即替换。polyforge 自己设置的变量（PATH、HOME、PF_* 等）不能在这里设置；Claude Code 的认证变量在「授权状态」或直接在 settings.json 里管理。</LearnMore>
+        <LearnMore>Claude Code 的变量写在 ~/.claude/settings.json 的 env 里。名字含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的当作密钥，值默认遮住，点「显示」才读出。PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。</LearnMore>
       </>}
     {removing && <ConfirmDialog title={`删除 ${removing}？`} danger busy={busy} confirmLabel="删除"
       message={<>删除后，新开的 {label} 会话和步骤不再带这个变量。{removeError && <span className="pf-settings-error" role="alert">{removeError}</span>}</>}

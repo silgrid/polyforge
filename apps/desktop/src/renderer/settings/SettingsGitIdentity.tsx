@@ -32,7 +32,7 @@ const who = (user: { name?: string; email?: string }) => user.email ? `${user.na
  */
 export function SettingsGitPage({ connected }: { connected: boolean }) {
   return <>
-    <PageHead title="Git 与 GitHub" description="提交用的身份、GitHub 登录和 gh，此主机上的工单、终端共用。" />
+    <PageHead title="Git 与 GitHub" description="此主机上的工单和终端共用这些设置。" />
     <GitIdentitySection connected={connected} />
     <SettingsGitHub connected={connected} />
   </>;
@@ -98,7 +98,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={reading} onClick={() => void read()}>刷新</Button>;
   const section = (children: ReactNode) => <Section id="identity" title="提交身份" scope="host" actions={refresh}
     className="pf-settings-git-identity">
-    <Help>这台主机上的提交署谁的名字：工单里的提交、封存推送和终端里的 git 都用它。</Help>
+    <Help>工单提交、封存推送和终端里的 git 都用这个身份。</Help>
     {children}
   </Section>;
   if (!connected) return section(<Empty>连接主机后可设置 Git 身份。</Empty>);

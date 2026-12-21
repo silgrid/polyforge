@@ -51,6 +51,7 @@ function Fixture() {
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
       <WorkflowPage initialWorkspace={workspace} blocked={query.get('blocked') ?? undefined}
+        onOpenProjectSettings={target => { (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject = target; }}
         ensureSession={async request => {
           ensureCalls.push(request);
           return { id: 'wf-session-1', title: '', cwd: `/workspace/.polyforge/workflows/_drafts/${request.id}`,

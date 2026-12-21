@@ -87,17 +87,27 @@ test('{ page: cells, cell, focus: key } selects that AIHub and puts the caret in
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
 });
 
-test('{ page: projects, cell, project } opens that AIHub\'s project; the same name on another AIHub stays unselected', async ({ page }) => {
+test('{ page: projects, cell, project } opens that project\'s own page and tabs; the same name on another AIHub stays unselected', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta' });
   await expect(current(page)).toHaveText('AIHub');
-  await expect(aihubTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
+  await expect(aihubTabs(page)).toHaveCount(0);
+  const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
+  await expect(tabs.getByRole('tab')).toHaveText(['概况', '模型', '步骤', '管家', '记忆']);
+  await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   const list = settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
   await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
   const team = list.getByRole('group', { name: 'AIHub team 的项目', exact: true });
   await expect(team.getByRole('button', { name: /^delta/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(team.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-pressed', 'false');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
+});
+
+test('{ page: projects, cell, project, section: steps } opens the project\'s 步骤 tab', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'steps' });
+  const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
+  await expect(tabs.getByRole('tab', { name: '步骤', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('{ page: users } for a host that is no AIHub\'s admin lands on AIHub\'s 详情, its first tab', async ({ page }) => {

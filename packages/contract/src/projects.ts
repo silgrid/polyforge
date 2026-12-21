@@ -24,6 +24,8 @@ export type ProjectRow = {
   id: string; name: string; status: 'active' | 'deactivated'; description?: string;
   /** null: not a member (an admin sees every project). */
   myRole: ProjectRole | null; memberCount: number; canManage: boolean;
+  /** The project's max_running, when AIHub reported it. */
+  maxRunning?: number;
 };
 export type ProjectMemberRow = { id: string; displayName: string; kind: 'human' | 'machine' | 'unknown'; role: ProjectRole; me: boolean };
 export type ProjectsHub = {
@@ -48,6 +50,7 @@ export type ProjectWrite =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
   | { action: 'member-remove'; profile: string; project: string; user: string }
+  | { action: 'max-running'; profile: string; project: string; maxRunning: number }
   | { action: 'repo-add'; profile: string; project: string; name: string; url: string; description?: string }
   // `was`: the address the page showed; the host refuses the change when another client re-pointed the repo since. A
   // description change names the description the page showed too ('' for none): `description: ''` clears it.

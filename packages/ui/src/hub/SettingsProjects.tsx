@@ -10,7 +10,8 @@ import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from '../kit/settings/ui.tsx';
+import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, ReadState, Row, Section, useDetailLevel, usePageTab, useSettingsAction } from '../kit/settings/ui.tsx';
+import { projectTabs, ProjectSettingsTab, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
@@ -95,6 +96,8 @@ export function SettingsProjects({ props, target = {}, navigate }: {
  * list on the left (`project`), or, none picked, that AIHub's projects with 「新建项目」; `onSelect` picks one.
  */
 export type ProjectsPane = { profile: string; project?: string; onSelect: (project: string) => void;
+  /** The project tab 设置 opened at. */
+  section?: string;
   /** Counts the AIHub page's 「刷新」: the project shown is read again on each. */
   revision: number };
 
@@ -175,6 +178,7 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
     if (!connected) return <Empty>未连接主机。</Empty>;
     if (!list.data) return <ReadState loading={list.loading} error={list.error?.message} detail={list.error?.detail} what="项目" />;
     return shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
+      section={pane.section} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
       onWrite={onWrite} /> : cell ? <ProjectGroup cell={cell} navigate={navigate}
       onSelect={pane.onSelect} onCreate={draft => create(cell, draft)} /> : <Empty>{list.data.unavailable ?? '此 AIHub 暂无项目信息。'}</Empty>;
   }
@@ -197,6 +201,7 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
       </nav>
       <section className="pf-settings-detail" aria-label="项目详情" hidden={level.list}>
         {shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
+          section={target.section} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
           onWrite={onWrite} /> : cells.length > 0 && <Empty>选择左侧的项目查看成员。</Empty>}
       </section>
     </div>}
@@ -238,15 +243,28 @@ function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
   </section>;
 }
 
-function ProjectPanel({ cell, read, onRetry, onWrite, navigate }: {
+function ProjectPanel({ cell, read, onRetry, onWrite, navigate, section, props, onOpenConnections }: {
   cell?: ProjectsHub; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>; navigate?: Navigate;
+  section?: string; props: SettingsViewProps; onOpenConnections?: () => void;
 }) {
   const data = read.data;
   if (!data) return <ReadState loading={!read.error} error={read.error?.message} detail={read.error?.detail} what="项目成员" onRetry={onRetry} />;
+  return <ProjectPanelBody cell={cell} data={data} read={read} onRetry={onRetry} onWrite={onWrite} navigate={navigate}
+    section={section} props={props} onOpenConnections={onOpenConnections} />;
+}
+
+function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, section, props, onOpenConnections }: {
+  cell?: ProjectsHub; data: ProjectDetail; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>;
+  navigate?: Navigate; section?: string; props: SettingsViewProps; onOpenConnections?: () => void;
+}) {
+  const [tab, setTab] = usePageTab(projectTabs, section);
+  const settingsState = useProjectSettings(data.profile, data.project.name);
   const { project, members, issue } = data;
   const maintainers = members.filter(member => member.role === 'maintainer').length;
   const role = myRoleText(project, cell);
   const hub = cellName(cell ?? { profile: data.profile });
+  const canManage = project.canManage && !issue;
+  const maxRunning = project.maxRunning;
   return <>
     <PageHead object title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
       description={project.description} />
@@ -254,27 +272,46 @@ function ProjectPanel({ cell, read, onRetry, onWrite, navigate }: {
     <Row label="我的角色">{role}</Row>
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
-    <Section title={`成员（${members.length}）`} scope={{ aihub: hub }}>
-      <Help>{!project.canManage && !issue
-        ? project.myRole ? `你是「${role}」成员，只能查看成员。` : '你不能管理此项目的成员。'
-        : '成员变动最多两分钟后同步到团队消息的联系人。'}</Help>
-      <ul className="pf-projects-members" aria-label="成员列表">
-        {members.map(member => <MemberRow key={member.id} member={member} canManage={project.canManage}
-          last={member.role === 'maintainer' && maintainers === 1}
-          onRole={next => onWrite({ action: 'member-role', profile: data.profile, project: project.name, user: member.id, role: next })}
-          onRemove={() => onWrite({ action: 'member-remove', profile: data.profile, project: project.name, user: member.id })} />)}
-      </ul>
-      {members.length === 0 && <Empty>暂无成员</Empty>}
-      {project.canManage && <InlineAdd label="添加成员" groupLabel={`添加成员到 ${project.name}`} hint="Enter 添加 · Esc 取消"
-        values={{ query: '', user: '', role: 'writer' }}
-        validate={draft => draft.user ? undefined : '请先按显示名搜索，并选择一名用户。'}
-        onSave={draft => onWrite({ action: 'member-add', profile: data.profile, project: project.name, user: draft.user,
-          role: draft.role as ProjectRole })}>
-        <UserPicker profile={data.profile} members={members} />
-        <GroupSelect name="role" label="角色" options={roleOptions} />
-      </InlineAdd>}
-    </Section>
-    <RepoSection data={data} role={role} hub={hub} onWrite={onWrite} />
+    <PageTabs label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
+    <div role="tabpanel" hidden={tab !== 'overview'}>
+      <Section title="运行" scope={{ aihub: hub }}>
+        <InlineField label="最大并发" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
+          placeholder={maxRunning === undefined ? '未知' : '默认 8'}
+          description={canManage ? '同时运行的工单上限（1–1000），保存走 AIHub PATCH。' : '只读：需要维护者（maintainer）权限才能修改项目设置。'}
+          onSave={canManage ? async value => {
+            const next = Number(value);
+            if (!/^\d+$/.test(value) || next < 1 || next > 1000) throw new Error('最大并发须为 1–1000 的整数。');
+            if (next === maxRunning) return;
+            await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: next });
+          } : undefined}
+          validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '最大并发须为 1–1000 的整数。'} />
+      </Section>
+      <Section title={`成员（${members.length}）`} scope={{ aihub: hub }}>
+        <Help>{!project.canManage && !issue
+          ? project.myRole ? `你是「${role}」成员，只能查看成员。` : '你不能管理此项目的成员。'
+          : '成员变动最多两分钟后同步到团队消息的联系人。'}</Help>
+        <ul className="pf-projects-members" aria-label="成员列表">
+          {members.map(member => <MemberRow key={member.id} member={member} canManage={project.canManage}
+            last={member.role === 'maintainer' && maintainers === 1}
+            onRole={next => onWrite({ action: 'member-role', profile: data.profile, project: project.name, user: member.id, role: next })}
+            onRemove={() => onWrite({ action: 'member-remove', profile: data.profile, project: project.name, user: member.id })} />)}
+        </ul>
+        {members.length === 0 && <Empty>暂无成员</Empty>}
+        {project.canManage && <InlineAdd label="添加成员" groupLabel={`添加成员到 ${project.name}`} hint="Enter 添加 · Esc 取消"
+          values={{ query: '', user: '', role: 'writer' }}
+          validate={draft => draft.user ? undefined : '请先按显示名搜索，并选择一名用户。'}
+          onSave={draft => onWrite({ action: 'member-add', profile: data.profile, project: project.name, user: draft.user,
+            role: draft.role as ProjectRole })}>
+          <UserPicker profile={data.profile} members={members} />
+          <GroupSelect name="role" label="角色" options={roleOptions} />
+        </InlineAdd>}
+      </Section>
+      <RepoSection data={data} role={role} hub={hub} onWrite={onWrite} />
+    </div>
+    {tab !== 'overview' && <div role="tabpanel">
+      <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
+        hub={hub} workspaces={props.workspaces} profile={data.profile} project={project.name} onOpenConnections={onOpenConnections} />
+    </div>}
   </>;
 }
 

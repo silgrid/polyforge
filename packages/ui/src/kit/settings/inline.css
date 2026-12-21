@@ -112,6 +112,7 @@
 .pf-inline-choice.pf-settings-row > .pf-inline-segments { justify-self: end; }
 .pf-inline-check-options { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .pf-inline-check-options label { display: inline-flex; align-items: center; gap: 5px; }
+.pf-inline-check-row { display: inline-flex; align-items: center; gap: 6px; }
 
 .pf-inline-add { margin-top: 6px; }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-add-button {

@@ -231,7 +231,9 @@ test('Antigravity defaults hide the separate Effort row and its models reach the
   const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
   await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('gemini-4-neon-low');
   await expect(defaults.getByLabel('新会话默认思考档位')).toHaveCount(0);
-  const chain = detail(page).getByRole('region', { name: '主机默认回退链', exact: true });
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
+  const chain = settings(page).getByRole('region', { name: '主机默认回退链', exact: true });
   await chain.getByRole('button', { name: '添加模型', exact: true }).click();
   const picker = chain.getByRole('group', { name: '添加模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
   await expect(picker.getByRole('checkbox', { name: /Gemini 4 Neon Low/ })).toBeVisible();

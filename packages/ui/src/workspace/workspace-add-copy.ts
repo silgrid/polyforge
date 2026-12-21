@@ -15,7 +15,7 @@ const protectedVerdicts = {
 } satisfies Record<WorkspaceProtectedReason, string>;
 
 export const WORKSPACE_ADD_COPY = {
-  title: '添加工作空间', cancel: '取消', close: '关闭', done: '完成', footerHint: '登记后会在目录里建 scratch/ 和 www/，不改动已有文件，也不绑定项目',
+  title: '添加工作空间', cancel: '取消', close: '关闭', done: '完成', footerHint: '登记只新建 scratch/ 和 www/，不动已有文件，不绑定项目',
   pathLabel: '目录路径', go: '转到', crumbsLabel: '路径', hidden: '显示隐藏目录', listLabel: '目录',
   current: '.', parent: '..', upHint: '上一级', enter: (name: string) => `进入 ${name}`,
   rename: '重命名', create: '新增', remove: '删除', fix: '固定', fixed: '已固定', registering: '正在登记…', more: '更多操作',

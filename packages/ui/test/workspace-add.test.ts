@@ -7,7 +7,7 @@ import {
 } from '../src/workspace/workspace-add-copy.ts';
 
 test('the copy table keeps the owner wording and every protected reason', () => {
-  assert.equal(WORKSPACE_ADD_COPY.footerHint, '登记后会在目录里建 scratch/ 和 www/，不改动已有文件，也不绑定项目');
+  assert.equal(WORKSPACE_ADD_COPY.footerHint, '登记只新建 scratch/ 和 www/，不动已有文件，不绑定项目');
   assert.equal(WORKSPACE_ADD_COPY.verdict.protected.home, '× 不能登记账户的家目录本身。请选它下面的某个项目文件夹，或新建一个。');
   assert.equal(WORKSPACE_ADD_COPY.verdict.protected['mac-home'], '× Mac 上只能选家目录下的文件夹。');
   assert.equal(WORKSPACE_ADD_COPY.errors.pathInvalid, '请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。');

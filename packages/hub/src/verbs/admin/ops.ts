@@ -58,8 +58,9 @@ export const projectsGet: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.get
  * the station's project page writes descriptions through this op). A repo
  * needs a non-blank name and url; nothing is sent otherwise.
  */
-export const projectsPatch: Op<{ project: string; repos?: readonly api.ProjectRepo[] }, Raw> = async (ctx, i) => {
+export const projectsPatch: Op<{ project: string; repos?: readonly api.ProjectRepo[]; maxRunning?: number }, Raw> = async (ctx, i) => {
   const req: api.ProjectPatchRequest = {};
+  if (i.maxRunning !== undefined) req.max_running = i.maxRunning;
   if (i.repos !== undefined) {
     req.repos = i.repos.map((r, n) => {
       if (typeof r.name !== 'string' || typeof r.url !== 'string' || trimSpace(r.name) === '' || trimSpace(r.url) === '') {

@@ -70,8 +70,8 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
 
   return <Section id="instructions" title="AGENTS.md" scope="host" className="pf-settings-harness-instructions">
     <Help>{harness === 'antigravity'
-      ? '这台主机上 Antigravity 的所有会话、管家、步骤与任务都会读到（在终端里直接运行 agy 也读，共用主机 HOME）；保存后对新开的进程生效，已在跑的不变。'
-      : `这台主机上 ${label} 的所有会话都会读到（在终端里直接运行 ${harness === 'claude' ? 'claude' : 'pi'} 也读）；工作项步骤不读。保存后对新开的会话生效，已在跑的会话不变。`}</Help>
+      ? 'Antigravity 的会话、管家、步骤和任务都会读到；保存后对新启动的生效。'
+      : `${label} 的所有会话都会读到，工单步骤不读；保存后对新会话生效。`}</Help>
     {!load ? <ReadState loading what="AGENTS.md" />
       : load.unsupported ? <Help>此主机版本没有 AGENTS.md 设置，请先升级主机。</Help> : <>
         <ReadState error={load.error && '无法读取 AGENTS.md。'} detail={load.error} onRetry={retry} />

@@ -62,7 +62,7 @@ test('real station scenario: installed seeds, conflict status, explicit reinstal
     await expect(nav.getByRole('button', { name: /^alpha/ })).toBeVisible(); await nav.getByRole('button', { name: /^alpha/ }).click();
     const detail = page.getByRole('region', { name: '工作流详情' }); await expect(detail.getByRole('heading', { name: 'alpha' })).toBeVisible();
     await expect(detail.getByText('内置 · 只读')).toBeVisible(); await expect(detail).toContainText('正文 alpha');
-    await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha'); await page.getByRole('button', { name: '安装工作流…' }).click();
+    await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha'); await page.getByRole('button', { name: '内置工作流…' }).click();
     const dialog = page.getByRole('dialog', { name: '安装工作流' }); await expect(dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' })).toBeVisible();
     await expect(dialog.locator('[data-seed="beta"]')).toContainText('同名冲突'); await dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' }).click();
     await expect(dialog).toHaveCount(0); await expect(nav.getByRole('button', { name: /^beta/ })).toBeVisible();
@@ -107,44 +107,32 @@ test('workflow page selects the bound workspace and project and shows the instal
     import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
     root.render(<WorkflowPage />);
   `) }); await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^check/ })).toBeVisible();
-  await expect(page.getByRole('group', { name: '数据范围' })).toBeVisible();
+  await expect(page.getByRole('group', { name: '工作空间' })).toBeVisible();
+  await page.getByRole('group', { name: '工作空间' }).getByRole('button').click();
+  await expect(page.getByRole('radio')).toHaveCount(1);
+  await expect(page.getByRole('radio', { name: 'Demo', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: '新建', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '克隆并编辑', exact: true })).toBeVisible();
 });
-test('AIHub candidate detail loads on demand per version, retries locally and keeps install working', async ({ page }) => {
+test('install dialog offers built-in seeds only and never reads an AIHub catalog', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`
     import { WorkflowInstallDialog } from './src/renderer/workflow-install.tsx';
-    const calls = [], state = { betaFails: 1 };
+    const calls = [];
     window.__calls = calls;
     const client = {
-      seeds: async () => [],
-      catalog: async () => [{ name: 'alpha', version: 2 }, { name: 'beta', version: 1 }],
-      catalogRead: async (name, version) => {
-        calls.push(['read', name, version]);
-        if (name === 'beta' && state.betaFails-- > 0) throw new Error('registry archive unavailable');
-        return name === 'beta'
-          ? { name, version, summary: 'Beta 简介', steps: [{ id: 'check', run: 'session', budget: '5m' }] }
-          : { name, version, summary: '整理并核对文档', steps: [{ id: 'collect', run: 'session', budget: '15m' }, { id: 'review', run: 'tool:sync', back: ['collect'] }] };
-      },
-      install: async (name, version) => { calls.push(['install', name, version]); return { name, version, registered: true }; },
+      seeds: async () => [{ name: 'alpha', versionLabel: '1', status: 'available', hash: 'sha256:${'a'.repeat(64)}' }],
+      installBuiltin: async (name) => { calls.push(['install', name]); return { name }; },
+      catalog: async () => { calls.push(['catalog']); throw new Error('catalog must not be read'); },
     };
-    root.render(<WorkflowInstallDialog client={client} project="lib" installed={[]} onInstalled={() => {}} onClose={() => {}}/>);
+    root.render(<WorkflowInstallDialog client={client} installed={[]} onInstalled={() => {}} onClose={() => {}}/>);
   `) });
   const calls = () => page.evaluate(() => (window as unknown as { __calls: unknown[][] }).__calls);
-  await page.getByRole('button', { name: '从 AIHub 安装…' }).click();
-  const alpha = page.locator('[data-catalog="alpha@2"]'), beta = page.locator('[data-catalog="beta@1"]');
-  await expect(alpha).toBeVisible(); expect(await calls()).toEqual([]);
-  await alpha.getByRole('button', { name: '查看' }).click();
-  await expect(alpha).toContainText('整理并核对文档'); await expect(alpha).toContainText('collect'); await expect(alpha).toContainText('会话');
-  await expect(alpha).toContainText('15m'); await expect(alpha).toContainText('返工到 collect'); expect(await calls()).toEqual([['read', 'alpha', 2]]);
-  await beta.getByRole('button', { name: '查看' }).click();
-  await expect(beta.getByRole('alert')).toContainText('读取详情失败：registry archive unavailable');
-  await alpha.getByRole('button', { name: /安装 alpha/ }).click();
-  await expect.poll(calls).toEqual([['read', 'alpha', 2], ['read', 'beta', 1], ['install', 'alpha', 2]]);
-  await beta.getByRole('button', { name: '重试' }).click();
-  await expect(beta).toContainText('Beta 简介'); await expect(beta).toContainText('check');
-  expect((await calls()).filter(item => item[0] === 'read')).toEqual([['read', 'alpha', 2], ['read', 'beta', 1], ['read', 'beta', 1]]);
+  await expect(page.getByRole('region', { name: '从 AIHub 安装', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /从 AIHub/ })).toHaveCount(0);
+  await expect(page.locator('[data-seed="alpha"]').getByRole('button', { name: '安装' })).toBeVisible();
+  expect(await calls()).toEqual([]);
 });
 test('run panes refresh from the shared topic source', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`

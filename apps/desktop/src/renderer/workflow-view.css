@@ -13,3 +13,11 @@
 .wf-page .wf-versions { display:grid; gap:6px; margin:0; padding:0; list-style:none; } .wf-page .wf-version-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px; border:1px solid var(--line); border-radius:6px; min-width:0; } .wf-page .wf-version-main { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; flex:1 1 180px; } .wf-page .wf-version-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
 .wf-page .wf-version-content, .wf-page .wf-version-diff { display:grid; gap:8px; margin-top:8px; min-width:0; } .wf-page .wf-version-content h3, .wf-page .wf-version-diff h3 { margin:0; font-size:calc(14px * var(--pf-ui-scale, 1)); } .wf-page .wf-version-steps { margin:0; padding-inline-start:20px; } .wf-page .wf-diff { display:grid; gap:4px; margin:0; padding:8px 10px; border:1px solid var(--line); border-radius:6px; list-style:none; overflow-wrap:anywhere; }
 @media (max-width:900px) { .wf-page .wf-item-row { flex-wrap:wrap; } .wf-page .wf-item-side { width:100%; } }
+
+.wf-page .wf-steps th.wf-step-short, .wf-page .wf-steps td.wf-step-short { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.wf-page .wf-steps th.wf-step-short code, .wf-page .wf-steps td.wf-step-short code { white-space: nowrap; word-break: keep-all; }
+.wf-page .wf-steps th.wf-step-wide, .wf-page .wf-steps td.wf-step-wide { min-width: 12em; overflow-wrap: anywhere; }
+.wf-page .wf-model-cell { display: grid; gap: 2px; justify-items: start; }
+.wf-page .wf-model-cell small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.wf-page .wf-project-override { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; white-space: nowrap; }
+.wf-page .wf-project-choices { display: grid; gap: 6px; }
