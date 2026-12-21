@@ -96,7 +96,9 @@ test('TestW85bCatalogReloadIsLive: default models are reported by the host and a
   const c = fileHub(t);
   const edit = '\n[host]\ndefault_models = ["pi:prov/main"]\n';
   c.write(edit);
-  assert.equal(statusOf(await reloadConfig(c.core)).default_models, 'applied/live');
+  const s = statusOf(await reloadConfig(c.core));
+  assert.equal(s.default_models, 'applied/live');
+  assert.equal(s['[workspace]'], undefined);
   assert.deepEqual(c.core.ports.live.getDefaultModels(), ['pi:prov/main']);
   assert.equal(c.rt.mappingReconciliations, 1);
   c.write('');

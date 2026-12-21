@@ -1,6 +1,6 @@
 import { errorText } from '@polyforge/kernel';
 import { isPlaceholder, type ProjectSettings } from '@polyforge/settings';
-import { staleKeys } from '@polyforge/workspace';
+import { projectModels, staleKeys } from '@polyforge/workspace';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, type Row } from './report.ts';
 
@@ -34,7 +34,7 @@ export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
       for (const lane of lanes) {
         for (const step of lane.steps) {
           if (step.run !== 'session' && !(step.run === 'tool:sync' && step.brief)) continue;
-          const chain = project.step?.[step.id]?.models ?? project.models ?? document.host.default_models;
+          const chain = project.step?.[step.id]?.models ?? projectModels(project, document.host.default_models);
           if (chain?.[0] && isPlaceholder(chain[0])) placeholders.push(`${name}/${lane.lane}/${step.id} → ${chain[0]}`);
         }
       }

@@ -21,7 +21,7 @@ function configModels(config: Record<string, unknown>, workspace: string, projec
   for (const [id, row] of Object.entries(proj?.step ?? {})) {
     const chain = strings(row?.models); if (chain?.length) steps[id] = chain;
   }
-  return { host, ...(projectModels?.length ? { project: projectModels } : {}), ...(Object.keys(steps).length ? { steps } : {}) };
+  return { host, ...(projectModels ? { project: projectModels } : {}), ...(Object.keys(steps).length ? { steps } : {}) };
 }
 /** Reads this host's real model configuration for the selected workspace and project; unknown is not invented. */
 export function useWorkflowModels(workspace: string | undefined, project: string, revision = 0): WorkflowModels | undefined {

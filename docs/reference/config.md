@@ -181,7 +181,8 @@ Antigravity candidates are
 candidates. A step uses its own `models`, otherwise the project's `models`,
 otherwise `host.default_models`. A project's butler uses the project's `models`
 when present, otherwise `host.default_models`, otherwise the Pi default model;
-an explicitly empty `models` list is kept and does not fall back.
+an explicitly empty `models` list is kept and does not fall back to
+`host.default_models`; the butler then uses the Pi default model.
 
 Antigravity's account (`GET /api/settings/agy-account`, `GET`/`POST /api/settings/agy-login`,
 owner-only), installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are

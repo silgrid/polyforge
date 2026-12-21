@@ -128,9 +128,9 @@ async function reloadLocked(core: HubCore, file?: RuntimeConfig) {
       core.hubMaxConcurrentJobs = hub.max_jobs ?? 0;
       add('max_jobs', 'live', 'applied');
     }
-    const reconcile = mappingChanged || !equal(projectsOf(profile, prev.workspace), projectsOf(profile, next.workspace))
-      || !equal(prev.host.default_models ?? [], next.host.default_models ?? []);
-    if (reconcile) {
+    const workspaceChanged = mappingChanged || !equal(projectsOf(profile, prev.workspace), projectsOf(profile, next.workspace));
+    const reconcile = workspaceChanged || !equal(prev.host.default_models ?? [], next.host.default_models ?? []);
+    if (workspaceChanged) {
       let detail = '';
       if (unbinding) detail = 'this Cell is now unbound: no workspace is mapped, its execution plane is closed (nothing is claimed or started; reads are served) until a [workspace] mapping is added';
       else if (plan.isEmpty() && executionDisabled(core) === ExecDisabledNoWorkspace) detail = "this Cell's first workspace is mapped: its execution plane is open";
