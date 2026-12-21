@@ -46,8 +46,8 @@ function ModelCell({ step, models, onProjectOverride }: { step: LaneStep; models
     : host.length ? `主机默认：${host.join(' → ')}` : '未配置：去项目设置或主机默认回退链';
   return <div className="wf-model-cell">
     <span>{text}</span>
-    {own?.length && source && <small>项目覆盖：{own.join(' → ')}（{source}）</small>}
-    {onProjectOverride && <button type="button" className="wf-project-override" onClick={onProjectOverride}>项目覆盖 ›</button>}
+    {own?.length ? <small>项目覆盖：{own.join(' → ')}（{source}）</small> : null}
+    {onProjectOverride && <button type="button" className="wf-project-override" aria-label={`步骤 ${step.id} 的项目覆盖 ›`} onClick={onProjectOverride}>项目覆盖 ›</button>}
   </div>;
 }
 function owesText(step: LaneStep) {

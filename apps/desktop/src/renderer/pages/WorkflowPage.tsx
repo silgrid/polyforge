@@ -281,7 +281,7 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
           </>}
     </div>
     {client && <>
-      {installOpen && <WorkflowInstallDialog client={client} installed={list.entries}
+      {installOpen && <WorkflowInstallDialog client={client}
         onInstalled={name => setSelectedName(name)} onRefresh={() => setReloadTick(value => value + 1)}
         onClose={() => { setInstallOpen(false); setReloadTick(value => value + 1); }}/>}
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly} client={client}

@@ -1551,8 +1551,9 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await expect(dialog.getByRole('button', { name: /^另有/ })).toHaveCount(0);
   await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveCount(0);
   await goToSettings(page, 'Harness');
+  const skillNote = harnessPanel(page).locator('.pf-settings-page-head + p[role="note"]');
   await expect(harnessPanel(page).locator('.pf-settings-page-head').getByRole('note')).toHaveCount(0);
-  await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveText('会话用的是你自己的 ~/.claude/skills/polyforge；移走后重启主机即用内置版。');
+  await expect(skillNote).toHaveText('会话用的是你自己的 ~/.claude/skills/polyforge；移走后重启主机即用内置版。');
   await goToSettings(page, '连接');
   rmSync(info.outputPath('station', 'no-daemon'));
   await page.unroute(`${origin}/api/settings`);

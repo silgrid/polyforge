@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { candidateHarnesses, effortLabel, errorText } from '@polyforge/contract';
-import { ConfirmDialog, ErrorDetail } from './ui/index.ts';
+import { ConfirmDialog, ErrorDetail, toast } from './ui/index.ts';
 import { InlineAdd, useInlineGroup } from './settings/inline.tsx';
 import { Button, Help } from './settings/ui.tsx';
 import { ModelPicker } from './model-picker.tsx';
@@ -131,7 +131,7 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
  * (task models leave out harnesses that cannot run tasks).
  */
 export function ChainField({ candidates, catalogs, editable, pending, onSave, empty, addLabel = '添加模型', accept,
-  removeTitle = '删除模型？', onOpenConnections }: {
+  removeTitle = '删除模型？', removeNote, readOnlyHelp, onAnnounce, lastRemovedText, noConnectionsText, onOpenConnections }: {
   candidates: readonly string[];
   catalogs: SettingsHarnessCatalogs | undefined;
   editable: boolean;
@@ -141,6 +141,12 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   addLabel?: string;
   accept?: (candidate: string) => boolean;
   removeTitle?: string;
+  /** The confirmation's consequence line: `last` when this is the chain's only candidate. */
+  removeNote?: (last: boolean) => ReactNode;
+  readOnlyHelp?: ReactNode;
+  onAnnounce?: (message: string) => void;
+  lastRemovedText?: string;
+  noConnectionsText?: string;
   onOpenConnections?: () => void;
 }) {
   const hintId = useId();
@@ -148,6 +154,8 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   const [moved, setMoved] = useState<string>();
   const [error, setError] = useState<{ message: string; candidate?: string }>();
   const [removal, setRemoval] = useState<{ index: number; busy?: boolean; error?: string }>();
+  const removalShown = useRef(removal);
+  removalShown.current = removal;
   const active = Boolean(pending || busy);
   const label = (candidate: string) => chainText(candidate, catalogs);
   const { models, effortEnding } = connectionModels(catalogs);
@@ -156,30 +164,36 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   async function write(next: readonly string[]) {
     setError(undefined);
     setBusy(true);
-    try { await onSave(next); } catch (failure) { throw failure; } finally { setBusy(false); }
+    try { await onSave(next); } finally { setBusy(false); }
   }
   function move(from: number, to: number) {
     if (!editable || active) return;
     const target = Math.max(0, Math.min(to, candidates.length - 1));
-    if (target === from) return;
     const candidate = candidates[from]!;
+    const position = () => onAnnounce?.(`${label(candidate)}：第 ${target + 1} 项，共 ${candidates.length} 项。`);
+    if (target === from) return position();
     const next = [...candidates];
     next.splice(target, 0, ...next.splice(from, 1));
     setMoved(candidate);
-    void write(next).catch(failure => setError({ message: errorText(failure), candidate }));
+    void write(next).then(position, failure => setError({ message: errorText(failure), candidate }));
   }
   async function remove(index: number) {
     const candidate = candidates[index];
     if (candidate === undefined) return;
+    const last = candidates.length === 1;
     setRemoval({ index, busy: true });
     try {
       await write(candidates.filter((_, at) => at !== index));
       setRemoval(undefined);
+      onAnnounce?.(last ? lastRemovedText ?? `已删除 ${label(candidate)}` : `已删除 ${label(candidate)}`);
     } catch (failure) {
-      setRemoval({ index, error: errorText(failure) });
+      const message = errorText(failure);
+      if (removalShown.current?.index === index) setRemoval({ index, error: message });
+      else toast(`删除 ${label(candidate)} 出错：${message}`, { tone: 'error' });
     }
   }
   const shown = removal && candidates[removal.index];
+  const last = candidates.length === 1;
   return <>
     {candidates.length ? <CandidateList candidates={candidates} catalogs={catalogs} label={label} editable={editable}
       pending={active} hintId={hintId} onMove={move} onRemove={index => { setError(undefined); setRemoval({ index }); }}
@@ -188,18 +202,20 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
     {editable && (models.length
       ? <InlineAdd<Picks> label={addLabel} disabled={active}
         values={{ models: [] }} validate={pickOne} onOpenChange={() => setError(undefined)}
-        onSave={({ models: picked }) => write([...candidates, ...picked]).catch(failure => { setError({ message: errorText(failure) }); throw failure; })}>
+        onSave={({ models: picked }) => write([...candidates, ...picked])
+          .then(() => onAnnounce?.(`已添加 ${picked.length} 个模型`))}>
         <ChainModels choices={choices} effortEnding={effortEnding} />
       </InlineAdd>
-      : <Help>请先在「设置 › Harness › 安装与登录」里配置模型连接。
+      : <Help>{noConnectionsText ?? '请先在「设置 › Harness › 安装与登录」里配置模型连接。'}
         {onOpenConnections && <button type="button" className="pf-settings-jump" onClick={onOpenConnections}>去安装与登录 ›</button>}</Help>)}
     {editable && candidates.length > 1 &&
       <p id={hintId} className="pf-settings-sr">拖动抓手或用上下方向键调整顺序，Home、End 移到首末位，自动保存。</p>}
     {error && error.candidate === undefined && <ErrorDetail className="pf-settings-error" role="alert">{error.message}</ErrorDetail>}
+    {!editable && readOnlyHelp}
     {shown !== undefined && removal && <ConfirmDialog danger busy={removal.busy} confirmLabel="删除" title={removeTitle} message={<>
       <ul className="pf-settings-confirm-points">
         <li>{chainName(shown, catalogs).name}</li>
-        <li>保存后此模型从链中移除。</li>
+        <li>{removeNote ? removeNote(last) : '保存后此模型从链中移除。'}</li>
       </ul>
       {removal.error && <ErrorDetail className="pf-settings-error" role="alert">{removal.error}</ErrorDetail>}
     </>} onConfirm={() => void remove(removal.index)} onCancel={() => setRemoval(undefined)} />}

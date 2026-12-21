@@ -1,6 +1,6 @@
 // How the pages name an AIHub and its projects (D1, owner 2026-12-02): the Cell that is the host's built-in AIHub
 // reads 「内置 AIHub」; any other Cell by its profile.
-import type { Binding, BuiltinState } from '@polyforge/contract';
+import type { BuiltinState } from '@polyforge/contract';
 import { newProjectName } from '@polyforge/contract';
 import type { BadgeTone } from './settings/ui.tsx';
 
@@ -26,10 +26,6 @@ export const projectLabel = (cells: readonly NamedCell[] | undefined, profile: s
 /** A Cell in the pickers: 「内置 AIHub」 or its profile. */
 export const cellLabel = (cells: readonly NamedCell[] | undefined, profile: string) =>
   builtinCell(cells, profile) ? builtinName : profile;
-
-/** A workspace's mapped projects, 「<AIHub>·<项目>」 each. */
-export const mappedProjects = (cells: readonly NamedCell[] | undefined, bindings: readonly Binding[]) =>
-  bindings.flatMap(binding => binding.projects.map(project => `${aihubName(cells, binding.profile)}·${project}`));
 
 const builtinStateText: Record<BuiltinState, string> = {
   running: '运行中', starting: '启动中', stopped: '已停止', failed: '故障', disabled: '未启用', unknown: '状态未知',

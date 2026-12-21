@@ -13,7 +13,7 @@ type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: str
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
 type FakeOptions = { noLanes?: boolean; projects?: string[]; defaultModels?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
-  catalog?: Json[] | 'offline'; install?: 'half-once' | 'offline'; removeConflictOnce?: boolean;
+  removeConflictOnce?: boolean;
   builtinConflictOnce?: boolean; writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
   discardConflictOnce?: boolean; startConflictOnce?: boolean; versionsErrorOnce?: boolean; versionsErrorFor?: string;
@@ -53,7 +53,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
     hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, ...(lane.update ? { update: lane.update } : {}) });
   const control = { versionsError: false, versionContentError: false };
-  let halfDone = false, conflictDone = false, builtinConflictDone = false, discardConflictDone = false, startConflictDone = false;
+  let conflictDone = false, builtinConflictDone = false, discardConflictDone = false, startConflictDone = false;
   let versionsErrorDone = false, versionContentErrorDone = false;
   const copies = new Map<string, FakeCopy>();
   let copySerial = 0;
@@ -289,8 +289,6 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
           status: fresh ? 'installed' : 'available', ...(fresh ? { installedHash: fresh.hash } : {}) },
         { name: 'conflict', hash: 'sha256:' + 'e'.repeat(64), versionLabel: 'sha256:eeeeeeeeeeee', summary: '冲突种子', status: 'conflict' } ] });
     }
-    if (pathname === '/api/lanes/catalog') return options.catalog === 'offline' ? send({ error: 'AIHub registry offline' }, 503)
-      : send({ lanes: options.catalog ?? [{ name: 'team-review', version: 2 }, { name: 'hubnew', version: 5 }] });
     if (pathname === '/api/lanes/builtin') {
       const name = String(body.name), seedHash = String(body.seedHash ?? ''), expect = body.expect;
       if (!seedHash || (expect !== 'installed' && expect !== 'absent')) return send({ error: 'invalid built-in install expectation' }, 422);
@@ -306,21 +304,6 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         [{ id: 'build', run: 'session', brief: 'steps/build.md' }], `sha256:${'f'.repeat(12)}`, 'f');
       if (/^sha256:[0-9a-f]{64}$/.test(seedHash)) lane.hash = seedHash;
       lanes.set(name, lane); return send(entryOf(lane));
-    }
-    if (pathname === '/api/lanes/install') {
-      const name = String(body.name), version = Number(body.version);
-      if (options.install === 'offline') return send({ error: 'AIHub registry offline' }, 503);
-      if (options.install === 'half-once' && !halfDone) {
-        halfDone = true; lanes.set(name, seedLane(name, false, '来自 AIHub', teamSteps, String(version), '9'));
-        return send({ error: `local install of ${name}@${version} succeeded; project registration failed (retryable): offline` }, 502);
-      }
-      if (lanes.has(name)) {
-        const local = lanes.get(name)!;
-        if (!local.builtin && local.versionLabel === String(version)) return send({ name, version, registered: true });
-        return send({ error: `a lane named ${name} already exists in this workspace` }, 409);
-      }
-      const lane = seedLane(name, false, '来自 AIHub', teamSteps, String(version), '9');
-      lanes.set(name, lane); return send({ name, version, registered: true });
     }
     if (pathname === '/api/lanes/remove') {
       const name = String(body.name), lane = lanes.get(name);
@@ -411,8 +394,8 @@ test('search, in-place detail with real model chain, explicit update and ifHash 
     expect(await cell.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
   }
   expect(await steps.locator('tbody tr').first().locator('td.wf-step-short code').evaluate(element => getComputedStyle(element).wordBreak)).toBe('keep-all');
-  await expect(steps.getByRole('button', { name: '项目覆盖 ›', exact: true })).toHaveCount(2);
-  await steps.getByRole('button', { name: '项目覆盖 ›', exact: true }).first().click();
+  await expect(steps.getByRole('button', { name: /项目覆盖/ })).toHaveCount(2);
+  await steps.getByRole('button', { name: '步骤 build 的项目覆盖 ›', exact: true }).click();
   expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'polyforge' });
   await expect(detail(page).getByText('_shared/guide.md')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
@@ -582,7 +565,7 @@ test.describe('on a phone, a lane\'s analysis', () => {
 
 test('install dialog: local seeds conflict/reinstall, and no AIHub install block or catalog request', async ({ page }, info) => {
   const { requests } = await fakeHost(page); await page.goto(url);
-  await page.getByRole('button', { name: '内置工作流…' }).click(); const dialog = page.getByRole('dialog', { name: '安装工作流' });
+  await page.getByRole('button', { name: '内置工作流…' }).click(); const dialog = page.getByRole('dialog', { name: '内置工作流' });
   await expect(dialog.getByRole('region', { name: '从 AIHub 安装', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: /从 AIHub/ })).toHaveCount(0);
   await expect(dialog.locator('[data-seed="develop"]').getByRole('button', { name: '重装' })).toBeVisible(); const conflict = dialog.locator('[data-seed="conflict"]');
@@ -590,7 +573,7 @@ test('install dialog: local seeds conflict/reinstall, and no AIHub install block
   await dialog.locator('[data-seed="newseed"]').getByRole('button', { name: '安装' }).click(); await expect(dialog).toHaveCount(0);
   await expect(list(page).getByRole('button', { name: /^newseed/ })).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-desktop-1440.png`, fullPage: true }); await page.getByRole('button', { name: '内置工作流…' }).click();
-  const reopened = page.getByRole('dialog', { name: '安装工作流' }); await expect(reopened.locator('[data-seed="newseed"]')).toContainText('已安装');
+  const reopened = page.getByRole('dialog', { name: '内置工作流' }); await expect(reopened.locator('[data-seed="newseed"]')).toContainText('已安装');
   expect(requests.filter(item => item.path === '/api/lanes/catalog')).toEqual([]);
 });
 
@@ -615,7 +598,7 @@ test('model chain column falls back to the host chain or says where to configure
 test('项目覆盖 with several bound projects opens a chooser before jumping to the project steps tab', async ({ page }) => {
   await fakeHost(page, { projects: ['polyforge', 'sandbox'] }); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
-  await detail(page).getByRole('region', { name: '步骤表' }).getByRole('button', { name: '项目覆盖 ›', exact: true }).first().click();
+  await detail(page).getByRole('region', { name: '步骤表' }).getByRole('button', { name: '步骤 build 的项目覆盖 ›', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '选择项目', exact: true });
   await expect(dialog.getByRole('button', { name: 'public.polyforge', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'public.sandbox', exact: true }).click();

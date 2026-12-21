@@ -237,4 +237,13 @@ test.describe('in the Mac app', () => {
     await expect(settings(page).getByRole('heading', { name: '版本', level: 3, exact: true })).toBeVisible();
     await expect(settings(page).getByRole('heading', { name: '连接', level: 3, exact: true })).toBeHidden();
   });
+
+  test('{ page: workstation, section: default-chain } opens 此主机\'s 资源与安装 tab, the default chain shown', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openAt(page, { page: 'workstation', section: 'default-chain' });
+    const tabs = settings(page).getByRole('tablist', { name: '主机页签', exact: true });
+    await expect(tabs.getByRole('tab', { name: '资源与安装' })).toHaveAttribute('aria-selected', 'true');
+    await expect(settings(page).getByRole('tabpanel').filter({ has: page.getByRole('region', { name: '主机默认回退链', exact: true }) }))
+      .toBeVisible();
+  });
 });

@@ -429,7 +429,7 @@ function ProjectChecks({ names, descriptions, listed, taken, bound, onSave, onOp
       return { value: name, label: <span data-taken={place ? true : undefined}>{name}{descriptions.get(name) && <small>{descriptions.get(name)}</small>}
         {place && <small className="pf-settings-taken" title={place.path}>{takenText(place)}</small>}
         {!listed.has(name) && <small>不在可见项目列表中</small>}</span>,
-        ...(onOpenProject ? { action: <button type="button" className="pf-settings-jump" onClick={() => onOpenProject(name)}>项目设置 ›</button> } : {}) };
+        ...(onOpenProject ? { action: <button type="button" className="pf-settings-jump" aria-label={`${name} 的项目设置 ›`} onClick={() => onOpenProject(name)}>项目设置 ›</button> } : {}) };
     })} />;
 }
 

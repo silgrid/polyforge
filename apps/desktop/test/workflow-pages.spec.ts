@@ -63,7 +63,7 @@ test('real station scenario: installed seeds, conflict status, explicit reinstal
     const detail = page.getByRole('region', { name: '工作流详情' }); await expect(detail.getByRole('heading', { name: 'alpha' })).toBeVisible();
     await expect(detail.getByText('内置 · 只读')).toBeVisible(); await expect(detail).toContainText('正文 alpha');
     await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha'); await page.getByRole('button', { name: '内置工作流…' }).click();
-    const dialog = page.getByRole('dialog', { name: '安装工作流' }); await expect(dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' })).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: '内置工作流' }); await expect(dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' })).toBeVisible();
     await expect(dialog.locator('[data-seed="beta"]')).toContainText('同名冲突'); await dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' }).click();
     await expect(dialog).toHaveCount(0); await expect(nav.getByRole('button', { name: /^beta/ })).toBeVisible();
   } finally {
@@ -124,9 +124,8 @@ test('install dialog offers built-in seeds only and never reads an AIHub catalog
     const client = {
       seeds: async () => [{ name: 'alpha', versionLabel: '1', status: 'available', hash: 'sha256:${'a'.repeat(64)}' }],
       installBuiltin: async (name) => { calls.push(['install', name]); return { name }; },
-      catalog: async () => { calls.push(['catalog']); throw new Error('catalog must not be read'); },
     };
-    root.render(<WorkflowInstallDialog client={client} installed={[]} onInstalled={() => {}} onClose={() => {}}/>);
+    root.render(<WorkflowInstallDialog client={client} onInstalled={() => {}} onClose={() => {}}/>);
   `) });
   const calls = () => page.evaluate(() => (window as unknown as { __calls: unknown[][] }).__calls);
   await expect(page.getByRole('region', { name: '从 AIHub 安装', exact: true })).toHaveCount(0);

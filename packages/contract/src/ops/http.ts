@@ -44,6 +44,10 @@ export const pageJobs = {
 export const pageButler = {
   rows: op('http', 'GET /api/butler', login),
 };
+export const pageProjectSettings = {
+  read: op('http', 'GET /api/projects/{hub}/{project}/settings', login),
+  write: op('http', 'PUT /api/projects/{hub}/{project}/settings', login),
+};
 export const pageStream = {
   open: op('http', 'GET /api/stream', login),
   watch: op('http', 'POST /api/stream/{id}/watch', login),
@@ -142,8 +146,8 @@ export const httpOps = [
   op('http', 'POST /api/settings/git-identity', login),
   op('http', 'GET /api/settings/github', login),
   op('http', 'POST /api/settings/github', login),
-  op('http', 'GET /api/projects/{hub}/{project}/settings', login),
-  op('http', 'PUT /api/projects/{hub}/{project}/settings', login),
+  pageProjectSettings.read,
+  pageProjectSettings.write,
   op('http', 'GET /api/settings/projects', login),
   op('http', 'POST /api/settings/projects', login),
   op('http', 'GET /api/settings/projects/detail', login),

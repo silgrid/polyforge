@@ -25,7 +25,6 @@ type State = {
   record?: ProjectSettingsRecord;
   error?: string;
   detail?: string;
-  conflict?: boolean;
   saving: boolean;
 };
 
@@ -59,11 +58,10 @@ export function useProjectSettings(profile: string, project: string) {
     setState(previous => ({ ...previous, saving: true }));
     try {
       const record = await writeProjectSettings(profile, project, { settings: next, expected_rev: current.settings_rev });
-      if (alive.current) setState(previous => ({ ...previous, saving: false, record, error: undefined, detail: undefined, conflict: false }));
+      if (alive.current) setState(previous => ({ ...previous, saving: false, record, error: undefined, detail: undefined }));
     } catch (failure) {
       const status = (failure as { status?: number }).status;
       if (status === 409) {
-        if (alive.current) setState(previous => ({ ...previous, conflict: true, saving: false }));
         await load(true);
         throw new Error('项目设置已被他人修改，已重新读取，请重试。');
       }
@@ -136,8 +134,8 @@ function ModelsTab({ state, canManage, catalogs, hub, onOpenConnections }: {
   </>;
 }
 
-function ParamsField({ params, canManage, onSave }: {
-  params: Record<string, string> | undefined; canManage: boolean; onSave?: (next: Record<string, string> | undefined) => Promise<void>;
+function ParamsField({ params, onSave }: {
+  params: Record<string, string> | undefined; onSave?: (next: Record<string, string> | undefined) => Promise<void>;
 }) {
   return <InlineField label="步骤参数（JSON 对象）" value={params ? JSON.stringify(params, null, 2) : ''} multiline mono
     placeholder="{}" layout="stack" onSave={onSave && (async text => {
@@ -173,7 +171,7 @@ function StepCard({ id, step, canManage, catalogs, saving, onChange, onOpenConne
     <ChainField candidates={step.models ?? []} catalogs={catalogs} editable={canManage} pending={saving}
       onSave={next => change({ models: next.length ? [...next] : undefined })} empty={<Empty>未配置步骤模型。</Empty>}
       addLabel="添加步骤模型" onOpenConnections={onOpenConnections} removeTitle={`从步骤 ${id} 删除模型？`} />
-    <ParamsField params={step.params} canManage={canManage}
+    <ParamsField params={step.params}
       onSave={canManage ? next => change({ params: next }) : undefined} />
     <InlineSwitch label="跳过" checked={Boolean(step.skip)} disabled={!canManage}
       onChange={canManage ? (async skip => change({ skip: skip || undefined, ...(skip ? { by: undefined } : {}) })) : undefined} />
@@ -260,11 +258,11 @@ function RuleEditor({ index, rule, canManage, saving, onSave, onRemove }: {
 
 function ButlerTab({ state, canManage, hub }: { state: ProjectSettingsState; canManage: boolean; hub: string }) {
   const settings = state.record?.settings ?? {};
-  const butler = (settings.butler ?? {}) as { auto_run?: boolean; file?: FilingRule[] };
+  const butler = settings.butler ?? {};
   const rules = butler.file ?? [];
-  const save = (patch: Partial<{ auto_run: boolean; file: FilingRule[] }>) => {
+  const save = (patch: Partial<NonNullable<ProjectSettings['butler']>>) => {
     const next = withoutEmpty({ ...butler, ...patch });
-    return state.save({ ...settings, butler: next } as ProjectSettings);
+    return state.save({ ...settings, butler: next });
   };
   return <>
     {chainHelp(!canManage)}
@@ -324,7 +322,6 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, works
   if (state.loading && !state.record) return <ReadState loading what="项目设置" />;
   if (state.error && !state.record) return <ReadState error={state.error} detail={state.detail} what="项目设置" onRetry={state.reload} />;
   return <div className="pf-project-settings-tab" data-tab={tab}>
-    {state.conflict && <p className="pf-settings-error" role="alert">项目设置已被他人修改，已重新读取，请重试。</p>}
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
     {tab === 'models' && <ModelsTab state={state} canManage={canManage} catalogs={catalogs} hub={hub} onOpenConnections={onOpenConnections} />}
     {tab === 'steps' && <StepsTab state={state} canManage={canManage} catalogs={catalogs} workspaces={workspaces}

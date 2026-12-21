@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { errorText, type LaneClient, type LaneEntry, type LaneSeedEntry } from '@polyforge/contract';
+import { errorText, type LaneClient, type LaneSeedEntry } from '@polyforge/contract';
 import { versionText } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
 
-/** Builds-in seeds: install, update or reinstall without overwriting a same-name custom workflow. */
+/** Built-in seeds: install, update or reinstall without overwriting a same-name custom workflow. */
 export function WorkflowInstallDialog({ client, onInstalled, onRefresh, onClose }: {
-  client: LaneClient; installed?: readonly Pick<LaneEntry, 'name' | 'source' | 'builtin' | 'versionLabel'>[];
+  client: LaneClient;
   onInstalled: (name: string) => void; onRefresh?: () => void; onClose: () => void;
 }) {
   const alive = useRef(true); useEffect(() => () => { alive.current = false; }, []);
@@ -37,7 +37,7 @@ export function WorkflowInstallDialog({ client, onInstalled, onRefresh, onClose 
       onRefresh?.();
     } finally { if (alive.current) setBusy(''); }
   }
-  return <Dialog title="安装工作流" size="large" onClose={onClose} footer={<Button onClick={onClose}>关闭</Button>}>
+  return <Dialog title="内置工作流" size="large" onClose={onClose} footer={<Button onClick={onClose}>关闭</Button>}>
     <section className="wf-install-section" aria-label="本地内置工作流">
       <h3>本地内置工作流</h3>
       <p className="wf-muted">安装、更新或重装当前主机包里的内置工作流；不会覆盖同名自定义工作流。</p>

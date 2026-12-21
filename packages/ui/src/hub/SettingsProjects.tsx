@@ -277,7 +277,7 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
       <Section title="运行" scope={{ aihub: hub }}>
         <InlineField label="最大并发" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
           placeholder={maxRunning === undefined ? '未知' : '默认 8'}
-          description={canManage ? '同时运行的工单上限（1–1000），保存走 AIHub PATCH。' : '只读：需要维护者（maintainer）权限才能修改项目设置。'}
+          description={canManage ? '同时运行的工单上限（1–1000）。' : '只读：需要维护者（maintainer）权限才能修改项目设置。'}
           onSave={canManage ? async value => {
             const next = Number(value);
             if (!/^\d+$/.test(value) || next < 1 || next > 1000) throw new Error('最大并发须为 1–1000 的整数。');

@@ -612,7 +612,7 @@ test('project steps, butler rules and memory edit structured settings; 409 rerea
   await models.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^Gateway Model/ }).press('Enter');
   await expect.poll(() => puts.length).toBe(3);
   expect(puts[2]!.expected_rev).toBe(4);
-  await expect(detail(page).getByRole('alert').filter({ hasText: '项目设置已被他人修改，已重新读取，请重试。' }).first()).toBeVisible();
+  await expect(detail(page).getByRole('alert').filter({ hasText: '项目设置已被他人修改，已重新读取，请重试。' })).toBeVisible();
   // The reread shows the server's settings: nothing of the refused write was merged.
   await expect(models.getByText('未配置。')).toBeVisible();
   await expect(models.locator('.pf-settings-candidates').getByRole('listitem')).toHaveCount(0);
@@ -635,7 +635,7 @@ test('a plain member reads project settings disabled with a maintainer note; wor
   await settings(page).getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
   await workDetail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   const cell = workDetail.getByRole('region', { name: 'AIHub default', exact: true });
-  await cell.locator('.pf-inline-check-row').filter({ hasText: 'polyforge' }).getByRole('button', { name: '项目设置 ›', exact: true }).click();
+  await cell.locator('.pf-inline-check-row').filter({ hasText: 'polyforge' }).getByRole('button', { name: 'polyforge 的项目设置 ›', exact: true }).click();
   await expect(projectSettingsTabs(page)).toBeVisible();
   await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
 });

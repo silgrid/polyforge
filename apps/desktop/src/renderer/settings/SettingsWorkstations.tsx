@@ -38,7 +38,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * phone's page shows every section in one run.
  */
 const hostTabs = [
-  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['versions', 'capacity'] },
+  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['versions', 'capacity', 'default-chain'] },
 ] as const satisfies readonly PageTab<string>[];
 type HostTab = typeof hostTabs[number]['id'];
 
