@@ -123,7 +123,7 @@ mkdir -p "$DBH"
 no 'dev-build.sh host：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" host --min-client 0.3.0-rc.5 --version 0.3.0-dev.20261217.0
 no 'dev-build.sh client：--app-release 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.0
 DB=$T/devbuild-clean; mkdir -p "$DB/tools/release/lib" "$DB/packages/contract/src" "$DB/apps/desktop" "$DB/node_modules/ssh2/build"
-cp "$KIT/../dev-build.sh" "$DB/tools/"; cp "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$DB/tools/release/lib/"
+cp "$KIT/../dev-build.sh" "$DB/tools/"; cp "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$LIB/content-digest.mjs" "$DB/tools/release/lib/"
 cp "$REPO/packages/contract/src/release-order.mjs" "$DB/packages/contract/src/"
 printf '{"name":"polyforge-client","version":"0.3.0"}' > "$DB/apps/desktop/package.json"
 printf 'sentinel\n' > "$DB/node_modules/ssh2/build/sshcrypto.node"
@@ -142,9 +142,12 @@ exit 1
 SH
 chmod +x "$T/db-bin/npm"
 SHGT=$T/db-home; mkdir -p "$SHGT"
-ok 'dev-build.sh client：在临时树以 --ignore-scripts 清理依赖并装 Electron，交付前检查无 .node' bash -c '
+ok 'dev-build.sh client：在临时树以 --ignore-scripts 清理依赖并装 Electron，交付前检查无 .node，写 .content-digest' bash -c '
+  dl=$1/.polyforge/dev-builds/client
   out=$(env HOME="$1" PATH="$2:$PATH" LOGFILE="$3" ASAR_HELPER="$4" bash "$5/tools/dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.9 2>&1) || { echo "$out"; exit 1; }
-  [[ $out == *"OK linux "*"0 .node"* ]] && test -f "$1/.polyforge/dev-builds/client/Polyforge-0.3.0-dev.20261217.9-linux-amd64.tar.gz" &&
+  f=Polyforge-0.3.0-dev.20261217.9-linux-amd64.tar.gz
+  [[ $out == *"OK linux "*"0 .node"* ]] && test -f "$dl/$f" && test -f "$dl/$f.content-digest" &&
+  [[ $(head -n 1 "$dl/$f.content-digest") == "$(node "$6/tools/release/lib/content-digest.mjs" linux-client "$dl/$f")  $f" ]] &&
   test -f "$6/node_modules/ssh2/build/sshcrypto.node" &&
   grep -q "ci --include=dev --ignore-scripts --no-audit --no-fund" "$3" &&
   grep -q "run package:linux" "$3" && ! grep -q "$6" "$3"' _ "$SHGT" "$T/db-bin" "$T/db-npm.log" "$HERE/channel/asar-fixture.mjs" "$DB" "$DB"
@@ -152,6 +155,69 @@ ok 'dev-build.sh client：成品含 .node 时在交付前失败，不写产物' 
   ! env HOME="$1" PATH="$2:$PATH" LOGFILE="$3" ASAR_HELPER="$4" BAD_NATIVE=1 bash "$5/tools/dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.10 > "$3.bad" 2>&1 &&
   [[ ! -e "$1/.polyforge/dev-builds/client/Polyforge-0.3.0-dev.20261217.10-linux-amd64.tar.gz" ]] &&
   grep -qF "out/main/chunks/x.node" "$3.bad"' _ "$SHGT" "$T/db-bin" "$T/db-npm.log" "$HERE/channel/asar-fixture.mjs" "$DB"
+dev_build_host_case() {   # dev_build_host_case T LIB: fake host build with pinned fixture archives
+  local T0=$1 LIBDIR=$2 DB2=$1/devbuild-host HGH=$1/dbh-home HOST=$1/dbh-home/.polyforge/dev-builds/host
+  local RT=$1/dbh-runtime TS=$1/dbh-ts v f out
+  set -e
+  # fake commands: curl serves the pinned Tailscale fixtures, go builds aihub, git archives nothing, npm writes web.
+  mkdir -p "$T0/dbh-bin"
+  printf '#!/bin/bash\nout=; url=; while (( $# )); do case $1 in -o) out=$2; shift 2 ;; --*) shift ;; -*) shift ;; *) url=$1; shift ;; esac; done\ncase $url in *tailscale_1.0.0_amd64.tgz) cp "$FAKE_TS_TGZ" "$out" ;; *LICENSE) cp "$FAKE_TS_LICENSE" "$out" ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/curl"
+  printf '#!/bin/bash\ncase "$*" in *"rev-parse HEAD"*) printf "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n" ;; *archive*) tar -cf - -T /dev/null ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/git"
+  printf '#!/bin/bash\nfor a; do last=$a; done\ncase "$*" in *build:web*) mkdir -p "$last"; printf "web\\n" > "$last/index.html" ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/npm"
+  printf '#!/bin/bash\nout=; while (( $# )); do case $1 in -o) out=$2; shift 2 ;; *) shift ;; esac; done\nprintf "aihub\\n" > "$out"\n' > "$T0/dbh-bin/go"
+  chmod +x "$T0/dbh-bin/"*
+  mkdir -p "$DB2/tools/release/lib" "$DB2/apps/pf/scripts" "$DB2/apps/station/bundle" "$HOST"
+  cp "$LIBDIR/../../dev-build.sh" "$DB2/tools/" && cp "$LIBDIR/content-digest.mjs" "$LIBDIR/client-package-check.mjs" "$DB2/tools/release/lib/"
+  mkdir -p "$DB2/packages/contract/src" && cp "$LIBDIR/../../../packages/contract/src/release-order.mjs" "$DB2/packages/contract/src/"
+  printf 'a\n' > "$DB2/hostop.mjs"
+  printf 'import { writeFileSync } from "node:fs"; const i = process.argv.indexOf("--outfile"); writeFileSync(process.argv[i + 1], "pf\\n");\n' > "$DB2/apps/pf/scripts/build.mjs"
+  mkdir -p "$RT/node-v24.0.0-linux-x64/bin"
+  printf 'node\n' > "$RT/node-v24.0.0-linux-x64/bin/node"; chmod 755 "$RT/node-v24.0.0-linux-x64/bin/node"
+  printf 'license\n' > "$RT/node-v24.0.0-linux-x64/LICENSE"
+  tar -cJf "$T0/dbh-runtime.tar.xz" -C "$RT" node-v24.0.0-linux-x64
+  mkdir -p "$TS/tailscale_1.0.0_amd64"
+  printf 'ts\n' > "$TS/tailscale_1.0.0_amd64/tailscale"; printf 'tsd\n' > "$TS/tailscale_1.0.0_amd64/tailscaled"
+  tar -czf "$T0/dbh-ts.tgz" -C "$TS" tailscale_1.0.0_amd64
+  printf 'ts license\n' > "$T0/dbh-ts-license"
+  jq -n --arg s "$(sha256sum "$T0/dbh-runtime.tar.xz" | cut -d' ' -f1)" '{version:"24.0.0", sha256:{amd64:$s}}' > "$DB2/apps/station/bundle/runtime.json"
+  jq -n --arg a "$(sha256sum "$T0/dbh-ts.tgz" | cut -d' ' -f1)" --arg l "$(sha256sum "$T0/dbh-ts-license" | cut -d' ' -f1)" '{version:"1.0.0", sha256:{amd64:$a, license:$l}}' > "$DB2/apps/station/bundle/tailscale.json"
+  cat > "$DB2/apps/station/bundle/native-package.mjs" <<'JS'
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const arg = n => process.argv[process.argv.indexOf(n) + 1];
+const [out, version, os, arch] = [arg('--out'), arg('--version'), arg('--os'), arg('--arch')];
+const work = mkdtempSync(join(tmpdir(), 'fake-native-')), tree = join(work, 'tree'), commit = 'a'.repeat(40);
+mkdirSync(join(tree, 'bin'), { recursive: true });
+writeFileSync(join(tree, '.release.json'), JSON.stringify({ version, platform: `${os}/${arch}`, commit, minClient: '0.3.0' }) + '\n');
+writeFileSync(join(tree, 'bin/pf.mjs'), `const v = ${JSON.stringify(version)}, c = ${JSON.stringify(commit)};\n`);
+mkdirSync(out, { recursive: true });
+const file = `polyforge-host-${version}-${os}-${arch}.tar`;
+execFileSync('tar', ['--format=ustar', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '-cf', join(out, file), '-C', tree, '.']);
+writeFileSync(join(out, file + '.sha256'), `${createHash('sha256').update(readFileSync(join(out, file))).digest('hex')}  ${file}\n`);
+rmSync(work, { recursive: true, force: true });
+JS
+  for n in 18 19 20; do
+    v=0.3.0-dev.20261217.$n
+    f=$HOST/polyforge-host-$v-linux-amd64.tar
+    printf 'old\n' > "$f"
+    printf '%064d  %s\n' 0 "${f##*/}" > "$f.sha256"
+    printf '%064d  %s\n' 0 "${f##*/}" > "$f.content-digest"
+  done
+  out=$(env HOME="$HGH" PATH="$T0/dbh-bin:$PATH" FAKE_TS_TGZ="$T0/dbh-ts.tgz" FAKE_TS_LICENSE="$T0/dbh-ts-license" \
+    bash "$DB2/tools/dev-build.sh" host --os linux --arch amd64 --min-client 0.3.0 --base-version 0.3.0 \
+      --version 0.3.0-dev.20261217.21 --runtime-tarball "$T0/dbh-runtime.tar.xz" --hostop "$DB2/hostop.mjs" 2>&1) || { echo "$out"; exit 1; }
+  v21=polyforge-host-0.3.0-dev.20261217.21-linux-amd64.tar
+  test -f "$HOST/$v21" && test -f "$HOST/$v21.sha256" && test -f "$HOST/$v21.content-digest"
+  test ! -e "$HOST/polyforge-host-0.3.0-dev.20261217.18-linux-amd64.tar" &&
+  test ! -e "$HOST/polyforge-host-0.3.0-dev.20261217.18-linux-amd64.tar.sha256" &&
+  test ! -e "$HOST/polyforge-host-0.3.0-dev.20261217.18-linux-amd64.tar.content-digest" &&
+  test -f "$HOST/polyforge-host-0.3.0-dev.20261217.19-linux-amd64.tar" &&
+  [[ $(head -n 1 "$HOST/$v21.content-digest") == "$(node "$DB2/tools/release/lib/content-digest.mjs" native-host "$HOST/$v21")  $v21" ]]
+}
+ok 'dev-build.sh host：写 .content-digest 侧车，清理旧版本时连 .content-digest 一起删' dev_build_host_case "$T" "$LIB"
 ok '开发频道版本选择：读 index/manifest 当天最大 N 加 1，读不到从 1 起' node --test "$HERE/dev-channel-version.test.mjs"
 
 # ---------------------------------------------------------------- a throwaway signing key
@@ -266,6 +332,32 @@ eq 'latest_alias：test 频道没有别名路由' '' latest_alias dl/channels/te
 eq 'latest_alias：dev 频道 mac' "$DL_ORIGIN/channels/dev/mac/latest $DL_ORIGIN/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.dmg" latest_alias dl/channels/dev/mac/manifest.json Polyforge-0.3.0-dev.20261217.1-arm64.dmg
 eq 'latest_alias：release 的 android' "$DL_ORIGIN/channels/release/android/latest $DL_ORIGIN/channels/release/android/f.apk" latest_alias dl/channels/release/android/manifest.json f.apk
 no 'latest_alias：文件名不合规' latest_alias dl/channels/rc/mac/manifest.json '../x'
+# dev-publish content digests: sidecar reading, live contentDigest and the per-series selection (host is one group).
+DS=$T/devsel; mkdir -p "$DS/in"
+live_dev() {   # live_dev ROOT SERIES [DIGEST]: a dev manifest pointer carrying contentDigest when DIGEST is given
+  local root=$1 s=$2 d=${3:-} p
+  mkdir -p "$root/dl/channels/dev/$s"
+  if [[ -n $d ]]; then p=$(jq -cn --arg d "$d" '{schema:2, kind:"mac-app", channel:"dev", version:"0.3.0-dev.1", published:"2026-12-01T00:00:00Z", contentDigest:$d}' | base64 -w0)
+  else p=$(jq -cn '{schema:2, kind:"mac-app", channel:"dev", version:"0.3.0-dev.1", published:"2026-12-01T00:00:00Z"}' | base64 -w0); fi
+  printf '{"key":"dev-0000000000000000","payload":"%s","signature":"s"}\n' "$p" > "$root/dl/channels/dev/$s/manifest.json"
+}
+for f in $(dev_input_files 0.3.0-dev.20261217.7); do printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/in/$f.content-digest"; done
+eq 'dev_input_sidecar：读单行 <digest>  <file> 侧车' "$(printf 'a%.0s' {1..64})" dev_input_sidecar "$DS/in" Polyforge-0.3.0-dev.20261217.7-arm64.dmg
+rm "$DS/in/Polyforge-0.3.0-dev.20261217.7-linux-amd64.tar.gz.content-digest"
+no 'dev_input_sidecar：侧车缺了拒绝' dev_input_sidecar "$DS/in" Polyforge-0.3.0-dev.20261217.7-linux-amd64.tar.gz
+printf 'garbage\n' > "$DS/in/Polyforge-0.3.0-dev.20261217.7-linux-amd64.tar.gz.content-digest"
+no 'dev_input_sidecar：格式不对拒绝' dev_input_sidecar "$DS/in" Polyforge-0.3.0-dev.20261217.7-linux-amd64.tar.gz
+for f in $(dev_input_files 0.3.0-dev.20261217.7); do printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/in/$f.content-digest"; done
+for s in mac linux-client/linux-amd64 bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live" "$s" "$(printf 'a%.0s' {1..64})"; done
+eq 'dev_selected_series：内容全同 → 空（不发布）' '' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" mac "$(printf 'b%.0s' {1..64})"
+eq 'dev_selected_series：Mac 变化 → mac' 'mac' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" mac
+eq 'dev_selected_series：live 缺 contentDigest 视为有变化' 'mac' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" linux-client/linux-amd64 "$(printf 'b%.0s' {1..64})"
+eq 'dev_selected_series：Mac 缺摘要且 Linux 不同 → mac linux-client' 'mac linux-client' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" bundle/linux-arm64 "$(printf 'b%.0s' {1..64})"
+eq 'dev_selected_series：主机任一平台不同 → 主机整组 native-host' 'native-host mac linux-client' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
 ok 'dl-block.caddy 的 latest 路由与 latest_alias 认的系列一致' bash -c '
   got=$(grep -o "^	import latest [a-z]* [a-z/0-9-]*" "$1" | awk "{print \$3 \"/\" \$4}" | LC_ALL=C sort | tr "\n" " ")
@@ -945,6 +1037,7 @@ ok 'latest 固定地址：真 Caddy + 真 Caddyfile + pf-channel（302/no-cache/
 ok 'pf-channel-ssh 强制命令：允许清单与拒绝清单' bash "$HERE/channel/test-pf-channel-ssh.sh"
 ok 'envelope.mjs 单元测试（lib/envelope.mjs）' node --test "$HERE/envelope.test.mjs"
 ok 'native-envelope.mjs 单元测试（dev/rc/release 组合、tar 摘要与 stage 引用）' node --test "$HERE/native-envelope.test.mjs"
+ok 'content-digest.mjs 单元测试（主机/客户端/Mac 规范化、Mach-O 去签名与 CLI）' node --test "$HERE/content-digest.test.mjs"
 ok 'stage.mjs：bundle-envelope 原样上传、组件进 blobs、site builder 用本次 mac 信封生成主页；site 子命令只上传变了的主页文件；aihub/<arch> 带部署包（含拒绝情形）' \
   bash "$HERE/channel/stage-test.sh"
 ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest digest，镜像里与同次 Bundle 内置的 aihub 同一份字节（trust-chain.py --upload）' \
@@ -1627,7 +1720,10 @@ FK_RC=$(fk_run vr --resume package)
 ok '续跑：发布 worktree 不干净 → 拒绝' bash -c '[[ $1 != 0 ]] && grep -q "工作树不干净" "$2/vr.out"' _ "$FK_RC" "$FK"
 rm -f "$FKR/apps/untracked"
 mkdir -p "$FK/from"
-for f in $(dev_input_files 0.3.0-dev.20261217.90); do printf 'x\n' > "$FK/from/$f"; done
+for f in $(dev_input_files 0.3.0-dev.20261217.90); do
+  printf 'x\n' > "$FK/from/$f"
+  printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$FK/from/$f.content-digest"
+done
 echo 1 > "$FK/rc/stage"
 FK_RC=$(env RELEASE_SESSIONS="$FK/s-dp" RELEASE_RAW="$FK/r-dp" RELEASE_STATE_DIR="$FK/state" RELEASE_RUN_LOCK="$FK/lock" \
   RELEASE_WATCH_TICK=0.1 RELEASE_WATCH_GRACE=1 bash "$FKK/dev-release.sh" dev-publish --from "$FK/from" > "$FK/dp.out" 2>&1; echo $?)

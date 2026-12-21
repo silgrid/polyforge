@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # dev-release.sh: one Polyforge release, always the same steps in the same order (README.md), to one of the public
 # distribution channels release, rc and dev (DL_ORIGIN/channels/<channel>, --channel): one pipeline and one signing key
-# for all; only the target directory differs. dev-publish publishes the five dev-build inputs to channel dev.
+# for all; only the target directory differs. dev-publish publishes the changed series of its five dev-build inputs to
+# channel dev.
 # A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
 # (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
 # context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
@@ -24,9 +25,11 @@
 #           live page, upload only the changed site/ files, rehearse, publish-vm. Never signs or reads the private key,
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
-#   dev-publish only the five dev-build inputs in --from: sign, stage, rehearse, publish-vm, prune-vm on channel dev;
-#           no build, preflight or gates; version is read from the inputs and must be newer than the channel's.
-#   --from DIR  dev-publish: directory with the five files and their .sha256 sidecars
+#   dev-publish only the changed series of the five dev-build inputs in --from: sign, stage, rehearse, publish-vm,
+#           prune-vm on channel dev; no build, preflight or gates; version is read from the inputs and must be newer
+#           than the channel's. A fresh run (including --dry-run) refuses when no series differs from the live channel;
+#           --resume skips that refusal.
+#   --from DIR  dev-publish: directory with the five files and their .sha256 and .content-digest sidecars
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --min-client V      host, full (required): the oldest client release the host Bundles accept (.release.json
 #                       minClient); a client below it is told to update first
@@ -161,6 +164,10 @@ if [[ $MODE == dev-publish ]]; then
     die "--from 的版本必须是开发版本 X.Y.Z-dev.YYYYMMDD.N（得到 '$VERSION'）"
   [[ -n $DEV_RESUMED_VERSION && $DEV_RESUMED_VERSION == "$VERSION" ]] ||
     dev_version_newer "$MIRROR_ROOT" "$VERSION" || die "版本 $VERSION 不比开发频道已有版本新"
+  if [[ -z $RESUME ]]; then
+    selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
+    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client 均与线上一致），拒绝发布'
+  fi
 fi
 if [[ $MODE == client || $MODE == site || $MODE == dev-publish ]]; then
   [[ -z $MIN_CLIENT ]] || die "--min-client 只用于 host 和 full（主机 Bundle 的 minClient）"

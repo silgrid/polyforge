@@ -440,10 +440,31 @@ dev_input_files() {
   for p in linux-amd64 linux-arm64 darwin-arm64; do printf 'polyforge-host-%s-%s.tar\n' "$v" "$p"; done
   printf 'Polyforge-%s-arm64.dmg\nPolyforge-%s-linux-amd64.tar.gz\n' "$v" "$v"
 }
-# dev_input_check DIR VERSION: the five files exist, are regular, and each has a one-line "<sha>  <name>" sidecar
-# whose digest matches the file.
+# dev_input_sidecar DIR FILE: the content digest in DIR/FILE.content-digest (one line "<64 hex>  FILE").
+dev_input_sidecar() {
+  local dir=$1 f=$2 sidecar line digest
+  sidecar=$dir/$f.content-digest
+  [[ -f $sidecar && ! -L $sidecar ]] || { echo "缺少 $f.content-digest（$dir）" >&2; return 1; }
+  [[ $(grep -c . "$sidecar") == 1 ]] || { echo "$f.content-digest 必须恰好一行" >&2; return 1; }
+  line=$(head -n 1 "$sidecar")
+  digest=${line%%  *}
+  [[ $line == "$digest  $f" && $digest =~ ^[0-9a-f]{64}$ ]] || { echo "$f.content-digest 格式不对（要 <64 位小写 hex>  $f）" >&2; return 1; }
+  printf '%s\n' "$digest"
+}
+# dev_content_digest FILE: the content digest of one dev-publish input, recomputed from its bytes.
+dev_content_digest() {
+  local f=$1 name=${1##*/}
+  case $name in
+    polyforge-host-*.tar) node "$LIB/content-digest.mjs" native-host "$f" ;;
+    Polyforge-*.dmg) node "$LIB/content-digest.mjs" mac-app "$f" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" ;;
+    Polyforge-*.tar.gz) node "$LIB/content-digest.mjs" linux-client "$f" ;;
+    *) echo "未知的 dev-publish 输入类型：$f" >&2; return 1 ;;
+  esac
+}
+# dev_input_check DIR VERSION: the five files exist, are regular, and each has one-line .sha256 and .content-digest
+# sidecars; .sha256 matches the file and .content-digest matches the digest recomputed from the file.
 dev_input_check() {
-  local dir=$1 v=$2 f sha line
+  local dir=$1 v=$2 f sha line want got
   for f in $(dev_input_files "$v"); do
     [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
     [[ -f $dir/$f.sha256 && ! -L $dir/$f.sha256 ]] || { echo "缺少 $f.sha256（$dir）" >&2; return 1; }
@@ -451,7 +472,41 @@ dev_input_check() {
     line=$(head -n 1 "$dir/$f.sha256")
     [[ $line == "$sha  $f" ]] || { echo "$f.sha256 与文件不符" >&2; return 1; }
     [[ $(grep -c . "$dir/$f.sha256") == 1 ]] || { echo "$f.sha256 必须恰好一行" >&2; return 1; }
+    want=$(dev_input_sidecar "$dir" "$f") || return 1
+    got=$(dev_content_digest "$dir/$f") || { echo "$f 算不出内容摘要" >&2; return 1; }
+    [[ $got == "$want" ]] || { echo "$f.content-digest 与重算的内容摘要不符" >&2; return 1; }
   done
+}
+# dev_live_content_digest ROOT SERIES: the contentDigest in ROOT/dl/channels/dev/SERIES/manifest.json's payload;
+# empty when the channel has no live manifest for the series or its payload carries no contentDigest.
+dev_live_content_digest() {
+  local root=$1 series=$2 pointer payload digest
+  pointer=$root/dl/channels/dev/$series/manifest.json
+  [[ -e $pointer ]] || return 0
+  payload=$(jq -er .payload "$pointer" 2> /dev/null) || { echo "$pointer 读不了" >&2; return 1; }
+  payload=$(base64 -d <<< "$payload" 2> /dev/null) || { echo "$pointer 的 payload 不是 base64" >&2; return 1; }
+  digest=$(jq -r '.contentDigest // empty' <<< "$payload" 2> /dev/null) || { echo "$pointer 的 payload 不是 JSON" >&2; return 1; }
+  [[ -z $digest || $digest =~ ^[0-9a-f]{64}$ ]] || { echo "$pointer 的 contentDigest 格式不对" >&2; return 1; }
+  [[ -z $digest ]] || printf '%s\n' "$digest"
+}
+# dev_selected_series DIR VERSION ROOT: the dev-publish series whose content differs from the live dev channel of ROOT
+# (native-host once for all three platforms, mac, linux-client); a live series without contentDigest counts as changed.
+dev_selected_series() {
+  local dir=$1 v=$2 root=$3 f digest old picked=''
+  for f in "${PLATFORMS[@]}"; do
+    digest=$(dev_input_sidecar "$dir" "polyforge-host-$v-$f.tar") || return 1
+    old=$(dev_live_content_digest "$root" "bundle/$f") || return 1
+    [[ -n $old && $old == "$digest" ]] || picked='native-host'
+  done
+  f=Polyforge-$v-arm64.dmg
+  digest=$(dev_input_sidecar "$dir" "$f") || return 1
+  old=$(dev_live_content_digest "$root" mac) || return 1
+  [[ -n $old && $old == "$digest" ]] || picked+=' mac'
+  f=Polyforge-$v-linux-amd64.tar.gz
+  digest=$(dev_input_sidecar "$dir" "$f") || return 1
+  old=$(dev_live_content_digest "$root" linux-client/linux-amd64) || return 1
+  [[ -n $old && $old == "$digest" ]] || picked+=' linux-client'
+  printf '%s\n' "${picked# }"
 }
 # dev_mac_min_macos DMG: the Mac app's LSMinimumSystemVersion from the DMG's Polyforge Dev.app Info.plist.
 dev_mac_min_macos() {

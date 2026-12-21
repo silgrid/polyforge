@@ -317,27 +317,63 @@ printf '{"version":"%s","platform":"linux/amd64","commit":"%s","minClient":"0.3.
 DEV_TAR=$T/polyforge-host-$DEV_V-linux-amd64.tar
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$T/devhost" -cf "$DEV_TAR" .release.json
 DEV_SHA=$(sha256sum "$DEV_TAR" | cut -d' ' -f1)
+DEV_CD=$(printf 'd%.0s' {1..64})
 node "$KIT/native-envelope.mjs" sign --tar "$DEV_TAR" --channel dev --version "$DEV_V" --platform linux/amd64 \
-  --min-client 0.3.0-rc.4 --public-key "$T/pub.pem" --sha256 "$DEV_SHA" --published 2026-12-02T00:00:00Z \
-  --out "$T/dev-manifest.json" < "$T/key.pem"
-jq -n --arg v "$DEV_V" --arg d "$DEV_DMG" --arg l "$DEV_LINUX" --arg t "$DEV_TAR" --arg e "$T/dev-manifest.json" \
+  --min-client 0.3.0-rc.4 --public-key "$T/pub.pem" --sha256 "$DEV_SHA" --content-digest "$DEV_CD" \
+  --published 2026-12-02T00:00:00Z --out "$T/dev-manifest.json" < "$T/key.pem"
+jq -n --arg v "$DEV_V" --arg d "$DEV_DMG" --arg l "$DEV_LINUX" --arg t "$DEV_TAR" --arg e "$T/dev-manifest.json" --arg cd "$DEV_CD" \
   '{channel: "dev", version: $v, items: [
-    {kind: "mac-app", file: $d, name: "Polyforge-\($v)-arm64.dmg", payload: {arch: "arm64", minMacOS: "13.0", signing: "adhoc"}},
-    {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-\($v)-linux-amd64.tar.gz", payload: {}},
-    {kind: "native-host", platform: "linux/amd64", minClient: "0.3.0-rc.4", file: $t, envelope: $e}]}' > "$T/items-dev.json"
+    {kind: "mac-app", file: $d, name: "Polyforge-\($v)-arm64.dmg", contentDigest: $cd, payload: {arch: "arm64", minMacOS: "13.0", signing: "adhoc"}},
+    {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-\($v)-linux-amd64.tar.gz", contentDigest: $cd, payload: {}},
+    {kind: "native-host", platform: "linux/amd64", minClient: "0.3.0-rc.4", contentDigest: $cd, file: $t, envelope: $e}]}' > "$T/items-dev.json"
 ok 'dev：mac-app 只发 DMG、linux-client、native-host 成功（无 site builder）' bash -c '
   node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-dev-0-3-0-dev-20261217-1 \
     --envelope "$5" --key-name dev --public-key "$6" --published 2026-12-02T00:00:00Z < "$7" &&
-  jq -e --arg f "Polyforge-0.3.0-dev.20261217.1-arm64.dmg" ".file == \$f and (has(\"dmg\") | not) and .size > 0 and (.sha256 | length) == 64" \
+  jq -e --arg f "Polyforge-0.3.0-dev.20261217.1-arm64.dmg" --arg cd "$8" ".file == \$f and (has(\"dmg\") | not) and .size > 0 and (.sha256 | length) == 64 and .contentDigest == \$cd" \
     "$4/payloads/mac-manifest-0.3.0-dev.20261217.1.json" &&
   test -f "$4/upload/files/dl/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.dmg" &&
-  jq -e ".platform == \"linux/amd64\" and .file == \"Polyforge-0.3.0-dev.20261217.1-linux-amd64.tar.gz\"" \
+  jq -e --arg cd "$8" ".platform == \"linux/amd64\" and .file == \"Polyforge-0.3.0-dev.20261217.1-linux-amd64.tar.gz\" and .contentDigest == \$cd" \
     "$4/payloads/linux-client-linux-amd64-manifest-0.3.0-dev.20261217.1.json" &&
-  jq -e ".kind == \"native-host\" and .channel == \"dev\" and .minClient == \"0.3.0-rc.4\"" \
+  jq -e --arg cd "$8" ".kind == \"native-host\" and .channel == \"dev\" and .minClient == \"0.3.0-rc.4\" and .contentDigest == \$cd" \
     "$4/payloads/bundle-linux-amd64-manifest-0.3.0-dev.20261217.1.json" &&
   test ! -e "$4/upload/files/site/index.html"' \
-  _ "$STAGE_MJS" "$T/items-dev.json" "$T/mirror-dev" "$T/o-dev" "$ENV" "$T/pub.pem" "$T/key.pem"
-jq -n --arg m "$T/mac.zip" --arg v "$DEV_V" '{channel:"dev",version:$v,items:[{kind:"mac-app",file:$m,name:"Polyforge-\($v)-arm64.zip",payload:{arch:"arm64"}}]}' > "$T/items-dev-zip.json"
+  _ "$STAGE_MJS" "$T/items-dev.json" "$T/mirror-dev" "$T/o-dev" "$ENV" "$T/pub.pem" "$T/key.pem" "$DEV_CD"
+for jq_expr in 'del(.items[0].contentDigest)' '.items[0].contentDigest = "bad"' '.items[1].contentDigest = "bad"' \
+  '.items[2].contentDigest = "bad"' 'del(.items[2].contentDigest)'; do
+  jq "$jq_expr" "$T/items-dev.json" > "$T/items-dev-bad.json"
+  refuses "dev：条目 contentDigest 缺失或格式不对（$jq_expr）→ 拒绝" 'contentDigest' \
+    node "$STAGE_MJS" build --input "$T/items-dev-bad.json" --mirror "$T/mirror-dev-bad" --out "$T/o-dev-bad" \
+      --run 20261202T000000Z-dev-0-3-0-dev-20261217-1 --envelope "$ENV" --key-name dev --public-key "$T/pub.pem" \
+      --published 2026-12-02T00:00:00Z < "$T/key.pem"
+  rm -rf "$T/o-dev-bad"
+done
+jq '.items[0].payload.contentDigest = "x"' "$T/items-dev.json" > "$T/items-dev-extra.json"
+refuses 'dev：payload 自带 contentDigest → 拒绝（由 stage 写）' 'payload field contentDigest is set by stage' \
+  node "$STAGE_MJS" build --input "$T/items-dev-extra.json" --mirror "$T/mirror-dev-extra" --out "$T/o-dev-extra" \
+    --run 20261202T000000Z-dev-0-3-0-dev-20261217-1 --envelope "$ENV" --key-name dev --public-key "$T/pub.pem" \
+    --published 2026-12-02T00:00:00Z < "$T/key.pem"
+jq '.items[2].contentDigest = ("e" * 64)' "$T/items-dev.json" > "$T/items-dev-mismatch.json"
+refuses 'dev：native-host item 的 contentDigest 与预签信封不一致 → 拒绝' 'native-host contentDigest mismatch' \
+  node "$STAGE_MJS" build --input "$T/items-dev-mismatch.json" --mirror "$T/mirror-dev-mm" --out "$T/o-dev-mm" \
+    --run 20261202T000000Z-dev-0-3-0-dev-20261217-1 --envelope "$ENV" --key-name dev --public-key "$T/pub.pem" \
+    --published 2026-12-02T00:00:00Z < "$T/key.pem"
+jq -n --arg l "$T/linux.tar.gz" --arg cd "$DEV_CD" '{channel: "dev", version: "0.3.0-dev.20261217.2", items: [
+  {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-0.3.0-dev.20261217.2-linux-amd64.tar.gz", contentDigest: $cd, payload: {}}]}' > "$T/items-dev-part.json"
+ok 'dev 部分系列 stage：只写选中系列的 manifest/指针，index 前进、未选系列 live 保持旧版本、retained 按系列重算' bash -c '
+  set -e
+  M=$1/devmirror
+  mkdir -p "$M/incoming"
+  cp -a "$2/upload" "$M/incoming/20261202T000000Z-dev-0-3-0-dev-20261217-1"
+  PF_CHANNEL_ROOT=$M python3 -I "$3" promote 20261202T000000Z-dev-0-3-0-dev-20261217-1 --confirm 0.3.0-dev.20261217.1 > /dev/null
+  node "$4" build --input "$5" --mirror "$M" --out "$1/o-dev-part" --run 20261202T000002Z-dev-0-3-0-dev-20261217-2 \
+    --envelope "$6" --key-name dev --public-key "$7" --published 2026-12-02T00:00:02Z < "$8"
+  jq -e --argjson live "{\"bundle/linux-amd64\":\"0.3.0-dev.20261217.1\",\"mac\":\"0.3.0-dev.20261217.1\",\"linux-client/linux-amd64\":\"0.3.0-dev.20261217.2\"}" \
+    ".version == \"0.3.0-dev.20261217.2\" and .live == \$live and .retained[\"mac\"] == [\"0.3.0-dev.20261217.1\"] and .retained[\"linux-client/linux-amd64\"] == [\"0.3.0-dev.20261217.2\",\"0.3.0-dev.20261217.1\"]" "$1/o-dev-part/plan.json"
+  test -f "$1/o-dev-part/upload/files/dl/channels/dev/linux-client/linux-amd64/manifest.json"
+  test ! -e "$1/o-dev-part/upload/files/dl/channels/dev/mac/manifest.json"
+  test ! -e "$1/o-dev-part/upload/files/dl/channels/dev/mac/Polyforge-0.3.0-dev.20261217.2-arm64.dmg"' \
+  _ "$T" "$T/o-dev" "$PF_CHANNEL" "$STAGE_MJS" "$T/items-dev-part.json" "$ENV" "$T/pub.pem" "$T/key.pem"
+jq -n --arg m "$T/mac.zip" --arg v "$DEV_V" --arg cd "$DEV_CD" '{channel:"dev",version:$v,items:[{kind:"mac-app",file:$m,name:"Polyforge-\($v)-arm64.zip",contentDigest:$cd,payload:{arch:"arm64"}}]}' > "$T/items-dev-zip.json"
 refuses 'dev：mac-app 发 zip → 拒绝' 'dev mac-app file must be a dmg' build "$T/o-dev-zip" "$T/items-dev-zip.json"
 refuses 'stage.mjs site：dev 频道没有主页 → 拒绝' 'channel dev has no home page' \
   node "$STAGE_MJS" site --mirror "$M" --channel dev --out "$T/s-dev" --run 20261202T000001Z-dev-site \

@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { canonicalJson, hostTarDigest, linuxClientDigest, macAppDigest, machoCodePrefix } from '../lib/content-digest.mjs';
+
+const cli = fileURLToPath(new URL('../lib/content-digest.mjs', import.meta.url));
+const hex64 = /^[0-9a-f]{64}$/;
+
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-content-digest-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function put(root, path, data, mode = 0o644) {
+  const full = join(root, path);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, data);
+  chmodSync(full, mode);
+  return full;
+}
+
+function makeDir(root, path) {
+  const full = join(root, path);
+  mkdirSync(full, { recursive: true });
+  chmodSync(full, 0o755);
+  return full;
+}
+
+function tarOf(work, root, out, { order, mtime = '@0', owner = '0' } = {}) {
+  const names = order ?? ['.'];
+  execFileSync('tar', ['--format=ustar', `--mtime=${mtime}`, `--owner=${owner}`, `--group=${owner}`, '--numeric-owner',
+    '-cf', out, '-C', root, ...names], { env: { ...process.env, LC_ALL: 'C' } });
+  return out;
+}
+
+function hostTree(root, { version = '0.3.0-dev.20261221.1', commit = 'a'.repeat(40), minClient = '0.3.0', data = 'hello\n',
+  mode = 0o644, linkTarget = 'data.txt' } = {}) {
+  put(root, '.release.json', `${JSON.stringify({ version, platform: 'linux/amd64', commit, minClient })}\n`);
+  put(root, 'bin/pf.mjs', `const version = ${JSON.stringify(version)}; const commit = ${JSON.stringify(commit)};\n`);
+  put(root, 'station/station.mjs', `const v = ${JSON.stringify(version)}, c = ${JSON.stringify(commit)};\n`);
+  put(root, 'data.txt', data, mode);
+  symlinkSync(linkTarget, join(root, 'link'));
+  return root;
+}
+
+test('host tar digest ignores tar order, mtime, owners, version and commit literals', t => {
+  const root = temp(t);
+  const treeA = makeDir(root, 'a');
+  makeDir(treeA, 'bin'); makeDir(treeA, 'station');
+  hostTree(treeA, { version: '0.3.0-dev.20261221.1', commit: 'a'.repeat(40) });
+  const treeB = makeDir(root, 'b');
+  makeDir(treeB, 'bin'); makeDir(treeB, 'station');
+  hostTree(treeB, { version: '0.3.0-dev.20261221.2', commit: 'b'.repeat(40) });
+  makeDir(root, 'out');
+  const orderA = ['.release.json', 'bin', 'bin/pf.mjs', 'station', 'station/station.mjs', 'data.txt', 'link'];
+  const orderB = ['link', 'data.txt', 'station/station.mjs', 'station', 'bin/pf.mjs', 'bin', '.release.json'];
+  const tarA = tarOf(root, treeA, join(root, 'out/a.tar'), { order: orderA, mtime: '@1000', owner: '0' });
+  const tarB = tarOf(root, treeB, join(root, 'out/b.tar'), { order: orderB, mtime: '@2000', owner: '7' });
+  assert.notEqual(readFileSync(tarA).length, 0);
+  const digest = hostTarDigest(tarA);
+  assert.match(digest, hex64);
+  assert.equal(hostTarDigest(tarB), digest);
+});
+
+test('host tar digest tracks content, release metadata, permissions and symlink targets', t => {
+  const root = temp(t);
+  makeDir(root, 'out');
+  const build = (name, options) => {
+    const tree = makeDir(root, name);
+    makeDir(tree, 'bin'); makeDir(tree, 'station');
+    hostTree(tree, options);
+    return hostTarDigest(tarOf(root, tree, join(root, 'out', `${name}.tar`), {
+      order: ['.release.json', 'bin', 'bin/pf.mjs', 'station', 'station/station.mjs', 'data.txt', 'link'],
+    }));
+  };
+  const base = build('base', {});
+  assert.notEqual(build('min-client', { minClient: '0.3.1' }), base);
+  assert.notEqual(build('data', { data: 'changed\n' }), base);
+  assert.notEqual(build('mode', { mode: 0o755 }), base);
+  assert.notEqual(build('link', { linkTarget: 'other.txt' }), base);
+});
+
+function linuxTree(root, { version = '0.3.0-dev.20261221.1', extra = '' } = {}) {
+  makeDir(root, '0.3.0-dev/resources');
+  put(root, '0.3.0-dev/resources/app.asar', `asar bytes ${extra}\n`);
+  put(root, '0.3.0-dev/resources/release.json', `${JSON.stringify({ version, ...(extra ? { extra } : {}) })}\n`);
+  put(root, '0.3.0-dev/polyforge-client', '#!/bin/sh\nexit 0\n', 0o755);
+  symlinkSync('polyforge-client', join(root, '0.3.0-dev/polyforge-client-link'));
+  return root;
+}
+
+test('linux client digest ignores order, mtime and release version, and tracks app content', t => {
+  const root = temp(t);
+  makeDir(root, 'out');
+  const build = (name, options, { order, mtime }) => {
+    const tree = makeDir(root, name);
+    linuxTree(tree, options);
+    const tar = join(root, 'out', `${name}.tar`);
+    tarOf(root, tree, tar, { order, mtime });
+    const gz = `${tar}.gz`;
+    execFileSync('bash', ['-c', 'gzip -n -c "$1" > "$2"', '_', tar, gz]);
+    return gz;
+  };
+  const orderA = ['0.3.0-dev', '0.3.0-dev/resources', '0.3.0-dev/resources/app.asar', '0.3.0-dev/resources/release.json',
+    '0.3.0-dev/polyforge-client', '0.3.0-dev/polyforge-client-link'];
+  const orderB = ['0.3.0-dev/polyforge-client-link', '0.3.0-dev/polyforge-client', '0.3.0-dev/resources/release.json',
+    '0.3.0-dev/resources/app.asar', '0.3.0-dev/resources', '0.3.0-dev'];
+  const a = linuxClientDigest(build('a', { version: '0.3.0-dev.20261221.1' }, { order: orderA, mtime: '@1000' }));
+  const b = linuxClientDigest(build('b', { version: '0.3.0-dev.20261221.2' }, { order: orderB, mtime: '@2000' }));
+  assert.match(a, hex64);
+  assert.equal(a, b);
+  const c = linuxClientDigest(build('c', { version: '0.3.0-dev.20261221.2', extra: 'x' }, { order: orderA, mtime: '@1000' }));
+  assert.notEqual(c, a);
+});
+
+function fakeDmgTools(root) {
+  const dir = makeDir(root, 'dmgtools');
+  put(dir, 'dmg', '#!/bin/sh\ncp "$2" "$3"\n', 0o755);
+  put(dir, 'hfsplus', '#!/bin/sh\nimage=$2; for last; do :; done\ntar -xf "$image" -C "$last"\n', 0o755);
+  return dir;
+}
+
+function macho(prefixByte, tail) {
+  const head = Buffer.alloc(64, 0);
+  head.writeUInt32LE(0xfeedfacf, 0);
+  head.writeUInt32LE(1, 16);
+  head.writeUInt32LE(0x1d, 32);
+  head.writeUInt32LE(16, 36);
+  head.writeUInt32LE(64, 40);
+  head.writeUInt32LE(tail.length, 44);
+  head[10] = prefixByte;
+  return Buffer.concat([head, Buffer.from(tail)]);
+}
+
+function macTree(root, { version = '0.3.0-dev.20261221.1', extra = '', code = 'v1', machoByte = 1, machoTail = 'sig-a' } = {}) {
+  const app = 'Polyforge Dev.app';
+  makeDir(root, `${app}/Contents/MacOS`);
+  makeDir(root, `${app}/Contents/Resources`);
+  makeDir(root, `${app}/Contents/_CodeSignature`);
+  put(root, `${app}/Contents/Info.plist`, '<plist><dict><key>LSMinimumSystemVersion</key><string>13.0</string></dict></plist>\n');
+  put(root, `${app}/Contents/Resources/app.asar`, 'asar bytes\n');
+  put(root, `${app}/Contents/Resources/release.json`, `${JSON.stringify({ version, ...(extra ? { extra } : {}) })}\n`);
+  put(root, `${app}/Contents/Resources/link`, 'target');
+  symlinkSync('link', join(root, `${app}/Contents/Resources/link2`));
+  put(root, `${app}/Contents/_CodeSignature/CodeResources`, `${code}\n`);
+  put(root, `${app}/Contents/MacOS/Polyforge Dev`, macho(machoByte, machoTail), 0o755);
+  return root;
+}
+
+function dmgOf(root, tree, out, order) {
+  const app = 'Polyforge Dev.app';
+  return tarOf(root, tree, out, { order: order ?? [app], mtime: '@1000' });
+}
+
+test('mac app digest drops HFS+ noise, CodeResources, release version and Mach-O signature tail', t => {
+  const root = temp(t);
+  const tools = fakeDmgTools(root);
+  makeDir(root, 'out');
+  const orderA = ['Polyforge Dev.app', 'Polyforge Dev.app/Contents', 'Polyforge Dev.app/Contents/Info.plist',
+    'Polyforge Dev.app/Contents/MacOS', 'Polyforge Dev.app/Contents/MacOS/Polyforge Dev',
+    'Polyforge Dev.app/Contents/Resources', 'Polyforge Dev.app/Contents/Resources/app.asar',
+    'Polyforge Dev.app/Contents/Resources/release.json', 'Polyforge Dev.app/Contents/Resources/link',
+    'Polyforge Dev.app/Contents/Resources/link2', 'Polyforge Dev.app/Contents/_CodeSignature',
+    'Polyforge Dev.app/Contents/_CodeSignature/CodeResources'];
+  const build = (name, opts, { order = orderA, mtime = '@1000' } = {}) => {
+    const tree = makeDir(root, name);
+    macTree(tree, opts);
+    const dmg = join(root, 'out', `${name}.dmg`);
+    tarOf(root, tree, dmg, { order, mtime });
+    return macAppDigest(dmg, { dmgTools: tools });
+  };
+  const a = build('a', { version: '0.3.0-dev.20261221.1', code: 'v1', machoTail: 'sig-a' });
+  const b = build('b', { version: '0.3.0-dev.20261221.2', code: 'v2', machoTail: 'sig-b' },
+    { order: [...orderA].reverse(), mtime: '@2000' });
+  assert.match(a, hex64);
+  assert.equal(a, b);
+  assert.notEqual(build('release-key', { extra: 'x' }), a);
+  assert.notEqual(build('macho-code', { machoByte: 2 }), a);
+  assert.equal(build('code-resources-only', { code: 'other' }), a);
+});
+
+test('Mach-O prefix strips the code signature of fat binaries too', () => {
+  const sliceA = macho(1, 'tail-a');
+  const sliceB = macho(1, 'tail-b');
+  const fat = slice => {
+    const header = Buffer.alloc(28);
+    header.writeUInt32BE(0xcafebabe, 0);
+    header.writeUInt32BE(1, 4);
+    header.writeUInt32BE(0x0100000c, 8);
+    header.writeUInt32BE(0, 12);
+    header.writeUInt32BE(28, 16);
+    header.writeUInt32BE(slice.length, 20);
+    header.writeUInt32BE(12, 24);
+    return Buffer.concat([header, slice]);
+  };
+  assert.deepEqual(machoCodePrefix(fat(sliceA)), machoCodePrefix(fat(sliceB)));
+  assert.notDeepEqual(machoCodePrefix(fat(sliceA)), machoCodePrefix(fat(macho(2, 'tail-a'))));
+});
+
+test('CLI prints the digest, overlaps the module API and refuses bad input', t => {
+  const root = temp(t);
+  const tree = makeDir(root, 'tree');
+  makeDir(tree, 'bin'); makeDir(tree, 'station');
+  hostTree(tree);
+  makeDir(root, 'out');
+  const tar = tarOf(root, tree, join(root, 'out/host.tar'), { order: ['.release.json', 'bin', 'bin/pf.mjs', 'station', 'station/station.mjs', 'data.txt', 'link'] });
+  const run = args => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+  const ok = run(['native-host', tar]);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout, `${hostTarDigest(tar)}\n`);
+  assert.equal(run([]).status, 2);
+  assert.equal(run(['unknown', tar]).status, 2);
+  const bad = run(['native-host', join(root, 'missing.tar')]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /content-digest:/);
+  assert.equal(canonicalJson({ b: 1, a: [{ d: 2, c: 3 }] }), '{"a":[{"c":3,"d":2}],"b":1}');
+});

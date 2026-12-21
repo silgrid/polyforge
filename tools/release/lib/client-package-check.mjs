@@ -13,11 +13,13 @@ const isNative = name => /\.node$/i.test(name);
 const posix = path => path.split(sep).join('/');
 const message = error => error instanceof Error ? error.message : String(error);
 
-function walk(root, base = root, out = []) {
+export function walk(root, base = root, out = [], includeDirs = false) {
   for (const name of readdirSync(root)) {
     const path = join(root, name), st = lstatSync(path);
-    if (st.isDirectory()) walk(path, base, out);
-    else out.push(posix(relative(base, path)));
+    if (st.isDirectory()) {
+      if (includeDirs) out.push(posix(relative(base, path)));
+      walk(path, base, out, includeDirs);
+    } else out.push(posix(relative(base, path)));
   }
   return out.sort();
 }
@@ -62,7 +64,7 @@ function asarEntries(file) {
   } finally { closeSync(fd); }
 }
 
-function extractDmg(dmg, tools, work) {
+export function extractDmg(dmg, tools, work) {
   const root = join(work, 'root');
   mkdirSync(root);
   if (process.platform === 'darwin') {

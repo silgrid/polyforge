@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# dev-publish end to end against a fake VM: the five input files and their .sha256 sidecars, the version read from
-# them, native-envelope signing (read minClient from the tar), stage.mjs signing the Mac/Linux envelopes,
-# install-mac-dev.sh rendering, the full stage -> rehearse -> publish-vm -> prune-vm pipeline on channel dev, and no
-# release state.
+# dev-publish end to end against a fake VM: the five input files with their .sha256 and .content-digest sidecars,
+# the version read from them, content-based series selection (host group / Mac / Linux), native-envelope signing
+# (minClient from the tar, content digest from the sidecar), stage.mjs signing the Mac/Linux envelopes,
+# install-mac-dev.sh rendered only with the Mac series, the full stage -> rehearse -> publish-vm -> prune-vm pipeline
+# on channel dev, the all-unchanged refusal and no release state.
 # Throwaway key, temp config, temp mirror/VM: no network, no real key, no real channel.
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -16,6 +17,16 @@ rc_is() { local n=$1 want=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$?
   if [[ $rc == "$want" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 rc=%s 得 %s\n' "$n" "$want" "$rc"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
 blocked() { local n=$1 pattern=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$?
   if [[ $rc == 1 ]] && grep -Eq -- "$pattern" "$T/out"; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 rc=1 且匹配 %s（实际 rc=%s）\n' "$n" "$pattern" "$rc"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
+write_content_digest() {   # write_content_digest DIR FILE: rewrite FILE.content-digest from the file's bytes
+  local dir=$1 f=$2 d
+  case $f in
+    polyforge-host-*.tar) d=$(node "$KITDIR/lib/content-digest.mjs" native-host "$dir/$f") ;;
+    Polyforge-*.dmg) d=$(node "$KITDIR/lib/content-digest.mjs" mac-app "$dir/$f" --dmg-tools "$T/dmgtools") ;;
+    Polyforge-*.tar.gz) d=$(node "$KITDIR/lib/content-digest.mjs" linux-client "$dir/$f") ;;
+    *) echo "unknown fixture $f" >&2; return 1 ;;
+  esac
+  printf '%s  %s\n' "$d" "$f" > "$dir/$f.content-digest"
+}
 repack_file() {   # repack_file DIR VERSION linux|mac ASAR_ENTRY...
   local dir=$1 v=$2 kind=$3 tmp; shift 3; tmp=$(mktemp -d)
   node "$HERE/asar-fixture.mjs" ${TRUNCATE:+--truncate} "$tmp/app.asar" "$@"
@@ -23,12 +34,14 @@ repack_file() {   # repack_file DIR VERSION linux|mac ASAR_ENTRY...
     mkdir -p "$tmp/vol/0.3.0-dev/resources"; cp "$tmp/app.asar" "$tmp/vol/0.3.0-dev/resources/app.asar"
     tar -czf "$dir/Polyforge-$v-linux-amd64.tar.gz" -C "$tmp/vol" 0.3.0-dev
     (cd "$dir" && sha256sum "Polyforge-$v-linux-amd64.tar.gz") > "$dir/Polyforge-$v-linux-amd64.tar.gz.sha256"
+    write_content_digest "$dir" "Polyforge-$v-linux-amd64.tar.gz"
   else
     mkdir -p "$tmp/vol/Polyforge Dev.app/Contents/Resources"
     info_plist > "$tmp/vol/Polyforge Dev.app/Contents/Info.plist"
     cp "$tmp/app.asar" "$tmp/vol/Polyforge Dev.app/Contents/Resources/app.asar"
     tar -cf "$dir/Polyforge-$v-arm64.dmg" -C "$tmp/vol" "Polyforge Dev.app"
     (cd "$dir" && sha256sum "Polyforge-$v-arm64.dmg") > "$dir/Polyforge-$v-arm64.dmg.sha256"
+    write_content_digest "$dir" "Polyforge-$v-arm64.dmg"
   fi
   rm -rf "$tmp"
 }
@@ -125,38 +138,55 @@ info_plist() {
 PLIST
 }
 
-make_input() {   # make_input DIR VERSION
-  local dir=$1 v=$2 p os arch tmp
-  rm -rf "$dir"; mkdir -p "$dir"
+make_host() {   # make_host DIR VERSION SEED
+  local dir=$1 v=$2 seed=$3 p os arch tmp f
   for p in linux-amd64 linux-arm64 darwin-arm64; do
     os=${p%-*}; arch=${p#*-}
     tmp=$(mktemp -d)
     printf '{"version":"%s","platform":"%s/%s","commit":"%s","minClient":"0.3.0-rc.5"}\n' \
       "$v" "$os" "$arch" "$(printf 'a%.0s' {1..40})" > "$tmp/.release.json"
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$tmp" -cf "$dir/polyforge-host-$v-$p.tar" .release.json
+    printf '%s\n' "$seed" > "$tmp/variant-$seed.txt"
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$tmp" \
+      -cf "$dir/polyforge-host-$v-$p.tar" .release.json "variant-$seed.txt"
     rm -rf "$tmp"
-    (cd "$dir" && sha256sum "polyforge-host-$v-$p.tar") > "$dir/polyforge-host-$v-$p.tar.sha256"
+    f=polyforge-host-$v-$p.tar
+    (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
+    write_content_digest "$dir" "$f"
   done
-  write_client_archives "$dir" "$v"
 }
-write_client_archives() {   # write_client_archives DIR VERSION [ASAR_ENTRY...]
-  local dir=$1 v=$2 tmp
-  shift 2
-  local entries=("$@"); [[ ${#entries[@]} -gt 0 ]] || entries=(out/main/index.js out/main/ssh-session-test.js)
-  node "$HERE/asar-fixture.mjs" "$dir/app.asar" "${entries[@]}"
+make_linux() {   # make_linux DIR VERSION SEED
+  local dir=$1 v=$2 seed=$3 tmp f
+  f=Polyforge-$v-linux-amd64.tar.gz
+  node "$HERE/asar-fixture.mjs" "$dir/app.asar" out/main/index.js "out/main/variant-$seed.js"
   tmp=$(mktemp -d); mkdir -p "$tmp/0.3.0-dev/resources"
   cp "$dir/app.asar" "$tmp/0.3.0-dev/resources/app.asar"
-  tar -czf "$dir/Polyforge-$v-linux-amd64.tar.gz" -C "$tmp" 0.3.0-dev
-  rm -rf "$tmp"
+  tar -czf "$dir/$f" -C "$tmp" 0.3.0-dev
+  rm -rf "$tmp" "$dir/app.asar"
+  (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
+  write_content_digest "$dir" "$f"
+}
+make_mac() {   # make_mac DIR VERSION SEED
+  local dir=$1 v=$2 seed=$3 tmp f
+  f=Polyforge-$v-arm64.dmg
+  node "$HERE/asar-fixture.mjs" "$dir/app.asar" out/main/index.js out/main/ssh-session-test.js
   tmp=$(mktemp -d); mkdir -p "$tmp/Polyforge Dev.app/Contents/Resources"
   info_plist > "$tmp/Polyforge Dev.app/Contents/Info.plist"
   cp "$dir/app.asar" "$tmp/Polyforge Dev.app/Contents/Resources/app.asar"
-  tar -cf "$dir/Polyforge-$v-arm64.dmg" -C "$tmp" "Polyforge Dev.app"
-  rm -rf "$tmp"
-  for f in "Polyforge-$v-arm64.dmg" "Polyforge-$v-linux-amd64.tar.gz"; do
-    (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
-  done
-  rm -f "$dir/app.asar"
+  printf '%s\n' "$seed" > "$tmp/Polyforge Dev.app/Contents/Resources/variant-$seed.txt"
+  tar -cf "$dir/$f" -C "$tmp" "Polyforge Dev.app"
+  rm -rf "$tmp" "$dir/app.asar"
+  (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
+  write_content_digest "$dir" "$f"
+}
+make_clients() {   # make_clients DIR VERSION MAC_SEED LINUX_SEED
+  make_mac "$1" "$2" "$3"
+  make_linux "$1" "$2" "$4"
+}
+make_input() {   # make_input DIR VERSION [SEED]
+  local dir=$1 v=$2 seed=${3:-base}
+  rm -rf "$dir"; mkdir -p "$dir"
+  make_host "$dir" "$v" "$seed"
+  make_clients "$dir" "$v" "$seed" "$seed"
 }
 dev_release() {   # dev_release ARGS...
   env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
@@ -166,8 +196,8 @@ dev_release() {   # dev_release ARGS...
 today=$(date -u +%Y%m%d)
 v1=0.3.0-dev.$today.1
 v2=0.3.0-dev.$today.2
-make_input "$T/in1" "$v1"
-make_input "$T/in2" "$v2"
+make_input "$T/in1" "$v1" seed1
+make_input "$T/in2" "$v2" seed2
 
 # Input validation and CLI restrictions.
 B=$T/bad-in; make_input "$B" "$v1"; rm "$B/Polyforge-$v1-arm64.dmg.sha256"
@@ -184,6 +214,16 @@ rc_is 'dev-publish：不接受 --version' 1 dev_release --from "$T/in1" --versio
 rc_is 'dev-publish：不接受 --channel' 1 dev_release --from "$T/in1" --channel dev
 rc_is 'dev-publish：不接受 --min-client' 1 dev_release --from "$T/in1" --min-client 0.3.0-rc.5
 ok '被拒的 dev-publish 没有上线' bash -c '[[ ! -e "$1/dl/channels/dev" ]]' _ "$VMROOT"
+B=$T/bad-cd-missing; make_input "$B" "$v1"; rm "$B/Polyforge-$v1-arm64.dmg.content-digest"
+before=$(find "$T/sessions" -mindepth 1 -maxdepth 1 | wc -l)
+blocked 'dev-publish：缺 .content-digest → 拒绝' '缺少 Polyforge-.*\.dmg\.content-digest' dev_release --from "$B"
+ok '缺 .content-digest 的拒绝不建运行目录' test "$(find "$T/sessions" -mindepth 1 -maxdepth 1 | wc -l)" = "$before"
+B=$T/bad-cd-format; make_input "$B" "$v1"; printf 'garbage\n' > "$B/polyforge-host-$v1-linux-amd64.tar.content-digest"
+blocked 'dev-publish：.content-digest 格式不对 → 拒绝' 'content-digest 格式不对' dev_release --from "$B"
+B=$T/bad-cd-lines; make_input "$B" "$v1"; printf '%s  x\n%s  y\n' "$(printf 'a%.0s' {1..64})" "$(printf 'b%.0s' {1..64})" > "$B/Polyforge-$v1-linux-amd64.tar.gz.content-digest"
+blocked 'dev-publish：.content-digest 不是单行 → 拒绝' 'content-digest 必须恰好一行' dev_release --from "$B"
+B=$T/bad-cd-stale; make_input "$B" "$v1"; printf '%064d  Polyforge-%s-linux-amd64.tar.gz\n' 0 "$v1" > "$B/Polyforge-$v1-linux-amd64.tar.gz.content-digest"
+blocked 'dev-publish：侧车与重算的内容摘要不符 → 拒绝（不只看侧车）' 'content-digest 与重算的内容摘要不符' dev_release --from "$B"
 
 ok 'dev-publish dry-run：列出签名/build，不建运行目录' bash -c '
   before=$(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l)
@@ -195,7 +235,7 @@ ok 'dev-publish dry-run：列出签名/build，不建运行目录' bash -c '
   (( $(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l) == before ))' _ "$KITDIR" "$T" "$v1"
 
 ok 'dev-publish v1：stage → rehearse → publish-vm → prune-vm' dev_release --from "$T/in1"
-R1=$(for d in "$T/sessions"/*-286-dev-$today-1-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+R1=$(for d in "$T/sessions"/*-286-dev-"$today"-1-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
 ok 'v1：运行目录名、计划四步全 0、无 handoff、无发布状态' bash -c '
   [[ -n $1 && $(awk -F "\t" "!/^#/ { print \$1 }" "$1/steps.tsv" | paste -sd " ") == "stage rehearse publish-vm prune-vm" ]] &&
   [[ $(awk -F "\t" "!/^#/ && \$2 != 0" "$1/steps.tsv" | wc -l) == 0 ]] &&
@@ -205,7 +245,7 @@ ok 'v1：三个平台的 native-host 信封（channel dev、minClient 来自 tar
   for p in linux-amd64 linux-arm64 darwin-arm64; do
     d=$1/dl/channels/dev/bundle/$p/$3
     test -f "$d/polyforge-host-$3-$p.tar" && test -f "$1/dl/channels/dev/bundle/$p/manifest-$3.json" || exit 1
-    python3 -I -c "import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"channel\"]==\"dev\" and p[\"version\"]==sys.argv[2] and p[\"kind\"]==\"native-host\" and p[\"minClient\"]==\"0.3.0-rc.5\"" "$1/dl/channels/dev/bundle/$p/manifest-$3.json" "$3" || exit 1
+    python3 -I -c "import base64,json,re,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"channel\"]==\"dev\" and p[\"version\"]==sys.argv[2] and p[\"kind\"]==\"native-host\" and p[\"minClient\"]==\"0.3.0-rc.5\" and re.fullmatch(r\"[0-9a-f]{64}\", p[\"contentDigest\"])" "$1/dl/channels/dev/bundle/$p/manifest-$3.json" "$3" || exit 1
   done
   test -f "$1/dl/channels/dev/mac/Polyforge-$3-arm64.dmg" &&
   test -f "$1/dl/channels/dev/linux-client/linux-amd64/Polyforge-$3-linux-amd64.tar.gz"' _ "$VMROOT" "$T" "$v1"
@@ -218,10 +258,12 @@ def payload(path):
 mac = payload(f"{root}/dl/channels/dev/mac/manifest-{v}.json")
 assert mac["kind"] == "mac-app" and mac["channel"] == "dev" and mac["version"] == v
 assert mac["file"] == f"Polyforge-{v}-arm64.dmg" and "dmg" not in mac and "zip" not in json.dumps(mac)
+assert len(mac["contentDigest"]) == 64
 lin = payload(f"{root}/dl/channels/dev/linux-client/linux-amd64/manifest-{v}.json")
 assert lin["kind"] == "linux-client" and lin["platform"] == "linux/amd64" and lin["file"] == f"Polyforge-{v}-linux-amd64.tar.gz"
+assert len(lin["contentDigest"]) == 64
 idx = payload(f"{root}/dl/channels/dev/index.json")
-assert idx["channel"] == "dev" and idx["version"] == v
+assert idx["channel"] == "dev" and idx["version"] == v and "contentDigest" not in idx
 PY' _ "$VMROOT" "$v1"
 ok 'v1：site 只有 install-mac-dev.sh，钉住 dev 信封字段、公钥与 minMacOS' bash -c '
   [[ $(cd "$1/site" && find . -type f | sort) == ./install-mac-dev.sh ]] || exit 1
@@ -271,20 +313,171 @@ B=$T/bad-unpacked; make_input "$B" "$v3"; TMPU=$(mktemp -d); tar -xzf "$B/Polyfo
 mkdir -p "$TMPU/0.3.0-dev/resources/app.asar.unpacked"; : > "$TMPU/0.3.0-dev/resources/app.asar.unpacked/optional.node"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU" 0.3.0-dev; rm -rf "$TMPU"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
+write_content_digest "$B" "Polyforge-$v3-linux-amd64.tar.gz"
 blocked '客户端检查：外层 unpacked 含 .node → 拒绝并指出路径' 'FAIL linux .*resources/app\.asar\.unpacked/optional\.node' dev_release --from "$B"
 B=$T/bad-asar; make_input "$B" "$v3"; TMPC=$(mktemp -d); mkdir -p "$TMPC/0.3.0-dev/resources"; printf 'not an asar\n' > "$TMPC/0.3.0-dev/resources/app.asar"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPC" 0.3.0-dev; rm -rf "$TMPC"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
+write_content_digest "$B" "Polyforge-$v3-linux-amd64.tar.gz"
 blocked '客户端检查：app.asar 不可读 → 拒绝' 'FAIL linux .*unreadable app\.asar' dev_release --from "$B"
 B=$T/bad-truncated; make_input "$B" "$v3"; TRUNCATE=1 repack_file "$B" "$v3" linux out/main/index.js out/main/ssh-session-test.js
 blocked '客户端检查：app.asar 正文被截断 → 拒绝' 'FAIL linux .*invalid app\.asar file range out/main/index\.js' dev_release --from "$B"
 B=$T/bad-missing; make_input "$B" "$v3"; TMPM=$(mktemp -d); mkdir -p "$TMPM/0.3.0-dev/resources"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPM" 0.3.0-dev; rm -rf "$TMPM"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
+write_content_digest "$B" "Polyforge-$v3-linux-amd64.tar.gz"
 blocked '客户端检查：缺 app.asar → 拒绝' 'FAIL linux .*missing app\.asar' dev_release --from "$B"
 ok '被拒的客户端包没有上线（dev 指针仍是 v2）' bash -c '
   python3 -I -c "import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"version\"]==sys.argv[2]" "$1/dl/channels/dev/mac/manifest.json" "$2" &&
   [[ ! -e $3/state/last-release.env && ! -e $3/state/releases.tsv ]]' _ "$VMROOT" "$v2" "$T"
+
+MIRROR_ROOT=$MIRROR/root
+# Same content as live v2 with a newer version: no series changed, fresh and dry-run refuse before creating a run.
+make_input "$T/same" "$v3" seed2
+before=$(find "$T/sessions" -mindepth 1 -maxdepth 1 | wc -l)
+blocked 'dev-publish：全部系列内容未变 → 拒绝' '内容没有变化' dev_release --from "$T/same"
+blocked 'dev-publish --dry-run：全部系列内容未变 → 拒绝' '内容没有变化' dev_release --from "$T/same" --dry-run
+ok '内容未变的真实与 dry-run 拒绝不建运行目录、不改线上' bash -c '
+  [[ $(find "$1/sessions" -mindepth 1 -maxdepth 1 | wc -l) == "$2" ]] &&
+  [[ $(jq -r .payload "$3/dl/channels/dev/mac/manifest.json" | base64 -d | jq -r .version) == "$4" ]]' _ "$T" "$before" "$VMROOT" "$v2"
+
+v4=0.3.0-dev.$today.4
+make_input "$T/in4" "$v4" seed2
+make_host "$T/in4" "$v4" host4
+dry_host=$(env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
+  RELEASE_STATE_DIR="$T/state" RELEASE_HEAVY_LOCK="$T/heavy.lock" DIST_MAX_DISK_PCT=101 \
+  bash "$KITDIR/dev-release.sh" dev-publish --from "$T/in4" --dry-run 2>&1); dry_host_rc=$?
+ok 'host-only dry-run：只列主机签名与 digest，不列 Mac 渲染' bash -c '
+  [[ $1 == 0 && $2 == *"内容有变化的系列 native-host"* && $2 == *"native-envelope.mjs sign"*"--content-digest "* &&
+     $2 != *"render-dev-installer.mjs"* && $2 != *"Linux 客户端"* ]]' _ "$dry_host_rc" "$dry_host"
+install_sha=$(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1)
+ok 'host-only v4：只发主机三平台' dev_release --from "$T/in4"
+R4=$(for d in "$T/sessions"/*-286-dev-"$today"-4-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+ok 'host-only v4：主机指针到 v4，Mac/Linux 指针与 latest 留在 v2，install-mac-dev.sh 不动，index 只更新主机 live' bash -c '
+  for p in linux-amd64 linux-arm64 darwin-arm64; do
+    f=$1/dl/channels/dev/bundle/$p/manifest.json
+    [[ $(jq -r .payload "$f" | base64 -d | jq -r .version) == "$3" ]] || exit 1
+  done
+  [[ $(jq -r .payload "$1/dl/channels/dev/mac/manifest.json" | base64 -d | jq -r .version) == "$4" ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/linux-client/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$4" ]] &&
+  [[ $(cat "$1/latest/dev/mac") == "Polyforge-$4-arm64.dmg" ]] &&
+  [[ $(cat "$1/latest/dev/linux-client/linux-amd64") == "Polyforge-$4-linux-amd64.tar.gz" ]] &&
+  [[ $(sha256sum "$1/site/install-mac-dev.sh" | cut -d" " -f1) == "$5" ]] &&
+  test -f "$1/dl/channels/dev/mac/Polyforge-$4-arm64.dmg" &&
+  jq -e --arg v "$3" --arg old "$4" \
+    ".version == \$v and .live[\"bundle/linux-amd64\"] == \$v and .live[\"bundle/linux-arm64\"] == \$v and
+     .live[\"bundle/darwin-arm64\"] == \$v and .live.mac == \$old and .live[\"linux-client/linux-amd64\"] == \$old" \
+    "$6/plan.json" > /dev/null &&
+  jq -e --arg v "$3" --arg old "$4" \
+    "(.pointers | keys | all(startswith(\"dl/channels/dev/bundle/\") or . == \"dl/channels/dev/index.json\")) and
+     (.files | keys | all(startswith(\"dl/channels/dev/bundle/\")))" "$6/plan.json" > /dev/null &&
+  jq -r .payload "$1/dl/channels/dev/index.json" | base64 -d |
+    jq -e --arg v "$3" --arg old "$4" \
+      ".version == \$v and .live[\"bundle/linux-amd64\"] == \$v and .live.mac == \$old and .live[\"linux-client/linux-amd64\"] == \$old" > /dev/null' \
+  _ "$VMROOT" "$R4" "$v4" "$v2" "$install_sha" "$R4/channel"
+ok 'host-only v4：公网检查只请求实际发布的主机系列与 index' bash -c '
+  p=$1/channel/post-check.txt
+  grep -q "/channels/dev/bundle/linux-amd64/" "$p" &&
+  ! grep -q "/channels/dev/mac/" "$p" && ! grep -q "/channels/dev/linux-client/" "$p"' _ "$R4"
+
+v5=0.3.0-dev.$today.5
+make_input "$T/in5" "$v5" seed2
+make_host "$T/in5" "$v5" host4
+make_mac "$T/in5" "$v5" mac5
+ok 'mac-only v5：只发 Mac 应用与 install-mac-dev.sh' dev_release --from "$T/in5"
+R5=$(for d in "$T/sessions"/*-286-dev-"$today"-5-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+ok 'mac-only v5：Mac 到 v5、主机留 v4、Linux 留 v2；install-mac-dev.sh 随 mac 更新；只上传 mac 与安装脚本' bash -c '
+  mac=$1/dl/channels/dev/mac/manifest.json
+  [[ $(jq -r .payload "$mac" | base64 -d | jq -r .version) == "$3" ]] &&
+  [[ $(jq -r .payload "$mac" | base64 -d | jq -r ".contentDigest | length") == 64 ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/bundle/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$4" ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/linux-client/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$5" ]] &&
+  [[ $(cat "$1/latest/dev/mac") == "Polyforge-$3-arm64.dmg" ]] &&
+  grep -q "^PF_VERSION=.$(printf '%s' "$3").$" "$1/site/install-mac-dev.sh" &&
+  test -f "$1/dl/channels/dev/mac/Polyforge-$5-arm64.dmg" &&
+  jq -e --arg v "$3" --arg h "$4" --arg l "$5" \
+    ".live.mac == \$v and .live[\"bundle/linux-amd64\"] == \$h and .live[\"linux-client/linux-amd64\"] == \$l" "$2/channel/plan.json" > /dev/null &&
+  jq -e --arg v "$3" \
+    "(.pointers | keys | all(startswith(\"dl/channels/dev/mac/\") or . == \"dl/channels/dev/index.json\" or . == \"site/install-mac-dev.sh\")) and
+     (.files | keys | all(startswith(\"dl/channels/dev/mac/\")))" "$2/channel/plan.json" > /dev/null &&
+  ! jq -e ".pointers | has(\"dl/channels/dev/bundle/linux-amd64/manifest.json\")" "$2/channel/plan.json" > /dev/null &&
+  grep -q "/channels/dev/mac/" "$2/channel/post-check.txt" && grep -q "install-mac-dev.sh" "$2/channel/post-check.txt" &&
+  ! grep -q "/channels/dev/bundle/" "$2/channel/post-check.txt" && ! grep -q "/channels/dev/linux-client/" "$2/channel/post-check.txt"' \
+  _ "$VMROOT" "$R5" "$v5" "$v4" "$v2"
+
+v6=0.3.0-dev.$today.6
+make_input "$T/in6" "$v6" seed2
+make_host "$T/in6" "$v6" host4
+make_mac "$T/in6" "$v6" mac5
+make_linux "$T/in6" "$v6" linux6
+install_sha5=$(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1)
+ok 'linux-only v6：只发 Linux 客户端' dev_release --from "$T/in6"
+R6=$(for d in "$T/sessions"/*-286-dev-"$today"-6-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+ok 'linux-only v6：Linux 到 v6、主机留 v4、Mac 留 v5；install-mac-dev.sh 不再重渲染；只上传 Linux' bash -c '
+  lin=$1/dl/channels/dev/linux-client/linux-amd64/manifest.json
+  [[ $(jq -r .payload "$lin" | base64 -d | jq -r .version) == "$3" ]] &&
+  [[ $(jq -r .payload "$lin" | base64 -d | jq -r ".contentDigest | length") == 64 ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/bundle/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$4" ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/mac/manifest.json" | base64 -d | jq -r .version) == "$5" ]] &&
+  [[ $(cat "$1/latest/dev/linux-client/linux-amd64") == "Polyforge-$3-linux-amd64.tar.gz" ]] &&
+  [[ $(sha256sum "$1/site/install-mac-dev.sh" | cut -d" " -f1) == "$6" ]] &&
+  test -f "$1/dl/channels/dev/linux-client/linux-amd64/Polyforge-$7-linux-amd64.tar.gz" &&
+  jq -e --arg v "$3" --arg h "$4" --arg m "$5" \
+    ".live[\"linux-client/linux-amd64\"] == \$v and .live[\"bundle/linux-amd64\"] == \$h and .live.mac == \$m" "$2/channel/plan.json" > /dev/null &&
+  jq -e --arg v "$3" \
+    "(.pointers | keys | all(startswith(\"dl/channels/dev/linux-client/\") or . == \"dl/channels/dev/index.json\")) and
+     (.files | keys | all(startswith(\"dl/channels/dev/linux-client/\")))" "$2/channel/plan.json" > /dev/null &&
+  ! grep -q "install-mac-dev.sh" "$2/channel/post-check.txt" &&
+  ! grep -q "/channels/dev/bundle/" "$2/channel/post-check.txt" &&
+  ! grep -q "/channels/dev/mac/" "$2/channel/post-check.txt"' \
+  _ "$VMROOT" "$R6" "$v6" "$v4" "$v5" "$install_sha5" "$v2"
+
+# A live dev manifest without contentDigest (older channel data) counts as changed for its series only.
+v7=0.3.0-dev.$today.7
+oldrun=20261221T000000Z-dev-0-3-0-dev-20261221-7
+old=$T/oldrun
+mkdir -p "$old/files/dl/channels/dev/mac"
+src_dmg=$VMROOT/dl/channels/dev/mac/Polyforge-$v5-arm64.dmg
+cp "$src_dmg" "$old/files/dl/channels/dev/mac/Polyforge-$v7-arm64.dmg"
+dmg_sha=$(sha256sum "$old/files/dl/channels/dev/mac/Polyforge-$v7-arm64.dmg" | cut -d' ' -f1)
+dmg_size=$(stat -c %s "$old/files/dl/channels/dev/mac/Polyforge-$v7-arm64.dmg")
+jq -n --arg v "$v7" --arg f "Polyforge-$v7-arm64.dmg" --arg s "$dmg_sha" --argjson n "$dmg_size" \
+  '{schema: 2, kind: "mac-app", channel: "dev", version: $v, published: "2026-12-21T00:00:00Z",
+    arch: "arm64", minMacOS: "13.0", signing: "adhoc", file: $f, size: $n, sha256: $s}' > "$T/old-mac-payload.json"
+node "$KITDIR/lib/envelope.mjs" sign --name dev "$T/old-mac-payload.json" "$old/files/dl/channels/dev/mac/manifest.json" < "$T/key.pem" > /dev/null
+cp "$old/files/dl/channels/dev/mac/manifest.json" "$old/files/dl/channels/dev/mac/manifest-$v7.json"
+(cd "$old/files" && for rel in dl/channels/dev/mac/Polyforge-$v7-arm64.dmg dl/channels/dev/mac/manifest-$v7.json dl/channels/dev/mac/manifest.json; do
+  printf '%s\t%s\t%s\n' "$rel" "$(sha256sum "$rel" | cut -d' ' -f1)" "$(stat -c %s "$rel")"
+done) | jq -R -s --arg run "$oldrun" --arg v "$v7" \
+  'split("\n") | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1], size: (.[2] | tonumber)}) |
+   {schema: 1, run: $run, channel: "dev", version: $v, items: .}' > "$old/PROMOTE.json"
+for root in "$VMROOT" "$MIRROR_ROOT"; do
+  mkdir -p "$root/incoming"
+  rm -rf "$root/incoming/$oldrun"
+  cp -a "$old" "$root/incoming/$oldrun"
+  PF_CHANNEL_ROOT=$root python3 -I "$KITDIR/vm/files/pf-channel" promote "$oldrun" --confirm "$v7" > /dev/null || exit 1
+done
+ok '旧线上数据：手动发布的 Mac 信封没有 contentDigest' bash -c '
+  jq -e ".payload | @base64d | fromjson | has(\"contentDigest\") | not" "$1/dl/channels/dev/mac/manifest.json" > /dev/null' _ "$MIRROR_ROOT"
+v8=0.3.0-dev.$today.8
+make_input "$T/in8" "$v8" seed2
+make_host "$T/in8" "$v8" host4
+make_mac "$T/in8" "$v8" mac8
+make_linux "$T/in8" "$v8" linux6
+ok 'live 缺 contentDigest 视为有变化：v8 只补发 Mac 系列' dev_release --from "$T/in8"
+R8=$(for d in "$T/sessions"/*-286-dev-"$today"-8-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+ok 'live 缺 digest：Mac 到 v8 且带 contentDigest，主机留 v4、Linux 留 v6，只上传 Mac 与安装脚本' bash -c '
+  mac=$1/dl/channels/dev/mac/manifest.json
+  [[ $(jq -r .payload "$mac" | base64 -d | jq -r .version) == "$3" ]] &&
+  [[ $(jq -r .payload "$mac" | base64 -d | jq -r ".contentDigest | length") == 64 ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/bundle/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$4" ]] &&
+  [[ $(jq -r .payload "$1/dl/channels/dev/linux-client/linux-amd64/manifest.json" | base64 -d | jq -r .version) == "$5" ]] &&
+  grep -q "^PF_VERSION=.$(printf '%s' "$3").$" "$1/site/install-mac-dev.sh" &&
+  jq -e --arg v "$3" --arg h "$4" --arg l "$5" \
+    ".live.mac == \$v and .live[\"bundle/linux-amd64\"] == \$h and .live[\"linux-client/linux-amd64\"] == \$l" "$2/channel/plan.json" > /dev/null &&
+  jq -e --arg v "$3" \
+    "(.pointers | keys | all(startswith(\"dl/channels/dev/mac/\") or . == \"dl/channels/dev/index.json\" or . == \"site/install-mac-dev.sh\")) and
+     (.files | keys | all(startswith(\"dl/channels/dev/mac/\")))" "$2/channel/plan.json" > /dev/null' _ "$VMROOT" "$R8" "$v8" "$v4" "$v6"
 
 printf '\ndev-channel-test：通过 %d 失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

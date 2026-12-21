@@ -55,12 +55,15 @@ function fixture(t, { os = 'linux', arch = os === 'darwin' ? 'arm64' : 'amd64', 
   const pub = put('public.pem', publicKey.export({ type: 'spki', format: 'pem' }));
   const manifest = join(root, 'manifest.json');
   const options = { tar, channel, version, platform: `${os}/${arch}`, 'min-client': minClient, 'public-key': pub };
-  const args = values => Object.entries(values).flatMap(([key, value]) => [`--${key}`, value]);
+  const contentDigest = channel === 'dev' ? 'a'.repeat(64) : undefined;
+  const args = values => Object.entries(values).filter(([, value]) => value !== undefined).flatMap(([key, value]) => [`--${key}`, value]);
   return {
     root, tar, put, manifest, pub, publicKey,
-    payload: { schema: 1, kind: 'native-host', channel, version, published, platform: options.platform, minClient, sha256: digest },
+    payload: { schema: 1, kind: 'native-host', channel, version, published,
+      ...(contentDigest ? { contentDigest } : {}), platform: options.platform, minClient, sha256: digest },
     sign(overrides = {}, key = privateKey) {
-      return node([cli, 'sign', ...args({ ...options, published, sha256: digest, out: manifest, ...overrides })],
+      return node([cli, 'sign', ...args({ ...options, published, sha256: digest, out: manifest,
+        ...(contentDigest ? { 'content-digest': contentDigest } : {}), ...overrides })],
         key.export({ type: 'pkcs8', format: 'pem' }));
     },
     check(overrides = {}) { return node([cli, 'verify', ...args({ ...options, envelope: manifest, ...overrides })]); },
@@ -145,6 +148,23 @@ test('dev channel takes only dev versions and rc takes only stable or rc', t => 
   refused(devWithRc.sign(), /dev host version/);
 });
 
+test('dev signing requires a valid content digest and verify checks its format when present', t => {
+  const dev = fixture(t, { channel: 'dev', version: '0.3.0-dev.20261217.1' });
+  refused(dev.sign({ 'content-digest': undefined }), /requires --content-digest/);
+  refused(dev.sign({ 'content-digest': 'A'.repeat(64) }), /--content-digest/);
+  refused(dev.sign({ 'content-digest': 'a'.repeat(63) }), /--content-digest/);
+  assert.equal(dev.sign().status, 0);
+  const payload = JSON.parse(Buffer.from(JSON.parse(readFileSync(dev.manifest)).payload, 'base64').toString('utf8'));
+  assert.equal(payload.contentDigest, 'a'.repeat(64));
+  refused(dev.check({ envelope: dev.record({ ...dev.payload, contentDigest: 'bad' }, 'dev') }), /contentDigest/);
+  const { contentDigest, ...withoutDigest } = dev.payload;
+  assert.equal(dev.check({ envelope: dev.record(withoutDigest, 'dev') }).status, 0);
+  const rc = fixture(t);
+  assert.equal(rc.sign().status, 0);
+  const rcPayload = JSON.parse(Buffer.from(JSON.parse(readFileSync(rc.manifest)).payload, 'base64').toString('utf8'));
+  assert.equal('contentDigest' in rcPayload, false);
+});
+
 test('validation requires pinned signature, native kind and exact selection and tar bytes', t => {
   const f = fixture(t);
   const good = f.sign();
@@ -180,7 +200,8 @@ test('validation requires pinned signature, native kind and exact selection and 
 
 function buildHost(f, keys, mirror, overrides = {}, selection = {}) {
   const { channel, version, platform } = f.payload;
-  const item = { kind: 'native-host', platform, minClient, file: f.tar, envelope: f.manifest, ...overrides };
+  const item = { kind: 'native-host', platform, minClient, file: f.tar, envelope: f.manifest,
+    ...(f.payload.contentDigest ? { contentDigest: f.payload.contentDigest } : {}), ...overrides };
   const input = f.put('items.json', JSON.stringify({ channel, version, items: [item], ...selection }));
   const out = join(f.root, 'staged');
   const run = `20261201T010203Z-native-${version.replaceAll('.', '-')}`;
@@ -292,6 +313,18 @@ test('stage refuses incorrect native envelopes, selections or tar bytes without 
   const { result, out } = buildHost(f, keys, join(f.root, 'empty'), { envelope: record({ kind: 'bundle' }) });
   refused(result, /kind/);
   assert.equal(existsSync(out), false);
+});
+
+test('stage requires contentDigest on channel dev and native-host items must match the signed payload', t => {
+  const keys = generateKeyPairSync('ed25519');
+  const f = fixture(t, { keys, channel: 'dev', version: '0.3.0-dev.20261217.1' });
+  assert.equal(f.sign().status, 0);
+  const empty = join(f.root, 'empty');
+  refused(buildHost(f, keys, empty, { contentDigest: undefined }).result, /contentDigest is required on channel dev/);
+  refused(buildHost(f, keys, empty, { contentDigest: 'b'.repeat(64) }).result, /native-host contentDigest mismatch/);
+  success(buildHost(f, keys, empty).result);
+  const payload = JSON.parse(readFileSync(join(f.root, 'staged', 'payloads', 'bundle-linux-amd64-manifest-0.3.0-dev.20261217.1.json')));
+  assert.equal(payload.contentDigest, 'a'.repeat(64));
 });
 
 test('Darwin sign, verify and stage reject a wrong selection', t => {

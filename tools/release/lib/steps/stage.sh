@@ -144,68 +144,97 @@ if [[ ${1:-} == --site-only ]]; then
   exit 0
 fi
 if [[ ${MODE:-} == dev-publish ]]; then
+  # Only the series whose content digest differs from the live dev channel: common.sh dev_selected_series.
   need_context
   ENVELOPE_MJS=${ENVELOPE_MJS:-$LIB/envelope.mjs}
   SITE_TEMPLATE=$APPS/site/install-mac-dev.sh
   SEGFETCH=$APPS/site/segfetch.sh
   if dry; then
-    note "dev-publish：输入 $FROM 的 5 件（各带 .sha256）；签 3 个 native-host 信封（channel dev，minClient 取自 tar 的 .release.json）"
-    for platform in "${PLATFORMS[@]}"; do
-      tar=$FROM/polyforge-host-$VERSION-$platform.tar
-      if [[ -f $tar ]]; then
-        minc=$(tar -xOf "$tar" .release.json 2> /dev/null | jq -r .minClient 2> /dev/null || true)
-        sha=$(sha256sum "$tar" | cut -d ' ' -f1)
-      else
-        minc='<minClient>'; sha='<tar 的 sha256>'
-      fi
-      sign_native "$L/stage.log" sign --tar "$tar" --channel dev --version "$VERSION" --platform "${platform/-//}" \
-        --min-client "${minc:-<minClient>}" --public-key "$DIST_PUBKEY" --sha256 "${sha:-<tar 的 sha256>}" \
-        --published "$PUBLISHED" --out "$W/bundle/$platform/manifest-$VERSION.json"
-    done
-    note "读 $FROM/Polyforge-$VERSION-arm64.dmg 的 Polyforge Dev.app 的 LSMinimumSystemVersion"
-    note "node $LIB/render-dev-installer.mjs --template $SITE_TEMPLATE --segfetch $SEGFETCH --out $W/channel-input/install-mac-dev.sh ..."
+    selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
+    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client 均与线上一致），拒绝发布'
+    note "dev-publish：内容有变化的系列 $selected；输入 $FROM 的 5 件（各带 .sha256 与 .content-digest）"
+    if [[ " $selected " == *" native-host "* ]]; then
+      note "签 3 个 native-host 信封（channel dev，minClient 取自 tar 的 .release.json，content-digest 取自侧车）"
+      for platform in "${PLATFORMS[@]}"; do
+        tar=$FROM/polyforge-host-$VERSION-$platform.tar
+        cd=$(dev_input_sidecar "$FROM" "polyforge-host-$VERSION-$platform.tar") || die "缺少或格式不对：$platform 的 .content-digest"
+        if [[ -f $tar ]]; then
+          minc=$(tar -xOf "$tar" .release.json 2> /dev/null | jq -r .minClient 2> /dev/null || true)
+          sha=$(sha256sum "$tar" | cut -d ' ' -f1)
+        else
+          minc='<minClient>'; sha='<tar 的 sha256>'
+        fi
+        sign_native "$L/stage.log" sign --tar "$tar" --channel dev --version "$VERSION" --platform "${platform/-//}" \
+          --min-client "${minc:-<minClient>}" --public-key "$DIST_PUBKEY" --sha256 "${sha:-<tar 的 sha256>}" \
+          --content-digest "$cd" --published "$PUBLISHED" --out "$W/bundle/$platform/manifest-$VERSION.json"
+      done
+    fi
+    if [[ " $selected " == *" mac "* ]]; then
+      note "读 $FROM/Polyforge-$VERSION-arm64.dmg 的 Polyforge Dev.app 的 LSMinimumSystemVersion"
+      note "node $LIB/render-dev-installer.mjs --template $SITE_TEMPLATE --segfetch $SEGFETCH --out $W/channel-input/install-mac-dev.sh ..."
+    fi
+    if [[ " $selected " == *" linux-client "* ]]; then
+      note "Linux 客户端 $FROM/Polyforge-$VERSION-linux-amd64.tar.gz 随本次上传"
+    fi
     sign_channel "$L/stage.log" build --input "$W/channel-input/items.json" --mirror "$MIRROR_ROOT" --out "$CW" \
       --run "$(channel_run_name "$DIST_CHANNEL" "$VERSION")" --envelope "$ENVELOPE_MJS" --key-name "$DIST_KEY_NAME" \
       --public-key "$DIST_PUBKEY" --published "$PUBLISHED"
     exit 0
   fi
   check "签名器 $ENVELOPE_MJS 存在" test -f "$ENVELOPE_MJS"
-  check "install-mac-dev.sh 模板与 segfetch 存在" test -f "$SITE_TEMPLATE" -a -f "$SEGFETCH"
   dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
+  selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
+  [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client 均与线上一致），拒绝发布'
+  say "内容有变化的系列：$selected"
   mac=$FROM/Polyforge-$VERSION-arm64.dmg
   linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
-  node "$LIB/client-package-check.mjs" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" "$mac" "$linux_client" ||
-    die "dev-publish 客户端包检查失败（见上；$FROM）"
+  check_files=()
+  [[ " $selected " != *" mac "* ]] || check_files+=("$mac")
+  [[ " $selected " != *" linux-client "* ]] || check_files+=("$linux_client")
+  if (( ${#check_files[@]} )); then
+    node "$LIB/client-package-check.mjs" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" "${check_files[@]}" ||
+      die "dev-publish 客户端包检查失败（见上；$FROM）"
+  fi
   rm -rf "$CW" "$W/channel-input" "$W/bundle"
   mkdir -p "$W/channel-input" "$W/bundle"
   items=()
-  for platform in "${PLATFORMS[@]}"; do
-    tar=$FROM/polyforge-host-$VERSION-$platform.tar
-    release_meta=$(tar -xOf "$tar" .release.json 2> /dev/null) || die "$platform tar 里没有 .release.json"
-    minc=$(jq -er .minClient <<< "$release_meta") || die "$platform tar 的 .release.json 没有 minClient"
-    [[ $(jq -r .version <<< "$release_meta") == "$VERSION" ]] || die "$platform tar 的版本不是 $VERSION"
-    [[ $(jq -r .platform <<< "$release_meta") == "${platform/-//}" ]] || die "$platform tar 的平台不是 ${platform/-//}"
-    sha=$(sha256sum "$tar" | cut -d ' ' -f1)
-    d=$W/bundle/$platform
-    mkdir -p "$d"
-    manifest=$d/manifest-$VERSION.json
-    sign_native "$L/stage.log" sign --tar "$tar" --channel dev --version "$VERSION" --platform "${platform/-//}" \
-      --min-client "$minc" --public-key "$DIST_PUBKEY" --sha256 "$sha" --published "$PUBLISHED" --out "$manifest" ||
-      die "$platform 的信封签名失败（见 $L/stage.log）"
-    items+=("$(jq -cn --arg p "${platform/-//}" --arg m "$minc" --arg f "$tar" --arg e "$manifest" \
-      '{kind: "native-host", platform: $p, minClient: $m, file: $f, envelope: $e}')")
-  done
-  min_macos=$(dev_mac_min_macos "$mac") || die "读不出 Mac 应用的 minMacOS（$mac）"
-  rendered=$W/channel-input/install-mac-dev.sh
-  node "$LIB/render-dev-installer.mjs" --template "$SITE_TEMPLATE" --segfetch "$SEGFETCH" --out "$rendered" \
-    --public-key "$DIST_PUBKEY" --version "$VERSION" --file "Polyforge-$VERSION-arm64.dmg" \
-    --size "$(stat -c %s "$mac")" --sha256 "$(sha256sum "$mac" | cut -d ' ' -f1)" --dl "$DL_ORIGIN" --channel dev \
-    --min-macos "$min_macos" --key-id "$(key_id "$DIST_PUBKEY" "$DIST_KEY_NAME")" || die '渲染 install-mac-dev.sh 失败'
-  items+=("$(jq -cn --arg f "$mac" --arg n "Polyforge-$VERSION-arm64.dmg" --arg m "$min_macos" \
-    '{kind: "mac-app", file: $f, name: $n, payload: {arch: "arm64", minMacOS: $m, signing: "adhoc"}}')")
-  items+=("$(jq -cn --arg f "$linux_client" --arg n "Polyforge-$VERSION-linux-amd64.tar.gz" \
-    '{kind: "linux-client", arch: "amd64", file: $f, name: $n, payload: {}}')")
-  items+=("$(jq -cn --arg f "$rendered" '{kind: "site", file: $f, path: "install-mac-dev.sh"}')")
+  if [[ " $selected " == *" native-host "* ]]; then
+    for platform in "${PLATFORMS[@]}"; do
+      tar=$FROM/polyforge-host-$VERSION-$platform.tar
+      cd=$(dev_input_sidecar "$FROM" "polyforge-host-$VERSION-$platform.tar") || die "$platform 的 .content-digest 读不了"
+      release_meta=$(tar -xOf "$tar" .release.json 2> /dev/null) || die "$platform tar 里没有 .release.json"
+      minc=$(jq -er .minClient <<< "$release_meta") || die "$platform tar 的 .release.json 没有 minClient"
+      [[ $(jq -r .version <<< "$release_meta") == "$VERSION" ]] || die "$platform tar 的版本不是 $VERSION"
+      [[ $(jq -r .platform <<< "$release_meta") == "${platform/-//}" ]] || die "$platform tar 的平台不是 ${platform/-//}"
+      sha=$(sha256sum "$tar" | cut -d ' ' -f1)
+      d=$W/bundle/$platform
+      mkdir -p "$d"
+      manifest=$d/manifest-$VERSION.json
+      sign_native "$L/stage.log" sign --tar "$tar" --channel dev --version "$VERSION" --platform "${platform/-//}" \
+        --min-client "$minc" --public-key "$DIST_PUBKEY" --sha256 "$sha" --content-digest "$cd" --published "$PUBLISHED" \
+        --out "$manifest" || die "$platform 的信封签名失败（见 $L/stage.log）"
+      items+=("$(jq -cn --arg p "${platform/-//}" --arg m "$minc" --arg f "$tar" --arg e "$manifest" --arg cd "$cd" \
+        '{kind: "native-host", platform: $p, minClient: $m, contentDigest: $cd, file: $f, envelope: $e}')")
+    done
+  fi
+  if [[ " $selected " == *" mac "* ]]; then
+    check "install-mac-dev.sh 模板与 segfetch 存在" test -f "$SITE_TEMPLATE" -a -f "$SEGFETCH"
+    min_macos=$(dev_mac_min_macos "$mac") || die "读不出 Mac 应用的 minMacOS（$mac）"
+    rendered=$W/channel-input/install-mac-dev.sh
+    node "$LIB/render-dev-installer.mjs" --template "$SITE_TEMPLATE" --segfetch "$SEGFETCH" --out "$rendered" \
+      --public-key "$DIST_PUBKEY" --version "$VERSION" --file "Polyforge-$VERSION-arm64.dmg" \
+      --size "$(stat -c %s "$mac")" --sha256 "$(sha256sum "$mac" | cut -d ' ' -f1)" --dl "$DL_ORIGIN" --channel dev \
+      --min-macos "$min_macos" --key-id "$(key_id "$DIST_PUBKEY" "$DIST_KEY_NAME")" || die '渲染 install-mac-dev.sh 失败'
+    cd=$(dev_input_sidecar "$FROM" "Polyforge-$VERSION-arm64.dmg") || die 'Mac 的 .content-digest 读不了'
+    items+=("$(jq -cn --arg f "$mac" --arg n "Polyforge-$VERSION-arm64.dmg" --arg m "$min_macos" --arg cd "$cd" \
+      '{kind: "mac-app", file: $f, name: $n, contentDigest: $cd, payload: {arch: "arm64", minMacOS: $m, signing: "adhoc"}}')")
+    items+=("$(jq -cn --arg f "$rendered" '{kind: "site", file: $f, path: "install-mac-dev.sh"}')")
+  fi
+  if [[ " $selected " == *" linux-client "* ]]; then
+    cd=$(dev_input_sidecar "$FROM" "Polyforge-$VERSION-linux-amd64.tar.gz") || die 'Linux 客户端的 .content-digest 读不了'
+    items+=("$(jq -cn --arg f "$linux_client" --arg n "Polyforge-$VERSION-linux-amd64.tar.gz" --arg cd "$cd" \
+      '{kind: "linux-client", arch: "amd64", file: $f, name: $n, contentDigest: $cd, payload: {}}')")
+  fi
   printf '%s\n' "${items[@]}" | jq -s --arg c "$DIST_CHANNEL" --arg v "$VERSION" --arg p "$PUBLISHED" \
     '{channel: $c, version: $v, published: $p, items: .}' > "$W/channel-input/items.json"
   run rm -rf "$CW"

@@ -83,6 +83,12 @@ if [[ $mode == client ]]; then
       mkdir -p -- "$out"
       cp -- "$built.dmg" "$out/$delivered.dmg"
       (cd "$out" && sha256sum "$delivered.dmg") > "$out/$delivered.dmg.sha256"
+      if [[ -n $dmg_tools ]]; then
+        digest=$(node "$repo/tools/release/lib/content-digest.mjs" mac-app "$out/$delivered.dmg" --dmg-tools "$dmg_tools")
+      else
+        digest=$(node "$repo/tools/release/lib/content-digest.mjs" mac-app "$out/$delivered.dmg")
+      fi
+      printf '%s  %s\n' "$digest" "$delivered.dmg" > "$out/$delivered.dmg.content-digest"
       rm -f -- "$built.zip" "$built.zip.blockmap" "$built.dmg" "$built.dmg.sha256"
       ;;
     linux)
@@ -94,6 +100,8 @@ if [[ $mode == client ]]; then
       mkdir -p -- "$out"
       cp -- "$built" "$out/$delivered"
       (cd "$out" && sha256sum "$delivered") > "$out/$delivered.sha256"
+      digest=$(node "$repo/tools/release/lib/content-digest.mjs" linux-client "$out/$delivered")
+      printf '%s  %s\n' "$digest" "$delivered" > "$out/$delivered.content-digest"
       rm -f -- "$built"
       ;;
   esac
@@ -231,6 +239,9 @@ npm run build:web -w polyforge-client -- --outDir "$work/web"
 node apps/station/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch" --version "$version" --min-client "$min_client" \
   --pf-artifact "$artifact" --runtime "$runtime" --tailscale "$tailscale" --web "$work/web" \
   --hostop "$hostop" --out "$out"
+host_tar=polyforge-host-$version-$os-$arch.tar
+digest=$(node "$repo/tools/release/lib/content-digest.mjs" native-host "$out/$host_tar")
+printf '%s  %s\n' "$digest" "$host_tar" > "$out/$host_tar.content-digest"
 node --input-type=module -e '
   import { existsSync, readdirSync, rmSync } from "node:fs";
   import { join } from "node:path";
@@ -249,5 +260,6 @@ node --input-type=module -e '
   for (const { file } of found.slice(3)) {
     rmSync(join(out, file), { force: true });
     rmSync(join(out, `${file}.sha256`), { force: true });
+    rmSync(join(out, `${file}.content-digest`), { force: true });
   }
 ' "$out" "$os"

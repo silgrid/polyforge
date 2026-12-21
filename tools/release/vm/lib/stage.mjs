@@ -11,9 +11,11 @@
 //
 // ROOT is a pf-channel root (the mirror R/../mirror/root, a rehearsal copy): dl/channels/<ch>/…, ledger.tsv.
 // ITEMS.json: {"channel","version","items":[…]} where an item is one of
-//   {"kind":"mac-app"|"android-apk","file":"/abs/path","name"?:…,"payload"?:{extra fields}}
+//   {"kind":"mac-app"|"android-apk","file":"/abs/path","name"?:…,"contentDigest"?:"<64 hex>","payload"?:{extra fields}}
 //        a mac-app item may add "dmg":"/abs/<name>.dmg": uploaded to mac/ beside the zip and named in the payload as
 //        dmg {file, size, sha256} (pf-channel references it like the zip: promote, prune, latest.dmg)
+//        contentDigest is written into the signed payload as contentDigest; channel dev requires it on every non-site
+//        item so the dev channel can compare series content across versions.
 //   {"kind":"linux-client","arch":"amd64","file":"/abs/<name>.tar.gz","payload"?:{…}}
 //        the Linux client (linux-client/linux-<arch>, payload platform linux/<arch>)
 //   {"kind":"aihub","arch":"amd64"|"arm64","file":"/abs/polyforge-aihub-<v>-<arch>.tar.zst","deploy":"/abs/polyforge-aihub-deploy-<v>.tar.gz",
@@ -21,9 +23,10 @@
 //        a shared AIHub: its image archive (aihub/<arch>, payload platform linux/<arch>) and its deploy package beside
 //        it, named in the payload as deploy {file, size, sha256}; aihub.sha256 is the image's aihub executable, the
 //        same bytes as the Bundle's built-in AIHub (the trust-chain gate compares them)
-//   {"kind":"native-host","platform":"linux/amd64","minClient":"…","file":"/abs/host.tar","envelope":"/abs/manifest.json"}
+//   {"kind":"native-host","platform":"linux/amd64","minClient":"…","contentDigest"?:"<64 hex>","file":"/abs/host.tar",
+//    "envelope":"/abs/manifest.json"}
 //        a pre-signed native host (native-envelope.mjs): the tar checked against the signed digest, both preserved
-//        under bundle/<platform-slug>/
+//        under bundle/<platform-slug>/; item contentDigest must equal the signed payload's contentDigest
 //   {"kind":"site","file":"/abs/path","path":"install-mac.sh"}   (home page file, replaced last)
 // --site-builder: after every envelope is signed (and before anything is written), the home page is built from them by
 // V/site/build.mjs (siteBuilderArgv: for each page channel and client, the newest envelope of that channel and the more
@@ -66,8 +69,9 @@ export const SERIES = { 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', mac: 'ma
   ...Object.fromEntries(Object.keys(NATIVE_PLATFORMS).map(series => [series, 'native-host'])) };
 const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', aihub: 'aihub/', 'linux-client': 'linux-client/linux-' };
 const ARCH_KINDS = new Set(['aihub', 'linux-client']);   // one series per arch, payload platform linux/<arch>
-const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'file', 'size', 'sha256', 'components', 'platform', 'dmg', 'deploy']);
+const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'contentDigest', 'file', 'size', 'sha256', 'components', 'platform', 'dmg', 'deploy']);
 const imageDigest = /^sha256:[0-9a-f]{64}$/;
+const contentDigestPattern = /^[0-9a-f]{64}$/;
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 const sitePattern = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(\/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}){0,7}$/;
 const versionPattern = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -298,6 +302,12 @@ async function build(args) {
   const siteFiles = [];
   for (const item of input.items) {
     const name = item.name ?? (item.file ? basename(item.file) : null);
+    if (item.kind !== 'site') {
+      if (item.contentDigest !== undefined && !contentDigestPattern.test(String(item.contentDigest))) {
+        fail(`${item.kind}: invalid contentDigest`);
+      }
+      if (channel === 'dev' && item.contentDigest === undefined) fail(`${item.kind}: contentDigest is required on channel dev`);
+    }
     if (item.kind === 'native-host') {
       const series = Object.keys(NATIVE_PLATFORMS).find(s => NATIVE_PLATFORMS[s] === item.platform);
       if (!series) fail('expected a supported native-host platform');
@@ -306,6 +316,10 @@ async function build(args) {
       const { payload, payloadBytes: raw } = verifyEnvelope(bytes, publicPem, { keyId, channel, version, kind: 'native-host' });
       if (payload.platform !== item.platform) fail('native-host platform mismatch');
       if (payload.minClient !== item.minClient || payload.published !== published) fail('native-host minClient or published mismatch');
+      if (payload.contentDigest !== undefined && !contentDigestPattern.test(String(payload.contentDigest))) {
+        fail(`${series}: signed contentDigest is invalid`);
+      }
+      if (payload.contentDigest !== item.contentDigest) fail(`${series}: native-host contentDigest mismatch`);
       if (addFile(nativeRef(channel, series, version), item.file).sha256 !== payload.sha256) fail('native tar SHA-256 mismatch');
       payloads[series] = payload;
       signed[series] = { bytes, raw };
@@ -343,7 +357,9 @@ async function build(args) {
         const dmgEntry = addFile(`${c}/mac/${dmgName}`, item.dmg);
         dmg = { dmg: { file: dmgName, size: dmgEntry.size, sha256: dmgEntry.sha256 } };
       }
-      payloads[series] = { schema: 2, kind: item.kind, channel, version, published, ...platform, ...extras(item.payload), file: name, size: entry.size, sha256: entry.sha256, ...dmg, ...deploy };
+      payloads[series] = { schema: 2, kind: item.kind, channel, version, published, ...platform, ...extras(item.payload),
+        ...(item.contentDigest !== undefined ? { contentDigest: item.contentDigest } : {}),
+        file: name, size: entry.size, sha256: entry.sha256, ...dmg, ...deploy };
     } else if (item.kind === 'site') {
       if (!sitePattern.test(item.path ?? '')) fail(`invalid site path ${item.path}`);
       siteFiles.push(item);
