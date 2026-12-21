@@ -629,7 +629,7 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
  * Claude Code has no such setting: a session picks its level among the model's levels (its Effort).
  */
 function thinkingLabel(model: SettingsModel, harness: Harness) {
-  if (!harnessFacts[harness].effortFlag) return '无独立思考档位';
+  if (!harnessFacts[harness].effortFlag) return '思考档位随模型变体';
   if (harness === 'claude') return model.efforts?.length ? '思考档位按会话选择' : model.efforts ? '不支持思考档位' : '未报告思考档位';
   if (model.reasoning === undefined) return `思考：${harnessLabel(harness)} 默认`;
   if (!model.reasoning) return '未开启思考';

@@ -192,6 +192,27 @@ test('an external Antigravity installation shows its source and offers no manage
   await expect(detail(page).getByRole('button', { name: /更新到最新版|初始化 Antigravity/ })).toHaveCount(0);
 });
 
+test('Antigravity catalog rows say the thinking level follows the model variant', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: {
+    harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
+      antigravity: { state: 'ready', version: '1.6.1' } },
+    settings: { cells: [], tiers: [{ id: 'default', name: 'default', candidates: [], builtin: true }], canWriteTiers: true,
+      harnessCatalogs: { antigravity: [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' },
+        { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High' }] } },
+  } })).ok()).toBe(true);
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await harnessButton(page, 'Antigravity').click();
+  await detail(page).getByRole('tab', { name: '模型', exact: true }).click();
+  const models = detail(page).getByRole('region', { name: '模型列表管理', exact: true });
+  await models.locator('.pf-settings-native-catalog > summary').click();
+  for (const name of ['Gemini 4 Neon Low', 'Gemini 4 Neon High']) {
+    await expect(models.locator('.pf-settings-model-row').filter({ hasText: name }).locator('summary .pf-settings-badge'))
+      .toHaveText('思考档位随模型变体');
+  }
+});
+
 test('Antigravity defaults hide the separate Effort row and its models reach the host default chain', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: {
     harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
