@@ -616,6 +616,12 @@ test('project steps, butler rules and memory edit structured settings; 409 rerea
   // The reread shows the server's settings: nothing of the refused write was merged.
   await expect(models.getByText('未配置。')).toBeVisible();
   await expect(models.locator('.pf-settings-candidates').getByRole('listitem')).toHaveCount(0);
+  // The conflict left editing enabled: another add succeeds against the reread revision.
+  const afterConflict = models.getByRole('group', { name: '添加模型', exact: true });
+  await afterConflict.getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await afterConflict.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(4);
+  expect(puts[3]!.expected_rev).toBe(5);
 });
 
 test('a plain member reads project settings disabled with a maintainer note; workspace binding jumps to the project page', async ({ page }) => {

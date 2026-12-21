@@ -62,6 +62,7 @@ export function useProjectSettings(profile: string, project: string) {
     } catch (failure) {
       const status = (failure as { status?: number }).status;
       if (status === 409) {
+        if (alive.current) setState(previous => ({ ...previous, saving: false }));
         await load(true);
         throw new Error('项目设置已被他人修改，已重新读取，请重试。');
       }

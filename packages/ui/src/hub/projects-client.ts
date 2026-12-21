@@ -1,6 +1,6 @@
 // 设置 → Polyforge → 项目: the host's /api/settings/projects routes (packages/hub/src/projects.ts); the shapes and the
 // repo input rules are @polyforge/contract's (packages/contract/src/projects.ts).
-import { client, pageProjectSettings } from '@polyforge/contract';
+import { client, pageProjectSettings, parseProjectSettings } from '@polyforge/contract';
 import type { ProjectDetail, ProjectUser, ProjectsList, ProjectSettings, ProjectWrite } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { hostJson, sceneRequest } from '../kit/host-login.ts';
@@ -40,7 +40,7 @@ function settingsRecord(value: unknown): ProjectSettingsRecord {
   if (!row || !row.settings || typeof row.settings !== 'object' || Array.isArray(row.settings)) throw new Error('主机未返回项目设置。');
   const rev = row.settings_rev;
   if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 0) throw new Error('主机未返回项目设置的版本。');
-  return { settings: row.settings as ProjectSettings, settings_rev: rev };
+  return { settings: parseProjectSettings(row.settings), settings_rev: rev };
 }
 
 /** Reads a project's AIHub settings through the station route. */
