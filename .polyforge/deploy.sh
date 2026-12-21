@@ -150,8 +150,8 @@
 #     --force    allow re-deploying the running version / a downgrade
 #                (versions are ordered by the product's release order,
 #                VORD_AWK below: v0.3.0-rc.2 is older than v0.3.0-rc.10,
-#                v0.3.0-rc.4.dev.2 than v0.3.0-rc.4, and all of them than
-#                v0.3.0). A
+#                v0.3.0-rc.4.dev.2 than v0.3.0-rc.4, v0.3.0-dev.20261217.1 provenance-ok: release-order example
+#                than v0.3.0.dev.1, and all of them than v0.3.0). A provenance-ok: release-order example
 #                downgrade is refused even with --force when the running
 #                version's tree carries a deploy/sql dir the target's tree
 #                does not: no rollback SQL runs for a downgrade - roll the
@@ -1097,8 +1097,8 @@ VORD_AWK='function vnum(x, y) {
       pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
       split(a, x, "."); split(b, y, ".")
       for (i = 1; i <= 3; i++) { r = vnum(x[i], y[i]); if (r) return r }
-      ra = (pa == "") ? ((da != "") ? 2 : 3) : (pa ~ /^dev\.[0-9]{8}\.[1-9][0-9]*$/) ? 1 : 0
-      rb = (pb == "") ? ((db != "") ? 2 : 3) : (pb ~ /^dev\.[0-9]{8}\.[1-9][0-9]*$/) ? 1 : 0
+      ra = (pa == "") ? ((da != "") ? 2 : 3) : (pa ~ /^dev\.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]\.[1-9][0-9]*$/) ? 1 : 0
+      rb = (pb == "") ? ((db != "") ? 2 : 3) : (pb ~ /^dev\.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]\.[1-9][0-9]*$/) ? 1 : 0
       if (ra != rb) return (ra < rb) ? -1 : 1
       if (ra == 2) return vnum(da, db)
       if (ra == 3) return 0
@@ -2246,7 +2246,7 @@ fi
 [ -n "$PKG" ] || case "$OLDVER" in
   v[0-9]*.[0-9]*.[0-9]*-*|v[0-9]*.[0-9]*.[0-9]*.dev.*)
     if ! git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null; then
-      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+|(-rc\.[0-9]+)?\.dev\.[0-9]+)'; then
+      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+|-dev\.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]\.[1-9][0-9]*|(-rc\.[0-9]+)?\.dev\.[0-9]+)'; then
         die "REFUSED: $AIHUB_HOST runs $OLDVER, a dev-channel build with no tag $OLDVER in this repo - git fetch --tags; a build deployed by hand without a release record is handled by hand (nothing was changed)"
       else
         die "REFUSED: $AIHUB_HOST runs $OLDVER, a foreign version line (a pre-release suffix with no tag $OLDVER in this repo) - its schema and rollback are unknown here; handle this target by hand (nothing was changed)"

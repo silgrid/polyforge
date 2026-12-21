@@ -25,12 +25,13 @@
 #           live page, upload only the changed site/ files, rehearse, publish-vm. Never signs or reads the private key,
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
-#   dev-publish only the changed series of the six dev-build inputs in --from: sign, stage, rehearse, publish-vm,
-#           prune-vm on channel dev; no build, preflight or gates; version is read from the inputs and must be newer
-#           than the channel's. A fresh run (including --dry-run) refuses when no series differs from the live channel;
-#           --resume skips that refusal.
+#   dev-publish only the changed series of the six dev-build inputs (and optional AIHub files from `dev-build.sh aihub`)
+#           in --from: sign, stage, rehearse, publish-vm, prune-vm on channel dev; no build, preflight or gates; version
+#           is read from the inputs and must be newer than the channel's. A fresh run (including --dry-run) refuses when
+#           no series differs from the live channel; --resume skips that refusal. A run that publishes the AIHub series
+#           creates the annotated tag v<VERSION> locally after publish-vm promote succeeds (never pushed here).
 #   --from DIR  dev-publish: directory with the six files, their .sha256 and .content-digest sidecars, and the
-#               Android source snapshot
+#               Android source snapshot; any present AIHub files must be all five with their sidecars
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --min-client V      host, full (required): the oldest client release the host Bundles accept (.release.json
 #                       minClient); a client below it is told to update first
@@ -168,7 +169,7 @@ if [[ $MODE == dev-publish ]]; then
   if [[ -z $RESUME ]]; then
     dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
     selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android 均与线上一致），拒绝发布'
+    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android/aihub 均与线上一致），拒绝发布'
   fi
 fi
 if [[ $MODE == client || $MODE == site || $MODE == dev-publish ]]; then

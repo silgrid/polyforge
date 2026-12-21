@@ -134,7 +134,7 @@ stage_kinds() {
     host) echo native-host aihub ;;
     client) echo mac linux-client android ;;
     full) echo native-host aihub mac linux-client android ;;
-    dev-publish) echo native-host mac linux-client android ;;
+    dev-publish) echo native-host aihub mac linux-client android ;;
     *) return 1 ;;
   esac
 }
@@ -316,6 +316,11 @@ dev_input_version() {
       Polyforge-*-linux-amd64.tar.gz) v=${name#Polyforge-}; v=${v%-linux-amd64.tar.gz} ;;
       polyforge-android-*-arm64.apk) v=${name#polyforge-android-}; v=${v%-arm64.apk} ;;
       polyforge-android-*-src.tar.gz) v=${name#polyforge-android-}; v=${v%-src.tar.gz} ;;
+      polyforge-aihub-deploy-*.tar.gz) v=${name#polyforge-aihub-deploy-}; v=${v%.tar.gz} ;;
+      polyforge-aihub-*-arm64.tar.zst) v=${name#polyforge-aihub-}; v=${v%-arm64.tar.zst} ;;
+      polyforge-aihub-*-amd64.tar.zst) v=${name#polyforge-aihub-}; v=${v%-amd64.tar.zst} ;;
+      polyforge-aihub-*-arm64.json) v=${name#polyforge-aihub-}; v=${v%-arm64.json} ;;
+      polyforge-aihub-*-amd64.json) v=${name#polyforge-aihub-}; v=${v%-amd64.json} ;;
       *) continue ;;
     esac
     [[ -n $v ]] || continue
@@ -334,6 +339,20 @@ dev_input_files() {
 # dev_android_apk VERSION / dev_android_snapshot VERSION: the Android input names of a dev-publish directory.
 dev_android_apk() { printf 'polyforge-android-%s-arm64.apk\n' "$1"; }
 dev_android_snapshot() { printf 'polyforge-android-%s-src.tar.gz\n' "$1"; }
+# dev_aihub_files VERSION: the five shared AIHub files of a dev-build aihub output (optional in dev-publish inputs).
+dev_aihub_files() {
+  local v=$1 a
+  printf 'polyforge-aihub-deploy-%s.tar.gz\n' "$v"
+  for a in "${ARCHES[@]}"; do
+    printf 'polyforge-aihub-%s-%s.tar.zst\npolyforge-aihub-%s-%s.json\n' "$v" "$a" "$v" "$a"
+  done
+}
+# dev_aihub_present DIR VERSION: at least one AIHub artifact is present; absent means the series is not published.
+dev_aihub_present() {
+  local f
+  for f in $(dev_aihub_files "$2"); do [[ -e $1/$f ]] && return 0; done
+  return 1
+}
 # dev_input_sidecar DIR FILE: the content digest in DIR/FILE.content-digest (one line "<64 hex>  FILE").
 dev_input_sidecar() {
   local dir=$1 f=$2 sidecar line digest
@@ -346,7 +365,7 @@ dev_input_sidecar() {
   printf '%s\n' "$digest"
 }
 # dev_content_digest FILE: the content digest of one dev-publish input, recomputed from its bytes (the Android APK
-# from its source snapshot beside it and its signing certificate).
+# from its source snapshot beside it and its signing certificate; all five AIHub files from the deploy package).
 dev_content_digest() {
   local f=$1 name=${1##*/}
   case $name in
@@ -354,27 +373,44 @@ dev_content_digest() {
     Polyforge-*.dmg) node "$LIB/content-digest.mjs" mac-app "$f" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" ;;
     Polyforge-*.tar.gz) node "$LIB/content-digest.mjs" linux-client "$f" ;;
     polyforge-android-*.apk) node "$LIB/content-digest.mjs" android "$f" "${f%-arm64.apk}-src.tar.gz" ;;
+    polyforge-aihub-deploy-*.tar.gz|polyforge-aihub-*-arm64.tar.zst|polyforge-aihub-*-amd64.tar.zst|polyforge-aihub-*-arm64.json|polyforge-aihub-*-amd64.json)
+      node "$LIB/content-digest.mjs" aihub "$f" --source "$REPO" ;;
     *) echo "未知的 dev-publish 输入类型：$f" >&2; return 1 ;;
   esac
 }
+# dev_file_sidecars DIR FILE: FILE is regular and has one-line .sha256 matching it and a valid .content-digest; prints
+# the digest sidecar.
+dev_file_sidecars() {
+  local dir=$1 f=$2 sha line want
+  [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
+  [[ -f $dir/$f.sha256 && ! -L $dir/$f.sha256 ]] || { echo "缺少 $f.sha256（$dir）" >&2; return 1; }
+  sha=$(sha256sum "$dir/$f" | cut -d ' ' -f1)
+  line=$(head -n 1 "$dir/$f.sha256")
+  [[ $line == "$sha  $f" ]] || { echo "$f.sha256 与文件不符" >&2; return 1; }
+  [[ $(grep -c . "$dir/$f.sha256") == 1 ]] || { echo "$f.sha256 必须恰好一行" >&2; return 1; }
+  want=$(dev_input_sidecar "$dir" "$f") || return 1
+  printf '%s\n' "$want"
+}
 # dev_input_check DIR VERSION: the six files and the Android source snapshot exist and are regular, each published file
 # has one-line .sha256 and .content-digest sidecars; .sha256 matches the file and .content-digest matches the digest
-# recomputed from the file (and the snapshot).
+# recomputed from the file (and the snapshot). AIHub inputs are optional, but when any is present all five must be and
+# share one recomputed content digest.
 dev_input_check() {
-  local dir=$1 v=$2 f sha line want got snap
+  local dir=$1 v=$2 f want got snap aihub_digest=''
   snap=$(dev_android_snapshot "$v")
   [[ -f $dir/$snap && ! -L $dir/$snap ]] || { echo "缺少 $snap（$dir）" >&2; return 1; }
   for f in $(dev_input_files "$v"); do
-    [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
-    [[ -f $dir/$f.sha256 && ! -L $dir/$f.sha256 ]] || { echo "缺少 $f.sha256（$dir）" >&2; return 1; }
-    sha=$(sha256sum "$dir/$f" | cut -d ' ' -f1)
-    line=$(head -n 1 "$dir/$f.sha256")
-    [[ $line == "$sha  $f" ]] || { echo "$f.sha256 与文件不符" >&2; return 1; }
-    [[ $(grep -c . "$dir/$f.sha256") == 1 ]] || { echo "$f.sha256 必须恰好一行" >&2; return 1; }
-    want=$(dev_input_sidecar "$dir" "$f") || return 1
+    want=$(dev_file_sidecars "$dir" "$f") || return 1
     got=$(dev_content_digest "$dir/$f") || { echo "$f 算不出内容摘要" >&2; return 1; }
     [[ $got == "$want" ]] || { echo "$f 的 .content-digest 侧车过期：与重算的内容摘要不符" >&2; return 1; }
   done
+  if dev_aihub_present "$dir" "$v"; then
+    for f in $(dev_aihub_files "$v"); do
+      want=$(dev_file_sidecars "$dir" "$f") || return 1
+      [[ -n $aihub_digest ]] || aihub_digest=$(dev_content_digest "$dir/polyforge-aihub-deploy-$v.tar.gz") || { echo "AIHub 算不出内容摘要" >&2; return 1; }
+      [[ $want == "$aihub_digest" ]] || { echo "$f 的 .content-digest 侧车过期：与重算的内容摘要不符" >&2; return 1; }
+    done
+  fi
 }
 # dev_live_content_digest ROOT SERIES: the contentDigest in ROOT/dl/channels/dev/SERIES/manifest.json's payload;
 # empty when the channel has no live manifest for the series or its payload carries no contentDigest.
@@ -389,7 +425,8 @@ dev_live_content_digest() {
   [[ -z $digest ]] || printf '%s\n' "$digest"
 }
 # dev_selected_series DIR VERSION ROOT: the dev-publish series whose content differs from the live dev channel of ROOT
-# (native-host once for all three platforms, mac, linux-client, android); a live series without contentDigest counts as changed.
+# (native-host once for all three platforms, mac, linux-client, android, aihub once when either arch differs); a live
+# series without contentDigest counts as changed, and absent AIHub inputs do not select aihub.
 dev_selected_series() {
   local dir=$1 v=$2 root=$3 f digest old picked=''
   for f in "${PLATFORMS[@]}"; do
@@ -409,7 +446,34 @@ dev_selected_series() {
   digest=$(dev_input_sidecar "$dir" "$f") || return 1
   old=$(dev_live_content_digest "$root" android) || return 1
   [[ -n $old && $old == "$digest" ]] || picked+=' android'
+  if dev_aihub_present "$dir" "$v"; then
+    digest=$(dev_input_sidecar "$dir" "polyforge-aihub-deploy-$v.tar.gz") || return 1
+    for f in "${ARCHES[@]}"; do
+      old=$(dev_live_content_digest "$root" "aihub/$f") || return 1
+      [[ -n $old && $old == "$digest" ]] || { picked+=' aihub'; break; }
+    done
+  fi
   printf '%s\n' "${picked# }"
+}
+# dev_tag_check REPO COMMIT TAG: 0 when TAG is absent or points at COMMIT; says why when it points elsewhere.
+dev_tag_check() {
+  local repo=$1 commit=$2 tag=$3 got
+  if git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+    got=$(git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}") || { echo "标签 $tag 不指向提交" >&2; return 1; }
+    [[ $got == "$commit" ]] || { echo "标签 $tag 已存在并指向 $got，不是 $commit" >&2; return 1; }
+  fi
+}
+# dev_release_tag REPO COMMIT TAG: annotated TAG on COMMIT; an existing tag pointing at COMMIT is success on rerun.
+dev_release_tag() {
+  local repo=$1 commit=$2 tag=$3
+  git -C "$repo" rev-parse -q --verify "$commit^{commit}" > /dev/null || { echo "读不到提交 $commit" >&2; return 1; }
+  dev_tag_check "$repo" "$commit" "$tag" || return 1
+  git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null && return 0
+  git -C "$repo" tag -a "$tag" -m "Polyforge $tag" "$commit"
+}
+# dev_publish_aihub PLAN: the stage plan publishes an AIHub manifest pointer on channel dev.
+dev_publish_aihub() {
+  jq -e '(.pointers // {} | keys) | any(test("^dl/channels/dev/aihub/(arm64|amd64)/manifest\\.json$"))' "$1" > /dev/null
 }
 # dev_mac_min_macos DMG: the Mac app's LSMinimumSystemVersion from the DMG's Polyforge Dev.app Info.plist.
 dev_mac_min_macos() {

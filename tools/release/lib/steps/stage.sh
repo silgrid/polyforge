@@ -153,7 +153,7 @@ if [[ ${MODE:-} == dev-publish ]]; then
   say 'android：dev-publish 固定不跑 Redroid 冒烟（本机无 binder/KVM），只做同源重建比对与 APK 安全门'
   if dry; then
     selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android 均与线上一致），拒绝发布'
+    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android/aihub 均与线上一致），拒绝发布'
     note "dev-publish：内容有变化的系列 $selected；输入 $FROM 的 6 件（各带 .sha256 与 .content-digest）和 Android 源码快照"
     if [[ " $selected " == *" native-host "* ]]; then
       note "签 3 个 native-host 信封（channel dev，minClient 取自 tar 的 .release.json，content-digest 取自侧车）"
@@ -183,6 +183,9 @@ if [[ ${MODE:-} == dev-publish ]]; then
       android_rebuild_same_source "$W/android-src" "$VERSION" "$apk" "$L/android-rebuild.log" "$L/android-same-source.log" arm64
       note "APK 安全门：python3 -I $W/android-src/e2e/check_apk_hooks.py --owner $apk"
     fi
+    if [[ " $selected " == *" aihub "* ]]; then
+      note "共享 AIHub 两架构（$FROM/polyforge-aihub-$VERSION-<arch>.tar.zst、polyforge-aihub-deploy-$VERSION.tar.gz 与两个描述）经 aihub_items 进 items.json，带 contentDigest"
+    fi
     sign_channel "$L/stage.log" build --input "$W/channel-input/items.json" --mirror "$MIRROR_ROOT" --out "$CW" \
       --run "$(channel_run_name "$DIST_CHANNEL" "$VERSION")" --envelope "$ENVELOPE_MJS" --key-name "$DIST_KEY_NAME" \
       --public-key "$DIST_PUBKEY" --published "$PUBLISHED"
@@ -191,7 +194,7 @@ if [[ ${MODE:-} == dev-publish ]]; then
   check "签名器 $ENVELOPE_MJS 存在" test -f "$ENVELOPE_MJS"
   dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
   selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-  [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android 均与线上一致），拒绝发布'
+  [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android/aihub 均与线上一致），拒绝发布'
   say "内容有变化的系列：$selected"
   mac=$FROM/Polyforge-$VERSION-arm64.dmg
   linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
@@ -266,6 +269,13 @@ if [[ ${MODE:-} == dev-publish ]]; then
     acd=$(dev_input_sidecar "$FROM" "$(dev_android_apk "$VERSION")") || die '安卓 APK 的 .content-digest 读不了'
     items+=("$(jq -c --arg cd "$acd" '. + {contentDigest: $cd}' <<< "$android")")
     say "android-apk：$(jq -r '"\(.name)（versionName \(.payload.versionName)，versionCode \(.payload.versionCode)）"' <<< "$android")"
+  fi
+  if [[ " $selected " == *" aihub "* ]]; then
+    acd=$(dev_input_sidecar "$FROM" "polyforge-aihub-deploy-$VERSION.tar.gz") || die 'AIHub 的 .content-digest 读不了'
+    aihub=$(aihub_items "$W" "$VERSION" "$FROM") || die "共享 AIHub 的描述不对（$FROM）"
+    while IFS= read -r item; do
+      items+=("$(jq -c --arg cd "$acd" '. + {contentDigest: $cd}' <<< "$item")")
+    done <<< "$aihub"
   fi
   printf '%s\n' "${items[@]}" | jq -s --arg c "$DIST_CHANNEL" --arg v "$VERSION" --arg p "$PUBLISHED" \
     '{channel: $c, version: $v, published: $p, items: .}' > "$W/channel-input/items.json"

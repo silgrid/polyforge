@@ -134,11 +134,12 @@ aihub_image_ok() {
 # aihub_items W VERSION: stage.sh's aihub items (vm/lib/stage.mjs's shape), one JSON line per arch from
 # W/aihub/polyforge-aihub-<v>-<arch>.json: its archive beside it, the deploy package, imageId, manifestDigest and the
 # image's aihub sha256. Fails for a description that is not that arch's.
+# Optional DIR holds the files directly instead of W/aihub.
 aihub_items() {
-  local w=$1 v=$2 arch f
+  local v=$2 dir=${3:-$1/aihub} arch f
   for arch in "${ARCHES[@]}"; do
-    f=$w/aihub/polyforge-aihub-$v-$arch
-    jq -ce --arg a "$arch" --arg f "$f.tar.zst" --arg d "$w/aihub/polyforge-aihub-deploy-$v.tar.gz" \
+    f=$dir/polyforge-aihub-$v-$arch
+    jq -ce --arg a "$arch" --arg f "$f.tar.zst" --arg d "$dir/polyforge-aihub-deploy-$v.tar.gz" \
       'if .platform == "linux/\($a)" then {kind: "aihub", arch: $a, file: $f, deploy: $d,
          payload: {imageId: .imageId, manifestDigest: .manifestDigest, aihub: {sha256: .aihub.sha256}}} else error("platform") end' \
       "$f.json" 2> /dev/null || { echo "aihub_items：$f.json 不是 linux/$arch 的 AIHub 描述" >&2; return 1; }

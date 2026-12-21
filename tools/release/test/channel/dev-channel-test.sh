@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # dev-publish end to end against a fake VM: the six input files (and Android source snapshot) with their .sha256 and
-# .content-digest sidecars, the version read from them, content-based series selection (host group / Mac / Linux /
-# Android), native-envelope signing (minClient from the tar, content digest from the sidecar), stage.mjs signing the
-# Mac/Linux/Android envelopes, Android pin/same-source/gate with the fixed Redroid skip, install-mac-dev.sh rendered
-# only with the Mac series, the full stage -> rehearse -> publish-vm -> prune-vm pipeline on channel dev, the
-# all-unchanged refusal and no release state.
+# .content-digest sidecars, the optional five AIHub files, the version read from them, content-based series selection
+# (host group / Mac / Linux / Android / AIHub), native-envelope signing (minClient from the tar, content digest from
+# the sidecar), stage.mjs signing the Mac/Linux/Android/AIHub envelopes, Android pin/same-source/gate with the fixed
+# Redroid skip, install-mac-dev.sh rendered only with the Mac series, the full stage -> rehearse -> publish-vm ->
+# prune-vm pipeline on channel dev, the all-unchanged refusal, the local annotated tag after an AIHub publish (in a
+# temp clone, never the real repo) and no release state.
 # Throwaway key, temp config, temp mirror/VM: no network, no real key, no real channel.
 # shellcheck disable=SC2016
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KITDIR=$(cd -- "$HERE/../.." && pwd -P)
+REPO=$(cd -- "$KITDIR/../.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
@@ -110,6 +112,7 @@ cat > "$T/bin/curl" <<EOF
 #!/bin/bash
 out= fmt= url= f=0
 while (( \$# )); do case \$1 in -o) out=\$2; shift 2 ;; -w) fmt=\$2; shift 2 ;; --max-time) shift 2 ;; -f*|-*f*) f=1; shift ;; -*) shift ;; *) url=\$1; shift ;; esac; done
+corrupt=\${FAKE_CURL_CORRUPT:-0}
 code=404; path=''; redirect=''
 case \$url in
   https://dl.example.test/*)
@@ -126,13 +129,14 @@ case \$url in
   https://site.example.test/*)
     path="$VMROOT/site/\${url#https://site.example.test/}"; [[ -f \$path ]] && code=200 ;;
 esac
-if [[ \$code == 200 && -n \$out && \$out != /dev/null ]]; then cp "\$path" "\$out"; fi
+if [[ \$code == 200 && -n \$out && \$out != /dev/null ]]; then if [[ \$corrupt == 1 ]]; then { cat "\$path"; printf x; } > "\$out"; else cp "\$path" "\$out"; fi; fi
 if [[ -n \$fmt ]]; then
   case \$fmt in *redirect_url*) printf '%s %s' "\$code" "\$redirect" ;; *) printf '%s' "\$code" ;; esac
 fi
 [[ \$code == 200 || \$f == 0 ]] || exit 22
 EOF
 printf '#!/bin/sh\nfor a; do last=$a; done\necho "-----a--------e------- $last"\n' > "$T/bin/lsattr"
+printf '#!/bin/sh\nout=; while [ $# -gt 0 ]; do if [ "$1" = -o ]; then out=$2; shift 2; else shift; fi; done\nprintf "aihub %%s\\n" "${GOARCH:-}" > "$out"\n' > "$T/bin/go"
 chmod +x "$T/bin/"*
 export PATH=$T/bin:$PATH
 
@@ -245,11 +249,20 @@ make_input() {   # make_input DIR VERSION [SEED]
   make_clients "$dir" "$v" "$seed" "$seed"
   make_android "$dir" "$v" "$seed"
 }
-dev_release() {   # dev_release ARGS...
-  env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
-    RELEASE_STATE_DIR="$T/state" RELEASE_HEAVY_LOCK="$T/heavy.lock" DIST_MAX_DISK_PCT=101 RUN_DIR="${RUN_DIR:-}" \
-    bash "$KITDIR/dev-release.sh" dev-publish "$@"
+make_aihub() {   # make_aihub SRC DIR VERSION SEED
+  local src=$1 dir=$2 v=$3 seed=$4 tmp d f a files=("polyforge-aihub-deploy-$3.tar.gz" "polyforge-aihub-$3-arm64.tar.zst" "polyforge-aihub-$3-amd64.tar.zst" "polyforge-aihub-$3-arm64.json" "polyforge-aihub-$3-amd64.json")
+  tmp=$(mktemp -d); mkdir -p "$tmp/sql/v0.3.17"
+  printf '#!/bin/sh\n# --on-server\necho deploy\n' > "$tmp/deploy.sh"; printf 'services: {}\n' > "$tmp/docker-compose.yml"; printf 'v0.3.0-rc.5\n' > "$tmp/released-versions"; printf 'select 1; -- %s\n' "$seed" > "$tmp/sql/v0.3.17/upgrade.sql"
+  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$dir/${files[0]}" -C "$tmp" . && rm -rf "$tmp"
+  for a in arm64 amd64; do printf 'archive %s %s\n' "$seed" "$a" > "$dir/polyforge-aihub-$v-$a.tar.zst"; jq -n --arg p "linux/$a" --arg i "sha256:$(printf 'a%.0s' {1..64})" --arg d "sha256:$(printf 'b%.0s' {1..64})" --arg x "$(printf 'c%.0s' {1..64})" '{platform:$p,imageId:$i,manifestDigest:$d,aihub:{sha256:$x}}' > "$dir/polyforge-aihub-$v-$a.json"; done
+  for f in "${files[@]}"; do (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"; done
+  d=$(node "$KITDIR/lib/content-digest.mjs" aihub "$dir/${files[0]}" --source "$src")
+  for f in "${files[@]}"; do printf '%s  %s\n' "$d" "$f" > "$dir/$f.content-digest"; done
 }
+dev_release_in() { local repo=$1; shift; env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" RELEASE_STATE_DIR="$T/state" RELEASE_HEAVY_LOCK="$T/heavy.lock" DIST_MAX_DISK_PCT=101 RUN_DIR="${RUN_DIR:-}" bash "$repo/tools/release/dev-release.sh" dev-publish "$@"; }
+dev_release() { dev_release_in "$REPO" "$@"; }
+dev_release_corrupt() { FAKE_CURL_CORRUPT=1 dev_release_in "$@"; }
+dev_resume_in() { local repo=$1 run=$2; shift 2; RUN_DIR="$run" dev_release_in "$repo" "$@"; }
 today=$(date -u +%Y%m%d)
 v1=0.3.0-dev.$today.1
 v2=0.3.0-dev.$today.2
@@ -615,6 +628,68 @@ ok '被拒的 APK 不被存档（无 android.json）' test ! -e "$T/data/artifac
 B=$T/reuse-version; make_input "$B" "$v11" seed11
 ok '同一版本重建不报存档冲突并发布成功' dev_release --from "$B"
 ok '同版本重试后 android 指针为 v11' test "$(jq -r .payload "$VMROOT/dl/channels/dev/android/manifest.json" | base64 -d | jq -r .version)" = "$v11"
+
+# Optional AIHub inputs: five files from dev-build.sh aihub with sidecars; all five required when any is present.
+v12=0.3.0-dev.$today.12
+make_input "$T/in12" "$v12" seed11; make_aihub "$REPO" "$T/in12" "$v12" ai12
+aihub_files=("polyforge-aihub-deploy-$v12.tar.gz" "polyforge-aihub-$v12-arm64.tar.zst" "polyforge-aihub-$v12-amd64.tar.zst" "polyforge-aihub-$v12-arm64.json" "polyforge-aihub-$v12-amd64.json")
+aihub_bad() { local n=$1 pat=$2 cmd=$3; B=$T/bad-aihub-$n; cp -a "$T/in12" "$B"; (cd "$B" && eval "$cmd"); blocked "AIHub $n" "$pat" dev_release --from "$B"; }
+aihub_bad missing-cd '缺少 .*json\.content-digest' 'rm polyforge-aihub-$v12-arm64.json.content-digest'
+aihub_bad format 'content-digest 格式不对' 'printf garbage\n > polyforge-aihub-$v12-arm64.json.content-digest'
+aihub_bad stale '侧车过期' 'printf "%064d  polyforge-aihub-deploy-$v12.tar.gz\n" 0 > polyforge-aihub-deploy-$v12.tar.gz.content-digest'
+aihub_bad partial '缺少 polyforge-aihub-.*amd64\.tar\.zst' 'rm polyforge-aihub-$v12-amd64.tar.zst'
+mkdir -p "$T/aihub-only"; for f in "${aihub_files[@]}"; do cp "$T/in12/$f" "$T/in12/$f.sha256" "$T/in12/$f.content-digest" "$T/aihub-only/"; done
+blocked 'dev-publish：不支持只发 AIHub 的 --from 目录（六件仍必需）' '缺少 polyforge-android-.*src\.tar\.gz' dev_release --from "$T/aihub-only"
+
+# Tag tests run the kit from a temp clone so no tag is ever created in the real repository.
+TAG=$T/tag-repo; mkdir -p "$TAG/tools" "$TAG/packages" "$TAG/deploy" "$TAG/cmd/aihub" "$TAG/apps/site"
+cp -a "$KITDIR" "$TAG/tools/release"; cp -a "$REPO/.polyforge" "$TAG/"; cp -a "$REPO/packages/contract" "$TAG/packages/"
+cp "$REPO/deploy/Dockerfile" "$TAG/deploy/"; cp "$REPO/apps/site/install-mac-dev.sh" "$REPO/apps/site/segfetch.sh" "$TAG/apps/site/"
+printf 'package main\nfunc main() {}\n' > "$TAG/cmd/aihub/main.go"; printf 'node_modules\n' > "$TAG/.gitignore"; ln -s "$REPO/node_modules" "$TAG/node_modules"
+git -C "$TAG" init -q -b main; git -C "$TAG" config user.email t@t; git -C "$TAG" config user.name t; git -C "$TAG" add -A; git -C "$TAG" commit -q -m tagfixture
+run_at() { local d; d=$(for d in "$T/sessions"/*-286-dev-"$today"-"$1"-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1); printf '%s\n' "$d"; }
+acd12=$(cut -d' ' -f1 "$T/in12/polyforge-aihub-deploy-$v12.tar.gz.content-digest")
+v12_ok() {
+  dev_release_in "$TAG" --from "$T/in12" || return 1
+  local r a p; r=$(run_at 12); [[ -n $r ]] || return 1
+  jq -e --arg v "$v12" "((.pointers // {}) | keys | sort) == [\"dl/channels/dev/aihub/amd64/manifest.json\",\"dl/channels/dev/aihub/arm64/manifest.json\",\"dl/channels/dev/index.json\"] and .live[\"aihub/amd64\"] == \$v and .live[\"aihub/arm64\"] == \$v" "$r/channel/plan.json" > /dev/null || return 1
+  for a in arm64 amd64; do
+    p=$(python3 -I -c 'import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))["payload"])); print(p["contentDigest"], p["deploy"]["sha256"])' "$VMROOT/dl/channels/dev/aihub/$a/manifest.json") || return 1
+    [[ $p == "$acd12 "* ]] || return 1
+    grep -q "pointer ok  https://dl.example.test/channels/dev/aihub/$a/manifest.json" "$r/channel/post-check.txt" || return 1
+    grep -q "file ok     https://dl.example.test/channels/dev/aihub/$a/polyforge-aihub-$v12-$a.tar.zst" "$r/channel/post-check.txt" || return 1
+    grep -q "file ok     https://dl.example.test/channels/dev/aihub/$a/polyforge-aihub-deploy-$v12.tar.gz" "$r/channel/post-check.txt" || return 1
+  done
+  [[ $(git -C "$TAG" cat-file -t "refs/tags/v$v12") == tag && $(git -C "$TAG" rev-parse "refs/tags/v$v12^{commit}") == $(git -C "$TAG" rev-parse HEAD) ]] &&
+  ! git -C "$REPO" rev-parse -q --verify "refs/tags/v$v12" > /dev/null
+}
+ok 'AIHub 变化（临时仓库）：只发 aihub 两架构，带 contentDigest；信封带 contentDigest；公网后检查覆盖两架构指针与文件哈希；打 annotated tag' v12_ok
+ok 'tag 被 released_versions 与 shipped_revs 读到（复用现有记录机制）' bash -c '. "$1"; shipped_revs "$2" "" | grep -qx "v$3" && released_versions "$2" "" | grep -qx "v$3"' _ "$KITDIR/lib/common.sh" "$TAG" "$v12"
+
+v13=0.3.0-dev.$today.13; make_input "$T/in13" "$v13" seed11; make_aihub "$REPO" "$T/in13" "$v13" ai13
+rc_is 'AIHub 发布公网后检查失败 → exit 10，回退，不打 tag' 10 dev_release_corrupt "$TAG" --from "$T/in13"
+ok '失败的 AIHub 发布不改 aihub 指针，也不创建 tag v13' bash -c '[[ $(jq -r .payload "$1/dl/channels/dev/aihub/arm64/manifest.json" | base64 -d | jq -r .version) == "$2" ]] && ! git -C "$3" rev-parse -q --verify "refs/tags/v$4" > /dev/null' _ "$VMROOT" "$v12" "$TAG" "$v13"
+R13F=$(for d in "$T/sessions"/*-286-dev-"$today"-13-*; do grep -q $'^publish-vm\t10\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
+retry13() { dev_resume_in "$TAG" "$R13F" --resume publish-vm && [[ $(git -C "$TAG" cat-file -t "refs/tags/v$v13") == tag && $(git -C "$TAG" rev-parse "refs/tags/v$v13^{commit}") == $(git -C "$TAG" rev-parse HEAD) ]]; }
+ok 'AIHub 重试：同一运行 --resume publish-vm 成功并打 annotated tag v13' retry13
+v14=0.3.0-dev.$today.14; make_input "$T/in14" "$v14" seed11; make_aihub "$REPO" "$T/in14" "$v14" ai14
+git -C "$TAG" tag -a -m retry "v$v14" "$(git -C "$TAG" rev-parse HEAD)"
+v14_ok() { dev_release_in "$TAG" --from "$T/in14" && [[ $(git -C "$TAG" rev-parse "refs/tags/v$v14^{commit}") == $(git -C "$TAG" rev-parse HEAD) ]]; }
+ok 'AIHub 发布：tag 已存在且指向同一提交 → 成功（重试可重入）' v14_ok
+v15=0.3.0-dev.$today.15; make_input "$T/in15" "$v15" seed11; make_aihub "$REPO" "$T/in15" "$v15" ai15
+old_head=$(git -C "$TAG" rev-parse HEAD); printf 'second\n' > "$TAG/second.txt"; git -C "$TAG" add second.txt; git -C "$TAG" commit -q -m second; git -C "$TAG" tag -a -m wrong "v$v15" "$old_head"
+blocked 'AIHub 发布：tag 已存在但指向别的提交 → 拒绝' '标签 .* 已存在并指向' dev_release_in "$TAG" --from "$T/in15"
+ok '被拒后 aihub 指针仍是 v14，tag v15 仍指向旧提交' bash -c '[[ $(jq -r .payload "$1/dl/channels/dev/aihub/arm64/manifest.json" | base64 -d | jq -r .version) == "$2" && $(git -C "$3" rev-parse "refs/tags/v$4^{commit}") == "$5" ]]' _ "$VMROOT" "$v14" "$TAG" "$v15" "$old_head"
+v16=0.3.0-dev.$today.16; make_input "$T/in16" "$v16" seed16
+ok '不含 AIHub 的 dev 发布（临时仓库）：不发 aihub，不打 tag' dev_release_in "$TAG" --from "$T/in16"
+R16=$(run_at 16)
+ok '无 AIHub 发布没有 tag v16，plan 不含 aihub 指针' bash -c '! git -C "$1" rev-parse -q --verify "refs/tags/v$3" > /dev/null && ! jq -e ".pointers | keys | any(startswith(\"dl/channels/dev/aihub/\"))" "$2/channel/plan.json" > /dev/null' _ "$TAG" "$R16" "$v16"
+v17=0.3.0-dev.$today.17; make_input "$T/in17" "$v17" seed16; make_aihub "$REPO" "$T/in17" "$v17" ai14
+blocked 'dev-publish：含 AIHub 时全部系列内容未变 → 拒绝' '内容没有变化' dev_release_in "$TAG" --from "$T/in17"
+v18=0.3.0-dev.$today.18; make_input "$T/in18" "$v18" seed18; make_aihub "$REPO" "$T/in18" "$v18" ai14
+ok 'AIHub 存在但内容未变：只发有变化系列，跳过 aihub，不打 tag' dev_release_in "$TAG" --from "$T/in18"
+R18=$(run_at 18)
+ok 'AIHub 未变：plan 不含 aihub 指针，线上 aihub 留 v14，无 tag v18' bash -c '! git -C "$1" rev-parse -q --verify "refs/tags/v$4" > /dev/null && ! jq -e ".pointers | keys | any(startswith(\"dl/channels/dev/aihub/\"))" "$2/channel/plan.json" > /dev/null && [[ $(jq -r .payload "$3/dl/channels/dev/aihub/arm64/manifest.json" | base64 -d | jq -r .version) == "$5" ]]' _ "$TAG" "$R18" "$VMROOT" "$v18" "$v14"
 
 printf '\ndev-channel-test：通过 %d 失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

@@ -391,7 +391,7 @@ ok 'host、full：pf → aihub → package → bundle-check → host-smoke（共
 eq 'stage_kinds host' 'native-host aihub' stage_kinds host
 eq 'stage_kinds client' 'mac linux-client android' stage_kinds client
 eq 'stage_kinds full' 'native-host aihub mac linux-client android' stage_kinds full
-eq 'stage_kinds dev-publish' 'native-host mac linux-client android' stage_kinds dev-publish
+eq 'stage_kinds dev-publish' 'native-host aihub mac linux-client android' stage_kinds dev-publish
 no 'stage_kinds：未知模式' stage_kinds site
 eq 'keep_going_step：只有两个冒烟' 'host-smoke android-smoke' bash -c '. "$1"; for s in $(plan_for full); do keep_going_step "$s" && printf "%s " "$s"; done | sed "s/ $//"' _ "$LIB/common.sh"
 eq 'PLATFORMS：三个平台的主机 Bundle' 'linux-amd64 linux-arm64 darwin-arm64' echo "${PLATFORMS[*]}"
@@ -475,6 +475,23 @@ eq 'dev_selected_series：Linux 变化 → linux-client' 'linux-client' dev_sele
 live_dev "$DS/live" linux-client/linux-amd64 "$(printf 'a%.0s' {1..64})"
 live_dev "$DS/live" bundle/linux-arm64 "$(printf 'b%.0s' {1..64})"
 eq 'dev_selected_series：主机任一平台不同 → 主机整组 native-host' 'native-host' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+# AIHub inputs are optional; when all five are present both arch manifests take part in the group.
+ADV=0.3.0-dev.20261217.7
+mkdir -p "$DS/ai" "$DS/ver"
+for s in mac linux-client/linux-amd64 android aihub/arm64 aihub/amd64 bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live-ai" "$s" "$(printf 'a%.0s' {1..64})"; done
+for f in $(dev_input_files "$ADV"); do printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/ai/$f.content-digest"; done
+eq 'dev_selected_series：没有 AIHub 文件 → aihub 不算变化' '' dev_selected_series "$DS/ai" "$ADV" "$DS/live-ai"
+for f in $(dev_aihub_files "$ADV"); do : > "$DS/ai/$f"; printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/ai/$f.content-digest"; : > "$DS/ver/$f"; done
+eq 'dev_input_version：认 AIHub 的五个文件' "$ADV" dev_input_version "$DS/ver"
+eq 'dev_selected_series：AIHub 两架构摘要相同 → 空' '' dev_selected_series "$DS/ai" "$ADV" "$DS/live-ai"
+live_dev "$DS/live-ai" aihub/amd64 "$(printf 'b%.0s' {1..64})"
+eq 'dev_selected_series：AIHub 任一架构不同 → aihub' 'aihub' dev_selected_series "$DS/ai" "$ADV" "$DS/live-ai"
+rm "$DS/live-ai/dl/channels/dev/aihub/arm64/manifest.json"
+eq 'dev_selected_series：首轮线上没有 aihub manifest → aihub' 'aihub' dev_selected_series "$DS/ai" "$ADV" "$DS/live-ai"
+: > "$DS/ver/polyforge-aihub-0.3.0-dev.20261217.8-amd64.json"
+no 'dev_input_version：AIHub 文件版本不一致拒绝' dev_input_version "$DS/ver"
+ok 'deploy.sh：--force 帮助示例含日期式开发版，VORD_AWK 日期式正则不用 {8}' bash -c 'sed -n "/--force    allow/,/downgrade is refused/p" "$1" | grep -q "v0.3.0-dev.20261217.1" && ! grep -Fq "dev\\.[0-9]{8}" "$1" && grep -Fq "dev\\.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]" "$1"' _ "$REPO/.polyforge/deploy.sh"
+ok 'dev_publish_aihub：识别 plan 里的 AIHub 指针（两架构任一）' bash -c '. "$1"; printf "%s\n" "{\"pointers\":{\"dl/channels/dev/aihub/arm64/manifest.json\":\"x\"}}" > "$2/a.json"; printf "%s\n" "{\"pointers\":{\"dl/channels/dev/mac/manifest.json\":\"x\"}}" > "$2/m.json"; dev_publish_aihub "$2/a.json" && ! dev_publish_aihub "$2/m.json"' _ "$LIB/common.sh" "$T"
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
 ok 'dl-block.caddy 的 latest 路由与 latest_alias 认的系列一致' bash -c '
   got=$(grep -o "^	import latest [a-z]* [a-z/0-9-]*" "$1" | awk "{print \$3 \"/\" \$4}" | LC_ALL=C sort | tr "\n" " ")
