@@ -109,8 +109,15 @@ async function setup(t: TestContext) {
   teardowns.set(t, cleanups);
   // One hook: close every fixture before deleting the root, or an unfinished workflow write collides with rm.
   t.after(async () => {
-    for (const cleanup of cleanups.reverse()) await cleanup();
-    await rm(root, { recursive: true, force: true });
+    const errors: unknown[] = [];
+    try {
+      for (const cleanup of cleanups.reverse()) {
+        try { await cleanup(); } catch (error) { errors.push(error); }
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true }).catch(error => { errors.push(error); });
+    }
+    if (errors.length) throw errors[0];
   });
   const workspace = join(root, 'work');
   const web = join(root, 'web');
