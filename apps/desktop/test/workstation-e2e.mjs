@@ -753,7 +753,8 @@ async function run() {
     assert.equal(bound.status(), 200);
     await check(messagesCell.getByRole('checkbox', { name: /^teamroom/ })).toBeChecked();
     await check(messagesCell.getByRole('alert')).toHaveCount(0);
-    assert.equal(hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length, 1);
+    // Binding checks the repos before submit, then reconcile reads the AIHub project settings.
+    assert.equal(hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length, 2);
     assert.equal(bound.request().postDataJSON().expectHash, unbound);
     const updated = (await bound.json()).configHash;
     assert.notEqual(updated, unbound);

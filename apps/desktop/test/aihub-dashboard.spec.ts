@@ -438,7 +438,11 @@ test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工�
   await expect(project.getByRole('region', { name: /^成员/ })).toContainText('林（我）');
   await project.getByRole('button', { name: '去设置 › 项目' }).click();
   await expect(settingsPage(page)).toHaveText('AIHub');
-  await expect(aihubTabShown(page)).toHaveText('项目');
+  await expect(settings(page).getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
+  const projectPage = settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
+  await expect(projectPage.getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+  await expect(projectPage.getByRole('tablist', { name: 'polyforge 设置', exact: true }).getByRole('tab', { name: '概况', exact: true }))
+    .toHaveAttribute('aria-selected', 'true');
   const team = settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true }).getByRole('group', { name: 'AIHub default 的项目', exact: true });
   await expect(team.getByRole('button', { name: /^polyforge/ })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
