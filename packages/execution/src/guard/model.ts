@@ -110,7 +110,6 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
       run.round++;
       switch (change.action) {
         case 'accept':
-          if (run.awaiting !== 'butler') throw new Error('Run is busy');
           run.awaiting = 'acceptance';
           break;
         case 'next': case 'rework':

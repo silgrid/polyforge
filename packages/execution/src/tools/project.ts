@@ -174,7 +174,7 @@ export function projectTools(options: ToolOptions) {
         else if (f.claim_slug) checks.add(f.claim_slug);
       }
     }
-    const memory = hub && handed && last && await wrapMemory(hub, lane.project, wi, run.step);
+    const memory = hub && handed && last && await wrapMemory(hub, lane.project, wi, last.step);
     const result = { summary, followups: [...followups], encode_checks: [...checks],
       ...(handed && last && { conclusion: last.body.trim().slice(0, 2048) }), ...(memory && { memory }) };
     await options.attrs(wi, { ...patch, wrap_report: result });
