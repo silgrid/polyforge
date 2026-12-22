@@ -310,7 +310,8 @@ ticket workflow's `settings.step` snapshot of project setting
   `pf run merge <wi> --heads @file` with the verified head for each repo.
   If the tool returns `base-moved`, sync and verify again.
 - **Human** (`settings.step.merge.by = "human"`): the same tool returns `waiting`
-  while the PR is open. It does not merge on the person's behalf. Use
+  while the PR is open. It does not merge on the person's behalf: the ticket
+  butler parks the ticket and calls it again after the owner replies. Use
   **Create a merge commit**. The verified head must be the second parent
   of a merge commit in the target branch's history. **Rebase and merge**
   and **Squash and merge** do not qualify. If the PR closes without a
@@ -321,7 +322,8 @@ ticket workflow's `settings.step` snapshot of project setting
 
 For either merge route, check `merged` and the returned `commit` for each
 changed repository before reporting a landing. Confirmed landings enter
-the next integration batch. Merge or parking releases the landing lock.
+the next integration batch. Merge, parking or going back to a step before
+sync releases the landing lock.
 `pf run wrap` records close-out attributes and follow-ups. The shipped
 lanes have no closing session step: the ticket butler writes
 `artifacts/wrap.md` and `artifacts/wrap/wrap.json` and runs it once. It

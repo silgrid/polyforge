@@ -85,7 +85,7 @@ build → review → sync → verify → publish → merge → 票管家收尾�
 
 ### sync（工具）
 - 先用 `pf agent list --wi <票>` 确认没有步骤还在回复；工具启动会停掉它们。还在回复就在本轮里隔一会儿再看，它们回完不会通知你。
-- `pf run sync <票>`：把目标分支合进票的分支，并拿住落地锁（到 merge 或停票时放）。
+- `pf run sync <票>`：把目标分支合进票的分支，并拿住落地锁（到 merge、停票，或退回 sync 之前的步骤时放）。
 - 结果是 `ff`/`merged` → verify。结果有冲突 → 开 sync 会话解决（它在会话里 `pf step run` 跑受影响的快检），会话交接后 `pf run sync <票> --continue`；
   工具拒绝残留冲突标记或丢掉两边都有的行，拒绝就把同一个 sync 会话续开（`--resume`）并附上拒绝原因。
 
@@ -101,12 +101,12 @@ build → review → sync → verify → publish → merge → 票管家收尾�
 build 修完要重新过 review：复审只看这次修复，再回到 sync。
 
 ### publish（工具）
-- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。计划或交接声明 `owner-review:` 时列出产物与 PR，停票等 owner 原话确认过目后再合并。
+- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。计划或交接声明 `owner-review:` 时列出产物与 PR，停票等 owner 原话确认过目，再回 sync 重新拿锁，提交没变就直接合并。
 
 ### merge（工具）
 - 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。
 - `pf run merge <票>`：在落地锁内把 PR 按「验证过的 head」合入；结果是 `base-moved`（锁外有人推了目标分支）→ 回 sync（不算返工）。
-- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问 owner。
+- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记：返回 `waiting` 就停票请 owner 合入，他回复后再跑一次；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问 owner。
 - 项目设了跳过 merge：publish 之后直接收尾，票的结果是 `published`。未落地的 PR 不进入集成批次。
 
 ## 收尾

@@ -5,7 +5,7 @@ it, upgrade a library, fix a bug, add a capability. The session agent never
 performs that work. Its whole action is routing it into the polyforge
 lifecycle: an execution ticket (`pf file create --bundle <lane>`) → `pf
 submit` → the station claims it and clones the repos into its capsule.
-The project butler directs the lane's steps; you observe (`pf watch`) and answer its parks
+The ticket butler directs the lane's steps; you observe (`pf watch`) and answer its parks
 with the owner's own words.
 
 ## Triggers
@@ -30,9 +30,9 @@ it" of an existing work item → `verbs/submit.md`.
      use `--suggest-lane` when the project carries lanes of its own or you
      cannot tell which lane fits. Never choose a lane whose step table carries no step for the acceptance criteria.
      Shipped lanes: `develop` — **the default** for
-     development work (build → review → verification → publish: one build session
+     development work (build → review → sync → verify → publish → merge: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before
-     its implementation and reviews itself; review blocks only on its five classes;
+     its implementation and sends finished units to review; review blocks only on its five classes;
      a ticket without `## Acceptance` stops at build for the owner's list); `integrate`
      and `release` are in the lane table (`verbs/file.md`), and `epic` is bound
      only after the owner confirms splitting the work into children.

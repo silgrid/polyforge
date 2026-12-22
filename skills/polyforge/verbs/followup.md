@@ -60,6 +60,11 @@ One row per item of a project. Each row has:
 
 ## Ingest
 
+A work item whose lane finished has already reported its items: its ticket
+butler ran `pf run wrap`. Skip this section and go to Present with
+`--source <project>#<seq>`; an empty list is the answer. Ingest is for work
+closed by hand.
+
 1. Read the delivered source: the work item's PR body (its follow-up section)
    or its capsule's `artifacts/delivery.md`. If the work item has no PR and no
    delivery note, or neither source is reachable, say so and ask the human
@@ -128,6 +133,10 @@ Never auto-file, never auto-claim, never auto-dismiss. Claiming and
 dismissing happen only on the owner's naming. A ledger row is not a
 ticket: a row records what a delivery left behind; a ticket queues work,
 and only the owner decides that a follow-up becomes work.
+
+The one exception is the project butler: when enough items are unclaimed it
+files a single cleanup ticket (attr `followup_cleanup=yes`) that claims them and
+waits for the owner's confirmation. Present its rows as claimed by it.
 
 A sweep ticket an earlier host filed (its source `schedule:followup-sweep`)
 claims the items it names like any other ticket: present a row claimed by

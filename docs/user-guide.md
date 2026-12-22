@@ -102,8 +102,8 @@ is fine; the chat path is the main road.
 
 A **work item** tracks a goal. An execution ticket names a workflow bundle
 or **lane**, such as [develop](../workflows/develop/LANE.md) or
-[epic](../workflows/epic/LANE.md). One **project butler** reads `LANE.md`
-and decides which step to open. A step is an agent session or a tool call.
+[epic](../workflows/epic/LANE.md). The ticket's own **ticket butler** reads
+`LANE.md` and decides which step to open. A step is an agent session or a tool call.
 The **capsule** holds the work, the lane snapshot and the evidence. A
 **gate** is a condition for proceeding; a **rewind** sends work back for a
 correction. The ticket's comments are your **decision feed**: each records
@@ -137,10 +137,10 @@ The order the system actually runs:
 **Cleanup tickets.** When delivered tickets leave 10 or more unclaimed items
 in the project's follow-up ledger, the project butler files one cleanup
 ticket (attr `followup_cleanup=yes`) that collects them and stops for your
-confirmation like any ticket. Confirm it with the page's 「可以跑」 (tick
-「同意立项」 when asked, since the butler filed it) or with `pf file analysis
-confirm <id> --approve`; `pf submit <id> --approve` also confirms and starts
-it when you say so. Cancel it with `pf cancel <id>`: the items listed in its
+confirmation like any ticket. The analysis suggests its workflow, so the page's
+button reads 「绑定工作流并放行」 (tick 「同意立项」 when asked, since the butler
+filed it); `pf file analysis confirm <id> --approve` does the same, and
+`pf submit <id>` then starts it. Cancel it with `pf cancel <id>`: the items listed in its
 body no longer count toward the threshold, and a later cleanup ticket can
 still collect them. While a cleanup ticket waits for confirmation, new
 unclaimed items join it instead of filing another only when they again
