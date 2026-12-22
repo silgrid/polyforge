@@ -134,6 +134,21 @@ The order the system actually runs:
    action, not a way to approve a red check. To close a bundle-less
    tracking ticket, use `pf wrap <id> --note "<why>"`.
 
+**Cleanup tickets.** When delivered tickets leave 10 or more unclaimed items
+in the project's follow-up ledger, the project butler files one cleanup
+ticket (attr `followup_cleanup=yes`) that collects them and stops for your
+confirmation like any ticket. Confirm it with the page's 「可以跑」 (tick
+「同意立项」 when asked, since the butler filed it) or with `pf file analysis
+confirm <id> --approve`; `pf submit <id> --approve` also confirms and starts
+it when you say so. Cancel it with `pf cancel <id>`: the items listed in its
+body no longer count toward the threshold, and a later cleanup ticket can
+still collect them. While a cleanup ticket waits for confirmation, new
+unclaimed items join it instead of filing another only when they again
+reach 10. To change the threshold
+(default 10) or turn cleanup off, edit the project handbook for the project
+butler — the 「项目手册 · 项目管家」 tab — and write the number or say no
+cleanup; it is handbook text, not a setting.
+
 ## A worked example on the develop lane
 
 This example is composed, illustrative only: never a transcript of a real run
