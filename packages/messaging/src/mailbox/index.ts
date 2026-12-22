@@ -350,6 +350,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   }
   async function expireDispatch(id: string, reason = 'dispatch-ended', dispatch?: MailDispatch, opts?: { retainFormal?: boolean }) {
     const address = keyFor(id);
+    held.delete(address);
+    held.delete(`session:${sessionIDOf(id) ?? id}`);
     const inputSession = mailStorageAddress(id)?.startsWith('session:') ? sessionIDOf(id) : id;
     const session = inputSession ?? concreteId(address);
     await serialized(address, async () => {

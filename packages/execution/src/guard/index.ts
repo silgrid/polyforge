@@ -17,6 +17,11 @@ export * from './slots.ts';
 export * from './members.ts';
 export { Landing, type LandingOptions } from './landing.ts';
 
+/** The single wording for a step that has not been dispatched formally yet. */
+export function notTurnMessage(step: string, current: string): string {
+  return `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
+}
+
 export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop'
   | 'beforeMemberWrite' | 'afterMemberWrite';
 export type CrashpointKind = LedgerEntry['change']['kind'] | 'members';
@@ -281,7 +286,7 @@ export class Guard {
     return this.withStep(wi, session, async run => {
       if (run.round === 0) {
         const current = this.get(wi);
-        throw new Error(`还没轮到 ${run.step}，当前是 ${current.step}；先用 pf msg send 说`);
+        throw new Error(notTurnMessage(run.step, current.step));
       }
       const result = await write(run);
       await this.#commit(wi, { kind: 'step.handed_off', session });
@@ -289,13 +294,14 @@ export class Guard {
     });
   }
 
-  apply(wi: string, change: Change, expect?: Expect): Promise<Run> {
+  apply(wi: string, change: Change, expect?: Expect, precondition?: (run: Run) => void): Promise<Run> {
     const input = structuredClone(change);
     const cas = expect && { step: expect.step, round: expect.round };
     return this.#turn(wi, async () => {
       const run = this.get(wi);
       if (cas && (cas.step !== run.step || cas.round !== run.round)) throw new Error('Stale step@round');
       if (input.kind === 'decision' && !cas) throw new Error('Decision requires expect');
+      precondition?.(run);
       return this.#commit(wi, input);
     });
   }
