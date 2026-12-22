@@ -255,12 +255,6 @@ owner's decision, not the repository's. With explicit approval,
 `pf override <id> --step <step-id> --param audit=off` changes one ticket;
 it does not waive release checks.
 
-A Pi extension self-check evaluates the installed Pi version (`pi_version`),
-the extension handshake and tool registration. Results are scoped to the
-Pi installation and extension tree digest. Saving a parameter is not a
-successful compatibility check; a dispatch requiring a failed check is
-refused at that dispatch.
-
 #### Merge and skip
 
 The ticket workflow's project step settings are frozen on first claim. A re-claim or

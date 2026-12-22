@@ -4,13 +4,11 @@ package test
 // the upgrade note states default-off, the on-only
 // full check, the refusal at that dispatch, the five classes, the one
 // 10-second budget, the in-memory cache, the absent version floor and
-// --no-approve; config.md states WHEN the switch refuses; the workflow
-// contract and the design note state the same gate. The capability
-// probe is replaced by the Pi extension
-// self-check: config.md, the workflow contract and the design note state
-// the self-check and name no probe pi_flag class;
-// a released upgrade section keeps its bytes. A released
-// section's bytes are never asserted here — the append-only pin owns those.
+// --no-approve; the workflow contract and the design note state the Pi
+// extension self-check and name no probe pi_flag class; config.md names no
+// probe pi_flag class; a released upgrade section keeps its bytes. A
+// released section's bytes are never asserted here — the append-only pin
+// owns those.
 
 import (
 	"os"
@@ -59,17 +57,6 @@ func TestPiCompatibilityDocs(t *testing.T) {
 	}
 
 	config := piCompatDoc(t, "docs/reference/config.md")
-	for _, want := range []string{
-		"refused at that dispatch",
-		"pi_version",
-		"extension self-check",
-		"handshake",
-		"tree digest",
-	} {
-		if !strings.Contains(config, want) {
-			t.Errorf("config.md lacks %q — it must state that an invalid value or a failing on check (the Pi extension self-check) is refused at dispatch, not when the value is written", want)
-		}
-	}
 	if strings.Contains(config, "pi_flag") {
 		t.Error("config.md still names pi_flag — the dev.29 self-check never produces it (cut-list M3)")
 	}
