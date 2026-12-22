@@ -41,6 +41,7 @@ function fixture(t: TestContext, options: Partial<SessionOptions> = {}) {
       if (kind === 'step.ended') causes.push(data.cause as string | undefined);
     },
     ...options });
+  t.after(async () => { for (const id of [...service.hosts.keys()]) await service.stop(principal, { id }); });
   const settle = () => input!.onEvent(markTurn({ type: 'prompt_done' }, token));
   const frame = (event: Record<string, unknown>) => input!.onEvent(event);
   const record = (event: Record<string, unknown>) => input!.onRecord?.(JSON.stringify(event));
@@ -285,6 +286,113 @@ test('a waiting step exits once with exit_other when its process leaves', { time
   exit();
   exit();
   assert.deepEqual(causes, ['exit_other']);
+  await service.stop(principal, { id });
+});
+
+test('a queued delivery is notified when a spontaneous wake reply ends while waiting', { timeout: 15000 }, async t => {
+  const { state, service, causes, settle, wake, nativeSettle } = fixture(t, { stayRound: () => true });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const first = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  settle();
+  await first;
+  wake();
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  let notified = 0;
+  const off = service.onAvailable(id, 'agent', () => { notified++; });
+  nativeSettle();
+  assert.equal(notified, 1);
+  assert.deepEqual(causes, []);
+  off();
+  await service.stop(principal, { id });
+});
+
+test('a wake timer carried across a queued next reply still gives the background completion its grace', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { state, service, prompts, causes, settle, frame } = fixture(t, { stayRound: () => false });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  let wakes = 0;
+  const outcomes: string[] = [];
+  const off = service.onAvailable(id, 'agent', () => {
+    if (wakes++) return;
+    const next = service.admit({ id, text: 'next', source: 'agent' });
+    assert.equal(next instanceof Promise, false);
+    if (!(next instanceof Promise) && next.outcome === 'accepted') {
+      outcomes.push(next.outcome);
+      void next.turn.done.catch(() => {});
+    }
+  });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'running' });
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'completed' });
+  settle();
+  await running;
+  assert.deepEqual(outcomes, ['accepted']);
+  await tick();
+  assert.deepEqual(prompts, ['brief', 'next']);
+  settle();
+  await tick();
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1999);
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(causes, ['ended_without_result']);
+  off();
+  await service.stop(principal, { id });
+});
+
+test('a reply admitted during settlement keeps its active watch and times out as model_hung', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { state, service, prompts, causes, settle, record } = fixture(t, {
+    stayRound: () => true,
+    limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 0, toolWindowMs: 0, stallWindowMs: -1 },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  let wakes = 0;
+  const outcomes: string[] = [];
+  const off = service.onAvailable(id, 'agent', () => {
+    if (wakes++) return;
+    const next = service.admit({ id, text: 'next', source: 'agent' });
+    assert.equal(next instanceof Promise, false);
+    if (!(next instanceof Promise) && next.outcome === 'accepted') {
+      outcomes.push(next.outcome);
+      void next.turn.done.catch(() => {});
+    }
+  });
+  const first = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  record({ type: 'agent_end', messages: [] });
+  settle();
+  await first;
+  assert.deepEqual(outcomes, ['accepted']);
+  await tick();
+  assert.deepEqual(prompts, ['brief', 'next']);
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(100);
+  assert.deepEqual(causes, ['model_hung']);
+  off();
+  await service.stop(principal, { id });
+});
+
+test('a spontaneous wake reply restores the active watch and times out as model_hung', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { state, service, causes, settle, record, wake } = fixture(t, {
+    stayRound: () => true,
+    limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 0, toolWindowMs: 0, stallWindowMs: -1 },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const first = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  record({ type: 'agent_end', messages: [] });
+  settle();
+  await first;
+  t.mock.timers.tick(250);
+  assert.deepEqual(causes, []);
+  wake();
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  t.mock.timers.tick(100);
+  assert.deepEqual(causes, ['model_hung']);
   await service.stop(principal, { id });
 });
 

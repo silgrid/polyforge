@@ -504,6 +504,7 @@ export function sessions(options: SessionOptions) {
           waiting.set(id, { event });
           watches.get(id)?.waiting();
           if (current) settleRound(id, undefined, usage);
+          else notifyAvailable(id);
           error = undefined;
           return;
         }
@@ -652,8 +653,8 @@ export function sessions(options: SessionOptions) {
     if (reservation.outcome === 'deferred') return reservation;
     if (reservation.outcome === 'refused') return { ...reservation, status: 409 };
     const wasWaiting = waiting.delete(input.id);
+    if (wakeTimers.has(input.id)) backgroundEndedDuringRound.add(input.id);
     clearWakeTimer(input.id);
-    backgroundEndedDuringRound.delete(input.id);
     spontaneous.delete(input.id);
     if (item.dispatch === 'step') ensureStepWatch(item);
     const done = Promise.withResolvers<void>();
