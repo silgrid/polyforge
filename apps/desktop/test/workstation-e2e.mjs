@@ -324,18 +324,34 @@ async function writeCells(file, hubs) {
 }
 
 /**
- * The engine's built-in lanes (--workflows-dir; it refuses to start when one does not load): the repository's epic
- * lane under the name fixture-lane, with the shared steps, skills and fragments it resolves (_shared).
+ * The engine's lanes (--workflows-dir; it refuses to start when one does not load): a fixture lane of two steps
+ * (fix → review) written here, with the shared steps, skills and fragments it resolves (_shared).
  */
 async function prepareLanes(lanes) {
   await cp(join(repoDir, 'workflows', '_butler'), join(lanes, '_butler'), { recursive: true });
   await cp(join(repoDir, 'workflows', '_shared'), join(lanes, '_shared'), { recursive: true });
-  await cp(join(repoDir, 'workflows', 'epic'), join(lanes, 'fixture-lane'), { recursive: true });
-  const lane = join(lanes, 'fixture-lane', 'LANE.md');
-  const source = await readFile(lane, 'utf8');
-  assert.match(source, /^lane: epic$/m, 'the epic lane names itself epic');
-  await writeFile(lane, source.replace(/^lane: epic$/m, 'lane: fixture-lane'));
-  return (source.match(/^  - id: /gm) ?? []).length;
+  const lane = join(lanes, 'fixture-lane');
+  const steps = join(lane, 'steps');
+  await mkdir(steps, { recursive: true });
+  await writeFile(join(lane, 'LANE.md'), `---
+format: 1
+lane: fixture-lane
+summary: Workstation fixture lane
+max_rework: 2
+steps:
+  - id: fix
+    run: session
+    brief: steps/fix.md
+  - id: review
+    run: session
+    brief: steps/review.md
+    back: [fix]
+---
+Fix, then review. Return to fix on review failure.
+`);
+  await writeFile(join(steps, 'fix.md'), '# Fix\n\nFix the change and hand off.\n');
+  await writeFile(join(steps, 'review.md'), '# Review\n\nReview the change and hand off.\n');
+  return 2;
 }
 
 async function prepareFixtures(root) {

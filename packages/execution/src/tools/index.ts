@@ -66,15 +66,15 @@ export function runTools(options: ToolOptions) {
   const handlers = {
     ...projectTools(options),
     '/run/start': life.start,
-    '/run/sync': gitTool(options, 'sync'),
-    '/run/publish': gitTool(options, 'publish'),
-    '/run/merge': gitTool(options, 'merge'),
+    '/run/sync': gitTool(options, 'sync', life),
+    '/run/publish': gitTool(options, 'publish', life),
+    '/run/merge': gitTool(options, 'merge', life),
     '/agent/start': life.agent,
     '/run/stop': life.stop,
     '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
     '/step/run': command,
     '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
-      const run = guard.get(p.wi!);
+      const run = activeStep(options, p);
       return plan(frozenLane(run.lane).repos, dir(run.wi), input, auditEnabled(run, run.step));
     },
     '/run/show': async ({ wi }: Ticket) => {
@@ -175,5 +175,5 @@ export function runTools(options: ToolOptions) {
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call, stepCall: stepServices(options), pause, resume, cancel, ended: life.ended, close: life.close,
-    takeBrief: life.takeBrief, paths: Object.keys(handlers) as Path[] };
+    takeBrief: life.takeBrief, wake: life.wake, paths: Object.keys(handlers) as Path[] };
 }

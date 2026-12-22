@@ -683,7 +683,7 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await expect(list(page).getByRole('button', { name: /#1000/ }).locator('.work-type')).toHaveCount(0);
   const select = workTypeButton(page);
   await select.click();
-  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '集成', '发布', '微改', '登记']);
+  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '集成', '发布', '登记']);
   await page.keyboard.press('Escape');
   // On the filter row between the scope and the status dropdown (owner 2026-12-02).
   const [toolbarBox, selectBox, statusBox] = await Promise.all([box(page, '.work-toolbar'), select.boundingBox(), statusButton(page).boundingBox()]);
@@ -1792,7 +1792,7 @@ test('类型与状态收起时：未筛选只写「类型」「状态」，筛�
   await expect(type).toHaveText('类型');
   await expect(type).toHaveAccessibleName('工单类型：全部类型');
   await type.click();
-  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '集成', '发布', '微改', '登记']);
+  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '集成', '发布', '登记']);
   await expect(page.getByRole('group', { name: '工单类型' }).getByRole('radio', { name: '全部类型' })).toBeChecked();
   await pickChoice(type, '工单类型', 'Epic');
   await expect(type).toHaveText('Epic');

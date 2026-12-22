@@ -10,6 +10,7 @@ import type { LedgerEntry, Run } from '../../src/guard/index.ts';
 const cuts = [
   'opening ledger', 'live session', 'lease granted', 'sync running', 'merge applied',
   'decision ledger', 'decision snapshot', 'comment delivered',
+  'member file before write', 'member file after write', 'promotion ledger',
 ];
 
 for (const scenario of cuts) test(`SIGKILL / ${scenario} / restart twice`, { timeout: 60000 }, async t => {
@@ -36,6 +37,7 @@ for (const scenario of cuts) test(`SIGKILL / ${scenario} / restart twice`, { tim
     await once(session.stdout!, 'data');
   }
   let first: Run | undefined;
+  let firstMembers: unknown;
   for (const mode of ['crash', 'restart', 'verify']) {
     const worker = fork(new URL('./worker.ts', import.meta.url), [mode, scenario], {
       env, cwd, execArgv: ['--conditions=source'],
@@ -52,6 +54,7 @@ for (const scenario of cuts) test(`SIGKILL / ${scenario} / restart twice`, { tim
         session.once('close', () => worker.send('stopped'));
         session.kill('SIGTERM');
       }
+      if (message.stop === 'woken') worker.send('stopped');
     });
     if (mode === 'crash') {
       assert.deepEqual(await closed, [null, 'SIGKILL']);
@@ -61,6 +64,12 @@ for (const scenario of cuts) test(`SIGKILL / ${scenario} / restart twice`, { tim
       if (scenario === 'decision ledger') assert.equal(JSON.parse(read('runs/w/run.json')).seq, 1);
       if (scenario === 'decision snapshot') assert.equal(JSON.parse(read('runs/w/run.json')).seq, 2);
       if (scenario === 'comment delivered') assert.equal(lines('comments').length, 1);
+      if (scenario === 'member file before write') assert.equal(existsSync(join(cwd, 'runs/.members/w.json')), false);
+      if (scenario === 'member file after write') assert.equal(existsSync(join(cwd, 'runs/.members/w.json')), true);
+      if (scenario === 'promotion ledger') {
+        assert.equal(JSON.parse(read('runs/w/run.json')).seq, 1);
+        assert.equal(lines('runs/w/ledger.jsonl').length, 2);
+      }
       continue;
     }
     assert.deepEqual(await closed, [0, null]);
@@ -88,8 +97,25 @@ for (const scenario of cuts) test(`SIGKILL / ${scenario} / restart twice`, { tim
       assert.deepEqual(ledger[2].change, { kind: 'tool.done', tool: 'merge', cause: 'station_restart' });
       assert.equal(ledger.length, 5);
     } else if (scenario === 'opening ledger') assert.equal(ledger.length, 1);
-    else {
-      assert.equal(run.step, 'b');
+    else if (scenario === 'member file before write' || scenario === 'member file after write') {
+      assert.equal(ledger.length, 1);
+      const members = JSON.parse(read('runs/.members/w.json'));
+      assert.deepEqual(Object.keys(members.agents).sort(), ['alpha', 'beta', 'gamma']);
+      assert.ok(members.butler);
+      assert.deepEqual(members.woken, {});
+      if (firstMembers) assert.deepEqual(members, firstMembers);
+      firstMembers = members;
+    } else if (scenario === 'promotion ledger') {
+      assert.equal(run.step, 'beta');
+      assert.equal(run.round, 1);
+      assert.equal(ledger.length, 3);
+      assert.deepEqual(ledger[1].change, { kind: 'step.started', step: 'beta', session: 'woken', model: 'local' });
+      assert.deepEqual(ledger[2].change, { kind: 'step.ended', session: 'woken', cause: 'station_restart' });
+      assert.deepEqual(JSON.parse(read('runs/.members/w.json')).woken, {});
+      assert.equal(read('stops'), 'w/woken\n');
+      assert.equal(events.some(e => e.kind === 'member.failed'), false);
+    } else {
+      assert.equal(run.step, 'beta');
       assert.deepEqual(lines('comments').map(c => c.ledgerSeq), [2]);
       assert.equal(ledger.length, 2);
     }
