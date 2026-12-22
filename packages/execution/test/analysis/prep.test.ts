@@ -59,7 +59,7 @@ async function world(content = body, over: Parameters<World['hub']['ticket']>[2]
 
 const settled = (w: World, wi = 'wi_p') => waitFor('the decision', () => w.hub.tickets.get(wi)!.status !== 'draft' && !w.face.rounds.has(wi), 20_000);
 
-function patches(w: World): { transition?: { from: string; to: string }; lease_fence?: unknown; content?: string }[] {
+function patches(w: World): { transition?: { from: string; to: string }; lease_fence?: unknown; expected_updated_at?: string; content?: string }[] {
   return w.hub.calls.filter((c) => c.method === 'PATCH').map((c) => JSON.parse(c.body));
 }
 
@@ -77,6 +77,7 @@ test('a clean report: one PATCH moves draft→needs_owner under the round, keeps
     assert.equal(decision.length, 1);
     assert.deepEqual(decision[0]!.transition, { from: 'draft', to: 'needs_owner' });
     assert.ok(decision[0]!.lease_fence, 'the decision carries the round fence');
+    assert.ok(decision[0]!.expected_updated_at, 'an edit after the read is refused, not decided over');
     assert.equal(w.hub.roundOf('wi_p'), undefined, 'the round is released');
     assert.deepEqual(w.hub.commentsOf('wi_p'), [
       'the goal\n\n等你确认。\n\n按建议放行：pf file analysis confirm wi_p；回答后重新分析：pf file analysis answer wi_p --content <回答>。',
@@ -198,6 +199,20 @@ test('an analysis task that completes without writing the report is retried once
     assert.equal((await w.tasks.list()).length, 2, 'one retry, no more');
     assert.ok(w.hub.commentsOf('wi_p')[0]!.includes('等你确认。'));
     assert.ok(!w.hub.commentsOf('wi_p')[0]!.includes('[分析报告不完整]'), 'the retry wrote the report, so no empty-report question');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a redo of a ticket without an analysis: a task that leaves only the pending marker is retried once', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = silentRunner(w, 1);
+    // the silent task may end before the route answers, so only the outcome is read
+    await w.req('POST', '/analysis/redo', JSON.stringify({ work_item_id: 'wi_p', project: 'proj' }));
+    await settled(w);
+    assert.equal((await w.tasks.list()).length, 2, 'one retry, no more');
+    assert.ok(!w.hub.commentsOf('wi_p')[0]!.includes('[分析报告不完整]'), w.hub.commentsOf('wi_p')[0]);
   } finally {
     await w.dispose();
   }
@@ -345,6 +360,22 @@ test('a large change: an independent plan review task (round 1) under the same r
     assert.deepEqual(specs.map((s) => s.spec.analysis_mode ?? '').sort(), ['', 'plan_review']);
     const review = w.runner.specs.find((s) => s.prompt.includes('# 方案审查任务'));
     assert.ok(review !== undefined && review.prompt.includes('先做 A，再做 B。'), 'the reviewer reads the ticket with its plan');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a blocker that fails while the plan review runs: the passed review is decided afresh and asks about it', T, async () => {
+  const w = await world();
+  try {
+    w.runner.custom = writingRunner(w, (mode) => {
+      if (mode !== 'plan_review') return report(big);
+      w.hub.tickets.get('wi_p')!.waitingFor = [{ slug: 'proj#9', status: 'failed' }];
+      return '结论：通过\n\n- 没有必须改的点';
+    });
+    await w.enqueue('wi_p');
+    await settled(w);
+    assert.ok(w.hub.commentsOf('wi_p')[0]!.includes('[前置票取消或失败] 前置票 proj#9 是 failed'), w.hub.commentsOf('wi_p')[0]);
   } finally {
     await w.dispose();
   }

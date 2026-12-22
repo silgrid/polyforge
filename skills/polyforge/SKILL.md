@@ -51,7 +51,7 @@ When filing a second ticket in the same area, 同一区域（同一组文件或�
 ## Install surface
 
 This skill ships in the host Bundle (`station/skills/polyforge`, beside the
-output-format and lane-authoring skills), and the station links it into the host's harnesses —
+output-format, lane-authoring and ticket-talk skills), and the station links it into the host's harnesses —
 Claude Code's `~/.claude/skills/polyforge`, pi's
 `~/.pi/agent/skills/polyforge` and Antigravity's `~/.agents/skills/polyforge` —
 zero copying. Antigravity supports interactive sessions, Steps and the butler;
@@ -78,6 +78,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 |---|---|---|
 | the analysis recommends upgrading this ticket into an epic - do it / split it into an epic and sub-tickets / upgrade it into an epic / 升级成 epic / 把这张票拆成 epic / 按分析拆掉 | `verbs/file.md` (the owner-confirmed split procedure) | AIHub |
 | file a new work item / create a ticket / new task / 建票 / 新建任务 / 提个需求 | `verbs/file.md` (create; check `pf queue --project P` first; when a second ticket is in the same area（同一组文件或同一概念）, add a dependency with `--after`, or merge them into one ticket) | AIHub |
+| 聊票 / 把这件事聊清楚 / 整理一下存量票 | `skills/ticket-talk/SKILL.md` | session |
 | run it after X / this waits for X / drop that dependency / who is it waiting for / 等 X 做完再做 / 加依赖 / 去掉依赖 / 它在等谁 | `verbs/file.md` (`dep add` / `dep rm` / `dep list`) | AIHub |
 | edit a work item / update goal or content / 改一下目标 / 编辑这个票 / 更新优先级 | `verbs/file.md` (edit) | AIHub |
 | show me this work item / 看看这个票 / 详情 | `verbs/file.md` (show) | AIHub |
@@ -350,13 +351,15 @@ Nine standing rules, binding on every polyforge session:
    session"): the ticket is claimed for the session first (`pf submit <id> --session`,
    `verbs/submit.md`), the work happens in the session's own working copy (never
    `.repo/`), the landing commit names `<project>#<seq>`, and `pf wrap <id>` closes it.
-   Filing does not grill: a ticket may be filed as a bare idea. Before `pf submit`, run
+   Filing does not grill: a ticket may be filed as a bare idea; to chat a ticket clear
+   — the questions, the plan, the acceptance and the owner's 「可以跑」 — use the
+   `ticket-talk` skill (`skills/ticket-talk/SKILL.md`). Before `pf submit`, run
    the acceptance check of `verbs/submit.md` — and, beside it, its analysis check: no
-   criterion under `## Acceptance` / `## 验收` means stop and grill the acceptance in
-   the session; no content under `## 分析` means the pre-submit analysis is not in yet —
+   criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
+   through `ticket-talk`; no content under `## 分析` means the pre-submit analysis is not in yet —
    the daemon schedules it at `pf file create` (the analysis task writes the section
-   itself and the daemon decides the ticket when it finishes — ready, or waiting on the
-   owner's `pf file analysis confirm <id>` / `pf file analysis answer <id>`), else a
+   itself and, when it finishes, the ticket waits on the owner in `needs_owner` for
+   `pf file analysis confirm <id>` / `pf file analysis answer <id>`), else a
    read-only errand in the session's own sub-agent whose report the session writes in,
    or the owner's dated 「免分析」.
 8. **Sync the session clone before reading it as fact (session-layer clone sync).**

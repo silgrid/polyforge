@@ -14,7 +14,7 @@ import { service, session, STATION_ENTRIES } from './build-station.mjs';
 const entryName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|webp|woff2?)$/;
 // Skills must match the pf artifact's commit, like workflows/.
-const artifactSkills = Object.freeze(['polyforge', 'output-format', 'lane-authoring']);
+const artifactSkills = Object.freeze(['polyforge', 'output-format', 'lane-authoring', 'ticket-talk']);
 /**
  * bin/pf: the TS pf, bin/pf.mjs beside it, on this release's Node. Every caller runs it by its absolute path (the
  * installed pf entry, the station's PF_STATION_PF), so $0 names the release; it forks nothing and keeps its pid.

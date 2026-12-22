@@ -10,7 +10,7 @@ import { asPfError, errorText } from '@polyforge/kernel';
 import type { LaneHeader as Lane } from '@polyforge/contract';
 import { analysisFactsOf } from '@polyforge/workitem';
 import { TriggerApproval, TriggerConfirmPlan, TriggerPlanReview, TriggerPredecessor, TriggerReport, acceptanceProblems, confDeclared, laneFitProblems, TriggerConfirmLane, TriggerLaneConflict, analysisWaived, confirmPlanAsked, deadPredecessors, planRequired, planReviewOf } from '../index.ts';
-import { type PrepReport, analysisText, parsePrepReport, briefOf, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
+import { type PrepReport, analysisText, confirmAnalysisSection, parsePrepReport, briefOf, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoCloneDir } from '@polyforge/workspace';
@@ -256,7 +256,7 @@ async function endedWithoutReport(face: AnalysisFace, wi: string): Promise<boole
     return false;
   }
   if (t.status !== StatusDraft) return false;
-  const { text, found } = analysisText(t.content);
+  const { text, found } = analysisText(confirmAnalysisSection(t.content).content);
   return !found || text.trim() === '';
 }
 

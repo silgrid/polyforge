@@ -15,7 +15,7 @@ test('briefOf prefers the opening of the analysis section over the ticket top', 
 });
 
 test('briefOf treats a missing line as no brief and does not look past the first ### or ##', () => {
-  assert.equal(briefOf('**做什么：** 只有一句\n\n## 背景\n'), null);
+  for (const drop of [0, 1, 2]) assert.equal(briefOf(lines.split('\n').filter((_, i) => i !== drop).join('\n') + '\n\n## 背景\n'), null);
   const analysis = '## 分析\n\n**做什么：** a\n**为什么：** b\n### 1. 改动范围\n**做完后：** 来得太晚\n';
   assert.equal(briefOf(analysis), null);
   const top = '**做什么：** a\n**为什么：** b\n## 背景\n**做完后：** 来得太晚\n';

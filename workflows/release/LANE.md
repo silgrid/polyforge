@@ -11,6 +11,7 @@ steps:
     budget: 135m
     owes: [{evidence: release}]
   - id: verify
+    metric: verification
     run: session
     brief: steps/verify.md
     budget: 30m

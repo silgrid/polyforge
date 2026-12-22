@@ -9,7 +9,7 @@ export const PTY_ENTRY = 'bin/pf-pty';
 export const requiredFiles = Object.freeze([
   'bin/pf', 'bin/pf.mjs', 'runtime/bin/node', 'runtime/LICENSE', 'station/station.mjs',
   'station/aihub/aihub', 'station/package.json', 'station/skills/polyforge/SKILL.md', 'station/skills/output-format/SKILL.md',
-  'station/skills/lane-authoring/SKILL.md', 'hostop/hostop.mjs', 'tailscale/tailscale', 'tailscale/tailscaled',
+  'station/skills/lane-authoring/SKILL.md', 'station/skills/ticket-talk/SKILL.md', 'hostop/hostop.mjs', 'tailscale/tailscale', 'tailscale/tailscaled',
   'tailscale/LICENSE', 'web/index.html', 'workflows/_butler/common.md', 'workflows/_butler/project.md',
   'workflows/_butler/ticket.md', '.release.json',
 ]);

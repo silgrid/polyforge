@@ -261,7 +261,7 @@ export async function acceptAnalysis(
     try {
       await hub.addDependency(blocking, wi.id, 'blocks');
     } catch (err) {
-      const why = `accept analysis ${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and confirm again: `;
+      const why = `accept analysis ${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and run the same command again: `;
       const ae = asPfError(err);
       throw ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err);
     }
@@ -390,7 +390,7 @@ export const fileAnalysisRedo: Op<{ ref: string }, FileAnalysisRedoResult> = asy
 
 /**
  * What scheduling a fresh ticket's analysis came to: scheduled, queued, not_needed, decided (the body carried its
- * analysis; outcome ready, needs_owner or plan_review), or failed with the reason.
+ * analysis; outcome needs_owner or plan_review), or failed with the reason.
  */
 export interface AnalysisEnqueueResult {
   state: string;

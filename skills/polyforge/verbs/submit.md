@@ -24,6 +24,11 @@ first (the preparation door, compare-and-set; a status that moved
 meanwhile refuses with `CORE-409 STATUS_CHANGED` and nothing is claimed),
 then claimed. A `parked` one is continued with `pf answer`, never here.
 
+Submitting counts as the owner's confirmation: it accepts every
+recommendation left in the analysis. Run it only when the owner has said to
+run this ticket (`skills/ticket-talk/SKILL.md`, step 5), and add `--approve`
+to a ticket a session filed.
+
 `--adopt-capsule` continues an exported capsule chain as this registration
 ticket — the section "Adopting an exported capsule chain" below; without it
 `pf submit` is the plain claim this fragment describes.
@@ -106,23 +111,13 @@ check applies only when the ticket's lane requires acceptance — its
 `acceptance: none` (integrate, release) is submitted as is, and a lane that
 cannot be read counts as requiring it. Read the ticket (`pf file show <id>`)
 and look for at least one criterion (a top-level list item) under
-`## Acceptance` or `## 验收`. Present → submit. None → do not run `pf submit`:
-stop and tell the user 「这张票需要先交互、补齐验收才能提交」, then grill in the
-session: what it does, why, its scope, what it does not do, and
-when it is done. Survey the code with a read-only subagent where the answers depend on
-it. Write the decisions into the ticket's background and each testable
-criterion, marked `— carried by build`, into `## Acceptance` (`pf file edit
-<id> --content @file`) — each criterion written in the `Acceptance carrier`
-slot's shape (`verbs/file.md`): its proof — the command that shows it holds
-and the directory that command runs in — before the carrier, which stays
-last. Then submit.
+`## Acceptance` or `## 验收`. Present → the check passes. None → do not run `pf submit`:
+stop, tell the user 「这张票需要先交互、补齐验收才能提交」, and use the
+`ticket-talk` skill (`skills/ticket-talk/SKILL.md`) to settle it in the
+session.
 
-Research, experiments and feasibility checks happen in the session before
-submitting; only their conclusion goes into the ticket — the claimed build
-plans and implements, it does not investigate.
-
-Re-check the lane while grilling: a change to code or tests goes to `develop`
-(re-bind a ticket in preparation with `pf file edit <id> --bundle develop`).
+Re-check the lane: a change to code or tests goes to `develop` (re-bind a
+ticket in preparation with `pf file edit <id> --bundle develop`).
 
 `pf submit` refuses an execution ticket with no criterion when its lane
 requires acceptance (exit 1, nothing is claimed): the lane's steps need a
@@ -156,16 +151,12 @@ such a ticket with a plain `pf submit` (polyforge#47).
   only the analyzed ticket's `## 分析` section; everything else a task
   writes is still refused. The section the mechanism writes carries the
   unconfirmed marker while the analysis runs. When the task finishes, the
-  daemon decides the ticket mechanically from the report — no per-ticket
-  confirmation: a question list naming a trigger, an acceptance criterion
-  without a command and an observable result, a blocker that failed or was
-  canceled, `confirm_plan: true`, or an AI-started ticket no maintainer
-  approved → the ticket waits on a person (needs_owner; the questions in a
-  comment, the marker kept, so the butler leaves it unclaimed and `pf queue` marks it
-  需要交互：分析待确认); a change of more than 20 files or 3+ components →
-  an independent plan review task first (its verdict in `## 方案审查`, at
-  most two rounds, then a person); else → ready, the marker stripped.
-  The person answers a waiting ticket with `pf file analysis confirm <id>`
+  daemon leaves the ticket waiting on a person in `needs_owner` (the questions
+  in a comment, the marker kept, so the butler leaves it unclaimed and `pf queue`
+  marks it 需要交互：分析待确认); a change of more than 20 files or 3+ components
+  → an independent plan review task first (its verdict in `## 方案审查`, at
+  most two rounds, then a person). The person answers a waiting ticket with
+  `pf file analysis confirm <id>`
   (every recommendation accepted into `## 已定`, ready) or
   `pf file analysis answer <id> --content <answers>` (answers into `## 已定`,
   back to draft, an update round over the same draft). An AI-started ticket
@@ -179,7 +170,9 @@ such a ticket with a plain `pf submit` (polyforge#47).
   the dated line below.
 - **The report's fixed format — 9 items, defined here and here only** (the
   filing, task and execute-intent fragments reference this list; the daemon's
-  decision parses items 1, 2, 7, 8 and 9):
+  decision parses items 1, 2, 7, 8 and 9; each item is its own subsection
+  headed `### <n>. <标题>`, e.g. `### 1. 改动范围` — a plain numbered list is
+  read as a report with every item missing):
   1. 改动范围（文件 / 模块）；末尾每个仓库一行估算：估算行单独成行、不加列表符号、不加反引号，格式
      `估算：<仓库> 新增 N 个文件、修改 M 个文件、单元 K 个`（N、M、K 写整数，拿不准时取上限并在第 6 项说明）；
      其后单独一行 `组件：N 个（<组件名>、…）`（每个组件写成 `<仓库>:<组件名>`），再一行 `底层：是（<理由>）` 或 `底层：否（<理由>）`（改别的改动所依赖的共享接口、状态名、线协议或存储 schema 时为「是」），再一行 `涉及路径：<仓库>:<路径>, …`（主机按它核对车道的 `fits`，漏写算报告不完整）。
@@ -215,26 +208,10 @@ such a ticket with a plain `pf submit` (polyforge#47).
   finishes. A session errand writes with
   `pf file edit` (`pf file edit <id> --content @file`); on the owner's
   explicit skip, one dated line 「免分析（<date>，<who>）」 goes in that
-  section (the daemon decides such a ticket without a report). Then submit.
-- **The boundary against grilling**: the analysis only establishes facts —
-  what the code does, what memory answers, which existing tests and docs
-  assert the old behavior — and lists the open questions with a
-  recommendation each, never deciding them. Deciding is the grill's: the
-  open questions and the acceptance are settled with the owner (the
-  acceptance check above). What the code or `pf recall` can answer belongs
-  to the analysis; what needs the owner's preference or a trade-off belongs
-  to the grill.
-- **The pre-submit confirmation rule**: a small ticket is submitted directly;
-  every other ticket is explained to the owner first, in plain words — what
-  it will do, what counts as done, what the trade-offs are — never by pasting
-  the acceptance section verbatim; submit only on the owner's explicit
-  confirmation. A ticket is small when all four hold at once (the definition
-  is project-independent):
-  1. the requirement is **very clear** — the "Acceptance at creation"
-     definition of `verbs/file.md`;
-  2. the `Size and risk` section's `expected diff size` is small (`verbs/file.md`);
-  3. its `lane risk surface` is low;
-  4. the work is not on `docs/concepts.md`'s "never unattended" list.
+  section (the daemon decides such a ticket without a report).
+  Pass the ticket's lane again in the same edit (`--bundle <its lane>`): that
+  is what makes the daemon decide a draft. Then the owner confirms
+  (`skills/ticket-talk/SKILL.md`, step 5).
 
 ## Success
 
