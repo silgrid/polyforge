@@ -614,9 +614,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       return { cell: hub, project: run.lane.project, wi: run.wi, status: run.status, step: run.step, round: run.round,
         ...(run.session && { session: run.session }), ...(workspacePath && { workspace: workspacePath }), ledger };
     });
-    const butlers = [...projects.rows.values()].map(row => {
+    const butlerRows = [...projects.rows.values(), ...[...projects.tickets.values()].flatMap(tickets => [...tickets.values()])];
+    const butlers = butlerRows.map(row => {
       const view = row.view();
       return { cell: view.cell, project: view.project, generation: view.generation,
+        ...(view.wi !== undefined && { wi: view.wi }),
         ...(view.sessionId && { session: view.sessionId }), state: view.state,
         ...(view.harness && { harness: view.harness }), ...(view.model && { model: view.model }),
         ...(view.cwd && { workspace: view.cwd }) };

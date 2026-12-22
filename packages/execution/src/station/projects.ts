@@ -203,6 +203,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         state = 'running';
         reason = undefined;
       }
+      if (previous && previous.id !== id) await station.mailbox.migrateSession(scope, previous.id, wi).catch(onError);
       await station.mailbox.migrate(scope, { session: id, generation }, wi).catch(onError);
       return id;
     }
@@ -288,8 +289,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         pendingHandover = summary;
         consumingHandover = false;
         await detach();
+        const replaced = id;
         id = undefined;
         await attach();
+        if (replaced) await station.mailbox.migrateSession(scope, replaced, wi).catch(onError);
       } catch (error) {
         if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
       }

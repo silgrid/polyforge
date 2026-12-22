@@ -363,7 +363,12 @@ butler across harnesses; ordinary mail keeps `user:owner@localhost` separate fro
 the formal `owner` decision box. A ticket's butler can ask the owner and park the
 item; while its ticket run is open, mail to the logical butler address goes to
 that ticket butler (or waits there until it is up), and a ticket butler reads and
-acknowledges only its own ticket's mail. A step can message its own butler.
+acknowledges only its own ticket's mail. Mail a ticket butler sends to the
+logical butler address goes to the project butler; when a ticket butler session
+is replaced, its undelivered mail is re-resolved by ticket state and ticket
+ownership, and the local directory lists project and ticket butlers side by
+side with each ticket channel naming its ticket butler. A step can message its
+own butler.
 `pf answer` records a formal owner answer
 for the current dispatch or routes it to the butler when no step is running; a pending
 answer stays with that dispatch and is not promised to another generation. Sending a
