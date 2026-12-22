@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { topics } from '@polyforge/events';
+import { socket } from '@polyforge/contract';
 import { Guard, memberMailboxPort, candidatePicks, productionSteps, runTools } from '@polyforge/execution';
-import { DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
+import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
 import { PfError } from '@polyforge/kernel';
 import { owner, stationServices } from '../../src/services.ts';
+import { executionRoutes } from '../../src/engine/routes.ts';
+import { localAction, stationLocalContext } from '../../src/local.ts';
 
 type Harness = 'pi' | 'claude' | 'antigravity';
 type PromptRecord = { id: string; step?: string; env?: Record<string, string | undefined>; text: string };
@@ -34,11 +37,12 @@ const laneSteps = [
 const stepModels: Record<string, string> = {
   alpha: 'pi:vendor/model-a',
   beta: 'claude:model-b',
-  gamma: 'antigravity:gemini-4-neon-low',
+  gamma: 'antigravity:acp-fixture-model',
 };
 
 async function world(t: TestContext, options: {
-  limits?: TurnLimits;
+  limits?: TurnLimits; acp?: boolean; steps?: readonly unknown[]; slowProgress?: () => Promise<void> | void; envelope?: boolean;
+  turnLimits?: () => TurnLimits;
   hold?: (turn: { step?: string; text: string }) => boolean;
   holdStart?: (env: Record<string, string | undefined> | undefined) => boolean;
   startError?: (step?: string) => string | undefined;
@@ -55,6 +59,7 @@ async function world(t: TestContext, options: {
   const closed: string[] = [];
   const held: HeldTurn[] = [];
   const emitters = new Map<string, (event: Record<string, unknown>) => void>();
+  const exits = new Map<string, (error?: Error) => void>();
   const startGates = new Map<string, PromiseWithResolvers<void>>();
   let startHeld = false;
   let sessionStep = new Map<string, string | undefined>();
@@ -75,6 +80,7 @@ async function world(t: TestContext, options: {
       if (fail) throw new PfError('', fail);
       sessionStep.set(id, step);
       emitters.set(id, input.onEvent);
+      exits.set(id, input.onExit as never);
       return {
         async prompt(text, _images, turnToken) {
           prompts.push({ id, ...(step && { step }), ...(env && { env }), text });
@@ -101,9 +107,19 @@ async function world(t: TestContext, options: {
       };
     },
   });
-  const station = stationServices({
+  const acpLog = join(root, 'acp.jsonl');
+  const acp = createAcpAdapter(() => process.execPath, {
+    args: [new URL('../../../../packages/session/src/adapters/fixtures/acp.mjs', import.meta.url).pathname, '--delay-ms=60'],
+    env: { S4_ACP_FIXTURE_LOG: acpLog }, policy: { stepRefusal: () => undefined } as never,
+  });
+  const acpStart = acp.start.bind(acp);
+  acp.start = async input => { exits.set(input.id!, input.onExit as never); return acpStart(input); };
+  const acpPrompts = async () => (await readFile(acpLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
+    .map(line => JSON.parse(line)).filter(e => e.kind === 'recv' && e.message?.method === 'session/prompt')
+    .map(e => e.message.params.prompt[0].text as string);
+  const station = stationServicesW({
     state, workspace: root,
-    adapters: { pi: makeAdapter('pi'), claude: makeAdapter('claude'), antigravity: makeAdapter('antigravity') },
+    adapters: { pi: makeAdapter('pi'), claude: makeAdapter('claude'), antigravity: options.acp ? acp : makeAdapter('antigravity') },
     ...(options.limits ? { limits: options.limits } : {}),
   });
   const butler = await station.sessions.start(owner, {
@@ -125,7 +141,7 @@ async function world(t: TestContext, options: {
   let tools: ReturnType<typeof runTools>;
   tools = runTools({
     root: cellRoot, hub: 'demo', guard, sessions: station.sessions, mailbox: station.mailbox,
-    dispatch: () => ({ env: {}, revoke() {} }),
+    dispatch: () => ({ env: (options.envelope ? { PF_DAEMON_ID: 'm', PF_STEP_TOKEN: 'x'.repeat(20) } : {}) as Record<string, string>, revoke() {} }),
     candidate,
     cancel: async () => {},
     stepServices: productionSteps({ root: cellRoot, guard, hub: { workItemNotes: async () => [] } as never, message: async () => undefined, envDeploy: (() => {}) as never }),
@@ -142,13 +158,25 @@ async function world(t: TestContext, options: {
     logicalButler: project => `butler:demo/${project}` as const,
   });
   const projects = {
-    rows: new Map(),
+    rows: new Map([['demo', {}]]),
     rowFor: (project: string, wi?: string) => wi === 'wi1' && project === 'demo' ? { view: () => ({ sessionId: butler.id }) } : undefined,
   };
   station.hubs.set('demo', {
     root: cellRoot, hub: 'demo', machine: 'm', guard, tools, memberMailbox: port, projects,
-    turnLimits: () => ({ silenceWindowMs: 600_000, stepTimeoutMs: 0, stallWindowMs: -1 }),
-    projectOf: () => 'demo', directory: () => ({ cell: 'demo', mappings: [], executions: [], butlers: [] }),
+    turnLimits: () => options.turnLimits?.() ?? ({ silenceWindowMs: 600_000, stepTimeoutMs: 0, stallWindowMs: -1 }),
+    projectOf: () => 'demo',
+    directory: () => ({
+      cell: 'demo', mappings: [{ cell: 'demo', workspace: root, projects: ['demo'] }],
+      executions: guard.list().map(run => {
+        const members = guard.members(run.wi);
+        return { cell: 'demo', project: run.lane.project, wi: run.wi, status: run.status,
+          ...(run.step && { step: run.step }), round: run.round, ...(run.session && { session: run.session }),
+          workspace: root, harness: 'pi',
+          ledger: guard.ledger(run.wi).map(({ seq, change }) => ({ seq, change: { kind: change.kind } })),
+          members: { agents: members.agents, butler: members.butler,
+            woken: Object.fromEntries(Object.entries(members.woken).map(([step, woken]) => [step, { session: woken.session, live: woken.live }])) } };
+      }), butlers: [],
+    }),
     activityRows: () => [], client: {}, network: () => undefined,
   } as never);
   station.bindExecutionCell('demo', { root: cellRoot, guard });
@@ -158,9 +186,10 @@ async function world(t: TestContext, options: {
   await writeFile(join(laneDir, 'alpha.md'), '# Alpha：写实现\n');
   await writeFile(join(laneDir, 'beta.md'), '# Beta：独立检查\n');
   await writeFile(join(laneDir, 'gamma.md'), '# Gamma：补充验证\n');
-  await guard.open('wi1', { project: 'demo', repos: [], header: { lane: 'alpha-lane', steps: [...laneSteps] } as never } as never,
+  await guard.open('wi1', { project: 'demo', repos: [], header: { lane: 'alpha-lane', steps: [...(options.steps ?? laneSteps)] } as never } as never,
     { step: Object.fromEntries(Object.entries(stepModels).map(([step, model]) => [step, { models: [model] }])) } as never);
   t.after(async () => {
+    for (const gate of startGates.values()) gate.resolve();
     await guard.close().catch(() => {});
     for (const id of [...station.sessions.hosts.keys()]) await station.sessions.stop(owner, { id }).catch(() => {});
     await rm(root, { recursive: true, force: true });
@@ -174,7 +203,8 @@ async function world(t: TestContext, options: {
     const box = station.mailbox.local({ kind: 'step', address: `session:${fixed(from)}` });
     return box.send({ to: `agent:${fixed(toStep)}@localhost`, text, workItem: 'wi1', ref: { wi: 'wi1' }, scope: { hub: 'demo', project: 'demo' } });
   }
-  return { root, state, cellRoot, station, guard, tools, butler, port, prompts, starts, delivers, closed, held, emitters, startGates, fixed, sendButler, sendStep, butlerBox };
+  if (options.slowProgress) guard.onProgress(options.slowProgress as never);
+  return { acpPrompts, exits, laneDir, stepModels, root, state, cellRoot, station, guard, tools, butler, port, prompts, starts, delivers, closed, held, emitters, startGates, fixed, sendButler, sendStep, butlerBox };
 }
 
 for (const pick of [
@@ -327,13 +357,19 @@ test('tool start stops awake members, queues mail during the tool and wakes afte
   await w.guard.apply('wi1', { kind: 'tool.started', tool: 'sync', step: 'sync' });
   await until(() => !w.station.sessions.hosts.has(woken), 'beta stopped by tool');
   assert.equal(w.guard.members('wi1').woken.beta?.live, false);
+  const hubTools = (w.station.hubs.get('demo') as any).tools;
+  const originalWake = hubTools.wake.bind(hubTools);
+  let wakeCalls = 0;
+  hubTools.wake = (input: unknown) => { wakeCalls++; return originalWake(input); };
   const sent = await w.sendButler('beta', 'during tool');
   await tick(40);
+  assert.equal(wakeCalls, 0);
   assert.equal(w.starts.filter(s => s.step === 'beta').length, 1);
   assert.equal((await w.butlerBox().status(sent.id)).state, 'pending');
   await w.guard.apply('wi1', { kind: 'tool.done', tool: 'sync' });
   await until(async () => (await w.butlerBox().status(sent.id)).state === 'delivered', 'delivered after tool');
   assert.equal(w.starts.filter(s => s.step === 'beta').length, 2);
+  assert.equal(wakeCalls, 1);
 });
 
 test('pf run stop stops awake members and a new letter still wakes the step', async t => {
@@ -375,23 +411,23 @@ test('parking, cancelling and completing a ticket stop every awake member', asyn
   }
 });
 
-test('a deferred delivery keeps its not-yet-turn preface once', async t => {
+test('a deferred delivery to a woken step keeps the not-yet-turn line once', async t => {
   let refuse = true;
   const w = await world(t, {
-    hold: turn => turn.step === 'alpha',
-    deliverRefuse: ({ step, text }) => refuse && step === 'alpha' && text.includes('delayed preface'),
+    hold: turn => turn.step === 'beta',
+    deliverRefuse: ({ step, text }) => refuse && step === 'beta' && text.includes('delayed preface'),
   });
-  const started = await w.tools.call(owner, '/agent/start', { role: 'step', wi: 'wi1', step: 'alpha' }) as { session: string };
-  const session = started.session;
-  const sent = await w.sendButler('alpha', 'delayed preface');
+  const sent = await w.sendButler('beta', 'delayed preface');
   assert.equal(sent.state, 'pending');
-  await w.station.mailbox.resume(session, 'ordinary', undefined, '还没轮到你');
-  assert.equal((await w.butlerBox().status(sent.id)).state, 'pending');
+  await until(() => w.held.some(turn => turn.step === 'beta'), 'woken beta running');
+  await w.sendButler('beta', 'second queued');
+  // Second mail defers while beta is busy; the first reply ends while it is still pending, so beta waits.
+  await w.held[0]!.release();
+  await until(() => w.delivers.some(row => row.text.includes('delayed preface')) || w.prompts.some(p => p.text.includes('delayed preface')), 'first delivery retried');
   refuse = false;
-  w.held.find(turn => turn.step === 'alpha')!.release();
-  await until(async () => (await w.butlerBox().status(sent.id)).state === 'delivered', 'delivered after preface deferral');
+  for (const held of w.held) held.release();
+  await until(async () => (await w.butlerBox().status(sent.id)).state === 'delivered', 'delivered after not-yet-turn retry');
   const texts = [...w.prompts.map(p => p.text), ...w.delivers.map(d => d.text)].filter(text => text.includes('delayed preface'));
-  assert.ok(texts.length >= 1);
   const text = texts.at(-1)!;
   assert.ok(text.includes('还没轮到你\ndelayed') || text.includes('还没轮到你\n[local message'), text);
   assert.equal((text.match(/还没轮到你/g) ?? []).length, 1);
@@ -418,9 +454,10 @@ test('queued mail survives a station restart and is delivered after a member wak
     ref: { wi: 'wi1' }, scope: { hub: 'demo', project: 'demo' },
   });
   assert.equal(queued.state, 'pending');
+  await tick(80);
   assert.equal(w.starts.filter(s => s.step === 'beta').length, 0);
 
-  const station2 = stationServices({ state: w.state, workspace: w.root, adapters: { pi: makeSimple(), claude: makeSimple() } });
+  const station2 = stationServicesW({ state: w.state, workspace: w.root, adapters: { pi: makeSimple(), claude: makeSimple() } });
   const starts: string[] = [];
   function makeSimple(): Adapter {
     return {
@@ -479,7 +516,7 @@ test('queued mail survives a station restart and is delivered after a member wak
 });
 
 test('a woken member can read step state but cannot hand off or write memory, and its timeout reaches the ticket topic', async t => {
-  const w = await world(t, { hold: turn => turn.step === 'beta', limits: { stepTimeoutMs: 80, silenceWindowMs: 600_000, stallWindowMs: -1 } });
+  const w = await world(t, { hold: turn => turn.step === 'beta', steps: laneSteps.map(step => step.id === 'beta' ? { ...step, budget: '80ms' } : step) });
   const events: { kind: string; data: unknown }[] = [];
   w.station.bus.subscribe([topics.run('demo', 'wi1')], null, event => { if (!('reset' in event)) events.push({ kind: event.kind, data: event.data }); });
   await w.sendButler('beta', 'review the patch');
@@ -492,9 +529,438 @@ test('a woken member can read step state but cannot hand off or write memory, an
   assert.ok(notes !== undefined);
   assert.equal(w.guard.ledger('wi1').some(entry => entry.change.kind === 'step.handed_off'), false);
   await until(() => events.some(event => event.kind === 'member.failed'), 'member timeout reported to ticket');
-  const overtime = events.find(event => event.kind === 'step.overtime');
-  assert.ok(overtime);
-  assert.equal((overtime.data as { step?: string }).step, 'beta');
+  assert.equal(events.some(event => event.kind === 'step.overtime'), false);
+  assert.equal((events.find(event => event.kind === 'member.failed')!.data as { step?: string }).step, 'beta');
   assert.equal(w.guard.members('wi1').woken.beta?.live, false);
   await until(() => !w.station.sessions.hosts.has(session), 'timed out woken session closed');
+});
+
+function wire(station: any) {
+  const set = station.hubs.set.bind(station.hubs);
+  station.hubs.set = (profile: string, c: any) => {
+    c.projects ??= { rowFor: () => undefined };
+    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
+      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
+      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
+    c.tools = { undelivered: () => false, ...c.tools };
+    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
+    return set(profile, c);
+  };
+  return station;
+}
+function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }
+
+const ended = (w: any, wi = 'wi1') => w.guard.ledger(wi).filter((e: any) => e.change.kind === 'step.ended').map((e: any) => e.change);
+const go = (w: any, step: string, extra = {}) => w.tools.call(owner, '/agent/start', { role: 'step', wi: 'wi1', step, ...extra }) as Promise<any>;
+const live = (w: any, step: string) => w.guard.members('wi1').woken[step]?.live;
+
+test('a real ACP woken step receives letters at the boundary and after it exits', async t => {
+  const w = await world(t, { acp: true });
+  const first = await w.sendButler('gamma', 'first acp letter');
+  await until(async () => (await w.butlerBox().status(first.id)).state === 'delivered', 'first ACP letter delivered');
+  const prompts = await w.acpPrompts();
+  assert.ok(prompts.length >= 2);
+  assert.ok(prompts[0]!.startsWith('还没正式轮到你，是 butler 的消息叫醒了你。'));
+  assert.ok(prompts.some(text => text.includes('first acp letter')));
+  const letterPrompt = prompts.find(text => text.includes('first acp letter'))!;
+  assert.ok(letterPrompt.startsWith('还没轮到你\n'));
+  await until(() => live(w, 'gamma') === false, 'first ACP wake closed');
+  const second = await w.sendButler('gamma', 'second acp letter');
+  await until(async () => (await w.butlerBox().status(second.id)).state === 'delivered', 'resumed ACP letter delivered');
+  assert.ok((await w.acpPrompts()).some(text => text.includes('second acp letter')));
+});
+
+test('an idle current ACP step opens a new reply for a member letter', async t => {
+  const w = await world(t, { acp: true, hold: turn => turn.step === 'beta' });
+  await w.sendButler('beta', 'hold beta');
+  await until(() => w.held.some(turn => turn.step === 'beta'), 'beta held');
+  const gamma = await go(w, 'gamma');
+  await until(() => w.station.sessions.hosts.has(gamma.session) &&
+    w.station.sessions.hosts.get(gamma.session)?.status().running === false, 'gamma idle');
+  const sent = await w.sendStep('beta', 'gamma', 'answer for gamma');
+  await until(async () => (await w.station.mailbox.local({ kind: 'step', address: `session:${w.fixed('beta')}` }).status(sent.id)).state === 'delivered',
+    'idle ACP current receives mail');
+  assert.ok((await w.acpPrompts()).some(text => text.includes('answer for gamma')));
+  w.held[0]!.release();
+});
+
+test('a promotion notice deferred while a woken step replies keeps the step until it is delivered', async t => {
+  let refuse = true;
+  const w = await world(t, { hold: turn => turn.step === 'beta', deliverRefuse: ({ text }) => refuse && /正式轮次/.test(text) });
+  await w.sendButler('beta', 'wake');
+  await until(() => w.held.some(turn => turn.step === 'beta'), 'beta held');
+  const promoted = await go(w, 'beta', { context: 'NOTE' });
+  refuse = false;
+  w.held.find(turn => turn.step === 'beta')!.release();
+  await until(() => w.prompts.some(p => /正式轮次 1/.test(p.text)) || w.delivers.some(d => /正式轮次 1/.test(d.text)), 'notice delivered');
+  assert.equal(ended(w).length, 0);
+  assert.equal(w.station.sessions.hosts.has(promoted.session), true);
+});
+
+test('promoting a replying ACP step keeps it alive long enough to receive the promotion notice', async t => {
+  const w = await world(t, { acp: true });
+  await w.sendButler('gamma', 'review');
+  await until(async () => (await w.acpPrompts()).length > 0 && live(w, 'gamma') === true, 'gamma replying');
+  const promoted = await go(w, 'gamma', { context: 'NOTE' });
+  await until(async () => (await w.acpPrompts()).some(text => /正式轮次 1/.test(text) && /NOTE/.test(text)), 'ACP promotion notice');
+  assert.equal(w.guard.view(promoted.session)?.round, 1);
+});
+
+test('a woken process that exits before replying cannot spin the station', async t => {
+  const w = await world(t);
+  const first = await w.sendButler('gamma', 'one');
+  await until(async () => (await w.butlerBox().status(first.id)).state === 'delivered', 'first delivered');
+  await until(() => live(w, 'gamma') === false, 'gamma down');
+  const resumed = await w.tools.wake({ wi: 'wi1', step: 'gamma', from: 'butler' });
+  assert.equal(resumed.state, 'started');
+  const session = resumed.session!;
+  await until(() => live(w, 'gamma') === true && !w.station.sessions.hosts.get(session)?.status().running, 'gamma resumed idle');
+  w.exits.get(session)!(new Error('killed'));
+  await tick(100);
+  assert.equal(live(w, 'gamma'), true);
+  assert.equal(w.station.sessions.hosts.has(session), false);
+  const hubTools = (w.station.hubs.get('demo') as any).tools;
+  const original = hubTools.wake.bind(hubTools);
+  let wakes = 0;
+  hubTools.wake = (input: unknown) => {
+    wakes++;
+    if (wakes > 10) return new Promise(() => {});
+    return original(input);
+  };
+  await w.sendButler('gamma', 'three');
+  await tick(500);
+  assert.ok(wakes <= 10, `wake spun ${wakes} times`);
+  assert.equal(live(w, 'gamma'), false);
+  assert.equal(w.station.sessions.hosts.has(session), false);
+});
+
+test('a ticket parked before connect resumes and wakes its queued member mail', async t => {
+  const w = await world(t);
+  await w.tools.pause('wi1');
+  const sent = await w.sendButler('beta', 'while parked');
+  assert.equal(sent.state, 'pending');
+  const simple = (): Adapter => ({
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          input.onEvent({ type: 'agent_settled' });
+        },
+        async deliver(text) { input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); },
+        async abort() {}, close() {},
+      };
+    },
+  });
+  const st2 = stationServices({ state: w.state, workspace: w.root, adapters: { pi: simple(), claude: simple() } });
+  let tools2: ReturnType<typeof runTools>;
+  const guard2 = new Guard({
+    root: w.cellRoot, hub: 'demo', bus: st2.bus, slots: st2.slots, stepTimeoutMs: 60_000,
+    stop: async (_, id, cause) => { await tools2.close(id, cause); }, pendingwrites: { async enqueue() {} },
+    sessionMessages: id => st2.sessions.store.history(id, Infinity).messages,
+  });
+  tools2 = runTools({
+    root: w.cellRoot, hub: 'demo', guard: guard2, sessions: st2.sessions, mailbox: st2.mailbox,
+    dispatch: () => ({ env: {}, revoke() {} }), candidate: name => candidatePicks(name ?? '')!,
+  });
+  const port = memberMailboxPort({
+    runs: () => guard2.list(), members: wi => guard2.members(wi),
+    startedStep: (wi, id) => {
+      const change = guard2.ledger(wi).findLast(({ change }) => change.kind === 'step.started' && change.session === id)?.change;
+      return change?.kind === 'step.started' ? change.step : undefined;
+    },
+    butlerSession: () => w.butler.id, logicalButler: project => `butler:demo/${project}` as const,
+  });
+  await guard2.recover();
+  await st2.mailbox.recover();
+  const connection = {
+    root: w.cellRoot, hub: 'demo', machine: 'm', guard: guard2, tools: tools2, memberMailbox: port,
+    projects: { rows: new Map(), rowFor: (project: string, wi?: string) => project === 'demo' && wi === 'wi1'
+      ? { view: () => ({ sessionId: w.butler.id }) } : undefined },
+    turnLimits: () => ({ silenceWindowMs: 600_000, stepTimeoutMs: 0, stallWindowMs: -1 }),
+    projectOf: () => 'demo', directory: () => ({ cell: 'demo', mappings: [], executions: [], butlers: [] }),
+    activityRows: () => [], client: {}, network: () => undefined,
+  };
+  guard2.onChange(event => { if (!('removed' in event)) st2.recheckTicket('demo', event.wi); });
+  st2.hubs.set('demo', connection as never);
+  await tools2.resume('wi1');
+  await until(async () => (await st2.mailbox.local({ kind: 'butler', address: `session:${w.butler.id}` }).status(sent.id)).state === 'delivered',
+    'queued mail after resume');
+  await guard2.close();
+});
+
+test('ACP mail waiting at the boundary when the step hands off wakes it afterwards', async t => {
+  const w = await world(t, { acp: true });
+  const current = await go(w, 'gamma');
+  const sent = await w.sendButler('gamma', 'MAILQ');
+  assert.equal(sent.state, 'pending');
+  await w.tools.call({ kind: 'step', wi: 'wi1', session: current.session }, '/step/handoff', { status: 'done', body: 'done' });
+  await until(async () => (await w.butlerBox().status(sent.id)).state === 'delivered', 'mail delivered after handoff');
+  await until(() => live(w, 'gamma') === false, 'woken gamma closed');
+});
+
+test('pending mail to another ticket does not keep the current step alive', async t => {
+  const w = await world(t, { hold: turn => turn.step === 'alpha' });
+  await w.guard.open('wi2', w.guard.get('wi1').lane as never, w.guard.get('wi1').settings as never);
+  await go(w, 'alpha');
+  await until(() => w.held.some(turn => turn.step === 'alpha'), 'alpha held');
+  const box = w.station.mailbox.local({ kind: 'step', address: `session:${w.fixed('alpha')}` });
+  const sent = await box.send({ to: `agent:${w.guard.members('wi2').agents.beta}@localhost`, text: 'cross ticket',
+    scope: { hub: 'demo', project: 'demo' }, workItem: 'wi1' });
+  w.held[0]!.release();
+  await until(() => ended(w).length === 1, 'alpha ends once');
+  assert.equal(sent.state, 'pending');
+});
+
+test('a failed mail delivery rechecks the waiting current step', async t => {
+  const w = await world(t, { hold: turn => turn.step === 'alpha' });
+  await go(w, 'alpha');
+  await until(() => w.held.some(turn => turn.step === 'alpha'), 'alpha held');
+  const hub = w.station.hubs.get('demo') as any;
+  const original = hub.projects.rowFor;
+  hub.projects.rowFor = () => undefined;
+  const box = w.station.mailbox.local({ kind: 'step', address: `session:${w.fixed('alpha')}` });
+  const sent = await box.send({ to: `agent:${w.guard.members('wi1').butler}@localhost`, text: 'to butler',
+    scope: { hub: 'demo', project: 'demo' }, workItem: 'wi1' });
+  w.held[0]!.release();
+  await tick(100);
+  assert.equal(ended(w).length, 0);
+  hub.projects.rowFor = () => ({ view: () => ({ sessionId: 'other' }) });
+  await w.station.mailbox.recover();
+  await until(() => ended(w).length === 1, 'alpha rechecked after failure');
+  assert.equal((await box.status(sent.id)).state, 'failed');
+  hub.projects.rowFor = original;
+});
+
+test('mail deferred before promotion is delivered without the not-yet-turn line', async t => {
+  let refuse = true;
+  const w = await world(t, { hold: turn => turn.step === 'beta', deliverRefuse: ({ text }) => refuse && /LATE/.test(text) });
+  await w.sendButler('beta', 'one');
+  await until(() => w.held.length > 0, 'beta held');
+  w.held[0]!.release();
+  await until(() => live(w, 'beta') === false, 'beta closed');
+  await w.sendButler('beta', 'two');
+  await until(() => w.held.length > 1, 'beta resumed');
+  const sent = await w.sendButler('beta', 'LATE');
+  await w.tools.wake({ wi: 'wi1', step: 'beta', from: 'butler' });
+  await go(w, 'beta');
+  refuse = false;
+  await w.station.mailbox.flush(`session:${w.fixed('beta')}` as never);
+  await until(async () => (await w.butlerBox().status(sent.id)).state === 'delivered', 'LATE delivered');
+  const text = [...w.delivers, ...w.prompts].filter(d => /LATE/.test(d.text)).at(-1)!.text;
+  assert.ok(!text.startsWith('还没轮到你'), text.slice(0, 80));
+});
+
+test('a woken member uses its own lane step budget for timeout', async t => {
+  const w = await world(t, {
+    hold: turn => turn.step === 'beta',
+    steps: laneSteps.map(step => step.id === 'beta' ? { ...step, budget: '100ms' } : step),
+    limits: { stepTimeoutMs: 60_000, silenceWindowMs: 600_000, stallWindowMs: -1 },
+  });
+  await w.sendButler('beta', 'budget');
+  await until(() => w.held.some(turn => turn.step === 'beta'), 'beta held');
+  await until(() => live(w, 'beta') === false, 'beta timed out by its own budget');
+});
+
+test('mail during the real crash cleanup window stays pending', async t => {
+  const w = await world(t, { envelope: true, hold: turn => turn.step === 'alpha' && /alpha@1/.test(turn.text) });
+  const started = await go(w, 'alpha');
+  void w.tools.ended(started.session, 'exit_other');
+  await until(() => !w.station.sessions.hosts.has(started.session), 'host gone');
+  const sent = await w.sendButler('alpha', 'MAILZ');
+  await tick(800);
+  assert.notEqual((await w.butlerBox().status(sent.id)).state, 'failed');
+});
+
+test('a failed wake keeps an outsider owner letter queued', async t => {
+  const w = await world(t, { startError: step => step === 'beta' ? 'no model' : undefined });
+  const user = w.station.mailbox.local({ kind: 'user' });
+  const ownerLetter = await user.send({ to: `agent:${w.fixed('beta')}@localhost`, text: 'owner queued', scope: { hub: 'demo', project: 'demo' } });
+  const failed = await w.sendButler('beta', 'wake fails');
+  await until(async () => (await w.butlerBox().status(failed.id)).state === 'failed', 'member letter failed');
+  assert.equal((await user.status(ownerLetter.id)).state, 'pending');
+});
+
+test('a woken step reply waits while it still has own pending mail', async t => {
+  const w = await world(t, { hold: turn => turn.step === 'beta' });
+  await w.sendButler('beta', 'first wake');
+  await until(() => w.held.some(turn => turn.step === 'beta'), 'beta held');
+  const session = w.guard.members('wi1').woken.beta!.session;
+  await w.station.mailbox.hold(session);
+  const second = await w.sendButler('beta', 'second pending');
+  w.held[0]!.release();
+  await tick(100);
+  assert.equal(live(w, 'beta'), true);
+  assert.equal(w.station.sessions.hosts.has(session), true);
+  assert.equal((await w.butlerBox().status(second.id)).state, 'pending');
+});
+
+test('a current step reply waits for pending member mail even with no other replying step', async t => {
+  const w = await world(t, { hold: turn => turn.step === 'alpha' });
+  const started = await go(w, 'alpha');
+  await until(() => w.held.some(turn => turn.step === 'alpha'), 'alpha held');
+  await w.station.mailbox.hold(started.session);
+  const sender = w.station.mailbox.local({ kind: 'step', address: `session:${w.fixed('beta')}` });
+  const sent = await sender.send({ to: `agent:${w.fixed('alpha')}@localhost`, text: 'pending for current',
+    workItem: 'wi1', scope: { hub: 'demo', project: 'demo' } });
+  w.held[0]!.release();
+  await tick(100);
+  assert.equal(ended(w).length, 0);
+  assert.equal(w.station.sessions.hosts.has(started.session), true);
+  assert.equal((await sender.status(sent.id)).state, 'pending');
+});
+
+test('a current step reply waits while another member is being woken', async t => {
+  const w = await world(t, { holdStart: env => env?.PF_STEP === 'beta', hold: turn => turn.step === 'alpha' });
+  const started = await go(w, 'alpha');
+  await until(() => w.held.some(turn => turn.step === 'alpha'), 'alpha held');
+  const sent = await w.sendButler('beta', 'wake beta');
+  await until(() => w.startGates.size === 1, 'beta wake starting');
+  // Drop the letter while the wake is still in flight so only "being woken" can keep alpha alive.
+  await w.station.mailbox.failPending(`session:${w.fixed('beta')}` as never, 'test', () => true);
+  w.held.find(turn => turn.step === 'alpha')!.release();
+  await tick(100);
+  assert.equal(ended(w).length, 0);
+  assert.equal(w.station.sessions.hosts.has(started.session), true);
+  for (const gate of w.startGates.values()) gate.resolve();
+  await tick(100);
+  assert.ok(sent.id);
+});
+
+test('a butler reply ending rechecks the waiting current step', async t => {
+  const w = await world(t, { hold: turn => turn.step === 'alpha' || turn.text.includes('butler work') });
+  void w.station.sessions.turn(owner, { id: w.butler.id, text: 'butler work' }).catch(() => {});
+  await until(() => w.held.length === 1, 'butler busy');
+  await go(w, 'alpha');
+  await until(() => w.held.length === 2, 'alpha held');
+  w.held.find(turn => turn.text.includes('butler work'))!.release();
+  await tick(100);
+  // Start a fresh butler turn that stays running while alpha ends.
+  void w.station.sessions.turn(owner, { id: w.butler.id, text: 'butler work' }).catch(() => {});
+  await until(() => w.held.length === 3, 'butler busy again');
+  const session = w.guard.get('wi1').session!;
+  w.held.find(turn => turn.step === 'alpha')!.release();
+  await tick(100);
+  assert.equal(ended(w).length, 0);
+  assert.equal(w.station.sessions.hosts.has(session), true);
+  w.held.find(turn => turn.text.includes('butler work'))!.release();
+  await until(() => ended(w).length === 1, 'alpha ends after butler reply');
+});
+
+test('a stalled woken member is closed and reported as member.failed', async t => {
+  const w = await world(t, {
+    hold: turn => turn.step === 'beta',
+    turnLimits: () => ({ silenceWindowMs: 600_000, stepTimeoutMs: 0, stallWindowMs: 60 }),
+  });
+  const failed: unknown[] = [];
+  const stalled: unknown[] = [];
+  w.station.bus.subscribe([topics.run('demo', 'wi1')], null, event => {
+    if ('reset' in event) return;
+    if (event.kind === 'member.failed') failed.push(event.data);
+    if (event.kind === 'step.stalled') stalled.push(event.data);
+  });
+  await w.sendButler('beta', 'stall');
+  await until(() => failed.length === 1, 'stalled woken member reported');
+  assert.equal((failed[0] as { step?: string }).step, 'beta');
+  assert.equal((stalled.at(-1) as { step?: string } | undefined)?.step, 'beta');
+  assert.equal(live(w, 'beta'), false);
+});
+
+test('a wake that resumes an idle session with no letter left in its mailbox closes it', async t => {
+  const w = await world(t);
+  const first = await w.sendButler('beta', 'first');
+  await until(async () => (await w.butlerBox().status(first.id)).state === 'delivered', 'first delivered');
+  await until(() => live(w, 'beta') === false, 'beta closed');
+  const originalResume = w.station.sessions.resume.bind(w.station.sessions);
+  const gate = Promise.withResolvers<void>();
+  let held = false;
+  w.station.sessions.resume = async (principal, input, signal) => {
+    if (!held && input.id === w.guard.members('wi1').woken.beta?.session) { held = true; await gate.promise; }
+    return originalResume(principal, input, signal);
+  };
+  const second = await w.sendButler('beta', 'second');
+  await until(() => held, 'resume held');
+  await w.station.mailbox.failPending(`session:${w.fixed('beta')}` as never, 'gone', () => true);
+  gate.resolve();
+  await tick(250);
+  assert.equal(live(w, 'beta'), false);
+  assert.equal((await w.butlerBox().status(second.id)).state, 'failed');
+});
+
+test('step identity, local self, cell send and bound mailbox use the fixed member address', async t => {
+  const w = await world(t, { hold: turn => turn.step === 'alpha' });
+  const started = await go(w, 'alpha');
+  await until(() => w.held.some(turn => turn.step === 'alpha'), 'alpha running');
+  const fixed = w.fixed('alpha');
+  assert.notEqual(fixed, started.session);
+  const claims = { kind: 'step', cell: 'demo', project: 'demo', wi: 'wi1', step: 'alpha', round: 0, session: started.session, spawnN: 1 };
+  const ctx = stationLocalContext(w.station, { kind: 'step', claims } as never, {});
+  const self = await localAction(w.station, ctx, 'self') as { address: string };
+  assert.equal(self.address, `agent:${fixed}@localhost`);
+  const sent = await localAction(w.station, ctx, 'send', { body: { to: `agent:${w.fixed('beta')}@localhost`, text: 'from fixed local' } }) as { from: string };
+  assert.equal(sent.from, `session:${fixed}`);
+  const bound = w.station.mailbox.for({ kind: 'step', session: started.session }, { hub: 'demo', project: 'demo' });
+  const boundSent = await bound.send(`session:${fixed}`, 'butler:demo/demo', { text: 'bound fixed sender' });
+  assert.equal((await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, boundSent.id))?.from, `session:${fixed}`);
+  const route = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!;
+  const handle = route.handler({ services: w.station, connection: () => w.station.hub('demo') } as never);
+  const res = await handle({ params: {}, rawQuery: '', identity: { kind: 'step', claims }, headers: {},
+    body: Buffer.from(JSON.stringify({ to: 'butler', from: `session:${fixed}`, text: 'route fixed sender' })),
+    hub: { profile: 'demo' }, signal: new AbortController().signal } as never);
+  const doc = JSON.parse(Buffer.from(res.body).toString());
+  assert.ok(doc.id);
+  assert.equal((await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.from, `session:${fixed}`);
+  await until(async () => (await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.status === 'delivered', 'route mail delivered');
+});
+
+test('a finished wake rechecks a waiting current step even when the wake leaves no letter or reply', async t => {
+  const w = await world(t, { hold: turn => turn.step === 'alpha' });
+  const first = await w.sendButler('beta', 'first');
+  await until(async () => (await w.butlerBox().status(first.id)).state === 'delivered', 'first delivered');
+  await until(() => live(w, 'beta') === false, 'beta closed');
+  const alpha = await go(w, 'alpha');
+  await until(() => w.held.some(turn => turn.step === 'alpha'), 'alpha held');
+  const originalResume = w.station.sessions.resume.bind(w.station.sessions);
+  const gate = Promise.withResolvers<void>();
+  let resumeHeld = false;
+  w.station.sessions.resume = async (principal, input, signal) => {
+    if (!resumeHeld && input.id === w.guard.members('wi1').woken.beta?.session) { resumeHeld = true; await gate.promise; }
+    return originalResume(principal, input, signal);
+  };
+  const second = await w.sendButler('beta', 'second');
+  await until(() => resumeHeld, 'beta wake resume held');
+  w.held.find(turn => turn.step === 'alpha')!.release();
+  await tick(100);
+  assert.equal(ended(w).length, 0);
+  await w.station.mailbox.failPending(`session:${w.fixed('beta')}` as never, 'gone', () => true);
+  gate.resolve();
+  await until(() => ended(w, 'wi1').some((change: { session?: string }) => change.session === alpha.session), 'alpha reconsidered after wake finished');
+  assert.equal(live(w, 'beta'), false);
+  assert.equal((await w.butlerBox().status(second.id)).state, 'failed');
+});
+
+test('taking mail at an ACP boundary rechecks the step after pickup', async t => {
+  const w = await world(t, { acp: true });
+  const current = await go(w, 'gamma');
+  const expire = w.station.mailbox.expireDispatch.bind(w.station.mailbox);
+  let expired = 0;
+  w.station.mailbox.expireDispatch = async (...args: Parameters<typeof expire>) => { expired++; return expire(...args); };
+  const take = w.station.mailbox.takeForDispatch.bind(w.station.mailbox);
+  let changed = false;
+  w.station.mailbox.takeForDispatch = async (id, dispatch) => {
+    const picked = await take(id, dispatch);
+    if (picked && !changed) {
+      changed = true;
+      await w.guard.apply('wi1', { kind: 'step.ended', session: current.session, cause: 'stopped' });
+    }
+    return picked;
+  };
+  const sent = await w.sendButler('gamma', 'boundary stale');
+  await until(() => changed && expired > 0, 'expired after pickup state changed');
+  await tick(200);
+  assert.equal((await w.acpPrompts()).some(text => text.includes('boundary stale')), false);
+  assert.equal(sent.state, 'pending');
+  w.station.mailbox.expireDispatch = expire;
+  w.station.mailbox.takeForDispatch = take;
 });

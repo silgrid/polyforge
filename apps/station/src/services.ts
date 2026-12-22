@@ -52,167 +52,62 @@ function restartResume(guard: Guard, run: Run, message: Message, session: string
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
   const formalCells = new Map<string, FormalCell>();
-  const watchedGuards = new WeakSet<object>();
-  const seenRuns = new Map<string, { status: Run['status']; tool?: string; session?: string; seq: number }>();
-  class HubMap extends Map<string, Connected> {
-    override set(profile: string, connection: Connected) {
-      const result = super.set(profile, connection);
-      watchConnection(profile, connection);
-      return result;
-    }
-  }
-  const hubs = new HubMap();
+  const hubs = new Map<string, Connected>();
   const cellFor = (profile: string): FormalCell | undefined => formalCells.get(profile) ?? hubs.get(profile);
-  const waking = new Map<string, Set<string>>();
-  const wakingPromises = new Map<string, Promise<void>>();
-  const mailPrefaces = new Map<string, string>();
-  const storageOf = (value: string) => {
-    const match = /^agent:([^@/]+)@localhost$/.exec(value);
-    return match ? `session:${match[1]}` : value;
-  };
-  const fixedStepAddress = (connection: Connected, wi: string, step: string): LocalAddress | undefined => {
-    const id = connection.guard.members?.(wi)?.agents?.[step];
-    return id ? `session:${id}` as LocalAddress : undefined;
-  };
+  const waking = new Set<string>();
   function viewOf(id: string) {
     for (const [profile, connection] of hubs) {
       const view = connection.guard.view?.(id);
       if (view) return { profile, connection, view };
     }
   }
-  function runOf(profile: string, connection: Connected, wi: string) {
+  function runOf(connection: Connected, wi: string) {
     return connection.guard.list().find(run => run.wi === wi);
   }
-  function butlerSessionID(profile: string, connection: Connected, run: Run): string | undefined {
-    const row = connection.projects?.rowFor?.(run.lane.project, run.wi);
-    const id = row?.view?.().sessionId;
-    if (id) return id;
-    return [...service.store.sessions.values()]
-      .filter(session => session.kind === 'butler' && !session.archived && session.butler?.project === run.lane.project &&
-        (session.butler?.wi ?? undefined) === run.wi && (session.butler?.cell === profile || connection.hub === session.butler?.cell))
-      .sort((a, b) => (b.butler?.generation ?? 0) - (a.butler?.generation ?? 0))[0]?.id;
-  }
-  function ticketInfo(profile: string, connection: Connected, run: Run) {
-    const members = connection.guard.members?.(run.wi) ?? { agents: {}, butler: '', woken: {} };
-    const steps = new Map<LocalAddress, string>();
-    for (const [step, id] of Object.entries(members.agents)) steps.set(`session:${id}` as LocalAddress, step);
-    const butlerFixed = members.butler ? `session:${members.butler}` as LocalAddress : undefined;
-    const butler = butlerSessionID(profile, connection, run);
-    const senders = new Set<string>(steps.keys());
-    if (butlerFixed) senders.add(butlerFixed);
-    if (butler) senders.add(`session:${butler}`);
-    return { members, steps, butlerFixed, butler, senders };
-  }
-  function memberFor(address: LocalAddress) {
+  const memberFor = (address: LocalAddress) => firstOf(connection => connection.memberMailbox?.resolve?.(address));
+  function firstOf<T>(find: (connection: Connected) => T | undefined): T | undefined {
     for (const connection of hubs.values()) {
-      const found = connection.memberMailbox?.resolve?.(address);
+      const found = find(connection);
       if (found) return found;
     }
-    if (!address.startsWith('session:')) return undefined;
-    const id = address.slice('session:'.length);
-    for (const [profile, connection] of hubs) {
-      for (const run of connection.guard.list()) {
-        const members = connection.guard.members?.(run.wi);
-        if (!members) continue;
-        for (const [step, fixed] of Object.entries(members.agents)) {
-          if (fixed !== id) continue;
-          const session = run.step === step && run.session ? run.session : members.woken[step]?.session;
-          return { kind: 'step' as const, wi: run.wi, session: session ? `session:${session}` as LocalAddress : undefined };
-        }
-        if (members.butler === id) {
-          const session = butlerSessionID(profile, connection, run);
-          return { kind: 'butler' as const, wi: run.wi,
-            target: (session ? `session:${session}` : `butler:${profile}/${run.lane.project}`) as LocalAddress };
-        }
-      }
-    }
-    return undefined;
   }
-  function senderLabel(profile: string, connection: Connected, run: Run, info: ReturnType<typeof ticketInfo>, message: Message) {
-    const from = storageOf(String(message.from));
-    if (info.steps.has(from as LocalAddress)) return info.steps.get(from as LocalAddress);
-    if (from === info.butlerFixed || (info.butler && from === `session:${info.butler}`)) return 'butler';
-    if (!from.startsWith('session:')) return undefined;
-    const id = from.slice('session:'.length);
-    const session = service.store.sessions.get(id);
-    if (session?.butler && (session.butler.wi ?? undefined) === run.wi && session.butler.project === run.lane.project) return 'butler';
-    const view = connection.guard.view?.(id);
-    if (view?.wi === run.wi) return view.step;
-    return undefined;
+  /** The ticket member that wrote a letter: a step id, or `butler` for the ticket butler. */
+  function senderLabel(connection: Connected, run: Run, from: string): string | undefined {
+    const step = Object.entries(connection.guard.members(run.wi).agents).find(([, id]) => from === `session:${id}`)?.[0];
+    const butler = service.store.sessions.get(from.slice('session:'.length))?.butler;
+    const current = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
+    return step ?? (from === `session:${current}` || (butler?.wi === run.wi && butler.project === run.lane.project) ? 'butler' : undefined);
   }
-  function isStepAwake(connection: Connected, run: Run, step: string, info: ReturnType<typeof ticketInfo>) {
-    if (run.step === step && run.session && run.awaiting === 'session') return true;
-    const woken = info.members.woken[step];
-    return Boolean(woken?.live && service.hosts.has(woken.session));
+  /** Undelivered letters from ticket members, to one member or to any member of the ticket. */
+  function memberMail(connection: Connected, run: Run, step?: string) {
+    const { agents } = connection.guard.members(run.wi);
+    return mailbox.pending(step ? [`session:${agents[step]}` as LocalAddress] : undefined).filter(({ message }) =>
+      senderLabel(connection, run, String(message.from)) !== undefined && (step !== undefined ||
+        memberFor(message.to as LocalAddress)?.wi === run.wi || senderLabel(connection, run, String(message.to)) !== undefined ||
+        (String(message.to).startsWith('butler:') && message.workItem === run.wi)));
   }
-  function isWaking(wi: string, step: string) { return waking.get(wi)?.has(step) === true; }
-  function ticketWaking(wi: string) { return (waking.get(wi)?.size ?? 0) > 0; }
-  function pendingAddresses(info: ReturnType<typeof ticketInfo>, step: string, session?: string) {
-    const addresses: LocalAddress[] = [];
-    const fixed = [...info.steps.entries()].find(([, name]) => name === step)?.[0];
-    if (fixed) addresses.push(fixed);
-    if (session) addresses.push(`session:${session}` as LocalAddress);
-    return addresses;
-  }
-  function pendingForStep(info: ReturnType<typeof ticketInfo>, step: string, session?: string) {
-    const addresses = pendingAddresses(info, step, session);
-    if (!addresses.length) return [];
-    return mailbox.pending?.(addresses) ?? [];
-  }
-  function ticketPendingMemberMail(profile: string, connection: Connected, run: Run, info: ReturnType<typeof ticketInfo>) {
-    const pending = mailbox.pending?.() ?? [];
-    return pending.filter(({ message }) => {
-      if (message.notice || message.source === 'system') return false;
-      const from = senderLabel(profile, connection, run, info, message);
-      if (!from) return false;
-      const wi = message.workItem ?? message.ref?.wi;
-      if (wi !== undefined && wi !== run.wi) return false;
-      const to = storageOf(String(message.to));
-      return info.senders.has(to) || info.steps.has(to as LocalAddress) ||
-        (from !== undefined && (wi === run.wi || info.senders.has(storageOf(String(message.from)))));
-    });
-  }
-  function ticketSomeoneReplying(profile: string, connection: Connected, run: Run, info: ReturnType<typeof ticketInfo>, self: string) {
-    const ids = new Set<string>();
-    if (run.session) ids.add(run.session);
-    for (const woken of Object.values(info.members.woken)) if (woken.live) ids.add(woken.session);
-    if (info.butler) ids.add(info.butler);
-    for (const id of ids) {
-      if (id === self) continue;
-      if (service.hosts.get(id)?.status().running) return true;
-    }
-    return false;
-  }
+  const memberSessions = (connection: Connected, run: Run) => [run.session,
+    ...Object.values(connection.guard.members(run.wi).woken).filter(woken => woken.live).map(woken => woken.session)]
+    .filter((id): id is string => id !== undefined);
   function stayRound(id: string): boolean {
     const found = viewOf(id);
-    if (!found) return false;
-    const { profile, connection, view } = found;
-    const run = runOf(profile, connection, view.wi);
-    if (!run || run.status !== 'active') return false;
-    const info = ticketInfo(profile, connection, run);
-    const own = pendingForStep(info, view.step, id);
-    if (view.round === 0) return own.length > 0 || isWaking(run.wi, view.step);
-    const ownMember = own.some(({ message }) => senderLabel(profile, connection, run, info, message) !== undefined);
-    if (ownMember || isWaking(run.wi, view.step)) return true;
-    return ticketSomeoneReplying(profile, connection, run, info, id) || ticketWaking(run.wi) ||
-      ticketPendingMemberMail(profile, connection, run, info).length > 0;
+    const run = found && runOf(found.connection, found.view.wi);
+    if (!found || run?.status !== 'active') return false;
+    const { connection, view } = found;
+    if (view.round === 0) {
+      return waking.has(`${found.profile}\0${run.wi}\0${view.step}`) ||
+        mailbox.pending([`session:${connection.guard.members(run.wi).agents[view.step]}` as LocalAddress]).length > 0;
+    }
+    const butler = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
+    return connection.tools.undelivered(id) || [...waking].some(key => key.startsWith(`${found.profile}\0${run.wi}\0`)) ||
+      [...memberSessions(connection, run), butler].some(other => other && other !== id && service.hosts.get(other)?.status().running) ||
+      memberMail(connection, run).length > 0;
   }
   function sessionLimits(id: string): TurnLimits {
-    const base = typeof options.limits === 'function' ? options.limits(id) : options.limits ?? {};
-    for (const connection of hubs.values()) {
-      const view = connection.guard.view?.(id);
-      if (!view) continue;
-      const conn = connection.turnLimits?.() ?? {};
-      if (view.round > 0) return conn;
-      const merged: TurnLimits = { ...conn };
-      for (const key of ['silenceWindowMs', 'toolWindowMs', 'modelErrorGraceMs', 'stallWindowMs'] as const) {
-        if (base[key] !== undefined) merged[key] = base[key];
-      }
-      if (base.stepTimeoutMs !== undefined) merged.stepTimeoutMs = base.stepTimeoutMs;
-      else delete merged.stepTimeoutMs;
-      return merged;
-    }
-    return base;
+    const found = viewOf(id);
+    if (!found) return typeof options.limits === 'function' ? options.limits(id) : options.limits ?? {};
+    const { connection, view } = found;
+    return { ...connection.turnLimits(), ...(view.round === 0 && { stepTimeoutMs: connection.guard.budgetOf(view.wi, view.step) }) };
   }
   const slots = new Slots({ job: jobs, task: jobs, heavy: 1 }, bus);
   function hub(profile: string) {
@@ -250,12 +145,16 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         if (!run) continue;
         if (kind === 'step.ended') {
           void Promise.resolve(tools?.ended?.(id, String(data.cause ?? 'exit'))).catch(error => log(errorText(error)))
-            .finally(() => void recheckTicket(profile, connection, run.wi));
+            .finally(() => recheckTicket(profile, connection, run.wi));
+        } else if (located?.view.round === 0 && kind === 'step.overtime') {
+          // A woken member's timeout is reported as member.failed only; the ticket topic must not see step.overtime.
+          void Promise.resolve(tools?.ended?.(id, String(data.cause ?? kind))).catch(error => log(errorText(error)))
+            .finally(() => recheckTicket(profile, connection, run.wi));
         } else {
           bus.publish(topics.run(profile, run.wi), kind, { ...data, wi: run.wi, ...(located && { step: located.view.step }) });
-          if (located?.view.round === 0 && (kind === 'step.overtime' || kind === 'step.stalled')) {
+          if (located?.view.round === 0 && kind === 'step.stalled') {
             void Promise.resolve(tools?.ended?.(id, String(data.cause ?? kind))).catch(error => log(errorText(error)))
-              .finally(() => void recheckTicket(profile, connection, run.wi));
+              .finally(() => recheckTicket(profile, connection, run.wi));
           }
         }
         break;
@@ -264,100 +163,57 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
-  function runForSession(id: string) {
-    for (const [profile, connection] of hubs) {
-      const run = connection.guard.list().find(row => row.session === id);
-      if (run) return { profile, connection, run };
-    }
-  }
   function runForWi(scope: Project, wi: string | undefined) {
     if (!wi) return;
     const connection = hubs.get(scope.hub);
     const run = connection?.guard.list().find(row => row.wi === wi && row.lane.project === scope.project);
     return run ? { connection: connection!, run } : undefined;
   }
-  function watchConnection(profile: string, connection: Connected) {
-    const guard = connection.guard;
-    if (!guard || typeof guard.onChange !== 'function' || !guard.view || watchedGuards.has(guard)) return;
-    watchedGuards.add(guard);
-    guard.onChange(event => {
-      const key = `${profile}\0${event.wi}`;
-      if ('removed' in event) { seenRuns.delete(key); return; }
-      const prev = seenRuns.get(key);
-      seenRuns.set(key, { status: event.status, ...(event.tool && { tool: event.tool }), ...(event.session && { session: event.session }), seq: event.seq });
-      if (!prev) return;
-      const toolDone = Boolean(prev.tool && !event.tool);
-      const resumed = prev.status !== 'active' && event.status === 'active';
-      if (toolDone || resumed) void recheckTicket(profile, connection, event.wi);
-    });
-  }
   function recheckForSession(id: string) {
     const session = service.store.sessions.get(id);
     if (!session?.butler || session.butler.wi === undefined) return;
     const connection = hubs.get(session.butler.cell);
-    if (connection) void recheckTicket(session.butler.cell, connection, session.butler.wi);
-  }
-  async function settleAfterWake(connection: Connected, profile: string, wi: string, step: string, session: string) {
-    const view = connection.guard.view?.(session);
-    if (!view || view.round !== 0) return;
-    const run = runOf(profile, connection, wi);
-    if (!run) return;
-    const info = ticketInfo(profile, connection, run);
-    if (info.members.woken[step]?.session !== session || !info.members.woken[step]?.live) return;
-    const pending = pendingForStep(info, step, session);
-    const running = service.hosts.get(session)?.status().running === true;
-    if (!pending.length && !running) {
-      await connection.tools?.ended?.(session, 'ended_without_result');
-    }
+    if (connection) recheckTicket(session.butler.cell, connection, session.butler.wi);
   }
   function startWake(connection: Connected, profile: string, wi: string, step: string, from: string) {
-    if (!connection.tools?.wake) return;
-    const key = `${wi}\0${step}`;
-    if (wakingPromises.has(key)) return;
-    let steps = waking.get(wi);
-    if (!steps) { steps = new Set(); waking.set(wi, steps); }
-    steps.add(step);
-    const promise = (async () => {
+    const key = `${profile}\0${wi}\0${step}`;
+    if (waking.has(key)) return;
+    waking.add(key);
+    void (async () => {
       try {
-        const result = await connection.tools.wake({ wi, step, from });
-        if ((result?.state === 'started' || result?.state === 'awake') && result.session) {
-          await settleAfterWake(connection, profile, wi, step, result.session);
+        const { state, session } = await connection.tools.wake({ wi, step, from });
+        if (state === 'awake' && !service.hosts.has(session!)) await connection.tools.ended(session!, 'exit_other');
+        waking.delete(key);
+        // A wake that opened no reply and has no letter left would never close by itself.
+        if (session && connection.guard.view(session)?.round === 0 && !service.hosts.get(session)?.status().running && !stayRound(session)) {
+          await connection.tools.ended(session, 'ended_without_result');
         }
       } catch (error) {
         log(`wake ${wi}/${step}: ${errorText(error)}`);
-        const fixed = fixedStepAddress(connection, wi, step);
-        if (fixed) await mailbox.failPending?.(fixed, errorText(error)).catch(err => log(errorText(err)));
+        const run = runOf(connection, wi);
+        const fixed = connection.guard.members(wi).agents[step];
+        if (run) await mailbox.failPending(`session:${fixed}` as LocalAddress, errorText(error),
+          message => senderLabel(connection, run, String(message.from)) !== undefined);
       }
-    })().finally(() => {
-      wakingPromises.delete(key);
-      steps!.delete(step);
-      if (!steps!.size) waking.delete(wi);
-      void recheckTicket(profile, connection, wi);
+    })().catch(error => log(errorText(error))).finally(() => {
+      waking.delete(key);
+      recheckTicket(profile, connection, wi);
     });
-    wakingPromises.set(key, promise);
   }
-  async function recheckTicket(profile: string, connection: Connected, wi: string) {
-    try {
-      const run = runOf(profile, connection, wi);
-      if (!run || run.status !== 'active' || run.tool) return;
-      const info = ticketInfo(profile, connection, run);
-      for (const step of info.steps.values()) {
-        if (isStepAwake(connection, run, step, info) || isWaking(wi, step)) continue;
-        const sessionId = run.step === step && run.session ? run.session : info.members.woken[step]?.session;
-        const addresses = pendingAddresses(info, step, sessionId);
-        const pending = mailbox.pending?.(addresses) ?? [];
-        const eligible = pending.find(({ message }) => senderLabel(profile, connection, run, info, message) !== undefined);
-        if (!eligible) continue;
-        const from = senderLabel(profile, connection, run, info, eligible.message) ?? 'butler';
-        startWake(connection, profile, wi, step, from);
+  /** Wakes sleeping members with undelivered letters and asks waiting sessions again whether anyone can wake them. */
+  function recheckTicket(profile: string, connection: Connected, wi: string) {
+    const run = runOf(connection, wi);
+    if (!run || run.status !== 'active' || run.tool) return;
+    const { agents, woken } = connection.guard.members(wi);
+    for (const step of Object.keys(agents)) {
+      const session = run.step === step && run.session ? run.session : woken[step]?.live ? woken[step].session : undefined;
+      if (session && service.hosts.has(session)) continue;
+      const letter = memberMail(connection, run, step)[0];
+      if (letter && !(run.step === step && run.session)) {
+        startWake(connection, profile, wi, step, senderLabel(connection, run, String(letter.message.from))!);
       }
-      const ids = new Set<string>();
-      if (run.session) ids.add(run.session);
-      for (const woken of Object.values(info.members.woken)) if (woken.live) ids.add(woken.session);
-      for (const id of ids) service.reconsider(id);
-    } catch (error) {
-      log(`recheck ${profile}/${wi}: ${errorText(error)}`);
     }
+    for (const id of memberSessions(connection, run)) service.reconsider(id);
   }
   function butlerSessionFor(scope: Project, wi?: string) {
     return [...service.store.sessions.values()]
@@ -372,9 +228,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {
     return `${profile}/${wi}/${step}/${round}/${session}`;
   }
+  const stepMailText = (message: Message, round: number) => formalOwner(message) ? message.text
+    : `${round === 0 ? '还没轮到你\n' : ''}${deliveryText(message)}`;
   async function takeNextForDispatch(input: { id: string; token: string; dispatch?: string }) {
     const located = viewOf(input.id);
-    const run = located ? runOf(located.profile, located.connection, located.view.wi) : undefined;
+    const run = located ? runOf(located.connection, located.view.wi) : undefined;
     const woken = located?.view.round === 0;
     if (!located || !run || run.status !== 'active' || (woken ? !!run.tool : run.awaiting !== 'session' || run.session !== input.id)) {
       const stale = located && run ? { step: located.view.step, round: located.view.round, session: input.id } : undefined;
@@ -389,13 +247,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const picked = await mailbox.takeForDispatch(input.id, current);
     if (!picked) return undefined;
     const after = viewOf(input.id);
-    const afterRun = after ? runOf(after.profile, after.connection, after.view.wi) : undefined;
+    const afterRun = after ? runOf(after.connection, after.view.wi) : undefined;
     if (!after || !afterRun || afterRun.status !== 'active' || after.view.round !== current.round || after.view.step !== current.step ||
         (woken && (!!afterRun.tool || after.view.session !== input.id))) {
       await mailbox.expireDispatch(input.id, 'dispatch-ended', current);
       return undefined;
     }
-    return { text: formalOwner(picked) ? picked.text : deliveryText(picked), sendId: picked.id, dispatch: key };
+    return { text: stepMailText(picked, current.round!), sendId: picked.id, dispatch: key };
   }
   function formalRoot(scope: Project) {
     return cellFor(scope.hub)?.root;
@@ -427,31 +285,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (written) cell?.ownerAnswerRecorded?.(wi);
     return true;
   }
-  function fixedStepOf(session: string): LocalAddress | undefined {
-    for (const connection of hubs.values()) {
-      const found = connection.memberMailbox?.fixedStep?.(session);
-      if (found) return found;
-    }
-    for (const [profile, connection] of hubs) {
-      const view = connection.guard.view?.(session);
-      if (view) {
-        const fixed = connection.guard.members?.(view.wi)?.agents?.[view.step];
-        if (fixed) return `session:${fixed}` as LocalAddress;
-      }
-      for (const run of connection.guard.list()) {
-        const change = connection.guard.ledger?.(run.wi)?.findLast(({ change }) =>
-          change.kind === 'step.started' && change.session === session)?.change;
-        if (change?.kind === 'step.started') {
-          const fixed = connection.guard.members?.(run.wi)?.agents?.[change.step];
-          if (fixed) return `session:${fixed}` as LocalAddress;
-        }
-      }
-      void profile;
-    }
-    return undefined;
-  }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
-    members: { fixedStep: fixedStepOf, resolve: address => memberFor(address) },
+    members: { fixedStep: session => firstOf(connection => connection.memberMailbox?.fixedStep?.(session)), resolve: memberFor },
     network: scope => hubs.get(scope.hub)?.network(scope.project),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
@@ -476,7 +311,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     dispatchOf(id) {
       const located = viewOf(id);
       if (located) {
-        const run = runOf(located.profile, located.connection, located.view.wi);
+        const run = runOf(located.connection, located.view.wi);
         if (run?.status === 'active') return { step: located.view.step, round: located.view.round, session: id };
       }
       const session = service.store.sessions.get(id);
@@ -484,10 +319,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         const current = butlerSessionFor({ hub: session.butler.cell, project: session.butler.project }, session.butler.wi);
         const row = hubs.get(session.butler.cell)?.projects.rowFor(session.butler.project, session.butler.wi);
         if (current?.id === id && row?.view().sessionId === id) return { session: id, generation: session.butler.generation };
-      }
-      const found = runForSession(id);
-      if (found && found.run.status === 'active' && found.run.awaiting === 'session' && found.run.session === id) {
-        return { step: found.run.step, round: found.run.round, session: id };
       }
       return undefined;
     },
@@ -505,6 +336,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     },
     formalState({ scope, message }) {
       return formalState(scope, message);
+    },
+    notifyFailure({ message }) {
+      const connection = message.hub ? hubs.get(message.hub) : undefined;
+      const wi = message.workItem ?? message.ref?.wi;
+      if (connection && wi) recheckTicket(message.hub!, connection, wi);
     },
     formalUndelivered({ message, reason }) {
       const scope = message.hub && message.project ? { hub: message.hub, project: message.project } : undefined;
@@ -527,120 +363,58 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
         workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
     },
-    async admitMail({ address, message, onBoundary, preface }) {
+    async admitMail({ address, message, onBoundary }) {
       const formal = formalOwner(message);
-      const lead = preface ?? mailPrefaces.get(message.id);
-      if (preface) mailPrefaces.set(message.id, preface);
-      let target: LocalAddress = address;
+      const failed = (reason: string) => ({ outcome: 'failed' as const, reason });
+      const later = (reason: string) => ({ outcome: 'deferred' as const, reason, wait: false });
       const member = memberFor(address);
-      if (member) {
-        let locatedRun: { profile: string; connection: Connected; run: Run } | undefined;
-        for (const [profile, connection] of hubs) {
-          if (message.hub && profile !== message.hub && connection.hub && connection.hub !== message.hub) continue;
-          const run = connection.guard.list().find(row => row.wi === member.wi &&
-            (message.project === undefined || row.lane.project === message.project));
-          if (run) { locatedRun = { profile, connection, run }; break; }
-        }
-        if (!locatedRun) {
-          if (hubs.size === 0 || !message.hub) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
-        } else if (member.kind === 'step') {
-          const { profile, connection, run } = locatedRun;
-          const info = ticketInfo(profile, connection, run);
-          const step = info.steps.get(storageOf(address) as LocalAddress);
-          if (!step) return { outcome: 'failed', reason: 'not-a-member' };
-          if (run.status === 'done' || run.status === 'fail') return { outcome: 'failed', reason: 'ticket-ended' };
-          if (run.status !== 'active') return { outcome: 'deferred', reason: 'ticket-not-active', wait: false };
-          if (run.tool) return { outcome: 'deferred', reason: 'tool-running', wait: false };
-          let sessionId = member.session ? member.session.slice('session:'.length) : undefined;
-          if (sessionId) {
-            const view = connection.guard.view?.(sessionId);
-            const woken = view?.round === 0 ? info.members.woken[view.step] : undefined;
-            if (view?.round === 0 && (!woken?.live || woken.session !== sessionId || !service.hosts.has(sessionId))) sessionId = undefined;
-            if (!view && sessionId && !service.hosts.has(sessionId)) sessionId = undefined;
-          }
-          if (!sessionId) {
-            const from = senderLabel(profile, connection, run, info, message);
-            if (from) {
-              startWake(connection, profile, run.wi, step, from);
-              return { outcome: 'deferred', reason: 'member-wake', wait: false };
-            }
-            return { outcome: 'deferred', reason: 'member-not-awake', wait: false };
-          }
-          target = `session:${sessionId}` as LocalAddress;
-        } else {
-          const { run } = locatedRun;
-          if (run.status === 'done' || run.status === 'fail') return { outcome: 'failed', reason: 'ticket-ended' };
-          if (!member.target.startsWith('session:')) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
-          target = member.target;
+      if (!member && address.startsWith('session:') && !service.store.sessions.has(address.slice('session:'.length)) && !hubs.size && message.hub !== undefined) return later('connections-starting');
+      let target: LocalAddress | undefined = member?.kind === 'butler' ? member.target : address;
+      if (member?.kind === 'step') target = member.session;
+      const entry = member && [...hubs].find(([, connection]) => runOf(connection, member.wi));
+      const run = member && entry && runOf(entry[1], member.wi);
+      if (run?.status === 'done' || run?.status === 'fail') return failed(formal ? 'dispatch-ended' : 'ticket-ended');
+      if (member?.kind === 'step' && run && entry && !formal) {
+        const [profile, connection] = entry;
+        if (run.status !== 'active') return later('ticket-not-active');
+        if (run.tool) return later('tool-running');
+        const id = target?.slice('session:'.length);
+        const step = connection.guard.view(sessionIDOf(address) ?? '')?.step ??
+          Object.entries(connection.guard.members(run.wi).agents).find(([, fixed]) => address === `session:${fixed}`)![0];
+        if (!id || !service.hosts.has(id)) {
+          // The ledger still names a session that is closing: its end rechecks the ticket.
+          if (id && run.session === id) return later('member-not-awake');
+          const from = senderLabel(connection, run, String(message.from));
+          if (from) startWake(connection, profile, run.wi, step, from);
+          return later(from ? 'member-wake' : 'member-not-awake');
         }
       }
-      if (!target.startsWith('session:')) return { outcome: 'failed', reason: 'not-a-session' };
+      if (!target?.startsWith('session:')) return later(target ? 'butler-not-ready' : 'member-not-awake');
       const id = target.slice('session:'.length);
       const session = service.store.sessions.get(id);
-      if (!session) {
-        if (member) return { outcome: 'failed', reason: 'session-not-found' };
-        return { outcome: 'failed', reason: 'session-not-found' };
-      }
-      if (session.kind === 'workflow') return { outcome: 'failed', reason: 'session-workflow' };
-      if (session.archived) return { outcome: 'failed', reason: 'session-archived' };
+      if (!session) return failed('session-not-found');
+      if (session.kind === 'workflow') return failed('session-workflow');
+      if (session.archived) return failed('session-archived');
       const workspace = workspaceState(session.cwd);
-      if (workspace !== 'active') return { outcome: 'failed', reason: `workspace-${workspace}` };
+      if (workspace !== 'active') return failed(`workspace-${workspace}`);
       if (session.dispatch === 'step') {
-        const located = viewOf(id);
-        const foundRun = located ? runOf(located.profile, located.connection, located.view.wi) : undefined;
-        const found = located && foundRun ? { profile: located.profile, connection: located.connection,
-          run: foundRun, view: located.view } : undefined;
+        const found = viewOf(id);
+        const active = found && runOf(found.connection, found.view.wi);
+        if (!found && !service.hosts.has(id) && (message.hub !== undefined ? !hubs.has(message.hub) : hubs.size === 0)) return later('connections-starting');
+        if (!found || active?.status !== 'active' || (found.view.round > 0 && active.awaiting !== 'session')) {
+          const scope = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : message.scope;
+          const waiting = formal && message.toDispatch && scope ? runForWi(scope, message.workItem ?? message.ref?.wi) : undefined;
+          return waiting?.run.status === 'active' && waiting.run.awaiting === 'butler' &&
+            restartResume(waiting.connection.guard, waiting.run, message, id)?.ended ? later('dispatch-restart') : failed('dispatch-ended');
+        }
+        if (!service.hosts.has(id)) return failed('dispatch-ended');
+        const { view } = found;
         const boundaryOnly = protocolOf(session) === 'acp';
-        const woken = found?.view.round === 0;
-        if (!woken && !found && !service.hosts.has(id)) {
-          const hub = message.hub;
-          if (hub !== undefined ? !hubs.has(hub) : hubs.size === 0) {
-            return { outcome: 'deferred', reason: 'connections-starting', wait: false };
-          }
-        }
-        if (woken && found?.run) {
-          if (found.run.status === 'done' || found.run.status === 'fail') return { outcome: 'failed', reason: 'ticket-ended' };
-          if (found.run.status !== 'active') return { outcome: 'deferred', reason: 'ticket-not-active', wait: false };
-          if (found.run.tool) return { outcome: 'deferred', reason: 'tool-running', wait: false };
-          const info = ticketInfo(found.profile, found.connection, found.run);
-          const live = info.members.woken[found.view.step];
-          if (!live?.live || live.session !== id || !service.hosts.has(id)) {
-            const from = senderLabel(found.profile, found.connection, found.run, info, message);
-            if (from) {
-              startWake(found.connection, found.profile, found.run.wi, found.view.step, from);
-              return { outcome: 'deferred', reason: 'member-wake', wait: false };
-            }
-            return { outcome: 'deferred', reason: 'member-not-awake', wait: false };
-          }
-        } else if (found?.run && !formal) {
-          if (found.run.status === 'done' || found.run.status === 'fail') return { outcome: 'failed', reason: 'dispatch-ended' };
-          if (found.run.status !== 'active') return { outcome: 'deferred', reason: 'ticket-not-active', wait: false };
-          if (found.run.tool) return { outcome: 'deferred', reason: 'tool-running', wait: false };
-        }
-        const waiting = found ?? (formal && message.toDispatch ? (() => {
-          const wi = message.workItem ?? message.ref?.wi;
-          const scope = message.hub !== undefined && message.project !== undefined
-            ? { hub: message.hub, project: message.project } : message.scope;
-          return wi && scope ? runForWi(scope, wi) : undefined;
-        })() : undefined);
-        if (!found || found.run.status !== 'active' ||
-            (found.view.round > 0 && (found.run.awaiting !== 'session' || found.run.session !== id)) ||
-            (found.view.round === 0 && found.run.session === id)) {
-          if (formal && waiting && waiting.run.status === 'active' && waiting.run.awaiting === 'butler' &&
-              restartResume(waiting.connection.guard, waiting.run, message, id)?.ended) {
-            return { outcome: 'deferred', reason: 'dispatch-restart', wait: false };
-          }
-          if (woken) return { outcome: 'deferred', reason: 'member-not-awake', wait: false };
-          return { outcome: 'failed', reason: 'dispatch-ended' };
-        }
-        if (!service.hosts.has(id)) return { outcome: 'failed', reason: 'dispatch-ended' };
-        const view = found.view;
-        const current: MailDispatch = { step: view.step, round: view.round, session: id };
-        if (message.toDispatch && !sameDispatch(message.toDispatch, current)) {
-          const chain = restartResume(found.connection.guard, found.run, message, id);
-          if (!chain || chain.ended) return { outcome: 'failed', reason: 'dispatch-ended' };
+        if (message.toDispatch && !sameDispatch(message.toDispatch, { step: view.step, round: view.round, session: id })) {
+          const chain = restartResume(found.connection.guard, active, message, id);
+          if (!chain || chain.ended) return failed('dispatch-ended');
           if (boundaryOnly && onBoundary) {
-            const dispatch = dispatchKey(found.profile, found.run.wi, view.step, view.round, id);
+            const dispatch = dispatchKey(found.profile, active.wi, view.step, view.round, id);
             const opening = service.admit({ id, text: message.text, sendId: message.id, source: 'user', dispatch });
             const result = opening instanceof Promise ? await opening : opening;
             if (result.outcome === 'accepted') {
@@ -649,55 +423,28 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
               await result.turn.submitted;
               return { outcome: 'accepted' };
             }
-            if (result.outcome === 'refused') return { outcome: 'failed', reason: result.reason };
+            if (result.outcome === 'refused') return failed(result.reason);
           }
         }
-        if (boundaryOnly) return { outcome: 'deferred', reason: 'dispatch-boundary', wait: false };
-        if (formal) {
-          try {
-            const result = await service.deliver(owner, { id, text: message.text, sendId: message.id, source: 'user' });
-            if (result === 'queued') { mailPrefaces.delete(message.id); return { outcome: 'accepted', queued: true }; }
-            if (typeof result === 'object' && result.accepted === true) { mailPrefaces.delete(message.id); return { outcome: 'accepted' }; }
-            if (typeof result === 'object' && result.accepted === false && result.deferred) {
-              return { outcome: 'deferred', reason: result.reason, wait: false };
-            }
-          } catch (error) {
-            const detail = error instanceof PfError ? error.detail : errorText(error);
-            const transient = transientMail(error);
-            if (/not running/i.test(transient ?? '')) return { outcome: 'failed', reason: 'dispatch-ended' };
-            if (transient) return { outcome: 'deferred', reason: transient,
-              wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) };
-            return { outcome: 'failed', reason: detail };
-          }
-        } else {
-          const source = message.source === 'user' ? 'user' : 'agent';
-          const text = lead && !formal ? `${lead}\n${deliveryText(message)}` : deliveryText(message);
-          const host = service.hosts.get(id);
-          if (host?.status().running) {
-            const mode = session.harness === 'pi' ? 'followUp' : 'steer';
-            const result = await service.admit({ id, text, sendId: message.id, source, mode });
-            if (result.outcome === 'accepted') { mailPrefaces.delete(message.id); return { outcome: 'accepted', queued: true }; }
-            if (result.outcome === 'deferred') return { outcome: 'deferred', reason: result.reason, wait: true };
-            if (/turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|steer-not-ready|self-started|compacting/i.test(result.reason)) {
-              return { outcome: 'deferred', reason: result.reason, wait: true };
-            }
-            return { outcome: 'failed', reason: result.reason };
-          }
-          try {
-            const result = await service.deliver(owner, { id, text, sendId: message.id, source });
-            if (result === 'queued') { mailPrefaces.delete(message.id); return { outcome: 'accepted', queued: true }; }
-            if (typeof result === 'object' && result.accepted === true) { mailPrefaces.delete(message.id); return { outcome: 'accepted' }; }
-            if (typeof result === 'object' && result.accepted === false && result.deferred) {
-              return { outcome: 'deferred', reason: result.reason, wait: false };
-            }
-          } catch (error) {
-            const detail = error instanceof PfError ? error.detail : errorText(error);
-            const transient = transientMail(error);
-            if (/not running/i.test(transient ?? '')) return { outcome: 'failed', reason: 'dispatch-ended' };
-            if (transient) return { outcome: 'deferred', reason: transient,
-              wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) };
-            return { outcome: 'failed', reason: detail };
-          }
+        const host = service.hosts.get(id)!;
+        if (boundaryOnly && !host.openingAvailable()) return later('dispatch-boundary');
+        const source = message.source === 'user' ? 'user' as const : 'agent' as const;
+        const text = stepMailText(message, view.round);
+        try {
+          const mode = session.harness === 'pi' ? 'followUp' as const : 'steer' as const;
+          const result = !formal && host.status().running
+            ? await service.admit({ id, text, sendId: message.id, source, mode })
+            : await service.deliver(owner, { id, text, sendId: message.id, source: formal ? 'user' : source });
+          if (result === 'queued') return { outcome: 'accepted', queued: true };
+          if ('accepted' in result) return result.accepted ? { outcome: 'accepted' } : later(result.reason);
+          if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
+          return { outcome: result.outcome === 'deferred' || transientMail(new Error(result.reason)) ? 'deferred' : 'failed', reason: result.reason };
+        } catch (error) {
+          const transient = transientMail(error);
+          if (/not running/i.test(transient ?? '')) return formal ? failed('dispatch-ended') : later('member-not-awake');
+          return transient ? { outcome: 'deferred', reason: transient,
+            wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) }
+            : failed(error instanceof PfError ? error.detail : errorText(error));
         }
       }
       if (session.butler) {
@@ -723,13 +470,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       }
       try {
         const source = message.source === 'user' ? 'user' : 'agent';
-        const text = lead ? `${lead}\n${deliveryText(message)}` : deliveryText(message);
-        const result = await service.admit({ id, text, sendId: message.id, source });
+        const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source });
         if (result.outcome === 'accepted') {
           try { await result.turn.submitted; } catch (error) {
             return { outcome: 'failed', reason: error instanceof PfError ? error.detail : errorText(error) };
           }
-          mailPrefaces.delete(message.id);
           return { outcome: 'accepted' };
         }
         if (result.outcome === 'deferred') {
@@ -810,7 +555,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
     await mailbox.recover().catch(error => log(errorText(error)));
   }
-  return { bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
+  return { recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
+    bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {

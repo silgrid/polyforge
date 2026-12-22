@@ -1,3 +1,4 @@
+import { memberMailboxPort } from '@polyforge/execution';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,7 @@ for (const harness of ['pi', 'claude'] as const) {
         async deliver(text, mode) { sends.push(`${mode}:${text}`); }, async abort() {}, close() {},
       };
     } };
-    const { sessions, mailbox, slots, bus, hubs: services_hubs } = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+    const { sessions, mailbox, slots, bus, hubs: services_hubs } = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
     const scope = { hub: 'demo', project: 'sample' };
     const guard = new Guard({ root: join(state, 'tickets'), hub: scope.hub, bus, slots, stepTimeoutMs: 0,
       stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
@@ -64,3 +65,18 @@ for (const harness of ['pi', 'claude'] as const) {
     assert.equal((await sender.inbox()).filter(m => m.notice === true).length, 0);
   });
 }
+
+function wire(station: any) {
+  const set = station.hubs.set.bind(station.hubs);
+  station.hubs.set = (profile: string, c: any) => {
+    c.projects ??= { rowFor: () => undefined };
+    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
+      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
+      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
+    c.tools = { undelivered: () => false, ...c.tools };
+    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
+    return set(profile, c);
+  };
+  return station;
+}
+function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }

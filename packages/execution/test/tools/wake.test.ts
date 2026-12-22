@@ -30,7 +30,7 @@ function recorder(w: ReturnType<typeof world>) {
     resumes: [] as { id: string; env?: Readonly<Record<string, string>> }[],
     delivers: [] as { id: string; text: string; dispatch?: string }[],
     holds: [] as string[],
-    mailResumes: [] as { id: string; kind?: string; preface?: string }[],
+    mailResumes: [] as { id: string; kind?: string }[],
     stops: [] as string[],
     promotes: [] as string[],
     expired: [] as string[],
@@ -52,7 +52,7 @@ function recorder(w: ReturnType<typeof world>) {
   sessions.promote = id => { rec.promotes.push(id); };
   const mailbox = w.options.mailbox!;
   mailbox.hold = async id => { rec.holds.push(id); };
-  mailbox.resume = async (id, kind, _onBoundary, preface) => { rec.mailResumes.push({ id, kind, preface }); };
+  mailbox.resume = async (id, kind) => { rec.mailResumes.push({ id, kind }); };
   mailbox.expireDispatch = async (id, reason) => { rec.expired.push(`${id}:${reason}`); };
   w.options.memberFailed = failure => { rec.failed.push(failure); };
   return rec;
@@ -88,7 +88,7 @@ test('waking a sleeping member starts one woken session with the wake brief, add
   assert.ok(text.includes(`| gamma | agent:${members.agents.gamma}@localhost | gamma |`));
   assert.ok(text.includes(`| butler | agent:${members.butler}@localhost | 票管家 |`));
   assert.deepEqual(rec.holds, ['w1']);
-  assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary', preface: undefined }]);
+  assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary' }]);
   const book = ticketAddressBook(w.guard, w.options.root, w.wi);
   assert.ok(book.includes(`| beta | agent:${members.agents.beta}@localhost | Beta：独立检查 |`));
 });
@@ -127,8 +127,8 @@ test('two letters arriving together start one session; the second flushes mail w
   assert.equal(rec.starts.length, 1);
   assert.equal(rec.delivers.length, 1);
   assert.deepEqual(rec.mailResumes, [
-    { id: 'w1', kind: 'ordinary', preface: undefined },
-    { id: 'w1', kind: 'ordinary', preface: '还没轮到你' },
+    { id: 'w1', kind: 'ordinary' },
+    { id: 'w1', kind: 'ordinary' },
   ]);
 });
 
@@ -167,7 +167,7 @@ test('dispatching an awake member promotes its session and waits for an opening 
   assert.match(rec.delivers.at(-1)!.text, /核对 F1/);
 });
 
-test('wake resumes the previous session with the mail preface, and falls back to a new conversation when resume fails', async t => {
+test('wake resumes the previous session with the held mail, and falls back to a new conversation when resume fails', async t => {
   const w = wakeWorld(t);
   const rec = recorder(w);
   await w.start();
@@ -182,7 +182,7 @@ test('wake resumes the previous session with the mail preface, and falls back to
   assert.equal(rec.resumes[0]!.env?.PF_ROUND, '0');
   assert.equal(rec.starts.length, 1);
   assert.equal(rec.delivers.length, 0);
-  assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary', preface: '还没轮到你' }]);
+  assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary' }]);
   await w.tools.ended('w1', 'ended_without_result');
   w.options.sessions!.resume = async () => { throw new Error('session gone'); };
   const opened = await w.tools.wake({ wi: w.wi, step: 'beta', from: 'gamma' });
@@ -397,7 +397,7 @@ test('promotion while a wake brief is pending sends one combined text and releas
   assert.match(text, /检查 F2/);
   assert.match(text, /还没轮到你时：可以读、跑检查、回信/);
   assert.match(text, /不改被审的代码，不提交/);
-  assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary', preface: undefined }]);
+  assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary' }]);
   assert.deepEqual(rec.stops, []);
   assert.equal(w.guard.get(w.wi).session, 'w1');
   assert.equal(w.guard.get(w.wi).awaiting, 'session');

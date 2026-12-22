@@ -1,3 +1,4 @@
+import { memberMailboxPort } from '@polyforge/execution';
 import assert from 'node:assert/strict';
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -36,7 +37,7 @@ test('station test wiring admits local agent mail and records delivery and statu
       };
     },
   };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   const kinds: string[] = [];
   station.bus.subscribe([topics.mailbox(`session:${session.id}`)], null, event => { if (!('reset' in event)) kinds.push(event.kind); });
@@ -67,7 +68,7 @@ test('the old message route attributes interactive agents and local humans witho
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const a = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   const b = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => {
@@ -110,7 +111,7 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
       async deliver() {}, async abort() {}, close() {},
     };
   } };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const { id } = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => { station.sessions.stop(owner, { id }); await rm(state, { recursive: true, force: true }); });
   const running = station.sessions.turn(owner, { id, text: 'hold' });
@@ -135,7 +136,7 @@ test('station direct replies deliver to the exact agent mailbox and notify a mis
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => {
     await station.directReplies.detach('demo');
@@ -167,7 +168,7 @@ test('the message route sends an interactive Agent summary through the Station t
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => {
     station.sessions.stop(owner, { id: session.id });
@@ -365,7 +366,7 @@ test('local show and send normalize the selected Cell machine only and keep othe
       onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
     async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
   const svc = { directory: station.directory, mailbox: station.mailbox,
@@ -392,7 +393,7 @@ test('pending mail for a butler session waits for the connection and project row
       onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
     async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi',
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'demo', project: 'sample', generation: 1 } });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
@@ -502,7 +503,7 @@ async function stepWorld(t: TestContext, name: string) {
     };
   } };
   const state = await mkdtemp(join(tmpdir(), `station-${name}-`));
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = station.sessions.store.stage('pi', state, undefined, undefined, 'step').publish();
   const root = join(state, 'cell');
   function fresh() {
@@ -624,3 +625,18 @@ test('losing the claim seals old mail before quarantine even before Guard recove
     await current.close();
   }
 });
+
+function wire(station: any) {
+  const set = station.hubs.set.bind(station.hubs);
+  station.hubs.set = (profile: string, c: any) => {
+    c.projects ??= { rowFor: () => undefined };
+    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
+      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
+      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
+    c.tools = { undelivered: () => false, ...c.tools };
+    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
+    return set(profile, c);
+  };
+  return station;
+}
+function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }

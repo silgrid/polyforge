@@ -75,8 +75,8 @@ function mail(call: Call): MailContext {
   if (who.kind === 'step' && who.claims.session) {
     const view = c.guard.view(who.claims.session);
     if (!view) throw new PfError('AUTH-403', 'Step dispatch is not active.');
-    const fixed = c.guard.members(view.wi).agents[view.step];
-    if (fixed) party.address = `session:${fixed}` as LocalAddress;
+    const fixed = c.memberMailbox?.fixedStep?.(who.claims.session);
+    if (fixed) party.address = fixed;
   }
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: party.session,
     ...(party.wi && { wi: party.wi }) };

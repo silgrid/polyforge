@@ -110,10 +110,10 @@ export function stationSessionID(services: StationServices, headers: Readonly<Re
   return marker;
 }
 
-export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string, wi?: string, address?: LocalAddress): { principal: MailPrincipal; address: LocalAddress; session?: string; wi?: string } {
+export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string, wi?: string): { principal: MailPrincipal; address: LocalAddress; session?: string; wi?: string } {
   const principal: MailPrincipal = kind === 'step' ? { kind: 'step', session: session! } : { kind: 'butler', ...(wi && { wi }) };
-  const resolved: LocalAddress = kind === 'step' ? address ?? `session:${session}` as LocalAddress : butlerAddress(scope);
-  return { principal, address: resolved, ...(kind === 'step' ? { session } : {}), ...(kind === 'butler' && wi && { wi }) };
+  const address: LocalAddress = kind === 'step' ? `session:${session}` as LocalAddress : butlerAddress(scope);
+  return { principal, address, ...(kind === 'step' ? { session } : {}), ...(kind === 'butler' && wi && { wi }) };
 }
 
 function stepClaims(services: StationServices, claims: Claims): LocalActorContext {
@@ -126,11 +126,11 @@ function stepClaims(services: StationServices, claims: Claims): LocalActorContex
       run.lane.project !== claims.project || view.wi !== claims.wi || view.step !== claims.step) {
     throw new PfError('AUTH-403', 'Step dispatch is not active.');
   }
-  const fixed = connection.guard.members?.(view.wi)?.agents?.[view.step];
+  const fixed = connection.memberMailbox?.fixedStep?.(claims.session);
   return stepContext({
     session: claims.session, scope: { hub: claims.cell, project: claims.project }, cell: claims.cell,
     wi: claims.wi, step: view.step, round: view.round, dispatch: { step: view.step, round: view.round, session: claims.session },
-    ...(fixed && { address: `session:${fixed}` as LocalAddress }),
+    ...(fixed && { address: fixed }),
   });
 }
 

@@ -50,6 +50,7 @@ export interface StationWiring {
     submitted(hub: string, project: string, wi: string): unknown;
     progress(hub: string, wi: string, data: unknown): unknown;
   };
+  recheckTicket(hub: string, wi: string): void;
   disabled(cwd: string): boolean;
   workspaceState?(cwd: string): 'active' | 'disabled' | 'deleted';
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
@@ -472,6 +473,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   guard.onChange(event => {
     projects.syncTicket(event);
     cleanupEndedTicket(mailbox, hub, event, log);
+    station.recheckTicket(hub, event.wi);
   });
   async function catalogue() {
     const failed = new Set<string>();

@@ -1,3 +1,4 @@
+import { memberMailboxPort } from '@polyforge/execution';
 // Real Station mailbox and session service over the test-injected ACP fixture.
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -32,7 +33,7 @@ async function setup(t: TestContext, delayMs = 200) {
   const adapter = createAcpAdapter(() => process.execPath, {
     args: [executable, `--delay-ms=${delayMs}`], env: { S4_ACP_FIXTURE_LOG: log },
   });
-  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   let ended = 0;
   let run: Frame | undefined;
   station.hubs.set('local', {
@@ -125,8 +126,8 @@ test('an immediate ACP reply continues with the resumed brief before ordinary ma
   station.hubs.set('local', { root, guard, tools, projectOf: () => 'demo', turnLimits: () => ({}) } as never);
   await guard.open('wi1', { project: 'demo', header: { lane: 'demo', steps: [{ id: 'build', run: 'session', brief: 'LANE.md' }] } }, {});
   const run = await guard.apply('wi1', { kind: 'step.started', step: 'build', session: a.id });
-  const answer = await station.mailbox.answer(scope, run, 'FORMAL_FIRST');
   await guard.recover();
+  const answer = await station.mailbox.answer(scope, run, 'FORMAL_FIRST');
   await station.mailbox.recover();
   guard.onProgress(async active => {
     if (active.session) await h.sender.send({ to: `session:${a.id}`, text: 'ORDINARY_LAST' });
@@ -164,7 +165,7 @@ test('a handoff before the ACP Step boundary sends no continuation and expires p
   assert.equal((await h.sender.status(late.id)).reason, 'ticket-ended');
 });
 
-test('an ended ACP Step fails ordinary mail in the cleanup window and records a formal answer for execution', opts, async t => {
+test('an ended ACP Step leaves ordinary mail pending in the cleanup window and records a formal answer for execution', opts, async t => {
   const h = await setup(t);
   const run = h.activeRun();
   const cellRoot = join(h.root, 'cells', 'local', 'capsules');
@@ -172,8 +173,7 @@ test('an ended ACP Step fails ordinary mail in the cleanup window and records a 
   await h.station.sessions.deliver(owner, { id: h.a.id, text: 'brief', dispatch: h.dispatch() });
   await h.station.sessions.stop(owner, { id: h.a.id });
   const ordinary = await h.sender.send({ to: `session:${h.a.id}`, text: 'cleanup-window' });
-  assert.equal(ordinary.state, 'failed');
-  assert.equal((await h.sender.status(ordinary.id)).reason, 'dispatch-ended');
+  assert.equal(ordinary.state, 'pending');
   const scope = { hub: 'local', project: 'demo' };
   const answer = await h.station.mailbox.answer(scope, run as never, 'OWNER_CLEANUP_WINDOW', 'usr_root');
   assert.equal(answer.disposition, 'failed');
@@ -183,3 +183,18 @@ test('an ended ACP Step fails ordinary mail in the cleanup window and records a 
   assert.equal(recorded[0]?.text, 'OWNER_CLEANUP_WINDOW');
   assert.equal(recorded[0]?.reason, 'dispatch-ended');
 });
+
+function wire(station: any) {
+  const set = station.hubs.set.bind(station.hubs);
+  station.hubs.set = (profile: string, c: any) => {
+    c.projects ??= { rowFor: () => undefined };
+    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
+      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
+      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
+    c.tools = { undelivered: () => false, ...c.tools };
+    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
+    return set(profile, c);
+  };
+  return station;
+}
+function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }

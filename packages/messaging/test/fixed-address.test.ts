@@ -77,7 +77,7 @@ function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
   const state = mkdtempSync(join(tmpdir(), 'mail-fixed-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
   const current: { alpha?: string; beta?: string; butler?: string } = { alpha: sesA, butler: butlerSes };
-  const calls: { address: string; id: string; preface?: string }[] = [];
+  const calls: { address: string; id: string }[] = [];
   const echoes: string[] = [];
   let admit: () => MailAdmitResult = () => ({ outcome: 'accepted' });
   let dispatch = { step: 'alpha', round: 1, session: sesA };
@@ -96,7 +96,7 @@ function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
   const start = (over: Partial<MailboxPorts> = {}) => createMailbox({
     state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope, members: port, dispatchOf: () => dispatch,
     async deliver() { throw new Error('admitMail expected'); },
-    admitMail(input) { calls.push({ address: input.address, id: input.message.id, ...(input.preface && { preface: input.preface }) }); return admit(); },
+    admitMail(input) { calls.push({ address: input.address, id: input.message.id }); return admit(); },
     echoed(input) { echoes.push(input.address); return false; },
     ...extra, ...over,
   });
@@ -326,7 +326,7 @@ test('ticket end clears only mail addressed to its members, not project or logic
   assert.equal((await ownerG.status(toTicketButler.id)).state, 'failed');
 });
 
-test('resume delivers pending mail with the preface without changing the stored message', async t => {
+test('resume delivers pending mail without changing the stored message', async t => {
   const delivered: string[] = [];
   const f = fixture(t, {
     admitMail: undefined,
@@ -336,23 +336,10 @@ test('resume delivers pending mail with the preface without changing the stored 
   const owner = f.service.local(user);
   const sent = await owner.send({ to: addressOf(fixedA), text: 'body text', scope });
   assert.equal((await owner.status(sent.id)).state, 'pending');
-  await f.service.resume(sesA, 'ordinary', undefined, '还没轮到你');
-  assert.deepEqual(delivered, ['还没轮到你\nbody text']);
+  await f.service.resume(sesA, 'ordinary');
+  assert.deepEqual(delivered, ['body text']);
   const stored = (await f.service.local({ kind: 'step', address: addressOf(fixedA) }).inbox()).find(message => message.id === sent.id);
   assert.equal(stored?.text, 'body text');
-});
-
-test('resume passes the preface to admitMail as well and leaves the stored message untouched', async t => {
-  const f = fixture(t);
-  f.admit = () => ({ outcome: 'deferred', wait: false });
-  await f.service.hold(sesA);
-  const owner = f.service.local(user);
-  const sent = await owner.send({ to: addressOf(fixedA), text: 'kept text', scope });
-  f.admit = () => ({ outcome: 'accepted', queued: true });
-  await f.service.resume(sesA, 'ordinary', undefined, '还没轮到你');
-  assert.equal(f.calls.at(-1)?.preface, '还没轮到你');
-  const stored = (await f.service.local({ kind: 'step', address: addressOf(fixedA) }).inbox()).find(message => message.id === sent.id);
-  assert.equal(stored?.text, 'kept text');
 });
 
 test('a ticket butler resolves members through its own ticket channel, while the user sees ambiguity across tickets', () => {

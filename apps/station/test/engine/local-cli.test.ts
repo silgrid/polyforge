@@ -1,3 +1,4 @@
+import { memberMailboxPort } from '@polyforge/execution';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,7 @@ test('real station host routes serve the local CLI directory and mailbox without
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const services = stationServices({ state: join(root, 'state'), workspace: root,
+  const services = stationServicesW({ state: join(root, 'state'), workspace: root,
     adapters: { pi: adapter, claude: adapter, antigravity: adapter } });
   const a = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
   const agy = await services.sessions.start(owner, { cwd: root, harness: 'antigravity' });
@@ -185,3 +186,18 @@ test('real station host routes serve the local CLI directory and mailbox without
 async function serviceInbox(services: ReturnType<typeof stationServices>, id: string, text: string) {
   return services.mailbox.local({ kind: 'agent', address: `session:${id}` }).inbox().then(rows => rows.find(row => row.text === text));
 }
+
+function wire(station: any) {
+  const set = station.hubs.set.bind(station.hubs);
+  station.hubs.set = (profile: string, c: any) => {
+    c.projects ??= { rowFor: () => undefined };
+    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
+      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
+      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
+    c.tools = { undelivered: () => false, ...c.tools };
+    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
+    return set(profile, c);
+  };
+  return station;
+}
+function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }

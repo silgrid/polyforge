@@ -83,14 +83,13 @@ export class Guard {
   #closed = false;
   readonly #retries = new Set<NodeJS.Timeout>();
   #progress?: (run: Run) => Promise<void> | void;
-  readonly #changes: Array<(run: Run | { wi: string; removed: true }) => void> = [];
+  #change?: (run: Run | { wi: string; removed: true }) => void;
   onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
-  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#changes.push(listener); }
+  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#change = listener; }
   #changed(event: Run | { wi: string; removed: true }) {
-    for (const listener of this.#changes) {
-      try { listener(event); }
-      catch (error) { (this.#options.log ?? this.#options.capsule?.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
-    }
+    if (!this.#change) return;
+    try { this.#change(event); }
+    catch (error) { (this.#options.log ?? this.#options.capsule?.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
   }
 
   get(wi: string): Run {
@@ -128,16 +127,21 @@ export class Guard {
     return pickPreviousSession(this.ledger(wi), this.#members.read(wi), step, session => this.#messages(session));
   }
 
-  /** Members interrupted by this guard's recovery; the butler reads them after it starts. */
+  /** Members interrupted by this guard's recovery. */
   interruptedMembers(): InterruptedRecovery[] {
     return structuredClone(this.#recovered);
   }
 
-  /** The interrupted members reported once to the ticket butler at startup. */
-  consumeInterruptedMembers(): InterruptedRecovery[] {
-    const list = structuredClone(this.#recovered);
-    this.#recovered.length = 0;
-    return list;
+  /** Each ticket's butler takes its own interrupted members once. */
+  takeInterrupted(wi: string): InterruptedRecovery[] {
+    const taken = this.#recovered.filter(member => member.wi === wi);
+    this.#recovered.splice(0, Infinity, ...this.#recovered.filter(member => member.wi !== wi));
+    return taken;
+  }
+
+  /** The budget of a step, whether or not it is the current one. */
+  budgetOf(wi: string, step: string): number {
+    return budget({ ...this.get(wi), step }, this.#options.stepTimeoutMs);
   }
 
   setWoken(wi: string, step: string, entry: {
