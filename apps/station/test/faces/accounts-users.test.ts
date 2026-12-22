@@ -3,7 +3,7 @@
 // issued to one, through the station's in-process pf against the fake AIHubs of projects-hub.ts.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -21,7 +21,8 @@ const users = () => [
   { id: 'usr_bot', display_name: 'build-bot', user_type: 'machine', role: 'writer' },
 ];
 const hub = (me: string, extra: Record<string, unknown> = {}) => ({ me, users: users(), projects: [], ...extra });
-const registryRows = (...rows: [string, string][]) => rows.map(([profile, state]) => ({ profile, state, server: `https://${profile}.example.com:443` }));
+const registryRows = (...rows: [string, string, string?][]) => rows.map(([profile, state, machine_id]) =>
+  ({ profile, state, server: `https://${profile}.example.com:443`, ...(machine_id ? { machine_id } : {}) }));
 
 async function fixture(t: TestContext, world: Record<string, any>) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-users-')));
@@ -37,12 +38,13 @@ async function fixture(t: TestContext, world: Record<string, any>) {
 }
 
 test('management views keep metadata, enforce origin and pass through AIHub refusals', async t => {
-  const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: {
+  const f = await fixture(t, { cells: registryRows(['public', 'serving', 'desktop'], ['team', 'serving', 'laptop']), hubs: {
     team: hub('usr_admin', { primary: 'desktop' }), public: hub('usr_zhang'),
   } });
   const view = (name: string, profile = 'team') => f.get(`${api}/list?profile=${profile}&view=${name}`);
   assert.deepEqual((await view('keys')).body.keys, [{ id: 'tok_a', user_id: 'usr_admin', project_id: null, revoked_at: null }]);
-  assert.deepEqual((await view('machines')).body, { primary_machine_id: 'desktop', machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false }] });
+  assert.deepEqual((await view('machines')).body, { primary_machine_id: 'desktop', current: { id: 'laptop', hostname: hostname() },
+    machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false }] });
   for (const [name, change] of [['keys', { action: 'revoke', id: 'tok_a' }], ['machines', { action: 'primary', machine: 'laptop' }]] as const) {
     assert.equal((await view(name, 'public')).status, 403);
     const before = f.hubs.calls().length;

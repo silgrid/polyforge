@@ -45,11 +45,12 @@ function KeyList({ profile, onChange }: { profile: string; onChange: () => void 
 
 function MachinesList({ profile }: { profile: string }) {
   const { data, action, reload, status } = useList(profile, listMachines);
+  const label = (id: string) => data?.current?.id === id ? `${id}（本机 · ${data.current.hostname}）` : id;
   return <>{status}{data && <>
-    <p>当前主主机：{data.primary_machine_id || '未设置'}</p>
+    <p>当前主主机：{data.primary_machine_id ? label(data.primary_machine_id) : '未设置'}</p>
     {!data.machines.length && <Empty>暂无主机</Empty>}
     {data.machines.map(machine => <div key={machine.id} className="pf-settings-harness-line">
-      <span className="pf-settings-grow">{machine.id}{machine.stale && '（离线）'}</span>
+      <span className="pf-settings-grow">{label(machine.id)}{machine.stale && '（离线）'}</span>
       {data.primary_machine_id !== machine.id && <Button aria-label={`将 ${machine.id} 设为主主机`} disabled={action.pending}
         onClick={() => void action.run(async () => { await setPrimary(profile, machine.id); reload(); })}>设为主主机</Button>}
     </div>)}

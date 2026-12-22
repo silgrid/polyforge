@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
 import { hubRows } from './cells.ts';
 import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
@@ -122,21 +123,26 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
 
   async function machines(profile: string, verify: Verify) {
     const at = { profile, cwd };
-    const [result, me] = await Promise.all([
+    const [result, me, listed] = await Promise.all([
       settled(pf.hub('machines list', at, async ctx => jsonOf(await machinesList(ctx)), { timeoutMs: readTimeoutMs })),
       readWhoami(pf, at, readTimeoutMs),
+      // The local machine id only annotates the page; a failed registry read must not fail the list.
+      registryRead().catch(() => undefined),
     ]);
     verify();
     if (result instanceof PfRefusal) throw failure(result, false);
     if (me instanceof PfRefusal) throw failure(me, false);
     const rows = record(result)?.machines;
     if (!Array.isArray(rows) && rows !== null) throw problem(502, '无法识别此 AIHub 返回的主机列表。');
-    return { primary_machine_id: line(record(me)?.primary_machine_id) ?? '', machines: (rows ?? []).flatMap(value => {
-      const row = record(value);
-      if (typeof row?.id !== 'string') return [];
-      const operator = line(row.operator_id);
-      return [{ id: row.id, stale: row.stale === true, ...(operator ? { operator_id: operator } : {}) }];
-    }) };
+    const localId = line(hubRows(listed)?.find(row => row.profile === profile)?.row.machine_id);
+    return { primary_machine_id: line(record(me)?.primary_machine_id) ?? '',
+      ...(localId ? { current: { id: localId, hostname: hostname() } } : {}),
+      machines: (rows ?? []).flatMap(value => {
+        const row = record(value);
+        if (typeof row?.id !== 'string') return [];
+        const operator = line(row.operator_id);
+        return [{ id: row.id, stale: row.stale === true, ...(operator ? { operator_id: operator } : {}) }];
+      }) };
   }
 
   async function write(input: UserWrite, verify: Verify): Promise<Data> {

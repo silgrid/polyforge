@@ -24,7 +24,10 @@ export async function readUsers(profile: string, signal?: AbortSignal): Promise<
 const post = (body: unknown) => hostJson(api, { method: 'POST', body });
 
 export type KeyInfo = { id: string; user_id: string; project_id?: string | null; revoked_at?: string | null };
-export type Machines = { machines: { id: string; operator_id?: string; stale: boolean }[]; primary_machine_id: string };
+export type Machines = {
+  machines: { id: string; operator_id?: string; stale: boolean }[]; primary_machine_id: string;
+  current?: { id: string; hostname: string };
+};
 
 export async function listKeys(profile: string, signal: AbortSignal) {
   const body = await hostJson(`${api}/list?${new URLSearchParams({ profile, view: 'keys' })}`, { signal });

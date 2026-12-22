@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { hostname } from 'node:os';
 import { createUsers } from '../src/users.ts';
 import { createProjects } from '../src/projects.ts';
 import type { AihubClient } from '../src/aihub/index.ts';
@@ -10,7 +11,7 @@ const signal = new AbortController().signal;
 const verify = () => {};
 const profile = 'team';
 const raw = (value: unknown) => Buffer.from(JSON.stringify(value));
-function fixture() {
+function fixture(registry: Record<string, unknown> | Error = { profiles: [] }) {
   const calls: unknown[] = [];
   const hub = {
     listApiKeys: async () => raw({ items: [{ id: 'k', user_id: 'u', project_id: null, revoked_at: null, other: 'private' }] }),
@@ -26,7 +27,7 @@ function fixture() {
       return body({ hub });
     },
   };
-  const deps = { pf, cwd: '/fixture', registry: async () => ({ profiles: [] }) };
+  const deps = { pf, cwd: '/fixture', registry: async () => { if (registry instanceof Error) throw registry; return registry; } };
   return { calls, users: createUsers(deps), projects: createProjects(deps) };
 }
 
@@ -47,6 +48,17 @@ test('machine list shows the account primary and selection writes only that mach
   assert.deepEqual(await users.write(principal, { verify, body: { profile, action: 'primary', machine: 'm' } }, signal), { ok: true });
   await assert.rejects(async () => users.write(principal, { verify, body: { profile, action: 'primary', machine: '' } }, signal), { code: 'HTTP-400' });
   assert.deepEqual(calls, [['primary', 'm']]);
+});
+
+test('machine list marks this host from the registry and omits current without a local id', async () => {
+  const marked = fixture({ profiles: [{ profile, state: 'serving', machine_id: 'm' }] }).users;
+  assert.deepEqual(await marked.list(principal, { verify, profile, view: 'machines' }, signal), {
+    primary_machine_id: 'm', current: { id: 'm', hostname: hostname() }, machines: [{ id: 'm', operator_id: 'u', stale: false }],
+  });
+  const unmarked = [fixture({ profiles: [{ profile, state: 'serving' }] }).users, fixture(new Error('registry unavailable')).users];
+  for (const users of unmarked) assert.deepEqual(await users.list(principal, { verify, profile, view: 'machines' }, signal), {
+    primary_machine_id: 'm', machines: [{ id: 'm', operator_id: 'u', stale: false }],
+  });
 });
 
 test('membership changes keep the AIHub project patch schema', async () => {
