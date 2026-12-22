@@ -5,6 +5,8 @@ export const LANE_FORMAT = 1;
 export type LaneOwe = { file: string } | { evidence: string } | { handoff: string }
   | `${'file' | 'evidence' | 'handoff'}:${string}`;
 
+export type LaneMetric = 'review' | 'fixup' | 'verification';
+
 export type LaneStep = {
   id: string;
   run: 'session' | 'tool:sync' | 'tool:publish' | 'tool:merge';
@@ -13,6 +15,7 @@ export type LaneStep = {
   budget?: string;
   owes?: LaneOwe[];
   access?: { files?: string; network?: string; deny?: string[] };
+  metric?: LaneMetric;
   hub?: { verbs: string[]; attrs?: string[] };
 };
 

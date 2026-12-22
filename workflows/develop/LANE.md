@@ -18,6 +18,7 @@ steps:
       - evidence: unit-green      # 每个单元：实现提交上 expect=pass 的运行
       - evidence: fast            # 当前 head 上快检通过
   - id: review
+    metric: review
     run: session
     brief: _shared/steps/review.md
     back: [build]
@@ -26,6 +27,7 @@ steps:
       - file: artifacts/review.md
       - handoff: verdict          # 交接头里写 verdict: merge | fixup | redo
   - id: fixup
+    metric: fixup
     run: session
     brief: steps/fixup.md
     back: [build]
@@ -39,6 +41,7 @@ steps:
     brief: _shared/steps/sync.md
     budget: 20m
   - id: verify
+    metric: verification
     run: session
     brief: steps/verification.md
     back: [build]

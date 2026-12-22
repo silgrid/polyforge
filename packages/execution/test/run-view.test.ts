@@ -36,7 +36,7 @@ test('runs, rounds, rewinds and counts follow the event log; the lane comes from
   assert.equal(view.startedAt, '2026-12-08T10:00:00Z');
   assert.deepEqual(view.runs, { build: 2, review: 1 });
   assert.deepEqual(view.rewinds, [{ from: 'review', to: 'build', count: 1 }]);
-  assert.deepEqual(view.counts, { rewinds: 1, uncounted: 0, fixups: 0 });
+  assert.deepEqual(view.counts, { rewinds: 1, uncounted: 0 });
   assert.deepEqual(view.rounds, [
     { round: 1, steps: [{ step: 'build', status: 'done', durationMs: 20 * 60_000 }, { step: 'review', status: 'failed_gate', durationMs: 9 * 60_000, reason: '缺回退测试' }] },
     { round: 2, steps: [{ step: 'build', status: 'in_progress', durationMs: 10 * 60_000 }] },
@@ -92,7 +92,7 @@ test('charged decisions aggregate by edge; a terminal failure is not another rew
     event('05:00', { kind: 'decision', action: 'fail', why: 'not fixed' }),
   ) }, show)!;
   assert.deepEqual(view.rewinds, [{ from: 'review', to: 'build', count: 2 }]);
-  assert.deepEqual(view.counts, { rewinds: 2, uncounted: 0, fixups: 1 });
+  assert.deepEqual(view.counts, { rewinds: 2, uncounted: 0 });
   assert.deepEqual((view.rounds as unknown[]).at(-1), { round: 3, steps: [
     { step: 'fixup', status: 'incomplete', reason: 'not fixed', durationMs: 60000 },
   ] });

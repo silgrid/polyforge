@@ -1,7 +1,7 @@
 {
-  "commit": "fcb65fa6c3a76e186d42514fb52ec2f6a3daa561",
-  "describe": "v0.3.0-dev.20261221.3-73-gfcb65fa6c",
+  "commit": "fbb046b5697a0672d15e9d2f68de3865108b9b39",
+  "describe": "v0.3.0-dev.20261221.3-74-gfbb046b56",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --drop <file> --only TestW18ValidateJudgesTheRoutedCellsLaneSet,TestW286ValidateJudgesADraftMirrorAsAUserLane,TestW286WorkflowsShowShippedLanes,TestW291CwdReadsAnswerTheUnion,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot,TestW516ShippedLanesAcceptance,TestWorkflowHeaderDiagnostics,TestWorkflowValidateJudgesLanes,TestWorkflowsUsageGlobalJSONBeforeVerb",
-  "recorded_at": "2026-12-22T16:29:54.943Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
+  "recorded_at": "2026-12-22T17:37:01.861Z"
 }

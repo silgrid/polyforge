@@ -15,6 +15,7 @@ steps:
     brief: steps/repair.md
     budget: 60m
   - id: review
+    metric: review
     run: session
     brief: steps/review.md
     budget: 30m
