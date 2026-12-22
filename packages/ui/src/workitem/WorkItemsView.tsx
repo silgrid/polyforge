@@ -346,6 +346,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const locals = lanes.value?.filter(row => row.source === 'workspace') ?? [];
   const local = locals.some(row => row.name === lane);
   const bound = boundSettings ? defaultWorkflow(boundSettings) : undefined;
+  const boundLabel = boundSettings?.default_workflow ? '项目绑定的工作流' : '默认工作流';
   const boundUnavailable = Boolean(lanes.value && bound && ![...builtin, ...locals].some(row => row.name === bound));
   useEffect(() => {
     if (laneChosen || !lanes.value || !boundSettings) return;
@@ -393,6 +394,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
 
   async function create() {
     if (!pair?.project) return;
+    setLaneChosen(true);
     setState({ sending: true });
     let data: Record<string, unknown>;
     try {
@@ -444,7 +446,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
           {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 已安装`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
-    {boundUnavailable && <p className="desktop-field-hint" role="note">项目绑定的工作流 {bound} 在本机不可用。</p>}
+    {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在本机不可用。</p>}
     {current?.error && <p className="desktop-field-hint" role="note">
       无法读取项目设置，未预选默认工作流：{current.error}。仍可手动选择工作流或只登记。</p>}
     {pairId && readSettings && !current && <p className="desktop-field-hint" role="status">正在读取项目设置…</p>}

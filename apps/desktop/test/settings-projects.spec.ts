@@ -528,6 +528,19 @@ const settingsPuts = (page: Page) => {
 };
 const seedProject = (page: Page, settings: Record<string, unknown>, settingsRev = 2, maxRunning = 4) =>
   page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings, settings_rev: settingsRev, max_running: maxRunning } });
+/** The default workflow select stays inside the settings content and keeps a usable width at this viewport. */
+async function expectDefaultWorkflowControlFits(page: Page) {
+  const control = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
+  await expect(control).toBeVisible();
+  const [box, bounds] = await Promise.all([
+    control.boundingBox(), settings(page).locator('.pf-settings-content').boundingBox(),
+  ]);
+  expect(box).not.toBeNull();
+  expect(bounds).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(bounds!.x - 1);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width + 1);
+  expect(box!.width).toBeGreaterThanOrEqual(120);
+}
 
 test('project models use the shared chain editor, PUT with expected_rev, and task models leave out Antigravity', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
@@ -679,6 +692,8 @@ test('two workflows keep same-named steps apart, the graph switches one card, an
   await pickProject(page, 'polyforge');
   const puts = settingsPuts(page);
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const defaultSelect = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
+  await expect(defaultSelect.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装', 'demo · 本地']);
   const select = detail(page).getByRole('combobox', { name: '工作流', exact: true });
   await expect(select.locator('option')).toHaveText(['develop · 已安装', 'demo · 本地', 'broken · 本地']);
   await expect(select).toHaveValue('develop');
@@ -777,10 +792,10 @@ test('a plain member reads default workflow and workflow overrides disabled, wit
   await projectRow(page, 'workbench').click();
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '工作流', exact: true }).click();
-  const defaultGroup = detail(page).getByRole('group', { name: /^工单执行工作流/ });
-  await expect(defaultGroup.getByRole('radio', { name: 'develop · 已安装', exact: true })).toBeChecked();
-  await expect(defaultGroup.getByRole('radio', { name: 'develop · 已安装', exact: true })).toBeDisabled();
-  await expect(defaultGroup.getByRole('radio', { name: '默认（内置 develop）', exact: true })).toBeDisabled();
+  const defaultSelect = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
+  await expect(defaultSelect.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装']);
+  await expect(defaultSelect).toHaveValue('develop');
+  await expect(defaultSelect).toBeDisabled();
   const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
   await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeDisabled();
   await expect(build.getByText('只读：需要维护者（maintainer）权限才能修改项目设置。')).toBeVisible();
@@ -790,7 +805,7 @@ test('a plain member reads default workflow and workflow overrides disabled, wit
   await expect(unavailable.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
 });
 
-test('the default work order workflow radio selects and clears without touching other settings or workflows', async ({ page }) => {
+test('the default work order workflow select chooses and clears without touching other settings or workflows', async ({ page }) => {
   const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }]),
     workflowLane('epic', 'factory', [{ id: 'build', run: 'session' }]),
     workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
@@ -801,18 +816,18 @@ test('the default work order workflow radio selects and clears without touching 
   await pickProject(page, 'polyforge');
   const puts = settingsPuts(page);
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
-  const group = detail(page).getByRole('group', { name: /^工单执行工作流/ });
-  await expect(group.getByRole('radio', { name: '默认（内置 develop）', exact: true })).toBeVisible();
-  await expect(group.getByRole('radio', { name: 'develop · 已安装', exact: true })).toBeVisible();
-  await expect(group.getByRole('radio', { name: 'epic · 已安装', exact: true })).toBeVisible();
-  await expect(group.getByRole('radio', { name: 'demo · 本地', exact: true })).toBeChecked();
-  await group.getByRole('radio', { name: '默认（内置 develop）', exact: true }).check();
+  await expectDefaultWorkflowControlFits(page);
+  const select = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
+  await expect(detail(page).getByText('没指定工作流的工单用它。', { exact: true })).toBeVisible();
+  await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装', 'epic · 已安装', 'demo · 本地']);
+  await expect(select).toHaveValue('demo');
+  await select.selectOption('');
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0]!.expected_rev).toBe(2);
   const cleared = puts[0]!.settings as Record<string, unknown>;
   expect(cleared).toEqual({ models: ['pi:fixture/swift'], workflows: seeded.workflows });
   expect('default_workflow' in cleared).toBe(false);
-  await group.getByRole('radio', { name: 'epic · 已安装', exact: true }).check();
+  await select.selectOption('epic');
   await expect.poll(() => puts.length).toBe(2);
   expect(puts[1]!.expected_rev).toBe(3);
   expect(puts[1]!.settings).toEqual({ ...seeded, default_workflow: 'epic' });
@@ -827,15 +842,26 @@ test('a stored default workflow missing on this host shows its name as unavailab
   await pickProject(page, 'polyforge');
   const puts = settingsPuts(page);
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
-  const group = detail(page).getByRole('group', { name: /^工单执行工作流/ });
-  const ghost = group.getByRole('radio', { name: 'ghost · 本机不可用', exact: true });
-  await expect(ghost).toBeChecked();
-  await expect(group.getByRole('radio', { name: '默认（内置 develop）', exact: true })).toBeVisible();
-  await group.getByRole('radio', { name: '默认（内置 develop）', exact: true }).check();
+  const select = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
+  await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装', 'demo · 本地', 'ghost · 本机不可用']);
+  await expect(select).toHaveValue('ghost');
+  await select.selectOption('');
   await expect.poll(() => puts.length).toBe(1);
   const cleared = puts[0]!.settings as Record<string, unknown>;
   expect('default_workflow' in cleared).toBe(false);
   expect(cleared.workflows).toEqual({ ghost: { step: { build: { skip: true } } } });
+});
+
+test('a stored default workflow whose lane cannot be read shows as unavailable', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }]),
+    { name: 'broken', source: 'workspace', version: 0, builtin: false, readonly: false, versionLabel: '1', error: 'LANE.md 格式错误' }];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { default_workflow: 'broken' }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const select = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
+  await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装', 'broken · 本机不可用']);
+  await expect(select).toHaveValue('broken');
 });
 
 test('the workflow tab stays usable at 390 wide: the graph scrolls inside the page and nothing sticks out', async ({ page }, info) => {
@@ -846,6 +872,7 @@ test('the workflow tab stays usable at 390 wide: the graph scrolls inside the pa
   await openProjects(page, undefined, { workspaces: boundWork, lanes });
   await pickProject(page, 'polyforge');
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  await expectDefaultWorkflowControlFits(page);
   await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
   const fit = await settings(page).evaluate(dialog => {

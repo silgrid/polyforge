@@ -104,7 +104,7 @@ async function mock(page: Page, options: {
   job?: boolean; unbound?: boolean; longDetail?: boolean;
   /** The session's workspace also maps `longProject`, which holds one work item with a long title (`longRow`). */
   long?: boolean;
-  overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; pane?: boolean;
+  overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; refuseRegister?: boolean; pane?: boolean;
   /** Each create waits for the next gate (in order) before the host answers. */
   createGates?: Promise<void>[];
   /** Project settings per `profile.project`; `settingsError` fails named pairs; `settingsGates` holds responses. */
@@ -218,8 +218,9 @@ async function mock(page: Page, options: {
       const input = request.postDataJSON();
       created.push(input);
       await options.createGates?.shift();
-      if (options.create === 'refused' && input.bundle === 'nope') {
-        return send({ ok: false, outcome: 'refused', error: 'CORE-400: bundle "nope" is not a lane of project polyforge' }, 409);
+      if (options.create === 'refused' && (input.bundle === 'nope' || (options.refuseRegister && !input.bundle))) {
+        return send({ ok: false, outcome: 'refused', error: input.bundle === 'nope'
+          ? 'CORE-400: bundle "nope" is not a lane of project polyforge' : '项目暂不接受登记票。' }, 409);
       }
       // pf files a new work item as a draft, a lane or none: preparation makes it ready.
       const item = { id: 'wi_287', slug: `${input.project}#287`, project: input.project, profile: input.profile, status: 'draft',
@@ -837,7 +838,7 @@ test('建工单：主机与工作空间都没有工作流时，弹窗说明到�
   await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议']);
   await expect(lane).toHaveValue('');
   await expect(dialog.getByRole('note').filter({ hasText: '这个项目还没有可用的工作流：在「工作流」页新建一条' })).toBeVisible();
-  await expect(dialog.getByRole('note').filter({ hasText: '项目绑定的工作流 develop 在本机不可用。' })).toBeVisible();
+  await expect(dialog.getByRole('note').filter({ hasText: '默认工作流 develop 在本机不可用。' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
 });
 
@@ -911,11 +912,37 @@ test('建工单：切换项目按新项目重新取默认工作流，迟到的�
   const dialog = await openCreate(page);
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect.poll(() => requests.some(request => request === 'GET /api/projects/public/polyforge/settings')).toBe(true);
+  await lane.selectOption('docs-review');
+  await expect(lane).toHaveValue('docs-review');
   await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('lab', 'sandbox'));
   await expect(lane).toHaveValue('integrate');
   gate.resolve();
   await page.waitForTimeout(100);
   await expect(lane).toHaveValue('integrate');
+});
+
+test('建工单：提交中迟到的项目设置不改表单，失败后再点仍是登记', async ({ page }) => {
+  const settingsGate = Promise.withResolvers<void>();
+  const createGate = Promise.withResolvers<void>();
+  const { created, requests } = await mock(page, { create: 'refused', refuseRegister: true, createGates: [createGate.promise],
+    projectSettings: { 'public.polyforge': { default_workflow: 'micro' } }, settingsGates: { 'public.polyforge': settingsGate.promise } });
+  await page.goto(url);
+  const dialog = await openCreate(page);
+  const lane = dialog.getByRole('combobox', { name: '工作流' });
+  await expect.poll(() => requests.some(request => request === 'GET /api/projects/public/polyforge/settings')).toBe(true);
+  await expect(lane).toHaveValue('');
+  await dialog.getByRole('textbox', { name: '标题' }).fill('先登记');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('等设置。');
+  await dialog.getByRole('button', { name: '登记', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+  settingsGate.resolve();
+  await page.waitForTimeout(100);
+  await expect(lane).toHaveValue('');
+  createGate.resolve();
+  await expect(dialog.getByRole('alert')).toContainText('主机拒绝创建工单');
+  await expect(lane).toHaveValue('');
+  await expect(dialog.getByRole('button', { name: '登记', exact: true })).toBeEnabled();
+  expect(created).toEqual([{ workspace: home, profile: 'public', project: 'polyforge', goal: '先登记', content: '等设置。' }]);
 });
 
 test('建工单：用户手动选过工作流后，迟到的项目设置不覆盖选择', async ({ page }) => {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { DEFAULT_WORKFLOW, defaultWorkflow, errorText } from '@polyforge/contract';
+import { DEFAULT_WORKFLOW, errorText } from '@polyforge/contract';
 import type { FilingRule, LaneEntry, LaneHeader, ProjectSettings, StepSettings } from '@polyforge/contract';
 import { ChainField, chainText } from '../kit/model-chain.tsx';
 import { ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
-import { GroupField, InlineAdd, InlineField, InlineGroup, InlineRadio, InlineSwitch, useInlineGroup } from '../kit/settings/inline.tsx';
+import { GroupField, InlineAdd, InlineField, InlineGroup, InlineSelect, InlineSwitch, useInlineGroup } from '../kit/settings/inline.tsx';
 import { Empty, failureDetail, Help, ReadState, Section } from '../kit/settings/ui.tsx';
 import type { PageTab } from '../kit/settings/ui.tsx';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
@@ -253,10 +253,12 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, 
   }
   const missingInitial = initialWorkflow && !ordered.some(row => row.name === initialWorkflow) ? initialWorkflow : undefined;
   const stored = settings.default_workflow;
+  const selectable = ordered.filter(row => !row.error);
   const defaultOptions = [
     { value: '', label: `默认（内置 ${DEFAULT_WORKFLOW}）` },
-    ...ordered.map(row => ({ value: row.name, label: `${row.name} · ${row.source === 'factory' ? '已安装' : '本地'}` })),
-    ...(stored && !ordered.some(row => row.name === stored) ? [{ value: stored, label: `${stored} · 本机不可用` }] : []),
+    ...selectable.map(row => ({ value: row.name, label: `${row.name} · ${row.source === 'factory' ? '已安装' : '本地'}` })),
+    ...(stored && !selectable.some(row => row.name === stored)
+      ? [{ value: stored, label: `${stored} · 本机不可用`, disabled: true }] : []),
   ];
   const saveDefaultWorkflow = (value: string) => {
     const next = { ...settings };
@@ -266,10 +268,8 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, 
   return <>
     {chainHelp(!canManage)}
     <div className="pf-project-workflows">
-      <InlineRadio className="pf-settings-row pf-project-default-workflow" label="工单执行工作流"
-        value={stored ?? ''} options={defaultOptions}
-        description={`新建工单默认选中的工作流；当前生效：${defaultWorkflow(settings)}。票上已指定的工作流不受影响。`}
-        onChange={canManage ? saveDefaultWorkflow : undefined} />
+      <InlineSelect label="工单执行工作流" value={stored ?? ''} options={defaultOptions}
+        description="没指定工作流的工单用它。" onChange={canManage ? saveDefaultWorkflow : undefined} />
       {missingInitial && <p className="pf-settings-muted pf-projects-workflow-missing" role="status">{missingInitial} 本机不可用</p>}
       {ordered.length === 0 ? <Empty>这台主机没有可用的工作流。</Empty> : <>
         <div className="pf-projects-workflow-picker">
