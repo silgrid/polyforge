@@ -130,6 +130,15 @@ func w25engShippedConf(t *testing.T) string {
 	}
 	return string(raw)
 }
+
+func w25engShippedCapabilities(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(w25e2eRoot(t), ".polyforge", "capabilities.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
 func declared(t *testing.T, key string) []string {
 	t.Helper()
 	var values []string

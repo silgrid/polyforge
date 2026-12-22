@@ -110,7 +110,7 @@ export function readLaneDirectory(dir: string): Promise<LaneRead> {
         versionLabel = versionLabelForHash(entry, hash) ?? versionLabel;
       } catch { /* display falls back to the short hash */ }
       return {
-        files, header: checked, pin: { source: 'workspace', name, version: 0, hash }, hash,
+        files, header: checked, pin: { name, source: 'workspace', version: 0, hash }, hash,
         builtin: false, readonly: false, versionLabel,
       };
     }
@@ -124,7 +124,7 @@ export function readLaneDirectory(dir: string): Promise<LaneRead> {
     const header = validateLaneFiles(name, files);
     const hash = contentHash(files);
     return {
-      files, header, pin: { source: 'factory', name, version: 1, hash }, hash,
+      files, header, pin: { name, source: 'factory', version: 1, hash }, hash,
       builtin: false, readonly: false, versionLabel: shortHash(hash),
     };
   })();

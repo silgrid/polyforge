@@ -225,12 +225,8 @@ func (e projectWake) playProject(d *driveEnv) error {
 		if script, _ := loadPlan(e.WI); script == nil {
 			return nil
 		}
-		if dir := loadLaneDir(e.WI); dir != "" {
-			if _, err := os.Stat(filepath.Join(dir, "ledger.jsonl")); os.IsNotExist(err) {
-				if plans := os.Getenv("FAKEPI_PLANS"); plans != "" {
-					_ = os.WriteFile(filepath.Join(plans, "newclaim-"+e.WI), []byte("1"), 0o600)
-				}
-			}
+		if plans := os.Getenv("FAKEPI_PLANS"); plans != "" {
+			_ = os.WriteFile(filepath.Join(plans, "newclaim-"+e.WI), []byte("1"), 0o600)
 		}
 		return e.startTicketButler()
 	case "ticket.accept_requested":

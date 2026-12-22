@@ -981,8 +981,14 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir, no
 		if strings.Contains(wake, book) || strings.Contains(wake, string(lane)) || strings.Contains(wake, "\n## ") {
 			t.Fatalf("%s wake prompt repeats handbook or lane text: %.200q", role, wake)
 		}
-		if !strings.Contains(wake, lanePath) || !strings.Contains(wake, `"wi":"`+wi+`"`) {
-			t.Fatalf("%s wake prompt lacks the ticket id or frozen lane path: %.300q", role, wake)
+		if !strings.Contains(wake, `"wi":"`+wi+`"`) {
+			t.Fatalf("%s wake prompt lacks the ticket id: %.300q", role, wake)
+		}
+		if !strings.Contains(wake, lanePath) {
+			// A submitted ticket has no frozen lane file yet, so its project wake names no path.
+			if role != "project" || !strings.Contains(wake, `"kind":"wi.submitted"`) {
+				t.Fatalf("%s wake prompt lacks the frozen lane path: %.300q", role, wake)
+			}
 		}
 		if wakes == 0 || len(wake) < minBytes {
 			minBytes = len(wake)

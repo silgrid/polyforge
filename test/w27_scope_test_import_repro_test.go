@@ -16,6 +16,7 @@ func TestScopedSelectionIncludesTestOnlyImporters(t *testing.T) {
 		"internal/polyforge/driver/driver_test.go": "package driver\n\nimport (\n\t\"testing\"\n\n\t_ \"fixture.test/w27/internal/polyforge/runtime\"\n)\n\nfunc TestDriverImportsRuntime(t *testing.T) {}\n",
 	}
 	files[".polyforge/verify-scope.conf"] = w25engShippedConf(t)
+	files[".polyforge/capabilities.json"] = w25engShippedCapabilities(t)
 	dir, base := w25e2eFixture(t, files)
 	w25e2eWrite(t, dir, "internal/polyforge/runtime/runtime.go", "package runtime\n\nfunc Value() int { return 2 }\n")
 	w25e2eCommit(t, dir, "change runtime")
