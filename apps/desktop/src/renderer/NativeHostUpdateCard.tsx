@@ -26,6 +26,7 @@ type Props = { candidate: NativePrepared | null; progress?: NativeProgress | nul
 /** The lower-left card: a prepared host version waiting for the user's click, then that upgrade's progress. */
 export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, refreshBlocked, onRefresh }: Props) {
   const inFlight = useRef(false);
+  const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<string>();
   if (!candidate && !progress) return null;
   const terminal = progress && done[progress.status];
@@ -33,10 +34,11 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
   async function upgrade() {
     if (inFlight.current) return;
     inFlight.current = true;
+    setStarting(true);
     setFailed(undefined);
     try { await onUpgrade(); }
     catch (error) { setFailed(error instanceof Error && error.message ? error.message : '未能启动更新。'); }
-    finally { inFlight.current = false; }
+    finally { inFlight.current = false; setStarting(false); }
   }
 
   if (progress) {
@@ -53,11 +55,16 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
       </div>}
     </section>;
   }
+  if (starting) return <section className="native-host-update-card" aria-label="主机更新">
+    <p role="status">正在启动更新…</p>
+    <progress aria-label="主机更新进度" />
+  </section>;
   const { version, source } = candidate!;
   const channel = source.channel === 'dev' ? '开发频道' : `${source.channel} 频道`;
   return <section className="native-host-update-card" aria-label="主机有新版本">
     <h2>主机有新版本</h2>
     <p className="native-host-update-summary">可更新至 {version}（{channel}）</p>
+    <p>更新会暂停并重启主机服务。</p>
     {failed && <p className="native-host-update-status" role="status">{failed}</p>}
     <div className="native-host-update-actions">
       <button type="button" className="native-host-update-later" onClick={onLater}>稍后</button>
@@ -82,7 +89,7 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
   const refreshRequestedRef = useRef(false);
   const refreshBusyRef = useRef(false);
   const autoStoppedRef = useRef(false);
-  const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkBusyRef = useRef(false); const opIdRef = useRef('');
+  const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkRef = useRef<symbol | null>(null); const opIdRef = useRef('');
   const reloadRef = useRef(reloadPage);
   reloadRef.current = reloadPage;
   const running = active(progress);
@@ -130,14 +137,16 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
     refreshRequestedRef.current = false;
     refreshBusyRef.current = false;
     autoStoppedRef.current = false;
-    terminalRef.current = false; pollBusyRef.current = false; checkBusyRef.current = false; opIdRef.current = '';
+    terminalRef.current = false; pollBusyRef.current = false; checkRef.current = null; opIdRef.current = '';
     setCandidate(null); setProgress(null); setHidden(undefined); setRefreshBlocked(undefined);
     const current = () => live && scope === scopeRef.current;
     const check = () => {
-      if (!current() || checkBusyRef.current) return;
-      checkBusyRef.current = true;
-      void bridge.update('check').then(reply => { if (current() && reply.ok) setCandidate(reply.prepared ?? null); }, () => {})
-        .finally(() => { if (scope === scopeRef.current) checkBusyRef.current = false; });
+      if (!current() || checkRef.current) return;
+      const token = Symbol();
+      checkRef.current = token;
+      void bridge.update('check').then(reply => {
+        if (current() && checkRef.current === token && reply.ok) setCandidate(reply.prepared ?? null);
+      }, () => {}).finally(() => { if (checkRef.current === token) checkRef.current = null; });
     };
     void bridge.update('poll').then(reply => {
       if (!current()) return;
@@ -176,12 +185,13 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
       else setHidden(candidate?.version);
     }} onUpgrade={async () => {
       const scope = scopeRef.current;
-      const reply = await bridge.update('start');
+      // A late check must not clear the candidate needed for retry.
+      checkRef.current = Symbol('start');
+      let reply;
+      try { reply = await bridge.update('start'); }
+      finally { if (scope === scopeRef.current) checkRef.current = null; }
       if (scope !== scopeRef.current) return;
-      if (!reply.ok) {
-        if (reply.code === 'cancelled') return;
-        throw new Error(reply.message ?? '未能启动更新。');
-      }
+      if (!reply.ok) throw new Error(reply.message ?? '未能启动更新。');
       trackingRef.current = true; terminalRef.current = false; opIdRef.current = '';
       autoStoppedRef.current = false;
       setRefreshBlocked(undefined);

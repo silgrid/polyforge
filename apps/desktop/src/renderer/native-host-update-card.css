@@ -28,6 +28,7 @@
 }
 .native-host-update-status:empty { display: none; }
 .native-host-update-blocked { color: var(--amber); }
+.native-host-update-card progress { display: block; width: 100%; margin-top: 8px; }
 .native-host-update-progress { display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .native-host-update-progress::after {
   display: block;
