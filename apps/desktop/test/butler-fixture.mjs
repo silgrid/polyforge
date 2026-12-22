@@ -39,6 +39,7 @@ export function butlerDefaults() {
     analyses: [
       { id: 'wi_ana480', slug: 'polyforge#480', project: 'polyforge', profile: 'default', status: 'needs_owner', bundle_name: 'develop',
         goal: '删掉旧的任务页', source: 'human',
+        brief: { what: '删掉旧的任务页', why: '任务页并入了运行态', after: '界面只剩一套入口' },
         content: '# 删掉旧的任务页\n\n## 分析\n\n- 改 3 个文件，只动页面。\n- 建议：任务页的分析卡片挪进运行态。\n\n## 验收\n\n- 页面里没有旧入口。',
         prepAsks: [{ trigger: '改变产品行为', text: '旧入口直接删，不留跳转？推荐：直接删。' }] },
     ],

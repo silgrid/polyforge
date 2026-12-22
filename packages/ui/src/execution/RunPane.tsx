@@ -300,6 +300,11 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                   <small className="run-card-tag">{item.kind === 'analysis' ? '分析' : item.kind === 'task' ? '任务' : '工单'}</small>
                 </span>
                 <span className="run-card-title">{title(item)}</span>
+                {item.kind === 'analysis' && item.row.brief && <span className="run-card-brief">
+                  <span><b>做什么：</b>{item.row.brief.what}</span>
+                  <span><b>为什么：</b>{item.row.brief.why}</span>
+                  <span><b>做完后：</b>{item.row.brief.after}</span>
+                </span>}
                 <span className="run-card-meta">
                   {labels.workStatus({ value: item.row.status })}
                   {step && <small title={step}>{step}</small>}

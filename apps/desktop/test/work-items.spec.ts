@@ -11,7 +11,9 @@ import { viteHarness } from './vite-harness.ts';
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
   currentStep?: string; readonly updatedAt?: string;
   /** The AIHub summary row's child_count: a work item with children is an epic. */
-  childCount?: number };
+  childCount?: number;
+  /** The three plain-language lines a needs_owner row carries. */
+  brief?: { what: string; why: string; after: string } };
 const items: ListRow[] = [
   { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', profile: 'public', bundle_name: 'develop',
     // Two minutes before each read, not before the file loaded: a slow run must still show 「2分钟前」.
@@ -119,6 +121,10 @@ async function mock(page: Page, options: {
   /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI, or filed without a lane for its analysis to suggest one (epic). */
   /** `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without approval. */
   prep?: 'human' | 'ai' | 'butler' | 'butler-claim' | 'suggest';
+  /** wi_291 has no three-line brief (the confirmation shows its title) and no ask list. */
+  noBrief?: boolean; noAsks?: boolean;
+  /** The host refuses a prep write with these words (e.g. a refused dependency edge). */
+  prepRefusal?: { status?: number; error: string };
   /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
   parkedBlocker?: boolean;
   /** A version ticket wi_293 of milestone v2 the release gate handed over (needs_owner); 'refused': the host refuses its confirmation. */
@@ -140,7 +146,8 @@ async function mock(page: Page, options: {
   const overrides: unknown[] = [];
   const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
     ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
-      updatedAt: at, prepAsks: [{ trigger: '改变产品行为', text: '遥测默认开还是关？推荐：关' }],
+      updatedAt: at, ...(options.noAsks ? {} : { prepAsks: [{ trigger: '改变产品行为', text: '遥测默认开还是关？推荐：关' }] }),
+      ...(options.noBrief ? {} : { brief: { what: '关闭遥测上报', why: '现在默认打开', after: '不再上报使用数据' } }),
       // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and attrs.claim_for).
       ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'epic' }
         : { bundle_name: 'develop', source: options.prep === 'butler-claim' ? 'butler' : options.prep,
@@ -206,6 +213,7 @@ async function mock(page: Page, options: {
     if (pathname === '/api/polyforge/prep' && request.method() === 'POST') {
       const input = request.postDataJSON();
       preps.push(input);
+      if (options.prepRefusal) return send({ ok: false, outcome: 'refused', error: options.prepRefusal.error }, options.prepRefusal.status ?? 400);
       if (input.wi === 'wi_293' && options.version === 'refused') {
         return send({ ok: false, outcome: 'refused', error: 'CORE-409: 发版门禁没有通过，什么都没有改', code: 'CORE-409' }, 409);
       }
@@ -997,13 +1005,19 @@ test('建工单：项目绑定的工作流本机不可用时不预选别的，�
   expect(created).toEqual([{ workspace: home, profile: 'public', project: 'polyforge', goal: '登记一个想法', content: '先登记。' }]);
 });
 
-test('待人回答的工单给「按建议放行」与「回答并重新分析」；AI 发起的票要先勾「同意立项」才能放行', async ({ page }, testInfo) => {
+test('待人回答的工单给「可以跑」与「回答并重新分析」，显示三句与「等你确认」；AI 发起的票要先勾「同意立项」才能放行', async ({ page }, testInfo) => {
   const { preps } = await mock(page, { prep: 'ai' });
   await page.goto(url);
-  await list(page).getByRole('button', { name: /#291/ }).click();
+  const rowButton = list(page).getByRole('button', { name: /#291/ });
+  await expect(rowButton).toContainText('做什么：关闭遥测上报');
+  await expect(rowButton).toContainText('为什么：现在默认打开');
+  await expect(rowButton).toContainText('做完后：不再上报使用数据');
+  await rowButton.click();
   const box = detail(page).getByRole('group', { name: '待人回答' });
-  await expect(box).toContainText('这张工单在等人回答');
-  const confirm = box.getByRole('button', { name: '按建议放行' });
+  await expect(box.locator('.work-prep-brief')).toHaveText('做什么：关闭遥测上报为什么：现在默认打开做完后：不再上报使用数据');
+  await expect(box).toContainText('等你确认');
+  await expect(box.getByText('会接受下面每条推荐')).toBeVisible();
+  const confirm = box.getByRole('button', { name: '可以跑' });
   const answer = box.getByRole('button', { name: '回答并重新分析' });
   await expect(confirm).toBeDisabled();
   await expect(answer).toBeDisabled();
@@ -1014,14 +1028,14 @@ test('待人回答的工单给「按建议放行」与「回答并重新分析�
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'answer', text: '默认关闭，另加一个开关' }]);
 });
 
-test('人发起的待人回答工单直接按建议放行，不出现「同意立项」', async ({ page }) => {
+test('人发起的待人回答工单直接点「可以跑」，不出现「同意立项」', async ({ page }) => {
   const { preps } = await mock(page, { prep: 'human' });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#291/ }).click();
   const box = detail(page).getByRole('group', { name: '待人回答' });
   await expect(box.getByText('同意立项')).toHaveCount(0);
-  await box.getByRole('button', { name: '按建议放行' }).click();
-  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  await box.getByRole('button', { name: '可以跑' }).click();
+  await expect(page.getByText('已放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm' }]);
 });
 
@@ -1031,8 +1045,8 @@ test('AI 发起的待人回答工单勾选「同意立项」后放行带上 appr
   await list(page).getByRole('button', { name: /#291/ }).click();
   const box = detail(page).getByRole('group', { name: '待人回答' });
   await box.getByLabel(/同意立项/).check();
-  await box.getByRole('button', { name: '按建议放行' }).click();
-  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  await box.getByRole('button', { name: '可以跑' }).click();
+  await expect(page.getByText('已放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', approve: true }]);
 });
 
@@ -1041,22 +1055,22 @@ test('管家建的待人回答工单也要先勾「同意立项」才能放行',
   await page.goto(url);
   await list(page).getByRole('button', { name: /#291/ }).click();
   const box = detail(page).getByRole('group', { name: '待人回答' });
-  const confirm = box.getByRole('button', { name: '按建议放行' });
+  const confirm = box.getByRole('button', { name: '可以跑' });
   await expect(confirm).toBeDisabled();
   await box.getByLabel(/同意立项/).check();
   await confirm.click();
-  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  await expect(page.getByText('已放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', approve: true }]);
 });
 
-test('管家替执行人建的修红票（带 claim_for）免同意，直接按建议放行', async ({ page }) => {
+test('管家替执行人建的修红票（带 claim_for）免同意，直接点「可以跑」', async ({ page }) => {
   const { preps } = await mock(page, { prep: 'butler-claim' });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#291/ }).click();
   const box = detail(page).getByRole('group', { name: '待人回答' });
   await expect(box.getByText('同意立项')).toHaveCount(0);
-  await box.getByRole('button', { name: '按建议放行' }).click();
-  await expect(page.getByText('已按建议放行，工单转为就绪')).toBeVisible();
+  await box.getByRole('button', { name: '可以跑' }).click();
+  await expect(page.getByText('已放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm' }]);
 });
 
@@ -1081,6 +1095,46 @@ test('建工单可选「由分析建议」：不带车道建票并请分析建�
   await box.getByRole('button', { name: '绑定工作流并放行' }).click();
   await expect(page.getByText('已绑定工作流 develop 并放行，工单转为就绪')).toBeVisible();
   expect(preps).toEqual([{ wi: 'wi_291', profile: 'public', workspace: home, action: 'confirm', bundle: 'develop' }]);
+});
+
+test('待人回答的票没有三句时确认区显示票标题，没有问题清单就不列', async ({ page }) => {
+  await mock(page, { prep: 'human', noBrief: true, noAsks: true });
+  await page.goto(url);
+  const rowButton = list(page).getByRole('button', { name: /#291/ });
+  await expect(rowButton).not.toContainText('做什么：');
+  await rowButton.click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await expect(box.locator('.work-prep-brief')).toHaveText('默认关闭遥测');
+  await expect(box).toContainText('等你确认');
+  await expect(box.getByRole('button', { name: '可以跑' })).toBeVisible();
+  await expect(box.getByRole('list', { name: '问人清单' })).toHaveCount(0);
+});
+
+test('手机宽度下待人回答的列表行与确认区三句换行不溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page, { prep: 'human' });
+  await page.goto(url);
+  const rowButton = list(page).getByRole('button', { name: /#291/ });
+  await expect(rowButton).toContainText('做什么：关闭遥测上报');
+  await noOverflow(page, '.work-row[data-id="wi_291"]');
+  await rowButton.click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await expect(box.locator('.work-prep-brief')).toContainText('做完后：不再上报使用数据');
+  await noOverflow(page, '.work-prep-decision');
+  await noOverflow(page, '.work-detail');
+  await noOverflow(page, '.work-workspace');
+});
+
+test('「可以跑」时依赖边被 AIHub 拒绝，确认区显示主机返回的错误原文', async ({ page }) => {
+  const error = 'accept analysis polyforge#291: the analysis\'s 依赖 line names polyforge#290, and the edge polyforge#290 blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and confirm again: CORE-400: blocker polyforge#290 must be an execution ticket — bind a bundle first';
+  await mock(page, { prep: 'human', prepRefusal: { status: 400, error } });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await box.getByRole('button', { name: '可以跑' }).click();
+  await expect(box.locator('.work-prep-ready-original')).toHaveText(error);
+  await expect(box.locator('.work-prep-ready-original')).toBeVisible();
+  await expect(box.getByText('主机拒绝了这次操作，什么都没有改。')).toBeVisible();
 });
 
 test('待人回答的工单列出分析的问人清单，每条写明触发', async ({ page }) => {

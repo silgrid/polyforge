@@ -41,7 +41,8 @@ const decide = (item: WorkRow, workspace: string | undefined, onDecided: () => v
   ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} />
   : item.bundle || item.suggestLane
     ? <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true}
-      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes} />
+      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes}
+      brief={item.brief} title={item.goal || item.slug || item.id} />
     : undefined;
 
 function PaneFixture({ transport, connection }: { transport: ReturnType<typeof workstationTransport>; connection: Connection }) {

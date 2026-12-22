@@ -8,7 +8,7 @@ import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pai
 import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
-import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection, SuggestLaneAttr, SuggestLaneValue } from '../../contract/index.ts';
+import { briefOf, parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection, SuggestLaneAttr, SuggestLaneValue } from '../../contract/index.ts';
 import { failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { fileAnalysisAnswer, fileAnalysisConfirm, fileCreate } from './verbs/file/ops.ts';
 import { scheduleAnalysis } from './verbs/file/analysis-notice.ts';
@@ -271,6 +271,8 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
       const text = cappedText(ask.text, 2000);
       return trigger && text ? [{ trigger, text }] : [];
     }) : [];
+  // the three plain-language lines only on a ticket waiting on a person; the content itself never rides a list row
+  const brief = status === wistatus.StatusNeedsOwner && typeof row.content === 'string' ? briefOf(row.content) ?? undefined : undefined;
   // 「前置被搁置」: a dependency blocker parked for a person (the work item waits on it, nothing runs it meanwhile)
   const parked = parkedPredecessors(waitingFor(row.waiting_for)).slice(0, 20).map(w => w.slug);
   return { id, slug, project: pair.project, profile: pair.profile,
@@ -278,6 +280,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
     ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(suggestLane ? { suggestLane: true } : {}), ...(version ? { version } : {}),
     ...(suggestedLane ? { suggestedLane } : {}),
+    ...(brief ? { brief } : {}),
     ...(prepAsks.length ? { prepAsks } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
@@ -662,12 +665,15 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   const watch = (target: Target, wi: string) => source.watch(at(target), wi);
 
   /**
-   * One page of a pair's summary list (`pf queue --summary`): its rows in one status ('' every status),
-   * from pf's cursor `after` ('' the start), and the cursor of the page after it ('' none). A pf or an AIHub that
-   * predates the summary list fails the read; it is never read whole instead.
+   * One page of a pair's list: its rows in one status ('' every status), from pf's cursor `after` ('' the start), and
+   * the cursor of the page after it ('' none). Every status reads the summary list except `needs_owner`, whose rows
+   * read the full list for the brief lines. A pf or an AIHub that predates the summary list fails the read; it is
+   * never read whole instead.
    */
   async function summaryPage(pair: Scoped, status: string, limit: number, after: string, verify: Verify) {
-    const result = await source.queue(at(pair, listTimeoutMs), { project: pair.project, summary: true, status, limit, after });
+    const result = await source.queue(at(pair, listTimeoutMs), {
+      project: pair.project, summary: status !== wistatus.StatusNeedsOwner, status, limit, after,
+    });
     verify();
     const raw = decoded(result);
     // Hub's Go slice can be null for an empty result, accompanied by total 0.

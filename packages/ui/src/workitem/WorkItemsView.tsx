@@ -8,7 +8,7 @@ import { Note, WorkBody, WorkComments, WorkRunNotes } from './WorkDetails.tsx';
 import {
   runningTask, taskElapsed, validWorkItem, workListing, workRow,
 } from '@polyforge/contract';
-import type { WorkListing, WorkRow } from '@polyforge/contract';
+import type { TicketBrief, WorkListing, WorkRow } from '@polyforge/contract';
 import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from '@polyforge/ui/kit/components';
 import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
@@ -206,6 +206,15 @@ function TypeTag({ row }: { row: WorkRow }) {
 const displayRef = (row: WorkRow) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
 const titleOf = (row: WorkRow) => row.goal || row.slug || row.id;
 
+/** The three plain-language lines a ticket waiting on a person carries under its title. */
+function BriefLines({ brief }: { brief: TicketBrief }) {
+  return <span className="work-row-brief">
+    <span><b>做什么：</b>{brief.what}</span>
+    <span><b>为什么：</b>{brief.why}</span>
+    <span><b>做完后：</b>{brief.after}</span>
+  </span>;
+}
+
 function rowMeta(row: WorkRow, task: boolean) {
   if (task) {
     const elapsed = taskElapsed(row);
@@ -363,8 +372,8 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const [chat, setChat] = useState<{ reading?: true; choices?: Workspace[]; note?: string }>({});
 
   /** The new session's message box: the project, how the session files the work item, and what the form holds so far. */
-  const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 polyforge 技能的建票流程，`
-    + `先问清楚范围和验收，再用 pf file create 建票；建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
+  const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 ticket-talk 技能聊清楚再建票，`
+    + `再用 pf file create 建票；建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
   const openChat = (path: string) => {
     if (!pair?.project || !onFileInSession) return;
     onFileInSession(path, opening(pair.project, pair.profile));
@@ -666,6 +675,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
+                {!task && row.brief && <BriefLines brief={row.brief} />}
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
               <WorkStatus value={row.status} />
             </button>

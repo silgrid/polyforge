@@ -98,12 +98,13 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
     {!read ? <p className="run-muted" role="status">正在读取分析…</p>
       : !item ? <p className="run-error" role="alert">无法读取分析：{read.error}</p>
       : <>
-        <section className="run-section" aria-label="分析结论">
-          <h4>分析结论</h4>
-          {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
-        </section>
         <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true} onDecided={onDecided}
-          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />
+          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks}
+          brief={item.brief} title={item.goal || item.slug || item.id} />
+        <details className="run-section run-analysis-fold">
+          <summary>分析结论</summary>
+          {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
+        </details>
       </>}
     {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.id)}>打开工单</button></div>}
   </>;
