@@ -143,7 +143,8 @@ confirm <id> --approve`; `pf submit <id> --approve` also confirms and starts
 it when you say so. Cancel it with `pf cancel <id>`: the items listed in its
 body no longer count toward the threshold, and a later cleanup ticket can
 still collect them. While a cleanup ticket waits for confirmation, new
-unclaimed items join it instead of filing another. To change the threshold
+unclaimed items join it instead of filing another only when they again
+reach 10. To change the threshold
 (default 10) or turn cleanup off, edit the project handbook for the project
 butler — the 「项目手册 · 项目管家」 tab — and write the number or say no
 cleanup; it is handbook text, not a setting.
