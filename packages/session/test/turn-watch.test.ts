@@ -100,3 +100,17 @@ test('a continued request restores model waiting without resetting the tracker s
   assert.match(events[0]!, /^step\.overtime:step_timeout_/);
   watch.close();
 });
+
+test('a waiting round suppresses no-output verdicts but keeps the step budget', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('pi', { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 1000, stallWindowMs: -1 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  watch.feed('{"type":"agent_end","messages":[]}');
+  watch.waiting();
+  t.mock.timers.tick(500);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(500);
+  assert.match(events[0] ?? '', /^step\.overtime:step_timeout_/);
+  watch.close();
+});

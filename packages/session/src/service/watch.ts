@@ -16,6 +16,7 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
   let quota: NodeJS.Timeout | undefined;
   let stalledAt = -1;
   let closed = false;
+  let awaiting = false;
   const tracker = new class extends Tracker {
     override errorSeen(text: string) {
       super.errorSeen(text);
@@ -49,7 +50,11 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
   function check() {
     const now = new Date();
     const s = tracker.snapshot(now);
-    const verdict = judge(s, now, modelErrorGraceMs);
+    // Waiting for a wake is not missing output: only the cumulative step budget applies.
+    const judged = awaiting
+      ? { ...s, thresholds: { ...s.thresholds, silenceMs: 0, toolMs: 0 }, waiting: false, turnEnded: false, turnError: false, tools: [] }
+      : s;
+    const verdict = judge(judged, now, modelErrorGraceMs);
     if (verdict) {
       close();
       notify(verdict.cause.startsWith('step_timeout_') ? 'step.overtime' : 'step.ended', verdict.cause);
@@ -57,17 +62,19 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     }
     const started = s.startedAt.getTime();
     let next = stepTimeoutMs > 0 ? started + stepTimeoutMs : Infinity;
-    if (!s.workSignals) next = Math.min(next, started + silenceMs);
-    if (s.waiting) next = Math.min(next, Math.max(s.waitingSince!.getTime(), s.lastOutput?.getTime() ?? 0) + silenceMs);
-    if (s.turnEnded) next = Math.min(next, s.turnEndedAt!.getTime() + modelErrorGraceMs);
-    const tool = stalestTool(s);
-    if (tool) next = Math.min(next, clockStart(tool).getTime() + toolMs);
-    if (stallWindowMs > 0 && stalledAt !== s.workSignals) {
-      const stall = (s.lastWork ?? s.startedAt).getTime() + stallWindowMs;
-      if (stall <= now.getTime()) {
-        stalledAt = s.workSignals;
-        notify('step.stalled');
-      } else next = Math.min(next, stall);
+    if (!awaiting) {
+      if (!s.workSignals) next = Math.min(next, started + silenceMs);
+      if (s.waiting) next = Math.min(next, Math.max(s.waitingSince!.getTime(), s.lastOutput?.getTime() ?? 0) + silenceMs);
+      if (s.turnEnded) next = Math.min(next, s.turnEndedAt!.getTime() + modelErrorGraceMs);
+      const tool = stalestTool(s);
+      if (tool) next = Math.min(next, clockStart(tool).getTime() + toolMs);
+      if (stallWindowMs > 0 && stalledAt !== s.workSignals) {
+        const stall = (s.lastWork ?? s.startedAt).getTime() + stallWindowMs;
+        if (stall <= now.getTime()) {
+          stalledAt = s.workSignals;
+          notify('step.stalled');
+        } else next = Math.min(next, stall);
+      }
     }
     if (!closed && Number.isFinite(next)) timer = setTimeout(check, next - now.getTime());
   }
@@ -80,9 +87,17 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
       clearTimeout(timer);
       check();
     },
+    /** A settled round keeps the process waiting for a wake; only the cumulative budget still runs. */
+    waiting() {
+      if (closed) return;
+      awaiting = true;
+      clearTimeout(timer);
+      check();
+    },
     /** A continuation request begins: the same tracker restores its model wait, keeping start time and budget. */
     requestStarted() {
       if (closed) return;
+      awaiting = false;
       tracker.waitingModel();
       clearTimeout(timer);
       check();
