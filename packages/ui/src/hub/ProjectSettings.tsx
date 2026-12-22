@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { FilingRule, ProjectSettings, StepSettings } from '@polyforge/contract';
-import { ChainField } from '../kit/model-chain.tsx';
+import { ChainField, chainText } from '../kit/model-chain.tsx';
 import { ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
 import { GroupField, InlineAdd, InlineField, InlineGroup, InlineSwitch, useInlineGroup } from '../kit/settings/inline.tsx';
 import { Empty, failureDetail, Help, ReadState, Section } from '../kit/settings/ui.tsx';
@@ -257,20 +257,43 @@ function RuleEditor({ index, rule, canManage, saving, onSave, onRemove }: {
   </section>;
 }
 
-function ButlerTab({ state, canManage, hub }: { state: ProjectSettingsState; canManage: boolean; hub: string }) {
+function ButlerTab({ state, canManage, hub, catalogs, hostModels, onOpenConnections }: {
+  state: ProjectSettingsState; canManage: boolean; hub: string; catalogs: SettingsViewProps['harnessCatalogs'];
+  hostModels?: readonly string[]; onOpenConnections?: () => void;
+}) {
   const settings = state.record?.settings ?? {};
   const butler = settings.butler ?? {};
   const rules = butler.file ?? [];
+  const projectChain = butler.project?.models ?? [];
+  const ticketChain = butler.ticket?.models ?? [];
+  const named = (models: readonly string[]) => models.map(candidate => chainText(candidate, catalogs)).join(' → ');
+  const projectFallback = settings.models?.length ? `项目默认模型（${named(settings.models)}）`
+    : hostModels?.length ? `主机默认链（${named(hostModels)}）` : 'Pi 默认模型';
+  const ticketFallback = projectChain.length ? `项目管家链（${named(projectChain)}）`
+    : settings.models?.length ? `项目默认模型（${named(settings.models)}）`
+    : hostModels?.length ? `主机默认链（${named(hostModels)}）` : 'Pi 默认模型';
   const save = (patch: Partial<NonNullable<ProjectSettings['butler']>>) => {
     const next = withoutEmpty({ ...butler, ...patch });
     return state.save({ ...settings, butler: next });
   };
   return <>
     {chainHelp(!canManage)}
-    <Section title="管家" scope={{ aihub: hub }}>
+    <Section title="项目管家" scope={{ aihub: hub }}>
       <InlineSwitch label="就绪工单自动开跑" checked={Boolean(butler.auto_run)} disabled={!canManage}
         description="有就绪工单时，管家自动启动它们。"
         onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
+      <Help>项目管家的模型链。</Help>
+      <ChainField candidates={projectChain} catalogs={catalogs} editable={canManage} pending={state.saving}
+        onSave={next => save({ project: next.length ? { models: [...next] } : undefined })}
+        empty={<Empty>未配置；留空时回退到 {projectFallback}。</Empty>}
+        addLabel="添加项目管家模型" onOpenConnections={onOpenConnections} removeTitle="从项目管家模型链删除模型？" />
+    </Section>
+    <Section title="票管家" scope={{ aihub: hub }}>
+      <Help>票管家的模型链。</Help>
+      <ChainField candidates={ticketChain} catalogs={catalogs} editable={canManage} pending={state.saving}
+        onSave={next => save({ ticket: next.length ? { models: [...next] } : undefined })}
+        empty={<Empty>未配置；留空时回退到 {ticketFallback}。</Empty>}
+        addLabel="添加票管家模型" onOpenConnections={onOpenConnections} removeTitle="从票管家模型链删除模型？" />
     </Section>
     <Section title="建票规则" scope={{ aihub: hub }}>
       <Help>{canManage ? '管家按这些规则把发现建成工单。Enter 保存一条规则。' : '只读：需要维护者（maintainer）权限才能修改项目设置。'}</Help>
@@ -315,10 +338,11 @@ function MemoryTab({ state, canManage, hub }: { state: ProjectSettingsState; can
 }
 
 /** The four project settings tabs, sharing one read of the project's AIHub settings. */
-export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, workspaces, profile, project, onOpenConnections }: {
+export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, workspaces, profile, project, hostModels, onOpenConnections }: {
   tab: Exclude<ProjectTab, 'overview'>;
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs']; hub: string;
-  workspaces: SettingsViewProps['workspaces']; profile: string; project: string; onOpenConnections?: () => void;
+  workspaces: SettingsViewProps['workspaces']; profile: string; project: string; hostModels?: readonly string[];
+  onOpenConnections?: () => void;
 }) {
   if (state.loading && !state.record) return <ReadState loading what="项目设置" />;
   if (state.error && !state.record) return <ReadState error={state.error} detail={state.detail} what="项目设置" onRetry={state.reload} />;
@@ -327,7 +351,7 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, works
     {tab === 'models' && <ModelsTab state={state} canManage={canManage} catalogs={catalogs} hub={hub} onOpenConnections={onOpenConnections} />}
     {tab === 'steps' && <StepsTab state={state} canManage={canManage} catalogs={catalogs} workspaces={workspaces}
       profile={profile} project={project} onOpenConnections={onOpenConnections} />}
-    {tab === 'butler' && <ButlerTab state={state} canManage={canManage} hub={hub} />}
+    {tab === 'butler' && <ButlerTab state={state} canManage={canManage} hub={hub} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
     {tab === 'memory' && <MemoryTab state={state} canManage={canManage} hub={hub} />}
   </div>;
 }

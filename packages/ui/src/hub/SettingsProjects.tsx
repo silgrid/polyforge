@@ -310,7 +310,8 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
     </div>
     {tab !== 'overview' && <div role="tabpanel">
       <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
-        hub={hub} workspaces={props.workspaces} profile={data.profile} project={project.name} onOpenConnections={onOpenConnections} />
+        hub={hub} workspaces={props.workspaces} profile={data.profile} project={project.name}
+        hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={onOpenConnections} />
     </div>}
   </>;
 }

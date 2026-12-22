@@ -60,6 +60,8 @@ type Props = {
   decide?: (item: WorkRow, workspace: string | undefined, onDecided: () => void) => ReactNode;
   /** The lanes offered by 建工单's 工作流 field, injected: this host's own list (availableLanes). */
   lanes?: (workspace: string, project: string, signal: AbortSignal) => Promise<LaneEntry[]>;
+  /** The work item's ticket butler panel, injected: ui-execution owns its client and session rendering. */
+  ticketButler?: (item: WorkRow) => ReactNode;
 };
 type Section = 'work-items' | 'tasks';
 export type WorkItemFocus = { wi: string } | { task: string; profile: string };
@@ -210,9 +212,9 @@ function rowMeta(row: WorkRow, task: boolean) {
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, runView, decide }: {
+function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, runView, decide, ticketButler }: {
   section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
-  catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide'];
+  catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide']; ticketButler?: Props['ticketButler'];
 }) {
   // A phone's detail replaces the page's head: 「← #1 标题」 is its one title row.
   // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
@@ -277,6 +279,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
         : read?.error ? <Note>读取工单详情后才能查看执行步骤。</Note>
           : runView ? <div className="work-execution-body">{runView(item, workspace)}</div> : <Note>暂无执行步骤</Note>}
     </section>}
+    {!task && ticketButler?.(item)}
     {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}
     {!task && item.comments && <WorkComments comments={item.comments} />}
   </>;
@@ -438,7 +441,7 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, decide, lanes, focus, onFocused, actions, onFileInSession }: {
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, decide, ticketButler, lanes, focus, onFocused, actions, onFileInSession }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
   /** The title row's end, where 建工单 goes (the page's 「工单｜任务」 row is its title, UI-COPY R2). */
   actions: HTMLElement | null;
@@ -452,6 +455,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   runView?: Props['runView'];
   /** A needs_owner item's decision (待人回答 or 确认发版): see Props. */
   decide?: Props['decide'];
+  /** The work item's ticket butler panel: see Props. */
+  ticketButler?: Props['ticketButler'];
   /** The lanes offered by 建工单's 工作流 field: see Props. */
   lanes?: Props['lanes'];
   focus?: WorkItemFocus; onFocused: () => void;
@@ -637,7 +642,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
         {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
-          onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide}
+          onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide} ticketButler={ticketButler}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
@@ -646,7 +651,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
 }
 
 export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
-  workspaceRevision, onFileInSession, catalogs, runView, decide, lanes }: Props) {
+  workspaceRevision, onFileInSession, catalogs, runView, decide, ticketButler, lanes }: Props) {
   const [section, setSection] = useState<Section>('work-items');
   const range = useScope(scope, 'filter', !blocked, workspaceRevision);
   const { status } = range;
@@ -680,7 +685,8 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
         {blocked}
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
-          filter={filter} onFilter={setFilter} type={type} onType={setType} catalogs={catalogs} runView={runView} decide={decide} lanes={lanes}
+          filter={filter} onFilter={setFilter} type={type} onType={setType} catalogs={catalogs} runView={runView} decide={decide}
+          ticketButler={ticketButler} lanes={lanes}
           focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} />}
     </div>
   </main>;

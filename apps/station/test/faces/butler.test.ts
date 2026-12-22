@@ -134,6 +134,16 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const queried = await call('GET', '/api/butler?wi=wi_ended_0');
   const queriedRow = queried.body.rows.find((item: { cell: string; project: string }) => item.cell === 'default' && item.project === 'alpha');
   assert.deepEqual(queriedRow.ended.map((item: { wi: string }) => item.wi), ['wi_ended_0']);
+  assert.equal(queriedRow.ticket, undefined);
+  await a.guard.open('wi_ticket', { project: 'alpha', header }, {});
+  await a.guard.apply('wi_ticket', { kind: 'decision', action: 'park', why: 'ticket row' }, a.guard.get('wi_ticket'));
+  a.projects.syncTicket(a.guard.get('wi_ticket'));
+  const live = await call('GET', '/api/butler?wi=wi_ticket');
+  const liveRow = live.body.rows.find((item: { cell: string; project: string }) => item.cell === 'default' && item.project === 'alpha');
+  assert.equal(liveRow.ticket.wi, 'wi_ticket');
+  assert.equal(liveRow.ticket.state, 'starting');
+  assert.equal(liveRow.ended.length, 0);
+  assert.equal((await call('POST', '/api/butler/default/alpha/restart', { wi: 'wi_missing' })).status, 404);
   services.disabled = p => p === join(root, 'second');
   await services.reconcile();
   assert.equal(b.projects.rows.size, 0);

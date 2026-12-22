@@ -101,6 +101,11 @@ export function createButler(options, sessions) {
       writes.push({action:'ack', ...input});
       return send(response, {ok:true});
     }
+    if (pathname === '/api/polyforge/runs' && method === 'GET') {
+      const count = Number(state.accepting?.[searchParams.get('project')] ?? 0);
+      return send(response, { runs: Array.from({ length: count }, (_, index) => ({
+        wi: `wi_wait_${index}`, status: 'active', awaiting: 'acceptance', lane: { project: searchParams.get('project') } })) });
+    }
     if (pathname.startsWith('/api/polyforge/runs/') && method === 'GET') {
       const wi = decodeURIComponent(pathname.slice('/api/polyforge/runs/'.length));
       const found = state.runs?.[wi];
@@ -141,7 +146,12 @@ export function createButler(options, sessions) {
     if (!pathname.startsWith('/api/butler')) return false;
     if (state.refuse) return send(response, { error: state.refuse }, 503);
     if (pathname === '/api/butler' && method === 'GET') {
-      return send(response, { rows: state.rows.map(view), handoverThreshold: state.handoverThreshold });
+      const wanted = searchParams.get('wi');
+      return send(response, { rows: state.rows.map(row => {
+        if (!wanted) return view(row);
+        return view({ ...row, ended: (row.ended ?? []).filter(item => item.wi === wanted),
+          ...(row.ticket?.wi === wanted ? { ticket: row.ticket } : { ticket: undefined }) });
+      }), handoverThreshold: state.handoverThreshold });
     }
     if (pathname === '/api/butler/settings' && method === 'PUT') {
       writes.push({ settings: input });
@@ -164,6 +174,10 @@ export function createButler(options, sessions) {
     const row = state.rows.find(item => item.cell === cell && item.project === project);
     if (!row || method !== 'POST') return send(response, { error: 'Not found.' }, 404);
     writes.push({ action, cell, project, ...input });
+    if (action === 'restart' && input?.wi) {
+      if (row.ticket?.wi === input.wi) Object.assign(row.ticket, { state: 'starting' });
+      return send(response, { row: view({ ...row, ticket: row.ticket?.wi === input.wi ? row.ticket : undefined }) });
+    }
     if (action === 'restart') Object.assign(row, { state: 'starting', generation: row.generation });
     return send(response, { row: view(row) });
   }

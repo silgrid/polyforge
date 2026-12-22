@@ -37,12 +37,20 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     rows = wanted === undefined ? rows.slice(0, 20) : rows.filter(item => item.wi === wanted);
     return rows.map(({ at: _at, ...item }) => item);
   }
+  function withUsage<T extends { sessionId?: string }>(item: T) {
+    const usage = item.sessionId && services.sessions.contextUsage(owner, { id: item.sessionId });
+    return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }) };
+  }
+  function ticketView(cell: string, project: string, wi: string) {
+    const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
+    return item && withUsage(item);
+  }
   async function view(driver: ReturnType<typeof row>, wanted?: string) {
     const item = driver.view();
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
-    const usage = item.sessionId && services.sessions.contextUsage(owner, { id: item.sessionId });
-    return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }),
+    return { ...withUsage(item),
       ended: endedRows(item.cell, item.project, wanted),
+      ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
   }
   async function book(driver: ReturnType<typeof row>) {
@@ -85,8 +93,15 @@ export function butlerPages(services: StationServices, state: string): PageBindi
       await driver.source.handbook.reset(part);
       return book(driver);
     }),
-    'POST /api/butler/{profile}/{project}/restart': post(async (_, { profile, project }) => {
+    'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {
       const driver = row(profile, project);
+      const wi = typeof input.wi === 'string' && input.wi ? input.wi : undefined;
+      if (wi !== undefined) {
+        const ticket = services.hubs.get(profile)?.projects.rowFor(project, wi);
+        if (!ticket) throw new HttpError(404, '这张票在本机没有票管家。');
+        await ticket.restart();
+        return { row: await view(driver, wi) };
+      }
       await driver.restart();
       return { row: await view(driver) };
     }),

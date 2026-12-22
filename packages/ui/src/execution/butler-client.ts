@@ -9,6 +9,9 @@ import { sceneRequest } from '@polyforge/ui/kit/browser';
 
 /** `no-model`: no candidate of the project's model chain can run, so no session starts; `stopped`: restarts gave up. */
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
+export const butlerStateLabels: Record<ButlerState, string> = {
+  running: '管家运行中', starting: '管家启动中', restarting: '管家重启中', stopped: '管家已停止', 'no-model': '没有可用模型',
+};
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
 export type ButlerPending = {
   id: string; at: string; title: string; body?: string; slug?: string; step?: string; options: ButlerOption[];
@@ -26,8 +29,17 @@ export type ButlerRow = {
   context?: { used: number; threshold: number };
   lastHandoverAt?: string;
   pending: ButlerPending[];
+  /** A ticket butler row's work item. */
+  wi?: string;
+  /** The latest archived ticket butler session per work item. */
+  ended?: ButlerEnded[];
+  /** The running ticket butler of the work item a `?wi=` read names. */
+  ticket?: ButlerTicket;
 };
+export type ButlerTicket = Omit<ButlerRow, 'pending' | 'ended' | 'ticket'> & { wi: string };
+export type ButlerEnded = { wi: string; sessionId: string; harness: Harness; cwd: string };
 export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number };
+export type ButlerTicketRead = { running?: ButlerTicket; ended?: ButlerEnded };
 export type HandbookFactoryPart = 'common' | 'project' | 'ticket';
 export type HandbookPart = 'memory' | HandbookFactoryPart;
 type FactoryHandbook = { text: string; modified: boolean; factoryUpdated: boolean };
@@ -92,7 +104,22 @@ async function rowWrite(route: string, body: unknown): Promise<ButlerRow | undef
   return (await hostJson(route, { method: 'POST', body })).row as ButlerRow | undefined;
 }
 
-export const restartButler = (cell: string, project: string) => rowWrite(path(cell, project, 'restart'), {});
+export const restartButler = (cell: string, project: string, wi?: string) => rowWrite(path(cell, project, 'restart'), wi ? { wi } : {});
+export async function readTicketButler(cell: string, project: string, wi: string, signal?: AbortSignal): Promise<ButlerTicketRead> {
+  const view = await hostJson(`/api/butler?${new URLSearchParams({ wi })}`, { signal }) as ButlerView;
+  const row = view.rows.find(item => item.cell === cell && item.project === project);
+  return { ...(row?.ticket && { running: row.ticket }), ...(row?.ended?.find(item => item.wi === wi) && { ended: row.ended.find(item => item.wi === wi) }) };
+}
+/** How many active tickets of the mapped projects wait for the project butler's acceptance. */
+export async function readAwaitingAcceptance(rows: readonly ButlerRow[], signal?: AbortSignal): Promise<number> {
+  const counts = await Promise.all(rows.filter(row => !row.wi).map(async row => {
+    const data = await hostJson(`/api/polyforge/runs?${new URLSearchParams({ hub: row.cell, project: row.project })}`, { signal }) as {
+      runs?: { status?: string; awaiting?: string }[];
+    };
+    return Array.isArray(data.runs) ? data.runs.filter(run => run.status === 'active' && run.awaiting === 'acceptance').length : 0;
+  }));
+  return counts.reduce((sum, count) => sum + count, 0);
+}
 export const answerButler = (id: string, reply?: string) => client(sceneRequest)(ownerInbox.ack, { body: { id, reply } });
 
 export async function saveHandoverThreshold(handoverThreshold: number): Promise<number> {

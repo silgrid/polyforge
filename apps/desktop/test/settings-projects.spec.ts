@@ -567,6 +567,38 @@ test('project models use the shared chain editor, PUT with expected_rev, and tas
   expect(puts[1]).toEqual({ settings: { models: ['pi:fixture/swift', 'pi:gateway-fixture/swift'], task: { models: ['pi:fixture/swift'] } }, expected_rev: 3 });
 });
 
+test('project and ticket butler chains save under their own keys and show the fallback when empty', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, { models: ['pi:fixture/swift'], butler: { auto_run: true,
+    project: { models: ['pi:gateway-fixture/swift'] } } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '管家', exact: true }).click();
+  const project = section(page, '项目管家');
+  const ticket = section(page, '票管家');
+  await expect(project.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^Gateway Model/]);
+  await expect(project).not.toContainText('留空时回退到');
+  await expect(ticket.getByText(/未配置；留空时回退到 项目管家链/)).toBeVisible();
+  // The ticket chain saves beside the project chain and the other butler keys.
+  await ticket.getByRole('button', { name: '添加票管家模型', exact: true }).click();
+  const picker = ticket.getByRole('group', { name: '添加票管家模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
+  await picker.getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await picker.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { models: ['pi:fixture/swift'], butler: { auto_run: true,
+    project: { models: ['pi:gateway-fixture/swift'] }, ticket: { models: ['pi:fixture/swift'] } } }, expected_rev: 2 });
+  await expect(ticket.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^Fast Model/]);
+  await expect(ticket).not.toContainText('留空时回退到');
+  // Removing the last ticket model clears only that chain, and the empty state names the next chain.
+  await ticket.getByRole('button', { name: /^删除 / }).click();
+  const confirm = page.getByRole('dialog', { name: '从票管家模型链删除模型？' });
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { models: ['pi:fixture/swift'], butler: { auto_run: true,
+    project: { models: ['pi:gateway-fixture/swift'] } } }, expected_rev: 3 });
+  await expect(ticket.getByText(/未配置；留空时回退到 项目管家链/)).toBeVisible();
+});
+
 test('project steps, butler rules and memory edit structured settings; 409 rereads without merging', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
   expect((await seedProject(page, { models: ['pi:fixture/swift'], step: { build: { models: ['pi:fixture/swift'], params: { mode: 'fast' }, skip: true } },
@@ -582,7 +614,7 @@ test('project steps, butler rules and memory edit structured settings; 409 rerea
   await expect(build.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue(JSON.stringify({ mode: 'fast' }, null, 2));
   // 管家: a structured rule form (no raw JSON field) writes the settings with expected_rev.
   await projectSettingsTabs(page).getByRole('tab', { name: '管家', exact: true }).click();
-  await expect(section(page, '管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeChecked();
+  await expect(section(page, '项目管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeChecked();
   const rule = section(page, '建票规则').getByRole('region', { name: '建票规则 1', exact: true });
   await expect(rule.getByLabel('车道', { exact: true })).toHaveValue('develop');
   await expect(rule.getByLabel('建票目标', { exact: true })).toHaveValue('修 bug');
@@ -634,7 +666,7 @@ test('a plain member reads project settings disabled with a maintainer note; wor
   await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '模型', exact: true }).click();
   await expect(section(page, '项目默认模型').getByRole('button', { name: '添加模型', exact: true })).toHaveCount(0);
   await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '管家', exact: true }).click();
-  await expect(section(page, '管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeDisabled();
+  await expect(section(page, '项目管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeDisabled();
   // 工作空间 › 项目绑定 › 项目设置 › opens this project's page.
   await goToSettings(page, '工作空间');
   const workDetail = settings(page).getByRole('region', { name: '工作空间详情', exact: true });
