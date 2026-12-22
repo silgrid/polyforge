@@ -93,6 +93,33 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const at = { cell: 'default', project: 'alpha' };
   assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part: 'other', text: 'x' })).status, 400);
   assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part: 'memory', text: 'x' })).status, 400);
+  const books: Record<string, Record<string, string>> = { alpha: {}, beta: {} };
+  const written: { project: string; role: string; text: string }[] = [];
+  services.handbook = {
+    read: async (pair: { project: string }, role: 'project' | 'ticket') =>
+      books[pair.project]![role] === undefined ? undefined : { text: books[pair.project]![role]!, updatedAt: '2026-12-22T00:00:00Z' },
+    write: async (pair: { project: string }, text: string, role: 'project' | 'ticket') => {
+      books[pair.project]![role] = text;
+      written.push({ project: pair.project, role, text });
+    },
+  } as unknown as typeof services.handbook;
+  const initial = await call('GET', '/api/butler/handbook?cell=default&project=alpha');
+  assert.equal(initial.status, 200);
+  assert.deepEqual([initial.body.memory, initial.body.ticketMemory], [{ text: '' }, { text: '' }]);
+  const savedProject = await call('PUT', '/api/butler/handbook', { ...at, part: 'memory', text: '项目管家规矩' });
+  assert.equal(savedProject.status, 200);
+  assert.equal(savedProject.body.memory.text, '项目管家规矩');
+  assert.equal(savedProject.body.ticketMemory.text, '');
+  const savedTicket = await call('PUT', '/api/butler/handbook', { ...at, part: 'ticketMemory', text: '票管家规矩' });
+  assert.equal(savedTicket.status, 200);
+  assert.equal(savedTicket.body.memory.text, '项目管家规矩');
+  assert.equal(savedTicket.body.ticketMemory.text, '票管家规矩');
+  assert.deepEqual(written, [
+    { project: 'alpha', role: 'project', text: '项目管家规矩' },
+    { project: 'alpha', role: 'ticket', text: '票管家规矩' },
+  ]);
+  const betaBook = await call('GET', '/api/butler/handbook?cell=default&project=beta');
+  assert.deepEqual([betaBook.body.memory, betaBook.body.ticketMemory], [{ text: '' }, { text: '' }]);
   for (const part of ['common', 'project', 'ticket']) {
     const saved = await call('PUT', '/api/butler/handbook', { ...at, part, text: `${part} 新规矩` });
     assert.equal(saved.status, 200);
@@ -102,6 +129,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
     assert.match(restored.body[part].text, new RegExp(`${part} 规矩正文`));
   }
   assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part: 'memory' })).status, 400);
+  assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part: 'ticketMemory' })).status, 400);
   const header = { lane: 'sample', steps: [{ id: 'work', run: 'session' }] };
   for (const h of [a, b]) await h.guard.open('wi_1', { project: 'alpha', header }, {});
   const engine = station.engine()!;

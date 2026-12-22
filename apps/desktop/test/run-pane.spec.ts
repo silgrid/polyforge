@@ -240,13 +240,19 @@ test('an analysis waiting for the owner is a 分析 card; its detail shows the c
     .toEqual([{ wi: 'wi_ana480', profile: 'default', workspace: '/fixture/work', action: 'confirm' }]);
 });
 
-test('手册: the project part and this host\'s three copies are edited; each copy goes back to the shipped one', async ({ page }) => {
+test('手册: both project books and this host\'s three copies are edited; each copy goes back to the shipped one', async ({ page }) => {
   await openPane(page);
   await pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('button', { name: '手册', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'polyforge 的管家手册' });
-  const text = dialog.getByRole('textbox', { name: '项目手册' });
-  await expect(text).toHaveValue(/发版前先过集成批次/);
-  await text.fill('# polyforge 项目手册\n门禁红先看是否偶发。');
+  const projectText = dialog.getByRole('textbox', { name: '项目手册 · 项目管家' });
+  await expect(projectText).toHaveValue(/发版前先过集成批次/);
+  await projectText.fill('# polyforge 项目手册\n门禁红先看是否偶发。');
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(dialog.getByRole('status')).toHaveText('已保存，下次管家进程拉起时生效（经交接换代）');
+  await dialog.getByRole('radio', { name: '项目手册 · 票管家' }).check();
+  const ticketText = dialog.getByRole('textbox', { name: '项目手册 · 票管家' });
+  await expect(ticketText).toHaveValue(/清理台账前先确认/);
+  await ticketText.fill('# polyforge 票管家项目手册\n清理前先列编号。');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog.getByRole('status')).toHaveText('已保存，下次管家进程拉起时生效（经交接换代）');
   for (const [label, factoryText] of [
@@ -264,6 +270,7 @@ test('手册: the project part and this host\'s three copies are edited; each co
   }
   expect((await writes(page)).flatMap(write => write.handbook ? [write.handbook] : [])).toEqual([
     { cell: 'default', project: 'polyforge', part: 'memory', text: '# polyforge 项目手册\n门禁红先看是否偶发。' },
+    { cell: 'default', project: 'polyforge', part: 'ticketMemory', text: '# polyforge 票管家项目手册\n清理前先列编号。' },
     { cell: 'default', project: 'polyforge', part: 'common', text: '# 通用手册\n改过的副本。' },
     { cell: 'default', project: 'polyforge', part: 'project', text: '# 项目管家手册\n改过的副本。' },
     { cell: 'default', project: 'polyforge', part: 'ticket', text: '# 票管家手册\n改过的副本。' },

@@ -54,10 +54,15 @@ export function butlerPages(services: StationServices, state: string): PageBindi
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
   }
   async function book(driver: ReturnType<typeof row>) {
-    const project = await services.handbook?.read(driver.pair);
-    const [common, projectButler, ticket] = await Promise.all(butlerHandbookParts.map(part => driver.source.handbook.read(part)));
+    const [memory, ticketMemory, parts] = await Promise.all([
+      services.handbook?.read(driver.pair, 'project'),
+      services.handbook?.read(driver.pair, 'ticket'),
+      Promise.all(butlerHandbookParts.map(part => driver.source.handbook.read(part))),
+    ]);
+    const [common, projectButler, ticket] = parts;
     const part = (text: string) => ({ text, modified: true, factoryUpdated: false });
-    return { memory: project ?? { text: '' }, common: part(common), project: part(projectButler), ticket: part(ticket) };
+    return { memory: memory ?? { text: '' }, ticketMemory: ticketMemory ?? { text: '' },
+      common: part(common), project: part(projectButler), ticket: part(ticket) };
   }
   return {
     'GET /api/butler': async call => {
@@ -80,9 +85,9 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     'PUT /api/butler/handbook': post(async ({ cell, project, text, part }) => {
       const driver = row(cell, project);
       if (typeof text !== 'string' || Buffer.byteLength(text) > maxHandbookBytes) throw new HttpError(400, '手册内容无效。');
-      if (part === 'memory') {
+      if (part === 'memory' || part === 'ticketMemory') {
         if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
-        await services.handbook.write(driver.pair, text);
+        await services.handbook.write(driver.pair, text, part === 'memory' ? 'project' : 'ticket');
       } else if (isButlerHandbookPart(part)) await driver.source.handbook.write(part, text);
       else throw new HttpError(400, '请选择要编辑的手册。');
       return book(driver);
