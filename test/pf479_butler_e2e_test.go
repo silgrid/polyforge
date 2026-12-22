@@ -451,6 +451,7 @@ func butlerMainLine(t *testing.T, harness string) {
 		h.waitTurn(t, "holding", 1, 30*time.Second)
 	}
 	reply := "照步骤的建议继续"
+	before := len(turnsOf(h.turns(t), "prompt"))
 	if code, body := h.call(t, "POST", "/api/inbox/ack", map[string]any{"id": q.ID, "reply": reply}); code != 200 {
 		t.Fatalf("POST answer: %d %v", code, body)
 	}
@@ -463,7 +464,6 @@ func butlerMainLine(t *testing.T, harness string) {
 			t.Fatalf("missing queued reply: %v %s", err, incoming)
 		}
 		time.Sleep(2 * time.Second)
-		before := len(turnsOf(h.turns(t), "prompt"))
 		_, dispatched := os.Stat(filepath.Join(dir, "logs", "fakepi-prompt-4.txt"))
 		if got := turnsOf(h.turns(t), "answer"); len(got) != 0 || len(turnsOf(h.turns(t), "prompt")) != before || !os.IsNotExist(dispatched) {
 			t.Fatalf("the answer reached the butler before its turn ended: %+v", got)

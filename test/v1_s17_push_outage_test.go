@@ -98,7 +98,7 @@ func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 		t.Fatalf("only %d successful rework premise checks, want %d", checked, len(holds)-1)
 	}
 	snap := d.watch(t, wi)
-	if snap.Execution.Steps["fix"].Status != "next" || snap.Execution.Steps["review"].Status != "done" || count("run.opened") != 1 || count("run.recovered") != 0 || count("step.ended") != 0 {
+	if snap.Execution.Steps["fix"].Status != "next" || snap.Execution.Steps["review"].Status != "accept" || count("run.opened") != 1 || count("run.recovered") != 0 || count("step.ended") != 0 {
 		t.Fatal("expected one uninterrupted fix/review run")
 	}
 }
