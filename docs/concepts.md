@@ -20,7 +20,9 @@ rewrite the copy inside a running capsule.
 ### Work item
 
 The unit of tracked work: a goal, a content body, a project, a status,
-and a human-readable slug such as `polyforge#140`. Filed with
+and a human-readable slug such as `polyforge#140`. Settled in conversation through the `ticket-talk` skill (聊票) — which asks
+the open choices with a recommended answer, writes the three-line brief and
+acceptance, and waits for the owner's 「可以跑」 — then filed with
 `pf file create`, submitted with `pf submit`, closed when its workflow
 run ends (a delivery lane's `merge` step lands it) or by a human's
 `pf wrap`. A work item with a bundle is
@@ -50,10 +52,18 @@ command and an observable result, what a small prototype settled, and
 only the questions that need a person — a conflict with a ruling, a
 product-behaviour change, deleting data or writing outward, credentials
 or permissions, or an unclear acceptance), and the daemon decides the
-ticket from it mechanically: ready, waiting on a person (who accepts the
-recommendations or answers), or, for a change of more than 20 files or
-3+ components, an independent review of the report's plan first. A
-ticket an AI started also waits for a maintainer's approval. A change of
+ticket from it mechanically — always into waiting on a person
+(`needs_owner`), never directly ready: the comment first gives three plain
+lines (what it does, why, what changes when it is done) and 「等你确认」,
+then the questions if any, and the owner confirms every recommendation
+(`pf file analysis confirm`) or answers to update the plan
+(`pf file analysis answer`, after which the update round waits for
+confirmation again). `pf submit` counts as confirmation too, used only
+when the owner says to run the ticket. For a change of more than 20 files
+or 3+ components an independent review of the report's plan runs first; a
+ticket an AI started also waits for a maintainer's approval. A lane that
+requires no acceptance (integrate, release) becomes ready when the lane is
+bound, with no analysis and nothing to confirm. A change of
 scope belongs in the ticket and a new analysis, not a silent change to a
 running step's brief.
 
