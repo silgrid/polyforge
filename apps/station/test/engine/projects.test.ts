@@ -448,12 +448,13 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const summary = Promise.withResolvers<void>();
   let held = 0;
-  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_run: false },
+  const { row, station, projects, prompts, client, logs, root } = await setup(t, ['pi:local/small'], false, { auto_run: false },
     { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   const scope = { hub: 'local', project: 'demo' };
   const oldId = row.view().sessionId!;
   assert.ok(oldId);
+  const migrateSession = t.mock.method(station.mailbox, 'migrateSession');
   t.after(async () => {
     summary.resolve();
   });
@@ -469,6 +470,10 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   const during = station.sessions.admit({ id: oldId, text: 'during switch', source: 'agent' });
   assert.equal(during instanceof Promise, false);
   assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
+  const pending = await station.mailbox.local({ kind: 'user' }).send({
+    to: `session:${oldId}`, text: 'pending before handover', scope,
+  });
+  assert.equal(pending.state, 'pending');
   assert.equal(row.view().sessionId, oldId);
   assert.equal(row.view().generation, 1);
   t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
@@ -479,16 +484,26 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   await setImmediate();
   assert.equal(prompts.length, 2);
   summary.resolve();
-  await t.waitFor(() => assert.equal(prompts.length, 3));
-  const batch = prompts[2]!;
-  assert.ok(batch.indexOf('上一代管家交接') >= 0);
-  assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
-  assert.match(batch, /SUMMARY_578/);
-  assert.doesNotMatch(batch, /OLD_REPLY_578|请简要记录本轮交接/);
-  for (const manual of manuals) assert.equal(batch.split(manual).length - 1, 1, manual);
+  await t.waitFor(() => assert.equal(prompts.length, 4));
+  const batch = prompts.find(prompt => prompt.includes('"kind":"wi.submitted"'))!;
+  assert.ok(batch);
+  const handoverAt = prompts.findIndex(prompt => prompt.includes('上一代管家交接'));
+  const batchAt = prompts.indexOf(batch);
+  assert.ok(handoverAt >= 0 && handoverAt <= batchAt);
+  if (handoverAt === batchAt) assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
+  const handoverPrompt = prompts[handoverAt]!;
+  assert.match(handoverPrompt, /SUMMARY_578/);
+  assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|请简要记录本轮交接/);
+  for (const manual of manuals) assert.equal(handoverPrompt.split(manual).length - 1, 1, manual);
   assert.equal(prompts.filter(prompt => prompt.includes('private mail')).length, 1);
+  assert.equal(prompts.filter(prompt => prompt.includes('pending before handover')).length, 1);
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
+  const newId = row.view().sessionId!;
+  assert.notEqual(newId, oldId);
+  assert.equal(migrateSession.mock.calls.some(call => call.arguments[1] === oldId), true);
+  const moved = readFileSync(join(root, 'mailbox', encodeURIComponent(`session:${newId}`) + '.jsonl'), 'utf8');
+  assert.match(moved, /pending before handover/);
   assert.ok(station.sessions.history({ kind: 'user' }, { id: oldId }).rows);
   await assert.rejects(station.sessions.resume({ kind: 'user' }, { id: oldId,
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'bound' } } }), /退役|项目管家/);
@@ -884,6 +899,10 @@ test('running-ticket mail stays out of the project migrate and resolves to the t
   const note = await station.mailbox.for({ kind: 'butler' }, scope).send(
     'butler:local/demo', 'butler:local/demo', { text: 'acceptance note', ref: { wi: 'wi_m' } });
   assert.equal((await station.mailbox.message(scope, note.id))?.to, `session:${ticketId}`);
+  const localReport = await station.mailbox.local({ kind: 'butler', address: `session:${ticketId}` }).send({
+    to: 'butler:local/demo', text: 'local ticket report', ref: { wi: 'wi_m' }, scope,
+  });
+  assert.equal((await station.mailbox.message(scope, localReport.id))?.to, `session:${projectId}`);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('butler:local/demo', { unread: true })).length, 0);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox(`session:${ticketId}`))
     .some(message => message.text === 'running ticket mail'), true);

@@ -289,8 +289,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         pendingHandover = summary;
         consumingHandover = false;
         await detach();
+        const replaced = id;
         id = undefined;
         await attach();
+        if (replaced) await station.mailbox.migrateSession(scope, replaced, wi).catch(onError);
       } catch (error) {
         if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
       }

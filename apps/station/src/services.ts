@@ -173,6 +173,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     network: scope => hubs.get(scope.hub)?.network(scope.project),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
+    ticketButlerSession(id) {
+      return service.store.sessions.get(id)?.butler?.wi !== undefined;
+    },
     resolveButler(scope, opts) {
       const wi = opts?.wi;
       const connection = hubs.get(scope.hub);

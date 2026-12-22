@@ -558,6 +558,59 @@ test('pending mail in a previous ticket butler session is re-resolved by ticket 
   assert.deepEqual(texts(newTicket), ['own', 'unowned']);
 });
 
+test('mail from a ticket butler stays project mail when the project butler is absent across migrate, migrateSession and inbox filters', async t => {
+  const maybeRows = (state: string, address: string) => {
+    try { return rows(state, address); } catch { return []; }
+  };
+  const projectId = idB;
+  const oldId = idA;
+  const ticketId = '2faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const newTicket = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
+  let projectUp = false;
+  const f = fixture(t, {
+    ticketOpen: (_scope, wi) => wi === 'wi_a',
+    resolveButler: (_scope, opts) => {
+      if (opts?.fromTicketButler) return projectUp ? `session:${projectId}` : undefined;
+      if (opts?.wi === 'wi_a') return `session:${ticketId}`;
+      return projectUp ? `session:${projectId}` : undefined;
+    },
+  });
+  const ticketBox = f.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
+  const sent = await ticketBox.send('butler:red/demo', 'butler:red/demo', { text: 'report', ref: { wi: 'wi_a' } });
+  const stored = await f.service.message(scope, sent.id);
+  assert.equal(stored?.to, 'butler:red/demo');
+  assert.equal((stored as unknown as { fromTicketButler?: boolean })?.fromTicketButler, true);
+  assert.equal((await ticketBox.inbox('butler:red/demo')).some(message => message.id === sent.id), false);
+  await assert.rejects(ticketBox.ack('butler:red/demo', sent.id), { code: 'AUTH-403' });
+  await f.service.migrate(scope, { session: ticketId, generation: 1 }, 'wi_a');
+  assert.equal(maybeRows(f.state, `session:${ticketId}`).some(row => row.id === sent.id), false);
+  assert.equal((await ticketBox.inbox('butler:red/demo', { unread: true })).some(message => message.id === sent.id), false);
+  projectUp = true;
+  await f.service.migrate(scope, { session: projectId, generation: 1 });
+  assert.equal(rows(f.state, `session:${projectId}`).some(row => row.id === sent.id), true);
+
+  const oldDispatch = { step: 'old', round: 1, session: oldId };
+  const projectDispatch = { step: 'project', round: 2, session: projectId, generation: 4 };
+  const g = fixture(t, {
+    ticketOpen: (_scope, wi) => wi === 'wi_a',
+    dispatchOf: id => id === oldId ? oldDispatch : id === projectId ? projectDispatch : undefined,
+    resolveButler: (_scope, opts) => {
+      if (opts?.fromTicketButler) return `session:${projectId}`;
+      if (opts?.wi === 'wi_a') return `session:${newTicket}`;
+      return `session:${projectId}`;
+    },
+  });
+  const oldTicketBox = g.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
+  const oldSent = await oldTicketBox.send('butler:red/demo', `session:${oldId}`, { text: 'old ticket report', ref: { wi: 'wi_a' } });
+  assert.deepEqual(rows(g.state, `session:${oldId}`).find(row => row.id === oldSent.id)?.toDispatch, oldDispatch);
+  await g.service.migrateSession(scope, oldId, 'wi_a');
+  assert.equal(maybeRows(g.state, `session:${newTicket}`).some(row => row.id === oldSent.id), false);
+  const moved = rows(g.state, `session:${projectId}`).find(row => row.id === oldSent.id);
+  assert.equal(moved?.text, 'old ticket report');
+  assert.deepEqual(moved?.toDispatch, { step: 'project', round: 2, session: projectId, generation: 4 });
+  assert.equal(moved?.toGeneration, 4);
+});
+
 test('migrate keeps open-ticket mail for its ticket butler and projects only closed or unanchored mail', async t => {
   const f = fixture(t, { ticketOpen: (_scope, wi) => wi === 'wi_open' });
   const from = 'butler:red/demo';
