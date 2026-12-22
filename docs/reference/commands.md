@@ -210,11 +210,12 @@ pf run check demo#7 build
 pf run decide demo#7 --expect build@1 --next review --why 'Build verified' --evidence e1
 ```
 
-Use the frozen project settings returned by `pf run show`. With
-`step.merge.by = "human"`, merge returns `waiting` until the person merges.
+Use the frozen project settings returned by `pf run show`; they are the
+ticket workflow's snapshot of project setting `workflows.<lane>.step.merge.*`.
+With `settings.step.merge.by = "human"`, merge returns `waiting` until the person merges.
 Only a merge commit with the verified head as second parent on the target
 counts; the result then reports `merged` with the repository's `commit`.
-With `step.merge.skip = true`, go from publish to wrap and record `published`
+With `settings.step.merge.skip = true`, go from publish to wrap and record `published`
 instead of landing. Otherwise merge the verified heads automatically;
 `base-moved` sends the ticket back to sync and verification. See
 [merge policy](workflow-contract.md#merge-policy).

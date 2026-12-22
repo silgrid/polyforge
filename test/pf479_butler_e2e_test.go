@@ -38,8 +38,10 @@ const butlerCell = "default"
 var butlerChains = map[string]map[string]any{
 	"pi": w079Models("pi:fixture/butler-model"),
 	// The butler follows the project default; steps keep fakepi.
-	"claude": {"models": []string{"claude:opus"}, "step": map[string]any{
-		"fix": w079Models("pi:fixture/butler-model"), "review": w079Models("pi:fixture/butler-model"),
+	"claude": {"models": []string{"claude:opus"}, "workflows": map[string]any{
+		vehicleLane: map[string]any{"step": map[string]any{
+			"fix": w079Models("pi:fixture/butler-model"), "review": w079Models("pi:fixture/butler-model"),
+		}},
 	}},
 }
 

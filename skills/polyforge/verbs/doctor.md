@@ -139,7 +139,9 @@ hub the execution plane is closed. Even on a machine whose every Cell is
 unbound, the station still starts.
 
 For stale step settings in AIHub project settings, compare
-`project.<name>.step.<id>` and `project.<name>.step.<id>.params.<key>` with the effective lane header.
+`project.<name>.workflows.<lane>.step.<id>` and
+`project.<name>.workflows.<lane>.step.<id>.params.<key>` with the effective lane header;
+a workflow not in the lane list makes every step it lists stale.
 An unknown step, undeclared parameter or placeholder first candidate is a
 warning. Correct the ID, declare the parameter in the lane header or remove
 its project value in Settings. A parameter value must be one line of at

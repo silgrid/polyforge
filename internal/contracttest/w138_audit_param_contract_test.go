@@ -9,7 +9,7 @@ func TestAuditParamDocs(t *testing.T) {
 	t.Run("the lane must declare audit and only the owner may disable it", func(t *testing.T) {
 		flat := w68Flat(t, "docs/reference/config.md")
 		for _, marker := range []string{
-			"`step.<id>.params` | String parameters keyed by names declared in the lane.",
+			"`workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane.",
 			"Only set a parameter the lane declares. For example, `audit` controls the planner's dependency audit where declared.",
 			"`pf override <id> --step <step-id> --param audit=off`",
 			"changes one ticket; it does not waive release checks.",

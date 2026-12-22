@@ -19,7 +19,7 @@ where to look in the repository's own rules.
 
 ### Model candidates
 
-Use the project's step settings in AIHub project settings for model choices.
+Use the project's workflow step settings (`workflows.<lane>.step.<id>`) in AIHub project settings for model choices.
 `pf submit --models` selects candidates at submission. `pf override` changes
 an individual work item, not the project defaults.
 

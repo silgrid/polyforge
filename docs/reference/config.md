@@ -174,10 +174,20 @@ keeps its last in-memory values.
 | `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The lane's ready-filing permission is still a repository rule. |
 | `butler.project.models` | Candidate chain for the project butler, falling back to project `models`, then `host.default_models`, then Pi. |
 | `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `butler.project.models`, then project `models`, `host.default_models`, and Pi. |
-| `step.<id>.models` | Candidate chain for the named session step. Use `verify` for develop and epic verification. |
-| `step.<id>.params` | String parameters keyed by names declared in the lane. |
-| `step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
-| `step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route. |
+| `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow. Use `verify` for develop and epic verification. |
+| `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane. |
+| `workflows.<lane>.step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
+| `workflows.<lane>.step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route. |
+
+Step settings are grouped by workflow name, then by step id; the same step id
+in two workflows has independent settings. The settings page omits empty
+`step` maps and workflow entries when saving. The old top-level `step` key is
+no longer accepted (`parseProjectSettings` rejects it at `settings.step`) and
+is not read or migrated. If an imported `config.toml` still carries legacy
+project step settings, validation refuses the whole legacy project settings
+object, so its `models`, `memory_policy`, `butler` and step settings are not
+imported. Set them all again on the project page, with step settings under
+`workflows.<lane>.step.<id>`.
 
 A project's `max_running` stays a project column changed with `PATCH
 /api/v1/projects/{id}`; every other project preference is this settings object.
@@ -197,7 +207,8 @@ shared model chains keep Antigravity for other uses and skip it for tasks.
 Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
 `gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
-candidates. A step uses its own AIHub project `step.<id>.models`, otherwise
+candidates. A step uses its own AIHub project
+`workflows.<lane>.step.<id>.models` for the ticket's workflow, otherwise
 the project's `models`, otherwise `host.default_models`. A project's butler
 uses `butler.project.models`, otherwise the project's `models`, otherwise
 `host.default_models`, otherwise the Pi default model. A ticket butler uses
@@ -227,7 +238,7 @@ a lowercase letter, followed by lowercase letters, digits or underscores,
 up to 64 characters. Each value is one line of at most 256 bytes in UTF-8. Empty strings are allowed, empty parameter tables are not. Use
 `pf override <wi>` to inspect values and sources. Use
 `pf override <wi> --step <id> --param <name>=<value>` to change one
-(for example `step.build.params = { pi_subagents = "off" }`),
+(for example `workflows.develop.step.build.params = { pi_subagents = "off" }`),
 `--clear-param <name>` to reveal the underlying value. Neither changes
 other tickets. The session receives the effective `PF_PARAM_<NAME>`.
 
@@ -249,18 +260,18 @@ refused at that dispatch.
 
 #### Merge and skip
 
-The project step settings are frozen on first claim. A re-claim or
+The ticket workflow's project step settings are frozen on first claim. A re-claim or
 `pf answer` keeps the snapshot. The station refuses a step setting with
 both `skip` and `by`, even when skip is false. A ticket cannot undo a
 project-level skip. A tool step is not a session whose skip can be toggled
 by `pf override`.
 
 In develop, the default is automatic merge of the verified head. With
-`step.merge.by = "human"`, wait for **Create a merge commit**: only a merge
+`workflows.develop.step.merge.by = "human"`, wait for **Create a merge commit**: only a merge
 commit lands a change. **Rebase and merge** and **Squash and merge** fail
 the verified second-parent check. A confirmed human merge, like an automatic
 one, is `landed` and enters the next integration batch. With
-`step.merge.skip = true` the butler goes from publish to wrap. The result
+`workflows.develop.step.merge.skip = true` the butler goes from publish to wrap. The result
 is `published`; an open PR never enters an integration batch. For micro
 and other lanes, consult the frozen lane's instructions and step IDs.
 See [merge policy](workflow-contract.md#merge-policy).

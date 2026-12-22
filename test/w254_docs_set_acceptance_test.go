@@ -618,7 +618,7 @@ func TestDocSetReferencePages(t *testing.T) {
 		{"the project connection", "| `hub` |"},
 		{"the models key", "| `models` |"},
 		{"task candidates", "`task.models`"},
-		{"step candidates", "`step.<id>.models`"},
+		{"step candidates", "`workflows.<lane>.step.<id>.models`"},
 		{"memory policy", "`memory_policy.record`, `memory_policy.skip`"},
 		{"section CAS", "compare the selected section's version (CAS)"},
 		{"private writes", "permissions `0600`"},

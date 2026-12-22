@@ -12,7 +12,7 @@ func TestParamsDocsRound2(t *testing.T) {
 		text := w68Flat(t, rel)
 		w78Has(t, rel, text,
 			"`workspace yaml` | This report name identifies the project step settings check in AIHub project settings; `skip` when AIHub is unreachable.",
-			"`project.<name>.step.<id>.params.<key>` with the effective lane header",
+			"`project.<name>.workflows.<lane>.step.<id>.params.<key>` with the effective lane header",
 			"An unknown step, undeclared parameter or placeholder first candidate is a warning.",
 			"declare the parameter in the lane header or remove its project value in Settings.",
 			"configured step keys are unchecked, not validated.",
