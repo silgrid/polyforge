@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { LaneHeader, LanePin } from '@polyforge/contract';
 import type { LaneSnapshot, Run } from '../guard/index.ts';
 import { git } from '../taskrepo/index.ts';
@@ -17,10 +18,29 @@ export function auditEnabled(run: Run, step: string) {
   return (settings.step?.[step]?.params?.audit ?? frozenLane(run.lane).header.params?.audit) !== 'off';
 }
 
-export async function heads(run: Run): Promise<Heads> {
+type Tree = { top: string; common: string };
+
+// A linked worktree shares the main clone's common git dir but has its own root; git tells us both.
+async function tree(dir: string): Promise<Tree | undefined> {
+  try {
+    const top = (await git(dir, 'rev-parse', '--show-toplevel')).trim();
+    const common = (await git(dir, 'rev-parse', '--git-common-dir')).trim();
+    return { top: resolve(dir, top), common: resolve(dir, common) };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function heads(run: Run, cwd?: string): Promise<Heads> {
+  const here = cwd ? await tree(resolve(cwd)) : undefined;
   const entries = await Promise.all(frozenLane(run.lane).repos.map(async ({ name, dir }) => {
-    const head = (await git(dir, 'rev-parse', 'HEAD')).trim();
-    return [name, { head, clean: !await git(dir, 'status', '--porcelain') }] as const;
+    let at = dir;
+    if (here) {
+      const main = await tree(dir);
+      if (main && main.top !== here.top && main.common === here.common) at = here.top;
+    }
+    const head = (await git(at, 'rev-parse', 'HEAD')).trim();
+    return [name, { head, clean: !await git(at, 'status', '--porcelain') }] as const;
   }));
   return Object.fromEntries(entries);
 }
