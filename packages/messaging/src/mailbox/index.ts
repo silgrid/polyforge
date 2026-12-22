@@ -35,8 +35,8 @@ export interface MailboxPorts {
   };
   network?(scope: Project): MailNetwork | undefined;
   projectOf(session: string, machine?: string): Project | undefined;
-  deliver(input: { id: string; text: string; sendId: string }): Promise<'queued' | void>;
-  admitMail?(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
+  deliver(input: { id: string; text: string; sendId: string; preface?: string }): Promise<'queued' | void>;
+  admitMail?(input: { address: LocalAddress; message: Message; onBoundary?: () => void; preface?: string }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
   validateReply?(input: { actor: LocalAddress; original: Message; target: LocalAddress }): Promise<void> | void;
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
@@ -196,6 +196,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     return next as Promise<T>;
   }
   const held = new Set<string>();
+  const isHeld = (address: LocalAddress) => held.has(address) || held.has(deliveryKey(address) ?? address);
   const claimed = new Set<string>();
   const waiting = new Map<string, () => void>();
 
@@ -257,7 +258,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
     return { outcome: 'failed', reason };
   }
-  async function attemptDelivery(address: LocalAddress, message: Message, onBoundary?: () => void): Promise<MailAdmitResult> {
+  async function attemptDelivery(address: LocalAddress, message: Message, onBoundary?: () => void, preface?: string): Promise<MailAdmitResult> {
     const current = store.status(address, message.id);
     if (current && current.state !== 'pending') return { outcome: current.state === 'delivered' ? 'accepted' : 'failed', reason: current.reason };
     if (message.notice || message.source === 'system') return { outcome: 'accepted' };
@@ -265,7 +266,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       return { outcome: 'failed', reason: 'not-tracked' };
     }
     if (claimed.has(message.id)) return { outcome: 'deferred', reason: 'in-flight', wait: false };
-    if (held.has(address) && !formalOwner(message)) {
+    if (isHeld(address) && !formalOwner(message)) {
       return { outcome: 'deferred', reason: 'dispatch-startup', wait: false };
     }
     if (await echoed?.({ address, message })) {
@@ -281,13 +282,14 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     claimed.add(message.id);
     let result: MailAdmitResult;
     try {
-      if (admitMail) result = await admitMail({ address, message, onBoundary });
+      const lead = preface && !formalOwner(message) ? preface : undefined;
+      if (admitMail) result = await admitMail({ address, message, onBoundary, ...(lead && { preface: lead }) });
       else {
         const id = concreteId(address);
         if (!id && memberOf(address)) result = { outcome: 'deferred', reason: 'member-not-started', wait: false };
         else if (!id) result = { outcome: 'failed', reason: 'not-a-session' };
         else {
-          const out = await deliver({ id, text: message.text, sendId: message.id });
+          const out = await deliver({ id, text: lead ? `${lead}\n${message.text}` : message.text, sendId: message.id, ...(lead && { preface: lead }) });
           result = out === 'queued' ? { outcome: 'accepted', queued: true } : { outcome: 'accepted' };
         }
       }
@@ -307,29 +309,30 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
     return result;
   }
-  function flush(address: LocalAddress, opts: { formal?: boolean; legacy?: boolean; onBoundary?: () => void } = {}) {
+  function flush(address: LocalAddress, opts: { formal?: boolean; legacy?: boolean; onBoundary?: () => void; preface?: string } = {}) {
     return serialized(address, async () => {
       for (const message of store.inbox(address)) {
         if (claimed.has(message.id) || message.notice || message.source === 'system') continue;
         if (opts.formal && !formalOwner(message)) continue;
-        if (held.has(address) && !message.notice && !(opts.formal && formalOwner(message))) continue;
+        if (isHeld(address) && !message.notice && !(opts.formal && formalOwner(message))) continue;
         const state = store.status(address, message.id)?.state ?? message.status;
         if (state !== undefined && state !== 'pending') continue;
         if (state === undefined) {
           if (!opts.legacy || message.read) continue;
         }
-        await attemptDelivery(address, message, opts.onBoundary);
+        await attemptDelivery(address, message, opts.onBoundary, opts.preface);
       }
     });
   }
   async function hold(id: string) { held.add(keyFor(id)); }
-  async function resume(id: string, kind: 'formal' | 'ordinary' = 'ordinary', onBoundary?: () => void) {
+  async function resume(id: string, kind: 'formal' | 'ordinary' = 'ordinary', onBoundary?: () => void, preface?: string) {
     const address = keyFor(id);
     if (kind === 'ordinary') {
       held.delete(address);
-      await flush(address, { legacy: true });
+      held.delete(`session:${sessionIDOf(id) ?? id}`);
+      await flush(address, { legacy: true, ...(preface && { preface }) });
     } else {
-      await flush(address, { formal: true, legacy: true, onBoundary });
+      await flush(address, { formal: true, legacy: true, onBoundary, ...(preface && { preface }) });
     }
   }
   async function takeForDispatch(id: string, dispatch: MailDispatch): Promise<Message | undefined> {
@@ -337,7 +340,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     return serialized(address, async () => {
       const candidates = store.inbox(address).filter(m => !m.notice && m.source !== 'system' && !m.read &&
         !claimed.has(m.id) && store.status(address, m.id)?.state === 'pending' &&
-        m.toDispatch !== undefined && sameDispatch(m.toDispatch, dispatch))
+        (m.toDispatch === undefined ? !formalOwner(m) : sameDispatch(m.toDispatch, dispatch)))
         .sort((a, b) => Number(formalOwner(b)) - Number(formalOwner(a)));
       const pick = candidates[0];
       if (!pick) return undefined;
@@ -352,6 +355,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     await serialized(address, async () => {
       for (const message of store.inbox(address)) {
         if (message.notice) continue;
+        if (!message.toDispatch && !formalOwner(message) && memberOf(address)?.kind === 'step' && store.status(address, message.id)?.state === 'pending') {
+          claimed.delete(message.id);
+          clearWaiting(address, message.id);
+          continue;
+        }
         if (dispatch ? (!message.toDispatch || !sameDispatch(message.toDispatch, dispatch))
           : (message.toDispatch?.session !== id && message.toDispatch?.session !== session && message.toDispatch?.session !== sessionIDOf(address))) continue;
         if (store.status(address, message.id)?.state !== 'pending') continue;
@@ -471,6 +479,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     if (invalidText(text)) throw new PfError('CORE-400', 'Invalid message text.');
     const fromKey = canonical(from);
     const ticketButler = ticketSender(fromKey, fromTicketButler);
+    const destMember = dest.startsWith('session:') ? memberOf(dest as LocalAddress) : undefined;
+    const workItem = destMember?.kind === 'butler' ? destMember.wi : ref?.wi;
     const resolvedDest = dest.startsWith('session:') ? targetKey(dest as LocalAddress) : dest;
     let { hub, project } = scope;
     let to = resolvedDest;
@@ -484,17 +494,16 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       const slash = resolvedDest.indexOf('/');
       hub = resolvedDest.slice('butler:'.length, slash);
       project = resolvedDest.slice(slash + 1);
-      const wi = ref?.wi;
-      const resolved = resolveButler?.({ hub, project }, { ...(wi ? { wi } : {}), from: fromKey, ...(ticketButler && { fromTicketButler: true }) }) ?? resolvedDest;
+      const resolved = resolveButler?.({ hub, project }, { ...(workItem ? { wi: workItem } : {}), from: fromKey, ...(ticketButler && { fromTicketButler: true }) }) ?? resolvedDest;
       to = targetKey(resolved as LocalAddress);
     }
     const base = { hub, project, from: fromKey, to, text, id, at, read: false, status: 'pending' as const,
-      ...(by && { by }), ...(ref && { ref }), ...(options && { options }) };
+      ...(by && { by }), ...(ref && { ref }), ...(options && { options }), ...(workItem && { workItem }) };
     const source = inferredSource(base as Message);
     const fromSession = dispatchId(fromKey);
     const fromDispatch = fromSession ? dispatchOf?.(fromSession) : undefined;
     const toSession = dispatchId(to as LocalAddress);
-    const stampTarget = !isStepAddress(fromKey);
+    const stampTarget = !isStepAddress(to);
     const toDispatch = stampTarget && toSession ? dispatchOf?.(toSession) : undefined;
     const msg: MarkedMessage = { ...base, source, ...(fromDispatch && { dispatch: fromDispatch }),
       ...(fromDispatch?.generation !== undefined && { generation: fromDispatch.generation }),
@@ -533,27 +542,13 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       async send(from, to, content) {
         check(from);
         if (principal.kind === 'step') {
-          const ownAddress = canonical(`session:${principal.session}` as LocalAddress);
-          const fromKey = canonical(from);
-          if (fromKey !== ownAddress && from !== `session:${principal.session}`) deny();
-          const { dest } = split(to);
-          const member = dest.startsWith('session:') || dest.startsWith('butler:') ? memberOf(dest as LocalAddress) : undefined;
-          const target = dest.startsWith('session:') || dest.startsWith('butler:') ? targetKey(dest as LocalAddress) : dest;
-          const concrete = target.startsWith('session:') ? concreteId(target as LocalAddress) : undefined;
-          const targetProject = concrete ? projectOf(concrete) : undefined;
-          const allowed = target === own || member?.kind === 'step' || member?.kind === 'butler';
-          if (!allowed || target === ownAddress || (targetProject && !sameProject(targetProject, scope))) deny();
+          if (from !== `session:${principal.session}` || to !== own) deny();
         } else if (principal.kind === 'butler') {
           if (from !== own) deny();
-          const { dest } = split(to);
-          if (dest.startsWith('session:')) {
-            const member = memberOf(dest as LocalAddress);
-            const routedTo = targetKey(dest as LocalAddress);
-            if (member?.kind !== 'step') {
-              const id = concreteId(routedTo) ?? routedTo.slice('session:'.length);
-              const target = projectOf(id);
-              if (!target || !sameProject(target, scope)) deny();
-            }
+          if (to.startsWith('session:')) {
+            const { dest, machine } = split(to);
+            const target = projectOf(dest.slice('session:'.length), machine);
+            if (!target || !sameProject(target, scope)) deny();
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
         const { id } = await send(scope, from, to, content, undefined, undefined, undefined, undefined,
@@ -596,7 +591,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const targetStorage = targetKey(rawStorage);
     let targetDispatch: MailDispatch | undefined;
     let targetGeneration: number | undefined;
-    const stepOrigin = isStepAddress(original.from);
+    const stepOrigin = isStepAddress(targetStorage);
     if (targetStorage.startsWith('session:') && !stepOrigin) {
       const targetId = dispatchId(targetStorage) ?? targetStorage.slice('session:'.length);
       const toSender = rawStorage === mailStorageAddress(String(original.from));
@@ -646,6 +641,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       }
       if (routed && localMachines(input.cell).includes(routed.machine)) input = { ...input, to: routed.dest };
     }
+    let targetFixed: ReturnType<typeof memberOf>;
     if (input.replyTo !== undefined) {
       const reply = await prepareReply(actor.address, input.replyTo);
       original = reply.original;
@@ -655,6 +651,10 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       if (input.to !== undefined && targetKey(targetAddress(input.to)) !== target) {
         throw new PfError('CORE-409', 'Reply target must be the original sender.');
       }
+      targetFixed = [original.from, original.to].map(value => {
+        const storage = mailStorageAddress(String(value));
+        return storage ? memberOf(canonical(storage)) : undefined;
+      }).find(member => member?.kind === 'butler');
     } else {
       if (input.to === undefined) throw new PfError('CORE-400', 'A recipient is required.');
       let raw = input.to;
@@ -662,9 +662,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       if (parsed?.kind === 'agent' && parsed.remote && localMachines(input.cell).includes(parsed.machine)) {
         raw = `agent:${parsed.id}@localhost`;
       }
-      target = targetKey(targetAddress(raw));
+      const fixedStorage = targetAddress(raw);
+      targetFixed = memberOf(fixedStorage);
+      target = targetKey(fixedStorage);
     }
-    const workItem = input.workItem ?? input.ref?.wi ?? original?.workItem;
+    const workItem = targetFixed?.kind === 'butler' ? targetFixed.wi : (input.workItem ?? input.ref?.wi ?? original?.workItem);
     const ticketButler = ticketSender(actor.address);
     if (target.startsWith('butler:')) {
       const slash = target.indexOf('/');
@@ -681,7 +683,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const step = input.step ?? input.ref?.step ?? original?.step;
     const targetSession = dispatchId(target);
     const freshDispatch = input.toDispatch ?? (targetSession ? dispatchOf?.(targetSession) : undefined);
-    const stepSender = actor.source === 'step' || isStepAddress(actor.address);
+    const stepSender = isStepAddress(target);
     const toDispatch = input.replyTo !== undefined ? targetDispatch : stepSender ? undefined : freshDispatch;
     const toGeneration = input.replyTo !== undefined ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
     const msg: MarkedMessage = {
@@ -834,8 +836,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
           if (store.status(address, message.id)?.state !== 'pending') continue;
           if (message.hub !== undefined && message.project !== undefined && !sameProject({ hub: message.hub, project: message.project }, scope)) continue;
           const member = memberOf(address);
-          const messageWi = message.workItem ?? message.ref?.wi;
-          if (member?.wi !== wi && messageWi !== wi) continue;
+          if (member?.wi !== wi && !(ticketSender(address) && (message.workItem ?? message.ref?.wi) === wi)) continue;
           await fail(address, message, reason);
         }
       });

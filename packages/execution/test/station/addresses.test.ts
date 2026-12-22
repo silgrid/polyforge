@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { canonicalAgentAddress } from '@polyforge/contract';
-import { Guard, Slots, type LaneSnapshot, type Members } from '../../src/guard/index.ts';
-import { directoryMembers, memberMailboxPort } from '../../src/station/connect.ts';
-import { ticketAddressBook } from '../../src/station/projects.ts';
+import { TokenRegistry } from '@polyforge/identity';
+import { Guard, Slots, type LaneSnapshot, type Members, type Run } from '../../src/guard/index.ts';
+import { cleanupEndedTicket, directoryExecution, directoryMembers, memberMailboxPort, mintStepToken, projectOfMember } from '../../src/station/connect.ts';
+import { ticketAddressBook, ticketPreface } from '../../src/addressbook.ts';
 
 const fixedA = '0faf1898-ea66-41bb-8a09-6fa48381bdee';
 const fixedB = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
@@ -42,6 +43,7 @@ test('member mailbox port maps fixed step and butler addresses to current, woken
   const port = memberMailboxPort({
     runs: () => [run as never],
     members: () => members,
+    startedStep: (_wi, session) => session === sesA ? 'alpha' : session === sesB2 ? 'beta' : undefined,
     butlerSession: () => butler,
     logicalButler: project => `butler:red/${project}`,
   });
@@ -62,6 +64,10 @@ test('member mailbox port maps fixed step and butler addresses to current, woken
   const reworked = port.resolve!(`session:${fixedB}`);
   assert.deepEqual(reworked, { kind: 'step', wi: 'w', session: `session:${sesB2}` });
   assert.equal(reworked?.kind === 'step' && reworked.session, `session:${sesB2}`);
+  run = { ...run, step: '', session: undefined as unknown as string, status: 'active' };
+  assert.equal(port.fixedStep!(sesA), `session:${fixedA}`);
+  assert.equal(port.fixedStep!(sesB2), `session:${fixedB}`);
+  run = { ...run, step: 'beta', session: sesB2 };
   members = { agents: { alpha: fixedC, beta: fixedB }, butler: fixedButler, woken: {} };
   assert.equal(port.resolve!(`session:${fixedA}`), undefined);
   assert.deepEqual(port.resolve!(`session:${fixedC}`), { kind: 'step', wi: 'w', session: undefined });
@@ -106,4 +112,61 @@ test('the ticket butler opening booking lists every member step and the butler f
   ]) assert.ok(book.includes(line), `missing line: ${line}\n${book}`);
   assert.ok(book.indexOf('| alpha |') < book.indexOf('| beta |'));
   assert.ok(book.indexOf('| gamma |') < book.indexOf('| butler |'));
+});
+
+test('directoryExecution carries the member file and cleanupEndedTicket expires only ended runs', async () => {
+  const members: Members = { agents: { alpha: fixedA, beta: fixedB }, butler: fixedButler, woken: {} };
+  const run: Run = { wi: 'w', lane, status: 'done', step: 'alpha', round: 2, session: sesA, awaiting: null, seq: 2, rework: 0, settings: {} };
+  const entry = directoryExecution(run, 'red', '/w', [{ seq: 1, change: { kind: 'run.opened' } }], members);
+  assert.equal(entry.cell, 'red');
+  assert.equal(entry.workspace, '/w');
+  assert.deepEqual(entry.members, { agents: members.agents, butler: fixedButler, woken: {} });
+  const calls: [string, string][] = [];
+  const mailbox = { async expireTicket(scope: { project?: string }, wi: string) { calls.push([scope.project ?? '', wi]); } } as never;
+  const log = () => {};
+  cleanupEndedTicket(mailbox, 'red', { ...run, status: 'done' }, log);
+  cleanupEndedTicket(mailbox, 'red', { ...run, status: 'fail' }, log);
+  cleanupEndedTicket(mailbox, 'red', { ...run, status: 'active' }, log);
+  cleanupEndedTicket(mailbox, 'red', { wi: 'w', removed: true }, log);
+  await Promise.resolve();
+  assert.deepEqual(calls, [['demo', 'w'], ['demo', 'w']]);
+});
+
+test('ticketPreface includes the address book only for the ticket butler', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-preface-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const guard = makeGuard(root);
+  await guard.open('w', lane, {});
+  const laneDir = join(root, 'w', 'lane');
+  mkdirSync(laneDir, { recursive: true });
+  writeFileSync(join(laneDir, 'alpha.md'), '# Review：独立判断\n');
+  writeFileSync(join(laneDir, 'beta.md'), 'beta body\n');
+  const members = guard.members('w');
+  const preface = ticketPreface({ handbooks: '通用手册', context: 'cli context', ticket: true, guard, root, wi: 'w' });
+  for (const part of ['通用手册', 'cli context', '## 地址簿', canonicalAgentAddress(members.agents.alpha!), canonicalAgentAddress(members.butler)]) {
+    assert.ok(preface.includes(part), `missing ${part}`);
+  }
+  const projectPreface = ticketPreface({ handbooks: '通用手册', context: 'cli context', ticket: false, guard, root });
+  assert.equal(projectPreface, '通用手册\n\ncli context');
+});
+
+test('projectOfMember maps fixed step, ticket butler and woken session ids to their project', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-projectof-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const guard = makeGuard(root);
+  await guard.open('w', lane, {});
+  await guard.setWoken('w', 'beta', { session: sesB });
+  const members = guard.members('w');
+  assert.equal(projectOfMember(guard, members.agents.alpha!), 'demo');
+  assert.equal(projectOfMember(guard, members.butler), 'demo');
+  assert.equal(projectOfMember(guard, sesB), 'demo');
+  assert.equal(projectOfMember(guard, 'unknown'), undefined);
+});
+
+test('mintStepToken always issues a step credential with ledger round zero', () => {
+  const tokens = new TokenRegistry();
+  const token = mintStepToken(tokens, { cell: 'red', wi: 'w', step: 'alpha', spawnN: 3, project: 'demo' });
+  const claims = tokens.resolve(`Bearer ${token}`);
+  assert.equal(claims?.step, 'alpha');
+  assert.equal(claims?.round, 0);
 });

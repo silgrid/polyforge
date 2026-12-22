@@ -192,51 +192,31 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
     const ticketKey = `${key}\0${execution.wi}`;
     if (!openByTicket.has(ticketKey)) openByTicket.set(ticketKey, execution);
     const memberFile = execution.members;
-    if (memberFile && Object.keys(memberFile.agents).length) {
-      for (const [step, fixedId] of Object.entries(memberFile.agents)) {
-        let address;
-        try { address = canonicalAgentAddress(fixedId); } catch { continue; }
-        const current = execution.step === step && execution.session ? execution.session : undefined;
-        const woken = current === undefined ? memberFile.woken?.[step] : undefined;
-        const sessionId = current ?? woken?.session;
-        const session = sessionId ? byId.get(sessionId) : undefined;
-        const model = (current ? execution.model : undefined) ?? session?.model;
-        const state = current ? (execution.state ?? (execution.status === 'active' ? 'running' : execution.status))
-          : woken ? (woken.live === false ? 'idle' : 'running') : 'idle';
-        const member: Member = {
-          address, role: 'step', channel,
-          member: step,
-          ...(session?.title && { title: session.title }),
-          workspace: session?.workspace ? cleanPath(session.workspace) : workspace,
-          harness: session?.harness ?? execution.harness ?? 'pi',
-          ...(model && { model }),
-          state,
-          scope: { cell: execution.cell, project: execution.project, wi: execution.wi, anchor },
-          ...(sessionId && { dispatch: { step, round: current ? execution.round ?? 0 : 0, session: sessionId } }),
-        };
-        ticketRows.push({ member, lookup: false });
-        if (sessionId) stepSessions.add(sessionId);
-      }
-      continue;
+    if (!memberFile) continue;
+    for (const [step, fixedId] of Object.entries(memberFile.agents)) {
+      let address;
+      try { address = canonicalAgentAddress(fixedId); } catch { continue; }
+      const current = execution.step === step && execution.session ? execution.session : undefined;
+      const woken = current === undefined ? memberFile.woken?.[step] : undefined;
+      const sessionId = current ?? woken?.session;
+      const session = sessionId ? byId.get(sessionId) : undefined;
+      const model = (current ? execution.model : undefined) ?? session?.model;
+      const state = current ? (execution.state ?? (execution.status === 'active' ? 'running' : execution.status))
+        : woken ? (woken.live === false ? 'idle' : 'running') : 'idle';
+      const member: Member = {
+        address, role: 'step', channel,
+        member: step,
+        ...(session?.title && { title: session.title }),
+        workspace: session?.workspace ? cleanPath(session.workspace) : workspace,
+        harness: session?.harness ?? execution.harness ?? 'pi',
+        ...(model && { model }),
+        state,
+        scope: { cell: execution.cell, project: execution.project, wi: execution.wi, anchor },
+        ...(sessionId && { dispatch: { step, round: current ? execution.round ?? 0 : 0, session: sessionId } }),
+      };
+      ticketRows.push({ member, lookup: false });
+      if (sessionId) stepSessions.add(sessionId);
     }
-    if (!execution.step || !execution.session) continue;
-    const session = byId.get(execution.session);
-    let address;
-    try { address = canonicalAgentAddress(execution.session); } catch { continue; }
-    const model = execution.model ?? session?.model;
-    const member: Member = {
-      address, role: 'step', channel,
-      member: execution.step,
-      ...(session?.title && { title: session.title }),
-      workspace: session?.workspace ? cleanPath(session.workspace) : workspace,
-      harness: session?.harness ?? execution.harness ?? 'pi',
-      ...(model && { model }),
-      state: execution.state ?? (execution.status === 'active' ? 'running' : execution.status),
-      scope: { cell: execution.cell, project: execution.project, wi: execution.wi, anchor },
-      dispatch: { step: execution.step, round: execution.round ?? 0, session: execution.session },
-    };
-    ticketRows.push({ member, lookup: false });
-    stepSessions.add(execution.session);
   }
   const stepAddresses = new Set(ticketRows.filter(row => row.member.role === 'step').map(row => row.member.address));
 
@@ -403,6 +383,10 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
     if (channel === undefined && actor.kind === 'step') {
       const own = rows.find(row => row.member.role === 'step' && row.member.dispatch?.session === actor.id &&
         row.member.scope.project === actor.project && (actor.cell === undefined || row.member.scope.cell === actor.cell));
+      if (own) channel = own.member.channel;
+    } else if (channel === undefined && actor.kind === 'butler' && actor.wi !== undefined) {
+      const own = rows.find(row => row.member.scope.cell === actor.cell && row.member.scope.project === actor.project &&
+        row.member.scope.wi === actor.wi);
       if (own) channel = own.member.channel;
     }
     if (channel !== undefined && !rows.some(row => row.member.channel === channel)) {
