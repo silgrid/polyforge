@@ -634,3 +634,80 @@ test('dispatch with --resume promotes an awake member and resumes a sleeping wok
     kind: 'step.started', step: 'gamma', session: 'w2', model: 'antigravity:gemini-4-neon-low',
   });
 });
+
+test('dispatch on a parked or unopened ticket does not take a slot', async t => {
+  const w = wakeWorld(t);
+  recorder(w);
+  await w.start();
+  w.guard.slots.setMax('job', 1);
+  await w.tools.pause(w.wi);
+  assert.equal(w.guard.slots.snapshot().job, 0);
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta' }));
+  assert.equal(w.guard.slots.snapshot().job, 0);
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'step', wi: 'W9', step: 'beta' }), /Run not open/);
+  assert.equal(w.guard.slots.snapshot().job, 0);
+  await w.guard.slots.acquire('job', 'test/other', AbortSignal.timeout(1000));
+  w.guard.slots.release('job', 'test/other');
+});
+
+test('an aborted start in the slot queue leaves no waiter and takes no slot', async t => {
+  const w = wakeWorld(t);
+  recorder(w);
+  const slots = w.guard.slots;
+  slots.setMax('job', 1);
+  await slots.acquire('job', 'test/other');
+  const controller = new AbortController();
+  const pending = w.tools.call(w.owner, '/run/start', { wi: w.wi }, controller.signal);
+  await tick(5);
+  assert.deepEqual(slots.waitingJobs('test'), [w.wi]);
+  controller.abort(new Error('gone'));
+  await assert.rejects(pending, /gone/);
+  assert.deepEqual(slots.waitingJobs('test'), []);
+  slots.release('job', 'test/other');
+  await tick(5);
+  assert.equal(slots.snapshot().job, 0);
+  assert.equal(w.guard.list().length, 0);
+});
+
+test('stop racing a failing brief still stops the other awake members', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'alpha', from: 'butler' });
+  let entered = false;
+  let fail!: (error: Error) => void;
+  w.options.sessions!.deliver = () => { entered = true; return new Promise((_, reject) => { fail = reject; }); };
+  const start = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta' });
+  assert.equal(await until(() => entered), true);
+  let open!: () => void;
+  const held = w.guard.withStep(w.wi, 'w1', () => new Promise<void>(resolve => { open = resolve; }));
+  await tick(5);
+  fail(new Error('boom'));
+  await tick(5);
+  const stop = w.tools.call(w.owner, '/run/stop', { wi: w.wi });
+  await tick(10);
+  open();
+  await held;
+  const stopped = await Promise.race([stop, tick(500).then(() => 'HANG' as const)]);
+  assert.notEqual(stopped, 'HANG');
+  assert.equal(w.guard.members(w.wi).woken.alpha?.live, false);
+  assert.ok(rec.stops.includes('w1'));
+  await assert.rejects(start, /boom/);
+});
+
+test('resumed wake keeps the model recorded when the step was first woken', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  assert.equal(w.guard.members(w.wi).woken.beta?.model, 'claude:model-b');
+  await w.tools.ended('w1', 'ended_without_result');
+  await w.guard.settings(w.wi, run => ({
+    settings: { ...run.settings, step: { beta: { models: ['pi:vendor/new'] } } }, result: 0,
+  }));
+  const again = await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  assert.equal(again.state, 'started');
+  assert.equal(again.session, 'w1');
+  assert.equal(rec.resumes.length, 1);
+  assert.equal(w.guard.members(w.wi).woken.beta?.model, 'claude:model-b');
+});

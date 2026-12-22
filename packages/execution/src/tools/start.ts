@@ -208,7 +208,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (!wi || wi === '.' || wi === '..' || wi.includes('/')) throw new Error('Invalid work item');
     const open = guard.list().find(r => r.wi === wi);
     if (open && open.status !== 'active' && !returnedToDraft(open)) return open as Run & { lane: Snapshot };
-    await acquireSlot(wi, signal);
+    await (open?.status === 'active' ? acquireSlot(wi, signal) : guard.slots.acquire('job', key(wi), signal));
     if (open && returnedToDraft(open)) {
       try {
         return await guard.reclaim(wi, async run => {
@@ -314,14 +314,15 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
     if (session) {
       await close(session, 'stopped');
-      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped' });
+      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped' })
+        .catch(error => { if (guard.get(wi).session === session) throw error; });
     }
     await guard.stopAll(wi, 'stopped');
     return guard.get(wi);
   }
   async function step(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
-    await acquireSlot(input.wi, signal);
+    if (guard.get(input.wi).status === 'active') await acquireSlot(input.wi, signal);
     return stepQueue(input.wi, input.step, () => runStep(input, p, signal));
   }
   function modelOf(run: Run, step: string) {
