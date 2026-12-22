@@ -197,7 +197,7 @@ test('a Cell model credential source write is no settings kind', async context =
 test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
   const { cwd, service, trace, station, configDir } = await setup(context);
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
-  station.hub('GET', '/api/v1/projects/docs', ok({ id: 'docs', name: 'docs', status: 'active', settings: { step: { collect: { models: ['pi:fixture/swift:high'] } } }, settings_rev: 1 }));
+  station.hub('GET', '/api/v1/projects/docs', ok({ id: 'docs', name: 'docs', status: 'active', settings: { workflows: { integrate: { step: { collect: { models: ['pi:fixture/swift:high'] } } }, other: { step: { collect: { models: ['pi:fixture/other:high'] } } } } }, settings_rev: 1 }));
   await initializeWorkspace(join(import.meta.dirname, '../../../../workflows'), cwd);
   await mkdir(join(cwd, '.polyforge/workflows/broken'), { recursive: true });
   await writeFile(join(cwd, '.polyforge/workflows/broken/LANE.md'), 'not a lane');

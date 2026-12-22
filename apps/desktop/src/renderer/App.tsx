@@ -309,7 +309,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
             revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
-            onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'steps' })}
+            onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'workflows', ...(target.workflow ? { workflow: target.workflow } : {}) })}
             updateComposer={connection ? (sessionId, update) => updateSessionComposer(connection.key, sessionId, update) : undefined}
             renderSession={(session, _copyId, onBusy, statusTick) => connection && <WorkflowSessionSlot transport={transport} connection={connection} session={session} composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} statusTick={statusTick} onBusy={onBusy}

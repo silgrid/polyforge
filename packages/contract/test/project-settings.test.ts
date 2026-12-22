@@ -8,9 +8,13 @@ const sample: ProjectSettings = {
   memory_policy: { record: ['决定'], skip: [] },
   butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }],
     project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } },
-  step: {
-    build: { models: ['pi:build-model'], params: { mode: 'strict' }, skip: false },
-    merge: { by: 'human' },
+  workflows: {
+    develop: {
+      step: {
+        build: { models: ['pi:build-model'], params: { mode: 'strict' }, skip: false },
+        merge: { by: 'human' },
+      },
+    },
   },
 };
 
@@ -34,7 +38,7 @@ test('project settings accept the closed settings shape without a hub binding', 
 test('project settings reject unknown keys and any hub binding', () => {
   assert.throws(() => parseProjectSettings({ hub: 'demo' }), (error: Error & { key?: string }) => {
     assert.equal(error.key, 'settings.hub');
-    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: models, task, memory_policy, butler, step\)/);
+    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: models, task, memory_policy, butler, workflows\)/);
     return true;
   });
   refuses({ models: ['pi:demo'], extra: true }, 'settings.extra');
@@ -92,13 +96,32 @@ test('project settings validate butler filing rules and step fields', () => {
   refuses({ butler: { ticket: { models: ['pi:a'] }, project: { models: ['pi:a'], extra: true } } }, 'settings.butler.project.extra');
   assert.deepEqual(parseProjectSettings({ butler: { project: { models: ['pi:project'] }, ticket: { models: [] } } }),
     { butler: { project: { models: ['pi:project'] }, ticket: { models: [] } } });
-  assert.deepEqual(parseProjectSettings({ step: {} }).step, {});
-  refuses({ step: { ' ': {} } }, 'settings.step. ');
-  refuses({ step: { build: {} } }, 'settings.step.build');
-  refuses({ step: { build: { skip: true, by: 'human' } } }, 'settings.step.build');
-  refuses({ step: { build: { params: {} } } }, 'settings.step.build.params');
-  refuses({ step: { build: { params: { '2bad': 'x' } } } }, 'settings.step.build.params.2bad');
-  refuses({ step: { build: { params: { ok: 'a\nb' } } } }, 'settings.step.build.params.ok');
-  refuses({ step: { build: { params: { ok: 'x'.repeat(257) } } } }, 'settings.step.build.params.ok');
-  refuses({ step: { build: { by: 'robot' } } }, 'settings.step.build.by');
+  assert.deepEqual(parseProjectSettings({ workflows: {} }).workflows, {});
+  assert.deepEqual(parseProjectSettings({ workflows: { develop: {} } }).workflows, { develop: {} });
+  assert.deepEqual(parseProjectSettings({ workflows: { develop: { step: {} } } }).workflows, { develop: { step: {} } });
+  refuses({ workflows: 'develop' }, 'settings.workflows');
+  refuses({ workflows: { ' ': {} } }, 'settings.workflows. ');
+  refuses({ workflows: { develop: { extra: true } } }, 'settings.workflows.develop.extra');
+  refuses({ workflows: { develop: { step: { ' ': {} } } } }, 'settings.workflows.develop.step. ');
+  refuses({ workflows: { develop: { step: { build: {} } } } }, 'settings.workflows.develop.step.build');
+  refuses({ workflows: { develop: { step: { build: { skip: true, by: 'human' } } } } }, 'settings.workflows.develop.step.build');
+  refuses({ workflows: { develop: { step: { build: { params: {} } } } } }, 'settings.workflows.develop.step.build.params');
+  refuses({ workflows: { develop: { step: { build: { params: { '2bad': 'x' } } } } } }, 'settings.workflows.develop.step.build.params.2bad');
+  refuses({ workflows: { develop: { step: { build: { params: { ok: 'a\nb' } } } } } }, 'settings.workflows.develop.step.build.params.ok');
+  refuses({ workflows: { develop: { step: { build: { params: { ok: 'x'.repeat(257) } } } } } }, 'settings.workflows.develop.step.build.params.ok');
+  refuses({ workflows: { develop: { step: { build: { by: 'robot' } } } } }, 'settings.workflows.develop.step.build.by');
+});
+
+test('project settings reject the old top-level step key and keep same-named steps in workflows apart', () => {
+  assert.throws(() => parseProjectSettings({ step: {} }), (error: Error & { key?: string }) => {
+    assert.equal(error.key, 'settings.step');
+    assert.match(error.message, /Invalid project settings: settings\.step \(allowed: models, task, memory_policy, butler, workflows\)/);
+    return true;
+  });
+  const two = parseProjectSettings({ workflows: {
+    develop: { step: { build: { skip: true } } },
+    ship: { step: { build: { by: 'human' } } },
+  } });
+  assert.equal(two.workflows?.develop?.step?.build?.skip, true);
+  assert.equal(two.workflows?.ship?.step?.build?.by, 'human');
 });

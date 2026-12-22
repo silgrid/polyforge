@@ -4,7 +4,12 @@ import type { ProjectSettings, StepSettings } from '@polyforge/settings';
 import { paramValueProblem } from './param.ts';
 import { projectModels } from './workspace-settings.ts';
 
-type Project = Pick<ProjectSettings, 'models' | 'step' | 'memory_policy'>;
+export type FrozenSettings = {
+  models?: string[];
+  step?: Record<string, StepSettings>;
+  memory_policy?: ProjectSettings['memory_policy'];
+};
+type Project = FrozenSettings;
 type Overlay = { models?: string[]; models_by?: string; skip?: boolean; skip_by?: string; params?: Record<string, { value: string; by: string }> };
 type Settings = Project & { overrides?: Record<string, Overlay>; base?: Record<string, StepSettings> };
 type Step = { id: string; run: string; brief?: string };
@@ -14,8 +19,9 @@ type Run = {
   lane: { header: { steps: readonly Step[]; params?: Record<string, string> } };
 };
 
-export function freezeSettings(project: Partial<ProjectSettings>, defaultModels?: string[]): Project {
-  const { step, memory_policy } = project;
+export function freezeSettings(project: Partial<ProjectSettings>, lane: string, defaultModels?: string[]): FrozenSettings {
+  const step = project.workflows?.[lane]?.step;
+  const { memory_policy } = project;
   const models = projectModels(project, defaultModels);
   return structuredClone({ ...(models && { models }), ...(step && { step }), ...(memory_policy && { memory_policy }) });
 }

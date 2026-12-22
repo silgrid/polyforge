@@ -25,18 +25,18 @@ async function settingsEnv(host: string, settings: Record<string, unknown>, lane
 }
 
 test('a valid step model and host default pass', T, async () => {
-  const m = await settingsEnv('default_models = ["pi:covered"]', { step: { fix: { models: ['pi:covered'] } } }, 'steps:\n  - { id: fix }\n');
+  const m = await settingsEnv('default_models = ["pi:covered"]', { workflows: { autopilot: { step: { fix: { models: ['pi:covered'] } } } } }, 'steps:\n  - { id: fix }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(status, 'pass', detail);
   assert.ok(!detail.includes('retired'), detail);
 });
 
 test('TestW78DoctorNamesAnUndeclaredParam', T, async () => {
-  const m = await settingsEnv('', { step: { fix: { params: { nope: 'x' } }, gate: { models: ['pi:c'] } } }, 'steps:\n  - { id: fix }\n');
+  const m = await settingsEnv('', { workflows: { autopilot: { step: { fix: { params: { nope: 'x' } }, gate: { models: ['pi:c'] } } } } }, 'steps:\n  - { id: fix }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(status, 'warn');
-  assert.ok(detail.includes('1 param value(s) set a param no lane of the set declares for its step') && detail.includes('project.polyforge.step.fix.params.nope'), detail);
-  assert.ok(detail.includes('1 stale key(s) name no step of an installed lane') && detail.includes('project.polyforge.step.gate'), detail);
+  assert.ok(detail.includes('1 param value(s) set a param no lane of the set declares for its step') && detail.includes('project.polyforge.workflows.autopilot.step.fix.params.nope'), detail);
+  assert.ok(detail.includes('1 stale key(s) name no step of an installed lane') && detail.includes('project.polyforge.workflows.autopilot.step.gate'), detail);
 });
 
 test('doctor warns on placeholder first candidates unless workspace models override them', T, async () => {
@@ -52,18 +52,18 @@ test('doctor warns on placeholder first candidates unless workspace models overr
 
 test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
   const lanes = 'steps:\n  - { id: fix }\n';
-  const bad = await settingsEnv('', { step: { fix: { models: ['claude-opus-5-5'] } } }, lanes);
+  const bad = await settingsEnv('', { workflows: { autopilot: { step: { fix: { models: ['claude-opus-5-5'] } } } } }, lanes);
   let row = find((await doctorJSON(bad.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'fail');
   assert.match(row.detail, /invalid project settings/);
-  const bad2 = await settingsEnv('', { step: { fix: { harness: 'claude', models: ['claude:claude-opus-5-5'] } } }, lanes);
+  const bad2 = await settingsEnv('', { workflows: { autopilot: { step: { fix: { harness: 'claude', models: ['claude:claude-opus-5-5'] } } } } }, lanes);
   row = find((await doctorJSON(bad2.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'fail');
   assert.match(row.detail, /invalid project settings/);
-  const good = await settingsEnv('', { step: { fix: { models: ['claude:claude-opus-5-5', 'pi:prov/m'] } } }, lanes);
+  const good = await settingsEnv('', { workflows: { autopilot: { step: { fix: { models: ['claude:claude-opus-5-5', 'pi:prov/m'] } } } } }, lanes);
   row = find((await doctorJSON(good.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'pass', row.detail);
-  const invalid = await settingsEnv('', { step: { fix: { models: ['claude-opus-5-5'] } } }, lanes);
+  const invalid = await settingsEnv('', { workflows: { autopilot: { step: { fix: { models: ['claude-opus-5-5'] } } } } }, lanes);
   row = find((await doctorJSON(invalid.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'fail');
   assert.match(row.detail, /invalid project settings/);
@@ -86,7 +86,7 @@ test('doctor warns when an imported project settings file still waits for the ma
 });
 
 test('TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet', T, async () => {
-  const m = await settingsEnv('', { step: { fix: { models: ['pi:b'] }, draft: { models: ['pi:d'] }, gate: { models: ['pi:c'] } } }, 'steps:\n  - { id: fix }\n');
+  const m = await settingsEnv('', { workflows: { autopilot: { step: { fix: { models: ['pi:b'] }, gate: { models: ['pi:c'] } } }, notes: { step: { draft: { models: ['pi:d'] } } } } }, 'steps:\n  - { id: fix }\n');
   const ws = m.ws.polyforge!;
   const notes = join(ws, '.polyforge', 'workflows', 'notes');
   mkdirSync(join(notes, 'steps'), { recursive: true });
@@ -94,7 +94,7 @@ test('TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet', T, async () => {
   writeFileSync(join(notes, 'steps', 'draft.md'), '---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n');
   let row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'warn');
-  assert.ok(row.detail.includes('1 stale key(s)') && row.detail.includes('project.polyforge.step.gate') && !row.detail.includes('project.polyforge.step.draft'), row.detail);
+  assert.ok(row.detail.includes('1 stale key(s)') && row.detail.includes('project.polyforge.workflows.autopilot.step.gate') && !row.detail.includes('project.polyforge.workflows.notes.step.draft'), row.detail);
   const root = join(ws, '.polyforge', 'workflows');
   rmSync(root, { recursive: true, force: true });
   writeFileSync(root, 'not a directory\n');
@@ -165,7 +165,7 @@ test('TestDoctorConfigFailuresPointAtExtending', T, async (tt) => {
     let row = find((await doctorJSON(m.env)).doc, 'config');
     assert.equal(row.status, 'fail');
     assert.ok(row.detail.includes(hint), row.detail);
-    const valid = await settingsEnv('', { step: { fix: { models: ['pi:b'] } } }, 'steps:\n  - { id: fix }\n');
+    const valid = await settingsEnv('', { workflows: { autopilot: { step: { fix: { models: ['pi:b'] } } } } }, 'steps:\n  - { id: fix }\n');
     row = find((await doctorJSON(valid.env)).doc, 'workspace yaml');
     assert.equal(row.status, 'pass');
     assert.ok(!row.detail.includes(hint));

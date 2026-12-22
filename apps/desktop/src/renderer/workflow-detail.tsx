@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
 import { LaneGraph, isBuiltin, laneBody, runText, shortHash, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
@@ -14,28 +14,35 @@ export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
   return versionText(label);
 }
 /** Reads this host's real model configuration for the selected workspace and project; unknown is not invented. */
-export function useWorkflowModels(workspace: string | undefined, project: string, revision = 0): WorkflowModels | undefined {
-  const [models, setModels] = useState<WorkflowModels>(); useEffect(() => {
-    if (!workspace) { setModels(undefined); return; }
-    const controller = new AbortController(); setModels(undefined);
+export function useWorkflowModels(workspace: string | undefined, project: string, lane: string | undefined, revision = 0): WorkflowModels | undefined {
+  const [source, setSource] = useState<{ config?: Record<string, unknown>; answer?: unknown; error?: string }>();
+  useEffect(() => {
+    if (!workspace) { setSource(undefined); return; }
+    const controller = new AbortController(); setSource(undefined);
     void (async () => {
       let config: Record<string, unknown> | undefined;
       try {
         const row = await hostJson('/api/settings', { signal: controller.signal });
         if (controller.signal.aborted) return;
         const value = (row as { config?: unknown }).config;
-        if (!value || typeof value !== 'object') { setModels({ host: [], error: '主机未返回模型配置' }); return; }
+        if (!value || typeof value !== 'object') { setSource({ error: '主机未返回模型配置' }); return; }
         config = value as Record<string, unknown>;
         const hub = projectHub(config, workspace, project);
-        if (!hub) { setModels(configModels(config, undefined, workspace, project)); return; }
+        if (!hub) { setSource({ config }); return; }
         const answer = await readProjectSettings(hub, project, controller.signal);
-        if (!controller.signal.aborted) setModels(configModels(config, answer, workspace, project));
+        if (!controller.signal.aborted) setSource({ config, answer });
       } catch (error) {
-        if (!controller.signal.aborted) setModels({ host: config ? (configModels(config, undefined, workspace, project).host) : [], error: errorText(error) });
+        if (!controller.signal.aborted) setSource({ ...(config ? { config } : {}), error: errorText(error) });
       }
     })();
     return () => controller.abort();
-  }, [workspace, project, revision]); return models;
+  }, [workspace, project, revision]);
+  return useMemo(() => {
+    if (!workspace || !source) return undefined;
+    if (!source.config) return { host: [], error: source.error ?? '主机未返回模型配置' };
+    if (source.error) return { host: configModels(source.config, undefined, workspace, project).host, error: source.error };
+    return configModels(source.config, source.answer, workspace, project, lane);
+  }, [source, workspace, project, lane]);
 }
 function ModelCell({ step, models, onProjectOverride }: { step: LaneStep; models?: WorkflowModels; onProjectOverride?: () => void }) {
   const found = stepModel(step, models);

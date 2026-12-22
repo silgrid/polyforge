@@ -71,17 +71,19 @@ test('the session and settings survive losing a claim response and restarting be
       };
     },
   });
-  const project = { models: ['pi:default'], memory_policy: { record: ['original'], skip: [] }, step: {
-    fix: { models: ['pi:yaml'], params: { mode: 'strict' } },
-    review: { models: ['pi:other'], skip: true, by: 'human' as const },
+  const project = { models: ['pi:default'], memory_policy: { record: ['original'], skip: [] }, workflows: {
+    demo: { step: {
+      fix: { models: ['pi:yaml'], params: { mode: 'strict' } },
+      review: { models: ['pi:other'], skip: true, by: 'human' as const },
+    } },
   } };
-  opts.settings = () => freezeSettings(project);
+  opts.settings = () => freezeSettings(project, 'demo');
   const first = laneClaims(opts);
   await first.submit(item.id, ['pi:explicit']);
   await assert.rejects(first.claim(item.id), /connection lost/);
   assert.ok(held === first.sessionID(item.id));
   assert.deepEqual(first.pending(), [item.id]);
-  const retry = laneClaims({ ...opts, settings: () => freezeSettings({ models: ['pi:changed'], memory_policy: { skip: ['new'] } }) });
+  const retry = laneClaims({ ...opts, settings: () => freezeSettings({ models: ['pi:changed'], memory_policy: { skip: ['new'] } }, 'demo') });
   const claim = await retry.claim(item.id);
   assert.equal(claim.content, content);
   assert.deepEqual(claim.settings.models, ['pi:explicit']);
@@ -92,8 +94,8 @@ test('the session and settings survive losing a claim response and restarting be
   assert.deepEqual(claim.settings.step?.fix.params, { mode: 'strict' });
   assert.equal(claim.settings.step?.review.skip, true);
   assert.equal(claim.settings.step?.review.by, 'human');
-  assert.deepEqual(project.step.fix.models, ['pi:yaml']);
-  assert.deepEqual(project.step.review.models, ['pi:other']);
+  assert.deepEqual(project.workflows.demo.step.fix.models, ['pi:yaml']);
+  assert.deepEqual(project.workflows.demo.step.review.models, ['pi:other']);
   assert.deepEqual(claim.repos, [{ name: 'src', source: '/src', target: 'main' }]);
   assert.deepEqual(claim.pin, pin);
   assert.ok(!JSON.stringify(claim).includes(held));

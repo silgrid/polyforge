@@ -5,40 +5,56 @@ import { freezeSettings, override, overrideView, paramsView, staleKeys, type Pro
 const header = { lane: 'small', format: 1 as const, summary: 'test', params: { count: '1', audit: 'on' },
   steps: ['build', 'review'].map(id => ({ id, run: 'session' as const })) };
 function fixture() {
-  const project = { models: ['pi:p/default'], step: { build: { models: ['pi:p/fast'], params: { count: '2' } }, review: { skip: true } } };
-  const settings = freezeSettings(project, ['pi:p/host']);
-  project.step.build.models.length = 0;
-  project.step.build.params.count = 'changed';
+  const project = { models: ['pi:p/default'], workflows: { small: { step: {
+    build: { models: ['pi:p/fast'], params: { count: '2' } }, review: { skip: true },
+  } } } };
+  const settings = freezeSettings(project, 'small', ['pi:p/host']);
+  project.workflows.small.step.build.models.length = 0;
+  project.workflows.small.step.build.params.count = 'changed';
   return { wi: 'one', status: 'active', step: '', lane: { header }, settings };
 }
 
-test('freeze selects only the named project, copies step controls and defaults to host models', () => {
+test('freeze selects only the named project and workflow, copies step controls and defaults to host models', () => {
   const cfg: Record<string, ProjectSettings> = {
-    p: { models: ['pi:p/main'], task: { models: ['pi:p/task'] }, step: {
-      build: { params: { count: '4' }, models: ['pi:p/small'] }, review: { skip: true }, merge: { by: 'human' },
+    p: { models: ['pi:p/main'], task: { models: ['pi:p/task'] }, workflows: {
+      small: { step: {
+        build: { params: { count: '4' }, models: ['pi:p/small'] }, review: { skip: true }, merge: { by: 'human' },
+      } },
+      other: { step: { build: { skip: true }, merge: { by: 'human' } } },
     } },
-    q: { step: { build: { skip: true } } },
+    q: { workflows: { small: { step: { build: { skip: true } } } } },
   };
-  assert.deepEqual(freezeSettings(cfg.p), { models: ['pi:p/main'], step: {
+  assert.deepEqual(freezeSettings(cfg.p, 'small'), { models: ['pi:p/main'], step: {
     build: { models: ['pi:p/small'], params: { count: '4' } }, review: { skip: true }, merge: { by: 'human' },
   } });
-  assert.deepEqual(freezeSettings(cfg.q, ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
-  assert.deepEqual(staleKeys(cfg, [header]), ['project.p.step.merge']);
-  assert.deepEqual(staleKeys(cfg, []), ['project.p.step.build', 'project.p.step.merge', 'project.p.step.review', 'project.q.step.build']);
+  assert.deepEqual(freezeSettings(cfg.p, 'other'), { models: ['pi:p/main'], step: {
+    build: { skip: true }, merge: { by: 'human' },
+  } });
+  assert.deepEqual(freezeSettings(cfg.p, 'missing'), { models: ['pi:p/main'] });
+  assert.deepEqual(freezeSettings(cfg.q, 'small', ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
+  assert.deepEqual(staleKeys(cfg, [header]), [
+    'project.p.workflows.other.step.build', 'project.p.workflows.other.step.merge', 'project.p.workflows.small.step.merge',
+  ]);
+  assert.deepEqual(staleKeys(cfg, []), ['project.p.workflows.other.step.build', 'project.p.workflows.other.step.merge',
+    'project.p.workflows.small.step.build', 'project.p.workflows.small.step.merge', 'project.p.workflows.small.step.review',
+    'project.q.workflows.small.step.build']);
   const second = { ...header, steps: [{ id: 'merge', run: 'tool:merge' as const }] };
-  assert.deepEqual(staleKeys(cfg, [header, second]), []);
-  assert.deepEqual(staleKeys(cfg, [{ ...header, params: {} }, second]), ['project.p.step.build.params.count']);
+  assert.deepEqual(staleKeys(cfg, [header, second]), ['project.p.workflows.other.step.build', 'project.p.workflows.other.step.merge']);
+  assert.deepEqual(staleKeys(cfg, [{ ...header, params: {} }, second]), ['project.p.workflows.other.step.build',
+    'project.p.workflows.other.step.merge', 'project.p.workflows.small.step.build.params.count']);
+  assert.deepEqual(staleKeys({ p: { workflows: { small: { step: { build: { params: { bogus: 'x' } } } } } } }, [header]),
+    ['project.p.workflows.small.step.build.params.bogus']);
 });
 
 test('a claim keeps its own memory lists across overrides and restart; only a fresh claim sees edits', () => {
   const memory_policy = { record: ['design'], skip: [] as string[] };
   const project = { task: { models: ['pi:task'] }, butler: { auto_run: true }, memory_policy,
-    step: { build: { models: ['pi:build'], params: { count: '2' } } } };
-  const settings = freezeSettings(project, ['pi:host']);
+    workflows: { small: { step: { build: { models: ['pi:build'], params: { count: '2' } } } } } };
+  const settings = freezeSettings(project, 'small', ['pi:host']);
   memory_policy.record[0] = 'summary';
   memory_policy.skip.push('notes');
   const original = { record: ['design'], skip: [] };
-  assert.deepEqual(settings, { models: ['pi:host'], step: project.step, memory_policy: original });
+  assert.deepEqual(settings, { models: ['pi:host'], step: project.workflows.small.step, memory_policy: original });
   const run = { ...fixture(), settings };
   const changed = override(run, { step: 'build', models: ['pi:manual'] });
   const restored = { ...run, settings: JSON.parse(JSON.stringify(changed.settings)) };
@@ -46,10 +62,10 @@ test('a claim keeps its own memory lists across overrides and restart; only a fr
   const cleared = override(restored, { step: 'build', clear_models: true });
   assert.deepEqual(cleared.settings.memory_policy, original);
   assert.deepEqual(cleared.result.step.effective, ['pi:build']);
-  assert.deepEqual(freezeSettings(project).memory_policy, { record: ['summary'], skip: ['notes'] });
-  assert.deepEqual(freezeSettings({ memory_policy: { record: [] } }), { memory_policy: { record: [] } });
-  assert.deepEqual(freezeSettings({ memory_policy: { skip: [] } }), { memory_policy: { skip: [] } });
-  assert.deepEqual(freezeSettings({}), {});
+  assert.deepEqual(freezeSettings(project, 'small').memory_policy, { record: ['summary'], skip: ['notes'] });
+  assert.deepEqual(freezeSettings({ memory_policy: { record: [] } }, 'small'), { memory_policy: { record: [] } });
+  assert.deepEqual(freezeSettings({ memory_policy: { skip: [] } }, 'small'), { memory_policy: { skip: [] } });
+  assert.deepEqual(freezeSettings({}, 'small'), {});
 });
 
 test('ticket overrides beat frozen step, project and lane defaults; clears reveal the original, not live config', () => {

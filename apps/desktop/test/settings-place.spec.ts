@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/kit/settings/ui.tsx
+// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/test/settings-place-fixture.tsx, apps/desktop/test/fixture.mjs
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -58,8 +58,8 @@ test.afterAll(async () => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const current = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类' }).locator('[aria-current="page"]');
 
-async function openAt(page: Page, place: Record<string, unknown>, hub = projects) {
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { settings: settingsRead, projects: hub } })).ok()).toBe(true);
+async function openAt(page: Page, place: Record<string, unknown>, hub = projects, extra: Record<string, unknown> = {}) {
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { ...extra, settings: settingsRead, projects: hub } })).ok()).toBe(true);
   expect((await page.request.post(`${origin}/api/web-auth`, { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto(`${origin}/?place=${encodeURIComponent(JSON.stringify(place))}`);
   // The first page load transforms the settings modules on demand.
@@ -93,7 +93,7 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   await expect(current(page)).toHaveText('AIHub');
   await expect(aihubTabs(page)).toHaveCount(0);
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['概况', '模型', '步骤', '管家', '记忆']);
+  await expect(tabs.getByRole('tab')).toHaveText(['概况', '模型', '工作流', '管家', '记忆']);
   await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   const list = settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
   await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
@@ -103,11 +103,36 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
 });
 
-test('{ page: projects, cell, project, section: steps } opens the project\'s 步骤 tab', async ({ page }) => {
+test('{ page: projects, cell, project, section: workflows } opens the project\'s 工作流 tab', async ({ page }) => {
   test.setTimeout(90_000);
-  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'steps' });
+  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows' });
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab', { name: '步骤', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab', { name: '工作流', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+const laneEntry = (name: string, source: 'factory' | 'workspace', steps: { id: string; run: string }[]) => ({
+  name, source, version: source === 'factory' ? 1 : 0, builtin: source === 'factory', readonly: source === 'factory',
+  versionLabel: '1', hash: `sha256:${'a'.repeat(64)}`,
+  header: { format: 1, lane: name, summary: `${name} 流程`, steps },
+});
+
+test('{ page: projects, section: workflows, workflow } selects that workflow and falls back with a note when this host lacks it', async ({ page }) => {
+  test.setTimeout(90_000);
+  const workspaces = { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'team', projects: ['delta'] }] }],
+    cells: [], candidates: {} };
+  const lanes = [laneEntry('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }]),
+    laneEntry('ship', 'workspace', [{ id: 'ship', run: 'session' }])];
+  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ship' }, projects,
+    { workspaces, lanes });
+  await expect(settings(page).getByRole('combobox', { name: '工作流', exact: true })).toHaveValue('ship');
+  await expect(settings(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  await expect(settings(page).getByRole('region', { name: '步骤 ship', exact: true })).toBeVisible();
+
+  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ghost' }, projects,
+    { workspaces, lanes });
+  await expect(settings(page).getByRole('combobox', { name: '工作流', exact: true })).toHaveValue('develop');
+  await expect(settings(page).getByRole('status').filter({ hasText: 'ghost 本机不可用' })).toBeVisible();
+  await expect(settings(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
 });
 
 test('{ page: users } for a host that is no AIHub\'s admin lands on AIHub\'s 详情, its first tab', async ({ page }) => {

@@ -29,19 +29,26 @@ export function taskModels(project: ContractProjectSettings, defaultModels?: str
 }
 
 export function staleKeys(projects: Record<string, ContractProjectSettings>, headers: readonly LaneHeader[]): string[] {
-  const declared = new Map<string, Set<string>>();
-  for (const lane of headers) for (const { id } of lane.steps) {
-    const params = declared.get(id) ?? new Set<string>();
-    for (const name of Object.keys(lane.params ?? {})) params.add(name);
-    declared.set(id, params);
+  const declared = new Map<string, Map<string, Set<string>>>();
+  for (const lane of headers) {
+    const steps = declared.get(lane.lane) ?? new Map<string, Set<string>>();
+    for (const { id } of lane.steps) {
+      const params = steps.get(id) ?? new Set<string>();
+      for (const name of Object.keys(lane.params ?? {})) params.add(name);
+      steps.set(id, params);
+    }
+    declared.set(lane.lane, steps);
   }
   const stale: string[] = [];
   for (const [name, project] of Object.entries(projects)) {
-    for (const [id, step] of Object.entries(project.step ?? {})) {
-      const key = `project.${name}.step.${id}`;
-      const params = declared.get(id);
-      if (!params) stale.push(key);
-      else for (const param of Object.keys(step.params ?? {})) if (!params.has(param)) stale.push(`${key}.params.${param}`);
+    for (const [laneName, workflow] of Object.entries(project.workflows ?? {})) {
+      const laneSteps = declared.get(laneName);
+      for (const [id, step] of Object.entries(workflow.step ?? {})) {
+        const key = `project.${name}.workflows.${laneName}.step.${id}`;
+        const params = laneSteps?.get(id);
+        if (!params) stale.push(key);
+        else for (const param of Object.keys(step.params ?? {})) if (!params.has(param)) stale.push(`${key}.params.${param}`);
+      }
     }
   }
   return stale.sort();

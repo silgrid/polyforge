@@ -1,4 +1,4 @@
-// carries: packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, apps/desktop/src/renderer/workflow-install.tsx
+// carries: packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/test/fixture.mjs, apps/desktop/src/renderer/workflow-install.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { aihubRows, aihubTab, goToSettings } from './settings-nav.ts';
@@ -50,13 +50,13 @@ const settingsCells = (cells: { profile: string; server?: string }[] = [{ profil
 
 type ProjectsHub = { profile: string; server?: string } & Record<string, unknown>;
 
-async function reset(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: { workspaces?: Record<string, unknown> }) {
+async function reset(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: Record<string, unknown>) {
   const settings = settingsCells(projects?.cells);
-  expect((await page.request.post('/__fixture/reset', { data: { ...(extra?.workspaces ? { workspaces: extra.workspaces } : {}),
+  expect((await page.request.post('/__fixture/reset', { data: { ...(extra ?? {}),
     ...(projects ? { projects } : {}), settings } })).ok()).toBe(true);
 }
 
-async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: { workspaces?: Record<string, unknown> }) {
+async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: Record<string, unknown>) {
   await reset(page, projects, extra);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -478,10 +478,12 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
   await page.screenshot({ path: info.outputPath('repos-390-add.png') });
 });
 
-// Lanes are installed on each host, on the 工作流 page: a project shows no lanes of its own.
-test('a project has no 工作流 section: lanes are installed on each host, on the 工作流 page', async ({ page }) => {
+// Lanes are installed on each host, on the 工作流 page: a project's 工作流 tab only holds per-step overrides.
+test('a project has a 工作流 tab for overrides only: lanes are installed on each host, on the 工作流 page', async ({ page }) => {
   await openProject(page);
-  await expect(detail(page).getByRole('region', { name: /^工作流/ })).toHaveCount(0);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  await expect(detail(page).getByText('项目还没有绑定这台主机的工作空间。')).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: /安装|删除工作流|新建工作流/ })).toHaveCount(0);
   const trace: Trace = await (await page.request.get('/__fixture/trace')).json();
   expect(trace.filter(call => call.pathname.startsWith('/api/workflow'))).toEqual([]);
 });
@@ -599,16 +601,19 @@ test('project and ticket butler chains save under their own keys and show the fa
   await expect(ticket.getByText(/未配置；留空时回退到 项目管家链/)).toBeVisible();
 });
 
-test('project steps, butler rules and memory edit structured settings; 409 rereads without merging', async ({ page }) => {
+test('project workflows, butler rules and memory edit structured settings; 409 rereads without merging', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
-  expect((await seedProject(page, { models: ['pi:fixture/swift'], step: { build: { models: ['pi:fixture/swift'], params: { mode: 'fast' }, skip: true } },
+  expect((await seedProject(page, { models: ['pi:fixture/swift'], workflows: { demo: { step: {
+    work: { models: ['pi:fixture/swift'], params: { mode: 'fast' }, skip: true } } } },
     butler: { auto_run: true, file: [{ lane: 'develop', goal: '修 bug', count: ['bug'], min: 1, every_minutes: 60 }] },
     memory_policy: { record: ['doc.decision'], skip: ['noise'] } }, 2)).ok()).toBe(true);
   await pickProject(page, 'polyforge');
   const puts = settingsPuts(page);
-  await projectSettingsTabs(page).getByRole('tab', { name: '步骤', exact: true }).click();
-  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
-  await expect(detail(page).getByRole('region', { name: '步骤 work', exact: true })).toBeVisible();
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const build = detail(page).getByRole('region', { name: '步骤 work', exact: true });
+  await expect(detail(page).getByRole('combobox', { name: '工作流', exact: true })).toHaveValue('demo');
+  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  await expect(detail(page).getByRole('region', { name: /^步骤 / })).toHaveCount(1);
   await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
   await expect(build.getByRole('switch', { name: '人工合并', exact: true })).not.toBeChecked();
   await expect(build.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue(JSON.stringify({ mode: 'fast' }, null, 2));
@@ -654,6 +659,164 @@ test('project steps, butler rules and memory edit structured settings; 409 rerea
   await afterConflict.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
   await expect.poll(() => puts.length).toBe(4);
   expect(puts[3]!.expected_rev).toBe(5);
+});
+
+const workflowLane = (name: string, source: 'factory' | 'workspace', steps: { id: string; run: string }[]) => ({
+  name, source, version: source === 'factory' ? 1 : 0, builtin: source === 'factory', readonly: source === 'factory',
+  versionLabel: '1', hash: `sha256:${'a'.repeat(64)}`,
+  header: { format: 1, lane: name, summary: `${name} 流程`, steps },
+});
+
+test('two workflows keep same-named steps apart, the graph switches one card, and saving keeps other engines and keys', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }]),
+    workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }]),
+    { name: 'broken', source: 'workspace', version: 0, builtin: false, readonly: false, versionLabel: '1', error: 'LANE.md 格式错误' }];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { models: ['pi:fixture/swift'], task: { models: ['pi:gateway-fixture/swift'] }, workflows: {
+    develop: { step: { build: { models: ['pi:gateway-fixture/swift'], skip: true }, review: { by: 'human' } } },
+    demo: { step: { build: { params: { mode: 'local' } } } },
+  } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const select = detail(page).getByRole('combobox', { name: '工作流', exact: true });
+  await expect(select.locator('option')).toHaveText(['develop · 已安装', 'demo · 本地', 'broken · 本地']);
+  await expect(select).toHaveValue('develop');
+  await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
+  await expect(detail(page).getByRole('region', { name: '步骤 review', exact: true })).toHaveCount(0);
+  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  await expect(build.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue('');
+  await detail(page).getByRole('button', { name: '步骤 review', exact: true }).click();
+  await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toHaveCount(0);
+  const review = detail(page).getByRole('region', { name: '步骤 review', exact: true });
+  await expect(review.getByRole('switch', { name: '人工合并', exact: true })).toBeChecked();
+  await select.selectOption('demo');
+  const demoBuild = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  await expect(demoBuild.getByRole('switch', { name: '跳过', exact: true })).not.toBeChecked();
+  await expect(demoBuild.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue(JSON.stringify({ mode: 'local' }, null, 2));
+  await demoBuild.getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { models: ['pi:fixture/swift'], task: { models: ['pi:gateway-fixture/swift'] }, workflows: {
+    develop: { step: { build: { models: ['pi:gateway-fixture/swift'], skip: true }, review: { by: 'human' } } },
+    demo: { step: { build: { params: { mode: 'local' }, skip: true } } },
+  } }, expected_rev: 2 });
+  await select.selectOption('broken');
+  await expect(detail(page).getByText('LANE.md 格式错误')).toBeVisible();
+  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toHaveCount(0);
+  await expect(detail(page).getByRole('region', { name: /^步骤 / })).toHaveCount(0);
+});
+
+test('the default workflow is the first option with installed workflows before local ones', async ({ page }) => {
+  const lanes = [workflowLane('audit', 'workspace', [{ id: 'check', run: 'session' }]),
+    workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const select = detail(page).getByRole('combobox', { name: '工作流', exact: true });
+  await expect(select.locator('option')).toHaveText(['develop · 已安装', 'audit · 本地']);
+  await expect(select).toHaveValue('develop');
+  await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
+});
+
+test('the workflow tab says when the workspace list could not be read instead of claiming no binding', async ({ page }) => {
+  await page.route(url => url.pathname === '/api/workspaces', route =>
+    route.fulfill({ status: 503, json: { error: '主机暂时无法读取工作空间。' } }));
+  await openProjects(page, undefined, { workspaces: boundWork });
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  await expect(detail(page).getByText('无法读取工作空间。', { exact: true })).toBeVisible();
+  await expect(detail(page).getByText('项目还没有绑定这台主机的工作空间。')).toHaveCount(0);
+});
+
+test('unavailable workflow overrides are listed across workflows, deleted with confirmation, and empty entries are omitted', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }]),
+    workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { models: ['pi:fixture/swift'], workflows: {
+    develop: { step: { build: { skip: true }, ghost: { skip: true } } },
+    gone: { step: { build: { skip: true } } },
+  } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const unavailable = detail(page).getByRole('list', { name: '本机不可用的设置', exact: true });
+  await expect(unavailable.getByRole('listitem')).toHaveCount(2);
+  await expect(unavailable.getByRole('listitem', { name: '本机不可用：develop/ghost', exact: true })).toHaveCount(1);
+  await expect(unavailable.getByRole('listitem', { name: '本机不可用：gone/build', exact: true })).toHaveCount(1);
+  const remove = async (name: string) => {
+    const row = unavailable.getByRole('listitem', { name: `本机不可用：${name}`, exact: true });
+    await row.getByRole('button', { name: '删除', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `删除 ${name} 的项目覆盖？`, exact: true });
+    await dialog.getByRole('button', { name: '删除', exact: true }).click();
+  };
+  await remove('gone/build');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]!.settings).toEqual({ models: ['pi:fixture/swift'], workflows: {
+    develop: { step: { build: { skip: true }, ghost: { skip: true } } },
+  } });
+  await remove('develop/ghost');
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]!.settings).toEqual({ models: ['pi:fixture/swift'], workflows: {
+    develop: { step: { build: { skip: true } } },
+  } });
+  await detail(page).getByRole('region', { name: '步骤 build', exact: true }).getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(3);
+  expect(puts[2]!.settings).toEqual({ models: ['pi:fixture/swift'] });
+  await expect(unavailable).toHaveCount(0);
+});
+
+test('a plain member reads workflow overrides disabled and sees no delete action for unavailable entries', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }])];
+  const boundBench = { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['workbench'] }] }],
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }], candidates: { default: [{ name: 'workbench' }] } };
+  await openProjects(page, undefined, { workspaces: boundBench, lanes });
+  expect((await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'workbench',
+    settings: { workflows: { develop: { step: { build: { skip: true }, ghost: { skip: true } } } } }, settings_rev: 2, max_running: 4 } })).ok()).toBe(true);
+  await projectRow(page, 'workbench').click();
+  await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
+  await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '工作流', exact: true }).click();
+  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeDisabled();
+  await expect(build.getByText('只读：需要维护者（maintainer）权限才能修改项目设置。')).toBeVisible();
+  const unavailable = detail(page).getByRole('list', { name: '本机不可用的设置', exact: true });
+  await expect(unavailable.getByRole('listitem')).toHaveCount(1);
+  await expect(unavailable.getByRole('listitem', { name: '本机不可用：develop/ghost', exact: true })).toContainText('本机不可用：develop/ghost');
+  await expect(unavailable.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
+});
+
+test('the workflow tab stays usable at 390 wide: the graph scrolls inside the page and nothing sticks out', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' },
+    { id: 'merge', run: 'tool:merge' }, { id: 'publish', run: 'tool:publish' }]),
+    workflowLane('demo', 'workspace', [{ id: 'work', run: 'session' }])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
+  const fit = await settings(page).evaluate(dialog => {
+    const content = dialog.querySelector('.pf-settings-content')!;
+    const graph = content.querySelector('.wf-graph-scroll')!;
+    return { pageOverflow: content.scrollWidth - content.clientWidth,
+      graphOverflowX: getComputedStyle(graph).overflowX,
+      graphFits: graph.getBoundingClientRect().right <= content.getBoundingClientRect().right + 1 };
+  });
+  expect(fit).toEqual({ pageOverflow: 0, graphOverflowX: 'auto', graphFits: true });
+  await settings(page).screenshot({ path: info.outputPath('workflow-tab-390.png') });
+});
+
+test('the project tabs sit one step below the project facts, with before and after screenshots', async ({ page }, info) => {
+  await openProject(page);
+  const roleRow = detail(page).locator('.pf-settings-row', { hasText: '我的角色' });
+  const tabs = projectSettingsTabs(page);
+  const [roleBox, tabBox] = await Promise.all([roleRow.boundingBox(), tabs.boundingBox()]);
+  expect(Math.round(tabBox!.y - (roleBox!.y + roleBox!.height))).toBe(16);
+  await settings(page).screenshot({ path: info.outputPath('project-spacing-after.png') });
+  await tabs.evaluate(element => element.classList.remove('pf-projects-tabs'));
+  const beforeBox = await tabs.boundingBox();
+  expect(Math.round(beforeBox!.y - (roleBox!.y + roleBox!.height))).toBe(0);
+  await settings(page).screenshot({ path: info.outputPath('project-spacing-before.png') });
 });
 
 test('a plain member reads project settings disabled with a maintainer note; workspace binding jumps to the project page', async ({ page }) => {

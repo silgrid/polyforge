@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { InitResult, WorkspaceIndex } from '@polyforge/contract';
+import type { InitResult, LaneStep, WorkspaceIndex } from '@polyforge/contract';
 import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, UsersAccess, WorkspaceBinding,
   WorkspaceDeregistered } from '@polyforge/contract';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
@@ -39,6 +39,8 @@ export type SettingsTarget = {
   harness?: Harness;
   focus?: SettingsFocus;
   section?: string;
+  /** The workflow the project's 工作流 tab opens at. */
+  workflow?: string;
 };
 /** A page and where on it; no page: a phone's first level, the list of pages (a desktop's first page). */
 export type SettingsPlace = SettingsTarget & { page?: SettingsPage };
@@ -237,4 +239,6 @@ export type SettingsViewProps = {
   onSetHostCapacity?: SettingsAction<{ key: SettingsCapacityKey; value: number | null; expected: number | null }>;
   /** Writes the host default chain (`id` 'default') against the list read (`expected`, null for no row); an empty list removes the row. */
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
+  /** The workflow graph the project's 工作流 tab draws; the shell injects it so ui-hub does not import ui-workflow. */
+  renderLaneGraph?: (props: { steps: LaneStep[]; selected?: number; onSelect?: (index: number) => void }) => ReactNode;
 };

@@ -120,10 +120,9 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         { profile:'public', projects: options.projects ?? ['polyforge'] }] }, { path:'/workspace/web',name:'web',bindings:[{ profile:'public', projects:['web'] }] }] });
     if (pathname === '/api/client-state') return send({state:{}});
     if (pathname === '/api/projects/public/polyforge/settings') return send({ settings: { models: ['claude:project/model'],
-      step: { build: { models: ['pi:step/model'] } } }, settings_rev: 1 });
+      workflows: { develop: { step: { build: { models: ['pi:step/model'] } } } } }, settings_rev: 1 });
     if (pathname === '/api/settings') return send({ config: { host: { value: { default_models: options.defaultModels ?? ['pi:host/model'] } }, hub: {}, workspace: {
-      [home]: { value: { name: 'polyforge', project: { polyforge: { hub: 'public', models: ['claude:project/model'],
-        step: { build: { models: ['pi:step/model'] } } } } } } } } });
+      [home]: { value: { name: 'polyforge', project: { polyforge: { hub: 'public', models: ['claude:project/model'] } } } } } } });
     if (pathname === '/api/lanes') {
       const ws = searchParams.get('workspace');
       if (options.holdLanes?.workspace === ws) await options.holdLanes.release;
@@ -396,7 +395,7 @@ test('search, in-place detail with real model chain, explicit update and ifHash 
   expect(await steps.locator('tbody tr').first().locator('td.wf-step-short code').evaluate(element => getComputedStyle(element).wordBreak)).toBe('keep-all');
   await expect(steps.getByRole('button', { name: /项目覆盖/ })).toHaveCount(2);
   await steps.getByRole('button', { name: '步骤 build 的项目覆盖 ›', exact: true }).click();
-  expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'polyforge' });
+  expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'polyforge', workflow: 'develop' });
   await expect(detail(page).getByText('_shared/guide.md')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
   await detail(page).getByRole('button', { name: '更新到 sha256:bbbbbbbbbbbb' }).click();
@@ -595,14 +594,14 @@ test('model chain column falls back to the host chain or says where to configure
   await expect(steps).toContainText('项目覆盖：pi:step/model（步骤设置）');
 });
 
-test('项目覆盖 with several bound projects opens a chooser before jumping to the project steps tab', async ({ page }) => {
+test('项目覆盖 with several bound projects opens a chooser before jumping to the project workflow tab at the selected workflow', async ({ page }) => {
   await fakeHost(page, { projects: ['polyforge', 'sandbox'] }); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
   await detail(page).getByRole('region', { name: '步骤表' }).getByRole('button', { name: '步骤 build 的项目覆盖 ›', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '选择项目', exact: true });
   await expect(dialog.getByRole('button', { name: 'public.polyforge', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'public.sandbox', exact: true }).click();
-  expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'sandbox' });
+  expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'sandbox', workflow: 'develop' });
 });
 
 test('the editor page opens the workflow session of its copy and renders it through the app slot', async ({ page }) => {

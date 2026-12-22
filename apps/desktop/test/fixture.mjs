@@ -374,6 +374,7 @@ export function createFixture({ tls, assets } = {}) {
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
   let fixtureLaneCopy = null;
+  let fixtureLanes, lanesFail;
   const fixtureLaneHash = (files) => 'sha256:' + createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
   const fixtureLaneFiles = (name, summary) => ({ 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps:\n  - id: work\n    run: session\n---\n正文\n` });
   const fixtureLane = () => ({ name: 'demo', source: 'workspace', version: 0, hash: fixtureLaneHash(fixtureLaneFiles('demo', '演示流程')),
@@ -460,6 +461,8 @@ export function createFixture({ tls, assets } = {}) {
     // The page's saved UI state, like the workstation's client-state.json; `clientState` seeds it.
     clientState = structuredClone(options.clientState ?? {});
     fixtureLaneCopy = null;
+    fixtureLanes = options.lanes ?? null;
+    lanesFail = options.lanesFail ?? false;
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
     // The next prompt's runtime fails to start (host.ts dispatch): the host takes the prompt and runs the turn, echoes
@@ -1279,8 +1282,9 @@ export function createFixture({ tls, assets } = {}) {
           });
         }
         if (pathname === '/api/lanes' && method === 'GET') {
+          if (lanesFail) return json(response, { error: 'pf 不可用。' }, 503);
           const lane = fixtureLane();
-          return json(response, { lanes: [{ ...lane, header: lane.header }] });
+          return json(response, { lanes: fixtureLanes ?? [{ ...lane, header: lane.header }] });
         }
         if (pathname === '/api/lanes/read' && method === 'GET') {
           const lane = fixtureLane();

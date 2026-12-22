@@ -230,7 +230,8 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {merged && profile && !merged.project && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
         {merged && profile && tab === 'projects' ? <ProjectsView props={props} navigate={navigate} projects={merged.projects}
-          pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision, section: merged.target.section }} />
+          pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision, section: merged.target.section,
+            workflow: merged.target.workflow }} />
         : merged && profile && tab === 'users' ? <SettingsUsers props={props} target={merged.target} only={profile} />
         : builtinSelected
         ? <BuiltinDetails state={builtinState}

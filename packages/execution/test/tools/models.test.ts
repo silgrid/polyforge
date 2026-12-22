@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sessions, type Adapter } from '@polyforge/session/service';
-import type { ProjectSettings } from '@polyforge/settings';
+import type { FrozenSettings } from '@polyforge/workspace';
 import { runTools } from '@polyforge/execution';
 import { world } from './world.ts';
 
@@ -12,7 +12,7 @@ const header: import('@polyforge/contract').LaneHeader = {
 
 test('session dispatch takes the explicit candidate or the frozen step then project head, never a later candidate', async t => {
   const w = world(t, header);
-  const settings: ProjectSettings = { models: ['claude:project:high', 'pi:other/second'],
+  const settings: FrozenSettings = { models: ['claude:project:high', 'pi:other/second'],
     step: { work: { models: ['pi:vendor/family/model:medium', 'claude:later'] } } };
   const launches: unknown[] = [];
   function adapter(harness: string): Adapter {

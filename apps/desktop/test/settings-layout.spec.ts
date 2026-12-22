@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/inline.css, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/connections.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/workspace/SettingsWorkspaces.tsx
+// carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/inline.css, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/connections.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/workspace/SettingsWorkspaces.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { aihubTab, aihubTabs, goToSettings, settingsDialog as settings, settingsList, settingsNav as nav } from './settings-nav.ts';
@@ -204,7 +204,7 @@ test('AIHub: each AIHub\'s projects fold under its row; 详情 and 项目 are th
   await projectsOf('AIHub team').getByRole('button', { name: /^delta/ }).click();
   await expect(aihubTabs(page)).toHaveCount(0);
   const projectTabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(projectTabs.getByRole('tab')).toHaveText(['概况', '模型', '步骤', '管家', '记忆']);
+  await expect(projectTabs.getByRole('tab')).toHaveText(['概况', '模型', '工作流', '管家', '记忆']);
   await expect(projectTabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true }))

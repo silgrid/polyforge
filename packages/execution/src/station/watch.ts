@@ -8,7 +8,7 @@ import { AihubTransportError, type AihubClient } from '@polyforge/hub';
 import { stepOriginRefusal } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
 import type { Sessions } from '@polyforge/session/service';
-import type { ProjectSettings } from '@polyforge/settings';
+import type { FrozenSettings } from '@polyforge/workspace';
 
 // The owner the engine turns and reads history as (the app's services keep their own).
 const owner = { kind: 'user' } as const;
@@ -45,7 +45,7 @@ export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSna
   const declared = run.lane.header.steps.map(({ id, run }) => ({ id, on_fail: null, skippable: run === 'session' }));
   // A skip setting is still reversible until the butler finishes without dispatching the step.
   if (run.status === 'done') {
-    const settings: Pick<ProjectSettings, 'step'> = run.settings;
+    const settings: Pick<FrozenSettings, 'step'> = run.settings;
     for (const { id, skippable } of declared) {
       if (skippable && settings.step?.[id]?.skip && !steps[id]) steps[id] = { status: 'skipped' };
     }
