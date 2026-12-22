@@ -98,6 +98,13 @@ every acceptance criterion of an execution ticket must name the
 step of that table that carries it. A lane absent from the selected
 workspace cannot be claimed. Use `pf workflows list` to check it.
 
+A ticket filed without `--bundle` is a registration ticket. An ordinary
+`pf submit` binds it to the project's `default_workflow` setting (or the
+built-in `develop` when omitted) when it still names no workflow; use
+`--bundle` (or `pf file edit --bundle`) to fix another lane first. A
+`--suggest-lane` ticket waits for its person and keeps its existing
+confirmation flow.
+
 **On `develop`** the ticket's `content` carries a `## Acceptance` section: one list
 item per criterion, its id the item's leading `AC<n>` token, else `AC<n>` by
 position. `build` pins each criterion with a test (or names the existing test or
@@ -212,7 +219,10 @@ case.
 ### Pre-submit analysis
 
 An execution ticket filed on a lane that requires acceptance also carries a
-pre-submit analysis before it is submitted. When `pf file create` files such
+pre-submit analysis before it is submitted. A ticket whose workflow is bound
+only at an ordinary `pf submit` and carries no `## 分析` has the analysis
+scheduled and the submit stops without claiming, instead of refusing as
+missing analysis; `--allow-no-analysis` submits it anyway. When `pf file create` files such
 a ticket with no `## 分析` section, the daemon schedules the analysis at
 once — an analysis task that writes its draft into the ticket's
 `## 分析` section itself (`pf task analysis-write`); the create's output
@@ -276,7 +286,7 @@ beside the code (`CORE-409 CHILD_RUNNING: …`).
 There is no `--attr` on `edit`: business attrs are set at create only (aihub
 does not accept `attrs` in a PATCH).
 Binding a lane to a draft starts its preparation as a create does (an
-analysis, or ready at once on a lane that needs none). Changing a running
+analysis, or ready at once on a lane that needs none). Once a ticket names a workflow, changing the project's default does not change it. Changing a running
 work item's goal or acceptance sends it back to draft at its next step
 boundary (the edit says so on stderr): it is prepared again and its next
 run starts the lane over on the kept branch — tell the owner before such
