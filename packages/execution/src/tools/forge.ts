@@ -20,12 +20,12 @@ export function pullRequests(port: {
       return { published: await remote(input), closed: pr?.state === 'CLOSED', head: pr?.headRefOid, merged: pr?.mergeCommit?.oid };
     },
     async publish(input) {
-      const { repo, wi, head } = input;
+      const { repo, wi, head, title } = input;
       const pr = await pull(input);
       if (pr && pr.state !== 'OPEN') throw new Error('Pull request is not open');
       if (await remote(input) !== head) await port.run(repo, 'git', ['push', 'origin', `${head}:refs/heads/${repo.branch}`]);
       if (pr) return pr.url;
-      return (await port.run(repo, 'gh', ['pr', 'create', '--base', repo.target, '--head', repo.branch, '--title', wi, '--body', wi])).trim();
+      return (await port.run(repo, 'gh', ['pr', 'create', '--base', repo.target, '--head', repo.branch, '--title', title, '--body', wi])).trim();
     },
     async merge(input) {
       const { repo, head, base } = input;

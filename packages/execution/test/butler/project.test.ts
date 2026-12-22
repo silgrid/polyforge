@@ -89,6 +89,15 @@ test('a ticket wake list excludes progress, normal tools, slot churn and heartbe
   assert.deepEqual(x.errors, []);
 });
 
+test('a wake names a lane file only when it exists', async t => {
+  const x = setup(t);
+  await x.guard.open('bare', lane, {});
+  await x.startTicket('bare');
+  await tick(t, 0);
+  assert.deepEqual(x.turns[0].events.map(e => e.kind), ['run.opened']);
+  assert.doesNotMatch(x.turns[0].prompt, /# bare — |bare\/lane\/LANE\.md/);
+});
+
 test('busy project work drains as one later event batch and a failed delivery retries without losing events', async t => {
   const x = setup(t);
   const gate = Promise.withResolvers<void>();
@@ -152,7 +161,9 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
   assert.deepEqual(x.turns[2].events.map(e => [e.wi, e.kind]), [['a', 'ticket.finished'], ['d', 'wi.ready']]);
   assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[1] === 'wi.ready').length, 3);
   assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[0] === 'butler/local/toy').length, 3);
-  assert.match(x.turns[0].prompt, /a\/lane\/LANE.md/);
+  assert.doesNotMatch(x.turns[0].prompt, /a\/lane\/LANE.md/);
+  assert.match(x.turns[2].prompt, /# a — .*a\/lane\/LANE.md/);
+  assert.doesNotMatch(x.turns[2].prompt, /d\/lane\/LANE.md/);
   b.stop();
   const end = x.reads.length;
   await tick(t, 120_000);
@@ -208,7 +219,7 @@ test('project restart wakes acceptance checks and unclaimed work without handboo
   assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
   assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['ticket.accept_requested', 'wi.ready']);
   assert.match(x.turns[0].prompt, /# accept — .*accept\/lane\/LANE\.md/);
-  assert.match(x.turns[0].prompt, /# new — .*new\/lane\/LANE\.md/);
+  assert.doesNotMatch(x.turns[0].prompt, /# new — |new\/lane\/LANE\.md/);
   assert.doesNotMatch(x.turns[0].prompt, /idle needs xyz|running|lane\/LANE\.md.*idle|local handbook|factory handbook/);
   b.stop();
   await b.start();

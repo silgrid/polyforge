@@ -237,6 +237,8 @@ the referenced words. Cancellation requires owner consent.
 
 `pf run sync` takes the landing lock; after a conflict use the brief and
 `--continue`. `pf run publish` pushes forward and opens or updates the PR.
+A new PR is titled `<ticket>: <first line of the goal>`; an existing PR keeps
+its title.
 
 ### Merge policy
 

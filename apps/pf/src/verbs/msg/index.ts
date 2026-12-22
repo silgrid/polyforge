@@ -314,6 +314,10 @@ const agentVerb: Verb = {
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'start':
+        if (rest.includes('-h') || rest.includes('--help')) {
+          cli.stdout.write(`${agentVerb.usage}\n`);
+          return;
+        }
         return dispatchTool(cli, ['agent', 'start', ...rest]);
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
