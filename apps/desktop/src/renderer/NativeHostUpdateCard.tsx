@@ -89,7 +89,7 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
   const refreshRequestedRef = useRef(false);
   const refreshBusyRef = useRef(false);
   const autoStoppedRef = useRef(false);
-  const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkBusyRef = useRef(false); const opIdRef = useRef('');
+  const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkRef = useRef<symbol | null>(null); const opIdRef = useRef('');
   const reloadRef = useRef(reloadPage);
   reloadRef.current = reloadPage;
   const running = active(progress);
@@ -137,14 +137,16 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
     refreshRequestedRef.current = false;
     refreshBusyRef.current = false;
     autoStoppedRef.current = false;
-    terminalRef.current = false; pollBusyRef.current = false; checkBusyRef.current = false; opIdRef.current = '';
+    terminalRef.current = false; pollBusyRef.current = false; checkRef.current = null; opIdRef.current = '';
     setCandidate(null); setProgress(null); setHidden(undefined); setRefreshBlocked(undefined);
     const current = () => live && scope === scopeRef.current;
     const check = () => {
-      if (!current() || checkBusyRef.current) return;
-      checkBusyRef.current = true;
-      void bridge.update('check').then(reply => { if (current() && reply.ok) setCandidate(reply.prepared ?? null); }, () => {})
-        .finally(() => { if (scope === scopeRef.current) checkBusyRef.current = false; });
+      if (!current() || checkRef.current) return;
+      const token = Symbol();
+      checkRef.current = token;
+      void bridge.update('check').then(reply => {
+        if (current() && checkRef.current === token && reply.ok) setCandidate(reply.prepared ?? null);
+      }, () => {}).finally(() => { if (checkRef.current === token) checkRef.current = null; });
     };
     void bridge.update('poll').then(reply => {
       if (!current()) return;
@@ -183,12 +185,13 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
       else setHidden(candidate?.version);
     }} onUpgrade={async () => {
       const scope = scopeRef.current;
-      const reply = await bridge.update('start');
+      // A late check must not clear the candidate needed for retry.
+      checkRef.current = Symbol('start');
+      let reply;
+      try { reply = await bridge.update('start'); }
+      finally { if (scope === scopeRef.current) checkRef.current = null; }
       if (scope !== scopeRef.current) return;
-      if (!reply.ok) {
-        if (reply.code === 'cancelled') return;
-        throw new Error(reply.message ?? '未能启动更新。');
-      }
+      if (!reply.ok) throw new Error(reply.message ?? '未能启动更新。');
       trackingRef.current = true; terminalRef.current = false; opIdRef.current = '';
       autoStoppedRef.current = false;
       setRefreshBlocked(undefined);
