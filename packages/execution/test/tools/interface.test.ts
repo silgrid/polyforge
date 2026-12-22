@@ -14,7 +14,8 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
     stepTimeoutMs: 5000, async stop() {}, pendingwrites: { async enqueue() {} } });
   const wi = 'W1';
   const tools = runTools({ root, hub: 'local', guard });
-  await guard.open(wi, { project: 'p', header: { lane: 'demo', steps: [{ id: 'inspect', run: 'session' }] }, repos: [] }, {});
+  const reviewSteps = [{ id: 'inspect', run: 'session', metric: 'review' }];
+  await guard.open(wi, { project: 'p', header: { lane: 'demo', steps: reviewSteps }, repos: [] }, {});
   const run = await guard.apply(wi, { kind: 'step.started', step: 'inspect', session: 's' });
   const p = { kind: 'step' as const, wi, session: 's' };
   await assert.rejects(tools.call(p, '/run/show', { wi }), /Forbidden/);
@@ -38,4 +39,8 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
   const decide = () => tools.call({ kind: 'butler', wi }, '/run/decide', { wi, action: 'done', why: 'ok', expect: { step: run.step, round: run.round } });
   assert.equal((await decide()).ledgerSeq, 4);
   await assert.rejects(decide(), /Stale/);
+  await guard.open('W2', { project: 'p', header: { lane: 'demo', steps: [{ id: 'note', run: 'session' }] }, repos: [] }, {});
+  await guard.apply('W2', { kind: 'step.started', step: 'note', session: 's2' });
+  const accepted = await tools.call({ kind: 'step', wi: 'W2', session: 's2' }, '/step/handoff', { status: 'done', body: '---\nverdict: accept\n---\nok' });
+  assert.equal(accepted.header.verdict, 'accept');
 });

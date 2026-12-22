@@ -1,4 +1,4 @@
-import type { CandidateHarness, Principal } from '@polyforge/contract';
+import type { CandidateHarness, LaneStep, Principal } from '@polyforge/contract';
 import { auditEnabled, frozenLane, heads } from './snapshot.ts';
 export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
@@ -141,7 +141,8 @@ export function runTools(options: ToolOptions) {
       const run = guard.get(p.wi!);
       const current = await heads(run);
       const row = await guard.handoff(run.wi, p.session!, async active => {
-        const header = validateHandoff(input);
+        const metric = (run.lane.header.steps as readonly LaneStep[]).find(s => s.id === run.step)?.metric;
+        const header = validateHandoff(input, metric);
         if (input.status === 'done') await options.stepServices?.flush?.(active);
         return handoff(dir(run.wi), active, current, input, header);
       });

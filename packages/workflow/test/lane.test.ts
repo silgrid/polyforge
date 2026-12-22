@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validateHeader, workflow } from '../index.ts';
+import { parseHeader, validateHeader, workflow } from '../index.ts';
 
 const text = `---
 format: 1
@@ -27,7 +27,12 @@ test('header checks format and references, not the path chosen by the author', (
   const validate = (md: string) => validateHeader(md, ['steps/a.md'], 'sample');
   assert.equal(validate(text).steps[1].brief, 'steps/a.md');
   assert.throws(() => validate(text.replace('align', 'session')), /reserved/);
+  assert.throws(() => validate(text.replace('align', 'butler')), /reserved/);
   assert.doesNotThrow(() => validate(text.replace('align', 'sessions')));
+  for (const metric of ['review', 'fixup', 'verification']) {
+    assert.equal(validate(text.replace('run: session', `run: session\n    metric: ${metric}`)).steps[0].metric, metric);
+  }
+  for (const bad of ['verify', 'schema', '']) assert.throws(() => validate(text.replace('run: session', `run: session\n    metric: ${bad}`)), Error, bad);
   assert.doesNotThrow(() => validate(text.replace('[prepare]', '[align]')));
   assert.doesNotThrow(() => validate(text.replace('sync\n    brief: steps/a.md', 'sync')));
   for (const [key, bad] of [
@@ -72,4 +77,19 @@ test('claim freezes the exact lane and optional conflict brief; pinned reclaims 
   await assert.rejects(lanes.frozen(join(root, 'own'), own.pin), /hash/);
   assert.equal(await readFile(join(dest, 'LANE.md'), 'utf8'), text);
   assert.equal(await readFile(join(dest, header.steps[1].brief!), 'utf8'), 'run');
+});
+
+test('shipped lanes declare the summary metric on review, fixup and verification steps', async () => {
+  const root = new URL('../../../workflows/', import.meta.url);
+  const expected = {
+    develop: { review: 'review', fixup: 'fixup', verify: 'verification' },
+    epic: { review: 'review', verify: 'verification' },
+    integrate: { review: 'review' },
+    release: { verify: 'verification' },
+  } as const;
+  for (const [lane, metrics] of Object.entries(expected)) {
+    const header = parseHeader(await readFile(new URL(`${lane}/LANE.md`, root), 'utf8'), lane);
+    const declared = Object.fromEntries(header.steps.flatMap(step => step.metric ? [[step.id, step.metric]] : []));
+    assert.deepEqual(declared, metrics, lane);
+  }
 });

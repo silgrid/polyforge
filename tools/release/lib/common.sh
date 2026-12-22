@@ -190,7 +190,7 @@ step_title() {   # step_title STEP [MODE]
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
     verify) echo '核心全量各项（typecheck、unit、browser、e2e:workstation、desktop、service、bundle/segfetch/site 测试；门禁记录指纹一致且全 0 则复用）+ build:web' ;;
-    pf) echo 'pf 制品：TS pf（快照的 build.mjs，各平台同一份字节）、每个平台的 AIHub（W/source.tar 的 make dev-build：linux-amd64、linux-arm64、darwin-arm64）与 darwin 的 pf-pty，workflows、skills/polyforge、skills/output-format 与 skills/lane-authoring 取自同一提交' ;;
+    pf) echo 'pf 制品：TS pf（快照的 build.mjs，各平台同一份字节）、每个平台的 AIHub（W/source.tar 的 make dev-build：linux-amd64、linux-arm64、darwin-arm64）与 darwin 的 pf-pty，workflows、skills/polyforge、skills/output-format、skills/lane-authoring 与 skills/ticket-talk 取自同一提交' ;;
     aihub) echo '共享 AIHub 的频道文件（两个架构）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo 'native-package.mjs：三个平台的原生主机 tar（含 runtime.json 钉住的 Node、两平台都带的 Tailscale 节点——Linux 用 tailscale.json 钉值、darwin 用 tailscale_source_dir 源码构建——与 hostop）+ native-envelope.mjs 签信封（私钥只走 stdin）' ;;
     bundle-check) echo 'Bundle 核对：信封验签、tar 的 .release.json、pf、aihub、runtime、tailscale、workflows、web 与输入逐字节，禁用文案' ;;

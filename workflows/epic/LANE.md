@@ -18,11 +18,13 @@ steps:
     brief: steps/build.md
     budget: 60m
   - id: review
+    metric: review
     run: session
     brief: steps/review.md
     budget: 30m
     back: [build]
   - id: verify
+    metric: verification
     run: session
     brief: steps/verification.md
     budget: 150m

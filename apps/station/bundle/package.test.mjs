@@ -47,6 +47,9 @@ async function fixture(t) {
   const authoring = join(artifact, 'skills', 'lane-authoring');
   await mkdir(authoring);
   await writeFile(join(authoring, 'SKILL.md'), '---\nname: lane-authoring\ndescription: fixture\n---\n');
+  const talk = join(artifact, 'skills', 'ticket-talk');
+  await mkdir(talk);
+  await writeFile(join(talk, 'SKILL.md'), '---\nname: ticket-talk\ndescription: fixture\n---\n');
   await mkdir(join(web, 'assets'), { recursive: true });
   await mkdir(join(runtime, 'bin'), { recursive: true });
 
@@ -85,7 +88,7 @@ async function fixture(t) {
     const result = spawnSync(process.execPath, [cli, '--unsigned', ...args], { encoding: 'utf8' });
     return Object.assign(result, { archive: join(options.out, `polyforge-host-${version}-linux-amd64.tar`), out: options.out });
   }
-  return { root, artifact, workflows, skill, formatSkill, web, runtime, tailscale, output, pf, aihub, node, run };
+  return { root, artifact, workflows, skill, formatSkill, talk, web, runtime, tailscale, output, pf, aihub, node, run };
 }
 
 async function extract(t, archive) {
@@ -117,7 +120,7 @@ const webAuth = (port, host) => new Promise(resolve => request({ host: '127.0.0.
 }).once('error', () => resolve(0)).end());
 
 test('the package carries pf, its Node, the station, the skills, the page and the lanes, and the station serves from it alone', { timeout: 120_000 }, async t => {
-  const { root, pf, aihub, node, formatSkill, run } = await fixture(t);
+  const { root, pf, aihub, node, formatSkill, talk, run } = await fixture(t);
   const built = run();
   assert.equal(built.status, 0, built.stderr);
   const names = members(built.archive);
@@ -127,7 +130,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   for (const expected of [
     'station/station.mjs', AIHUB_ENTRY, 'station/package.json',
     'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
-    'station/skills/lane-authoring/SKILL.md',
+    'station/skills/lane-authoring/SKILL.md', 'station/skills/ticket-talk/SKILL.md',
     'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
     'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
     'station/pi-extensions/subagents/index.ts', 'station/pi-extensions/subagents/guard.ts',
@@ -160,6 +163,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   // The output-format skill is the pf artifact's (the commit that built pf), beside the routing skill.
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/output-format/')), ['station/skills/output-format/SKILL.md']);
   assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'output-format', 'SKILL.md')), await readFile(join(formatSkill, 'SKILL.md')));
+  assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'ticket-talk', 'SKILL.md')), await readFile(join(talk, 'SKILL.md')));
   const servicePackage = await readFile(join(extracted, 'station', 'package.json'));
   assert.deepEqual(servicePackage, await readFile(join(source, '..', 'package.json')));
   assert.equal(JSON.parse(servicePackage).type, 'module');
@@ -257,7 +261,7 @@ test('rejects incomplete web builds and workflow symlinks', async t => {
   assert.match(result.stderr, /built web index.html and JavaScript assets/);
 });
 
-for (const name of ['polyforge', 'output-format', 'lane-authoring']) {
+for (const name of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk']) {
   test(`rejects a pf artifact without the ${name} skill of its commit`, async t => {
     const { artifact, run } = await fixture(t);
     const dir = join(artifact, 'skills', name);

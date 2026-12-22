@@ -8,8 +8,8 @@ import type { AihubClient } from '@polyforge/hub';
 // A final review can still request rework or pause; only close-out needs wrapping for follow-up writes.
 export function wrapsUp(step: string, steps: readonly LaneStep[]) {
   const last = steps.at(-1);
-  return last?.run === 'session' && last.id === step && (step === 'wrap' || last.owes?.some(owe =>
-    typeof owe === 'string' ? owe === 'file:artifacts/wrap.md' : 'file' in owe && owe.file === 'artifacts/wrap.md') === true);
+  return last?.run === 'session' && last.id === step && last.owes?.some(owe =>
+    typeof owe === 'string' ? owe === 'file:artifacts/wrap.md' : 'file' in owe && owe.file === 'artifacts/wrap.md') === true;
 }
 
 async function markNotes(client: AihubClient, wi: string) {
@@ -25,7 +25,7 @@ async function markNotes(client: AihubClient, wi: string) {
   return counts;
 }
 
-function dispatches(wi: string, dir: string, ledger: LedgerEntry[]) {
+function dispatches(wi: string, dir: string, ledger: LedgerEntry[], lane: readonly LaneStep[]) {
   const file = join(dir, 'handoffs.jsonl');
   const handoffs = new Map<number, Handoff>();
   if (existsSync(file)) for (const line of readFileSync(file, 'utf8').split('\n').slice(0, -1)) {
@@ -59,16 +59,17 @@ function dispatches(wi: string, dir: string, ledger: LedgerEntry[]) {
       const status = row.status === 'ask' ? 'blocked' : row.status;
       const duration_s = Math.max(0, Math.floor((Date.parse(at) - Date.parse(start.at)) / 1000));
       steps.push({ step, round, dispatch: start.seq, status, started_at: start.at, ended_at: at, duration_s, model, usage: null });
-      if (step === 'review' && status !== 'blocked') {
+      const metric = lane.find(s => s.id === step)?.metric;
+      if (metric === 'review' && status !== 'blocked') {
         const verdict = row.header.verdict ?? (status === 'done' ? 'merge' : 'redo');
         if (verdict === 'merge' || verdict === 'fixup' || verdict === 'redo') {
           review.rounds.push({ round, verdict, blocking: null, non_blocking: null, classes: {}, acceptance: {} });
           review.first_pass ??= verdict === 'merge';
         }
-      } else if (step === 'fixup') {
+      } else if (metric === 'fixup') {
         review.fixup.runs++;
         if (status === 'done') review.fixup.done++;
-      } else if (step === 'verify') {
+      } else if (metric === 'verification') {
         verification.rounds.push({ round, status, ran: null, reused: null });
         verification.first_red ??= status === 'fail';
       }
@@ -87,7 +88,7 @@ export async function completeRun(client: AihubClient, machine: string, root: st
   const first = identity.created_at ?? ledger[0].at;
   const { lane_pin: pin, header } = run.lane as Snapshot;
   const ended = ledger.at(-1)!.at;
-  const history = dispatches(wi, dir, ledger);
+  const history = dispatches(wi, dir, ledger, header.steps);
   const summary: RunSummary = {
     schema: RunSummarySchema, written_at: new Date().toISOString(),
     work_item: { id: wi, slug: item.slug, project: item.project },

@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
+import type { LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Run } from '../guard/index.ts';
 
@@ -39,7 +40,7 @@ export function stamp(run: Run, heads: Heads): Stamp {
   return { step: run.step, round: run.round, session: run.session!, heads };
 }
 
-export function validateHandoff({ status, body }: HandoffInput) {
+export function validateHandoff({ status, body }: HandoffInput, metric?: LaneStep['metric']) {
   const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
   if (!['done', 'fail', 'ask'].includes(status) || typeof body !== 'string' || !body.trim()) throw invalid('Invalid status or empty handoff');
   const header: Record<string, string> = {};
@@ -52,7 +53,7 @@ export function validateHandoff({ status, body }: HandoffInput) {
       if (!m || !m[2].trim() || Object.hasOwn(header, m[1])) throw invalid('Invalid handoff header');
       header[m[1]] = m[2].trim();
     }
-    if (header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw invalid('Invalid verdict');
+    if (metric === 'review' && header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw invalid('Invalid verdict');
   }
   return header;
 }

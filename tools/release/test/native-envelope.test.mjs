@@ -33,7 +33,7 @@ function fixture(t, { os = 'linux', arch = os === 'darwin' ? 'arm64' : 'amd64', 
   put('pf-artifact/workflows/develop/LANE.md', '---\nlane: develop\nformat: 1\n---\n');
   put('pf-artifact/workflows/_shared/example', 'shared');
   for (const part of ['common', 'project', 'ticket']) put(`pf-artifact/workflows/_butler/${part}.md`, `handbook ${part}`);
-  for (const skill of ['polyforge', 'output-format', 'lane-authoring']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
+  for (const skill of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
   put('pf-artifact/aihub', `${os}/${arch} aihub`);
   put('runtime/bin/node', `${os}/${arch} node`);
   if (os === 'darwin') put('pf-artifact/pf-pty', 'pf-pty');
