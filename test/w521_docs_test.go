@@ -80,7 +80,7 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 
 	// The lane's narrative and the bundles chapter.
 	need("workflows/develop/LANE.md", w521Section(w254Read(t, "workflows/develop/LANE.md"), "merge（工具）"),
-		"项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`")
+		"项目设了跳过 merge：publish 之后直接收尾，票的结果是 `published`")
 	need("docs/bundles.md", w254Read(t, "docs/bundles.md"),
 		"For a publish-only result set `workflows.develop.step.merge.skip = true`", "from publish to wrap and record `published`, not a landing", "frozen at first claim, not written into the lane file")
 

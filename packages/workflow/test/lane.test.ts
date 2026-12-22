@@ -79,10 +79,10 @@ test('claim freezes the exact lane and optional conflict brief; pinned reclaims 
   assert.equal(await readFile(join(dest, header.steps[1].brief!), 'utf8'), 'run');
 });
 
-test('shipped lanes declare the summary metric on review, fixup and verification steps', async () => {
+test('shipped lanes declare the summary metric on their review and verification steps', async () => {
   const root = new URL('../../../workflows/', import.meta.url);
   const expected = {
-    develop: { review: 'review', fixup: 'fixup', verify: 'verification' },
+    develop: { review: 'review', verify: 'verification' },
     epic: { review: 'review', verify: 'verification' },
     integrate: { review: 'review' },
     release: { verify: 'verification' },
@@ -92,4 +92,7 @@ test('shipped lanes declare the summary metric on review, fixup and verification
     const declared = Object.fromEntries(header.steps.flatMap(step => step.metric ? [[step.id, step.metric]] : []));
     assert.deepEqual(declared, metrics, lane);
   }
+  const developText = await readFile(new URL('develop/LANE.md', root), 'utf8');
+  assert.deepEqual(parseHeader(developText, 'develop').steps.map(s => s.id), ['build', 'review', 'sync', 'verify', 'publish', 'merge']);
+  assert.ok(developText.includes('review --resume'));
 });
