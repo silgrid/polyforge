@@ -73,7 +73,7 @@ const running: Reply = { ok: true, progress: { status: 'running', events: [] } }
 const committed: Reply = { ok: true, progress: { status: 'committed', events: [] } };
 const card = (page: Page, name: string) => page.getByRole('region', { name });
 const polls = (calls: string[]) => calls.filter(action => action === 'poll').length;
-async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply; start?: Reply; polls?: (Reply | Promise<Reply>)[] } = {}) {
+async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply | Promise<Reply>; start?: Reply | Promise<Reply>; polls?: (Reply | Promise<Reply>)[] } = {}) {
   const calls: string[] = [], queue = [...(options.polls ?? [])];
   let polled = false;
   const withOp = (reply: Reply) => reply.progress && !reply.progress.op && ['running', 'waiting', 'committed', 'rolled-back', 'failed'].includes(reply.progress.status)
@@ -118,6 +118,27 @@ test('the candidate card is compact, shows version and channel, and leaves no em
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await view.getByRole('button', { name: '稍后' }).click();
   await expect(view).toHaveCount(0);
+});
+test('pending start shows immediate indeterminate feedback until progress takes over', async ({ page }) => {
+  const start = Promise.withResolvers<Reply>();
+  const { calls } = await setup(page, { check: { ok: true, prepared }, start: start.promise });
+  const firstFrame = await page.getByRole('button', { name: '更新' }).evaluate(button => {
+    button.click(); button.click();
+    return new Promise<string>(resolve => requestAnimationFrame(() => resolve(document.body.innerText)));
+  });
+  expect(firstFrame).toContain('正在启动更新…');
+  const bar = page.getByRole('progressbar');
+  await expect(bar).toBeVisible();
+  await expect(bar).not.toHaveAttribute('aria-valuenow');
+  await expect(page.getByRole('button')).toHaveCount(0);
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('正在启动更新…')).toBeVisible();
+  await expect(bar).toBeVisible();
+  await expect.poll(() => calls.filter(action => action === 'start')).toEqual(['start']);
+  start.resolve({ ok: true });
+  await expect(page.getByText('主机正在更新')).toBeVisible();
+  await expect(bar).toHaveAttribute('aria-valuenow', String(1 / 11));
+  expect(calls.filter(action => action === 'start')).toHaveLength(1);
 });
 test('the running card shows step, countdown and bar, then the committed card closes', async ({ page }) => {
   await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [{ step: 'verify', ev: 'wait', detail: 'stable-ms-remaining=2500' }] } }, polls: [committed] });
