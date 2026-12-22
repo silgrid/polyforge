@@ -12,7 +12,7 @@ type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: str
   update?: { hash: string; versionLabel: string }; pending?: boolean };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
-type FakeOptions = { noLanes?: boolean; projects?: string[]; defaultModels?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
+type FakeOptions = { noLanes?: boolean; projects?: string[]; defaultModels?: string[]; buildModels?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
   removeConflictOnce?: boolean;
   builtinConflictOnce?: boolean; writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
@@ -120,7 +120,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         { profile:'public', projects: options.projects ?? ['polyforge'] }] }, { path:'/workspace/web',name:'web',bindings:[{ profile:'public', projects:['web'] }] }] });
     if (pathname === '/api/client-state') return send({state:{}});
     if (pathname === '/api/projects/public/polyforge/settings') return send({ settings: { models: ['claude:project/model'],
-      workflows: { develop: { step: { build: { models: ['pi:step/model'] } } } } }, settings_rev: 1 });
+      workflows: { develop: { step: { build: { models: options.buildModels ?? ['pi:step/model'] } } } } }, settings_rev: 1 });
     if (pathname === '/api/settings') return send({ config: { host: { value: { default_models: options.defaultModels ?? ['pi:host/model'] } }, hub: {}, workspace: {
       [home]: { value: { name: 'polyforge', project: { polyforge: { hub: 'public', models: ['claude:project/model'] } } } } } } });
     if (pathname === '/api/lanes') {
@@ -592,6 +592,35 @@ test('model chain column falls back to the host chain or says where to configure
   const steps = detail(page).getByRole('region', { name: '步骤表' });
   await expect(steps).toContainText('未配置：去项目设置或主机默认回退链');
   await expect(steps).toContainText('项目覆盖：pi:step/model（步骤设置）');
+});
+
+test('a step card stacks its models one per line without the connection key, and stays narrow', async ({ page }, info) => {
+  const chain = ['pi:polyforge-b6857920-0589-438d-bb45-f097e4bd6513/gpt-6.3-astra', 'antigravity:gemini-4-neon-high', 'claude:default:high'];
+  await fakeHost(page, { buildModels: chain }); await page.goto(url);
+  await list(page).getByRole('button', { name: /^develop/ }).click();
+  const graph = detail(page).getByRole('img', { name: '主路径与返工' });
+  const card = graph.locator('.wf-graph-node').filter({ has: page.getByText('build', { exact: true }) });
+  const lines = card.locator('text[font-size="10"]');
+  await expect(lines).toHaveCount(3);
+  expect(await lines.evaluateAll(all => all.map(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(''))))
+    .toEqual(['Pi · gpt-6.3-astra', 'Antigravity · gemini-4-neon-high', 'Claude Code · default · 思考 高']);
+  await expect(lines.first().locator('title')).toHaveText(chain[0]);
+  const box = (await card.locator('.wf-graph-box').boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(260);
+  let above = 0;
+  for (const line of await lines.all()) {
+    const at = (await line.boundingBox())!;
+    expect(at.x).toBeGreaterThanOrEqual(box.x); expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(at.y).toBeGreaterThan(above); expect(at.y + at.height).toBeLessThanOrEqual(box.y + box.height);
+    above = at.y;
+  }
+  // Every card is as tall as the tallest one, and the rework lines run below them.
+  expect(new Set(await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')))).size).toBe(1);
+  // getBBox is the line alone, without its arrowhead; cards sit 18 below the top of the graph.
+  const bottom = 18 + Number(await card.locator('.wf-graph-box').getAttribute('height'));
+  const tops = await graph.locator('.wf-graph-back').evaluateAll(all => all.map(link => (link as SVGPathElement).getBBox().y));
+  expect(tops.length).toBeGreaterThan(0); for (const top of tops) expect(top).toBeGreaterThanOrEqual(bottom);
+  await graph.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/step-card.png` });
 });
 
 test('项目覆盖 with several bound projects opens a chooser before jumping to the project workflow tab at the selected workflow', async ({ page }) => {

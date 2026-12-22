@@ -73,13 +73,6 @@ export function stepModel(step: LaneStep, models?: WorkflowModels): StepModel {
   if (models.host.length) return { kind: 'models', source: '主机默认', models: models.host };
   return { kind: 'unset' };
 }
-export function modelLine(step: LaneStep, models?: WorkflowModels) {
-  const found = stepModel(step, models);
-  if (found.kind === 'tool') return '工具步骤不调用模型';
-  if (found.kind === 'unset') return '未配置模型';
-  if (found.kind === 'unknown') return found.text;
-  return `模型链：${found.models.join(' → ')}（${found.source}）`;
-}
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; files: LaneFiles };
 const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
 function lineDiff(label: string, before: string, after: string) {
