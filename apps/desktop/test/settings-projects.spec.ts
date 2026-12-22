@@ -707,6 +707,28 @@ test('two workflows keep same-named steps apart, the graph switches one card, an
   await expect(detail(page).getByRole('region', { name: /^步骤 / })).toHaveCount(0);
 });
 
+test('the default workflow is the first option with installed workflows before local ones', async ({ page }) => {
+  const lanes = [workflowLane('audit', 'workspace', [{ id: 'check', run: 'session' }]),
+    workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const select = detail(page).getByRole('combobox', { name: '工作流', exact: true });
+  await expect(select.locator('option')).toHaveText(['develop · 已安装', 'audit · 本地']);
+  await expect(select).toHaveValue('develop');
+  await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
+});
+
+test('the workflow tab says when the workspace list could not be read instead of claiming no binding', async ({ page }) => {
+  await page.route(url => url.pathname === '/api/workspaces', route =>
+    route.fulfill({ status: 503, json: { error: '主机暂时无法读取工作空间。' } }));
+  await openProjects(page, undefined, { workspaces: boundWork });
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  await expect(detail(page).getByText('无法读取工作空间。', { exact: true })).toBeVisible();
+  await expect(detail(page).getByText('项目还没有绑定这台主机的工作空间。')).toHaveCount(0);
+});
+
 test('unavailable workflow overrides are listed across workflows, deleted with confirmation, and empty entries are omitted', async ({ page }) => {
   const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }]),
     workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];

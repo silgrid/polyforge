@@ -204,9 +204,10 @@ function UnavailableRow({ lane, step, canManage, saving, onRemove }: {
   </li>;
 }
 
-function WorkflowsTab({ state, canManage, catalogs, workspaces, profile, project, initialWorkflow, renderLaneGraph, onOpenConnections }: {
+function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, profile, project, initialWorkflow, renderLaneGraph, onOpenConnections }: {
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
-  workspaces: SettingsViewProps['workspaces']; profile: string; project: string;
+  workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
+  profile: string; project: string;
   initialWorkflow?: string; renderLaneGraph?: SettingsViewProps['renderLaneGraph']; onOpenConnections?: () => void;
 }) {
   const settings = state.record?.settings ?? {};
@@ -214,15 +215,19 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, profile, project
   const read = useWorkflowLanes(workspaces, profile, project);
   const [selection, setSelection] = useState<{ lane?: string; step?: string }>({});
   const selectId = useId();
+  if (!workspaces) return <>{chainHelp(!canManage)}{workspacesRead
+    ? <ReadState loading={workspacesRead.loading} error={workspacesRead.error && '无法读取工作空间。'}
+      detail={workspacesRead.error} what="工作空间" />
+    : <ReadState loading what="工作空间" />}</>;
   if (!read.query) return <>{chainHelp(!canManage)}<Empty>项目还没有绑定这台主机的工作空间。</Empty></>;
   if (read.error) return <>{chainHelp(!canManage)}<ReadState error={read.error} what="工作流" onRetry={read.reload} /></>;
   if (!read.lanes) return <>{chainHelp(!canManage)}<ReadState loading what="工作流" /></>;
 
-  const allLanes = read.lanes;
-  const builtin = allLanes.filter(row => row.source === 'factory');
-  const locals = allLanes.filter(row => row.source === 'workspace');
-  const initial = initialWorkflow ? allLanes.find(row => row.name === initialWorkflow) : undefined;
-  const chosen = allLanes.find(row => row.name === selection.lane) ?? initial ?? allLanes[0];
+  const builtin = read.lanes.filter(row => row.source === 'factory');
+  const locals = read.lanes.filter(row => row.source === 'workspace');
+  const ordered = [...builtin, ...locals];
+  const initial = initialWorkflow ? ordered.find(row => row.name === initialWorkflow) : undefined;
+  const chosen = ordered.find(row => row.name === selection.lane) ?? initial ?? ordered[0];
   const steps = chosen?.header?.steps ?? [];
   const picked = selection.lane === chosen?.name && selection.step && steps.some(step => step.id === selection.step)
     ? selection.step : steps[0]?.id;
@@ -241,28 +246,28 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, profile, project
   };
   const unavailable: { lane: string; step: string }[] = [];
   for (const [laneName, workflow] of Object.entries(workflows)) {
-    const lane = allLanes.find(row => row.name === laneName);
+    const lane = ordered.find(row => row.name === laneName);
     for (const id of Object.keys(workflow.step ?? {})) {
       if (!lane || (lane.header && !lane.header.steps.some(step => step.id === id))) unavailable.push({ lane: laneName, step: id });
     }
   }
-  const missingInitial = initialWorkflow && !allLanes.some(row => row.name === initialWorkflow) ? initialWorkflow : undefined;
+  const missingInitial = initialWorkflow && !ordered.some(row => row.name === initialWorkflow) ? initialWorkflow : undefined;
   return <>
     {chainHelp(!canManage)}
     <div className="pf-project-workflows">
       {missingInitial && <p className="pf-settings-muted pf-projects-workflow-missing" role="status">{missingInitial} 本机不可用</p>}
-      {allLanes.length === 0 ? <Empty>这台主机没有可用的工作流。</Empty> : <>
+      {ordered.length === 0 ? <Empty>这台主机没有可用的工作流。</Empty> : <>
         <div className="pf-projects-workflow-picker">
           <label htmlFor={selectId}>工作流</label>
           <select id={selectId} className="pf-projects-workflow-select" value={chosen?.name ?? ''}
             onChange={event => {
               const name = event.target.value;
-              const next = allLanes.find(row => row.name === name);
+              const next = ordered.find(row => row.name === name);
               setSelection({ lane: name, step: next?.header?.steps[0]?.id });
             }}>
             <optgroup label="工作流">
-              {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 已安装`}</option>)}
-              {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}
+              {ordered.map(row => <option key={row.name} value={row.name}>
+                {`${row.name} · ${row.source === 'factory' ? '已安装' : '本地'}`}</option>)}
             </optgroup>
           </select>
         </div>
@@ -423,11 +428,12 @@ function MemoryTab({ state, canManage, hub }: { state: ProjectSettingsState; can
 }
 
 /** The four project settings tabs, sharing one read of the project's AIHub settings. */
-export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, workspaces, profile, project, hostModels,
+export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, workspaces, workspacesRead, profile, project, hostModels,
   initialWorkflow, renderLaneGraph, onOpenConnections }: {
   tab: Exclude<ProjectTab, 'overview'>;
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs']; hub: string;
-  workspaces: SettingsViewProps['workspaces']; profile: string; project: string; hostModels?: readonly string[];
+  workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
+  profile: string; project: string; hostModels?: readonly string[];
   initialWorkflow?: string; renderLaneGraph?: SettingsViewProps['renderLaneGraph']; onOpenConnections?: () => void;
 }) {
   if (state.loading && !state.record) return <ReadState loading what="项目设置" />;
@@ -436,8 +442,8 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, works
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
     {tab === 'models' && <ModelsTab state={state} canManage={canManage} catalogs={catalogs} hub={hub} onOpenConnections={onOpenConnections} />}
     {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} workspaces={workspaces}
-      profile={profile} project={project} initialWorkflow={initialWorkflow} renderLaneGraph={renderLaneGraph}
-      onOpenConnections={onOpenConnections} />}
+      workspacesRead={workspacesRead} profile={profile} project={project} initialWorkflow={initialWorkflow}
+      renderLaneGraph={renderLaneGraph} onOpenConnections={onOpenConnections} />}
     {tab === 'butler' && <ButlerTab state={state} canManage={canManage} hub={hub} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
     {tab === 'memory' && <MemoryTab state={state} canManage={canManage} hub={hub} />}
   </div>;
