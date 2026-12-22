@@ -77,6 +77,9 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 	if p, ok := paraWith("experiment"); !ok || !strings.Contains(p, "conclusion") {
 		t.Errorf("%s's acceptance-check section must say experiments and feasibility checks are done in the session first, with only their conclusion written into the ticket (\"experiment\" and \"conclusion\" in one paragraph)", submitRel)
 	}
+	if p, ok := paraWith("code or tests"); !ok || !strings.Contains(p, "`develop`") {
+		t.Errorf("%s's acceptance-check section must state the lane rule in one paragraph: a change to code or tests goes to `develop`", submitRel)
+	}
 	// No-compat: the old sentence calling a ticket without the section legal
 	// to submit is rewritten, not kept.
 	for _, p := range strings.Split(submit, "\n\n") {
