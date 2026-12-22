@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { topics } from '@polyforge/events';
+import { TokenRegistry } from '@polyforge/identity';
+import { connect, memberMailboxPort } from '@polyforge/execution';
+import type { Adapter } from '@polyforge/session/service';
+import { owner, stationServices } from '../../src/services.ts';
+
+const tick = (ms = 10) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+test('connect wires member failures, directory members, ended-ticket cleanup, fixed-address project lookup, ledger step mapping and rechecks', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'connect-wiring-'));
+  const dataDir = join(root, 'data');
+  const configDir = join(root, 'config');
+  const factory = join(root, 'lanes');
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(configDir, { recursive: true });
+  await mkdir(join(factory, 'lane'), { recursive: true });
+  await writeFile(join(configDir, 'config.toml'), `[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          input.onEvent({ type: 'agent_settled' });
+        },
+        async deliver(text) { input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); },
+        async abort() {}, close() {},
+      };
+    },
+  };
+  const station = stationServices({ state: join(root, 'state'), workspace: root, adapters: { pi: adapter, claude: adapter } });
+  const client = {
+    getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
+    getWorkItem: async () => ({ id: 'wi', project: 'demo', status: 'ready' }),
+    getWorkItemRaw: async () => Buffer.from('{}'),
+  };
+  const live = { getStepTimeout: () => 60_000_000_000n, getStallWindow: () => 0n, getDefaultModels: () => [],
+    getClaudeBin: () => 'claude', getAgentLanguage: () => 'zh', getStallWindowMs: () => 0 };
+  const plan = {
+    projects: () => ['demo'], workspaces: () => [root], workspaceFor: () => root, projectsOf: () => ['demo'],
+    matchWorkspace: () => root,
+  };
+  const cfg = {
+    dataDir, machineID: 'm', configPath: join(configDir, 'config.toml'), hostDataDir: join(root, 'host'),
+    workflowsDir: factory, hubMaxConcurrentJobs: 2, gitRemoteBase: join(root, 'remote'), harnessRoot: '',
+    operatorAgentDir: '', operatorAgentDirExplicit: false, socketPath: join(root, 's'),
+    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
+  };
+  const c = {
+    profile: 'default', cfg, hub: client, live, plan: () => plan, core: {},
+    executionDisabled: () => false, execDisabledRefusal: () => null,
+    sessionVerify: async () => ({ matches: false, status: 'ready' }),
+  } as never;
+  const rechecked = t.mock.fn();
+  station.recheckTicket = (profile: string, wi: string) => { rechecked(profile, wi); };
+  const expired: { hub: string; project: string; wi: string }[] = [];
+  t.mock.method(station.mailbox, 'expireTicket', async (scope: { hub?: string; project?: string }, wi: string) => {
+    expired.push({ hub: scope.hub ?? '', project: scope.project ?? '', wi });
+  });
+  const taskSlots = { setMax: () => {}, max: () => 1, snapshot: () => ({}) } as never;
+  const connection = connect(c, station as never, new TokenRegistry(), taskSlots,
+    { env: { HOME: root, PATH: process.env.PATH }, now: () => new Date() },
+    (async () => undefined) as never);
+  station.hubs.set('default', connection as never);
+  t.after(async () => {
+    await connection.stop().catch(() => {});
+    for (const id of [...station.sessions.hosts.keys()]) await station.sessions.stop(owner, { id }).catch(() => {});
+    await rm(root, { recursive: true, force: true });
+  });
+  const lane = { project: 'demo', repos: [], header: { lane: 'lane', steps: [
+    { id: 'work', run: 'session', brief: 'work.md' }, { id: 'beta', run: 'session', brief: 'beta.md' },
+  ] } } as never;
+  await connection.guard.open('wi1', lane, {});
+  await connection.guard.apply('wi1', { kind: 'step.started', step: 'work', session: 's-work' });
+  await connection.guard.apply('wi1', { kind: 'step.ended', session: 's-work' });
+
+  assert.deepEqual(rechecked.mock.calls.at(-1)?.arguments, ['default', 'wi1']);
+  const members = connection.guard.members('wi1');
+  const directory = connection.directory();
+  const execution = directory.executions?.find(row => row.wi === 'wi1');
+  assert.deepEqual(execution?.members?.agents, members.agents);
+  assert.equal(execution?.members?.butler, members.butler);
+  assert.equal(connection.projectOf(members.agents.work!), 'demo');
+  assert.equal(connection.memberMailbox.fixedStep!('s-work'), `session:${members.agents.work}`);
+  assert.equal(connection.guard.ledger('wi1').some(entry => entry.change.kind === 'step.started'), true);
+
+  const events: { kind: string; data: unknown }[] = [];
+  station.bus.subscribe([topics.run('default', 'wi1')], null, event => { if (!('reset' in event)) events.push(event); });
+  const session = await station.sessions.start(owner, { cwd: root, harness: 'pi' });
+  await connection.guard.setWoken('wi1', 'beta', { session: session.id, live: true });
+  await connection.tools.ended(session.id, 'exit_other');
+  await tick();
+  const failed = events.find(event => event.kind === 'member.failed');
+  assert.ok(failed, 'connect publishes member.failed');
+  assert.equal((failed.data as { step?: string }).step, 'beta');
+  assert.equal((failed.data as { reason?: string }).reason, 'exit_other');
+
+  await connection.guard.apply('wi1', { kind: 'decision', action: 'fail', why: 'done' }, connection.guard.get('wi1'));
+  await tick();
+  assert.deepEqual(expired, [{ hub: 'default', project: 'demo', wi: 'wi1' }]);
+});
+
+test('connect member mailbox maps woken and current step sessions to fixed addresses', () => {
+  const members = { agents: { alpha: '0faf1898-ea66-41bb-8a09-6fa48381bdee' }, butler: '3faf1898-ea66-41bb-8a09-6fa48381bdee', woken: {} };
+  const port = memberMailboxPort({
+    runs: () => [{ wi: 'w', lane: { project: 'demo' }, step: 'alpha', session: 'ses-a', status: 'active', awaiting: 'session', round: 1 } as never],
+    members: () => members,
+    startedStep: (wi, session) => session === 'ses-old' ? 'alpha' : undefined,
+    butlerSession: () => 'butler-session',
+    logicalButler: project => `butler:default/${project}`,
+  });
+  assert.equal(port.fixedStep!('ses-a'), `session:${members.agents.alpha}`);
+  assert.equal(port.fixedStep!('ses-old'), `session:${members.agents.alpha}`);
+  assert.deepEqual(port.resolve!(`session:${members.agents.alpha}`), { kind: 'step', wi: 'w', session: 'session:ses-a' });
+});

@@ -18,7 +18,7 @@ export interface ButlerOptions {
   settings?: ProjectSettings['butler'];
   pendingSubmissions?: Set<string>;
   bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
-  guard: Pick<Guard, 'list'> & Partial<Pick<Guard, 'ledger'>>;
+  guard: Pick<Guard, 'list'> & Partial<Pick<Guard, 'ledger' | 'view' | 'takeInterrupted'>>;
   queue: { ready(project: string, machine: string): Promise<Row[]> };
   capabilities(): CapabilityFacts;
   filing?: {
@@ -313,6 +313,11 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
     if (stopped) return;
     queue.wake(key, event, immediate ? 0 : undefined);
   }
+  function wakeKey(kind: string, data: unknown) {
+    const value = data as { step?: string; id?: string } | undefined;
+    const step = value?.step || (value?.id && guard.view?.(value.id)?.step);
+    return step ? `${kind}:${wi}:${step}` : `${kind}:${wi}`;
+  }
   function wakeOpened(data: unknown) {
     if (opened || stopped) return;
     opened = true;
@@ -355,7 +360,7 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
       listen(topics.session(id), ({ kind, data }) => {
         // A session turn end isn't a failed step. Only the guard knows whether it handed off.
         if (['step.stalled', 'step.model_wait', 'step.overtime'].includes(kind) && run()?.session === id) {
-          wake(`${kind}:${wi}`, { kind, wi, data });
+          wake(wakeKey(kind, data), { kind, wi, data });
         }
       }, after);
     }
@@ -373,9 +378,9 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
       if (kind === 'run.opened') {
         if (!opened) wakeOpened(data);
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
-        'landing.lost', 'run.recovered', 'run.resumed'].includes(kind) ||
+        'landing.lost', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
         (kind === 'tool.done' && change.cause === 'station_restart')) {
-        wake(`${kind}:${wi}`, { kind, wi, data });
+        wake(['member.failed', 'step.overtime', 'step.stalled', 'step.model_wait'].includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
       }
     }, since);
     session();
@@ -398,6 +403,9 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
     stopped = false;
     queue.start();
     await restore();
+    for (const member of guard.takeInterrupted?.(wi) ?? []) {
+      wake(wakeKey('member.failed', member), { kind: 'member.failed', wi, data: member });
+    }
   }
   function stop() {
     stopped = true;

@@ -28,7 +28,8 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     beforeSettings?: () => Promise<void> | void;
     piAvailable?: boolean; antigravityAvailable?: boolean;
     antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>);
-    reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean }) {
+    reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean;
+    handbook?: (role: 'project' | 'ticket') => { text: string } | undefined }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
@@ -111,7 +112,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings);
   guard.onChange(event => projects.syncTicket(event));
   station.hubs.set('local', { root, guard, projects, machine: 'here', projectOf: () => 'demo' } as never);
-  station.handbook = { read: async () => ({ text: '项目专属手册' }) } as unknown as typeof station.handbook;
+  station.handbook = { read: async (_pair: unknown, role: 'project' | 'ticket') =>
+    extra?.handbook ? extra.handbook(role) : { text: role === 'ticket' ? '票管家专属手册' : '项目专属手册' } } as unknown as typeof station.handbook;
   t.after(async () => {
     await projects.stop();
     await guard.close();
@@ -610,6 +612,20 @@ test('direct agent input gets each handbook once on first and restored attach', 
   for (const manual of manuals) assert.equal(prompts[2]!.split(manual).length - 1, 1, manual);
 });
 
+test('a project butler starts with the factory handbooks when no project handbook is saved for either role', async t => {
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { handbook: () => undefined });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const id = row.view().sessionId!;
+  const result = station.sessions.admit({ id, text: 'first direct', source: 'agent' });
+  assert.equal(result instanceof Promise, false);
+  if (result instanceof Promise || result.outcome !== 'accepted') return assert.fail('admit not accepted');
+  await result.turn.submitted;
+  await result.turn.done;
+  assert.equal(prompts.length, 1);
+  for (const part of ['通用手册', '项目管家手册']) assert.equal(prompts[0]!.split(part).length - 1, 1, part);
+  for (const absent of ['票管家手册', '项目专属手册', '票管家专属手册']) assert.equal(prompts[0]!.includes(absent), false, absent);
+});
+
 test('a stopped butler session cannot start through an ordinary profile while history stays readable and attach works', async t => {
   const { row, station } = await setup(t, ['pi:local/small'], false, { auto_run: false });
   const id = row.view().sessionId!;
@@ -672,8 +688,8 @@ test('ticket rows bind cwd/context and the ticket model chain, attach only on th
   const promptA = prompts.find(p => p.includes('wi_a'))!;
   const promptB = prompts.find(p => p.includes('wi_b'))!;
   for (const prompt of [promptA, promptB]) {
-    for (const part of ['票管家手册', '通用手册', '项目专属手册']) assert.equal(prompt.split(part).length - 1, 1, part);
-    assert.equal(prompt.includes('项目管家手册'), false);
+    for (const part of ['票管家手册', '通用手册', '票管家专属手册']) assert.equal(prompt.split(part).length - 1, 1, part);
+    assert.equal(prompt.includes('项目管家手册') || prompt.includes('项目专属手册'), false);
   }
   assert.match(promptA, /"kind":"run.opened"/);
   assert.match(promptB, /TICKET_CONTEXT/);
@@ -917,4 +933,21 @@ test('running-ticket mail stays out of the project migrate and resolves to the t
     to: 'butler:local/demo', text: 'draft mail', ref: { wi: 'wi_r' }, scope,
   });
   assert.equal(draft.to, `session:${projectId}`);
+});
+
+test('ticket butler opening preface carries the member address book from the real member file', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { guard, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
+  await guard.open('wi_m', lane, {});
+  await setImmediate();
+  t.mock.timers.tick(0);
+  await setImmediate();
+  await t.waitFor(() => assert.equal(prompts.some(prompt => prompt.includes('## 地址簿')), true));
+  const members = guard.members('wi_m');
+  const prompt = prompts.find(text => text.includes('## 地址簿'))!;
+  assert.ok(prompt.includes(`| work | agent:${members.agents.work}@localhost | work |`), prompt);
+  assert.ok(prompt.includes(`| butler | agent:${members.butler}@localhost | 票管家 |`), prompt);
+  assert.match(prompt, /票管家手册/);
 });

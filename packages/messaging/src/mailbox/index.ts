@@ -35,8 +35,8 @@ export interface MailboxPorts {
   };
   network?(scope: Project): MailNetwork | undefined;
   projectOf(session: string, machine?: string): Project | undefined;
-  deliver(input: { id: string; text: string; sendId: string; preface?: string }): Promise<'queued' | void>;
-  admitMail?(input: { address: LocalAddress; message: Message; onBoundary?: () => void; preface?: string }): Promise<MailAdmitResult> | MailAdmitResult;
+  deliver(input: { id: string; text: string; sendId: string }): Promise<'queued' | void>;
+  admitMail?(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
   validateReply?(input: { actor: LocalAddress; original: Message; target: LocalAddress }): Promise<void> | void;
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
@@ -258,7 +258,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
     return { outcome: 'failed', reason };
   }
-  async function attemptDelivery(address: LocalAddress, message: Message, onBoundary?: () => void, preface?: string): Promise<MailAdmitResult> {
+  async function attemptDelivery(address: LocalAddress, message: Message, onBoundary?: () => void): Promise<MailAdmitResult> {
     const current = store.status(address, message.id);
     if (current && current.state !== 'pending') return { outcome: current.state === 'delivered' ? 'accepted' : 'failed', reason: current.reason };
     if (message.notice || message.source === 'system') return { outcome: 'accepted' };
@@ -282,14 +282,13 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     claimed.add(message.id);
     let result: MailAdmitResult;
     try {
-      const lead = preface && !formalOwner(message) ? preface : undefined;
-      if (admitMail) result = await admitMail({ address, message, onBoundary, ...(lead && { preface: lead }) });
+      if (admitMail) result = await admitMail({ address, message, onBoundary });
       else {
         const id = concreteId(address);
         if (!id && memberOf(address)) result = { outcome: 'deferred', reason: 'member-not-started', wait: false };
         else if (!id) result = { outcome: 'failed', reason: 'not-a-session' };
         else {
-          const out = await deliver({ id, text: lead ? `${lead}\n${message.text}` : message.text, sendId: message.id, ...(lead && { preface: lead }) });
+          const out = await deliver({ id, text: message.text, sendId: message.id });
           result = out === 'queued' ? { outcome: 'accepted', queued: true } : { outcome: 'accepted' };
         }
       }
@@ -309,7 +308,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
     return result;
   }
-  function flush(address: LocalAddress, opts: { formal?: boolean; legacy?: boolean; onBoundary?: () => void; preface?: string } = {}) {
+  function flush(address: LocalAddress, opts: { formal?: boolean; legacy?: boolean; onBoundary?: () => void } = {}) {
     return serialized(address, async () => {
       for (const message of store.inbox(address)) {
         if (claimed.has(message.id) || message.notice || message.source === 'system') continue;
@@ -320,19 +319,19 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         if (state === undefined) {
           if (!opts.legacy || message.read) continue;
         }
-        await attemptDelivery(address, message, opts.onBoundary, opts.preface);
+        await attemptDelivery(address, message, opts.onBoundary);
       }
     });
   }
   async function hold(id: string) { held.add(keyFor(id)); }
-  async function resume(id: string, kind: 'formal' | 'ordinary' = 'ordinary', onBoundary?: () => void, preface?: string) {
+  async function resume(id: string, kind: 'formal' | 'ordinary' = 'ordinary', onBoundary?: () => void) {
     const address = keyFor(id);
     if (kind === 'ordinary') {
       held.delete(address);
       held.delete(`session:${sessionIDOf(id) ?? id}`);
-      await flush(address, { legacy: true, ...(preface && { preface }) });
+      await flush(address, { legacy: true });
     } else {
-      await flush(address, { formal: true, legacy: true, onBoundary, ...(preface && { preface }) });
+      await flush(address, { formal: true, legacy: true, onBoundary });
     }
   }
   async function takeForDispatch(id: string, dispatch: MailDispatch): Promise<Message | undefined> {
@@ -544,7 +543,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       async send(from, to, content) {
         check(from);
         if (principal.kind === 'step') {
-          if (from !== `session:${principal.session}` || to !== own) deny();
+          const fixed = canonical(`session:${principal.session}` as LocalAddress);
+          if ((from !== `session:${principal.session}` && from !== fixed) || to !== own) deny();
         } else if (principal.kind === 'butler') {
           if (from !== own) deny();
           if (to.startsWith('session:')) {
@@ -830,6 +830,28 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
   }
 
+  function pending(addresses?: readonly LocalAddress[]): { address: LocalAddress; message: Message }[] {
+    const wanted = addresses ? new Set(addresses) : undefined;
+    const out: { address: LocalAddress; message: Message }[] = [];
+    for (const { address, id } of store.pending()) {
+      if (wanted && !wanted.has(address) && !wanted.has(targetKey(address))) continue;
+      const message = store.get(address, id);
+      if (message) out.push({ address, message: structuredClone(message) });
+    }
+    return out;
+  }
+
+  async function failPending(address: LocalAddress, reason: string, only: (message: Message) => boolean) {
+    const key = keyFor(address);
+    await serialized(key, async () => {
+      for (const message of store.inbox(key)) {
+        if (message.notice || message.source === 'system') continue;
+        if (store.status(key, message.id)?.state !== 'pending' || !only(message)) continue;
+        await fail(key, message, reason);
+      }
+    });
+  }
+
   async function expireTicket(scope: Project, wi: string, reason = 'ticket-ended') {
     for (const { address } of store.pending()) {
       await serialized(address, async () => {
@@ -846,7 +868,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   }
 
   return { for: bind, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local,
-    takeForDispatch, expireDispatch, expireTicket, migrate, migrateSession, ingest: receive, recover,
+    takeForDispatch, expireDispatch, expireTicket, pending, failPending, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)),
     poll: (scope: Project) => remote.poll(scope, async msg => { await receive(msg); }) };
 }
