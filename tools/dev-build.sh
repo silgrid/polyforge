@@ -8,10 +8,11 @@ usage() {
   echo '       (client: the local dev client; --os defaults to this machine;' >&2
   echo '        off macOS a darwin build needs --rcodesign/--dmg-tools or the RCODESIGN/PF_DMG_TOOLS variables)' >&2
   echo '       tools/dev-build.sh android [--version X.Y.Z-dev.YYYYMMDD.N]' >&2
+  echo '       tools/dev-build.sh aihub [--version X.Y.Z-dev.YYYYMMDD.N]' >&2
   exit 2
 }
 
-[[ ${1:-} == host || ${1:-} == client || ${1:-} == android ]] || usage
+[[ ${1:-} == host || ${1:-} == client || ${1:-} == android || ${1:-} == aihub ]] || usage
 mode=$1
 shift
 if [[ $mode == android ]]; then
@@ -65,6 +66,73 @@ if [[ $mode == android ]]; then
   install -m 0644 "$work/$apk" "$work/$snap" "$work/$apk.sha256" "$work/$apk.content-digest" "$out/"
   echo "$out/$apk"
   echo "安卓开发版 $version（未上频道）"
+  exit 0
+fi
+if [[ $mode == aihub ]]; then
+  fixed_version=''
+  while (( $# )); do
+    [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
+    case $1 in
+      --version) fixed_version=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+  cd "$repo"
+  unset NODE_ENV TAR_OPTIONS
+  # shellcheck source=tools/release/lib/aihub-build.sh
+  . "$repo/tools/release/lib/aihub-build.sh"
+  if [[ -n $fixed_version ]]; then
+    version=$(node --input-type=module -e '
+      import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+      if (parseReleasePayloadVersion(process.argv[1])?.kind !== "dev") throw new Error(`not a dev version: ${process.argv[1]}`);
+      console.log(process.argv[1]);' "$fixed_version")
+  else
+    version=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$LINE" "$(date -u +%Y%m%d)")
+  fi
+  commit=$(git rev-parse HEAD)
+  dirty=$(git status --porcelain -- deploy .polyforge/deploy.sh) || die '读不了工作树里 deploy/ 的改动'; [[ -z $dirty ]] || die 'deploy/ 或 .polyforge/deploy.sh 有未提交改动：sql_frozen 核对的是提交，先提交或还原再打包'
+  out=$HOME/.polyforge/dev-builds/aihub
+  work=$(mktemp -d)
+  pfx="pf286-devbuild-aihub-$version-"
+  builder="pf286-devbuild-aihub-$version-builder"
+  cleanup_aihub() {
+    docker image rm "${pfx}aihub:arm64" "${pfx}aihub:amd64" > /dev/null 2>&1 || true
+    rm -rf -- "$work"
+  }
+  trap cleanup_aihub EXIT
+  staged=$work/out
+  artifacts=$work/pf-artifact
+  logs=$work/logs
+  mkdir -p "$staged" "$artifacts" "$logs"
+  sums=()
+  for arch in "${ARCHES[@]}"; do
+    mkdir -p "$artifacts/linux-$arch"
+    env CGO_ENABLED=0 GOOS=linux GOARCH="$arch" make -C "$repo" dev-build \
+      VERSION="v$version" COMMIT="$commit" OUT="$artifacts/linux-$arch/aihub" > "$logs/aihub-build-linux-$arch.log" 2>&1 ||
+      die "aihub linux-$arch 编译失败（见 $logs/aihub-build-linux-$arch.log）"
+    sums+=("linux-$arch/aihub")
+  done
+  (cd "$artifacts" && sha256sum "${sums[@]}" > SHA256SUMS)
+  aihub_deploy_package "$repo" "$staged" "$version" "$repo" "$commit" "${RELEASE_STATE_DIR:-}" "$work/aihub-released-versions"
+  aihub_build_images "$repo" "$staged" "$version" "$artifacts" "$logs" "$pfx" "$builder" "${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}"
+  digest=$(node "$repo/tools/release/lib/content-digest.mjs" aihub "$staged/polyforge-aihub-deploy-$version.tar.gz" --source "$repo")
+  files=("polyforge-aihub-deploy-$version.tar.gz")
+  for arch in "${ARCHES[@]}"; do
+    files+=("polyforge-aihub-$version-$arch.tar.zst" "polyforge-aihub-$version-$arch.json")
+  done
+  for f in "${files[@]}"; do
+    (cd "$staged" && sha256sum "$f" > "$f.sha256")
+    printf '%s  %s\n' "$digest" "$f" > "$staged/$f.content-digest"
+  done
+  mkdir -p "$out"
+  for f in "${files[@]}"; do
+    install -m 0644 "$staged/$f" "$staged/$f.sha256" "$staged/$f.content-digest" "$out/"
+  done
+  echo "$out/polyforge-aihub-deploy-$version.tar.gz"
+  for arch in "${ARCHES[@]}"; do echo "$out/polyforge-aihub-$version-$arch.tar.zst"; done
+  echo "共享 AIHub 开发版 $version（未上频道）"
   exit 0
 fi
 if [[ $mode == client ]]; then

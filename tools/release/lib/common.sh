@@ -38,7 +38,6 @@ SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
 RUN_LOCK=${RELEASE_RUN_LOCK:-/tmp/pf286-dev-release.lock}   # one release at a time (tests use their own)
 HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}   # heavy tasks (tests, builds, smokes) one at a time
-ARCHES=(arm64 amd64)                             # the shared AIHub's image architectures
 # The host Bundle's platforms (<os>-<arch>): one native tar each, channel series bundle/<platform>.
 PLATFORMS=(linux-amd64 linux-arm64 darwin-arm64)
 LINUX_CLIENT_PLATFORMS=(linux-amd64)              # the Linux client's platforms: series linux-client/<platform>
@@ -135,7 +134,7 @@ stage_kinds() {
     host) echo native-host aihub ;;
     client) echo mac linux-client android ;;
     full) echo native-host aihub mac linux-client android ;;
-    dev-publish) echo native-host mac linux-client android ;;
+    dev-publish) echo native-host aihub mac linux-client android ;;
     *) return 1 ;;
   esac
 }
@@ -235,73 +234,6 @@ step_limits() {
   esac
 }
 
-# aihub_kit SRC OUT EPOCH VERSIONS: the shared AIHub's deploy package from the source tree SRC (the frozen commit,
-# W/source) → OUT: deploy.sh (SRC/.polyforge/deploy.sh, mode 755), sql/<version>/ (SRC/deploy/sql's version
-# directories, which deploy.sh's on-server mode applies; embed.go stays out; sealed by sql/SHA256SUMS, one line per
-# file, which deploy.sh checks), docker-compose.yml (the production shape, for reference) and released-versions (the
-# file VERSIONS: the versions a server may run, released_versions). A gzip'd tar of sorted names, owner 0, every mtime
-# EPOCH and no gzip time: one snapshot and one VERSIONS, one set of bytes.
-aihub_kit() {
-  local src=$1 out=$2 epoch=$3 versions=$4 tmp d rc
-  [[ -f $versions ]] || { echo "aihub_kit：没有版本清单 $versions" >&2; return 1; }
-  if [[ ! -f $src/.polyforge/deploy.sh || ! -d $src/deploy/sql || ! -f $src/deploy/docker-compose.yml ]]; then
-    echo "aihub_kit：$src 缺 .polyforge/deploy.sh、deploy/sql 或 deploy/docker-compose.yml" >&2
-    return 1
-  fi
-  aihub_deploy_ready "$src/.polyforge/deploy.sh" || return 1
-  tmp=$(mktemp -d) || return 1
-  mkdir "$tmp/kit" "$tmp/kit/sql" && cp "$src/.polyforge/deploy.sh" "$tmp/kit/deploy.sh" &&
-    cp "$src/deploy/docker-compose.yml" "$tmp/kit/docker-compose.yml" || { rm -rf "$tmp"; return 1; }
-  for d in "$src"/deploy/sql/v*/; do
-    [[ -d $d ]] || continue
-    cp -R "$d" "$tmp/kit/sql/" || { rm -rf "$tmp"; return 1; }
-  done
-  # sql/SHA256SUMS seals the SQL tree (deploy.sh --on-server checks every file and refuses one it does not name);
-  # released-versions: the versions a server may run (a running pre-release that is not one is refused there)
-  (cd "$tmp/kit/sql" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -r sha256sum) > "$tmp/SHA256SUMS" &&
-    mv "$tmp/SHA256SUMS" "$tmp/kit/sql/SHA256SUMS" && cp "$versions" "$tmp/kit/released-versions" || { rm -rf "$tmp"; return 1; }
-  chmod -R u=rwX,go=rX "$tmp/kit" && chmod 755 "$tmp/kit/deploy.sh" &&
-    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" -C "$tmp/kit" -cf "$tmp/kit.tar" . &&
-    gzip -n -9 -c "$tmp/kit.tar" > "$out"
-  rc=$?
-  rm -rf "$tmp"
-  return "$rc"
-}
-# shipped_revs: the revisions whose deploy/sql a shared AIHub may run: every v* tag of REPO (the GHCR releases and
-# the tagged ones), and the commit of every release this kit recorded (STATE_DIR/releases.tsv, column 6: a Bundle
-# channel release has no tag). released_versions: their versions (v-prefixed), sorted, each once.
-shipped_revs() {
-  git -C "$REPO" tag -l 'v[0-9]*'
-  [[ ! -f ${STATE_DIR:-}/releases.tsv ]] || awk -F '\t' 'NF >= 6 && $6 ~ /^[0-9a-f]{40}$/ { print $6 }' "$STATE_DIR/releases.tsv"
-}
-released_versions() {
-  {
-    git -C "$REPO" tag -l 'v[0-9]*'
-    [[ ! -f ${STATE_DIR:-}/releases.tsv ]] || awk -F '\t' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ { print "v" $1 }' "$STATE_DIR/releases.tsv"
-  } | LC_ALL=C sort -u
-}
-# sql_frozen REPO COMMIT REV...: the frozen rule (AGENTS.md "Release and deploy") at release
-# time: every deploy/sql/<v> of COMMIT's tree that a shipped revision REV also carries must be REV's, byte for byte
-# (the same git tree) - the retired internal v2.x line (v2.4.0 ... v2.20.x) excepted, as deploy.sh excepts it. A
-# server that took the old upgrade.sql reads an edited one as applied (its probe is structural) and never runs the
-# change; deploy.sh --on-server has no git to compare, so this check, when the package is cut, is the one there.
-# Prints each dir that differs (and the revision), fails when any does or a revision cannot be read.
-sql_frozen() {
-  local repo=$1 c=$2 v want rev got bad=0 dirs
-  shift 2
-  git -C "$repo" rev-parse -q --verify "$c^{commit}" > /dev/null || { echo "读不到提交 $c"; return 1; }
-  dirs=$(git -C "$repo" ls-tree --name-only "$c:deploy/sql" 2> /dev/null) || dirs=""
-  for rev in "$@"; do
-    git -C "$repo" rev-parse -q --verify "$rev^{commit}" > /dev/null || { echo "读不到已发版本 $rev（不能比对它发出的 deploy/sql）"; bad=1; continue; }
-    for v in $dirs; do
-      [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && ! $v =~ ^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$ ]] || continue
-      got=$(git -C "$repo" rev-parse -q --verify "$rev:deploy/sql/$v" 2> /dev/null) || continue
-      want=$(git -C "$repo" rev-parse "$c:deploy/sql/$v") || return 1
-      [[ $got == "$want" ]] || { echo "deploy/sql/$v 已由 $rev 发出，本次提交里的不同（已发出的目录冻结：改动写成新的版本目录）"; bad=1; }
-    done
-  done
-  return "$bad"
-}
 # fragments_assembled REPO COMMIT: no fragment COMMIT's tree carries waits to be assembled (.polyforge/fragments.conf,
 # docs/contributing.md "Upgrade notes: fragments"): a release ships each fragmented file whole, so its fragments are
 # assembled and the result merged before the freeze. Prints the waiting fragments, fails when any wait.
@@ -319,50 +251,6 @@ fragments_assembled() {
   echo "还有没拼接的片段（$(tr '\n' ' ' <<< "$waiting")）：先跑 GOWORK=off go run ./tools/fragments assemble，提交合入后再冻结"
   return 1
 }
-# aihub_deploy_ready DEPLOY_SH: the deploy package's deploy.sh has the server mode (--on-server) the Mac app's
-# 「升级…」 runs it in on the AIHub's server; without it the release's aihub series could not be installed.
-aihub_deploy_ready() {
-  grep -q -e '--on-server' "$1" 2> /dev/null && return 0
-  echo "$1 没有服务器模式（--on-server）：Mac 应用的「升级…」在 AIHub 的服务器上用它装部署包，没有它这一版的 aihub 系列装不上（polyforge#302 的 deploy.sh 部分）" >&2
-  return 1
-}
-# aihub_image_ok ARCH VERSION TAR INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE: aihub.sh's checks of a built shared
-# AIHub image, without Docker. INSPECT is the loaded image's docker image inspect, TAR the archive BuildKit wrote in
-# the same build; the rest is what the step read from the image. Passes when the image is linux/ARCH, starts /aihub
-# (Entrypoint[0], no Cmd), the archive's index.json names one manifest and its manifest.json's Config is the image's
-# ID, /aihub's sha256 is pf's (WANT_SHA, 64 hex), `/aihub --version` is exactly vVERSION and the probe got an HTTP
-# status; prints that manifest's digest. A failed check says which, on stderr.
-aihub_image_ok() {
-  local arch=$1 v=$2 tar=$3 inspect=$4 want=$5 got=$6 version=$7 code=$8 id digest
-  id=$(jq -r '.[0].Id // ""' "$inspect" 2> /dev/null)
-  [[ $id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "inspect 里没有镜像 ID（$inspect）" >&2; return 1; }
-  jq -e --arg a "$arch" '.[0].Os == "linux" and .[0].Architecture == $a' "$inspect" > /dev/null 2>&1 ||
-    { echo "镜像平台是 $(jq -r '"\(.[0].Os)/\(.[0].Architecture)"' "$inspect" 2> /dev/null)，应为 linux/$arch" >&2; return 1; }
-  jq -e '(.[0].Config.Entrypoint // [])[0] == "/aihub" and ((.[0].Config.Cmd // []) | length) == 0' "$inspect" > /dev/null 2>&1 ||
-    { echo "镜像入口是 $(jq -c '.[0].Config.Entrypoint' "$inspect")、Cmd $(jq -c '.[0].Config.Cmd' "$inspect")，应为 /aihub 启动、没有 Cmd" >&2; return 1; }
-  digest=$(tar -xOf "$tar" index.json 2> /dev/null | jq -r 'if (.manifests | length) == 1 then .manifests[0].digest else "" end' 2> /dev/null)
-  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "存档 $tar 的 index.json 不是一个镜像" >&2; return 1; }
-  tar -xOf "$tar" manifest.json 2> /dev/null | jq -e --arg c "blobs/sha256/${id#sha256:}" 'length == 1 and .[0].Config == $c' > /dev/null 2>&1 ||
-    { echo "存档 $tar 的 config 不是镜像 $id" >&2; return 1; }
-  [[ $want =~ ^[0-9a-f]{64}$ && $got == "$want" ]] || { echo "镜像里 /aihub 的 sha256 是「$got」，pf 的 $arch/aihub 是「$want」" >&2; return 1; }
-  [[ $version == "v$v" ]] || { echo "/aihub --version 是「$version」，应为 v$v" >&2; return 1; }
-  [[ $code =~ ^[1-5][0-9][0-9]$ ]] || { echo "无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 没有 HTTP 应答（「$code」）" >&2; return 1; }
-  printf '%s\n' "$digest"
-}
-# aihub_items W VERSION: stage.sh's aihub items (vm/lib/stage.mjs's shape), one JSON line per arch from aihub.sh's
-# W/aihub/polyforge-aihub-<v>-<arch>.json: its archive beside it, the deploy package, imageId, manifestDigest and the
-# image's aihub sha256. Fails for a description that is not that arch's.
-aihub_items() {
-  local w=$1 v=$2 arch f
-  for arch in "${ARCHES[@]}"; do
-    f=$w/aihub/polyforge-aihub-$v-$arch
-    jq -ce --arg a "$arch" --arg f "$f.tar.zst" --arg d "$w/aihub/polyforge-aihub-deploy-$v.tar.gz" \
-      'if .platform == "linux/\($a)" then {kind: "aihub", arch: $a, file: $f, deploy: $d,
-         payload: {imageId: .imageId, manifestDigest: .manifestDigest, aihub: {sha256: .aihub.sha256}}} else error("platform") end' \
-      "$f.json" 2> /dev/null || { echo "aihub_items：$f.json 不是 linux/$arch 的 AIHub 描述" >&2; return 1; }
-  done
-}
-
 # ---------------------------------------------------------------- versions
 # Admission and order are the product's (lib/release-version.mjs reads packages/contract/src/release-order.mjs): X.Y.Z,
 # X.Y.Z-rc.N, the dev channel X.Y.Z-dev.YYYYMMDD.N, the older X.Y.Z-dev.N, a development build X.dev.N of a release or
@@ -428,6 +316,11 @@ dev_input_version() {
       Polyforge-*-linux-amd64.tar.gz) v=${name#Polyforge-}; v=${v%-linux-amd64.tar.gz} ;;
       polyforge-android-*-arm64.apk) v=${name#polyforge-android-}; v=${v%-arm64.apk} ;;
       polyforge-android-*-src.tar.gz) v=${name#polyforge-android-}; v=${v%-src.tar.gz} ;;
+      polyforge-aihub-deploy-*.tar.gz) v=${name#polyforge-aihub-deploy-}; v=${v%.tar.gz} ;;
+      polyforge-aihub-*-arm64.tar.zst) v=${name#polyforge-aihub-}; v=${v%-arm64.tar.zst} ;;
+      polyforge-aihub-*-amd64.tar.zst) v=${name#polyforge-aihub-}; v=${v%-amd64.tar.zst} ;;
+      polyforge-aihub-*-arm64.json) v=${name#polyforge-aihub-}; v=${v%-arm64.json} ;;
+      polyforge-aihub-*-amd64.json) v=${name#polyforge-aihub-}; v=${v%-amd64.json} ;;
       *) continue ;;
     esac
     [[ -n $v ]] || continue
@@ -446,6 +339,20 @@ dev_input_files() {
 # dev_android_apk VERSION / dev_android_snapshot VERSION: the Android input names of a dev-publish directory.
 dev_android_apk() { printf 'polyforge-android-%s-arm64.apk\n' "$1"; }
 dev_android_snapshot() { printf 'polyforge-android-%s-src.tar.gz\n' "$1"; }
+# dev_aihub_files VERSION: the five shared AIHub files of a dev-build aihub output (optional in dev-publish inputs).
+dev_aihub_files() {
+  local v=$1 a
+  printf 'polyforge-aihub-deploy-%s.tar.gz\n' "$v"
+  for a in "${ARCHES[@]}"; do
+    printf 'polyforge-aihub-%s-%s.tar.zst\npolyforge-aihub-%s-%s.json\n' "$v" "$a" "$v" "$a"
+  done
+}
+# dev_aihub_present DIR VERSION: at least one AIHub artifact is present; absent means the series is not published.
+dev_aihub_present() {
+  local f
+  for f in $(dev_aihub_files "$2"); do [[ -e $1/$f ]] && return 0; done
+  return 1
+}
 # dev_input_sidecar DIR FILE: the content digest in DIR/FILE.content-digest (one line "<64 hex>  FILE").
 dev_input_sidecar() {
   local dir=$1 f=$2 sidecar line digest
@@ -458,7 +365,7 @@ dev_input_sidecar() {
   printf '%s\n' "$digest"
 }
 # dev_content_digest FILE: the content digest of one dev-publish input, recomputed from its bytes (the Android APK
-# from its source snapshot beside it and its signing certificate).
+# from its source snapshot beside it and its signing certificate; all five AIHub files from the deploy package).
 dev_content_digest() {
   local f=$1 name=${1##*/}
   case $name in
@@ -466,27 +373,44 @@ dev_content_digest() {
     Polyforge-*.dmg) node "$LIB/content-digest.mjs" mac-app "$f" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" ;;
     Polyforge-*.tar.gz) node "$LIB/content-digest.mjs" linux-client "$f" ;;
     polyforge-android-*.apk) node "$LIB/content-digest.mjs" android "$f" "${f%-arm64.apk}-src.tar.gz" ;;
+    polyforge-aihub-deploy-*.tar.gz|polyforge-aihub-*-arm64.tar.zst|polyforge-aihub-*-amd64.tar.zst|polyforge-aihub-*-arm64.json|polyforge-aihub-*-amd64.json)
+      node "$LIB/content-digest.mjs" aihub "$f" --source "$REPO" ;;
     *) echo "未知的 dev-publish 输入类型：$f" >&2; return 1 ;;
   esac
 }
+# dev_file_sidecars DIR FILE: FILE is regular and has one-line .sha256 matching it and a valid .content-digest; prints
+# the digest sidecar.
+dev_file_sidecars() {
+  local dir=$1 f=$2 sha line want
+  [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
+  [[ -f $dir/$f.sha256 && ! -L $dir/$f.sha256 ]] || { echo "缺少 $f.sha256（$dir）" >&2; return 1; }
+  sha=$(sha256sum "$dir/$f" | cut -d ' ' -f1)
+  line=$(head -n 1 "$dir/$f.sha256")
+  [[ $line == "$sha  $f" ]] || { echo "$f.sha256 与文件不符" >&2; return 1; }
+  [[ $(grep -c . "$dir/$f.sha256") == 1 ]] || { echo "$f.sha256 必须恰好一行" >&2; return 1; }
+  want=$(dev_input_sidecar "$dir" "$f") || return 1
+  printf '%s\n' "$want"
+}
 # dev_input_check DIR VERSION: the six files and the Android source snapshot exist and are regular, each published file
 # has one-line .sha256 and .content-digest sidecars; .sha256 matches the file and .content-digest matches the digest
-# recomputed from the file (and the snapshot).
+# recomputed from the file (and the snapshot). AIHub inputs are optional, but when any is present all five must be and
+# share one recomputed content digest.
 dev_input_check() {
-  local dir=$1 v=$2 f sha line want got snap
+  local dir=$1 v=$2 f want got snap aihub_digest=''
   snap=$(dev_android_snapshot "$v")
   [[ -f $dir/$snap && ! -L $dir/$snap ]] || { echo "缺少 $snap（$dir）" >&2; return 1; }
   for f in $(dev_input_files "$v"); do
-    [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
-    [[ -f $dir/$f.sha256 && ! -L $dir/$f.sha256 ]] || { echo "缺少 $f.sha256（$dir）" >&2; return 1; }
-    sha=$(sha256sum "$dir/$f" | cut -d ' ' -f1)
-    line=$(head -n 1 "$dir/$f.sha256")
-    [[ $line == "$sha  $f" ]] || { echo "$f.sha256 与文件不符" >&2; return 1; }
-    [[ $(grep -c . "$dir/$f.sha256") == 1 ]] || { echo "$f.sha256 必须恰好一行" >&2; return 1; }
-    want=$(dev_input_sidecar "$dir" "$f") || return 1
+    want=$(dev_file_sidecars "$dir" "$f") || return 1
     got=$(dev_content_digest "$dir/$f") || { echo "$f 算不出内容摘要" >&2; return 1; }
     [[ $got == "$want" ]] || { echo "$f 的 .content-digest 侧车过期：与重算的内容摘要不符" >&2; return 1; }
   done
+  if dev_aihub_present "$dir" "$v"; then
+    for f in $(dev_aihub_files "$v"); do
+      want=$(dev_file_sidecars "$dir" "$f") || return 1
+      [[ -n $aihub_digest ]] || aihub_digest=$(dev_content_digest "$dir/polyforge-aihub-deploy-$v.tar.gz") || { echo "AIHub 算不出内容摘要" >&2; return 1; }
+      [[ $want == "$aihub_digest" ]] || { echo "$f 的 .content-digest 侧车过期：与重算的内容摘要不符" >&2; return 1; }
+    done
+  fi
 }
 # dev_live_content_digest ROOT SERIES: the contentDigest in ROOT/dl/channels/dev/SERIES/manifest.json's payload;
 # empty when the channel has no live manifest for the series or its payload carries no contentDigest.
@@ -501,7 +425,8 @@ dev_live_content_digest() {
   [[ -z $digest ]] || printf '%s\n' "$digest"
 }
 # dev_selected_series DIR VERSION ROOT: the dev-publish series whose content differs from the live dev channel of ROOT
-# (native-host once for all three platforms, mac, linux-client, android); a live series without contentDigest counts as changed.
+# (native-host once for all three platforms, mac, linux-client, android, aihub once when either arch differs); a live
+# series without contentDigest counts as changed, and absent AIHub inputs do not select aihub.
 dev_selected_series() {
   local dir=$1 v=$2 root=$3 f digest old picked=''
   for f in "${PLATFORMS[@]}"; do
@@ -521,7 +446,34 @@ dev_selected_series() {
   digest=$(dev_input_sidecar "$dir" "$f") || return 1
   old=$(dev_live_content_digest "$root" android) || return 1
   [[ -n $old && $old == "$digest" ]] || picked+=' android'
+  if dev_aihub_present "$dir" "$v"; then
+    digest=$(dev_input_sidecar "$dir" "polyforge-aihub-deploy-$v.tar.gz") || return 1
+    for f in "${ARCHES[@]}"; do
+      old=$(dev_live_content_digest "$root" "aihub/$f") || return 1
+      [[ -n $old && $old == "$digest" ]] || { picked+=' aihub'; break; }
+    done
+  fi
   printf '%s\n' "${picked# }"
+}
+# dev_tag_check REPO COMMIT TAG: 0 when TAG is absent or points at COMMIT; says why when it points elsewhere.
+dev_tag_check() {
+  local repo=$1 commit=$2 tag=$3 got
+  if git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+    got=$(git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}") || { echo "标签 $tag 不指向提交" >&2; return 1; }
+    [[ $got == "$commit" ]] || { echo "标签 $tag 已存在并指向 $got，不是 $commit" >&2; return 1; }
+  fi
+}
+# dev_release_tag REPO COMMIT TAG: annotated TAG on COMMIT; an existing tag pointing at COMMIT is success on rerun.
+dev_release_tag() {
+  local repo=$1 commit=$2 tag=$3
+  git -C "$repo" rev-parse -q --verify "$commit^{commit}" > /dev/null || { echo "读不到提交 $commit" >&2; return 1; }
+  dev_tag_check "$repo" "$commit" "$tag" || return 1
+  git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null && return 0
+  git -C "$repo" tag -a "$tag" -m "Polyforge $tag" "$commit"
+}
+# dev_publish_aihub PLAN: the stage plan publishes an AIHub manifest pointer on channel dev.
+dev_publish_aihub() {
+  jq -e '(.pointers // {} | keys) | any(test("^dl/channels/dev/aihub/(arm64|amd64)/manifest\\.json$"))' "$1" > /dev/null
 }
 # dev_mac_min_macos DMG: the Mac app's LSMinimumSystemVersion from the DMG's Polyforge Dev.app Info.plist.
 dev_mac_min_macos() {
@@ -590,15 +542,6 @@ env_load() {   # env_load FILE: only NAME=value lines are read
 }
 
 # ---------------------------------------------------------------- dry-run aware runners
-dry() { [[ ${DRY:-0} == 1 ]]; }
-shq() { local out='' a; for a in "$@"; do out+="$(printf '%q' "$a") "; done; printf '%s' "${out% }"; }
-note() { if dry; then printf '    # %s\n' "$*"; fi; }   # a dry-run explanation line
-run() { if dry; then printf '    $ %s\n' "$(shq "$@")"; else "$@"; fi; }
-run_to() {   # run_to LOG CMD...: CMD's stdout and stderr into LOG (never a pipe); CMD's exit code
-  local log=$1
-  shift
-  if dry; then printf '    $ %s > %s 2>&1\n' "$(shq "$@")" "$log"; else "$@" > "$log" 2>&1; fi
-}
 link_into() {   # link_into SRC DEST: DEST holds SRC's bytes — a hard link, or, when they lie on different filesystems
   # (ARTIFACTS under the home, the run directory on another mount), a copy compared byte for byte
   ln "$1" "$2" 2> /dev/null && return 0
@@ -613,11 +556,6 @@ can_hardlink() {   # can_hardlink SRC DEST: a hard link from SRC's tree into the
   ln "$f" "$probe" 2> /dev/null || return 1
   rm -f "$probe"
 }
-run_in() {   # run_in DIR LOG CMD...: as run_to, in DIR
-  local dir=$1 log=$2
-  shift 2
-  if dry; then printf '    $ (cd %s && %s) > %s 2>&1\n' "$dir" "$(shq "$@")" "$log"; else (cd "$dir" && "$@") > "$log" 2>&1; fi
-}
 run_from() {   # run_from IN LOG CMD...: as run_to, with IN as CMD's stdin
   local in=$1 log=$2
   shift 2
@@ -627,11 +565,6 @@ check() {   # check WHAT CMD...: CMD must succeed (a dry run prints WHAT)
   local what=$1
   shift
   if dry; then printf '    ? %s\n' "$what"; elif ! "$@"; then die "检查失败：$what"; fi
-}
-dryval() {   # dryval PLACEHOLDER CMD...: CMD's output, or PLACEHOLDER in a dry run
-  local placeholder=$1
-  shift
-  if dry; then printf '%s' "$placeholder"; else "$@"; fi
 }
 
 # ---------------------------------------------------------------- per-step watchdog (RELFLOW D)
@@ -940,6 +873,8 @@ tailscale_dir() {
   fi
   printf '%s\n' "$dir"
 }
+# shellcheck source=aihub-build.sh
+. "$LIB/aihub-build.sh"
 # tailscale_build VERSION DIR: cross-build the darwin/arm64 tailscale and tailscaled from the tailscale.com module
 # VERSION, plus that module source's LICENSE, into DIR (the caller moves it into place; nothing half-built is kept).
 # The build module copies the tailscale.com module's own go.mod/go.sum — so its release's own requirements, verified

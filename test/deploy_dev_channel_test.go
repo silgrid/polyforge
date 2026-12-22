@@ -168,6 +168,30 @@ func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	}
 }
 
+// TestDeployDateFormDevRunningTag: a running date-form dev build is recognized by its tag; without one the refusal names the dev-channel build.
+func TestDeployDateFormDevRunningTag(t *testing.T) {
+	const running = "v0.3.0-dev.20261217.1"
+	t.Run("tagged upgrades to the stable release", func(t *testing.T) {
+		d := newDeployWorld(t, running)
+		d.setRunningID(devRunID)
+		d.git("tag", running)
+		d.release("v0.3.0", true, digNew, digNew)
+		out, err := d.run("", "v0.3.0", "--dry-run")
+		if err != nil || strings.Contains(out, "OLDER") || strings.Contains(out, "foreign version line") {
+			t.Fatalf("a tagged date-form dev running version must be recognized as a pre-release: %v\n%s", err, out)
+		}
+	})
+	t.Run("no tag names the dev-channel build", func(t *testing.T) {
+		d := newDeployWorld(t, running)
+		d.setRunningID(devRunID)
+		d.release("v0.3.0", true, digNew, digNew)
+		out, err := d.run("", "v0.3.0", "--dry-run")
+		if exitCode(err) != 1 || !strings.Contains(out, "dev-channel build with no tag "+running) || strings.Contains(out, "foreign version line") {
+			t.Fatalf("an untagged date-form dev running version must be named as a dev-channel build: %v\n%s", err, out)
+		}
+	})
+}
+
 // TestDeployDevCoreSQLIsAProbedCandidate: a dev target's core deploy/sql
 // dir (v0.3.0 for v0.3.0-dev.30), read from the target's tree, is judged by
 // its probe - already applied: skipped, the window runs no SQL; not

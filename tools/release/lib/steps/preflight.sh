@@ -122,7 +122,7 @@ verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 client/full 发布）' apk_source_ok
 # shellcheck disable=SC2046 # one shipped revision per word
-! in_plan "$MODE" aihub || verdict "已发出的 deploy/sql 目录与本次提交逐字节相同（目录冻结；v* tag 与 releases.tsv 记的发布）" sql_frozen "$REPO" HEAD $(shipped_revs)
+! in_plan "$MODE" aihub || verdict "已发出的 deploy/sql 目录与本次提交逐字节相同（目录冻结；v* tag 与 releases.tsv 记的发布）" sql_frozen "$REPO" HEAD $(shipped_revs "$REPO" "$STATE_DIR")
 ! in_plan "$MODE" aihub || verdict "快照的 deploy.sh 有服务器模式（--on-server：aihub 系列的部署包，Mac 应用的「升级…」用它）" aihub_deploy_ready "$REPO/.polyforge/deploy.sh"
 if dry; then
   if (( REHEARSAL )); then note '演练：不连 VM、不查线上证书'

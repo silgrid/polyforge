@@ -315,8 +315,9 @@ failure. Every run, one target or several, refuses a target running a
 foreign version line — a running version with a pre-release suffix this
 repo has no tag for (another fork's build): its schema and rollback are
 unknown here, so it is handled by hand (`not_changed`). A development
-build (`vX.Y.Z-rc.N.dev.M`, this repository's own channel) is no exception: a
-dev release carries its tag, so it passes like any release, and a dev
+build (`vX.Y.Z-rc.N.dev.M`) or date-form development version
+(`vX.Y.Z-dev.YYYYMMDD.N`, this repository's own channels) is no exception:
+a dev release carries its tag, so it passes like any release, and a dev
 build deployed by hand without a release record is handled by hand too.
 
 Both procedures check their machine before anything is published.
@@ -524,7 +525,7 @@ that belong to the formal main line: it reads no green-batch pins (its notes
 say its test evidence is the dev channel's own release gates), it runs no
 PR-only check (the dev line's first parents are lane merges), and its
 version is `--version`, which must rank above every other release tag on
-origin. Its release object is `--commit`:
+origin, date-form development tags (kind dev) excepted. Its release object is `--commit`:
 a clean release worktree detached at that commit, the commit already on a
 branch of origin (a tag push would publish it otherwise); the binary is
 built from `git archive` of the commit. Publishing is public and cannot be

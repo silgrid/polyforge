@@ -5,13 +5,16 @@
 // (release.json, pf.mjs/station.mjs version and commit literals, Mach-O code signature tail, CodeResources) do not.
 // mac-app reuses client-package-check.mjs's extractDmg/walk so there is one DMG extraction. android digests the source
 // snapshot (from android_snapshot) plus the signing certificate, never the APK's manifest or dex (which embed version).
+// aihub digests both architectures' unstamped cmd/aihub builds (-buildvcs=false, from the checkout source),
+// deploy/Dockerfile and the deploy package's file list without released-versions, so version stamps stay out.
 // CLI: node content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] |
-//                              android APK SNAPSHOT
+//                              android APK SNAPSHOT | aihub FILE [--source DIR]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { extractDmg, walk } from './client-package-check.mjs';
 
@@ -245,18 +248,65 @@ export function androidDigest(apk, source) {
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
+function defaultAihubSource() {
+  return join(dirname(fileURLToPath(import.meta.url)), '../../..');
+}
+
+function aihubDeployPackage(file) {
+  if (existsSync(file) && statSync(file).isDirectory()) {
+    const matches = readdirSync(file).filter(name => /^polyforge-aihub-deploy-.*\.tar\.gz$/.test(name));
+    if (matches.length !== 1) throw new Error(`aihub: directory must hold one deploy package (${file})`);
+    return join(file, matches[0]);
+  }
+  const name = basename(file);
+  if (/^polyforge-aihub-deploy-.*\.tar\.gz$/.test(name)) return file;
+  const match = /^polyforge-aihub-(.+)-(?:arm64|amd64)(?:\.tar\.zst|\.json)$/.exec(name);
+  if (!match) throw new Error(`aihub: cannot find the deploy package for ${name}`);
+  const deploy = join(dirname(file), `polyforge-aihub-deploy-${match[1]}.tar.gz`);
+  if (!existsSync(deploy)) throw new Error(`aihub: deploy package missing: ${basename(deploy)}`);
+  return deploy;
+}
+
+/** Content digest of the AIHub series: unstamped cmd/aihub builds per arch, deploy/Dockerfile, deploy package minus released-versions. */
+export function aihubDigest(file, { source = defaultAihubSource(), go = 'go' } = {}) {
+  const work = mkdtempSync(join(tmpdir(), 'pf-digest-aihub-'));
+  try {
+    const deploy = aihubDeployPackage(file);
+    const binaries = [];
+    for (const arch of ['arm64', 'amd64']) {
+      const out = join(work, `aihub-${arch}`);
+      try {
+        execFileSync(go, ['build', '-trimpath', '-buildvcs=false', '-o', out, './cmd/aihub'], {
+          cwd: source,
+          env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '0', GOOS: 'linux', GOARCH: arch },
+          stdio: ['ignore', 'ignore', 'pipe'],
+        });
+      } catch (error) { throw new Error(`cannot build unstamped cmd/aihub for linux/${arch}: ${message(error)}`); }
+      binaries.push({ arch, sha256: sha256(readFileSync(out)) });
+    }
+    binaries.sort((a, b) => byteOrder(a.arch, b.arch));
+    const root = extractArchive(deploy, work);
+    const entries = treeEntries(root, undefined, path => path === 'released-versions');
+    return digestOf('aihub', entries, { binaries, dockerfile: entryFor(source, 'deploy/Dockerfile') });
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
 function main(args) {
   let parsed;
   try {
-    parsed = parseArgs({ args, allowPositionals: true, options: { 'dmg-tools': { type: 'string', default: process.env.PF_DMG_TOOLS ?? '' } } });
+    parsed = parseArgs({ args, allowPositionals: true, options: {
+      'dmg-tools': { type: 'string', default: process.env.PF_DMG_TOOLS ?? '' },
+      source: { type: 'string', default: '' },
+    } });
   } catch (error) {
     console.error(`content-digest: ${message(error)}`);
     return 2;
   }
   const [series, file, source] = parsed.positionals;
-  const arity = series === 'android' ? 3 : 2;
-  if (!file || parsed.positionals.length !== arity) {
-    console.error('usage: content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] | android APK SNAPSHOT');
+  const argc = parsed.positionals.length;
+  const badArity = series === 'android' ? argc !== 3 : series === 'aihub' ? argc < 2 || argc > 3 : argc !== 2;
+  if (!file || badArity) {
+    console.error('usage: content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] | android APK SNAPSHOT | aihub FILE [--source DIR]');
     return 2;
   }
   try {
@@ -265,6 +315,7 @@ function main(args) {
     else if (series === 'linux-client') digest = linuxClientDigest(file);
     else if (series === 'mac-app') digest = macAppDigest(file, { dmgTools: parsed.values['dmg-tools'] });
     else if (series === 'android') digest = androidDigest(file, source);
+    else if (series === 'aihub') digest = aihubDigest(file, { source: parsed.values.source || source || defaultAihubSource() });
     else {
       console.error(`content-digest: unknown series ${series}`);
       return 2;

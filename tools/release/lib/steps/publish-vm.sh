@@ -14,6 +14,7 @@
 #     A failure reverts to vm-before.json, exit 10 (as deploy.sh's rollback).
 #  5. The mirror promotes the same upload; VM and mirror must then agree; vm-before.json is kept as
 #     mirror/snapshots/<run>.json (a later `revert --snapshot` target); incoming/<run> is dropped on both;
+#     a dev-publish that published the AIHub series creates the annotated tag vVERSION locally (never pushed);
 #     W/channel/published (the run and plan.json's sha256) makes a rerun stop at once.
 # Resuming is safe: identical bytes are skipped by pf-channel.
 set -euo pipefail
@@ -32,11 +33,19 @@ if dry; then
   run pub_ssh promote "$run_name" --confirm "$VERSION"
   note "公网 HTTPS 后检查：$DL_ORIGIN 上每个新指针与 stage 逐字节相同并验签、mac/android/linux-client 的 …/latest 302 到该指针的文件、每个新文件 sha256 相符；失败即 revert --snapshot，exit 10"
   run pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION"
+  [[ ${MODE:-} != dev-publish ]] || note "dev-publish 含 AIHub 系列时，promote 成功后在 $REPO 本地创建 annotated tag v$VERSION（不推送）"
   exit 0
+fi
+
+tag_commit=''
+if [[ ${MODE:-} == dev-publish && $ch == dev ]] && dev_publish_aihub "$CW/plan.json"; then
+  tag_commit=$(release_head) || die '读不到发布提交'
+  why=$(dev_tag_check "$REPO" "$tag_commit" "v$VERSION" 2>&1) || die "$why（拒绝发布）"
 fi
 
 published="$run_name $(sha256sum < "$CW/plan.json" | cut -d ' ' -f1)"
 if [[ -f $CW/published && $(cat "$CW/published") == "$published" ]]; then
+  [[ -z $tag_commit ]] || dev_release_tag "$REPO" "$tag_commit" "v$VERSION" || die "打 tag v$VERSION 失败"
   say "本次已发布（$CW/published）"
   exit 0
 fi
@@ -160,5 +169,9 @@ pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-after.json"
 [[ $(channel_view "$CW/vm-after.json" "$ch") == "$(channel_view "$CW/mirror-after.json" "$ch")" ]] || die '发布后 VM 与镜像目录不一致'
 pub_ssh drop-incoming "$run_name" > /dev/null
 pfc_at "$MIRROR_ROOT" drop-incoming "$run_name" > /dev/null
+if [[ -n $tag_commit ]]; then
+  dev_release_tag "$REPO" "$tag_commit" "v$VERSION" || die "打 tag v$VERSION 失败"
+  say "已打 annotated tag v$VERSION（$tag_commit；本地创建，未推送）"
+fi
 say "已发布 $ch $VERSION（run $run_name）；VM 与镜像目录一致；快照 $MIRROR/snapshots/$run_name.json"
 printf '%s\n' "$published" > "$CW/published"
