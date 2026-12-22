@@ -123,7 +123,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(graph).toContainText('会话');
 
   const table = detail.getByRole('region', { name: '步骤设置' }).getByRole('table');
-  await expect(table.getByRole('row')).toHaveCount(7);
+  await expect(table.getByRole('row')).toHaveCount(6);
   const review = table.locator('tr[data-step="review"]');
   await expect(review).toHaveAttribute('aria-current', 'step');
   await expect(review.getByRole('button', { name: '选择 Harness' })).toHaveText('Claude Code');
