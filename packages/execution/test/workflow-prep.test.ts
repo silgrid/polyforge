@@ -153,15 +153,15 @@ test('item 1 must name the expected paths, item 9 the suggested lane; a malforme
 
 test('laneFitProblems: the conf key\'s declared paths, the lane\'s globs, the file bound; an unreadable repository is not judged', T, () => {
   const r = { paths: [{ repo: 'app', path: 'docs/guide.md' }, { repo: 'app', path: 'src/a.ts' }], files: 2 };
-  const conf = (repo: string, key: string): string[] | null => (repo === 'app' && key === 'micro_path' ? ['docs/', 'README.md'] : null);
+  const conf = (repo: string, key: string): string[] | null => (repo === 'app' && key === 'docs_path' ? ['docs/', 'README.md'] : null);
   assert.deepEqual(laneFitProblems(null, r, conf), [], 'a lane that declares no fits fits everything');
-  const micro = laneFitProblems({ confPaths: 'micro_path', paths: null, maxFiles: 0 }, r, conf);
-  assert.equal(micro.length, 1);
-  assert.ok(micro[0]!.startsWith('app:src/a.ts 不在仓库 app 用 micro_path 声明的路径里'), micro[0]);
-  assert.deepEqual(laneFitProblems({ confPaths: 'micro_path', paths: null, maxFiles: 0 }, { paths: [{ repo: 'app', path: 'README.md' }], files: 1 }, conf), []);
-  assert.deepEqual(laneFitProblems({ confPaths: 'micro_path', paths: null, maxFiles: 0 }, { paths: [{ repo: 'other', path: 'x.go' }], files: 1 }, conf), [], 'a repository not here is not judged');
+  const docs = laneFitProblems({ confPaths: 'docs_path', paths: null, maxFiles: 0 }, r, conf);
+  assert.equal(docs.length, 1);
+  assert.ok(docs[0]!.startsWith('app:src/a.ts 不在仓库 app 用 docs_path 声明的路径里'), docs[0]);
+  assert.deepEqual(laneFitProblems({ confPaths: 'docs_path', paths: null, maxFiles: 0 }, { paths: [{ repo: 'app', path: 'README.md' }], files: 1 }, conf), []);
+  assert.deepEqual(laneFitProblems({ confPaths: 'docs_path', paths: null, maxFiles: 0 }, { paths: [{ repo: 'other', path: 'x.go' }], files: 1 }, conf), [], 'a repository not here is not judged');
   assert.deepEqual(laneFitProblems({ confPaths: '', paths: ['docs/**', '*.md'], maxFiles: 0 }, { paths: [{ repo: 'app', path: 'docs/a/b.md' }, { repo: 'app', path: 'x.md' }], files: 2 }, conf), []);
   assert.equal(laneFitProblems({ confPaths: '', paths: ['docs/**'], maxFiles: 0 }, r, conf).length, 1);
   assert.equal(laneFitProblems({ confPaths: '', paths: null, maxFiles: 1 }, r, conf)[0], '改动 2 个文件，超过车道的上限 1');
-  assert.deepEqual(confDeclared('# c\nmicro_path=docs/\nmicro_check=x\n micro_path = README.md \n', 'micro_path'), ['docs/', 'README.md']);
+  assert.deepEqual(confDeclared('# c\ndocs_path=docs/\ndocs_check=x\n docs_path = README.md \n', 'docs_path'), ['docs/', 'README.md']);
 });

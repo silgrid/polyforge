@@ -8,7 +8,7 @@ package test
 // has not removed that matches the glob adds the declared command to the
 // scoped selection, once per declaration, in file order, after the
 // analyzer's own commands, reported as a scoped command of source conf;
-// the light tier included, --full and --micro never; a value without its
+// the light tier included, --full never; a value without its
 // `|`, an empty glob or an empty command is diagnosed and fails the conf
 // closed.
 //
@@ -167,7 +167,7 @@ func TestScopedCommandMalformedFailsClosed(t *testing.T) {
 
 func TestScopedCommandExcludedFromFullAndFast(t *testing.T) {
 	files := w111scFiles(w111scConf)
-	files[".polyforge/verify-scope.conf"] = "stack=go\nfast_gate=echo FAST\nmicro_path=docs/*\nmicro_check=echo MICRO\nscoped_command=docs/*|echo DOCS-CHANGED\n"
+	files[".polyforge/verify-scope.conf"] = "stack=go\nfast_gate=echo FAST\nscoped_command=docs/*|echo DOCS-CHANGED\n"
 	dir, base := w25e2eFixture(t, files)
 	w25e2eWrite(t, dir, "docs/guide.md", "# guide 2\n")
 	w25e2eCommit(t, dir, "change docs")

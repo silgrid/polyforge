@@ -47,7 +47,7 @@ export const ClaimForKey = 'claim_for';
 
 /**
  * Whether a person must approve the work item before it runs: an agent's filing, and the butler's save a fix a step
- * filed for what it found (it names whose host claims it). The butler's batch and rehearsal lanes are filed ready and
+ * filed for what it found (it names whose host claims it). The butler's batch lane is filed ready and
  * never ask.
  */
 export function approvalNeeded(source: string, attrs: Record<string, unknown> | null | undefined): boolean {

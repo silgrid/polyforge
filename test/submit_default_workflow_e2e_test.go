@@ -41,12 +41,12 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
 	d.start()
-	microPin := showInstalled(t, d, "micro").Pin
+	vehiclePin := showInstalled(t, d, vehicleLane).Pin
 
 	// Ticket names the workflow: it wins over the project's binding.
 	setFixtureProject(t, d, map[string]any{"default_workflow": "develop"})
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: "ticket names micro", Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
+		Project: v1Project, Goal: "ticket names vehicle", Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,24 +60,24 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	}
 	inst.trackWI(named.ID)
 	t.Cleanup(func() { killOrphans(named.ID) })
-	inst.setPlan(t, named.ID, envelopeMicro())
+	inst.setPlan(t, named.ID, envelopeVehicle())
 	prepareSessionPlan(t, inst, named.ID)
 	dPf(t, d, 0, "submit", named.ID)
 	inst.waitWIStatus(t, named.ID, "done", 180*time.Second)
-	checkLaneRun(t, d, named.ID, microPin, "fix", "review")
+	checkLaneRun(t, d, named.ID, vehiclePin, "fix", "review")
 
-	// Project binds micro: an unbound draft binds it and runs it.
-	setFixtureProject(t, d, map[string]any{"default_workflow": "micro"})
-	bound := submitDefaultUnbound(t, inst, "project binds micro")
-	inst.setPlan(t, bound, envelopeMicro())
+	// Project binds vehicle: an unbound draft binds it and runs it.
+	setFixtureProject(t, d, map[string]any{"default_workflow": vehicleLane})
+	bound := submitDefaultUnbound(t, inst, "project binds vehicle")
+	inst.setPlan(t, bound, envelopeVehicle())
 	prepareSessionPlan(t, inst, bound)
 	dPf(t, d, 0, "submit", bound)
 	inst.waitWIStatus(t, bound, "done", 180*time.Second)
 	item, err := inst.client.GetWorkItem(bound)
-	if err != nil || item.BundleName == nil || *item.BundleName != "micro" {
+	if err != nil || item.BundleName == nil || *item.BundleName != vehicleLane {
 		t.Fatalf("project-bound ticket bundle %v: %v", item, err)
 	}
-	checkLaneRun(t, d, bound, microPin, "fix", "review")
+	checkLaneRun(t, d, bound, vehiclePin, "fix", "review")
 
 	// No project default: the built-in develop is bound and claimed.
 	setFixtureProject(t, d, map[string]any{})

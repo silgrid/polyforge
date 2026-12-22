@@ -88,7 +88,6 @@ The skill routes by intent only (`SKILL.md` §Project routing).
 | the work | lane | verification tier |
 |---|---|---|
 | **the default** for development work — a feature, a fix, maintenance, a small change (`build` → `review` → `sync` → `verify` → `publish` → `merge` → `wrap`: one build session plans against the ticket's `## Acceptance`, writes each unit's test red before its implementation and reviews itself; `review` blocks only on its five classes) | `develop` | `light` — also for a fix ticket; the integration lane's full gate runs over what landed |
-| a pure text change — docs or locale message text — inside the paths every touched repository declares with `micro_path=` in its own `.polyforge/verify-scope.conf`; the ticket body is the spec (`fix` → `review` → `sync` → `evidence` → `publish` → `merge`) | `micro` | none (no verification step: its `evidence` step re-runs fix's evidence plan — the repository's fast evidence — using `pf step run` in its session) |
 | gate what landed: one integration batch over a project's landed work items (`collect` → `land` → `full-gate` → `close` → `wrap`; on a repairable test or documentation failure add `repair` and `review`), filed by a person and run with `pf submit`; check for an existing batch on the branch before filing another | `integrate` | `full` (its `full-gate` runs the full gate on the pinned default branches) |
 | cut a release / deploy a published version | `release` | use the latest eligible integration batch and verify the published artifacts independently |
 | no execution at all — a design, decision or tracking ticket | omit `--bundle`: a registration ticket does not run until `pf submit` binds the project's default workflow (`develop` when unset); design, decision and tracking tickets must not be `pf submit`ted | not applicable |
@@ -148,53 +147,33 @@ prose it may skip:
   the proposal from memory). A criterion that names no step either drops to
   the evidence that graph actually runs, recorded in the `content` as an
   explicit waiver proposed to the owner, or the ticket moves to a lane whose
-  step table carries it. On `micro` the table is `fix`, `review`, `sync`,
-  `evidence`, `publish`, `merge`:
-  a criterion only a full bar, an e2e scenario or a verification step carries
-  makes the ticket ineligible for `micro` — file it on a lane that carries it.
+  step table carries it.
   A registration ticket (no bundle) has no step table and skips this slot.
 
 Any read of `<workspace>/.repo/<name>` behind these slots (manifests, conf, code) happens
 after the session clone sync: SKILL.md session rule 8.
 
-**Down-lane check.** With `develop` the default, the check routes between
-`develop` and `micro`. Judge the ticket on two axes
-before you settle the lane,
-and name the result in the `Lane + reason` slot above
-(when the project carries lanes of its own, or the two lanes below do not
-settle it, file with `--suggest-lane` instead of stopping to ask: the
-analysis checks each lane's declared `fits` against the paths it expects
-and suggests one, and the owner confirms it with one click or
-`pf file analysis confirm`):
-`expected diff size` (how much a competent implementation touches — one file
-or a handful of lines in one module, versus many files across modules) and
+**Size and risk.** Judge the ticket on two axes before you settle the lane, and
+name the result in the `Lane + reason` slot above (when the project carries
+lanes of its own, or the two axes do not settle it, file with `--suggest-lane`
+instead of stopping to ask: the analysis checks each lane's declared `fits`
+against the paths it expects and suggests one, and the owner confirms it with
+one click or `pf file analysis confirm`):
+`expected diff size` (how much a competent implementation touches — one file or
+a handful of lines in one module, versus many files across modules) and
 `lane risk surface` (what the change can break or newly expose — a new
 user-visible behavior or behavior face, a cross-module change, a gate-type
 change, or the project's core runtime parts — whatever components keep the
-product itself running; each project names its own, and the check never
-names a specific project's components). A pure text ticket — docs or locale
-message text and nothing else: no code, config, generated file, test or
-behavior change — whose every touched repository declares `micro_path=` covering
-the paths it changes (read each repository's `.polyforge/verify-scope.conf` on
-its default branch) may go down to `micro`; a ticket touching any
-repository without that declaration, or any path outside it, is never proposed
-`micro` (its fix would find the change out of bounds and park the work item for the owner to re-plan it on `develop`).
-Work on `docs/concepts.md`'s "never
-unattended" list counts as a high `lane risk surface` by definition and is
-**never down-laned** off a lane that always keeps a human in the loop —
-`develop` carrying `confirm_plan: true` (build parks before its first test unless
-the ticket carries an approved plan, and review blocks a build that did not) —
-whatever its `expected diff size`: that list's only
-safeguard is the filer picking such a lane, so the check never proposes a
-lighter lane for it — `micro` included — nor drops that `confirm_plan: true`
-line. The
-check also never down-lanes onto a lane whose step table carries no step for
-the acceptance criteria: a carrier-less lane is not a cheaper lane, it is the
-wrong one (see the `Acceptance carrier` slot). When the
-two axes disagree, or the estimate is genuinely unclear, fail closed to the
-heavier lane. The check only
-routes between the lanes the table above defines — the lane definitions and the
-selection authority stay in `docs/bundles.md`; it adds no lane.
+product itself running; each project names its own, and the section never names
+a specific project's components). Never choose a lane whose step table carries no step for the acceptance criteria:
+a carrier-less lane is not a cheaper lane, it is the wrong one (see the `Acceptance carrier` slot). Work on
+`docs/concepts.md`'s "never unattended" list counts as a high `lane risk
+surface` by definition and is filed `develop` with the content line
+`confirm_plan: true` (build parks before its first test unless the ticket
+carries an approved plan, and review blocks a build that did not). When the two
+axes disagree, or the estimate is genuinely unclear, fail closed to the heavier
+lane. The lane definitions and the selection authority stay in
+`docs/bundles.md`.
 
 ### Acceptance at creation
 

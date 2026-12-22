@@ -1,4 +1,4 @@
-// carries: .polyforge/verify-scope.conf
+// carries: .polyforge/verify-scope.conf, .polyforge/capabilities.json
 
 package test
 

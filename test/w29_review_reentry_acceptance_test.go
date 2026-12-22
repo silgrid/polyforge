@@ -21,7 +21,7 @@ func reviewProject(t *testing.T, inst *v1Install) *v1Daemon {
 	lane := filepath.Join(d.workspace, ".polyforge", "workflows", vehicleLane)
 	w25e2eWrite(t, lane, "LANE.md", `---
 format: 1
-lane: micro
+lane: `+vehicleLane+`
 summary: Independent review
 steps:
   - {id: fix, run: session, brief: fix.md}

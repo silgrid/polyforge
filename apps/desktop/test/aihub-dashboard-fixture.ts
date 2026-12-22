@@ -13,7 +13,7 @@ import type {
 export const me = { id: 'usr_lin', displayName: '林', kind: 'human' as const };
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const projects = ['polyforge', 'web', 'sandbox'];
-const bundles = ['develop', 'micro', 'release'];
+const bundles = ['develop', 'epic', 'release'];
 const machines = ['ci-1', 'ci-2', 'mac-test', 'gcp-a'];
 const titles = ['设置页回归清单', '模型清单重构', '安装脚本修复超时', '发布清单修复超时', '连接状态条补测试', '周报导出回归', '价格表修复超时'];
 

@@ -218,7 +218,7 @@ test('confirm on a ticket filed without a lane binds the suggested lane in the s
   const sc = await scratch();
   const suggested = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', bundle_name: null, attrs: { prep_lane: 'suggest' }, updated_at: 't1',
     content: '## 验收\n\n- AC1 x\n\n' + analysis + '\n### 9. 建议车道\n\n建议车道：develop\n\n改代码\n' });
-  for (const [args, want] of [[[], 'develop'], [['--bundle', 'micro'], 'micro']] as const) {
+  for (const [args, want] of [[[], 'develop'], [['--bundle', 'epic'], 'epic']] as const) {
     const st = await startStation(sc.dir, {
       'GET /profiles': noIndex,
       'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: suggested },

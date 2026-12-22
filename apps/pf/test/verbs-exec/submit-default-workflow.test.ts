@@ -28,7 +28,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: string, 
   const sc = await scratch();
   const lanes = join(sc.dir, 'lanes');
   writeLane(lanes, 'develop');
-  writeLane(lanes, 'micro');
+  writeLane(lanes, 'epic');
   await initializeWorkspace(lanes, sc.ws);
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
@@ -49,7 +49,7 @@ const routes = (seen: Seen[]) => seen.map((s) => `${s.method} ${s.path}`);
 const patchBodies = (seen: Seen[]) => seen.filter((s) => s.method === 'PATCH').map((s) => JSON.parse(s.body));
 
 test('submit keeps a ticket-named workflow over the project setting without reading settings', T, async (t) => {
-  const { st, env } = await fixture(t, ticket('ready', { bundle_name: 'micro' }), { status: 500, body: 'must not be read' });
+  const { st, env } = await fixture(t, ticket('ready', { bundle_name: 'epic' }), { status: 500, body: 'must not be read' });
   const r = await runPf(['submit', 'pf-42'], env);
   assert.equal(r.code, 0, r.stderr);
   assert.ok(r.stdout.startsWith('submitted pf-42 (accepted by the local daemon)\n'), r.stdout);
@@ -59,11 +59,11 @@ test('submit keeps a ticket-named workflow over the project setting without read
 });
 
 test('submit binds the project workflow, writes it with CAS, then readies and claims', T, async (t) => {
-  const { st, env } = await fixture(t, ticket('draft'), project({ default_workflow: 'micro' }));
+  const { st, env } = await fixture(t, ticket('draft'), project({ default_workflow: 'epic' }));
   const r = await runPf(['submit', 'pf-42'], env);
   assert.equal(r.code, 0, r.stderr);
   assert.ok(r.stdout.startsWith('submitted pf-42 (accepted by the local daemon)\n'), r.stdout);
-  assert.deepEqual(patchBodies(st.seen), [{ bundle_name: 'micro', expected_updated_at: 't1' }]);
+  assert.deepEqual(patchBodies(st.seen), [{ bundle_name: 'epic', expected_updated_at: 't1' }]);
   const order = routes(st.seen);
   const settingsAt = order.indexOf('GET /aihub/api/v1/projects/polyforge');
   const patchAt = order.indexOf('PATCH /aihub/api/v1/work-items/wi_abc');
@@ -190,15 +190,15 @@ test('submit does not bind excluded tickets: non-preparation, version, suggestio
     });
   }
   await t.test('adopt-capsule keeps its own binding without CAS or settings read', async (st) => {
-    const adopt = { status: 200, body: JSON.stringify({ lane: 'micro', head: 'abcdef012345', source_work_item: 'old#1', current_step: 'build', workflow_status: 'running', steps_done: [], task_refs: [], wip_refs: [] }) };
+    const adopt = { status: 200, body: JSON.stringify({ lane: 'epic', head: 'abcdef012345', source_work_item: 'old#1', current_step: 'build', workflow_status: 'running', steps_done: [], task_refs: [], wip_refs: [] }) };
     const { st: station, env } = await fixture(st, ticket('draft'), { status: 500, body: 'must not be read' }, {
       'POST /jobs/pf-42/adopt': adopt,
-      'PATCH /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('draft', { bundle_name: 'micro' }) },
+      'PATCH /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('draft', { bundle_name: 'epic' }) },
     });
     const r = await runPf(['submit', 'pf-42', '--adopt-capsule', 'chain.bundle'], env);
     assert.equal(r.code, 0, r.stderr);
     assert.equal(station.seen.filter((s) => s.path.startsWith('/aihub/api/v1/projects/')).length, 0);
-    assert.deepEqual(patchBodies(station.seen), [{ bundle_name: 'micro' }]);
+    assert.deepEqual(patchBodies(station.seen), [{ bundle_name: 'epic' }]);
     assert.ok(routes(station.seen).includes('POST /jobs/pf-42/claim'));
   });
 });

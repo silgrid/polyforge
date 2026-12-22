@@ -78,20 +78,6 @@ test('release flow: a finished, green milestone passes, and a running batch on i
   assert.equal(c.result.pass, false);
 });
 
-test('release flow: the gate reads the branch\'s rehearsals and holds a finished milestone until one covers the batch', { timeout: 10_000 }, async () => {
-  const h = world();
-  h.items.get('wi_3')!.status = 'done';
-  const reh = (id: string, seq: number, result: string, covers: string[]): WI =>
-    wi({ id, slug: 'p#' + id, seq, status: 'done', attrs: { rehearsal: { branch: 'main', result, closed_at: `2026-12-07T1${seq}:00:00Z`, repos: { app: { commit: covers[0], result, covers } } } } });
-  h.add(reh('wi_h1', 1, 'red', ['a'.repeat(40)]), wi({ id: 'wi_h0', status: 'done', attrs: { rehearsal: { branch: 'epic/7', result: 'green', closed_at: '2026-12-07T11:30:00Z', repos: {} } } }));
-  let c = await checkVersionTicket(h, 'wi_r', now);
-  assert.equal(c.result.pass, false);
-  assert.match(c.result.items[1]!.details.join('\n'), /PF-RELEASE-REHEARSAL_NOT_GREEN：main 最近一次演练 p#wi_h1/);
-  h.add(reh('wi_h2', 2, 'green', ['b'.repeat(40), 'a'.repeat(40)]));
-  c = await checkVersionTicket(h, 'wi_r', now + 60_000);
-  assert.equal(c.result.pass, true, JSON.stringify(c.result.items));
-});
-
 test('release flow: past the cutoff a milestone sends new work to the next version', { timeout: 10_000 }, async () => {
   const h = world();
   h.items.get('wi_r')!.content = '## 版本计划\n\n- 主线分支：main\n- 加票截止：2026-12-07T11:00:00Z\n- 下一版：v3\n';

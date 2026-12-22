@@ -239,8 +239,7 @@ command heavy. Each such command, not the whole session, occupies a slot.
   branch that merges it. The conf's named fast checks carry them instead:
   a `check=<name>|fast|<command>` line that runs the whole set makes the
   fast phase — which every tier runs, the light tier's included —
-  execute them on every change, whatever the diff; the micro lane's fast
-  phase, before its `micro_check=` lines, does the same. Declare the
+  execute them on every change, whatever the diff. Declare the
   selection as the whole test package — a dedicated package every such
   test lives in, run without a `-run` filter — or as one shared name
   prefix the command's `-run` selects: one place, so adding such a test
@@ -249,10 +248,7 @@ command heavy. Each such command, not the whole session, occupies a slot.
   convention with a guard test that fails when such a test appears
   outside the package (or without the prefix) and is not excluded with
   a stated reason, when an exclusion names no such test, and when the
-  selection names tests by hand again; the
-  same guard keeps the `micro_check=` lines from repeating what the check
-  already runs, and a `micro_check=` line that carried such a test before
-  drops it in the change that declares the check.
+  selection names tests by hand again.
 - **This repository's post-merge checks.** Three declarations reach what a
   merge used to leave for the release:
   - `scoped_command=*|GOWORK=off go run ./tools/affected-specs -run` runs
@@ -285,20 +281,6 @@ command heavy. Each such command, not the whole session, occupies a slot.
   The internal packages are also in the full tail's unit line (every
   package but `./test`); a hand check after a merge runs
   `GOWORK=off go test ./internal/...` on its own.
-- **This repository's micro lane.** The root conf opts the docs into the
-  micro lane: its `micro_path=` lines (the conf holds the exact list) cover
-  the top-level guides one by one, the Chinese pages `docs/zh/*.md`,
-  `docs/reference/*.md`, and the design
-  docs `docs/design/polyforge-vnext/*.md` and its `archive/*.md`. They leave
-  out `docs/upgrade.md` (append-only: a test pins its frozen prefix, and
-  a change's note goes into a fragment, `docs/upgrade.d/`, which the micro
-  lane does not take either) and the design directory's
-  `tools/` (the xrefs check is a fast gate, which a micro change must not
-  rewrite).
-  Its `micro_check=` lines run the doc-reading tests that the
-  whole-repo contract check does not already carry. A new test that reads
-  an in-scope doc, or a new docs directory, joins those lines in the same
-  change. A `*_contract_test.go` belongs in the whole-repo package instead.
 - **Dependency audit.** The planner can append `sh tools/audit-deps` for Go
   and npm surfaces, including the configured production threshold. An
   exemption must be current and recorded in `.polyforge/audit-exemptions.conf`.

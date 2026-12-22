@@ -94,8 +94,8 @@ func TestAuditEngineNpmTrees(t *testing.T) {
 }
 
 // TestAuditEngineNoAnalyzer: stack=none, an unsupported tree and an
-// ambiguous one report no audit even with a lockfile present; --micro never
-// carries it either.
+// ambiguous one report no audit even with a lockfile present; a docs-only
+// fast plan never carries it either.
 func TestAuditEngineNoAnalyzer(t *testing.T) {
 	lock := "{\"lockfileVersion\":3}\n"
 	none, _ := w25e2eFixture(t, map[string]string{
@@ -112,12 +112,12 @@ func TestAuditEngineNoAnalyzer(t *testing.T) {
 	ambiguous, _ := w25e2eFixture(t, files)
 	w320aeRequireNoAudit(t, "ambiguous", projectPlan(t, ambiguous, "origin/main", "full"))
 
-	micro := w25e2eGoModule("fixture.test/w320micro")
-	micro[".polyforge/verify-scope.conf"] = "micro_path=doc/*\nmicro_check=echo micro\n"
-	mdir, _ := w25e2eFixture(t, micro)
-	w25e2eWrite(t, mdir, "doc/readme.md", "changed\n")
-	w25e2eCommit(t, mdir, "doc change")
-	w320aeRequireNoAudit(t, "--micro", projectPlan(t, mdir, "origin/main", "fast"))
+	docsOnly := w25e2eGoModule("fixture.test/w320docs")
+	docsOnly[".polyforge/verify-scope.conf"] = "stack=go\nfast_gate=echo FAST\n"
+	ddir, _ := w25e2eFixture(t, docsOnly)
+	w25e2eWrite(t, ddir, "docs/readme.md", "changed\n")
+	w25e2eCommit(t, ddir, "doc change")
+	w320aeRequireNoAudit(t, "a docs-only fast plan", projectPlan(t, ddir, "origin/main", "fast"))
 }
 
 // TestAuditEngineDeclaredLevel: the one conf key that reaches the audit

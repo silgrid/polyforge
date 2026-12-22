@@ -16,9 +16,9 @@ func TestAutoPull(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	d.start()
 	members := []string{
-		hostSessionWI(t, inst, "pulled member A", envelopeMicro()),
-		hostSessionWI(t, inst, "pulled member B", envelopeMicro()),
-		hostSessionWI(t, inst, "pulled member C", envelopeMicro()),
+		hostSessionWI(t, inst, "pulled member A", envelopeVehicle()),
+		hostSessionWI(t, inst, "pulled member B", envelopeVehicle()),
+		hostSessionWI(t, inst, "pulled member C", envelopeVehicle()),
 	}
 
 	// No claim between the empty startup scan and the next discovery.
@@ -61,7 +61,7 @@ func TestAutoPull(t *testing.T) {
 		}
 	}
 
-	wiD := hostSessionWI(t, inst, "manual submit", envelopeMicro())
+	wiD := hostSessionWI(t, inst, "manual submit", envelopeVehicle())
 	if out := d.pf(t, "submit", wiD); strings.Contains(out, "DAEMON-409") {
 		t.Fatalf("manual submit refused: %q", out)
 	}

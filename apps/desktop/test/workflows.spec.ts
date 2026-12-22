@@ -36,7 +36,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const lanes = new Map<string, FakeLane>();
   const seedLane = (name: string, builtin: boolean, summary: string, steps: any[], versionLabel: string, hashChar: string, update?: FakeLane['update']): FakeLane =>
     ({ name, builtin, versionLabel, hash: `sha256:${hashChar.repeat(64)}`, header: { format: 1, lane: name, summary,
-      max_rework: 2, acceptance: 'required', exclusive: true, branch: 'work/wf', fits: { conf_paths: 'micro_path' },
+      max_rework: 2, acceptance: 'required', exclusive: true, branch: 'work/wf', fits: { conf_paths: 'docs_path' },
       params: { slug: 'workflow', note: '说明' }, steps }, files: filesFor(steps), ...(update ? { update } : {}) });
   if (!options.noLanes) {
     lanes.set('develop', seedLane('develop', true, '开发流程', devSteps, 'sha256:aaaaaaaaaaaa', 'a',
@@ -602,7 +602,7 @@ test('workflow rules render as one line of effective values without unset cards'
   await fakeHost(page); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
   const rules = detail(page).locator('.wf-rules');
-  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目一次只跑一张票 · 子票分支 work/wf · 只用于 micro_path 声明的路径 · 可调参数：slug、note');
+  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目一次只跑一张票 · 子票分支 work/wf · 只用于 docs_path 声明的路径 · 可调参数：slug、note');
   await expect(detail(page)).not.toContainText('未设置');
   await expect(detail(page).locator('.wf-props')).toHaveCount(0);
   const lines = await rules.evaluate(el => new Set([...(() => {
@@ -701,7 +701,7 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     await fakeHost(page); await page.goto(url);
     await list(page).getByRole('button', { name: /^develop/ }).click();
     const rules = detail(page).locator('.wf-rules');
-    await expect(rules).toContainText('只用于 micro_path 声明的路径');
+    await expect(rules).toContainText('只用于 docs_path 声明的路径');
     const metrics = await rules.evaluate(el => {
       const range = document.createRange(); range.selectNodeContents(el);
       const lines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;

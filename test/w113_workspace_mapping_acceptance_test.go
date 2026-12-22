@@ -551,7 +551,7 @@ func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	}
 }
 
-// w113NewWI files one vehicle-lane (micro) execution ticket in the given project
+// w113NewWI files one vehicle-lane execution ticket in the given project
 // and scripts its agent with the given plan actions.
 func w113NewWI(t *testing.T, inst *v1Install, project, goal string, actions []map[string]any) string {
 	t.Helper()
@@ -702,8 +702,8 @@ hub = "default"
 	d.start()
 	defer d.stop()
 
-	wiA := w113SessionWI(t, inst, "e2e", "w113 tilde-keyed workspace claim", envelopeMicro())
-	wiB := w113SessionWI(t, inst, "acme-ops", "w113 absolute-keyed workspace claim", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w113 tilde-keyed workspace claim", envelopeVehicle())
+	wiB := w113SessionWI(t, inst, "acme-ops", "w113 absolute-keyed workspace claim", envelopeVehicle())
 	env := w113Env{home: home, config: cfg, socket: d.sock, noConn: true}
 	w113PfWant(t, inst, -1, env, "submit", wiA)
 	w113PfWant(t, inst, -1, env, "submit", wiB)
@@ -944,7 +944,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 
 	d := w113SessionDaemon(t, inst, w113DOptHome(home)) // NO --config
 	d.start()
-	wiA := w113SessionWI(t, inst, "e2e", "w113 default-config-location claim", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w113 default-config-location claim", envelopeVehicle())
 	d.pfWant(inst, 0, "submit", wiA)
 	capA := w113RunDir(d, wiA)
 	w113WaitCapsule(t, capA, 60*time.Second)
@@ -963,7 +963,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 		w113DOptSock(d.sock), w113DOptDataDir(d.dataDir))
 	d2.start()
 	defer d2.stop()
-	wiB := w113SessionWI(t, inst, "e2e", "w113 explicit-config-override claim", envelopeMicro())
+	wiB := w113SessionWI(t, inst, "e2e", "w113 explicit-config-override claim", envelopeVehicle())
 	d2.pfWant(inst, 0, "submit", wiB)
 	capB := w113RunDir(d2, wiB)
 	w113WaitCapsule(t, capB, 60*time.Second)
@@ -1054,8 +1054,8 @@ func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
 	d.start()
 	defer d.stop()
 
-	wiA := w113SessionWI(t, inst, "e2e", "w113 neighborhood A claim", envelopeMicro())
-	wiB := w113SessionWI(t, inst, "acme-ops", "w113 neighborhood B claim", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w113 neighborhood A claim", envelopeVehicle())
+	wiB := w113SessionWI(t, inst, "acme-ops", "w113 neighborhood B claim", envelopeVehicle())
 	d.pfWant(inst, -1, "submit", wiA)
 	d.pfWant(inst, -1, "submit", wiB)
 
@@ -1096,7 +1096,7 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 	d.start()
 	defer d.stop()
 
-	wi := w113NewWI(t, inst, "ghostproj", "w113 unmapped-project claim refusal", envelopeMicro())
+	wi := w113NewWI(t, inst, "ghostproj", "w113 unmapped-project claim refusal", envelopeVehicle())
 	before := inst.wiStatus(t, wi)
 	for _, argv := range [][]string{
 		{"submit", wi},
@@ -1585,8 +1585,8 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	defer d.stop()
 
 	// File after startup so its ready snapshot cannot stand in for live discovery.
-	wiA := w113SessionWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeMicro())
-	wiB := w113SessionWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeVehicle())
+	wiB := w113SessionWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeVehicle())
 	capA, capB := w113RunDir(d, wiA), w113RunDir(d, wiB)
 	waitUntil(t, 90*time.Second, "auto-start never claimed both workspaces' work items", func() bool {
 		return boundaryStatus(t, capA) != "" && boundaryStatus(t, capB) != ""

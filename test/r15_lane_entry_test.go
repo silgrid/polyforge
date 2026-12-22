@@ -54,7 +54,7 @@ for (const r of spec) {
  uds.on('error',e=>{ console.error(e.message); process.exit(1); }); uds.end(body);
 }`
 	probe := "node -e " + shellQuote(fmt.Sprintf(script, spec, h.origin))
-	plan := envelopeMicro()
+	plan := envelopeVehicle()
 	plan[0]["run"] = []string{probe}
 	wi := inst.newWI(t, "step probes workflow lane page routes", plan, nil)
 	prepareSessionPlan(t, inst, wi)

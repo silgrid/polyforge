@@ -28,7 +28,7 @@ lane's version and of a host Bundle's release number.
 | `acceptance` | no | `required` by default. `none` removes the acceptance and preparation-analysis requirement, as for an integration batch. |
 | `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. |
 | `branch` | no | Child branch template, e.g. `epic/{seq}`. |
-| `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: micro_path}` for lane selection. |
+| `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
 | `params` | no | Parameter names to string defaults. Quote numbers and booleans; the step receives values as `PF_PARAM_*`. |
 
 For a stale analysis on a ticket in preparation or parked, use
@@ -381,9 +381,3 @@ are not claimable until explicitly saved; a save records its version in
 the installed lane. Execution always uses
 the frozen claim snapshot, and changing or deleting the installed lane cannot
 change a running item.
-
-## Release rehearsal
-
-The `rehearse` lane is exclusive and needs no acceptance report. It checks
-a prospective release without publishing it. For actual release selection,
-see [the release reference](release.md) and the factory `release` lane.

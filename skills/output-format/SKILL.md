@@ -98,7 +98,7 @@ The interactive conversation: every reply, including status answers and error re
 
 ```
 好的，收到你的需求！我先梳理一下：这是一个升级依赖的任务。
-经过分析，我发现它属于执行意图，可以考虑 develop 或 micro 车道，
+经过分析，我发现它属于执行意图，可以考虑 develop 或 integrate 车道，
 不过具体要看是否只改文本……要不我先帮你看看队列，
 如果有空位的话，要不要我帮你建票并提交执行呢？
 ```
@@ -107,7 +107,7 @@ The interactive conversation: every reply, including status answers and error re
 
 ```
 下一步: 建票并提交 — 建议 develop 车道（默认开发车道）。
-理由: 升级依赖会改代码和锁文件，不是纯文本，micro 车道不适用。
+理由: 升级依赖会改代码和锁文件，integrate 车道不适用。
 执行 1: pf file create --project polyforge --bundle develop --goal "升级 X 库"
 执行 2: pf submit <上一步打印的 wi_…>
 ```
@@ -174,7 +174,7 @@ requires.
 **Bad** (a prose conditional menu where the table belongs):
 
 ```
-这个问题想跟你确认一下。一方面可以走 develop 车道，另一方面 micro 也有它的
+这个问题想跟你确认一下。一方面可以走 develop 车道，另一方面 epic 也有它的
 好处，各有取舍……你看哪种更合适？
 ```
 

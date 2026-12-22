@@ -62,7 +62,7 @@ func TestAutoPullAsksForTheItemsView(t *testing.T) {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 
-	wi := hostSessionWI(t, inst, "auto-pull through the items view", envelopeMicro())
+	wi := hostSessionWI(t, inst, "auto-pull through the items view", envelopeVehicle())
 	d := newSessionDaemon(t, inst)
 	optServerURL("http://" + ln.Addr().String())(d)
 	d.start()

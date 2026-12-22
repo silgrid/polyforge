@@ -61,7 +61,7 @@ export async function routeWorkflows(page: Page) {
     if (req.method() !== 'GET') writes.push(req.url());
     const {pathname, searchParams} = new URL(req.url());
     if (pathname === '/api/lanes') return route.fulfill({json:{lanes:[
-      {name:'develop',source:'factory',version:1},{name:'micro',source:'factory',version:1},{name:'notes',source:'workspace',version:1},
+      {name:'develop',source:'factory',version:1},{name:'epic',source:'factory',version:1},{name:'notes',source:'workspace',version:1},
     ]}});
     if (pathname === '/api/lanes/versions') return route.fulfill({json:{versions:[]}});
     if (pathname === '/api/lanes/copies') return route.fulfill({json:{copies:[]}});

@@ -328,7 +328,7 @@ func TestAbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
 		case "project not listed":
 			w079Project(t, inst, "w079other", w079Models("pi:fixture/w079-other-model"))
 		}
-		wi := w113SessionWI(t, inst, "e2e", name, envelopeMicro())
+		wi := w113SessionWI(t, inst, "e2e", name, envelopeVehicle())
 		dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
 		w079NoLeak(t, dir, "w079-other-model")
 		if raw := w079CapsuleRaw(t, dir); strings.Contains(raw, "yaml") || strings.Contains(raw, "config.toml") || strings.Contains(raw, `"models"`) {
@@ -360,11 +360,11 @@ func TestPerProjectModelPrecedence(t *testing.T) {
 	w079Project(t, inst, "acme-ops", w079Models("pi:fixture/w079-acme-ops-def"))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
-	wiE := w113SessionWI(t, inst, "e2e", "e2e models", envelopeMicro())
+	wiE := w113SessionWI(t, inst, "e2e", "e2e models", envelopeVehicle())
 	e := w079Run(t, d, inst, "e2e", wiE, []string{"pi:fixture/w079-e2e-def"}, []string{"pi:fixture/w079-e2e-code-a", "pi:fixture/w079-e2e-code-b"}, nil)
-	wiI := w113SessionWI(t, inst, "acme-ops", "acme-ops models", envelopeMicro())
+	wiI := w113SessionWI(t, inst, "acme-ops", "acme-ops models", envelopeVehicle())
 	i := w079Run(t, d, inst, "acme-ops", wiI, []string{"pi:fixture/w079-acme-ops-def"}, nil, nil)
-	wiT := w113SessionWI(t, inst, "w079third", "unlisted project models", envelopeMicro())
+	wiT := w113SessionWI(t, inst, "w079third", "unlisted project models", envelopeVehicle())
 	third := w079Run(t, d, inst, "w079third", wiT, fixtureHostChain, nil, nil)
 	w079NoLeak(t, e, "w079-acme-ops")
 	w079NoLeak(t, i, "w079-e2e")
@@ -376,7 +376,7 @@ func TestProjectStepOnlyFallsThroughToBundle(t *testing.T) {
 	ws := t.TempDir()
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
 	w079Project(t, inst, "e2e", w079Steps(map[string]any{"review": w079Models("pi:fixture/w079-spec-x")}))
-	wi := w113SessionWI(t, inst, "e2e", "step-only list", envelopeMicro())
+	wi := w113SessionWI(t, inst, "e2e", "step-only list", envelopeVehicle())
 	w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, []string{"pi:fixture/w079-spec-x"})
 }
 
@@ -389,9 +389,9 @@ func TestOneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
 	w079Project(t, inst, "acme-ops", w079Steps(map[string]any{"fix": w079Models("pi:fixture/w079b-code")}))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
-	wiA := w113SessionWI(t, inst, "e2e", "two-workspace claim A", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "two-workspace claim A", envelopeVehicle())
 	a := w079Run(t, d, inst, "e2e", wiA, []string{"pi:fixture/w079a-flow"}, nil, nil)
-	wiB := w113SessionWI(t, inst, "acme-ops", "two-workspace claim B", envelopeMicro())
+	wiB := w113SessionWI(t, inst, "acme-ops", "two-workspace claim B", envelopeVehicle())
 	b := w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, []string{"pi:fixture/w079b-code"}, nil)
 	w079NoLeak(t, a, "w079b-code")
 	w079NoLeak(t, b, "w079a-flow")
@@ -405,11 +405,11 @@ func TestYamlEditGovernsNextClaimNoRestart(t *testing.T) {
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	pid := d.cmd.Process.Pid
-	wiA := w113SessionWI(t, inst, "e2e", "first claim", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "first claim", envelopeVehicle())
 	a := w079Run(t, d, inst, "e2e", wiA, []string{"pi:fixture/w079-edit-v1"}, nil, nil)
 	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079-edit-v2"))
 	engineReloadOK(t, d.sock, "default")
-	wiB := w113SessionWI(t, inst, "e2e", "second claim", envelopeMicro())
+	wiB := w113SessionWI(t, inst, "e2e", "second claim", envelopeVehicle())
 	b := w079Run(t, d, inst, "e2e", wiB, []string{"pi:fixture/w079-edit-v2"}, nil, nil)
 	w079NoLeak(t, a, "w079-edit-v2")
 	w079NoLeak(t, b, "w079-edit-v1")
@@ -446,7 +446,7 @@ func TestInvalidYamlRefusesWithoutClaim(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			bad := base + c.edit + "\n"
 			w079Edit(t, d.config, bad)
-			wi := w113SessionWI(t, inst, "e2e", "invalid config: "+c.name, envelopeMicro())
+			wi := w113SessionWI(t, inst, "e2e", "invalid config: "+c.name, envelopeVehicle())
 			out, code := d.pf(inst, "submit", wi)
 			refused = append(refused, w079RefusedWI{name: c.name, wi: wi, capDir: w113RunDir(d, wi)})
 			w079RefusalOutput(t, wi, out, code, "config.toml", c.diagnostic)
@@ -467,7 +467,7 @@ func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	base := string(w22Read(t, d.config))
 	w079Edit(t, d.config, base+"\nmodels = [\n")
 
-	wi := w113SessionWI(t, inst, "e2e", "w079 fix-and-resubmit cycle", envelopeMicro())
+	wi := w113SessionWI(t, inst, "e2e", "w079 fix-and-resubmit cycle", envelopeVehicle())
 	out, code := d.pf(inst, "submit", wi)
 	w079Refused(t, d, inst, wi, out, code, "config.toml", "line")
 	if ents, err := os.ReadDir(filepath.Dir(w113RunDir(d, wi))); !os.IsNotExist(err) && (err != nil || len(ents) != 0) {
@@ -496,7 +496,7 @@ func TestOtherProjectKeysDoNotRefuse(t *testing.T) {
 	w079Project(t, inst, "e2e", w079Models("pi:fixture/w079-own"))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
-	wi := w113SessionWI(t, inst, "e2e", "another project's keys", envelopeMicro())
+	wi := w113SessionWI(t, inst, "e2e", "another project's keys", envelopeVehicle())
 	dir := w079Run(t, d, inst, "e2e", wi, []string{"pi:fixture/w079-own"}, nil, nil)
 	w079NoLeak(t, dir, "w079-other")
 }
@@ -513,10 +513,10 @@ func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	}
 	d := w079Setup(t, inst, w113WS{key: wsA, projects: []string{"e2e"}}, w113WS{key: wsB, projects: []string{"acme-ops"}})
 	fixtureProjectSettings(t, inst, "e2e", w079Models("unprefixed"))
-	wiA := w113SessionWI(t, inst, "e2e", "w079 bad project", envelopeMicro())
+	wiA := w113SessionWI(t, inst, "e2e", "w079 bad project", envelopeVehicle())
 	out, code := d.pf(inst, "submit", wiA)
 	w079Refused(t, d, inst, wiA, out, code, "项目设置不合法", "Invalid project settings: settings.models[0]")
-	wiB := w113SessionWI(t, inst, "acme-ops", "good project", envelopeMicro())
+	wiB := w113SessionWI(t, inst, "acme-ops", "good project", envelopeVehicle())
 	w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, nil, nil)
 }
 
@@ -763,7 +763,7 @@ func TestRestartReadsLiveYaml(t *testing.T) {
 	if starts[0].Session != starts[1].Session {
 		t.Fatalf("lost interrupted fix: %+v", starts)
 	}
-	fresh := w113SessionWI(t, inst, "e2e", "next claim reads edited settings", envelopeMicro())
+	fresh := w113SessionWI(t, inst, "e2e", "next claim reads edited settings", envelopeVehicle())
 	w079Run(t, d2, inst, "e2e", fresh, fixtureHostChain, next, nil)
 }
 
@@ -1033,7 +1033,7 @@ func TestPlacementFollowsCliTomlOnly(t *testing.T) {
 		lane := filepath.Join(ws, ".polyforge", "workflows", vehicleLane)
 		w25e2eWrite(t, lane, "LANE.md", `---
 format: 1
-lane: micro
+lane: `+vehicleLane+`
 summary: `+marker+`
 steps:
   - {id: fix, run: session, brief: fix.md}
@@ -1054,7 +1054,7 @@ Fix and review.
 	}
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
-	wi := w113SessionWI(t, inst, "e2e", "placement follows config.toml only", envelopeMicro())
+	wi := w113SessionWI(t, inst, "e2e", "placement follows config.toml only", envelopeVehicle())
 	dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
 	if got := gateRead(t, dir, "lane/fix.md"); got != "mapped workspace" {
 		t.Fatalf("wrong workspace selected: frozen fix brief %q", got)

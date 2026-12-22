@@ -76,7 +76,7 @@ func TestRunSummariesListOneLaneNewestFirstAcrossReadableProjects(t *testing.T) 
 	seedRunSummary(t, e, "rsm_a", wi1, alpha, "develop", "2026-12-07T10:00:00Z")
 	seedRunSummary(t, e, "rsm_b", wi2, alpha, "develop", "2026-12-07T11:00:00Z")
 	seedRunSummary(t, e, "rsm_c", wi3.ID, beta.ID, "develop", "2026-12-07T12:00:00Z")
-	seedRunSummary(t, e, "rsm_d", wi1, alpha, "micro", "2026-12-07T13:00:00Z")
+	seedRunSummary(t, e, "rsm_d", wi1, alpha, "epic", "2026-12-07T13:00:00Z")
 
 	code, all, raw := listRunSummaries(t, e, e.key, url.Values{"lane": {"develop"}})
 	if code != http.StatusOK {

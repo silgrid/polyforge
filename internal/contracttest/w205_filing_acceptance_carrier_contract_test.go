@@ -10,7 +10,7 @@ package test
 // the ticket moves to a lane that carries it. It also aligns the two rules that
 // pulled in opposite directions: the external-oracle clause now requires the
 // oracle to be carried by a step of the chosen lane's step table, and the
-// Down-lane check never down-lanes onto a lane that carries no step for the
+// filing skill never chooses a lane whose step table carries no step for the
 // acceptance criteria.
 //
 // The change is prompt material (skill fragments): no endpoint, verb, flag or
@@ -44,7 +44,7 @@ func TestFilingAcceptanceCarrierContract(t *testing.T) {
 				"carried by <step id>",
 				"step table",
 				"explicit waiver",
-				"never down-lanes onto a lane",
+				"Never choose a lane whose step table carries no step for the acceptance criteria",
 			},
 		},
 		{
@@ -56,7 +56,7 @@ func TestFilingAcceptanceCarrierContract(t *testing.T) {
 				"carried by <step id>",
 				"step table",
 				"explicit waiver",
-				"never down-lanes onto a lane",
+				"Never choose a lane whose step table carries no step for the acceptance criteria",
 				"carried by a step of the chosen lane's step table",
 			},
 		},
@@ -69,7 +69,7 @@ func TestFilingAcceptanceCarrierContract(t *testing.T) {
 		s := string(b)
 		for _, want := range c.want {
 			if !strings.Contains(s, want) {
-				t.Errorf("%s must carry the acceptance-carrier marker %q — the filing proposal fills a fourth mandatory slot `Acceptance carrier` (every criterion written \"<criterion> — carried by <step id>\" from the chosen lane's step table; an uncarried criterion becomes an explicit waiver proposed to the owner or moves the ticket to a lane that carries it), the external oracle must be carried by a step of the chosen lane's step table, and the Down-lane check never down-lanes onto a lane whose step table carries no step for the acceptance criteria", c.rel, want)
+				t.Errorf("%s must carry the acceptance-carrier marker %q — the filing proposal fills a fourth mandatory slot `Acceptance carrier` (every criterion written \"<criterion> — carried by <step id>\" from the chosen lane's step table; an uncarried criterion becomes an explicit waiver proposed to the owner or moves the ticket to a lane that carries it), the external oracle must be carried by a step of the chosen lane's step table, and the Size and risk section never chooses a lane whose step table carries no step for the acceptance criteria", c.rel, want)
 			}
 		}
 	}
@@ -90,6 +90,6 @@ func TestFilingAcceptanceCarrierContract(t *testing.T) {
 		t.Fatalf("execute-intent.md external-oracle bullet lost its closing sentence")
 	}
 	if !strings.Contains(s[i:i+end], "carried by a step of the chosen lane's step table") {
-		t.Errorf("the execute-intent.md external-oracle bullet must require the oracle to be carried by a step of the chosen lane's step table (the lane-agnostic half of the oracle/down-lane conflict)")
+		t.Errorf("the execute-intent.md external-oracle bullet must require the oracle to be carried by a step of the chosen lane's step table (the lane-agnostic half of the oracle/lane-fit conflict)")
 	}
 }

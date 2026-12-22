@@ -108,7 +108,7 @@ func TestMixedChainPiToClaude(t *testing.T) {
 	// Only the first dispatch fails. The manual head still applies to review.
 	wi := inst.newWI(t, "Pi provider error", nil, nil)
 	first := map[string]any{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "before", "crash_stderr": w079ProviderErr}
-	steps := envelopeMicro()
+	steps := envelopeVehicle()
 	writePlanExtra(t, inst, wi, nil, nil, map[string]any{"session_turn": true, "by_step": map[string][]map[string]any{"fix": {first, steps[0]}, "review": {steps[1]}}})
 	d.start()
 	d.pf(t, "submit", wi, "--models", "pi:w175/pi-a, claude:claude-opus-5-5")

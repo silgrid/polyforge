@@ -102,7 +102,7 @@ is fine; the chat path is the main road.
 
 A **work item** tracks a goal. An execution ticket names a workflow bundle
 or **lane**, such as [develop](../workflows/develop/LANE.md) or
-[micro](../workflows/micro/LANE.md). One **project butler** reads `LANE.md`
+[epic](../workflows/epic/LANE.md). One **project butler** reads `LANE.md`
 and decides which step to open. A step is an agent session or a tool call.
 The **capsule** holds the work, the lane snapshot and the evidence. A
 **gate** is a condition for proceeding; a **rewind** sends work back for a
@@ -195,8 +195,6 @@ The butler follows the frozen develop lane:
   does not change the merge policy frozen when the item was claimed.
   **Wrap** records the outcome and follow-ups.
 
-For a small documentation change on a declared path, [micro](../workflows/micro/LANE.md)
-uses a focused evidence step instead of develop's verification step.
 For a custom flow see [authoring a bundle](bundles.md).
 
 ## Memory

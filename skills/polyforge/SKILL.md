@@ -165,7 +165,7 @@ release bundle (release, then an independent verify, then deploy) — no `--bund
 create or an edit, which AIHub refuses. Confirm only when the owner says so in the session. Put
 any bump keyword the user named (`major`/`minor`/`patch`) verbatim in the version ticket's goal;
 otherwise name none and let the repo's procedure default. Never file a release on a delivery
-bundle (`develop` and `micro` have no release step), and never run a release or deploy procedure
+bundle (`develop`, `epic` and `integrate` have no release step), and never run a release or deploy procedure
 from this skill directly.
 
 When the user repeatedly walks the same flow, read the docs' bundle-authoring chapter ([docs/bundles.md](../../docs/bundles.md)) and propose sedimenting it into a custom workflow bundle.

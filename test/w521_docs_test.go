@@ -64,7 +64,7 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 	need("docs/reference/config.md (Merge and skip)", w521Section(config, "Merge and skip"),
 		"frozen on first claim. A re-claim or `pf answer` keeps the snapshot",
 		"refuses a step setting with both `skip` and `by`, even when skip is false",
-		"A ticket cannot undo a project-level skip", "micro",
+		"A ticket cannot undo a project-level skip",
 		"`workflows.develop.step.merge.skip = true` the butler goes from publish to wrap",
 		"The result is `published`; an open PR never enters an integration batch")
 

@@ -309,7 +309,7 @@ func TestLongRunLeakProbe(t *testing.T) {
 	//     timeout); a first post-run status call would open it after the
 	//     baseline. One status call now pins that accepted fd in the
 	//     baseline instead.
-	warm := inst.newWI(t, "s19: hub-client warm-up job", envelopeMicro(), nil)
+	warm := inst.newWI(t, "s19: hub-client warm-up job", envelopeVehicle(), nil)
 	s19RunJob(t, d, warm)
 	d.status(t)
 
@@ -323,7 +323,7 @@ func TestLongRunLeakProbe(t *testing.T) {
 	wis := make([]string, 0, s19Jobs)
 	for i := 0; i < s19Jobs; i++ {
 		wi := inst.newWI(t, fmt.Sprintf("s19: long-run leak probe job %02d", i+1),
-			envelopeMicro(), nil)
+			envelopeVehicle(), nil)
 		wis = append(wis, wi)
 		s19RunJob(t, d, wi)
 	}
