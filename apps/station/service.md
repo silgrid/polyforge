@@ -346,7 +346,7 @@ Settings → AIHub → 用户 (`packages/hub/src/users.ts`, owner W:859) lets an
 | `GET /api/settings/users` | – | `{cells:[{profile, builtin?, me?:{id, displayName, kind, admin}, issue?:{error, code?, detail?}}], unavailable?}`: every serving or degraded Cell (pf's unset default never), `whoami` on each at once |
 | `GET /api/settings/users/list?profile` | – | `{users:[{id, displayName, email?, kind: human\|machine, role: writer\|admin, keys}], total}`; `keys` counts the user's API keys (metadata only) |
 | `GET /api/settings/users/list?profile&view=keys` | – | `{keys:[{id,user_id,project_id,revoked_at}]}`; metadata only, no key material |
-| `GET /api/settings/users/list?profile&view=machines` | – | `{machines:[{id,operator_id?,stale}],primary_machine_id}`; the primary is the calling user's, `""` if unset |
+| `GET /api/settings/users/list?profile&view=machines` | – | `{machines:[{id,operator_id?,stale}],primary_machine_id,current?}`; the primary is the calling user's, `""` if unset; `current` is this host's machine id on that connection and its hostname, absent when unavailable |
 | `POST /api/settings/users` | `{action:'create', profile, displayName, email?, kind, role}` or `{action:'key', profile, user}` | `{ok:true, user}` (the list's row) or `{ok:true, key:{id, name, plain}}` |
 | `POST /api/settings/users` | `{action:'revoke',profile,id}` or `{action:'primary',profile,machine}` | `{ok:true}`; same page login and explicit Origin as other user writes, AIHub decides permission. No step or task access. |
 

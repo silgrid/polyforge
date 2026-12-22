@@ -52,6 +52,7 @@ test('the selected hub lists key metadata, revokes by id and changes the primary
     if (params.get('view') === 'machines') return route.fulfill({ json: {
       machines: [{ id: 'station-a', stale: false }, { id: 'station-b', stale: false }],
       primary_machine_id: changes.length ? 'station-b' : 'station-a',
+      current: { id: 'station-a', hostname: 'build-box' },
     } });
     return route.continue();
   });
@@ -60,8 +61,12 @@ test('the selected hub lists key metadata, revokes by id and changes the primary
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
   await settings(page).getByText('主主机', { exact: true }).click();
+  await expect(settings(page).locator('p', { hasText: '当前主主机：' })).toHaveText('当前主主机：station-a（本机 · build-box）');
+  await expect(settings(page).getByText('station-a（本机 · build-box）', { exact: true })).toBeVisible();
+  await expect(settings(page).getByText('station-b', { exact: true })).toBeVisible();
   await settings(page).getByRole('button', { name: '将 station-b 设为主主机' }).click();
-  await expect(settings(page)).toContainText('当前主主机：station-b');
+  await expect(settings(page).locator('p', { hasText: '当前主主机：' })).toHaveText('当前主主机：station-b');
+  await expect(settings(page).getByText('station-b', { exact: true })).toHaveCount(1);
   await aihubTab(page, '用户').click();
   await settings(page).getByText('API 密钥', { exact: true }).click();
   const revoke = settings(page).getByRole('button', { name: '吊销 key-fixture' });
