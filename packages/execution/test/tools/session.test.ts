@@ -74,6 +74,23 @@ test('only a spawned retry that exits during startup consumes another dispatch',
   assert.deepEqual(calls, ['revoke', 'stop']);
 });
 
+test('concurrent step starts converge on the first session with one step.started', async t => {
+  const w = world(t, header);
+  await w.start();
+  const sessions = w.options.sessions!;
+  let calls = 0;
+  sessions.start = async () => ({ id: `s${++calls}` });
+  const start = () => w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+  const results = await Promise.all([start(), start()]);
+  const ids = results.map(result => (result as { session: string }).session);
+  assert.equal(calls, 1);
+  assert.equal(ids[0], ids[1]);
+  const starts = w.guard.ledger(w.wi).filter(entry => entry.change.kind === 'step.started');
+  assert.equal(starts.length, 1);
+  assert.equal((starts[0].change as { session: string }).session, ids[0]);
+  assert.equal(w.guard.get(w.wi).session, ids[0]);
+});
+
 test('an invalid access value is refused before issuing a dispatch', async t => {
   const w = world(t, { ...header, steps: [{ ...header.steps[0], access: { files: 'invalid' } }] });
   await w.start();

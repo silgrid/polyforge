@@ -139,6 +139,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   const { root, hub, guard, sessions } = options;
   type Entry = { wi: string; dispatch: Issued; stopBrief?: () => void; brief?: { text: string; dispatch: string } };
   const issued = new Map<string, Entry>();
+  const starting = new Map<string, Promise<{ session: string; step: string; round: number }>>();
   guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
   function takeBrief(id: string, key: string) {
     const entry = issued.get(id);
@@ -251,6 +252,14 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     return guard.get(wi);
   }
   async function step(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
+    const key = `${input.wi}\0${input.step}\0${input.resume ? 'resume' : 'start'}`;
+    const running = starting.get(key);
+    if (running) return running;
+    const work = runStep(input, p, signal);
+    starting.set(key, work);
+    try { return await work; } finally { if (starting.get(key) === work) starting.delete(key); }
+  }
+  async function runStep(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
     const { wi, step, resume, context, harness, model, effort } = input;
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
     const run = guard.get(wi);
@@ -360,6 +369,14 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       }
       return { session: sessionId, step, round: active.round };
     } catch (error) {
+      if (id && error instanceof Error && error.message === 'Stale step@round') {
+        const current = guard.get(wi);
+        if (current.status === 'active' && current.awaiting === 'session' && current.session && current.step === step &&
+            current.round === run.round + 1) {
+          if (id !== current.session) await close(id);
+          return { session: current.session, step, round: current.round };
+        }
+      }
       if (id && guard.get(wi).session === id) await ended(id, startupExit ?? 'delivery failed');
       else if (id) await close(id);
       else dispatch.revoke();
