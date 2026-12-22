@@ -757,7 +757,8 @@ export function sessions(options: SessionOptions) {
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
-    const sessions = [...store.sessions.values()].filter(session => !session.kind).sort((a, b) => b.createdAt - a.createdAt).map(session => {
+    // Step sessions stay reachable through their ticket's transcript, not the sidebar.
+    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step').sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const status = live.get(session.id)?.status();
       if (status?.running) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);

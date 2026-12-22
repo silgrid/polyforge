@@ -26,6 +26,11 @@ function adapterOf(control: Control): Adapter {
           control.prompts.push(text);
           input.onEvent({ type: 'agent_start' });
           input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          if (text === 'busy') {
+            input.onEvent({ type: 'extension_ui_request', id: 'native-1', method: 'confirm', title: 'ok?', message: 'ok?' });
+            input.onEvent({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'build', status: 'running' });
+            return;
+          }
           if (text === 'hold') { control.release = () => input.onEvent({ type: 'prompt_done' }); return; }
           input.onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } });
           input.onEvent({ type: 'agent_settled' });
@@ -322,4 +327,20 @@ test('archive rechecks the session after awaiting close, so a turn restarted mea
   assert.equal(service.store.sessions.get(made.sessionId)?.archived, undefined);
   control.release();
   await running;
+});
+
+test('rows and each status list omit step sessions while the step transcript stays open', async t => {
+  const { workspace, service } = await fixture(t);
+  const ordinary = await service.start(owner, { harness: 'pi', cwd: workspace });
+  const step = await service.start(owner, { harness: 'pi', cwd: workspace, profile: { kind: 'step', env: {} } });
+  t.after(() => service.stop(owner, { id: step.id }));
+  await service.deliver(owner, { id: ordinary.id, text: 'busy' });
+  await service.deliver(owner, { id: step.id, text: 'busy' });
+  await new Promise(resolve => setImmediate(resolve));
+  const rows = service.rows(owner);
+  assert.deepEqual(rows.sessions.map(row => row.id), [ordinary.id]);
+  assert.deepEqual([rows.runningSessionIds, rows.awaitingSessionIds, rows.backgroundSessionIds],
+    [[ordinary.id], [ordinary.id], [ordinary.id]]);
+  assert.equal(service.store.sessions.has(step.id), true);
+  assert.match(JSON.stringify(service.history(owner, { id: step.id }).rows), /busy/);
 });

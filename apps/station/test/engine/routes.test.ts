@@ -1,7 +1,7 @@
 // Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,9 @@ import { headless } from '../../src/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { releaseEvents } from '@polyforge/execution';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
+import { assembleCalls } from '../../src/assemble.ts';
+import { serveItems } from '../faces/items-fixture.ts';
+import { stubScope } from '../data-routes.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 
@@ -242,6 +245,45 @@ test('GET /status: the Host aggregate without a profile (and for an agent), the 
   } finally {
     await dispose(w);
   }
+});
+
+test('cards read real status jobs for running and owner-paused workflow runs', T, async t => {
+  const hub = await recordingHub(t, ({ uri }) => {
+    const json = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
+    if (uri.startsWith('/api/v1/work-items/summary')) return json({ items: [], total: 0, next_cursor: '' });
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const c = w.services.hub('default');
+  const header = { lane: 'demo', steps: [{ id: 'build', run: 'session' }] };
+  const opened = await c.guard.open('wi_running', { project: 'p', slug: 'p#1', header }, {});
+  await c.guard.apply('wi_running', { kind: 'step.started', step: 'build', session: 'sess_running' }, opened);
+  for (const [wi, slug, why] of [['wi_owner', 'p#2', 'owner 暂停'], ['wi_question', 'p#3', 'question: waiting']] as const) {
+    const run = await c.guard.open(wi, { project: 'p', slug, header }, {});
+    await c.guard.apply(wi, { kind: 'step.started', step: 'build', session: `sess_${wi}` }, run);
+    await c.guard.apply(wi, { kind: 'step.ended', session: `sess_${wi}`, cause: 'done' }, c.guard.get(wi));
+    await c.guard.apply(wi, { kind: 'decision', action: 'park', why }, c.guard.get(wi));
+  }
+  await mkdir(join(c.root, '.claims'), { recursive: true });
+  for (const wi of ['wi_owner', 'wi_question']) await writeFile(join(c.root, '.claims', wi), JSON.stringify({ session: `sess_${wi}` }));
+  const status = (await w.call('GET', '/status', user())).json();
+  const jobs = Object.fromEntries(status.jobs.map((job: any) => [job.work_item_id, job]));
+  assert.deepEqual([jobs.wi_running.slug, jobs.wi_running.status], ['p#1', 'running']);
+  assert.deepEqual([jobs.wi_owner.slug, jobs.wi_owner.status], ['p#2', 'paused']);
+  assert.equal(jobs.wi_question, undefined);
+  const home = join(w.dir, 'home');
+  const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
+  const ws = join(w.dir, 'ws');
+  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
+  const cards = await (await serveItems(t, pf, ws, scope)).raw('/api/polyforge/cards');
+  assert.equal(cards.status, 200, JSON.stringify(cards.body));
+  assert.deepEqual(cards.body.cards.map(({ job, currentStep }: any) => ({ ...job, currentStep })), [
+    { wi: 'wi_running', slug: 'p#1', status: 'running', profile: 'default', project: 'p', currentStep: 'build' },
+    { wi: 'wi_owner', slug: 'p#2', status: 'paused', profile: 'default', project: 'p', currentStep: 'build' },
+  ]);
 });
 
 test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {
