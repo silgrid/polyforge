@@ -109,6 +109,8 @@ export type SessionOptions = {
   takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
   limits?: TurnLimits | ((id: string) => TurnLimits);
+  /** Whether a step reply that ended normally waits for a wake; a running background task waits regardless. */
+  stayRound?(id: string): boolean;
   workspaceFor?(session: Session): string;
   onKilled?(): void;
   onBackground?(session: Session, task: BackgroundTask): void;
@@ -203,6 +205,9 @@ export async function cleanupDispatch(wiID: string, env: Dispatch['env']) {
   if (err) throw err;
 }
 
+// Pi's background completion wakes the idle session on its own next poll; leave it time to start that reply.
+const wakeGraceMs = 2_000;
+
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
@@ -212,6 +217,10 @@ export function sessions(options: SessionOptions) {
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
   type Round = { turn: Turn; text: string; internal: boolean; resolve(): void; reject(error: Error): void; finished: boolean };
   const rounds = new Map<string, Round>();
+  const waiting = new Map<string, { event: Record<string, unknown> }>();
+  const spontaneous = new Set<string>();
+  const backgroundEndedDuringRound = new Set<string>();
+  const wakeTimers = new Map<string, NodeJS.Timeout>();
   type Waiter = { source: InputSource; seq: number; listener: () => void; internal?: boolean; steer?: boolean };
   const waiters = new Map<string, Waiter[]>();
   const sourceRank: Record<InputSource, number> = { 'workflow-system': 0, user: 1, agent: 2 };
@@ -275,6 +284,25 @@ export function sessions(options: SessionOptions) {
     watches.delete(id);
     clearWatchStops(id);
   }
+  function clearWakeTimer(id: string) {
+    const timer = wakeTimers.get(id);
+    if (timer) clearTimeout(timer);
+    wakeTimers.delete(id);
+  }
+  function clearWake(id: string) {
+    clearWakeTimer(id);
+    backgroundEndedDuringRound.delete(id);
+    spontaneous.delete(id);
+  }
+  function delayReconsider(id: string) {
+    clearWakeTimer(id);
+    const timer = setTimeout(() => {
+      if (wakeTimers.get(id) === timer) wakeTimers.delete(id);
+      reconsider(id);
+    }, wakeGraceMs);
+    timer.unref?.();
+    wakeTimers.set(id, timer);
+  }
   function notifyWaiters(id: string, select: (waiter: Waiter) => boolean) {
     const list = waiters.get(id);
     if (!list?.length) return;
@@ -309,7 +337,7 @@ export function sessions(options: SessionOptions) {
       if (left.length) waiters.set(id, left); else waiters.delete(id);
     };
   }
-  function settleRound(id: string, error?: string, usage?: Promise<void>): boolean {
+  function settleRound(id: string, error?: string, usage?: Promise<void>, notify = true): boolean {
     const round = rounds.get(id);
     if (!round) return false;
     rounds.delete(id);
@@ -333,7 +361,7 @@ export function sessions(options: SessionOptions) {
         holdSession(id, Promise.resolve(work).catch(() => {}));
       }
     }
-    notifyAvailable(id);
+    if (notify) notifyAvailable(id);
     return true;
   }
   function admissionFailure(result: Extract<AdmitResult, { outcome: 'refused' }>): PfError {
@@ -373,9 +401,11 @@ export function sessions(options: SessionOptions) {
     const host = live.get(id);
     if (!host) return stopping.get(id)?.closed ?? Promise.resolve();
     live.delete(id);
+    clearWake(id);
     clearWatch(id);
     lifecycles.delete(id);
     prefaces.delete(id);
+    waiting.delete(id);
     if (!settleRound(id, 'Session stopped.')) notifyAvailable(id);
     const closed = host.close().finally(() => stopping.delete(id));
     stopping.set(id, { closed, cause });
@@ -460,16 +490,48 @@ export function sessions(options: SessionOptions) {
     let error: string | undefined;
     function finish(event: Record<string, unknown>, cause?: string) {
       const ready = (event as Record<symbol, unknown>)[usageReadyMark];
-      const settledRound = settleRound(id, error ?? cause, ready instanceof Promise ? ready as Promise<void> : undefined);
+      const usage = ready instanceof Promise ? ready as Promise<void> : undefined;
+      const current = rounds.get(id);
+      const native = spontaneous.has(id);
+      const pending = waiting.get(id);
+      if (!current && !native && pending && cause === undefined && !error) return;
+      if (item.dispatch === 'step' && watches.has(id) && !error && cause === undefined && (current || native)) {
+        const endedDuringRound = backgroundEndedDuringRound.delete(id);
+        if (endedDuringRound) delayReconsider(id);
+        const stay = options.stayRound?.(id) === true;
+        if (host.backgroundRunning || endedDuringRound || wakeTimers.has(id) || stay) {
+          spontaneous.delete(id);
+          waiting.set(id, { event });
+          watches.get(id)?.waiting();
+          if (current) settleRound(id, undefined, usage);
+          else notifyAvailable(id);
+          error = undefined;
+          return;
+        }
+      }
+      const hadWatch = watches.has(id);
+      const settledRound = current ? settleRound(id, error ?? cause, usage, !hadWatch) : false;
       error = undefined;
-      if (!settledRound) notifyAvailable(id);
-      if (watches.has(id)) {
+      waiting.delete(id);
+      spontaneous.delete(id);
+      if (hadWatch) {
+        clearWake(id);
         clearWatch(id);
         options.publish?.(topic, 'step.ended', { ...event, id, cause: cause ?? 'ended_without_result' });
       }
+      if (hadWatch || !settledRound) notifyAvailable(id);
     }
-    const host = new SessionHost(store, item, driver, root, options.onKilled, task => options.onBackground?.(item, task), undefined, event => {
+    const host = new SessionHost(store, item, driver, root, options.onKilled, task => {
+      options.onBackground?.(item, task);
+      if (task.status === 'running' || live.get(id) !== host) return;
+      if (host.status().running) backgroundEndedDuringRound.add(id);
+      delayReconsider(id);
+    }, undefined, event => {
       if (live.get(id) !== host) return;
+      if (event.type === 'agent_start' && waiting.has(id) && !rounds.has(id) && !spontaneous.has(id)) {
+        spontaneous.add(id);
+        watches.get(id)?.requestStarted();
+      }
       options.publish?.(topic, 'session.row', event);
       if (event.type === 'prompt_error') error = String(event.errorMessage ?? 'Prompt failed.');
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
@@ -532,6 +594,30 @@ export function sessions(options: SessionOptions) {
       options.publish?.(`session/${id}`, event, { id, cause });
     }));
   }
+  /** Rechecks a waiting step after a background task ends or another member's state changes. */
+  function reconsider(id: string): void {
+    const entry = waiting.get(id);
+    if (!entry) return;
+    const host = live.get(id);
+    if (!host) { waiting.delete(id); return; }
+    if (host.status().running || rounds.has(id) || spontaneous.has(id)) return;
+    if (host.backgroundRunning || options.stayRound?.(id) === true) return;
+    waiting.delete(id);
+    clearWake(id);
+    if (watches.has(id)) {
+      clearWatch(id);
+      options.publish?.(`session/${id}`, 'step.ended', { ...entry.event, id, cause: 'ended_without_result' });
+    }
+    notifyAvailable(id);
+  }
+  /** A woken step became the formal dispatch: update its live watch limits in place. */
+  function promote(id: string): void {
+    const item = store.sessions.get(id);
+    const watch = watches.get(id);
+    if (!item || item.dispatch !== 'step' || !live.has(id) || !watch) return;
+    const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
+    watch.updateLimits(limits ?? {});
+  }
   /**
    * The single opening point for every source. The local slot is reserved synchronously before any external I/O;
    * an explicit interjection into a running turn stays immediate. Pending requests belong to their sources, which
@@ -566,6 +652,10 @@ export function sessions(options: SessionOptions) {
     const reservation = host.reserve({ ...input, ...(preface ? { text: `${preface}\n\n${input.text}` } : {}), source });
     if (reservation.outcome === 'deferred') return reservation;
     if (reservation.outcome === 'refused') return { ...reservation, status: 409 };
+    const wasWaiting = waiting.delete(input.id);
+    if (wakeTimers.has(input.id)) backgroundEndedDuringRound.add(input.id);
+    clearWakeTimer(input.id);
+    spontaneous.delete(input.id);
     if (item.dispatch === 'step') ensureStepWatch(item);
     const done = Promise.withResolvers<void>();
     void done.promise.catch(() => {});
@@ -573,6 +663,7 @@ export function sessions(options: SessionOptions) {
       ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
     const round: Round = { turn, text: input.text, internal, resolve: done.resolve, reject: done.reject, finished: false };
     rounds.set(input.id, round);
+    if (wasWaiting) watches.get(input.id)?.requestStarted();
     try { turn.submitted = reservation.start(() => {
       if (!prepared || prefaces.get(input.id) !== prepared) return;
       prefaces.delete(input.id);
@@ -741,8 +832,10 @@ export function sessions(options: SessionOptions) {
   function drop(id: string): void {
     live.get(id)?.close();
     live.delete(id);
+    clearWake(id);
     lifecycles.delete(id);
     prefaces.delete(id);
+    waiting.delete(id);
     paused.delete(id);
     waiters.delete(id);
     clearWatchStops(id);
@@ -1185,7 +1278,7 @@ export function sessions(options: SessionOptions) {
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
     busyHolds, rows, ensure, ensureWorkflowSession, workflowSessions, workflowBindings, archiveWorkflowSession,
-    busy: sessionBusy, close: (id: string, cause?: string) => close(id, cause),
+    busy: sessionBusy, close: (id: string, cause?: string) => close(id, cause), reconsider, promote,
     removeUnused, patch, erase, background, worktrees, command,
     contextUsage: (_principal: Principal, { id }: Ref) => {
       const item = session(id);
