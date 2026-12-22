@@ -815,9 +815,7 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Scenario 6: acceptance rework note resumes the ticket butler, then wraps and archives.
-
 func TestButlerClosedLoopAcceptanceRework(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "pf604: acceptance rework resumes the ticket", nil, nil)
@@ -838,16 +836,14 @@ func TestButlerClosedLoopAcceptanceRework(t *testing.T) {
 	if run := butlerLoopRunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "review" {
 		t.Fatalf("final run: %+v", run)
 	}
-	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), note); !ticket || project {
-		t.Fatalf("acceptance note delivery: ticket=%v project=%v", ticket, project)
+	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), note); ticket != 1 || project != 0 {
+		t.Fatalf("acceptance note delivery: ticket=%d project=%d", ticket, project)
 	}
 	butlerLoopWaitArchived(t, d, wi)
-	butlerLoopWakeBytes(t, inst, d, wi, dir)
+	butlerLoopWakeBytes(t, inst, d, wi, dir, note, 8, 1)
 }
 
-// ---------------------------------------------------------------------------
 // Scenario 7: acceptance limit asks the owner, a host restart repeats nothing, and the answer resumes the ticket.
-
 func TestButlerClosedLoopAcceptanceLimitOwnerAnswerAndRestart(t *testing.T) {
 	inst := newV1Install(t)
 	butlerLoopMaxRework(t, inst, 0)
@@ -874,8 +870,8 @@ func TestButlerClosedLoopAcceptanceLimitOwnerAnswerAndRestart(t *testing.T) {
 	if text, _ := box[0]["text"].(string); !strings.HasPrefix(text, "验收退回超出返工上限：") || !strings.Contains(text, note) {
 		t.Fatalf("owner question card: %+v", box[0])
 	}
-	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), note); ticket || project {
-		t.Fatalf("over-limit acceptance rework still sent the note: ticket=%v project=%v", ticket, project)
+	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), note); ticket != 0 || project != 0 {
+		t.Fatalf("over-limit acceptance rework still sent the note: ticket=%d project=%d", ticket, project)
 	}
 	ledgerLen, spawns, prompts := len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(fakeJournal(t, d.workspace))
 	d.stop()
@@ -896,24 +892,23 @@ func TestButlerClosedLoopAcceptanceLimitOwnerAnswerAndRestart(t *testing.T) {
 		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:", "rework:fix",
 		"resumed", "start:review", "hand:review", "accept:", "done:",
 	})
-	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), answer); !ticket || project {
-		t.Fatalf("owner answer delivery: ticket=%v project=%v", ticket, project)
+	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), answer); ticket != 1 || project != 0 {
+		t.Fatalf("owner answer delivery: ticket=%d project=%d", ticket, project)
 	}
 	butlerLoopWaitArchived(t, d, wi)
-	butlerLoopWakeBytes(t, inst, d, wi, dir)
+	butlerLoopWakeBytes(t, inst, d, wi, dir, note, 8, 0)
 }
 
-func butlerLoopPromptRoles(rows []map[string]any, needle string) (ticket, project bool) {
+func butlerLoopPromptRoles(rows []map[string]any, needle string) (ticket, project int) {
 	for _, row := range rows {
-		if row["type"] != "butler_prompt" {
-			continue
-		}
-		if text, _ := row["text"].(string); strings.Contains(text, needle) {
-			switch row["role"] {
-			case "ticket":
-				ticket = true
-			case "project":
-				project = true
+		if row["type"] == "butler_prompt" {
+			if text, _ := row["text"].(string); strings.Contains(text, needle) {
+				switch row["role"] {
+				case "ticket":
+					ticket++
+				case "project":
+					project++
+				}
 			}
 		}
 	}
@@ -948,7 +943,7 @@ func butlerLoopWaitArchived(t *testing.T, d *v1Daemon, wi string) {
 }
 
 // butlerLoopWakeBytes compares wake prompts with the handbooks and the lane text.
-func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir string) {
+func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir, note string, wantWakes, wantDirects int) {
 	t.Helper()
 	read := func(name string) string {
 		raw, err := os.ReadFile(filepath.Join(inst.root, "workflows", "_butler", name))
@@ -963,7 +958,7 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir str
 		t.Fatal(err)
 	}
 	lanePath := "# " + wi + " — " + filepath.Join(dir, "lane", "LANE.md")
-	minBytes, maxBytes, wakes := 0, 0, 0
+	minBytes, maxBytes, wakes, directs := 0, 0, 0, 0
 	for _, row := range fakeJournal(t, d.workspace) {
 		if row["type"] != "butler_prompt" {
 			continue
@@ -976,8 +971,10 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir str
 		}
 		wake := strings.TrimPrefix(text, book+"\n\n")
 		if !strings.HasPrefix(wake, "{\"hub\":") {
-			if strings.Contains(text, projectBook) || strings.Contains(text, ticketBook) || strings.Contains(text, string(lane)) {
-				t.Fatalf("%s direct prompt repeats handbook or lane text", role)
+			directs++
+			if !strings.Contains(text, "[local message id=") || !strings.Contains(text, note) ||
+				strings.Contains(text, projectBook) || strings.Contains(text, ticketBook) || strings.Contains(text, string(lane)) {
+				t.Fatalf("%s direct prompt is not the expected note: %.200q", role, text)
 			}
 			continue
 		}
@@ -995,8 +992,8 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir str
 		}
 		wakes++
 	}
-	if wakes == 0 {
-		t.Fatal("no butler wake prompt journaled")
+	if wakes != wantWakes || directs != wantDirects {
+		t.Fatalf("prompt counts: wakes=%d/%d direct=%d/%d", wakes, wantWakes, directs, wantDirects)
 	}
 	old := len(ticketBook) + len(lane)
 	if maxBytes >= old {
