@@ -81,6 +81,12 @@ test('submitReady with unchanged content only moves the ticket; a refused edge s
   assert.deepEqual(hub.calls.map((c) => c.op), ['get', 'transition']);
   assert.deepEqual(hub.calls[1]!.arg, { id: 'wi_1', from: 'needs_owner', to: 'ready', note: 'pf submit' });
 
+  const approved = new FakeHub();
+  approved.status = 'needs_owner';
+  approved.content = hub.content;
+  await submitReady(asHub(approved), 'wi_1', 'alpha#1', true);
+  assert.deepEqual(approved.calls.slice(1), [{ op: 'patch', arg: { id: 'wi_1', transition: { from: 'needs_owner', to: 'ready', note: 'pf submit', approve: true } } }]);
+
   const refused = new FakeHub();
   refused.content = marked;
   refused.refuseDependency = true;
