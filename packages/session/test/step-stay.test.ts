@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { PfError } from '@polyforge/kernel';
-import { sessions, type Adapter, type RuntimeInput, type SessionOptions, type StayRound } from '@polyforge/session/service';
+import { sessions, type Adapter, type RuntimeInput, type SessionOptions } from '@polyforge/session/service';
 import { markTurn } from '../src/adapters/types.ts';
 
 const principal = { kind: 'butler' } as const;
@@ -43,14 +43,21 @@ function fixture(t: TestContext, options: Partial<SessionOptions> = {}) {
     ...options });
   const settle = () => input!.onEvent(markTurn({ type: 'prompt_done' }, token));
   const frame = (event: Record<string, unknown>) => input!.onEvent(event);
-  return { state, service, prompts, events, causes, settle, frame };
+  const record = (event: Record<string, unknown>) => input!.onRecord?.(JSON.stringify(event));
+  const wake = () => {
+    frame({ type: 'agent_start' });
+    frame({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: 'wake' }] } });
+  };
+  const nativeSettle = () => frame({ type: 'agent_settled' });
+  const exit = (error = new Error('gone')) => input!.onExit(error);
+  return { state, service, prompts, events, causes, settle, frame, record, wake, nativeSettle, exit };
 }
 
 test('a step reply waits while someone can wake it and ends once when none can', { timeout: 15000 }, async t => {
-  const asked: StayRound[] = [];
+  const asked: string[] = [];
   let stay = true;
   const { state, service, prompts, causes, settle } = fixture(t, {
-    stayRound(round) { asked.push(round); return stay; },
+    stayRound(id) { asked.push(id); return stay; },
   });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/alpha', source: 'workflow-system' });
@@ -58,23 +65,157 @@ test('a step reply waits while someone can wake it and ends once when none can',
   assert.deepEqual(prompts, ['brief']);
   settle();
   await running;
-  assert.equal(asked.length, 1);
-  assert.deepEqual({ ...asked[0], token: 'x' }, { id, token: 'x', source: 'workflow-system',
-    dispatch: 'wi/demo/alpha', text: 'brief', background: false });
+  assert.deepEqual(asked, [id]);
   assert.deepEqual(causes, []);
   assert.equal(service.hosts.get(id)?.status().running, false);
   stay = false;
   service.reconsider(id);
   assert.deepEqual(causes, ['ended_without_result']);
-  assert.equal(asked.length, 2);
-  assert.equal(asked[1]!.background, false);
+  assert.deepEqual(asked, [id, id]);
   service.reconsider(id);
   assert.deepEqual(causes, ['ended_without_result']);
   await service.stop(principal, { id });
 });
 
-test('ending a step round lets a pending reply start before it clears the old watch', { timeout: 15000 }, async t => {
+test('ending a step round clears its watch and publishes before admitting a pending reply', { timeout: 15000 }, async t => {
   const { state, service, prompts, causes, settle } = fixture(t, { stayRound: () => false });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  let wakes = 0;
+  const outcomes: string[] = [];
+  let causesAtAdmit = -1;
+  const off = service.onAvailable(id, 'agent', () => {
+    if (wakes++) return;
+    causesAtAdmit = causes.length;
+    const next = service.admit({ id, text: 'next', source: 'agent' });
+    assert.equal(next instanceof Promise, false);
+    if (!(next instanceof Promise) && next.outcome === 'accepted') {
+      outcomes.push(next.outcome);
+      void next.turn.done.catch(() => {});
+    }
+  });
+  const first = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  settle();
+  await first;
+  assert.equal(causesAtAdmit, 1);
+  assert.deepEqual(outcomes, ['accepted']);
+  assert.deepEqual(causes, ['ended_without_result']);
+  await tick();
+  assert.deepEqual(prompts, ['brief', 'next']);
+  settle();
+  await tick();
+  assert.deepEqual(causes, ['ended_without_result', 'ended_without_result']);
+  off();
+  await service.stop(principal, { id });
+});
+
+test('a background task ending leaves a wake grace before the step is judged', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const asked: string[] = [];
+  const { state, service, prompts, causes, settle, frame } = fixture(t, {
+    stayRound(id) { asked.push(id); return false; },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  assert.deepEqual(prompts, ['brief']);
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'running' });
+  assert.equal(service.hosts.get(id)?.status().background, 1);
+  settle();
+  await running;
+  assert.deepEqual(causes, []);
+  assert.deepEqual(asked, [id]);
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'completed' });
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1999);
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(causes, ['ended_without_result']);
+  assert.deepEqual(asked, [id, id]);
+  service.reconsider(id);
+  assert.deepEqual(causes, ['ended_without_result']);
+  await service.stop(principal, { id });
+});
+
+test('a background completion can start its own wake reply before the step ends', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { state, service, causes, settle, frame, wake, nativeSettle } = fixture(t, { stayRound: () => false });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'running' });
+  settle();
+  await running;
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'completed' });
+  t.mock.timers.tick(500);
+  wake();
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(causes, []);
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  nativeSettle();
+  assert.deepEqual(causes, ['ended_without_result']);
+  frame({ type: 'prompt_done' });
+  assert.deepEqual(causes, ['ended_without_result']);
+  await service.stop(principal, { id });
+});
+
+test('a second background completion during the wake reply does not end it mid-reply', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { state, service, causes, settle, frame, wake, nativeSettle } = fixture(t, { stayRound: () => false });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'one', status: 'running' });
+  frame({ type: 'background_task', taskId: 'bg-2', kind: 'bash', label: 'two', status: 'running' });
+  settle();
+  await running;
+  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'one', status: 'completed' });
+  t.mock.timers.tick(500);
+  wake();
+  frame({ type: 'background_task', taskId: 'bg-2', kind: 'bash', label: 'two', status: 'completed' });
+  t.mock.timers.tick(2000);
+  assert.deepEqual(causes, []);
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  nativeSettle();
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1999);
+  assert.deepEqual(causes, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(causes, ['ended_without_result']);
+  await service.stop(principal, { id });
+});
+
+test('a spontaneous wake reply asks stay once when it ends and ignores the duplicate end', { timeout: 15000 }, async t => {
+  const asked: string[] = [];
+  let stay = true;
+  const { state, service, causes, settle, frame, wake, nativeSettle } = fixture(t, {
+    stayRound(id) { asked.push(id); return stay; },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  settle();
+  await running;
+  assert.deepEqual(asked, [id]);
+  stay = false;
+  wake();
+  assert.equal(service.hosts.get(id)?.status().running, true);
+  nativeSettle();
+  assert.deepEqual(causes, ['ended_without_result']);
+  assert.deepEqual(asked, [id, id]);
+  frame({ type: 'prompt_done' });
+  assert.deepEqual(causes, ['ended_without_result']);
+  assert.deepEqual(asked, [id, id]);
+  await service.stop(principal, { id });
+});
+
+test('a staying round admits a new reply during settlement without ending it later', { timeout: 15000 }, async t => {
+  const asked: string[] = [];
+  let stay = true;
+  const { state, service, prompts, causes, settle } = fixture(t, {
+    stayRound(id) { asked.push(id); return stay; },
+  });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   let wakes = 0;
   const outcomes: string[] = [];
@@ -92,42 +233,62 @@ test('ending a step round lets a pending reply start before it clears the old wa
   settle();
   await first;
   assert.deepEqual(outcomes, ['accepted']);
-  assert.deepEqual(causes, ['ended_without_result']);
-  await tick();
   assert.deepEqual(prompts, ['brief', 'next']);
+  assert.deepEqual(causes, []);
+  assert.deepEqual(asked, [id]);
+  service.reconsider(id);
+  assert.deepEqual(causes, []);
+  stay = false;
   settle();
   await tick();
-  assert.deepEqual(causes, ['ended_without_result', 'ended_without_result']);
+  assert.deepEqual(causes, ['ended_without_result']);
+  assert.deepEqual(asked, [id, id]);
+  service.reconsider(id);
+  assert.deepEqual(causes, ['ended_without_result']);
   off();
   await service.stop(principal, { id });
 });
 
-test('a step with a background task waits until the task ends before ending the round', { timeout: 15000 }, async t => {
-  const asked: StayRound[] = [];
-  const { state, service, prompts, causes, settle, frame } = fixture(t, {
-    stayRound(round) { asked.push(round); return false; },
+test('an idle wait outlives the no-output limit and a wake restores the active watch', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { state, service, prompts, causes, settle, record } = fixture(t, {
+    stayRound: () => true,
+    limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 0, toolWindowMs: 0, stallWindowMs: -1 },
   });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
   await tick();
-  assert.deepEqual(prompts, ['brief']);
-  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'running' });
-  assert.equal(service.hosts.get(id)?.status().background, 1);
+  record({ type: 'agent_end', messages: [] });
   settle();
   await running;
+  t.mock.timers.tick(500);
   assert.deepEqual(causes, []);
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0]!.background, true);
-  frame({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'make', status: 'completed' });
-  assert.deepEqual(causes, ['ended_without_result']);
-  assert.equal(asked.length, 2);
-  assert.equal(asked[1]!.background, false);
-  service.reconsider(id);
-  assert.deepEqual(causes, ['ended_without_result']);
+  assert.equal(service.hosts.has(id), true);
+  const next = service.admit({ id, text: 'wake', source: 'agent' });
+  assert.equal(next instanceof Promise, false);
+  if (next instanceof Promise || next.outcome !== 'accepted') return;
+  void next.turn.done.catch(() => {});
+  await tick();
+  assert.deepEqual(prompts, ['brief', 'wake']);
+  t.mock.timers.tick(100);
+  assert.deepEqual(causes, ['model_hung']);
   await service.stop(principal, { id });
 });
 
-test('promoting a replying step rebuilds its watch with fresh limits', { timeout: 15000 }, async t => {
+test('a waiting step exits once with exit_other when its process leaves', { timeout: 15000 }, async t => {
+  const { state, service, causes, settle, exit } = fixture(t, { stayRound: () => true });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  settle();
+  await running;
+  exit();
+  exit();
+  assert.deepEqual(causes, ['exit_other']);
+  await service.stop(principal, { id });
+});
+
+test('promoting a replying step updates its watch limits in place', { timeout: 15000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let budget = 500;
   const queried: number[] = [];

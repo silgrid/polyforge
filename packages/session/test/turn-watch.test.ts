@@ -114,3 +114,29 @@ test('a waiting round suppresses no-output verdicts but keeps the step budget', 
   assert.match(events[0] ?? '', /^step\.overtime:step_timeout_/);
   watch.close();
 });
+
+test('a waiting round deadline cause at budget expiry is not a no-output cause', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const watch = watchTurn('pi', { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 1000, stallWindowMs: -1 }, () => {});
+  watch.feed('{"type":"agent_end","messages":[]}');
+  watch.waiting();
+  t.mock.timers.tick(500);
+  assert.equal(watch.deadlineCause(1000), undefined);
+  watch.close();
+});
+
+test('updating limits keeps a running tool in the tracker', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('pi', { silenceWindowMs: 100, toolWindowMs: 300, stepTimeoutMs: 0, stallWindowMs: -1 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  watch.feed('{"type":"tool_execution_start","toolCallId":"t","toolName":"bash"}');
+  t.mock.timers.tick(250);
+  watch.updateLimits({ silenceWindowMs: 100, toolWindowMs: 300, stepTimeoutMs: 0, stallWindowMs: -1 });
+  t.mock.timers.tick(49);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1);
+  assert.equal(events.length, 1);
+  assert.match(events[0]!, /^step\.ended:tool_hung/);
+  watch.close();
+});
