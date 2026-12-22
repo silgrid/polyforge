@@ -4,9 +4,6 @@ format: 1
 summary: 默认开发车道：build → review →（fixup）→ sync → verify → publish → merge → wrap，每张票自己合入默认分支。
 max_rework: 2
 params:
-  pi_subagents: "off"
-  env_smoke: ""
-  image: ""
   audit: "on"
 steps:
   - id: build

@@ -59,9 +59,6 @@ func TestPiCompatibilityDocs(t *testing.T) {
 	}
 
 	config := piCompatDoc(t, "docs/reference/config.md")
-	if !strings.Contains(config, "pi_subagents") {
-		t.Fatal("config.md does not document pi_subagents")
-	}
 	for _, want := range []string{
 		"refused at that dispatch",
 		"pi_version",

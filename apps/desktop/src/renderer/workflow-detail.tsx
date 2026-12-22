@@ -66,14 +66,14 @@ function owesText(step: LaneStep) {
     : 'file' in item ? `file:${item.file}` : 'evidence' in item ? `evidence:${item.evidence}` : `handoff:${item.handoff}`).join('、');
 }
 function Props({ header }: { header: LaneHeader }) {
-  const keys = Object.keys(header.params ?? {}); const rows: [string, string][] = [
-    ['返工上限', header.max_rework !== undefined ? String(header.max_rework) : '未设置'],
-    ['验收', header.acceptance === 'required' ? '需要' : header.acceptance === 'none' ? '不需要' : '未设置'],
-    ['同项目独占', header.exclusive ? '是' : '否'],
-    ['子任务分支', header.branch ?? '未设置'],
-    ['适用路径', header.fits?.conf_paths ?? '未设置'],
-    ['参数', keys.length ? `${keys.length} 个：${keys.join('、')}` : '无'],
-  ]; return <dl className="wf-props">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+  const keys = Object.keys(header.params ?? {}); const parts = [
+    `最多返工 ${header.max_rework ?? 2} 次`,
+    header.acceptance === 'none' ? '不需要验收' : '需要验收',
+    header.exclusive ? '同项目一次只跑一张票' : '同项目可同时跑多张票',
+    ...(header.branch ? [`子票分支 ${header.branch}`] : []),
+    ...(header.fits?.conf_paths ? [`只用于 ${header.fits.conf_paths} 声明的路径`] : []),
+    ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
+  ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
 /** One installed workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). */
 export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,

@@ -241,7 +241,7 @@ a lowercase letter, followed by lowercase letters, digits or underscores,
 up to 64 characters. Each value is one line of at most 256 bytes in UTF-8. Empty strings are allowed, empty parameter tables are not. Use
 `pf override <wi>` to inspect values and sources. Use
 `pf override <wi> --step <id> --param <name>=<value>` to change one
-(for example `workflows.develop.step.build.params = { pi_subagents = "off" }`),
+(for example `workflows.develop.step.verify.params = { audit = "off" }`),
 `--clear-param <name>` to reveal the underlying value. Neither changes
 other tickets. The session receives the effective `PF_PARAM_<NAME>`.
 
