@@ -11,8 +11,9 @@ package test
 // until the owner confirms (`pf file analysis confirm`) and the
 // auto-pull skips an unconfirmed ticket. The 7-item report format stays
 // defined once (submit.md) and referenced by the filing, execute-intent
-// and task fragments; the boundary against grilling and the pre-submit
-// confirmation rule live there too; the acceptance item's writing names
+// and task fragments; the chat rules (facts vs trade-offs, the clarity
+// standard, the three-sentence brief and the owner's explicit 「可以跑」 — small
+// tickets too) live once in skills/ticket-talk/SKILL.md; the acceptance item's writing names
 // its proof command and run directory; the Size and risk section names no
 // specific project's components; commands.md documents the flags, the
 // marks and the confirm command.
@@ -94,28 +95,39 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 		"`pf file analysis answer`",
 		"--approve",
 		"不拍板",
-		// the boundary against grilling
-		"only establishes facts",
-		"belongs to the grill",
-		// the pre-submit confirmation rule and the small-ticket definition
-		"small ticket is submitted directly",
-		"never by pasting",
-		"very clear",
-		"`expected diff size`",
-		"`lane risk surface`",
-		"never unattended",
 	} {
 		if !strings.Contains(section, want) {
-			t.Errorf("%s's analysis-check section must carry %q — the mechanism, the flow, the 7-item report format, the grill boundary and the confirmation rule are defined once here", submitRel, want)
+			t.Errorf("%s's analysis-check section must carry %q — the mechanism, the flow and the 9-item report format are defined once here", submitRel, want)
 		}
 	}
 
-	// review r1#2: the grill's writing path carries the same shape, by
+	// The chat rules moved to ticket-talk: the analysis establishes facts, the
+	// trade-offs and confirmation belong to the chat; small tickets wait for the
+	// owner's explicit 「可以跑」 too (owner ruling 2026-12-22).
+	talkRel := filepath.Join("skills", "ticket-talk", "SKILL.md")
+	talk := pf27Flat(pf27Read(t, talkRel))
+	for _, want := range []string{
+		"事实由你查",
+		"取舍问用户",
+		"一轮只问现在就能定的，并且一次问完",
+		"用表格问，每题都有推荐答案，用户回「按推荐」就能全部接受",
+		"小票也要用户说「可以跑」，只问一轮：查完事实，给出三句说明和验收，直接问「可以跑吗？」",
+		"用户明确同意才转就绪",
+		"提交就等于确认",
+		"没有用户的同意不能用它",
+		"用户没回答的题不算同意",
+		"用户推翻了前面的决定，就重新检查依赖它的决定",
+	} {
+		if !strings.Contains(talk, want) {
+			t.Errorf("%s must carry %q — the facts-vs-trade-offs boundary, the question rounds and the owner's explicit confirmation live once here", talkRel, want)
+		}
+	}
+
+	// review r1#2: the chat's writing path carries the same shape, by
 	// reference to the carrier slot.
-	accSection := pf27Section(submit, "## Before submitting: the acceptance check")
-	for _, want := range []string{"the `Acceptance carrier` slot's shape", "the command that shows it holds", "before the carrier, which stays last"} {
-		if !strings.Contains(accSection, want) {
-			t.Errorf("%s's acceptance-check section must carry %q — the criteria written after the grill follow the Acceptance carrier slot's shape, proof command and run directory (AC6, review r1#2)", submitRel, want)
+	for _, want := range []string{"proof: <命令>, run in <目录>", "— carried by <步骤>", "`verbs/file.md`"} {
+		if !strings.Contains(talk, want) {
+			t.Errorf("%s must carry %q — the criteria written after the chat follow the Acceptance carrier slot's shape, proof command and run directory (AC6, review r1#2)", talkRel, want)
 		}
 	}
 

@@ -27,9 +27,9 @@ it" of an existing work item → `verbs/submit.md`.
    its steps declare; a work item chooses no tier.
    - **Lane + reason** — the chosen `--bundle` and one line why; the owner may
      veto or re-route. Apply the filing skill's `Size and risk` section first —
-     judge `expected diff size` and `lane risk surface`, and use
-     `--suggest-lane` when the project carries lanes of its own or the axes do
-     not settle it. Never choose a lane whose step table carries no step for the acceptance criteria.
+     judge how much the change touches and what it can break — and use
+     `--suggest-lane` when the project carries lanes of its own or the judgement
+     does not settle it. Never choose a lane whose step table carries no step for the acceptance criteria.
      Shipped lanes: `develop` — **the default** for
      development work (build → review → verification → publish: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before
@@ -92,14 +92,14 @@ it" of an existing work item → `verbs/submit.md`.
    X": machine + workspace), and submit only after the owner agrees.
    Before that submit, the ticket needs its pre-submit analysis — on
    `pf file create` the daemon schedules an analysis task that writes the
-   ticket's `## 分析` section itself, and the daemon decides the ticket when
-   it finishes (ready, or waiting on the owner's
-   `pf file analysis confirm <id>` / `pf file analysis answer <id>`); when the create said 未安排分析, a
+   ticket's `## 分析` section itself, and when it finishes the ticket waits
+   on the owner in `needs_owner` until `pf file analysis confirm <id>` or
+   `pf file analysis answer <id>` (an update round waits again); when the create said 未安排分析, a
    read-only errand in the session's own sub-agent whose report the session writes in; or
    the owner's dated 「免分析」 — and the acceptance and analysis checks of
    `verbs/submit.md` (the analysis check there owns the 9-item report
-   format, the boundary against grilling and the pre-submit confirmation
-   rule). Then watch and answer its parks (`verbs/answer.md`); the publish
+   format; the chat and confirmation flow is `skills/ticket-talk/SKILL.md`).
+   Then watch and answer its parks (`verbs/answer.md`); the publish
    step's owner-review park is human-only (`verbs/ship.md`), and so are a
    develop build's parks (after the plan: the owner resumes it in free text
    that the build reads).

@@ -4065,6 +4065,7 @@ skills/polyforge/verbs/version.md	repo	-	skills/polyforge/verbs/version.md	-
 skills/polyforge/verbs/watch.md	repo	-	skills/polyforge/verbs/watch.md	-
 skills/polyforge/verbs/workflow.md	repo	-	skills/polyforge/verbs/workflow.md	-
 skills/polyforge/verbs/wrap.md	repo	-	skills/polyforge/verbs/wrap.md	-
+skills/ticket-talk/SKILL.md	repo	-	skills/ticket-talk/SKILL.md	-
 test/conformance_workflows_test.go	repo	-	test/conformance_workflows_test.go	-
 test/corpus_test.go	repo	-	test/corpus_test.go	-
 test/deploy_dev_channel_test.go	repo	-	test/deploy_dev_channel_test.go	-

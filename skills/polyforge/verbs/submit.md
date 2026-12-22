@@ -107,24 +107,9 @@ check applies only when the ticket's lane requires acceptance — its
 cannot be read counts as requiring it. Read the ticket (`pf file show <id>`)
 and look for at least one criterion (a top-level list item) under
 `## Acceptance` or `## 验收`. Present → submit. None → do not run `pf submit`:
-stop and tell the user 「这张票需要先交互、补齐验收才能提交」, then grill in the
-session: what it does, why, its scope, what it does not do, and
-when it is done. Survey the code with a read-only subagent where the answers depend on
-it. Write the decisions into the ticket's background and each testable
-criterion, marked `— carried by build`, into `## Acceptance` (`pf file edit
-<id> --content @file`) — each criterion written in the `Acceptance carrier`
-slot's shape (`verbs/file.md`): its proof — the command that shows it holds
-and the directory that command runs in — before the carrier, which stays
-last. Then submit.
-
-Research, experiments and feasibility checks happen in the session before
-submitting; only their conclusion goes into the ticket — the claimed build
-plans and implements, it does not investigate.
-
-Re-check the lane while grilling: pick the lane whose step table carries every
-acceptance criterion; a change to code or tests goes to `develop` or an `epic`
-or `integrate` lane that carries it (re-bind a ticket in preparation with
-`pf file edit <id> --bundle develop`).
+stop, tell the user 「这张票需要先交互、补齐验收才能提交」, and use the
+`ticket-talk` skill (`skills/ticket-talk/SKILL.md`) to settle it in the
+session.
 
 `pf submit` refuses an execution ticket with no criterion when its lane
 requires acceptance (exit 1, nothing is claimed): the lane's steps need a
@@ -158,16 +143,12 @@ such a ticket with a plain `pf submit` (polyforge#47).
   only the analyzed ticket's `## 分析` section; everything else a task
   writes is still refused. The section the mechanism writes carries the
   unconfirmed marker while the analysis runs. When the task finishes, the
-  daemon decides the ticket mechanically from the report — no per-ticket
-  confirmation: a question list naming a trigger, an acceptance criterion
-  without a command and an observable result, a blocker that failed or was
-  canceled, `confirm_plan: true`, or an AI-started ticket no maintainer
-  approved → the ticket waits on a person (needs_owner; the questions in a
-  comment, the marker kept, so the butler leaves it unclaimed and `pf queue` marks it
-  需要交互：分析待确认); a change of more than 20 files or 3+ components →
-  an independent plan review task first (its verdict in `## 方案审查`, at
-  most two rounds, then a person); else → ready, the marker stripped.
-  The person answers a waiting ticket with `pf file analysis confirm <id>`
+  daemon leaves the ticket waiting on a person in `needs_owner` (the questions
+  in a comment, the marker kept, so the butler leaves it unclaimed and `pf queue`
+  marks it 需要交互：分析待确认); a change of more than 20 files or 3+ components
+  → an independent plan review task first (its verdict in `## 方案审查`, at
+  most two rounds, then a person). The person answers a waiting ticket with
+  `pf file analysis confirm <id>`
   (every recommendation accepted into `## 已定`, ready) or
   `pf file analysis answer <id> --content <answers>` (answers into `## 已定`,
   back to draft, an update round over the same draft). An AI-started ticket
@@ -218,26 +199,6 @@ such a ticket with a plain `pf submit` (polyforge#47).
   `pf file edit` (`pf file edit <id> --content @file`); on the owner's
   explicit skip, one dated line 「免分析（<date>，<who>）」 goes in that
   section (the daemon decides such a ticket without a report). Then submit.
-- **The boundary against grilling**: the analysis only establishes facts —
-  what the code does, what memory answers, which existing tests and docs
-  assert the old behavior — and lists the open questions with a
-  recommendation each, never deciding them. Deciding is the grill's: the
-  open questions and the acceptance are settled with the owner (the
-  acceptance check above). What the code or `pf recall` can answer belongs
-  to the analysis; what needs the owner's preference or a trade-off belongs
-  to the grill.
-- **The pre-submit confirmation rule**: a small ticket is submitted directly;
-  every other ticket is explained to the owner first, in plain words — what
-  it will do, what counts as done, what the trade-offs are — never by pasting
-  the acceptance section verbatim; submit only on the owner's explicit
-  confirmation. A ticket is small when all four hold at once (the definition
-  is project-independent):
-  1. the requirement is **very clear** — the "Acceptance at creation"
-     definition of `verbs/file.md`;
-  2. the `Size and risk` section's `expected diff size` is small (`verbs/file.md`);
-  3. its `lane risk surface` is low;
-  4. the work is not on `docs/concepts.md`'s "never unattended" list.
-
 ## Success
 
 `pf submit` answers the claim's verdict. When this machine has a free

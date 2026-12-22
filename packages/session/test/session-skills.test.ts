@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md
+// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -203,4 +203,75 @@ test('Antigravity skills are linked under ~/.agents/skills beside Claude and Pi'
   assert.deepEqual(skillTargets(home), [join(home, '.claude', 'skills', 'polyforge'), join(home, '.pi', 'agent', 'skills', 'polyforge'), agy]);
   await linkSessionSkills({ skill, home });
   assert.equal(await readlink(agy), skill);
+});
+
+test('the ticket-talk skill is linked for Claude, Pi and Antigravity at their user-level skill directories', async t => {
+  const { home, release } = await setup(t);
+  const skill = await release('talk');
+  const dir = join(skill, '..', 'ticket-talk');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'SKILL.md'), '---\nname: ticket-talk\ndescription: fixture\n---\n');
+  await linkSessionSkills({ skill, home });
+  for (const base of ['.claude/skills', '.pi/agent/skills', '.agents/skills']) {
+    const target = join(home, base, 'ticket-talk');
+    assert.equal(await readlink(target), dir);
+    assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /^---\nname: ticket-talk\ndescription: .+\n---\n/);
+  }
+});
+
+test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  const read = (rel: string) => readFile(join(repo, rel), 'utf8');
+  const skillRoot = join(repo, 'skills');
+  const names: string[] = [];
+  for (const item of await readdir(skillRoot, { withFileTypes: true })) {
+    if (!item.isDirectory()) continue;
+    if (await readFile(join(skillRoot, item.name, 'SKILL.md'), 'utf8').then(() => true, () => false)) names.push(item.name);
+  }
+  names.sort();
+  assert.ok(names.includes('ticket-talk'), 'skills/ticket-talk/SKILL.md must exist');
+  const values = (text: string, pattern: RegExp) => [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`))].map(match => match[1]);
+
+  const bundled = values(await read('packages/session/src/session-skills.ts'), /const bundledSkills = \[([^\]]*)\]/);
+  assert.equal(bundled.length, 1, 'packages/session/src/session-skills.ts bundledSkills present');
+  assert.deepEqual([...new Set(values(bundled[0], /'skills\/([^']+)'/g))].sort(), names, 'packages/session/src/session-skills.ts bundledSkills');
+
+  const manifest = JSON.parse(await read('package.json'));
+  const piSkills = manifest.pi.skills.map((entry: string) => entry.replace(/^\.\/skills\//, '')).sort();
+  assert.deepEqual(piSkills, names, 'package.json pi.skills');
+
+  const pkg = await read('apps/station/bundle/package.mjs');
+  const artifactLine = pkg.match(/const artifactSkills = Object\.freeze\(\[([^\]]*)\]\);/);
+  assert.ok(artifactLine, 'package.mjs artifactSkills present');
+  assert.deepEqual(values(artifactLine[1], /'([^']+)'/g).sort(), names, 'apps/station/bundle/package.mjs artifactSkills');
+
+  const layout = await read('packages/host/src/native-layout.ts');
+  assert.deepEqual(values(layout, /'station\/skills\/([^/']+)\/SKILL\.md'/g).sort(), names, 'packages/host/src/native-layout.ts requiredFiles');
+
+  const devBuild = await read('tools/dev-build.sh');
+  const archiveLine = devBuild.split('\n').find(line => line.includes('git archive "$commit" workflows')) ?? '';
+  assert.deepEqual(values(archiveLine, /skills\/([a-z0-9-]+)/g).sort(), names, 'tools/dev-build.sh host artifact skills');
+
+  const pfSh = await read('tools/release/lib/steps/pf.sh');
+  assert.deepEqual([...new Set(values(pfSh, /skills\/([a-z0-9-]+)/g))].sort(), names, 'tools/release/lib/steps/pf.sh skill list');
+
+  const bundleCheck = await read('tools/release/lib/steps/bundle-check.sh');
+  const loop = bundleCheck.match(/for skill in ([^;]+); do/);
+  assert.ok(loop, 'bundle-check.sh skill loop present');
+  assert.deepEqual(loop[1].trim().split(/\s+/).sort(), names, 'tools/release/lib/steps/bundle-check.sh skill loop');
+
+  const common = await read('tools/release/lib/common.sh');
+  const pfTitle = common.split('\n').find(line => line.includes("pf) echo '")) ?? '';
+  assert.deepEqual([...new Set(values(pfTitle, /skills\/([a-z0-9-]+)/g))].sort(), names, 'tools/release/lib/common.sh release pf description');
+
+  const fixtureLoops: [string, RegExp, string][] = [
+    ['apps/station/bundle/native-package.test.mjs', /for \(const skill of \[([^\]]+)\]\)/, 'native-package fixture'],
+    ['tools/release/test/native-envelope.test.mjs', /for \(const skill of \[([^\]]+)\]\)/, 'native-envelope fixture'],
+    ['apps/station/bundle/package.test.mjs', /for \(const name of \[([^\]]+)\]\) \{\s*test\(`rejects a pf artifact/, 'package fixture'],
+  ];
+  for (const [rel, pattern, label] of fixtureLoops) {
+    const match = (await read(rel)).match(pattern);
+    assert.ok(match, `${label} skill list present in ${rel}`);
+    assert.deepEqual(values(match[1], /'([^']+)'/g).sort(), names, `${label} (${rel})`);
+  }
 });
