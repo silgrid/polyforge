@@ -183,7 +183,7 @@ The station returns JSON for these tools.
 | `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`; `--rework STEP` takes an optional `--note TEXT`. |
 | `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
-| `pf run wrap <wi>` | Write the wrap report and follow-ups. |
+| `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it; the project butler does not run it again. |
 | `pf run stop <wi>` | Stop the current step session. |
 | `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. Supply `--project NAME` outside the project butler. |
 
@@ -219,6 +219,15 @@ With `settings.step.merge.skip = true`, go from publish to wrap and record `publ
 instead of landing. Otherwise merge the verified heads automatically;
 `base-moved` sends the ticket back to sync and verification. See
 [merge policy](workflow-contract.md#merge-policy).
+
+`pf run wrap <wi>` takes no close-out parameters: it reads
+`artifacts/wrap.md` and `artifacts/wrap/wrap.json` from the capsule and
+refuses while a step or a tool is running (or a woken step is still live).
+It marks the work item `wrapping` before writing follow-ups and the ledger
+accepts them only in that status; with no closing session the conclusion
+comes from `artifacts/wrap.md`, and a retry writes no duplicate follow-up.
+The whole close-out belongs to the ticket butler; the project butler checks
+`wrap_report` and never runs `pf run wrap` a second time.
 
 ## `pf override` — ticket settings and parameter sources
 
@@ -1467,9 +1476,11 @@ and records it in `handoffs.jsonl`. The butler checks the lane's `owes`
 with `pf run check` before deciding what happens next. Cite an explicit
 owner instruction on `pf run decide` with `--per-owner MESSAGE_ID`.
 
-`pf step followup` is the lane's wrap step's report of one item its work
+`pf step followup` is a lane's wrap step's report of one item its work
 item leaves for later to the project's follow-up ledger (`pf file
-followup`): the daemon takes the work item from the token and reaches
+followup`) — the shipped lanes have no wrap step, so their ticket butler
+writes the items into `artifacts/wrap/wrap.json` and `pf run wrap` reports
+them: the daemon takes the work item from the token and reaches
 AIHub's signed report on its machine key; any other step is refused
 `DAEMON-403`, a work item, step or project named in the arguments
 `DAEMON-400`. It prints `reported`, `already in the ledger, now seen

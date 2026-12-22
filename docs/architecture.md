@@ -405,8 +405,9 @@ before acknowledging the source.
 4. **Act.** The ticket butler reads `LANE.md` and calls a tool or opens a step
    session. Inside the session the agent obtains a plan, runs commands and
    hands off. The ticket butler checks evidence against current heads and
-   records each decision; on completion it asks for acceptance, and the project
-   butler wraps and closes or returns the ticket. See [the contract](reference/workflow-contract.md).
+   records each decision; on completion it writes the close-out and runs
+   `pf run wrap`, asks for acceptance, and the project butler closes or returns
+   the ticket. See [the contract](reference/workflow-contract.md).
 5. **Persist and recover.** The guard serializes mutations per work item,
    records state and the decision ledger, checks the expected step and
    round, counts rework and manages leases and slots. On restart it ends

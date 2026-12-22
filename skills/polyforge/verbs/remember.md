@@ -102,16 +102,18 @@ new one (or redact it: `pf memory redact <id>`, `verbs/memory.md`). Local dispos
 
 ## The wrap summary a workflow writes (daemon-mediated)
 
-Only one step of a workflow writes a memory — the lane's wrap step (in a
-lane without one, its last step): the work item's ONE
-`experience.wrap` summary (title `<wi slug>: <what was done>`; body
-≤ 2 KB: 做了什么、关键决定、遗留, guided by the workspace path's memory
-policy (`memory_policy` in AIHub project settings); an out-of-policy lesson worth
-keeping carries a "建议新增条目：…" line and the `policy-proposal` tag). A
-step agent holds no aihub credential path: inside a step (`PF_WI_ID` and
-`PF_DAEMON_ID` set) `pf remember` is refused (DAEMON-403): the step stores
-it with `pf step remember --type experience.wrap --title <t> <content>`,
-one call to the daemon. The daemon accepts type
+Only one step of a custom workflow writes a memory — its wrap step: the
+work item's ONE `experience.wrap` summary (title `<wi slug>: <what was
+done>`; body ≤ 2 KB: 做了什么、关键决定、遗留, guided by the workspace path's
+memory policy (`memory_policy` in AIHub project settings); an out-of-policy
+lesson worth keeping carries a "建议新增条目：…" line and the
+`policy-proposal` tag). The shipped lanes have no wrap step and write no
+new summary; the ticket butler's `pf run wrap` still reads and reports the
+last hand-off step's existing summary, if any. A step agent holds no aihub
+credential path: inside a step (`PF_WI_ID` and `PF_DAEMON_ID` set)
+`pf remember` is refused (DAEMON-403): the step stores it with `pf step
+remember --type experience.wrap --title <t> <content>`, one call to the
+daemon. The daemon accepts type
 `experience.wrap` only, requires `--title`, refuses a body over 2 KB or a
 credential value (the CLI checks the same first), attributes the memory
 to the step's own work item and project, and stores it with an

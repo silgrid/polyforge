@@ -88,14 +88,19 @@ For each change in behavior, run the reproduction on the test commit
 before fixing it. Use `pf step run --unit <id> --label unit-red --expect fail`
 with `--` and the test command; repeat on the implementation commit with
 `--label unit-green --expect pass`. Check that the red reached the intended
-assertion. Record both IDs. In a fresh review compare the plan with the
-actual changes, confirm test coverage and flag any missing evidence.
-Review blocks on five
+assertion. Record both IDs. A ticket with several execution-table units does
+them in parallel worktrees and sends each finished unit to the same review
+session as it lands; one unit is reviewed once in the formal round. Review
+compares the plan with the actual changes, confirms test coverage and flags
+any missing evidence. It blocks on five
 classes — `bug`, `ac_gap`, `regression`, `ruling`, `project_rule` (defined once in
 `workflows/_shared/steps/review.md`; a deviation or a self-written acceptance list without
 an owner reply, or a reading of the owner's reply its words do not support, is `ruling`; a
 test relaxed so it no longer catches what it caught is `regression`).
-The review handoff gives a verdict and the evidence behind each finding.
+The review handoff gives a verdict and the evidence behind each finding; a
+rejection returns to build, and no fixup step exists. When the lane ends,
+the ticket butler writes the wrap report and follow-ups and runs
+`pf run wrap`; the project butler does not run it again.
 
 **Merge-review checklist**:
 

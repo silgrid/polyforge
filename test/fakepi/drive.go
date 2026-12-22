@@ -1085,9 +1085,6 @@ func (d *driveEnv) writeFastCheckProof(stepID string) {
 		dir = filepath.Join("artifacts", "build", "fast-checks")
 	case "sync":
 		dir = filepath.Join("artifacts", "sync", "fast-checks")
-	case "fixup":
-		// its facts proof is the real facts.py fixup line's own
-		dir = filepath.Join("artifacts", "fixup", "fast-checks")
 	default:
 		return
 	}

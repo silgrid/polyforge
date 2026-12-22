@@ -208,8 +208,13 @@ pf watch demo#7 --once
 The butler follows the frozen develop lane:
 
 - **Build** plans against the acceptance criteria, then records red and
-  green evidence for each fix. **Review** reads the change independently.
-  A small correction can go to fixup; a larger one returns to build.
+  green evidence for each fix. On a ticket with several execution-table
+  units it works through them in parallel and sends each unit to **Review**
+  as soon as it is done. Review uses one session for the whole ticket: the
+  first pass looks for everything, later passes only confirm the old fixes
+  and check the fix broke nothing, and other new findings go to the
+  follow-up ledger. A rejected change returns to build; there is no fixup
+  step.
 - **Sync** takes the server landing lease and updates the branch. **Verify**
   runs the light verification plan on that head. The step agent runs the commands; the
   butler checks what ran and how it ended.
@@ -218,7 +223,10 @@ The butler follows the frozen develop lane:
   a merge commit**; the tool waits and checks the result. If merge is
   skipped the result is `published`, not a landing. Answering a question
   does not change the merge policy frozen when the item was claimed.
-  **Wrap** records the outcome and follow-ups.
+  The ticket butler then closes the run itself, without a closing session:
+  it writes the wrap report and follow-ups, runs `pf run wrap`, and asks
+  the project butler for acceptance. The project butler does not run
+  `pf run wrap` again.
 
 For a custom flow see [authoring a bundle](bundles.md).
 

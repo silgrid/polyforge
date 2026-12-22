@@ -25,6 +25,7 @@ function sample(fixture, wi = 'W1') {
   }
   const comments = [], checks = [], messages = [], steps = [], ledger = [], handoffs = [], evidence = [];
   const run = { wi, lane: { header: { steps }, repos: [{ dir: clone, name: 'project' }] }, status: 'done', rework: 0 };
+  const followups = [];
   function add(change) { return ledger.push({ seq: ledger.length + 1, change }); }
   function decide(action, target, id, perOwner) {
     const d = { kind: 'decision', action, target, evidence: id ? [id] : [], perOwner };
@@ -56,7 +57,7 @@ function sample(fixture, wi = 'W1') {
     for (const [name, values] of Object.entries({ ledger, evidence, handoffs })) {
       writeFileSync(join(dir, name + '.jsonl'), values.map(v => JSON.stringify(v) + '\n').join(''));
     }
-    return { dir, comments, checks, messages };
+    return { dir, comments, checks, messages, followups };
   }
   add({ kind: 'run.opened' });
   function syncMerge() {
@@ -68,7 +69,7 @@ function sample(fixture, wi = 'W1') {
     const seq = tool('sync', 'merged');
     checks.push({ seq, step: 'a', rows: [{ owe: 'evidence:a', status: 'stale' }] });
   }
-  return { add, decide, step, ask, tool, save, merge, run, messages, dir, evidence, syncMerge, ledger, checks, git };
+  return { add, decide, step, ask, tool, save, merge, run, messages, dir, evidence, syncMerge, ledger, checks, git, followups };
 }
 
 function publish(item, id) {
@@ -251,7 +252,8 @@ for (const scenario of select('all').filter(s => s.name !== 'linear')) {
         s.save().checks[0].rows.push({ owe: 'evidence:unit-red', status: 'stale' });
         advance('review', 'sync'); tool('sync');
         decide('next', 'publish', step('verify', 'plan-light'));
-        tool('publish'); tool('merge'); s.merge(); decide('done', undefined, step('wrap'));
+        tool('publish'); tool('merge'); s.merge(); decide('done');
+        s.followups.push({ id: 'f1', title: 'develop scenario follow-up' });
         corrupt = () => { red.exit = 0; };
       }
     }
@@ -263,6 +265,9 @@ for (const scenario of select('all').filter(s => s.name !== 'linear')) {
       proof.heads = { project: { head: 'stale' } };
       assert.throws(verify, assert.AssertionError);
       proof.heads = previous;
+      const [followup] = s.followups.splice(0);
+      assert.throws(verify, assert.AssertionError);
+      s.followups.push(followup);
     }
     corrupt();
     assert.throws(verify, assert.AssertionError);
