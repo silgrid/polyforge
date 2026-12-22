@@ -7,12 +7,19 @@ import {
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
 import { Capsule, type CapsuleOptions } from './capsule.ts';
+import {
+  MemberStore, locateSession, memberSteps, previousSession as pickPreviousSession, recoverWoken,
+  type Members, type SessionView, type Woken,
+} from './members.ts';
 
 export * from './model.ts';
 export * from './slots.ts';
+export * from './members.ts';
 export { Landing, type LandingOptions } from './landing.ts';
 
-export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop';
+export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop'
+  | 'beforeMemberWrite' | 'afterMemberWrite';
+export type CrashpointKind = LedgerEntry['change']['kind'] | 'members';
 export interface GuardOptions {
   root: string;
   hub: string;
@@ -25,7 +32,9 @@ export interface GuardOptions {
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
   landing?: LandingOptions;
   capsule?: CapsuleOptions;
-  crashpoint?(point: Crashpoint, wi: string, kind: LedgerEntry['change']['kind']): void;
+  crashpoint?(point: Crashpoint, wi: string, kind: CrashpointKind): void;
+  /** Message rows of a session; an empty session is treated as having no previous dispatch. */
+  sessionMessages?(session: string): readonly unknown[];
   log?(line: string): void;
 }
 
@@ -48,6 +57,7 @@ export class Guard {
   readonly landing: Landing;
   readonly #options: GuardOptions;
   readonly #store: Store;
+  readonly #members: MemberStore;
   readonly #runs = new Map<string, Run>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
@@ -58,6 +68,7 @@ export class Guard {
     this.#options = options;
     this.slots = options.slots;
     this.#store = new Store(options.root);
+    this.#members = new MemberStore(options.root, (point, wi) => options.crashpoint?.(point, wi, 'members'));
     this.landing = new Landing(join(options.root, 'landing-leases.json'), options.landing,
       wi => this.#emit(wi, 'landing.lost', { wi }));
   }
@@ -84,6 +95,84 @@ export class Guard {
 
   ledger(wi: string): LedgerEntry[] { return this.#store.ledger(wi); }
 
+  #messages(session: string): readonly unknown[] {
+    return this.#options.sessionMessages?.(session) ?? this.#options.capsule?.history(session) ?? [];
+  }
+
+  #landed(wi: string) {
+    return this.#members.ensure(wi, this.get(wi).lane.header);
+  }
+
+  #writeMembers(wi: string, members: Members) {
+    this.#members.write(wi, members);
+  }
+
+  /** The session's step and round as the ledger or a woken member sees it. */
+  view(session: string): SessionView | undefined {
+    const located = locateSession(this.#runs.values(), id => this.#members.read(id), session);
+    if (!located) return undefined;
+    return { step: located.step, round: located.round, session: located.session };
+  }
+
+  members(wi: string): Members {
+    return structuredClone(this.#landed(wi));
+  }
+
+  previousSession(wi: string, step: string): string | undefined {
+    return pickPreviousSession(this.ledger(wi), this.#landed(wi), step, session => this.#messages(session));
+  }
+
+  setWoken(wi: string, step: string, entry: {
+    session: string; model?: string; live?: boolean; seq?: number; at?: string;
+  }): Promise<Woken> {
+    return this.#turn(wi, () => {
+      const run = this.get(wi);
+      if (!memberSteps(run.lane.header).includes(step)) throw new Error(`Unknown member step: ${step}`);
+      const members = this.#landed(wi);
+      const woken: Woken = {
+        session: entry.session, seq: entry.seq ?? run.seq, at: entry.at ?? new Date().toISOString(),
+        ...(entry.model !== undefined && { model: entry.model }), live: entry.live ?? true,
+      };
+      members.woken[step] = woken;
+      this.#writeMembers(wi, members);
+      return structuredClone(woken);
+    });
+  }
+
+  clearWoken(wi: string, step: string): Promise<void> {
+    return this.#turn(wi, () => {
+      const members = this.#members.read(wi);
+      if (!(step in members.woken)) return;
+      delete members.woken[step];
+      this.#writeMembers(wi, members);
+    });
+  }
+
+  #clearWoken(wi: string, steps?: readonly string[]) {
+    const members = this.#landed(wi);
+    let changed = false;
+    for (const step of steps ?? Object.keys(members.woken)) {
+      if (!(step in members.woken)) continue;
+      delete members.woken[step];
+      changed = true;
+    }
+    if (changed) this.#writeMembers(wi, members);
+  }
+
+  /** Stop every live woken member; the ticket queue calls this without the step queue. */
+  stopAll(wi: string, cause?: string): Promise<void> {
+    return this.#turn(wi, () => this.#stopMembers(wi, cause));
+  }
+
+  async #stopMembers(wi: string, cause?: string) {
+    const members = this.#members.read(wi);
+    const live = Object.entries(members.woken).filter(([, woken]) => woken.live);
+    if (!live.length) return;
+    for (const [, woken] of live) woken.live = false;
+    this.#writeMembers(wi, members);
+    for (const [, woken] of live) await this.#options.stop(wi, woken.session, cause);
+  }
+
   #capsule(wi: string) {
     const { root, capsule } = this.#options;
     if (!capsule) return;
@@ -104,7 +193,9 @@ export class Guard {
         await this.#replay(wi, change.settings);
         return this.get(wi);
       }
-      return this.#commit(wi, change);
+      const run = await this.#commit(wi, change);
+      this.#members.ensure(wi, run.lane.header);
+      return this.get(wi);
     });
   }
 
@@ -167,14 +258,26 @@ export class Guard {
 
   withStep<T>(wi: string, session: string, fn: (run: Run) => T | Promise<T>) {
     return this.#turn(wi, () => {
+      const located = session ? locateSession(this.#runs.values(), id => this.#members.read(id), session) : undefined;
+      if (!located || located.wi !== wi) throw new Error('Not the current session');
       const run = this.get(wi);
-      if (!session || run.session !== session) throw new Error('Not the current session');
+      if (located.round === 0) return fn({ ...run, step: located.step, round: 0, session });
       return fn(run);
     });
   }
 
   handoff<T>(wi: string, session: string, write: (run: Run) => Promise<T>) {
     return this.withStep(wi, session, async run => {
+      const view = this.view(session);
+      if (!view || view.round === 0) {
+        const current = this.get(wi);
+        throw new Error(view
+          ? `还没轮到 ${view.step}，当前是 ${current.step}；先用 pf msg send 说`
+          : 'Not the current session');
+      }
+      if (run.session !== session || run.step !== view.step || run.round !== view.round) {
+        throw new Error('Not the current session');
+      }
       const result = await write(run);
       await this.#commit(wi, { kind: 'step.handed_off', session });
       return result;
@@ -217,6 +320,7 @@ export class Guard {
       }
     }
     const point = (p: Crashpoint) => this.#options.crashpoint?.(p, wi, change.kind);
+    const leaving = prev?.status === 'active' && run.status !== 'active';
     const interrupted = this.#dispatches.get(wi);
     const next = this.#nextDispatch(run, prev, change);
     if (interrupted?.ended && interrupted.firstRound !== next?.firstRound) await this.#expire?.(interrupted.session);
@@ -227,6 +331,7 @@ export class Guard {
     point('afterAppend');
     this.#runs.set(wi, run);
     this.#changed(structuredClone(run));
+    if (leaving || change.kind === 'tool.started') await this.#stopMembers(wi);
     this.#store.snapshot(run);
     point('afterSnapshot');
     if (change.kind !== 'run.settings') {
@@ -239,6 +344,8 @@ export class Guard {
       ...('cause' in change && { cause: change.cause }),
       ...(change.kind === 'decision' && { awaiting: run.awaiting }) });
     point('afterEvent');
+    if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
+    else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
     if (prev) this.#comment(prev, entry);
     if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {
       await this.landing.leave(wi);
@@ -345,6 +452,9 @@ export class Guard {
         await this.#options.stop(wi, session);
         await this.#capsule(wi)?.publish(this.get(wi), session, true);
       }
+      for (const woken of Object.values(this.#members.read(wi).woken)) {
+        if (woken.live) await this.#options.stop(wi, woken.session);
+      }
       await this.landing.leave(wi);
     }));
   }
@@ -370,6 +480,7 @@ export class Guard {
     if (!takeover) await this.#capsule(wi)?.clearLocks();
     this.#store.snapshot(run);
     this.#runs.set(wi, run);
+    await this.#recoverMembers(wi, run, this.ledger(wi));
     this.#changed(structuredClone(run));
     // A crash after appending the resume can leave the local record behind.
     const pending = this.#store.pending(wi);
@@ -390,5 +501,14 @@ export class Guard {
       if (settings) this.#store.clearPending(wi);
     } else await this.#publish(run);
     if (run.status === 'active') this.#emit(wi, 'run.recovered', { wi, seq: run.seq });
+  }
+
+  async #recoverMembers(wi: string, run: Run, ledger: LedgerEntry[]) {
+    const members = this.#members.ensure(wi, run.lane.header);
+    const { changed, interrupted } = recoverWoken(ledger, members, session => this.#messages(session), run.status === 'active');
+    if (changed) this.#writeMembers(wi, members);
+    for (const member of interrupted) {
+      this.#emit(wi, 'member.failed', { wi, ...member, cause: 'station_restart' });
+    }
   }
 }

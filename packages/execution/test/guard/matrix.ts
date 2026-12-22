@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -149,3 +149,251 @@ for (const scenario of cases) {
     }
   });
 }
+
+
+const memberLane: LaneSnapshot = { project: 'p', header: { lane: 'members', steps: [
+  { id: 'alpha', run: 'session' }, { id: 'beta', run: 'session' }, { id: 'gamma', run: 'session' },
+  { id: 'sync', run: 'tool:sync' }, { id: 'lit', run: 'tool:sync', brief: 'lit.md' },
+] } };
+const arrived = [{ role: 'user', content: 'hello' }];
+const memberNames = ['alpha', 'beta', 'gamma', 'lit'];
+
+function memberGuard(t: TestContext, root: string, cut: Crashpoint,
+  messages: () => readonly unknown[] = () => arrived) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const events: string[] = [];
+  const stopped: string[] = [];
+  const hit = Promise.withResolvers<void>();
+  let armed = false;
+  const options: GuardOptions = {
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async (wi, session) => { stopped.push(`${wi}/${session}`); },
+    pendingwrites: { enqueue: async () => {} },
+    bus: { publish(_, kind) { events.push(kind); } },
+    sessionMessages: messages,
+    crashpoint(point) {
+      if (armed && point === cut) {
+        armed = false;
+        hit.resolve();
+        throw crash;
+      }
+    },
+  };
+  return { options, events, stopped, hit, arm: () => { armed = true; }, get armed() { return armed; } };
+}
+
+for (const cut of ['beforeMemberWrite', 'afterMemberWrite'] as const) test(`member file write / ${cut} / restart twice`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-members-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const memberFile = join(root, '.members/w.json');
+  const f = memberGuard(t, root, cut);
+  const g = new Guard(f.options);
+  f.arm();
+  await assert.rejects(g.open('w', memberLane, { skip: ['one'] }), e => e === crash);
+  assert.equal(f.armed, false);
+  assert.equal(g.ledger('w').length, 1);
+  assert.equal(existsSync(memberFile), cut === 'afterMemberWrite');
+  const written = existsSync(memberFile) ? JSON.parse(readFileSync(memberFile, 'utf8')) : undefined;
+  let firstRun: Run | undefined;
+  let firstMembers: unknown;
+  for (let i = 0; i < 2; i++) {
+    f.events.length = 0;
+    const restarted = new Guard(f.options);
+    await restarted.recover();
+    const run = restarted.get('w');
+    const members = JSON.parse(readFileSync(memberFile, 'utf8'));
+    assert.deepEqual(Object.keys(members.agents).sort(), memberNames);
+    assert.ok(members.butler);
+    assert.deepEqual(members.woken, {});
+    assert.equal(run.seq, 1);
+    assert.equal(run.step, '');
+    if (written) assert.deepEqual(members, written);
+    if (firstRun) {
+      assert.deepEqual(run, firstRun);
+      assert.deepEqual(members, firstMembers);
+    }
+    firstRun = run;
+    firstMembers = members;
+    assert.equal(f.events.includes('member.failed'), false);
+    assert.equal(f.events.at(-1), 'run.recovered');
+  }
+});
+
+for (const cut of ['beforeMemberWrite', 'afterMemberWrite'] as const) test(`woken member write / ${cut} / restart twice`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-woken-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const memberFile = join(root, '.members/w.json');
+  const f = memberGuard(t, root, cut);
+  const g = new Guard(f.options);
+  await g.open('w', memberLane, {});
+  f.arm();
+  await assert.rejects(g.setWoken('w', 'beta', { session: 'wake-1', model: 'model-1' }), e => e === crash);
+  assert.equal(f.armed, false);
+  const crashed = JSON.parse(readFileSync(memberFile, 'utf8'));
+  assert.equal('beta' in crashed.woken, cut === 'afterMemberWrite');
+  let firstRun: Run | undefined;
+  let firstMembers: unknown;
+  for (let i = 0; i < 2; i++) {
+    f.events.length = 0;
+    const restarted = new Guard(f.options);
+    await restarted.recover();
+    const run = restarted.get('w');
+    const members = JSON.parse(readFileSync(memberFile, 'utf8'));
+    if (cut === 'afterMemberWrite') {
+      assert.equal(members.woken.beta.session, 'wake-1');
+      assert.equal(members.woken.beta.seq, 1);
+      assert.equal(members.woken.beta.at, crashed.woken.beta.at);
+      assert.equal(members.woken.beta.model, 'model-1');
+      assert.equal(members.woken.beta.live, false);
+      assert.deepEqual(restarted.view('wake-1'), { step: 'beta', round: 0, session: 'wake-1' });
+      assert.equal(f.events.includes('member.failed'), i === 0);
+    } else {
+      assert.deepEqual(members.woken, {});
+      assert.equal(restarted.view('wake-1'), undefined);
+      assert.equal(f.events.includes('member.failed'), false);
+    }
+    if (firstRun) {
+      assert.deepEqual(run, firstRun);
+      assert.deepEqual(members, firstMembers);
+    }
+    firstRun = run;
+    firstMembers = members;
+  }
+});
+
+test('woken member with an empty session / afterMemberWrite / restart twice', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-empty-woken-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const memberFile = join(root, '.members/w.json');
+  const f = memberGuard(t, root, 'afterMemberWrite', () => []);
+  const g = new Guard(f.options);
+  await g.open('w', memberLane, {});
+  f.arm();
+  await assert.rejects(g.setWoken('w', 'gamma', { session: 'wake-empty', model: 'model-1' }), e => e === crash);
+  assert.equal(JSON.parse(readFileSync(memberFile, 'utf8')).woken.gamma.session, 'wake-empty');
+  let firstRun: Run | undefined;
+  let firstMembers: unknown;
+  for (let i = 0; i < 2; i++) {
+    f.events.length = 0;
+    const restarted = new Guard(f.options);
+    await restarted.recover();
+    const run = restarted.get('w');
+    const members = JSON.parse(readFileSync(memberFile, 'utf8'));
+    assert.deepEqual(members.woken, {});
+    assert.equal(restarted.view('wake-empty'), undefined);
+    assert.equal(f.events.includes('member.failed'), false);
+    if (firstRun) {
+      assert.deepEqual(run, firstRun);
+      assert.deepEqual(members, firstMembers);
+    }
+    firstRun = run;
+    firstMembers = members;
+  }
+});
+
+for (const cut of ['beforeAppend', 'afterAppend', 'afterSnapshot', 'afterEvent', 'beforeMemberWrite', 'afterMemberWrite'] as const)
+test(`promotion / ${cut} / restart twice`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-promote-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const memberFile = join(root, '.members/w.json');
+  const f = memberGuard(t, root, cut);
+  const g = new Guard(f.options);
+  await g.open('w', memberLane, {});
+  await g.apply('w', { kind: 'step.started', step: 'alpha', session: 's1', model: 'm1' }, g.get('w'));
+  await g.apply('w', { kind: 'step.ended', session: 's1' }, g.get('w'));
+  await g.setWoken('w', 'beta', { session: 'wake-2', model: 'm2' });
+  f.arm();
+  await assert.rejects(g.apply('w', { kind: 'step.started', step: 'beta', session: 'wake-2', model: 'm2' }, g.get('w')),
+    e => e === crash);
+  assert.equal(f.armed, false);
+  const promoted = cut !== 'beforeAppend';
+  let firstRun: Run | undefined;
+  let firstMembers: unknown;
+  for (let i = 0; i < 2; i++) {
+    f.events.length = 0;
+    const restarted = new Guard(f.options);
+    await restarted.recover();
+    const run = restarted.get('w');
+    const members = JSON.parse(readFileSync(memberFile, 'utf8'));
+    const ledger = restarted.ledger('w');
+    if (promoted) {
+      assert.equal(run.step, 'beta');
+      assert.equal(run.round, 2);
+      assert.equal(run.awaiting, 'butler');
+      assert.equal(run.session, undefined);
+      assert.equal(ledger.filter(e => e.change.kind === 'step.started' && e.change.step === 'beta').length, 1);
+      assert.deepEqual(ledger.at(-1)!.change, { kind: 'step.ended', session: 'wake-2', cause: 'station_restart' });
+      assert.equal(ledger.length, 5);
+      assert.deepEqual(members.woken, {});
+      assert.equal(f.events.includes('member.failed'), false);
+      assert.equal(restarted.view('wake-2'), undefined);
+    } else {
+      assert.equal(run.step, 'alpha');
+      assert.equal(run.round, 1);
+      assert.equal(run.awaiting, 'butler');
+      assert.equal(ledger.length, 3);
+      assert.equal(ledger.some(e => e.change.kind === 'step.started' && e.change.step === 'beta'), false);
+      assert.equal(members.woken.beta.session, 'wake-2');
+      assert.equal(members.woken.beta.live, false);
+      assert.equal(f.events.includes('member.failed'), i === 0);
+      assert.deepEqual(restarted.view('wake-2'), { step: 'beta', round: 0, session: 'wake-2' });
+    }
+    if (firstRun) {
+      assert.deepEqual(run, firstRun);
+      assert.deepEqual(members, firstMembers);
+    }
+    firstRun = run;
+    firstMembers = members;
+  }
+});
+
+test('view resolves the ledger session and woken members; only the current session hands off', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-view-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const events: string[] = [];
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} },
+    bus: { publish(_, kind) { events.push(kind); } }, sessionMessages: () => arrived,
+  });
+  await g.open('w', memberLane, {});
+  assert.equal(g.view('s1'), undefined);
+  await g.apply('w', { kind: 'step.started', step: 'alpha', session: 's1', model: 'm1' }, g.get('w'));
+  assert.deepEqual(g.view('s1'), { step: 'alpha', round: 1, session: 's1' });
+  await g.setWoken('w', 'beta', { session: 'wake-1', model: 'm2' });
+  assert.deepEqual(g.view('wake-1'), { step: 'beta', round: 0, session: 'wake-1' });
+  assert.equal(g.previousSession('w', 'beta'), 'wake-1');
+  assert.deepEqual(await g.withStep('w', 'wake-1', run => [run.step, run.round]), ['beta', 0]);
+  await assert.rejects(g.handoff('w', 'wake-1', async () => 'no'), /还没轮到 beta/);
+  assert.deepEqual(await g.withStep('w', 's1', run => [run.step, run.round]), ['alpha', 1]);
+  assert.equal(await g.handoff('w', 's1', async run => run.step), 'alpha');
+  assert.equal(g.view('s1'), undefined);
+  await assert.rejects(g.withStep('w', 'nobody', () => 'no'), /Not the current session/);
+  assert.equal(events.includes('step.handed_off'), true);
+  await g.close();
+});
+
+test('leaving the active status and starting a tool stop every live woken member', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-stop-members-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stopped: string[] = [];
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async (wi, session) => { stopped.push(`${wi}/${session}`); },
+    pendingwrites: { enqueue: async () => {} }, bus: { publish() {} }, sessionMessages: () => arrived,
+  });
+  await g.open('w', memberLane, {});
+  await g.setWoken('w', 'beta', { session: 'wake-b' });
+  await g.setWoken('w', 'gamma', { session: 'wake-g' });
+  await g.apply('w', { kind: 'tool.started', tool: 'sync' });
+  assert.deepEqual(stopped.sort(), ['w/wake-b', 'w/wake-g']);
+  assert.deepEqual(Object.values(g.members('w').woken).map(w => w.live), [false, false]);
+  stopped.length = 0;
+  await g.apply('w', { kind: 'tool.done', tool: 'sync' });
+  await g.setWoken('w', 'gamma', { session: 'wake-g2' });
+  await g.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g.get('w'));
+  assert.deepEqual(stopped, ['w/wake-g2']);
+  assert.equal(g.get('w').status, 'needs_owner');
+  assert.equal(Object.values(g.members('w').woken).every(w => !w.live), true);
+  await g.close();
+});
