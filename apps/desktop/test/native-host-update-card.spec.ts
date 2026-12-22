@@ -106,6 +106,7 @@ test('the candidate card is compact, shows version and channel, and leaves no em
   const view = card(page, '主机有新版本');
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('主机有新版本');
+  await expect(view.getByText('更新会暂停并重启主机服务。', { exact: true })).toBeVisible();
   await expect(view.locator('.native-host-update-summary')).toHaveText('可更新至 0.3.0-rc.6（rc 频道）');
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
