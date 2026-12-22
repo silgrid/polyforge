@@ -7,7 +7,7 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
   const accepted = { accepted: true, work_item_id: 'w' };
   const queued = { ...accepted, state: 'queued', queued_reason: 'awaiting project butler', ...target, missing_repos: ['app', 'lib'] };
   let reply = { status: 200, body: JSON.stringify(queued) };
-  const station = await fakeStation(req => req.url === '/jobs/w/claim' ? reply : { body: '{"id":"w","status":"ready"}' });
+  const station = await fakeStation(req => req.url === '/jobs/w/claim' ? reply : { body: JSON.stringify({ id: 'w', status: 'ready', bundle_name: 'develop', content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n\n- ok\n' }) });
   t.after(() => station.close());
   const submit = (...flags: string[]) => runPf([...flags, 'submit', 'w'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.sock });
   const line = 'submitted w (accepted by the local daemon)\n';

@@ -5,7 +5,7 @@ import { defaultWorkflow, parseProjectSettings } from '@polyforge/contract';
 import { api, cli as cliT, decode, encodeDocument, ERROR_CODES, hasAnalysis, OrderedObject, rawMembers, releasePlanOf, replyString, SuggestLaneAttr, SuggestLaneValue, wistatus } from '@polyforge/contract/host';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, type AnswerInput, type AnswerResult } from '@polyforge/execution';
-import { errorReason, submitAcceptanceCheck, submitAnalysisCheck, submitPrecheck, submitReady, submitRefusal, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
+import { errorReason, reasonErr, submitAcceptanceCheck, submitAnalysisCheck, submitPrecheck, submitReady, submitRefusal, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
 import { requiresAcceptance, laneOf } from '../../shared/lanes.ts';
 import { scheduleAnalysisNotice } from '../file/create.ts';
 import type { Verb } from '../../kernel/command.ts';
@@ -33,13 +33,10 @@ const submitLaneRequires = (cli: CliContext): LaneRequires =>
 
 /** The default-workflow PATCH refusal: AIHub's reason as is, retrying only when the ticket changed since it was read. */
 function defaultWorkflowPatchRefusal(e: unknown): unknown {
+  const refusal = reasonErr(e);
   const ae = asPfError(e);
-  if (ae === null) return e;
-  const reason = errorReason(ae);
-  if (reason === 'CONTENT_STALE') {
-    return new PfError(ae.code, `${reason}: ${ae.detail} — 票在读取后被改动，请重新运行 pf submit`, ae.extra);
-  }
-  return reason === '' ? e : new PfError(ae.code, `${reason}: ${ae.detail}`, ae.extra);
+  if (ae === null || errorReason(ae) !== 'CONTENT_STALE') return refusal;
+  return new PfError(ae.code, `${(asPfError(refusal) ?? ae).detail} — 票在读取后被改动，请重新运行 pf submit`, ae.extra);
 }
 
 /**
@@ -57,15 +54,20 @@ async function bindDefaultWorkflow(cli: CliContext, ctx: OpContext, name: string
 
   const project = wi.project ?? '';
   let workflow: string;
+  let missing = '';
   try {
-    const record = await ctx.hub.getProjectSettings(project);
-    workflow = defaultWorkflow(parseProjectSettings(record.settings));
+    const parsed = parseProjectSettings((await ctx.hub.getProjectSettings(project)).settings);
+    workflow = defaultWorkflow(parsed);
+    missing = parsed.default_workflow === undefined ? '默认工作流 ' : '项目绑定的工作流 ';
   } catch (e) {
-    throw new Error(`submit: ${name}: 项目设置读取失败或不合法，无法确定默认工作流（未改票）：${errorText(e)}`);
+    const ae = asPfError(e);
+    const head = `submit: ${name}: 项目设置读取失败或不合法，无法确定默认工作流（未改票）：`;
+    if (ae !== null) throw new PfError(ae.code, `${head}${ae.detail}`, ae.extra);
+    throw new Error(`${head}${errorText(e)}`);
   }
   const header = await laneOf(cli, project, workflow);
   if (header === null) {
-    throw new Error(`submit: ${name}: 项目绑定的工作流 ${workflow} 在本机不可用，未绑定工作流，票未改动`);
+    throw new Error(`submit: ${name}: ${missing}${workflow} 在本机不可用，未绑定工作流，票未改动`);
   }
 
   const needsAnalysis = !noAnalysis && requiresAcceptance(header) && !hasAnalysis(wi.content ?? '');
@@ -79,8 +81,9 @@ async function bindDefaultWorkflow(cli: CliContext, ctx: OpContext, name: string
     throw defaultWorkflowPatchRefusal(e);
   }
   if (needsAnalysis) {
-    await scheduleAnalysisNotice(cli, ctx, { project, goal: wi.goal ?? '', bundle_name: workflow }, wi.id, wistatus.StatusDraft, 'submit');
-    throw new Error(`已绑定 ${workflow} 并安排分析，本次没有提交`);
+    const outcome = await scheduleAnalysisNotice(cli, ctx, { project, goal: wi.goal ?? '', bundle_name: workflow }, wi.id, wistatus.StatusDraft, 'submit');
+    if (outcome === 'scheduled' || outcome === 'queued') throw new Error(`已绑定 ${workflow} 并安排分析，本次没有提交`);
+    throw new Error(`已绑定 ${workflow}，但分析没有安排成功，本次没有提交；可用 pf file analysis redo ${name} 重新安排`);
   }
   return { ...wi, bundle_name: workflow };
 }

@@ -91,7 +91,9 @@ If the bound workflow requires analysis and the ticket has none (and
 `--allow-no-analysis` is not given), submit writes `bundle_name` and — on
 `ready` or `needs_owner` — returns the ticket to `draft` in the same PATCH,
 schedules the analysis, and ends with exit 1 and
-`已绑定 <name> 并安排分析，本次没有提交`; it does not move the ticket to
+`已绑定 <name> 并安排分析，本次没有提交` when the analysis was scheduled or
+queued, or `已绑定 <name>，但分析没有安排成功，本次没有提交` with a
+`pf file analysis redo <id>` hint otherwise; it does not move the ticket to
 `ready` or claim it. Wait for the analysis; `--json` takes the same error
 path. `pf submit <id> --allow-no-analysis` continues to the checks and claim.
 
@@ -289,7 +291,7 @@ came back on the spot or at a later claim.
 | (no code) `submit: <slug> has no analysis section …` | An execution ticket with no content under `## 分析` / `## Analysis`, on a lane that requires acceptance (the same lanes as the acceptance check; CLI check, exit 1; nothing submitted) | 这张票需要先提交前分析 — run the analysis check above (a read-only sub-agent errand of your own session, the report into `## 分析`), or the owner's dated 免分析, then submit; `--allow-no-analysis` only on the owner's explicit say-so. |
 | (no code) `submit: <name>: 项目绑定的工作流 <name> 在本机不可用 …` | The project's `default_workflow` (or `develop`) has no lane on this host, or project settings could not be read/validated (CLI check, exit 1; nothing written or claimed) | Nothing was bound and the ticket is unchanged; tell the owner which workflow is missing or why the settings are invalid — do not substitute `develop`. |
 | `CORE-409` `CONTENT_STALE` (or other PATCH refusal) | Writing `bundle_name` failed: the ticket changed since it was read, or AIHub refused the binding (exit 1; nothing further sent) | For `CONTENT_STALE`, run `pf submit` again on the fresh ticket; for any other refusal relay AIHub's reason as given. |
-| (exit 1) `已绑定 <name> 并安排分析，本次没有提交` | The bound workflow requires analysis and the ticket has none: submit bound it, returned a ready/needs_owner ticket to draft, scheduled analysis and did not claim | Wait for the analysis (or confirm it); the ticket is not submitted yet. `--allow-no-analysis` only on the owner's explicit say-so. |
+| (exit 1) `已绑定 <name> 并安排分析，本次没有提交` / `已绑定 <name>，但分析没有安排成功，本次没有提交` | The bound workflow requires analysis and the ticket has none: submit bound it, returned a ready/needs_owner ticket to draft, scheduled analysis and did not claim; or scheduling did not succeed (the message names `pf file analysis redo <id>`) | Wait for the analysis (or confirm it), or reschedule with `pf file analysis redo <id>`; the ticket is not submitted yet. `--allow-no-analysis` only on the owner's explicit say-so. |
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
 | `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |

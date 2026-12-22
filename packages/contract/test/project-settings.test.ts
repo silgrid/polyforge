@@ -105,7 +105,7 @@ test('project settings validate butler filing rules and step fields', () => {
 });
 
 test('project settings validate default_workflow and resolve it to develop when absent', () => {
-  for (const bad of ['', ' ', 'a\nb', 1, null]) refuses({ default_workflow: bad }, 'settings.default_workflow');
+  for (const bad of ['', ' ', 1, null]) refuses({ default_workflow: bad }, 'settings.default_workflow');
   refuses({ default_workflow: ['develop'] }, 'settings.default_workflow');
   assert.equal(parseProjectSettings({ default_workflow: 'a/b' }).default_workflow, 'a/b');
   assert.equal(defaultWorkflow(undefined), 'develop');

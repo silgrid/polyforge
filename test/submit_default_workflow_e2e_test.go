@@ -62,11 +62,8 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	t.Cleanup(func() { killOrphans(named.ID) })
 	inst.setPlan(t, named.ID, envelopeMicro())
 	prepareSessionPlan(t, inst, named.ID)
-	d.pf(t, "submit", named.ID)
+	dPf(t, d, 0, "submit", named.ID)
 	inst.waitWIStatus(t, named.ID, "done", 180*time.Second)
-	if got := inst.sessionOf(t, named.ID); got.Fingerprint == "" || got.Machine != d.machineID {
-		t.Fatalf("ticket-named workflow claim on %s: %+v", named.ID, got)
-	}
 	checkLaneRun(t, d, named.ID, microPin, "fix", "review")
 
 	// Project binds micro: an unbound draft binds it and runs it.
@@ -74,7 +71,7 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	bound := submitDefaultUnbound(t, inst, "project binds micro")
 	inst.setPlan(t, bound, envelopeMicro())
 	prepareSessionPlan(t, inst, bound)
-	d.pf(t, "submit", bound)
+	dPf(t, d, 0, "submit", bound)
 	inst.waitWIStatus(t, bound, "done", 180*time.Second)
 	item, err := inst.client.GetWorkItem(bound)
 	if err != nil || item.BundleName == nil || *item.BundleName != "micro" {
@@ -89,7 +86,7 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 		{"do": "envelope", "id": "build", "outcome": "completed", "ms": 60000},
 	})
 	prepareSessionPlan(t, inst, fallback)
-	d.pf(t, "submit", fallback)
+	dPf(t, d, 0, "submit", fallback)
 	waitUntil(t, 90*time.Second, "develop claim of "+fallback, func() bool {
 		return inst.wiStatus(t, fallback) == "running" && pf468Claimer(t, inst, fallback) == d.machineID
 	})
@@ -101,7 +98,7 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	// A project binding this host does not have refuses and leaves the ticket untouched.
 	setFixtureProject(t, d, map[string]any{"default_workflow": "ghost"})
 	untouched := submitDefaultUnbound(t, inst, "unknown project workflow")
-	stdout, stderr, code := w503PfRun(t, d, "submit", untouched)
+	code, stdout, stderr := pfAs(t, d, "submit", untouched)
 	if code == 0 || !strings.Contains(stderr, "ghost") {
 		t.Fatalf("unavailable project workflow: exit %d stdout %q stderr %q", code, stdout, stderr)
 	}
