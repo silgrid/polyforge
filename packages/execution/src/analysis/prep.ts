@@ -1,17 +1,16 @@
 // prep.ts — the station's mechanical decision once an analysis round's task has finished: the ticket goes to
-// needs_owner with its question list, to an independent plan review, or to ready. The decision reads only what the
-// report and the ticket say; its one write carries the content, the transition and the
-// round's fence together, so a ticket never shows a decision its content does not back.
+// needs_owner waiting for a person's confirmation, or to an independent plan review first. The decision reads only
+// what the report and the ticket say; its one write carries the transition and the round's fence together, so a
+// ticket never shows a decision its content does not back.
 //
 // Reach: no route of its own — the task manager's terminal hook runs it on the Cell's own client.
 
 import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import type { LaneHeader as Lane } from '@polyforge/contract';
-import { afterDependenciesOf } from '@polyforge/contract/host';
 import { analysisFactsOf } from '@polyforge/workitem';
 import { TriggerApproval, TriggerConfirmPlan, TriggerPlanReview, TriggerPredecessor, TriggerReport, acceptanceProblems, confDeclared, laneFitProblems, TriggerConfirmLane, TriggerLaneConflict, analysisWaived, confirmPlanAsked, deadPredecessors, planRequired, planReviewOf } from '../index.ts';
-import { type PrepReport, analysisText, confirmAnalysisSection, parsePrepReport, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
+import { type PrepReport, analysisText, parsePrepReport, briefOf, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoCloneDir } from '@polyforge/workspace';
@@ -19,7 +18,7 @@ import { reportTail, type TaskRecord as Task } from '@polyforge/session/service'
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';
 
-export const { StatusDraft, StatusNeedsOwner, StatusReady } = wistatus;
+export const { StatusDraft, StatusNeedsOwner } = wistatus;
 
 /** The analysis modes a task's spec names. */
 export const ModeUpdate = 'update';
@@ -94,11 +93,11 @@ export async function approvedByPerson(face: AnalysisFace, wi: string): Promise<
 
 /** What the decision came to. */
 export type PrepOutcome =
-  | { kind: 'ready' }
   | { kind: 'needs_owner'; asks: string[] }
   | { kind: 'plan_review'; round: number }
   | { kind: 'update' }
   | { kind: 'retry' }
+  | { kind: 'pass' }
   | { kind: 'skipped'; why: string };
 
 /** DecideTicket: the outcome for t's ticket as it stands — pure but for the approval read. */
@@ -119,11 +118,12 @@ export async function decideTicket(face: AnalysisFace, t: PrepTicket): Promise<P
   if (asks.length > 0) return { kind: 'needs_owner', asks };
   if (!waived && planRequired(r)) {
     const rev = planReviewOf(t.content);
-    if (rev.verdict === 'pass') return { kind: 'ready' };
-    if (r.plan === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 规模达到方案门槛（文件 ${r.files ?? 0} 个、组件 ${r.components ?? 0} 个），报告里没有 \`### 方案\``] };
-    return { kind: 'plan_review', round: rev.round + 1 };
+    if (rev.verdict !== 'pass') {
+      if (r.plan === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 规模达到方案门槛（文件 ${r.files ?? 0} 个、组件 ${r.components ?? 0} 个），报告里没有 \`### 方案\``] };
+      return { kind: 'plan_review', round: rev.round + 1 };
+    }
   }
-  return { kind: 'ready' };
+  return { kind: 'needs_owner', asks: [] };
 }
 
 /**
@@ -179,17 +179,23 @@ export function confPathsOf(face: AnalysisFace, project: string, repo: string, k
 /** After a plan review task: pass → the ticket's decision again; otherwise another analysis round or a person. */
 export function afterReview(t: PrepTicket): PrepOutcome {
   const rev = planReviewOf(t.content);
-  if (rev.verdict === 'pass') return { kind: 'ready' };
+  if (rev.verdict === 'pass') return { kind: 'pass' };
   if (rev.verdict === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 方案审查没有写出结论`] };
   if (rev.round >= PlanReviewRounds) return { kind: 'needs_owner', asks: [`[${TriggerPlanReview}] 第 ${rev.round} 轮方案审查仍是「${rev.verdict === 'revise' ? '改后通过' : '退回'}」，见 \`## 方案审查\``] };
   return { kind: 'update' };
 }
 
-/** The comment that lists the questions a needs_owner ticket waits on, and its two ways on. */
+/** The comment that opens with the ticket's three-line brief (or its title), waits for a person, and lists the questions it has. */
 export function needsOwnerComment(t: PrepTicket, asks: string[]): string {
+  const b = briefOf(t.content);
+  const head = b === null
+    ? (t.goal !== '' ? t.goal : t.slug)
+    : `**做什么：** ${b.what}\n**为什么：** ${b.why}\n**做完后：** ${b.after}`;
   return [
-    `准备期判定：${t.slug} 需要人回答（${asks.length} 条）：`,
-    ...asks.map((a) => `- ${a}`),
+    head,
+    '',
+    '等你确认。',
+    ...(asks.length > 0 ? ['', ...asks.map((a) => `- ${a}`)] : []),
     '',
     `按建议放行：pf file analysis confirm ${t.slug}；回答后重新分析：pf file analysis answer ${t.slug} --content <回答>。`,
   ].join('\n');
@@ -199,9 +205,9 @@ export function needsOwnerComment(t: PrepTicket, asks: string[]): string {
 const writeAttempts = 3;
 
 /**
- * Applies a ready or needs_owner outcome: one PATCH with the content (the marker stripped on ready), the transition
- * from draft and the round's fence. A stale ticket is re-read and re-decided; a lost round, a ticket that left draft
- * or any other refusal is logged and the ticket stays as it is.
+ * Applies a needs_owner outcome: one PATCH moving the ticket from draft with the round's fence. A stale ticket is
+ * re-read and re-decided; a lost round, a ticket that left draft or any other refusal is logged and the ticket stays
+ * as it is.
  */
 export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: PrepTicket) => Promise<PrepOutcome>): Promise<PrepOutcome> {
   const log = face.ports.log;
@@ -209,14 +215,10 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
     const t = await readPrepTicket(face, wi);
     if (t.status !== StatusDraft) return { kind: 'skipped', why: `the ticket is ${t.status}, not draft` };
     const out = await decide(t);
-    if (out.kind !== 'ready' && out.kind !== 'needs_owner') return out;
-    // the edges first: a ticket made ready is claimable at once, and only its blocks edges hold the claim back
-    if (out.kind === 'ready') await writeAfterEdges(face, t);
+    if (out.kind !== 'needs_owner') return out;
     const fence = face.rounds.fence(wi);
-    const to = out.kind === 'ready' ? StatusReady : StatusNeedsOwner;
-    const content = out.kind === 'ready' ? confirmAnalysisSection(t.content).content : t.content;
-    // the AIHub applies content and transition in one transaction
-    const body: Record<string, unknown> = { content, expected_updated_at: t.updated_at, transition: { from: StatusDraft, to } };
+    // the AIHub applies the transition and the fence check in one transaction
+    const body: Record<string, unknown> = { expected_updated_at: t.updated_at, transition: { from: StatusDraft, to: StatusNeedsOwner } };
     if (fence !== null) body['lease_fence'] = fence;
     try {
       await face.ports.hub.patchWorkItem(t.id, body, { discard: true });
@@ -230,31 +232,15 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
       log(`daemon: prep decision of ${wi}: ${errorText(err)} — the ticket stays ${t.status}`);
       return { kind: 'skipped', why: errorText(err) };
     }
-    if (out.kind === 'needs_owner') {
-      try {
-        await face.ports.hub.addComment(t.id, { body: needsOwnerComment(t, out.asks) }, { discard: true });
-      } catch (err) {
-        log(`daemon: prep decision of ${wi}: the question comment failed: ${errorText(err)}`);
-      }
+    try {
+      await face.ports.hub.addComment(t.id, { body: needsOwnerComment(t, out.asks) }, { discard: true });
+    } catch (err) {
+      log(`daemon: prep decision of ${wi}: the question comment failed: ${errorText(err)}`);
     }
     return out;
   }
   log(`daemon: prep decision of ${wi}: the ticket kept changing under the decision — it stays draft (redo its analysis to decide again)`);
   return { kind: 'skipped', why: 'stale' };
-}
-
-/**
- * The blocks edges item 4's 依赖 line names (`after #N`: #N blocks this ticket). An edge already there is no change at
- * the AIHub; a refused edge (an unknown or ended work item, a cycle) is logged and the decision goes on.
- */
-export async function writeAfterEdges(face: AnalysisFace, t: Pick<PrepTicket, 'id' | 'slug' | 'project' | 'content'>): Promise<void> {
-  for (const blocking of afterDependenciesOf(t.content, t.project)) {
-    try {
-      await face.ports.hub.addDependency(blocking, t.id, 'blocks', { discard: true });
-    } catch (err) {
-      face.ports.log(`daemon: prep decision of ${t.slug}: the edge ${blocking} blocks ${t.slug} was refused: ${errorText(err)}`);
-    }
-  }
 }
 
 /**
@@ -270,7 +256,7 @@ async function endedWithoutReport(face: AnalysisFace, wi: string): Promise<boole
     return false;
   }
   if (t.status !== StatusDraft) return false;
-  const { text, found } = analysisText(confirmAnalysisSection(t.content).content);
+  const { text, found } = analysisText(t.content);
   return !found || text.trim() === '';
 }
 
@@ -331,14 +317,13 @@ export async function onAnalysisCompleted(face: AnalysisFace, task: Task): Promi
     }
     emptyTwice = empty;
     face.emptyRetried.delete(key);
-    // before the decision: a ticket made ready is claimable at once, and the claim reads the facts
     await writeReportedFacts(face, wi);
   }
   const emptyAsk = `[${TriggerReport}] 分析任务连续两次结束都没写出报告（已自动重试一次），最后一次的结尾是「${reportTail(task.report ?? '')}」`;
   const decide = mode === ModePlanReview
     ? async (t: PrepTicket): Promise<PrepOutcome> => {
       const after = afterReview(t);
-      return after.kind === 'ready' ? decideTicket(face, t) : after;
+      return after.kind === 'pass' ? decideTicket(face, t) : after;
     }
     : async (t: PrepTicket): Promise<PrepOutcome> => {
       const out = await decideTicket(face, t);

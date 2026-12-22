@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { ERROR_CODES, encodeDocument, runnotes, wistatus, type api } from '@polyforge/contract/host';
 import { at as crashAt, asPfError, diagnosticString, errorText, GoRawJSON, PfError, writeAsync } from '@polyforge/kernel';
+import { acceptAnalysis } from '../verbs/file/ops.ts';
 
 export const SessionClaimsFile = 'session-claims.json';
 
@@ -38,7 +39,7 @@ export interface SessionClaim {
 
 export type SessionHub = Pick<
   AihubClient,
-  'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
+  'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'addDependency' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
 >;
 
 export interface SessionClaimsOpts {
@@ -169,9 +170,9 @@ export class SessionClaims {
   }
 
   /**
-   * claim: wi taken to running for a session. A work item still in preparation is first moved to ready, as `pf
-   * submit` does — with approve, as a maintainer's approval; the claim is the hub's (ready and on a lane only).
-   * Answers the claim (already held: the same).
+   * claim: wi taken to running for a session. A work item still in preparation first accepts its analysis and moves
+   * to ready, as `pf submit` does — with approve, as a maintainer's approval; the claim is the hub's (ready and on a
+   * lane only). Answers the claim (already held: the same).
    */
   async claim(spelled: string, approve = false): Promise<SessionClaim> {
     const wi = await this.#o.hub.getWorkItem(spelled);
@@ -196,8 +197,15 @@ export class SessionClaims {
         const cur = await this.#o.hub.getWorkItem(id);
         const from = cur.status ?? '';
         if (from === wistatus.StatusDraft || from === wistatus.StatusNeedsOwner) {
-          const move = { from, to: wistatus.StatusReady, note: 'pf submit --session' };
-          if (approve) await this.#o.hub.patchWorkItem(id, { transition: { ...move, approve: true } });
+          const content = await acceptAnalysis(
+            this.#o.hub,
+            { id: cur.id ?? id, slug: cur.slug ?? '', project: cur.project ?? '', content: cur.content ?? '' },
+            stamp(this.#now()).slice(0, 10),
+            'owner',
+          );
+          const move = { from, to: wistatus.StatusReady, note: 'pf submit --session', ...(approve ? { approve: true } : {}) };
+          if (content !== (cur.content ?? '')) await this.#o.hub.patchWorkItem(id, { content, expected_updated_at: cur.updated_at, transition: move });
+          else if (approve) await this.#o.hub.patchWorkItem(id, { transition: move });
           else await this.#o.hub.transitionWorkItem(id, move);
         }
         const c: SessionClaim = {

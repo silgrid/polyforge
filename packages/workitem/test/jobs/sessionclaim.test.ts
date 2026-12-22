@@ -21,6 +21,9 @@ interface Call {
 class FakeHub {
   calls: Call[] = [];
   status = 'ready';
+  content = '';
+  updatedAt = '2026-12-07T09:00:00Z';
+  deps: { blocking: string; blocked: string; kind: string }[] = [];
   /** the hash the hub holds the session under ('' = none) */
   held = '';
   notes: { id: string; kind: string; state: string }[] = [];
@@ -37,7 +40,7 @@ class FakeHub {
 
   async getWorkItem(id: string): Promise<any> {
     this.calls.push({ op: 'get', arg: id });
-    return { id: 'wi_1', slug: 'alpha#1', project: 'alpha', status: this.status };
+    return { id: 'wi_1', slug: 'alpha#1', project: 'alpha', status: this.status, content: this.content, updated_at: this.updatedAt };
   }
   async transitionWorkItem(id: string, req: any): Promise<Buffer | null> {
     this.calls.push({ op: 'transition', arg: { id, ...req } });
@@ -46,8 +49,14 @@ class FakeHub {
   }
   async patchWorkItem(id: string, body: any): Promise<Buffer | null> {
     this.calls.push({ op: 'patch', arg: { id, ...body } });
+    if (typeof body.content === 'string') this.content = body.content;
     if (body.transition) this.status = body.transition.to;
     return null;
+  }
+  async addDependency(blocking: string, blocked: string, kind: string): Promise<any> {
+    this.calls.push({ op: 'dependency', arg: { blocking, blocked, kind } });
+    this.deps.push({ blocking, blocked, kind });
+    return { dependencies: [] };
   }
   async sessionClaim(req: any): Promise<any> {
     this.calls.push({ op: 'claim', arg: req });
@@ -184,6 +193,28 @@ test('a draft is moved to ready first, an approval on the same move; a refused c
   assert.equal(s.holds('wi_1'), false);
   assert.deepEqual(await onDisk(h2.dir), []);
   void dir;
+});
+
+test('a draft or waiting ticket accepts its analysis in the same PATCH as the move to ready, edges first, with the content stamp', T, async (t) => {
+  const { hub, make } = await setup(t);
+  hub.status = 'draft';
+  hub.content = [
+    '## 背景', '', 'x', '',
+    '## 分析', '',
+    '<!-- pf:auto-analysis task_1 unconfirmed -->', '',
+    '### 1. 改动范围', '', '估算：app 新增 0 个文件、修改 1 个文件、单元 1 个', '组件：1 个（core）', '底层：否（x）', '涉及路径：app:a.ts', '',
+    '### 4. 与其他未完成票的依赖或冲突', '', '依赖：after #7', '',
+    '### 8. 问人清单', '', '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B', '',
+  ].join('\n');
+  await make().claim('alpha#1');
+  const writes = hub.ops().filter((o) => o !== 'get' && o !== 'attrs');
+  assert.deepEqual(writes.slice(0, 3), ['dependency', 'patch', 'claim'], 'the edge and the single PATCH land before the claim');
+  assert.deepEqual(hub.deps, [{ blocking: 'alpha#7', blocked: 'wi_1', kind: 'blocks' }]);
+  const patch = hub.calls.find((x) => x.op === 'patch')!.arg;
+  assert.deepEqual(patch.transition, { from: 'draft', to: 'ready', note: 'pf submit --session' });
+  assert.equal(patch.expected_updated_at, '2026-12-07T09:00:00Z');
+  assert.ok(!patch.content.includes('pf:auto-analysis'), 'the marker is gone');
+  assert.match(patch.content, /## 已定\n\n- 按建议（\d{4}-\d{2}-\d{2}，owner）：默认开还是关？选项：A 开／B 关；推荐：B/);
 });
 
 test('a claim whose answer was lost is kept as claiming and the next start confirms it — or drops it when the hub never took it', T, async (t) => {
