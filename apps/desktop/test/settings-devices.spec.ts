@@ -133,6 +133,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await shoot(page, testInfo, 'empty');
 
   await block(page).getByRole('button', { name: '添加手机', exact: true }).click();
+  await expect.poll(() => devices.urls.length).toBe(1);
   await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
   expect(devices.urls[0]).toMatch(/^http:\/\/192\.168\.1\.20:30080\/app\/pair#v1\.[A-Za-z0-9_-]{43}$/);
   await expect(panel(page).getByRole('timer', { name: '剩余有效时间' })).toHaveText(/^(5:00|4:5\d) 后失效$/);
@@ -167,6 +168,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
 test('a code expires in place and 重新生成 brings a fresh one; over ts.net there is no warning; 取消 drops the ticket', async ({ page }, testInfo) => {
   const devices = await open(page, { origin: tailnet, cleartext: false, expiresIn: 2, devices: [row('0011223344556677', 'Galaxy S24')] });
   await block(page).getByRole('button', { name: '添加手机' }).click();
+  await expect.poll(() => devices.urls.length).toBe(1);
   await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
   await expect(panel(page).getByText(tailnet, { exact: true })).toBeVisible();
   await expect(panel(page).getByRole('note')).toHaveCount(0);
@@ -178,6 +180,7 @@ test('a code expires in place and 重新生成 brings a fresh one; over ts.net t
 
   devices.expiresIn = 300;
   await panel(page).getByRole('button', { name: '重新生成' }).click();
+  await expect.poll(() => devices.urls.length).toBe(2);
   await expect(panel(page).getByRole('timer')).toHaveText(/^(5:00|4:5\d) 后失效$/);
   await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[1]);
   await panel(page).getByRole('button', { name: '取消' }).click();
@@ -190,6 +193,7 @@ test('a code expires in place and 重新生成 brings a fresh one; over ts.net t
 test('a page opened on this computer\'s own address says a phone cannot open it @host30', async ({ page }) => {
   const devices = await open(page, { origin: 'http://127.0.0.1:30143' });
   await block(page).getByRole('button', { name: '添加手机' }).click();
+  await expect.poll(() => devices.urls.length).toBe(1);
   await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
   await expect(panel(page).getByRole('note').filter({ hasText: '此地址手机打不开：请从局域网地址或主机的 ts.net 地址打开此页。' })).toBeVisible();
 });
@@ -251,6 +255,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await expect(browser.locator('.pf-settings-devices-icon')).toHaveAttribute('data-platform', 'web');
 
   await block(page).getByRole('button', { name: '添加手机' }).click();
+  await expect.poll(() => devices.urls.length).toBe(1);
   await expect(panel(page)).toContainText('安卓 App：点「扫码添加主机」扫左侧二维码。');
   await expect(panel(page)).toContainText('其他手机：连上 Tailscale 后用相机扫码登录。');
   await expect(panel(page).getByRole('note')).toHaveCount(0);
@@ -334,6 +339,7 @@ test('/app/pair in a browser drops the ticket from the address and sends nothing
 test('a code that pins the host certificate renders and copies whole, like any other @host30', async ({ page }) => {
   const devices = await open(page, { origin: tailnet, cleartext: false, pin: 'Cd4_-'.repeat(9).slice(0, 43) });
   await block(page).getByRole('button', { name: '添加手机', exact: true }).click();
+  await expect.poll(() => devices.urls.length).toBe(1);
   await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
   expect(devices.urls[0]).toMatch(/^https:\/\/polyforge-gcp\.tail1234\.ts\.net\/app\/pair#v1\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
   await expect(panel(page).getByText(tailnet, { exact: true })).toBeVisible();
