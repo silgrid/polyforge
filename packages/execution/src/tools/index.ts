@@ -74,7 +74,7 @@ export function runTools(options: ToolOptions) {
     '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
     '/step/run': command,
     '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
-      const run = guard.get(p.wi!);
+      const run = activeStep(options, p);
       return plan(frozenLane(run.lane).repos, dir(run.wi), input, auditEnabled(run, run.step));
     },
     '/run/show': async ({ wi }: Ticket) => {
@@ -138,8 +138,6 @@ export function runTools(options: ToolOptions) {
       }
     },
     '/step/handoff': async (input: HandoffInput, p: ToolPrincipal) => {
-      const view = guard.view(p.session!);
-      if (!view || view.wi !== p.wi) throw new Error('Not the current session');
       const run = guard.get(p.wi!);
       const current = await heads(run);
       const row = await guard.handoff(run.wi, p.session!, async active => {

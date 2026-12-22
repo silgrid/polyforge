@@ -143,7 +143,7 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
 
 export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
   const { root, hub, guard, sessions } = options;
-  type Entry = { wi: string; step: string; dispatch: Issued; member?: boolean; stopBrief?: () => void; brief?: { text: string; dispatch: string } };
+  type Entry = { wi: string; step: string; dispatch: Issued; member?: boolean; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string } };
   const issued = new Map<string, Entry>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
@@ -170,6 +170,23 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   const jobs = new Map<string, Promise<Run & { lane: Snapshot }>>();
   const key = (wi: string) => `${hub}/${wi}`;
   const release = (wi: string) => guard.slots.release('job', key(wi));
+  const slotWaits = new Map<string, Promise<void>>();
+  function acquireSlot(wi: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    let wait = slotWaits.get(wi);
+    if (!wait) {
+      const next = guard.slots.acquire('job', key(wi)).finally(() => { if (slotWaits.get(wi) === next) slotWaits.delete(wi); });
+      slotWaits.set(wi, next);
+      wait = next;
+    }
+    if (!signal) return wait;
+    return new Promise<void>((resolve, reject) => {
+      const abort = () => reject(signal.reason ?? new Error('Aborted'));
+      signal.addEventListener('abort', abort, { once: true });
+      wait!.then(() => { signal.removeEventListener('abort', abort); resolve(); },
+        error => { signal.removeEventListener('abort', abort); reject(error); });
+    });
+  }
   function freezeText(dir: string, claim: Claim) {
     write(join(dir, 'work-item.md'), Buffer.from(claim.content ?? ''), 0o644);
     write(join(dir, 'work-item.goal'), Buffer.from(claim.goal ?? ''), 0o644);
@@ -190,7 +207,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (!wi || wi === '.' || wi === '..' || wi.includes('/')) throw new Error('Invalid work item');
     const open = guard.list().find(r => r.wi === wi);
     if (open && open.status !== 'active' && !returnedToDraft(open)) return open as Run & { lane: Snapshot };
-    await guard.slots.acquire('job', key(wi), signal);
+    await acquireSlot(wi, signal);
     if (open && returnedToDraft(open)) {
       try {
         return await guard.reclaim(wi, async run => {
@@ -271,8 +288,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const view = guard.view(session);
     const entry = issued.get(session);
     const wi = view?.wi ?? entry?.wi;
-    if (!wi) return;
-    const step = view?.step ?? entry?.step ?? 'butler';
+    const step = view?.step ?? entry?.step;
+    if (!wi || !step) return;
     await stepQueue(wi, step, async () => {
       const current = guard.get(wi);
       const located = guard.view(session);
@@ -295,16 +312,28 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   async function stop({ wi }: ToolInputs['/run/stop']) {
     const { session } = guard.get(wi);
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
-    if (session) await ended(session, 'stopped');
+    if (session) {
+      await close(session, 'stopped');
+      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped' });
+    }
     await guard.stopAll(wi, 'stopped');
     return guard.get(wi);
   }
   async function step(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
+    if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
+    await acquireSlot(input.wi, signal);
     return stepQueue(input.wi, input.step, () => runStep(input, p, signal));
   }
   function modelOf(run: Run, step: string) {
     const settings = (run.settings as ProjectSettings).step?.[step];
     return (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
+  }
+  function recordedModel(wi: string, run: Run, step: string, previous?: string, explicit?: string) {
+    if (!previous) return explicit ?? modelOf(run, step);
+    const woken = guard.members(wi).woken[step];
+    if (woken?.session === previous && woken.model !== undefined) return woken.model;
+    const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
+    return last?.kind === 'step.started' ? last.model : modelOf(run, step);
   }
   function stepContext(run: Run, step: string) {
     const { header } = frozenLane(run.lane);
@@ -356,7 +385,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   async function stepText(run: Run, ctx: ReturnType<typeof stepContext>, step: string, round: number,
     ruleText: string | undefined, context?: string, wakeFrom?: string, language?: string) {
     const read = (name: string) => readFileSync(join(ctx.lane, name), 'utf8');
-    const body = [`${run.wi} · ${step}@${round}`, conciseRule(), read('LANE.md'), read(ctx.spec.brief!), addressBook(run.wi),
+    const body = [`${run.wi} · ${step}@${round}`, conciseRule(),
+      '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
+      read('LANE.md'), read(ctx.spec.brief!), addressBook(run.wi),
       frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json',
       await options.inject?.(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
     const head = [wakeFrom && `还没正式轮到你，是 ${wakeFrom} 的消息叫醒了你。`,
@@ -402,9 +433,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   function awakeOf(wi: string, step: string, run: Run) {
     if (run.status !== 'active') return undefined;
     if (run.awaiting === 'session' && run.session && run.step === step && issued.has(run.session)) {
-      const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started');
-      const model = last?.kind === 'step.started' ? last.model : undefined;
-      return { session: run.session, step, formal: true, ...(model !== undefined && { model }) };
+      return { session: run.session, step, formal: true };
     }
     const woken = guard.members(wi).woken[step];
     if (woken?.live && issued.has(woken.session) && guard.view(woken.session)?.round === 0) {
@@ -417,20 +446,31 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const run = guard.get(wi);
     if (run.awaiting !== 'butler') throw new Error('Run is busy');
     const view = guard.view(session);
-    if (!view || view.wi !== wi || view.step !== step || view.round !== 0) {
-      const current = guard.get(wi);
-      if (current.status === 'active' && current.awaiting === 'session' && current.step === step && current.session === session) {
-        return { session, step, round: current.round };
-      }
-      throw new Error('Not the current session');
-    }
+    if (!view || view.wi !== wi || view.step !== step || view.round !== 0) throw new Error('Not the current session');
     const selected = model ?? modelOf(run, step);
-    const active = await guard.apply(wi, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run);
+    const active = await guard.apply(wi, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, () => {
+      const woken = guard.members(wi).woken[step];
+      if (woken?.session !== session || !woken.live) throw new Error('Not the current session');
+    });
     const entry = issued.get(session);
-    if (entry) entry.member = false;
+    if (!entry) return { session, step, round: active.round };
+    entry.member = false;
+    entry.stopBrief?.();
+    entry.stopBrief = undefined;
+    const pending = entry.pending;
+    entry.pending = undefined;
     sessions?.promote?.(session);
     const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；管家附言：${context}` : ''}。`;
-    if (entry) await deliverOrWait(entry, p, { id: session, text: notice }, signal, () => {});
+    const text = pending ? `${notice}\n\n${pending}` : notice;
+    try {
+      await deliverOrWait(entry, p, { id: session, text }, signal, async () => {
+        if (pending !== undefined) await options.mailbox?.resume(session, 'ordinary');
+      });
+    } catch (error) {
+      await close(session, 'delivery failed');
+      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'delivery failed' });
+      throw error;
+    }
     return { session, step, round: active.round };
   }
   async function runStep(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
@@ -441,18 +481,11 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (resume && (harness !== undefined || model !== undefined || effort !== undefined)) throw new Error('Cannot set --model on --resume');
     const explicit = candidateSpec(harness, model, effort);
     const awake = awakeOf(wi, step, run);
-    if (awake && !explicit) {
+    if (awake) {
       if (awake.formal) return { session: awake.session, step, round: run.round };
-      return promote(wi, step, awake.session, awake.model, context, p, signal);
-    }
-    if (awake && explicit) {
-      if (awake.formal) {
-        await close(awake.session);
-        if (guard.get(wi).session === awake.session) await guard.apply(wi, { kind: 'step.ended', session: awake.session, cause: 'replaced' });
-      } else {
-        await close(awake.session);
-        await markWokenStopped(wi, step, awake.session);
-      }
+      if (!explicit) return promote(wi, step, awake.session, awake.model, context, p, signal);
+      await close(awake.session);
+      await markWokenStopped(wi, step, awake.session);
       run = guard.get(wi);
     }
     if (run.awaiting !== 'butler') throw new Error('Run is busy');
@@ -462,16 +495,11 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const candidate = resumed ? undefined : stepCandidate(options, run, step, explicit);
     const selectedHarness = resumed ? (options.sessionHarness?.(previous!) ?? stepCandidate(options, run, step).harness) : candidate!.harness;
     const prep = prepareHarness(ctx.spec, selectedHarness, run.lane.project);
-    const lastStarted = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
-    const wokenPrev = guard.members(wi).woken[step];
-    const selected = resumed
-      ? (wokenPrev?.session === previous ? wokenPrev.model : lastStarted?.kind === 'step.started' ? lastStarted.model : modelOf(run, step))
-      : explicit ?? modelOf(run, step);
+    const selected = recordedModel(wi, run, step, resumed ? previous : undefined, explicit);
     let dispatch: Issued | undefined;
     let id: string | undefined;
     let startupExit: string | undefined;
     try {
-      await guard.slots.acquire('job', key(wi), signal);
       const round = run.round + 1;
       dispatch = dispatchOf(wi, step, round, ctx.spec.hub ?? { verbs: [] });
       const profile = profileFor(run, ctx, step, dispatch, selectedHarness, prep, round, resumed ? cause => { startupExit = cause; } : undefined);
@@ -511,20 +539,32 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       throw error;
     }
   }
-  async function wake(input: WakeInput, p: ToolPrincipal = { kind: 'user' }, signal = input.signal): Promise<WakeResult> {
-    const { wi, step, from } = input;
+  async function wake(input: WakeInput, p: ToolPrincipal = { kind: 'user' }): Promise<WakeResult> {
+    const { wi, step, from, signal } = input;
     const dispatchOf = options.dispatch;
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
+    const epoch = stopEpoch.get(wi) ?? 0;
+    const initial = guard.get(wi);
+    if (initial.status !== 'active' || initial.tool) return { state: 'queued', step };
+    try { await acquireSlot(wi, signal); }
+    catch (error) {
+      if (signal?.aborted) throw error;
+      const cur = guard.get(wi);
+      if (cur.status !== 'active' || cur.tool) return { state: 'queued', step };
+      throw error;
+    }
     return stepQueue(wi, step, async () => {
       const run = guard.get(wi);
-      if (run.status !== 'active' || run.tool) return { state: 'queued', step };
+      if ((stopEpoch.get(wi) ?? 0) !== epoch || run.status !== 'active' || run.tool) return { state: 'queued', step };
       const awake = awakeOf(wi, step, run);
       if (awake) {
-        if (!awake.formal) await options.mailbox?.resume(awake.session, 'ordinary', undefined, '还没轮到你');
+        if (!awake.formal) {
+          const entry = issued.get(awake.session);
+          if (!entry?.pending) await options.mailbox?.resume(awake.session, 'ordinary', undefined, '还没轮到你');
+        }
         return { state: 'awake', session: awake.session, step };
       }
       const ctx = stepContext(run, step);
-      const epoch = stopEpoch.get(wi) ?? 0;
       let id: string | undefined;
       let dispatch: Issued | undefined;
       let model = modelOf(run, step);
@@ -536,12 +576,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         } else dispatch?.revoke();
       };
       try {
-        await guard.slots.acquire('job', key(wi), signal);
         const previous = guard.previousSession(wi, step);
-        if (previous) {
-          const prior = guard.members(wi).woken[step];
-          if (prior?.session === previous && prior.model !== undefined) model = prior.model;
-        }
         let resumed = false;
         let text = '';
         if (previous) {
@@ -559,7 +594,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
             if (signal?.aborted) throw error;
           }
         }
+        if (resumed) model = recordedModel(wi, run, step, previous!);
         if (!resumed) {
+          model = modelOf(run, step);
           const candidate = stepCandidate(options, run, step);
           const prep = prepareHarness(ctx.spec, candidate.harness, run.lane.project);
           const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
@@ -572,7 +609,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
           } catch (error) { d.revoke(); throw error; }
         }
         const sessionId = id!;
-        const entry: Entry = { wi, step, dispatch: dispatch!, member: true };
+        const entry: Entry = { wi, step, dispatch: dispatch!, member: true, ...(resumed ? {} : { pending: text }) };
         issued.set(sessionId, entry);
         if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
         await options.mailbox?.hold?.(sessionId);
@@ -584,7 +621,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
           await options.mailbox?.resume(sessionId, 'ordinary', undefined, '还没轮到你');
         } else {
           await deliverOrWait(entry, p, { id: sessionId, text }, signal, async () => {
-            if (abandoned() || guard.members(wi).woken[step]?.live !== true) { await cleanup(); return; }
+            entry.pending = undefined;
             await options.mailbox?.resume(sessionId, 'ordinary');
           });
         }

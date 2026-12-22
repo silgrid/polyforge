@@ -11,6 +11,7 @@ const header: LaneHeader = { format: LANE_FORMAT, summary: 'Wake', lane: 'wake',
   { id: 'sync', run: 'tool:sync' },
 ] };
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
+const until = async (f: () => boolean) => { for (let i = 0; i < 300 && !f(); i++) await tick(1); return f(); };
 
 function wakeWorld(t: Parameters<typeof world>[0], more: Parameters<typeof world>[2] = {}) {
   const w = world(t, header, more);
@@ -153,6 +154,7 @@ test('dispatching an awake member promotes its session and waits for an opening 
   assert.deepEqual(rec.promotes, ['w1']);
   assert.equal(w.guard.members(w.wi).woken.beta, undefined);
   assert.equal(w.guard.get(w.wi).session, 'w1');
+  assert.deepEqual(w.guard.view('w1'), { wi: w.wi, step: 'beta', round: 1, session: 'w1' });
   assert.deepEqual(w.guard.ledger(w.wi).at(-1)?.change, { kind: 'step.started', step: 'beta', session: 'w1', model: 'claude:model-b' });
   assert.equal(attempts, 1);
   assert.equal(rec.delivers.length, 0);
@@ -322,5 +324,314 @@ test('dispatching an awake member with a model closes the old session and opens 
   assert.equal(w.guard.members(w.wi).woken.beta, undefined);
   assert.deepEqual(w.guard.ledger(w.wi).at(-1)?.change, {
     kind: 'step.started', step: 'beta', session: 'w2', model: 'claude:explicit-model:high',
+  });
+});
+
+test('promotion queued behind a stop rejects and leaves the ticket awaiting the butler', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  let open!: () => void;
+  const hold = w.guard.withStep(w.wi, 'w1', () => new Promise<void>(resolve => { open = resolve; }));
+  await tick();
+  const stop = w.tools.call(w.owner, '/run/stop', { wi: w.wi });
+  const start = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta' });
+  await tick(2);
+  open();
+  await hold;
+  await stop;
+  await assert.rejects(start, /Not the current session/);
+  assert.equal(w.guard.get(w.wi).awaiting, 'butler');
+  assert.equal(w.guard.get(w.wi).session, undefined);
+  assert.equal(w.guard.ledger(w.wi).filter(e => e.change.kind === 'step.started').length, 0);
+  assert.ok(rec.stops.includes('w1'));
+});
+
+test('pause racing a promotion stops the member, parks the ticket and rejects the promotion', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  let open!: () => void;
+  const hold = w.guard.withStep(w.wi, 'w1', () => new Promise<void>(resolve => { open = resolve; }));
+  await tick();
+  const pause = w.tools.pause(w.wi);
+  const start = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta' });
+  await tick(2);
+  open();
+  await hold;
+  assert.equal((await pause).status, 'needs_owner');
+  await assert.rejects(start, /Not the current session/);
+  assert.equal(w.guard.get(w.wi).status, 'needs_owner');
+  assert.equal(w.guard.get(w.wi).session, undefined);
+  assert.ok(rec.stops.includes('w1'));
+});
+
+test('promotion while a wake brief is pending sends one combined text and releases mail after it', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  const listeners = new Set<() => void>();
+  let busy = true;
+  w.options.sessions!.onAvailable = (_id, _source, listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+  w.options.sessions!.deliver = async (_, input) => {
+    if (busy) return { accepted: false, deferred: true };
+    rec.delivers.push(structuredClone(input));
+    return { accepted: true };
+  };
+  assert.equal((await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' })).state, 'started');
+  assert.deepEqual(rec.mailResumes, []);
+  assert.equal((await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' })).state, 'awake');
+  assert.deepEqual(rec.mailResumes, [], 'a pending brief keeps mail held');
+  assert.equal(rec.delivers.length, 0);
+  const promoted = await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta', context: '检查 F2' });
+  assert.deepEqual(promoted, { session: 'w1', step: 'beta', round: 1 });
+  await tick(10);
+  assert.equal(rec.delivers.length, 0);
+  busy = false;
+  for (const listener of [...listeners]) listener();
+  await until(() => rec.delivers.length === 1 && rec.mailResumes.length === 1);
+  assert.equal(rec.delivers.length, 1);
+  const text = rec.delivers[0]!.text;
+  assert.match(text, /正式轮次 1/);
+  assert.match(text, /检查 F2/);
+  assert.match(text, /还没轮到你时：可以读、跑检查、回信/);
+  assert.match(text, /不改被审的代码，不提交/);
+  assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary', preface: undefined }]);
+  assert.deepEqual(rec.stops, []);
+  assert.equal(w.guard.get(w.wi).session, 'w1');
+  assert.equal(w.guard.get(w.wi).awaiting, 'session');
+});
+
+test('a failed promotion notice closes the session and records step.ended delivery failed', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  const deliver = w.options.sessions!.deliver;
+  w.options.sessions!.deliver = async () => { throw new Error('502 bad gateway'); };
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta', context: 'ctx' }), /502 bad gateway/);
+  assert.ok(rec.stops.includes('w1'));
+  assert.deepEqual(w.guard.ledger(w.wi).at(-1)?.change, { kind: 'step.ended', session: 'w1', cause: 'delivery failed' });
+  assert.equal(w.guard.get(w.wi).session, undefined);
+  assert.equal(w.guard.get(w.wi).awaiting, 'butler');
+  assert.equal(w.guard.members(w.wi).woken.beta, undefined);
+  w.options.sessions!.deliver = deliver;
+  rec.delivers.length = 0;
+  const retry = await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta', context: 'again' });
+  assert.equal((retry as { session: string }).session, 'w2');
+  assert.equal(rec.starts.length, 2);
+  assert.equal(rec.delivers.length, 1);
+  assert.match(rec.delivers[0]!.text, /again/);
+  assert.deepEqual(w.guard.ledger(w.wi).at(-1)?.change, { kind: 'step.started', step: 'beta', session: 'w2', model: 'claude:model-b' });
+});
+
+test('wakes and dispatch share one slot waiter, and tools do not wait for it', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  const slots = w.guard.slots;
+  slots.setMax('job', 1);
+  slots.release('job', `test/${w.wi}`);
+  await slots.acquire('job', 'test/other');
+  const alpha = w.tools.wake({ wi: w.wi, step: 'alpha', from: 'butler' });
+  await tick(5);
+  const beta = w.tools.wake({ wi: w.wi, step: 'beta', from: 'butler' });
+  const gamma = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'gamma' });
+  const sync = await Promise.race([w.tools.call(w.owner, '/run/sync', { wi: w.wi }), tick(1000).then(() => 'HANG' as const)]);
+  assert.equal((sync as { status?: string }).status, 'ff');
+  assert.equal(rec.failed.length, 0);
+  assert.deepEqual(rec.starts, []);
+  slots.release('job', 'test/other');
+  const [ra, rb, rc] = await Promise.all([alpha, beta, gamma]);
+  assert.equal(ra.state, 'started');
+  assert.equal(rb.state, 'started');
+  assert.equal((rc as { session: string }).session.length > 0, true);
+  assert.equal(rec.starts.length, 3);
+  assert.equal(rec.failed.length, 0);
+});
+
+test('every step brief carries the not-yet-turn rule for formal dispatch and wake', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'alpha' });
+  const formal = rec.delivers.at(-1)!.text;
+  assert.match(formal, /还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts\/` 记录；不改被审的代码，不提交/);
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  const wakeBrief = rec.delivers.at(-1)!.text;
+  assert.match(wakeBrief, /还没轮到你时：可以读、跑检查、回信/);
+  assert.match(wakeBrief, /不改被审的代码，不提交/);
+});
+
+test('repeating a model dispatch for the running formal step returns the same session', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  const call = () => w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta', harness: 'claude', model: 'm9' });
+  const [first, second] = await Promise.all([call(), call()]);
+  assert.deepEqual(first, second);
+  assert.equal(rec.starts.length, 1);
+  assert.deepEqual(rec.stops, []);
+  assert.equal(w.guard.ledger(w.wi).filter(e => e.change.kind === 'step.ended').length, 0);
+  assert.equal(w.guard.get(w.wi).round, 1);
+});
+
+test('resumed wake records the previous dispatch model and a fallback new wake uses current settings', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta', harness: 'claude', model: 'explicit' });
+  await w.tools.ended('w1', 'exit');
+  const resumed = await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  assert.deepEqual(resumed, { state: 'started', session: 'w1', step: 'beta' });
+  assert.equal(rec.resumes.length, 1);
+  assert.equal(w.guard.members(w.wi).woken.beta?.model, 'claude:explicit');
+  await w.tools.ended('w1', 'ended_without_result');
+  await w.guard.settings(w.wi, run => ({ settings: { ...run.settings, step: { beta: { models: ['pi:vendor/new'] } } }, result: 0 }));
+  w.options.sessions!.resume = async () => { throw new Error('gone'); };
+  const opened = await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  assert.equal(opened.state, 'started');
+  assert.equal(opened.session, 'w2');
+  assert.equal(rec.starts.at(-1)!.harness, 'pi');
+  assert.deepEqual(rec.starts.at(-1)!.requested?.model, { provider: 'vendor', id: 'new' });
+  assert.equal(w.guard.members(w.wi).woken.beta?.model, 'pi:vendor/new');
+});
+
+test('a refused tool start leaves awake members untouched', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'alpha', from: 'butler' });
+  let open!: () => void;
+  const gate = new Promise<void>(resolve => { open = resolve; });
+  let entered = false;
+  const start = w.options.sessions!.start;
+  w.options.sessions!.start = async (...args) => { entered = true; await gate; return start(...args); };
+  const dispatch = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta' });
+  assert.equal(await until(() => entered), true);
+  const sync = w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+  await tick(5);
+  open();
+  await dispatch;
+  await assert.rejects(sync, /Stale step@round/);
+  assert.equal(w.guard.members(w.wi).woken.alpha?.live, true);
+  assert.deepEqual(rec.stops, []);
+});
+
+test('wake requests queued before a stop do not start after it', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  const start = w.options.sessions!.start;
+  let open!: () => void;
+  const gate = new Promise<void>(resolve => { open = resolve; });
+  let entered = false;
+  w.options.sessions!.start = async (...args) => { entered = true; await gate; return start(...args); };
+  const first = w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  const second = w.tools.wake({ wi: w.wi, step: 'beta', from: 'gamma' });
+  assert.equal(await until(() => entered), true);
+  await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
+  open();
+  const [a, b] = await Promise.all([first, second]);
+  assert.deepEqual([a.state, b.state], ['queued', 'queued']);
+  assert.equal(rec.starts.length, 1);
+  assert.ok(rec.stops.includes('w1'));
+  assert.equal(w.guard.members(w.wi).woken.beta?.live ?? false, false);
+});
+
+test('pf run stop returns immediately while a brief is being submitted and later letters still wake', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  const deliver = w.options.sessions!.deliver;
+  let entered = false;
+  let fail!: (error: Error) => void;
+  w.options.sessions!.deliver = () => { entered = true; return new Promise((_, reject) => { fail = reject; }); };
+  const dispatch = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta' });
+  assert.equal(await until(() => entered), true);
+  const stopped = await Promise.race([w.tools.call(w.owner, '/run/stop', { wi: w.wi }), tick(100).then(() => 'HANG' as const)]);
+  assert.notEqual(stopped, 'HANG');
+  assert.ok(rec.stops.includes('w1'));
+  assert.equal(w.guard.get(w.wi).awaiting, 'butler');
+  fail(new Error('aborted'));
+  await assert.rejects(dispatch, /aborted/);
+  w.options.sessions!.deliver = deliver;
+  const woken = await w.tools.wake({ wi: w.wi, step: 'gamma', from: 'butler' });
+  assert.equal(woken.state, 'started');
+  assert.equal(w.guard.members(w.wi).woken.gamma?.live, true);
+  await w.tools.call(w.owner, '/run/stop', { wi: w.wi });
+  assert.equal(w.guard.members(w.wi).woken.gamma?.live, false);
+  const again = await w.tools.wake({ wi: w.wi, step: 'beta', from: 'butler' });
+  assert.equal(again.state, 'started');
+  assert.equal(w.guard.members(w.wi).woken.beta?.live, true);
+});
+
+test('a session exit queued behind promotion records step.ended for the promoted session', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  let open!: () => void;
+  const gate = new Promise<{ accepted: true }>(resolve => { open = () => resolve({ accepted: true }); });
+  w.options.sessions!.deliver = () => gate;
+  const promoted = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta' });
+  await tick(5);
+  const end = w.tools.ended('w1', 'ended_without_result');
+  open();
+  await promoted;
+  await end;
+  const changes = w.guard.ledger(w.wi).map(e => e.change.kind);
+  assert.deepEqual(changes.slice(-2), ['step.started', 'step.ended']);
+  assert.deepEqual(w.guard.ledger(w.wi).at(-1)?.change, { kind: 'step.ended', session: 'w1', cause: 'ended_without_result' });
+  assert.equal(w.guard.get(w.wi).session, undefined);
+  assert.equal(w.guard.get(w.wi).awaiting, 'butler');
+  assert.ok(rec.stops.includes('w1'));
+});
+
+test('an abnormal woken exit reports member.failed while a normal reply does not', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  await w.tools.ended('w1', 'ended_without_result');
+  assert.equal(rec.failed.length, 0);
+  const resumed = await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  assert.equal(resumed.state, 'started');
+  await w.tools.ended('w1', 'exit_other');
+  assert.equal(rec.failed.length, 1);
+  assert.equal(rec.failed[0]!.step, 'beta');
+  assert.equal(rec.failed[0]!.session, 'w1');
+  assert.equal(rec.failed[0]!.reason, 'exit_other');
+  const again = await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  assert.equal(again.state, 'started');
+  await w.tools.ended('w1', 'tool_hung');
+  assert.equal(rec.failed.length, 2);
+  assert.equal(rec.failed[1]!.reason, 'tool_hung');
+});
+
+test('dispatch with --resume promotes an awake member and resumes a sleeping woken session', async t => {
+  const w = wakeWorld(t);
+  const rec = recorder(w);
+  await w.start();
+  await w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
+  const promoted = await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'beta', resume: true });
+  assert.deepEqual(promoted, { session: 'w1', step: 'beta', round: 1 });
+  assert.equal(rec.resumes.length, 0);
+  assert.equal(rec.starts.length, 1);
+  assert.match(rec.delivers.at(-1)!.text, /正式轮次 1/);
+  await w.tools.ended('w1', 'ended_without_result');
+  rec.mailResumes.length = 0;
+  rec.delivers.length = 0;
+  await w.tools.wake({ wi: w.wi, step: 'gamma', from: 'butler' });
+  await w.tools.ended('w2', 'ended_without_result');
+  const resumed = await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'gamma', resume: true });
+  assert.equal((resumed as { session: string }).session, 'w2');
+  assert.equal(rec.resumes.at(-1)!.id, 'w2');
+  assert.equal(rec.starts.length, 2);
+  assert.ok(rec.delivers.at(-1)!.text.includes('gamma@2'));
+  assert.deepEqual(w.guard.ledger(w.wi).at(-1)?.change, {
+    kind: 'step.started', step: 'gamma', session: 'w2', model: 'antigravity:gemini-4-neon-low',
   });
 });

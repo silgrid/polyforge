@@ -211,3 +211,27 @@ test('a woken member before its turn may run commands, notes and reads but canno
   assert.equal(row.step, 'wrap');
   assert.equal(row.session, 'w0');
 });
+
+test('a woken member remember is refused like other writes and records no memory', T, async (t) => {
+  const f = new Fixture('wi_wake_mem');
+  t.after(() => f.cleanup());
+  f.ready = f.start();
+  await f.ready;
+  await f.guard.setWoken(f.wi, 'wrap', { session: 'w0', model: 'claude:opus' });
+  f.hub.client.setMachineIdentity('m1', generateKeyPairSync('ed25519').privateKey);
+  f.hub.handler = c => c.path.endsWith('/notes') ? '{"id":"win_1"}' : '{"ok":true}';
+  const before = f.hub.calls.length;
+  const a = await f.call('remember', {
+    Type: 'experience.wrap', Title: 'a title', Content: 'some content that is long enough to be stored here', Tags: ['x'],
+  }, 'w0');
+  assert.equal(a.code, 403, a.body);
+  assert.match(a.body, /还没轮到 wrap，当前是 build；先用 pf msg send 说/);
+  assert.equal(f.hub.calls.length, before);
+  assert.equal(f.pending().length, 0);
+  const n = await f.call('note.add', { kind: 'decision', title: 't' }, 'w0');
+  assert.equal(n.code, 200, n.body);
+  const line = (await f.ledger()).find(l => l.kind === 'call' && l.verb === 'note.add')!;
+  assert.equal(line.round, 0);
+  assert.equal(line.step, 'wrap');
+  assert.equal(f.guard.members(f.wi).woken.wrap?.model, 'claude:opus');
+});

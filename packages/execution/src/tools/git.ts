@@ -171,7 +171,7 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
   await forge.clean(input);
   return { name, head, base, commit, status: 'merged' };
 }
-export function gitTool(options: ToolOptions, tool: Tool, locks?: { withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T> }) {
+export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T> }) {
   return async (input: ToolInputs['/run/sync'] & ToolInputs['/run/merge'], _: ToolPrincipal, signal?: AbortSignal) => {
     const { wi } = input;
     const { guard } = options;
@@ -179,15 +179,11 @@ export function gitTool(options: ToolOptions, tool: Tool, locks?: { withSteps<T>
     const specs = start.lane.header.steps.filter(s => s.run === `tool:${tool}`);
     const step = (specs.find(s => s.id === start.step) ?? specs[0])?.id;
     if (!step) throw new Error(`Missing tool:${tool} step`);
-    if (start.awaiting !== 'butler') throw new Error('Run is busy');
     let stopped: string[] = [];
-    const run = await (locks ? locks.withSteps(wi, async () => {
-      stopped = await guard.stopAll(wi, `tool:${tool}`);
+    const run = await locks.withSteps(wi, async () => {
+      stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
       return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
-    }) : (async () => {
-      stopped = await guard.stopAll(wi, `tool:${tool}`);
-      return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
-    })());
+    });
     const repos: Outcome[] = [];
     try {
       const sources = frozenLane(run.lane).repos;

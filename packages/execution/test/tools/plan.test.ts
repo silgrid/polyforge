@@ -196,3 +196,25 @@ test('a matching label does not discharge another command or a changed plan', as
   save(w.repo, '.polyforge/verify-scope.conf', 'stack=none\nfull_command=other\n'); commit(w.repo);
   assert.equal(await status(), 'stale');
 });
+
+test('a woken step plan uses its own audit setting instead of the current step model', async t => {
+  const two: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Plan', lane: 'small', steps: [
+    { id: 'work', run: 'session', brief: 'work.md' },
+    { id: 'wrap', run: 'session', brief: 'wrap.md' },
+  ] };
+  const w = world(t, two);
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=npm\nfull_command=echo all\n');
+  save(w.remote, 'package.json', '{}');
+  save(w.remote, 'package-lock.json', '{}');
+  commit(w.remote);
+  (w.settings as { step: Record<string, unknown> }).step = {
+    work: { params: { audit: 'off' } }, wrap: { params: { audit: 'on' } },
+  };
+  await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+  await w.guard.setWoken(w.wi, 'wrap', { session: 'w0' });
+  const current = await w.tools.call(w.worker, '/step/plan', { tier: 'full' });
+  assert.equal(current.commands.some(c => c.name === 'audit'), false);
+  const woken = await w.tools.call({ kind: 'step', session: 'w0', wi: w.wi }, '/step/plan', { tier: 'full' });
+  assert.equal(woken.commands.some(c => c.name === 'audit'), true);
+});
