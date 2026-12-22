@@ -1,10 +1,10 @@
 // packages/host/src/release — the release gate's reads against AIHub: gathering a version ticket's inputs (its
-// milestone's work items, the batches, known reds and rehearsals of its branch, the run notes of tickets with manual
+// milestone's work items, the batches and known reds of its branch, the run notes of tickets with manual
 // checks, the tickets its rulings name) and judging them (workflow/releasegate.ts). The CLI uses it.
 
 import { api, decode } from '../../../contract/index.ts';
 import { AihubError, type AihubClient, type WorkItemFilter } from '@polyforge/hub';
-import { BatchAttr, KnownRedAttr, RehearsalAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, rulingsOf, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
+import { BatchAttr, KnownRedAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, rulingsOf, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
 import { releasePlanOf, type GateResult, type ReleasePlan } from '../../../contract/index.ts';
 
 /** The AIHub calls the release gate makes. */
@@ -50,7 +50,6 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
   const milestoneItems = milestone === '' ? [] : await listAll(hub, { project, milestone });
   const batches = branch === '' ? [] : await listAll(hub, { project, attrs: [`${BatchAttr}.branch:${branch}`] });
   const knownReds = branch === '' ? [] : await listAll(hub, { project, attrs: [`${KnownRedAttr}.branch:${branch}`] });
-  const rehearsals = branch === '' ? [] : await listAll(hub, { project, attrs: [`${RehearsalAttr}.branch:${branch}`] });
   // the done tickets with manual checks: their content (a list row may carry none) and all their notes
   const items = milestoneItems.map(asGate);
   const notesBy = new Map<string, GateNote[] | null>();
@@ -85,7 +84,6 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
     milestoneItems: items,
     batches: batches.map(asGate),
     knownReds: knownReds.map(asGate),
-    rehearsals: rehearsals.map(asGate),
     notesOf: (wi) => notesBy.get(wi) ?? null,
     statusOf: (r) => statuses.get(r) ?? null,
     branch,

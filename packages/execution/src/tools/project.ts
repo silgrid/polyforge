@@ -4,7 +4,7 @@ import { WrapType } from '@polyforge/memory';
 import { handoffs } from './records.ts';
 import { project as replayRun } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
-import { BatchAttr, RehearsalAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
+import { BatchAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
 import { git } from './git.ts';
 import { frozenLane } from './snapshot.ts';
 import { text } from './scope.ts';
@@ -142,7 +142,6 @@ export function projectTools(options: ToolOptions) {
       }
       patch[BatchAttr] = record;
     }
-    if (report[RehearsalAttr]) patch[RehearsalAttr] = report[RehearsalAttr];
     const changes = options.guard.ledger(wi).map(e => e.change);
     const merged = changes.findLast(c => c.kind === 'tool.done' && c.tool === 'merge' && c.result);
     if (merged?.kind === 'tool.done') {

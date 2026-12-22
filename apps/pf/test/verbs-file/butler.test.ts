@@ -63,13 +63,13 @@ test('the butler files with source butler; anyone else files no source (the stat
 test('the butler\'s ready create: a listed lane, a key, the primary host — else refused before the create', T, async () => {
   const sc = await scratch();
   mkdirSync(join(sc.ws, '.repo', 'app', '.polyforge'), { recursive: true });
-  writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=integrate,rehearse\n');
+  writeFileSync(join(sc.ws, '.repo', 'app', '.polyforge', 'butler.conf'), 'ready_lanes=integrate\n');
   const butler = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' };
   for (const [args, primary, want] of [
     [['--bundle', 'integrate', '--ready', '--idem', 'butler:integrate:b1'], 'm-here', null],
-    [['--bundle', 'develop', '--ready', '--idem', 'k'], 'm-here', /files ready only on integrate, rehearse/],
+    [['--bundle', 'develop', '--ready', '--idem', 'k'], 'm-here', /files ready only on integrate/],
     [['--bundle', 'integrate', '--ready'], 'm-here', /with --idem <key>/],
-    [['--bundle', 'rehearse', '--ready', '--idem', 'k'], 'm-other', /this host \(m-here\) is not the primary host of owner \(m-other\)/],
+    [['--bundle', 'integrate', '--ready', '--idem', 'k'], 'm-other', /this host \(m-here\) is not the primary host of owner \(m-other\)/],
   ] as const) {
     const st = await station(sc.dir, primary);
     try {

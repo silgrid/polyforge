@@ -324,17 +324,17 @@ async function writeCells(file, hubs) {
 }
 
 /**
- * The engine's built-in lanes (--workflows-dir; it refuses to start when one does not load): the repository's micro
+ * The engine's built-in lanes (--workflows-dir; it refuses to start when one does not load): the repository's epic
  * lane under the name fixture-lane, with the shared steps, skills and fragments it resolves (_shared).
  */
 async function prepareLanes(lanes) {
   await cp(join(repoDir, 'workflows', '_butler'), join(lanes, '_butler'), { recursive: true });
   await cp(join(repoDir, 'workflows', '_shared'), join(lanes, '_shared'), { recursive: true });
-  await cp(join(repoDir, 'workflows', 'micro'), join(lanes, 'fixture-lane'), { recursive: true });
+  await cp(join(repoDir, 'workflows', 'epic'), join(lanes, 'fixture-lane'), { recursive: true });
   const lane = join(lanes, 'fixture-lane', 'LANE.md');
   const source = await readFile(lane, 'utf8');
-  assert.match(source, /^lane: micro$/m, 'the micro lane names itself micro');
-  await writeFile(lane, source.replace(/^lane: micro$/m, 'lane: fixture-lane'));
+  assert.match(source, /^lane: epic$/m, 'the epic lane names itself epic');
+  await writeFile(lane, source.replace(/^lane: epic$/m, 'lane: fixture-lane'));
   return (source.match(/^  - id: /gm) ?? []).length;
 }
 

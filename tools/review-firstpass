@@ -260,10 +260,10 @@ blocks.
 bound compares a stamp's date, as before; an instant bound the instant.
 
 --metrics appends the development-process metrics, one block per source,
-each a fixed table of the same fifteen rows (value, n, unknown, and whether
+each a fixed table of the same fourteen rows (value, n, unknown, and whether
 the caliber matches the November workflow analysis): first-pass merge
 rate, rework rounds, fix-up rate, parked rate, prep questions per ticket,
-owner answer wait, ready->claim wait, phase durations, L1/L2/L3 red rates,
+owner answer wait, ready->claim wait, phase durations, L1/L2 red rates,
 the freeze check's red rate, reds found after the freeze, pending notes and
 tokens per ticket. A row a source keeps no record for says `n/a (<why>)`;
 numbers are summed only from records that exist — a ticket with some usage
@@ -332,12 +332,10 @@ cost. With --csv it also writes `<csv>.metrics.csv`, one row per ticket.
                with the oldest mark. L2: the work items whose attrs carry
                integration_batch (the release gate's data-format name),
                red over the judged results (green, known_red, red; empty
-               is not judged); L3 the same over attrs rehearsal (green,
-               red; error and none apart). The freeze is --freeze-at, else
-               the earliest attrs release.frozen_at of the version tickets
-               in the set; a red batch (unless new_red is false: only
-               known reds failed) or a red rehearsal closed at or after it
-               is a red found after the freeze.
+               is not judged). The freeze is --freeze-at, else the earliest
+               attrs release.frozen_at of the version tickets in the set; a
+               red batch (unless new_red is false: only known reds failed)
+               closed at or after it is a red found after the freeze.
   session run  a session-driven run's ledgers: agents.tsv (agent, lane,
                ticket, kind, dispatched_utc, base, status), windowed by
                dispatched_utc (an unparsable time is excluded and named
@@ -2562,7 +2560,6 @@ def capsule_metrics(caps_dir, rows, task_dir, covered, out):
         ('phase durations', 'per step below (done sections)', nsec, '', 'step durations: yes'),
         ('L1 red rate', rate(sum(l1), len(l1)), len(l1), '', 'no'),
         ('L2 red rate', 'n/a (no integrate batch record read)', '', '', 'yes'),
-        ('L3 red rate', 'n/a (no rehearsal record read)', '', '', 'no'),
         ('freeze-check red rate', rate(sum(freeze_checks), len(freeze_checks)) if freeze_checks
          else f'n/a (no {RELEASE_LANE} lane run in the set)', len(freeze_checks), '', 'no'),
         ('reds found after the freeze', 'n/a (no freeze record read)', '', '', 'no'),
@@ -2845,7 +2842,6 @@ def session_metrics(run, transcripts, since, until, freeze_at, out):
         ph_row,
         level_row('L1 red rate', 'L1'),
         level_row('L2 red rate', 'L2'),
-        ('L3 red rate', no_state.format('rehearsal'), '', '', 'no'),
         level_row('freeze-check red rate', 'freeze'),
         fz_row,
         ('notes pending', no_state.format('run-note'), '', '', 'no'),
@@ -3070,10 +3066,9 @@ def summary_metrics(d, since, until, out):
         ('phase durations', 'per step below (done dispatches)', sum(len(v) for v in steps.values()), '', 'step durations: yes'),
         ('L1 red rate', rate(sum(l1), len(l1)), len(l1), '', 'no'),
         ('L2 red rate', 'n/a (a run summary has no batch result; see --hub)', '', '', 'yes'),
-        ('L3 red rate', 'n/a (a run summary has no rehearsal result; see --hub)', '', '', 'no'),
         ('freeze-check red rate', rate(sum(freeze_checks), len(freeze_checks)) if freeze_checks
          else f'n/a (no {RELEASE_LANE} lane run in the set)', len(freeze_checks), '', 'no'),
-        ('reds found after the freeze', 'n/a (a run summary has no batch or rehearsal result; see --hub)', '', '', 'no'),
+        ('reds found after the freeze', 'n/a (a run summary has no batch result; see --hub)', '', '', 'no'),
         ('notes pending', (f"{sum(k * v for k, v in notes_per.items())} over {sum(notes_per.values())} tickets; per ticket "
                            + dist_text(notes_per)) if notes_per else 'n/a (no readable notes)',
          sum(notes_per.values()), notes_unknown or '', 'no'),
@@ -3149,12 +3144,11 @@ def hub_replay(wi, new_model):
 
 
 def batch_rows(wis, freeze_at):
-    """the L2, L3 and reds-after-the-freeze rows over the work items' attrs: an integrate batch carries
-    integration_batch {result green|red|empty, new_red, closed_at}, a rehearsal rehearsal {result
-    green|red|error|none, closed_at} (the data-format names the release gate and the lanes write). A red
-    counts as found after the freeze when it closed at or after it and is new (a batch whose new_red is false
-    failed only on known reds). The freeze is --freeze-at, else the earliest frozen_at of the version tickets
-    (attrs release) among the work items."""
+    """the L2 and reds-after-the-freeze rows over the work items' attrs: an integrate batch carries
+    integration_batch {result green|red|empty, new_red, closed_at} (the data-format name the release gate
+    and the lanes write). A red counts as found after the freeze when it closed at or after it and is new
+    (a batch whose new_red is false failed only on known reds). The freeze is --freeze-at, else the
+    earliest frozen_at of the version tickets (attrs release) among the work items."""
     def closed(w, rec):
         return parse_instant(rec.get('closed_at') or '') or parse_instant(w.get('closed_at') or '')
 
@@ -3165,39 +3159,34 @@ def batch_rows(wis, freeze_at):
             at = parse_instant(rel.get('frozen_at') or '') if isinstance(rel, dict) else None
             if at is not None and (fz is None or at < fz):
                 fz, fz_from = at, 'version ticket ' + (w.get('slug') or w['id'])
-    rows, after, reds = [], 0, {}
-    for key, label, judged_set, nov in (('integration_batch', 'L2 red rate', ('green', 'red', 'known_red'), 'yes'),
-                                         ('rehearsal', 'L3 red rate', ('green', 'red'), 'no')):
-        judged, results = [], {}
-        for w in wis:
-            rec = (w.get('attrs') or {}).get(key)
-            if not isinstance(rec, dict) or not isinstance(rec.get('result'), str):
-                continue
-            r = rec['result']
-            results[r] = results.get(r, 0) + 1
-            if r not in judged_set:
-                continue
-            judged.append(r)
-            at = closed(w, rec)
-            if fz is not None and at is not None and at >= fz:
-                after += 1
-                if r == 'red' and rec.get('new_red') is not False:
-                    name = 'integrate red' if key == 'integration_batch' else 'rehearsal red'
-                    reds[name] = reds.get(name, 0) + 1
-        if not results:
-            what = 'integrate batch' if key == 'integration_batch' else 'rehearsal'
-            rows.append((label, f'n/a (no {what} in the set)', '', '', nov))
+    after, reds = 0, 0
+    judged, results = [], {}
+    for w in wis:
+        rec = (w.get('attrs') or {}).get('integration_batch')
+        if not isinstance(rec, dict) or not isinstance(rec.get('result'), str):
             continue
+        r = rec['result']
+        results[r] = results.get(r, 0) + 1
+        if r not in ('green', 'red', 'known_red'):
+            continue
+        judged.append(r)
+        at = closed(w, rec)
+        if fz is not None and at is not None and at >= fz:
+            after += 1
+            if r == 'red' and rec.get('new_red') is not False:
+                reds += 1
+    if not results:
+        l2 = ('L2 red rate', 'n/a (no integrate batch in the set)', '', '', 'yes')
+    else:
         extra = ', '.join(f'{k} {results[k]}' for k in sorted(results) if k not in ('green', 'red'))
-        rows.append((label, rate(judged.count('red'), len(judged)) + (f'; {extra}' if extra else ''), len(judged), '', nov))
+        l2 = ('L2 red rate', rate(judged.count('red'), len(judged)) + (f'; {extra}' if extra else ''), len(judged), '', 'yes')
     if fz is None:
         fr = ('reds found after the freeze', 'n/a (needs --freeze-at or a version ticket with frozen_at)', '', '', 'no')
     else:
-        n = sum(reds.values())
-        detail = ' (' + ', '.join(f'{k} {reds[k]}' for k in sorted(reds)) + ')' if n else ''
+        detail = f' (integrate red {reds})' if reds else ''
         stamp = freeze_at if freeze_at else fz.strftime('%Y-%m-%dT%H:%M:%SZ')
-        fr = ('reds found after the freeze', f'{n}{detail}; freeze {stamp} ({fz_from})', after, '', 'no')
-    return rows[0], rows[1], fr
+        fr = ('reds found after the freeze', f'{reds}{detail}; freeze {stamp} ({fz_from})', after, '', 'no')
+    return l2, fr
 
 
 def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
@@ -3255,7 +3244,7 @@ def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
     notes_row = ('notes pending', 'n/a (needs --notes)', '', '', 'no')
     if notes_path:
         notes_row = notes_metrics(notes_path, {w['id'] for w in wis}, since, until)
-    l2_row, l3_row, fz_row = batch_rows(wis, freeze_at)
+    l2_row, fz_row = batch_rows(wis, freeze_at)
     p()
     p(f'== process metrics: AIHub history ({os.path.basename(os.path.normpath(d))}), {n} work items')
     p()
@@ -3271,7 +3260,6 @@ def hub_metrics(d, notes_path, since, until, out, freeze_at=None):
         ('phase durations', 'per state below (summed per ticket)', n, '', 'no'),
         ('L1 red rate', no_run, '', '', 'no'),
         l2_row,
-        l3_row,
         ('freeze-check red rate', 'n/a (a freeze check is a release lane run; see the capsules or run summaries)', '', '', 'no'),
         fz_row,
         notes_row,

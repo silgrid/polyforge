@@ -10,7 +10,7 @@ package test
 // seeded record read back (TestTaskListPromptSummary). The path runs on
 // processes only, the same for the Go engine and the TS station:
 //
-//   - trigger: `pf file create` of an execution ticket on micro (a lane
+//   - trigger: `pf file create` of an execution ticket on vehicle (a lane
 //     that requires acceptance) whose body carries no `## 分析` — the CLI
 //     asks the engine (POST /analysis/enqueue) and reports the task id on
 //     stderr (Go internal/polyforge/cli/verbs_aihub.go scheduleAnalysisNotice,

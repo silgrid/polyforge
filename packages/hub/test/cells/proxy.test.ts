@@ -218,7 +218,7 @@ test('none of the five development lanes declares exclusive: true', T, async (t)
   // exclusive would forbid two branches' batches side by side
   const shipped = fileURLToPath(new URL('../../../../workflows', import.meta.url));
   const { core } = testHubContext({ dataDir: tempDir(t), workflowsDir: shipped });
-  for (const name of ['develop', 'epic', 'integrate', 'micro', 'release']) {
+  for (const name of ['develop', 'epic', 'integrate', 'release']) {
     assert.equal(await core.ports.laneExclusive('p', name), false, `the shipped lane ${name} declares exclusive`);
   }
 });

@@ -8,9 +8,8 @@ package test
 // analysis: a change to a file they read picks them nowhere, so only
 // the widest bar reached them. They live in this one package, and the
 // conf's named fast check runs the package whole, in every tier: the
-// light tier's fast phase, build's fast checks, review's host replay,
-// the micro lane's (whose micro_check= lines keep only what this check
-// does not run) and the full tier's. A new contract test is one change:
+// light tier's fast phase, build's fast checks, review's host replay and
+// the full tier's. A new contract test is one change:
 // the file lands here and nothing else moves — the command selects by
 // package, not by name, so neither the conf nor the frozen seed
 // changes with a test.
@@ -20,8 +19,8 @@ package test
 // in the exclusion register with its reason (the standard for staying
 // out: not reading only repository files, starting a process or needing
 // a built artifact), an exclusion that names no outside test is stale,
-// the package must hold the tests the check runs, and a micro_check=
-// line must not repeat one. The package sits outside test/ and its
+// the package must hold the tests the check runs. The package sits
+// outside test/ and its
 // import path does not end in /test on purpose: the verify-scope engine
 // and the frozen seed run every test/*.go file's tests through the
 // acceptance harness (E2E_RUN), which compiles package test only, and a
@@ -226,49 +225,4 @@ func TestContractScanCatchesAMisplacedContractTest(t *testing.T) {
 			t.Fatalf("the guard must report nothing when the outside test is excluded with its reason; got:\n%s", strings.Join(v, "\n"))
 		}
 	})
-}
-
-// TestMicroCheckKeepsNothingTheContractScanCheckRuns: the micro lane
-// runs the fast phase (the contract-scan check among it) before its
-// micro_check= commands, so a micro_check= -run case that repeats what
-// the check already runs is a duplicate run, not coverage.
-func TestMicroCheckKeepsNothingTheContractScanCheckRuns(t *testing.T) {
-	root := v1Root(t)
-	inside := contractScanTestFuncs(root, contractScanPkg)
-	if len(inside) == 0 {
-		t.Fatalf("the contract package %s holds no test for the micro comparison", contractScanPkg)
-	}
-	raw, err := os.ReadFile(filepath.Join(root, ".polyforge", "verify-scope.conf"))
-	if err != nil {
-		t.Fatalf("the repository conf must exist: %v", err)
-	}
-	micro := 0
-	for _, ln := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(ln, "micro_check=") {
-			continue
-		}
-		micro++
-		cmd := strings.TrimPrefix(ln, "micro_check=")
-		i := strings.Index(cmd, " -run '")
-		if i < 0 {
-			continue // a command that names no test cannot repeat one
-		}
-		rest := cmd[i+len(" -run '"):]
-		j := strings.Index(rest, "'")
-		if j < 0 {
-			t.Fatalf("micro_check line %d carries an unterminated -run pattern: %q", micro, ln)
-		}
-		re, err := regexp.Compile("^(?:" + rest[:j] + ")$")
-		if err != nil {
-			t.Fatalf("micro_check line %d carries a pattern that is not a Go regexp: %v", micro, err)
-		}
-		for n := range inside {
-			if re.MatchString(n) {
-				t.Errorf("micro_check line %d runs %s, which the %s fast check already runs (the micro lane runs the fast phase first): drop it from micro_check=", micro, n, contractScanName)
-			}
-		}
-	}
-	if micro == 0 {
-		t.Fatal("the conf declares no micro_check= line to compare against the contract-scan check")
-	}
 }

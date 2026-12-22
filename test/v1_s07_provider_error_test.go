@@ -13,7 +13,7 @@ import (
 
 func TestProviderErrorStorm(t *testing.T) {
 	inst := newV1Install(t)
-	inst.microMaxRewinds = 3
+	inst.vehicleMaxRework = 3
 	const reason = "upstream connection reset after 2 retries (fake harness injected)"
 	var actions []map[string]any
 	for range 4 {

@@ -1,7 +1,6 @@
 import { basename, join, resolve } from 'node:path';
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { LANE_FORMAT } from '@polyforge/contract';
-import { loadRehearsal } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
 import { inspectLanes, lanesAt, readLaneDirectory } from '@polyforge/workflow';
@@ -27,18 +26,8 @@ function shownLane(row: LaneRead) {
   return { files: row.files, header: row.header, pin: row.pin };
 }
 
-function rehearsalReport(dir: string) {
-  try {
-    const errors = loadRehearsal(readFileSync(dir, 'utf8')).errors.map(e => ({ code: e.code, file: dir, line: 0, path: e.path, message: e.message }));
-    return { name: 'rehearsal', dir, ok: !errors.length, errors };
-  } catch (e) {
-    return { name: 'rehearsal', dir, ok: false, errors: [{ code: 'RHS-110', file: dir, line: 0, path: '', message: errorText(e) }] };
-  }
-}
-
 async function validate(cli: CliContext, paths: string[], workspace: string) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
-  const rehearsals: ReturnType<typeof rehearsalReport>[] = [];
   if (!paths.length) {
     if (workspace && !isDirectory(resolve(cli.cwd, workspace))) {
       throw new Error(`workflows validate: --workspace ${workspace} is not a directory`);
@@ -55,23 +44,18 @@ async function validate(cli: CliContext, paths: string[], workspace: string) {
   }
   for (const path of paths) {
     const dir = resolve(cli.cwd, path);
-    if (basename(dir) === 'rehearsal.json') {
-      rehearsals.push(rehearsalReport(dir));
-      continue;
-    }
     const errors: string[] = [];
     let laneName = basename(dir);
     try { laneName = (await readDir(dir)).header.lane; } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
     lanes.push({ name: laneName, dir, errors, ok: !errors.length });
   }
-  const rows = [...lanes, ...rehearsals];
-  const ok = rows.every(l => l.ok);
-  if (cli.json) cli.stdout.write(JSON.stringify({ format: LANE_FORMAT, lanes, rehearsals, ok }) + '\n');
-  else for (const r of rows) {
+  const ok = lanes.every(l => l.ok);
+  if (cli.json) cli.stdout.write(JSON.stringify({ format: LANE_FORMAT, lanes, ok }) + '\n');
+  else for (const r of lanes) {
     cli.stdout.write(`${r.ok ? 'ok  ' : 'fail'}  ${r.name}  ${r.dir}${r.ok ? '' : ` (${r.errors.length} contract error(s))`}\n`);
-    for (const e of r.errors) cli.stdout.write(`      ${typeof e === 'string' ? e : `${e.code} ${e.file} ${e.path}: ${e.message}`}\n`);
+    for (const e of r.errors) cli.stdout.write(`      ${e}\n`);
   }
-  if (!ok) throw new Error(`workflows validate: ${lanes.some(l => !l.ok) ? 'lanes' : 'rehearsal declarations'} with contract errors — see the report above`);
+  if (!ok) throw new Error('workflows validate: lanes with contract errors — see the report above');
 }
 
 export const workflowsVerb: Verb = {

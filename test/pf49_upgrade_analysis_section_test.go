@@ -11,7 +11,7 @@ package test
 // v0.2.1 release), so the section is located by its heading, never
 // assumed to be the file's last; the file's last `## ` section still has
 // to name the release it belongs to. It states the pre-submit analysis check's upgrade impact
-// and operation (an execution ticket on develop or micro
+// and operation (an execution ticket on develop or another delivery lane
 // needs `## 分析` content before `pf submit` takes it or the auto-claim
 // pulls it — older queued tickets have none), and corrects the first
 // v0.2.1 section's migration claim: the server runs no startup check for
@@ -69,7 +69,7 @@ func TestUpgradeAnalysisSection(t *testing.T) {
 	}
 	body := sections[analysis][1]
 	for _, want := range []string{
-		// the check itself: an execution ticket on develop or micro
+		// the check itself: an execution ticket on develop or another delivery lane
 		// needs `## 分析` content; submit refuses, the auto-claim skips
 		"`## 分析`",
 		"`pf submit` refuses",

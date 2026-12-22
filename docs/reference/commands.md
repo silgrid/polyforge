@@ -251,7 +251,7 @@ An ordinary `pf submit` of an unbound ticket in preparation (`draft`, `needs_own
 
 An execution ticket (one with a bundle) on a lane that requires acceptance
 (the lane's `LANE.md` key `acceptance`, default `required`; the shipped
-`integrate`, `rehearse` and `release` lanes declare `none`) passes two CLI prechecks
+`integrate` and `release` lanes declare `none`) passes two CLI prechecks
 before the local daemon is contacted — each with its own bypass flag, each
 refusing with exit 1 and nothing claimed:
 
@@ -979,15 +979,7 @@ details:
    done milestone ticket that landed is in a finished batch, and after the
    freeze every landing came through a lane (`how: record`; a landing's own
    `at` decides, else its batch's close) — the same batch and known-red rules
-   as the release lane's `pf run release-object`; and, on a branch that carries any
-   rehearsal record (attrs `rehearsal.branch`), the latest finished
-   rehearsal is green and covers the batch's pin — the pin is listed in its
-   repo's `covers`, the rehearsed head and the first-parent commits before it
-   back to the newest that changed a release path
-   (`PF-RELEASE-REHEARSAL_NOT_GREEN`: none finished, or the latest is not
-   green; `PF-RELEASE-REHEARSAL_STALE`: it names no repo of the batch, or
-   does not list the pin — a record without `covers` lists none). A branch
-   with no rehearsal record requires none, and the report says so;
+   as the release lane's `pf run release-object`;
 3. no ticket of the milestone but the version ticket waits for a person:
    none is `needs_owner` or `parked`;
 4. every `## 已定` ruling is marked 【已落地 #N】 (N done), 【推迟 → M2 | #N】
@@ -1687,20 +1679,11 @@ containing the working directory. This needs the station's package root and
 does not initialize or write the workspace; an uninitialized workspace or an
 initialized empty manifest is reported distinctly.
 
-`pf --json workflows validate ./demo` prints `format`, `lanes`, `rehearsals`
-and `ok`. Each lane has `name`, `dir`, `errors` (strings) and `ok`.
+`pf --json workflows validate ./demo` prints `format`, `lanes` and `ok`.
+Each lane has `name`, `dir`, `errors` (strings) and `ok`.
 Any defect exits 1. The check does not judge the instructions or execute
 steps. `pf doctor` also reports queued tickets whose lane is missing
 from their workspace (`WFC-123`).
-
-A path ending in `rehearsal.json` — a repository's
-`.polyforge/rehearsal.json` — is judged as a release rehearsal declaration
-by the rehearsal loader, its defects with `RHS-*` codes and JSON paths
-([Release rehearsal](workflow-contract.md#release-rehearsal)). It reports
-under `rehearsals` in `--json` (the lane report's fields, the file as
-`dir`; an empty array when none was judged), prints `rehearsal` and the file, and a
-defect exits 1 (`workflows validate: rehearsal declarations with contract
-errors` when every lane is clean).
 
 ### `pf workflows show` — one lane as the loader read it
 

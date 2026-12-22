@@ -62,7 +62,7 @@ func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	d := newSessionDaemon(t, inst, optServerURL(gate.url))
 	d.start()
 	defer gate.release()
-	wiJ := inst.newWI(t, "json claim", envelopeMicro(), nil)
+	wiJ := inst.newWI(t, "json claim", envelopeVehicle(), nil)
 	prepareSessionPlan(t, inst, wiJ)
 	out := d.pf(t, "--json", "submit", wiJ)
 	var a w503SubmitAnswer
@@ -89,7 +89,7 @@ func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	gate.release()
 	assertSubmitClaim(t, d, wiJ, deadline)
 
-	wiH := inst.newWI(t, "human claim", envelopeMicro(), nil)
+	wiH := inst.newWI(t, "human claim", envelopeVehicle(), nil)
 	prepareSessionPlan(t, inst, wiH)
 	assertQueuedTarget(t, d, wiH, d.pf(t, "submit", wiH))
 	assertSubmitClaim(t, d, wiH, time.Now().Add(90*time.Second))
@@ -132,8 +132,8 @@ func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	d.start()
 
-	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
-	wi := inst.newWI(t, "w503 blocked submit", envelopeMicro(), nil)
+	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeVehicle(), nil)
+	wi := inst.newWI(t, "w503 blocked submit", envelopeVehicle(), nil)
 	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
 	}
@@ -211,7 +211,7 @@ func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 
 	gate.arm()
 	defer gate.release()
-	wi := inst.newWI(t, "queued submit", envelopeMicro(), nil)
+	wi := inst.newWI(t, "queued submit", envelopeVehicle(), nil)
 	prepareSessionPlan(t, inst, wi)
 	out := d.pf(t, "submit", wi)
 	assertQueuedTarget(t, d, wi, out)
@@ -269,8 +269,8 @@ func TestRefusalHeardOnTheSpotStillRecordsSubmitRejected(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	d.start()
 
-	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeMicro(), nil)
-	wi := inst.newWI(t, "w503 blocked submit, refusal recorded", envelopeMicro(), nil)
+	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeVehicle(), nil)
+	wi := inst.newWI(t, "w503 blocked submit, refusal recorded", envelopeVehicle(), nil)
 	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
 	}

@@ -399,10 +399,21 @@ export async function initializeWorkspace(factory: string, workspace: string): P
   return withWorkspaceWrite(workspace, async () => {
     await recoverCustomDirs(workspace);
     const existing = await readManifest(workspace);
-    if (existing) return existing;
+    const seeds = await seedNames(factory);
+    if (existing) {
+      let removed = false;
+      for (const [name, entry] of Object.entries(existing.builtins)) {
+        if (entry.state === 'installed' && !seeds.includes(name)) {
+          delete existing.builtins[name];
+          removed = true;
+        }
+      }
+      if (removed) await writeManifest(workspace, existing);
+      return existing;
+    }
     const builtins: Record<string, ManifestBuiltin> = {};
     const local = localRoot(workspace);
-    for (const name of await seedNames(factory)) {
+    for (const name of seeds) {
       let seed: PackageSeed;
       try {
         seed = await readPackageSeed(factory, name);

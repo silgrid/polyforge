@@ -4,13 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cutoffDecision, evaluateReleaseGate, frozenLandings, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
+import { cutoffDecision, evaluateReleaseGate, frozenLandings, knownRedVerdict, latestBatch, manualChecksOf, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '../../contract/index.ts';
 
 interface Vectors {
   batch_selection: { name: string; branch: string; items: GateWorkItem[]; want: { ok: boolean; code?: string; batch?: string; result?: string; main?: Record<string, string> } }[];
   known_red: { name: string; branch: string; now: string; items: GateWorkItem[]; want: { ok: boolean; blocking: string[]; waived: string[] } }[];
-  rehearsal: { name: string; branch: string; main: Record<string, string>; items: GateWorkItem[]; want: { ok: boolean; required?: boolean; code?: string; rehearsal?: string } }[];
 }
 
 const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/release-gate.json', import.meta.url), 'utf8')) as Vectors;
@@ -38,18 +37,6 @@ test('release gate: the known-red vectors', { timeout: 10_000 }, () => {
     assert.equal(got.ok, v.want.ok, v.name);
     assert.deepEqual(got.blocking.map((e) => e.wi), v.want.blocking, v.name);
     assert.deepEqual(got.waived.map((e) => e.wi), v.want.waived, v.name);
-  }
-});
-
-test('release gate: the rehearsal vectors', { timeout: 10_000 }, () => {
-  assert.ok(vectors.rehearsal.length >= 10);
-  for (const v of vectors.rehearsal) {
-    const got = rehearsalCoverage(v.items, v.branch, v.main);
-    assert.equal(got.ok, v.want.ok, v.name);
-    if (v.want.required !== undefined) assert.equal(got.required, v.want.required, v.name);
-    if (v.want.code !== undefined) assert.equal(got.code, v.want.code, v.name);
-    if (v.want.rehearsal !== undefined) assert.equal(got.rehearsal, v.want.rehearsal, v.name);
-    if (!v.want.ok) assert.notEqual(got.reason, '', v.name);
   }
 });
 
@@ -133,7 +120,6 @@ function world(over: Partial<GateInputs> = {}): GateInputs {
     milestoneItems: [release, { id: 'wi_2', slug: 'p#2', status: 'done', milestone: 'v2', content: '## 验收\n- AC1 x\n' }],
     batches: [{ id: 'wi_b', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green', closed_at: '2026-12-07T10:00:00Z', main: { app: 'a'.repeat(40) } } } }],
     knownReds: [],
-    rehearsals: [],
     notesOf: () => [],
     statusOf: (r) => (r === '#2' ? 'done' : null),
     branch: 'main',
@@ -149,6 +135,7 @@ test('release gate: a finished, green, settled milestone passes items 1–5', { 
   assert.equal(r.milestoneFinished, true);
   assert.deepEqual(r.blockers, []);
   assert.equal(r.batch.batch, 'wi_b');
+  assert.doesNotMatch(renderGateSection(r, '2026-12-07T12:00:00Z'), /演练/);
 });
 
 test('release gate: each item fails on its own and the report names it', { timeout: 10_000 }, () => {
@@ -185,31 +172,6 @@ test('release gate: each item fails on its own and the report names it', { timeo
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], notesOf: () => [rec] })), []);
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], notesOf: () => [{ ...rec, state: 'handled' }] })), []);
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual], notesOf: () => null })), ['5']);
-});
-
-test('release gate 2e: a branch that rehearses releases only a commit its latest green rehearsal covers', { timeout: 10_000 }, () => {
-  const pin = 'a'.repeat(40);
-  const later = 'b'.repeat(40);
-  const reh = (id: string, seq: number, result: string, closed: string, covers: string[]): GateWorkItem =>
-    ({ id, seq, status: 'done', attrs: { rehearsal: { result, branch: 'main', closed_at: closed, repos: { app: { commit: covers[0], result, covers } } } } });
-  const fails = (inp: GateInputs) => evaluateReleaseGate(inp).items.filter((i) => !i.ok).map((i) => i.id);
-  // the branch rehearses, but its only rehearsal is red: refused
-  const red = evaluateReleaseGate(world({ rehearsals: [reh('wi_h1', 1, 'red', '2026-12-07T11:00:00Z', [pin])] }));
-  assert.deepEqual(red.items.filter((i) => !i.ok).map((i) => i.id), ['2']);
-  assert.match(red.items[1]!.details.join('\n'), /^PF-RELEASE-REHEARSAL_NOT_GREEN：main 最近一次演练 wi_h1/);
-  // green, but on a later head whose history back to its last release-path change does not reach the pin: refused
-  assert.deepEqual(fails(world({ rehearsals: [reh('wi_h2', 2, 'green', '2026-12-07T11:00:00Z', [later])] })), ['2']);
-  // green and covering the pin: passes, and the report names the rehearsal
-  const ok = evaluateReleaseGate(world({ rehearsals: [reh('wi_h1', 1, 'red', '2026-12-07T09:00:00Z', [pin]), reh('wi_h2', 2, 'green', '2026-12-07T11:00:00Z', [later, pin])] }));
-  assert.equal(ok.pass, true, JSON.stringify(ok.items));
-  assert.match(renderGateSection(ok, '2026-12-07T12:00:00Z'), /\n演练：wi_h2（green，2026-12-07T11:00:00Z）覆盖发版提交。/);
-  // a branch with no rehearsal record requires none, and says so
-  const none = evaluateReleaseGate(world());
-  assert.equal(none.pass, true);
-  assert.equal(none.rehearsal?.required, false);
-  assert.match(renderGateSection(none, '2026-12-07T12:00:00Z'), /\n演练：main 上没有演练记录，不要求演练。/);
-  // no green batch: the rehearsal is not judged against anything
-  assert.equal(evaluateReleaseGate(world({ batches: [] })).rehearsal, null);
 });
 
 test('release gate: the section reads as a report', { timeout: 10_000 }, () => {

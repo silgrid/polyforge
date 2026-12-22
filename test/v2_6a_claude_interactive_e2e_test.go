@@ -42,7 +42,7 @@ func checkClaudeTeardown(t *testing.T, capDir string, spawns []map[string]any) {
 func TestClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
 	inst := newV1Install(t)
 	d, _ := boundaryStation(t, inst, w159Project)
-	wi := inst.newWI(t, "interactive dispatch", envelopeMicro(), nil)
+	wi := inst.newWI(t, "interactive dispatch", envelopeVehicle(), nil)
 	capDir := boundarySubmit(t, d, wi)
 	boundaryDone(t, d, wi, capDir)
 	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")

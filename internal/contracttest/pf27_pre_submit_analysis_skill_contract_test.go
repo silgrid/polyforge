@@ -13,7 +13,7 @@ package test
 // defined once (submit.md) and referenced by the filing, execute-intent
 // and task fragments; the boundary against grilling and the pre-submit
 // confirmation rule live there too; the acceptance item's writing names
-// its proof command and run directory; the Down-lane check names no
+// its proof command and run directory; the Size and risk section names no
 // specific project's components; commands.md documents the flags, the
 // marks and the confirm command.
 
@@ -119,8 +119,8 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 		}
 	}
 
-	// verbs/file.md: the acceptance item names its proof; the Down-lane
-	// check names no specific project's components; the filing side
+	// verbs/file.md: the acceptance item names its proof; the Size and risk
+	// section names no specific project's components; the filing side
 	// references the mechanism without restating it.
 	fileRel := filepath.Join("skills", "polyforge", "verbs", "file.md")
 	file := pf27Read(t, fileRel)
@@ -145,10 +145,10 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 		}
 	}
 	if strings.Contains(fileFlat, "driver/daemon core") {
-		t.Errorf("%s still names a specific project's components in the Down-lane check's risk surface (AC8)", fileRel)
+		t.Errorf("%s still names a specific project's components in the Size and risk section's risk surface (AC8)", fileRel)
 	}
 	if !strings.Contains(fileFlat, "core runtime parts") {
-		t.Errorf("%s's Down-lane check must describe the risk surface project-independently as the project's core runtime parts (AC8)", fileRel)
+		t.Errorf("%s's Size and risk section must describe the risk surface project-independently as the project's core runtime parts (AC8)", fileRel)
 	}
 	pre := pf27Section(file, "### Pre-submit analysis")
 	for _, want := range []string{"`## 分析`", "免分析", "defined once in `verbs/submit.md`", "the daemon schedules"} {

@@ -116,7 +116,7 @@ async function mock(page: Page, options: {
   /** A host with no installed lane and a workspace with no local one: the form says where a lane comes from. */
   noLanes?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
-  /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI, or filed without a lane for its analysis to suggest one (micro). */
+  /** A work item wi_291 waiting on a person's answers (needs_owner), started by a person or an AI, or filed without a lane for its analysis to suggest one (epic). */
   /** `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without approval. */
   prep?: 'human' | 'ai' | 'butler' | 'butler-claim' | 'suggest';
   /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
@@ -142,7 +142,7 @@ async function mock(page: Page, options: {
     ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
       updatedAt: at, prepAsks: [{ trigger: '改变产品行为', text: '遥测默认开还是关？推荐：关' }],
       // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and attrs.claim_for).
-      ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'micro' }
+      ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'epic' }
         : { bundle_name: 'develop', source: options.prep === 'butler-claim' ? 'butler' : options.prep,
           ...(options.prep === 'ai' || options.prep === 'butler' ? { approval: true } : {}) }) }] : []),
     ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
@@ -253,7 +253,7 @@ async function mock(page: Page, options: {
     if (pathname === '/api/lanes') {
       if (options.workflowsFail) return send({ error: 'pf 不可用。' }, 503);
       return send({ lanes: options.noLanes ? [] : [
-        ...['develop', 'epic', 'integrate', 'micro', 'release'].map(name => ({ name, source: 'factory', version: 1 })),
+        ...['develop', 'epic', 'integrate', 'release'].map(name => ({ name, source: 'factory', version: 1 })),
         ...['docs-review', 'nope'].map(name => ({ name, source: 'workspace', version: 1 })),
         { name: 'not-installed', source: 'registry', version: 1 },
       ] });
@@ -852,12 +852,12 @@ test('建工单：标题与目标必填，默认选中 develop，可改选登记
   // name shadows is not offered: it never runs).
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('develop');
-  await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议', 'develop · 已安装', 'epic · 已安装', 'integrate · 已安装', 'micro · 已安装',
+  await expect(lane.locator('option')).toHaveText(['不执行，只登记', '由分析建议', 'develop · 已安装', 'epic · 已安装', 'integrate · 已安装',
     'release · 已安装', 'docs-review · 本地', 'nope · 本地']);
   expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['工作流']);
   await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
   // An installed lane runs on this host: no hint; a local one says it runs only where the workspace is mapped.
-  await lane.selectOption('micro');
+  await lane.selectOption('epic');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await lane.selectOption('docs-review');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toBeVisible();
@@ -888,11 +888,11 @@ test('建工单：标题与目标必填，默认选中 develop，可改选登记
 });
 
 test('建工单：默认选中项目绑定的工作流，改选「不执行，只登记」后建票不带 bundle', async ({ page }) => {
-  const { created } = await mock(page, { create: 'ok', projectSettings: { 'public.polyforge': { default_workflow: 'micro' } } });
+  const { created } = await mock(page, { create: 'ok', projectSettings: { 'public.polyforge': { default_workflow: 'epic' } } });
   await page.goto(url);
   const dialog = await openCreate(page);
   const lane = dialog.getByRole('combobox', { name: '工作流' });
-  await expect(lane).toHaveValue('micro');
+  await expect(lane).toHaveValue('epic');
   await expect(dialog.getByRole('button', { name: '加入队列' })).toBeDisabled();
   await lane.selectOption('');
   await expect(dialog.getByRole('button', { name: '加入队列' })).toHaveCount(0);
@@ -906,7 +906,7 @@ test('建工单：默认选中项目绑定的工作流，改选「不执行，�
 test('建工单：切换项目按新项目重新取默认工作流，迟到的旧项目设置不覆盖', async ({ page }) => {
   const gate = Promise.withResolvers<void>();
   const { requests } = await mock(page, { create: 'ok',
-    projectSettings: { 'public.polyforge': { default_workflow: 'micro' }, 'lab.sandbox': { default_workflow: 'integrate' } },
+    projectSettings: { 'public.polyforge': { default_workflow: 'epic' }, 'lab.sandbox': { default_workflow: 'integrate' } },
     settingsGates: { 'public.polyforge': gate.promise } });
   await page.goto(url);
   const dialog = await openCreate(page);
@@ -925,7 +925,7 @@ test('建工单：提交中迟到的项目设置不改表单，失败后再点�
   const settingsGate = Promise.withResolvers<void>();
   const createGate = Promise.withResolvers<void>();
   const { created, requests } = await mock(page, { create: 'refused', refuseRegister: true, createGates: [createGate.promise],
-    projectSettings: { 'public.polyforge': { default_workflow: 'micro' } }, settingsGates: { 'public.polyforge': settingsGate.promise } });
+    projectSettings: { 'public.polyforge': { default_workflow: 'epic' } }, settingsGates: { 'public.polyforge': settingsGate.promise } });
   await page.goto(url);
   const dialog = await openCreate(page);
   const lane = dialog.getByRole('combobox', { name: '工作流' });
@@ -948,7 +948,7 @@ test('建工单：提交中迟到的项目设置不改表单，失败后再点�
 test('建工单：用户手动选过工作流后，迟到的项目设置不覆盖选择', async ({ page }) => {
   const gate = Promise.withResolvers<void>();
   const { created, requests } = await mock(page, { create: 'ok',
-    projectSettings: { 'public.polyforge': { default_workflow: 'micro' } }, settingsGates: { 'public.polyforge': gate.promise } });
+    projectSettings: { 'public.polyforge': { default_workflow: 'epic' } }, settingsGates: { 'public.polyforge': gate.promise } });
   await page.goto(url);
   const dialog = await openCreate(page);
   const lane = dialog.getByRole('combobox', { name: '工作流' });
@@ -1072,11 +1072,11 @@ test('建工单可选「由分析建议」：不带车道建票并请分析建�
   await expect(dialog).toBeHidden();
   expect(created).toEqual([{ workspace: home, profile: 'public', project: 'polyforge', goal: '修一个按钮', content: '按钮点了没反应。', suggest: true }]);
   await list(page).getByRole('button', { name: /#291/ }).click();
-  await expect(detail(page).locator('.work-fields')).toContainText('分析建议 micro，待确认');
+  await expect(detail(page).locator('.work-fields')).toContainText('分析建议 epic，待确认');
   const box = detail(page).getByRole('group', { name: '待人回答' });
   const choice = box.getByRole('combobox', { name: '工作流' });
-  await expect(choice).toHaveValue('micro');
-  await expect(choice.locator('option', { hasText: 'micro（分析建议）' })).toHaveCount(1);
+  await expect(choice).toHaveValue('epic');
+  await expect(choice.locator('option', { hasText: 'epic（分析建议）' })).toHaveCount(1);
   await choice.selectOption('develop');
   await box.getByRole('button', { name: '绑定工作流并放行' }).click();
   await expect(page.getByText('已绑定工作流 develop 并放行，工单转为就绪')).toBeVisible();

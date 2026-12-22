@@ -249,13 +249,10 @@ type v1Install struct {
 	pfPath      string
 	fakepiPath  string
 
-	// microMaxRewinds, when set, replaces micro's max_rewinds in the
-	// daemons' workflows copy: the gate-fail ladder scenario (TestV1S07)
-	// runs a multi-rewind ladder micro's shipped budget (2) cannot reach.
-	microMaxRewinds int
-	// keepDeliver keeps the delivery bundles' `deliver` step in the
-	// daemons' workflows copy (stripped by default: see workflowsPath).
-	keepDeliver bool
+	// vehicleMaxRework, when set, replaces the vehicle lane's max_rework in
+	// the daemons' workflows copy: the gate-fail ladder scenario (TestV1S07)
+	// runs a multi-rewind ladder the vehicle lane's default budget (2) cannot reach.
+	vehicleMaxRework int
 	// keepWrap keeps the lanes' wrap step in the daemons' workflows copy
 	// (stripped by default: see workflowsPath).
 	keepWrap   bool
@@ -629,12 +626,11 @@ func (u *v1Install) pfExit(t *testing.T, wantExit int, sock string, args ...stri
 	return stdout.String()
 }
 
-// vehicleLane is the shipped lane the suite's lane-independent scenarios
-// run on: micro, whose deliver step workflowsPath strips by
-// default — `fix` (the first agent step) then the `review` gate, whose FAIL
-// rewinds to fix. Scenarios about delivery or the develop lane name their
-// lane themselves.
-const vehicleLane = "micro"
+// vehicleLane is the fixture lane the suite's lane-independent scenarios
+// run on: `fix` (the first agent step) then the `review` gate, whose FAIL
+// rewinds to fix, written by writeVehicle into the daemons' workflows copy.
+// Scenarios about delivery or the develop lane name their lane themselves.
+const vehicleLane = "vehicle"
 
 // v1AcceptanceContent is the content the harness's creators give an
 // execution ticket: an acceptance section with one criterion and an
@@ -1853,10 +1849,10 @@ func releaseHold(t *testing.T, dir string) {
 	}
 }
 
-// envelopeMicro is the canonical plan of the vehicle lane (micro, its
-// deliver step stripped): one envelope action per workflow step in
-// declaration order. The Nth envelope action fires for spawn ordinal N.
-func envelopeMicro() []map[string]any {
+// envelopeVehicle is the canonical plan of the vehicle lane: one envelope
+// action per workflow step in declaration order. The Nth envelope action
+// fires for spawn ordinal N.
+func envelopeVehicle() []map[string]any {
 	return []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "outcome": "completed"},

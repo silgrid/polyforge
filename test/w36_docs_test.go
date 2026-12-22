@@ -56,7 +56,7 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 		"only a merge commit lands a change",
 		"**Rebase and merge** and **Squash and merge** fail the verified second-parent check",
 		"A confirmed human merge, like an automatic one, is `landed` and enters the next integration batch",
-		"`published`; an open PR never enters an integration batch", "For micro and other lanes",
+		"`published`; an open PR never enters an integration batch", "For other", "lanes, consult the frozen lane's instructions and step IDs",
 	)
 	need("docs/concepts.md", w254Read(t, "docs/concepts.md"),
 		"Automatic merge lands the verified head and enters the next integration batch",

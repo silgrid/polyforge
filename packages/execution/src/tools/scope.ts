@@ -81,7 +81,7 @@ export function planDeclarations(body: string, diagnostics: string[]) {
       case 'fast_gate': case 'full_command': case 'scoped_command': case 'go_harness': case 'forced_full':
       case 'exclude': case 'module_root': case 'group': break;
       default:
-        if (!/^(?:component|epic_(?:files|units|components)|env_(?:tool|umask)|host_requires|micro_(?:check|path)|handoff_(?:rule|rule_off|check|exempt)|golden_path|relax_path|test_glob|not_runnable_rule|base_setup|runner|rerun|full_parallel)$/.test(key)) {
+        if (!/^(?:component|epic_(?:files|units|components)|env_(?:tool|umask)|host_requires|handoff_(?:rule|rule_off|check|exempt)|golden_path|relax_path|test_glob|not_runnable_rule|base_setup|runner|rerun|full_parallel)$/.test(key)) {
           diagnostics.push(`conf ignores unknown key ${key}`);
         }
         return true;

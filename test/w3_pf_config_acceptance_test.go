@@ -437,7 +437,7 @@ for(const path of ['/config/check','/config/reload']) {
  });});req.end('{}');
 }`
 	probe := "node -e " + shellQuote(script)
-	plan := envelopeMicro()
+	plan := envelopeVehicle()
 	plan[0]["run"] = []string{probe}
 	wi := inst.newWI(t, "step checks configuration access", plan, nil)
 	dir := submitSessionPlan(t, d, wi)
@@ -507,7 +507,7 @@ func w3ReloadDaemon(t *testing.T, inst *v1Install, ws string) *w113Daemon {
 
 func w3Unmapped(t *testing.T, inst *v1Install, d *w113Daemon, project string) {
 	t.Helper()
-	wi := w113SessionWI(t, inst, project, "unmapped placement", envelopeMicro())
+	wi := w113SessionWI(t, inst, project, "unmapped placement", envelopeVehicle())
 	out, code := w3PF(t, inst, w113Env{config: d.config, socket: d.sock}, "", "submit", wi)
 	if code == 0 || !strings.Contains(out, "DAEMON-412") || !strings.Contains(out, project) {
 		t.Fatalf("unmapped ticket: exit %d %q", code, out)
@@ -525,7 +525,7 @@ func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	pid := d.cmd.Process.Pid
 	claim := func(project, goal string) {
 		t.Helper()
-		wi := w113SessionWI(t, inst, project, goal, envelopeMicro())
+		wi := w113SessionWI(t, inst, project, goal, envelopeVehicle())
 		d.pfWant(inst, -1, "submit", wi)
 		dir := w113RunDir(d, wi)
 		waitUntil(t, 90*time.Second, "run never opened for "+wi, func() bool { return boundaryStatus(t, dir) != "" })

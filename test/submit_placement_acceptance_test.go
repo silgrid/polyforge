@@ -61,7 +61,7 @@ func placementInstall(t *testing.T) *v1Install {
 	})
 }
 
-// placementNewWI files one vehicle-lane (micro) execution ticket in the e2e project and
+// placementNewWI files one vehicle-lane execution ticket in the e2e project and
 // scripts its agent with the canonical envelope plan; inventory, when
 // non-nil, is the work item's frozen repo_inventory.
 func placementNewWI(t *testing.T, inst *v1Install, goal string, inventory json.RawMessage) string {
@@ -83,7 +83,7 @@ func placementNewWI(t *testing.T, inst *v1Install, goal string, inventory json.R
 	if err := json.Unmarshal(raw, &wi); err != nil {
 		t.Fatalf("placement: create work item answer: %v (%s)", err, raw)
 	}
-	inst.setPlan(t, wi.ID, envelopeMicro())
+	inst.setPlan(t, wi.ID, envelopeVehicle())
 	prepareSessionPlan(t, inst, wi.ID)
 	inst.trackWI(wi.ID)
 	return wi.ID

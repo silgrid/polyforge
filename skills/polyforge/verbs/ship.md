@@ -1,8 +1,8 @@
 # Delivery — the workflow's publish and merge tools
 
 The chat session does not push or merge. Inspect the ticket and the
-frozen `LANE.md`. Develop verifies the synchronized head; micro checks
-its documentation evidence. The butler checks evidence before publish
+frozen `LANE.md`. Develop verifies the synchronized head; `epic` and
+`integrate` run their own steps. The butler checks evidence before publish
 and merge, repeating sync and verification if the target moves.
 
 1. Publish pushes the verified branch (fast-forward only) and opens or

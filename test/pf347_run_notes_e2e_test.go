@@ -3,7 +3,7 @@ package test
 // carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, apps/station/src/engine/connect.ts, packages/execution/src/guard/*, internal/aihub/core/notes.go, internal/aihub/server/notes.go
 
 // pf347_run_notes_e2e_test.go — run notes end to end: a real aihub and a
-// real station, a micro-lane work item whose fix step records two notes
+// real station, a vehicle-lane work item whose fix step records two notes
 // with `pf step note` (fakepi runs them as scripted commands). The notes
 // land on the step's own work item, stamped by the station with the
 // dispatch and the session's machine; the wrapped seal marks the open ones

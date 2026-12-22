@@ -241,7 +241,7 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	original := showInstalled(t, d, vehicleLane)
 	develop := showInstalled(t, d, "develop")
 	run := func(goal, lane string, pin api.LanePin) string {
-		wi := fileLaneWork(t, d, goal, lane, envelopeMicro())
+		wi := fileLaneWork(t, d, goal, lane, envelopeVehicle())
 		d.pf(t, "submit", wi)
 		inst.waitWIStatus(t, wi, "done", 180*time.Second)
 		checkLaneRun(t, d, wi, pin, "fix", "review")
@@ -283,10 +283,10 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 
 	// The old run's snapshot and old pinned lanes remain recoverable from the content library.
 	checkLaneRun(t, d, first, original.Pin, "fix", "review")
-	oldMicroDir := filepath.Join(t.TempDir(), "old-micro")
+	oldVehicleDir := filepath.Join(t.TempDir(), "old-vehicle")
 	oldDevelopDir := filepath.Join(t.TempDir(), "old-develop")
 	specs, err := json.Marshal([]map[string]any{
-		{"lane": vehicleLane, "pin": original.Pin, "dest": oldMicroDir},
+		{"lane": vehicleLane, "pin": original.Pin, "dest": oldVehicleDir},
 		{"lane": "develop", "pin": develop.Pin, "dest": oldDevelopDir},
 	})
 	if err != nil {
@@ -301,7 +301,7 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 			if (out.pin.hash !== spec.pin.hash) throw new Error('pinned snapshot changed hash: ' + spec.lane);
 		}
 	`, factory, d.workspace, string(specs))
-	if got := dirLaneHash(t, oldMicroDir); got != original.Pin.Hash {
+	if got := dirLaneHash(t, oldVehicleDir); got != original.Pin.Hash {
 		t.Fatalf("old factory pin restored %s, want %s", got, original.Pin.Hash)
 	}
 	if got := dirLaneHash(t, oldDevelopDir); got != develop.Pin.Hash {
@@ -352,14 +352,14 @@ func TestKill9FactorySyncMidway(t *testing.T) {
 	d := newSessionDaemon(t, inst, optEnv(crashpoint.EnvVar+"=lane.briefs-published"))
 	d.start()
 	beforeDevelop := showInstalled(t, d, "develop")
-	beforeMicro := showInstalled(t, d, vehicleLane)
+	beforeVehicle := showInstalled(t, d, vehicleLane)
 	d.stop()
 	factory := inst.workflowsPath()
 	appendTo(t, filepath.Join(factory, vehicleLane, "LANE.md"), "# release b\n")
 	appendTo(t, filepath.Join(factory, "develop", "LANE.md"), "# release b\n")
 	appendTo(t, filepath.Join(factory, "_shared", "steps", "review.md"), "\n<!-- release b -->\n")
 	d = restartSameDaemon(t, d, "upgraded.log")
-	if got := showInstalled(t, d, vehicleLane).Pin; got != beforeMicro.Pin {
+	if got := showInstalled(t, d, vehicleLane).Pin; got != beforeVehicle.Pin {
 		t.Fatalf("restart without explicit update changed installed %s", vehicleLane)
 	}
 	nodeScript(t, "", `
@@ -373,14 +373,14 @@ func TestKill9FactorySyncMidway(t *testing.T) {
 		}
 	`, factory, d.workspace, vehicleLane, "develop")
 	want := showInstalled(t, d, vehicleLane).Pin
-	if want == beforeMicro.Pin {
+	if want == beforeVehicle.Pin {
 		t.Fatal("explicit update did not install the new lane content")
 	}
 	upgradedDevelop := showInstalled(t, d, "develop")
 	if upgradedDevelop.Pin == beforeDevelop.Pin || !strings.Contains(upgradedDevelop.Files["_shared/steps/review.md"], "release b") {
 		t.Fatal("explicit update did not carry the upgraded shared brief")
 	}
-	wi := fileLaneWork(t, d, "a work item after the interrupted upgrade", vehicleLane, envelopeMicro())
+	wi := fileLaneWork(t, d, "a work item after the interrupted upgrade", vehicleLane, envelopeVehicle())
 	dir := filepath.Join(laneCapsule(d, wi), "lane")
 	d.pf(t, "submit", wi)
 	waitUntil(t, 90*time.Second, "claim briefs to reach the capsule", func() bool {

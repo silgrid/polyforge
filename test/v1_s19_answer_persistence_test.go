@@ -10,7 +10,7 @@ import (
 
 func TestFinalOutcomeReplayedAfterDaemonCrash(t *testing.T) {
 	inst := newV1Install(t)
-	wi := inst.newWI(t, "the terminal outcome replayed after a crash", envelopeMicro(), nil)
+	wi := inst.newWI(t, "the terminal outcome replayed after a crash", envelopeVehicle(), nil)
 	t.Cleanup(func() { killOrphans(wi) })
 	d := newSessionDaemon(t, inst)
 	dir := submitSessionPlan(t, d, wi)

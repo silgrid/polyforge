@@ -15,8 +15,8 @@ func (u *v1Install) workflowsPath() string {
 			if err := os.RemoveAll(filepath.Join(dir, u.withoutLane)); err != nil {
 				u.t.Fatal(err)
 			}
-		} else if !u.keepDeliver {
-			writeVehicle(u.t, dir, u.microMaxRewinds, u.keepWrap, false)
+		} else {
+			writeVehicle(u.t, dir, u.vehicleMaxRework, u.keepWrap, false)
 		}
 		u.strippedWF = dir
 	}
@@ -27,6 +27,9 @@ func (u *v1Install) workflowsPath() string {
 func writeVehicle(t testing.TB, root string, limit int, wrap, merge bool) {
 	t.Helper()
 	dir := filepath.Join(root, vehicleLane)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if limit == 0 {
 		limit = 2
 	}
@@ -69,8 +72,8 @@ func TestFixtureLaneCopiesValidate(t *testing.T) {
 			validateLane(t, filepath.Join(dir, e.Name()), "")
 		}
 	}
-	if count != 6 {
-		t.Fatalf("found %d lanes, want six", count)
+	if count != 5 {
+		t.Fatalf("found %d lanes, want five", count)
 	}
 }
 func copyWorkflowsTrees(t testing.TB, rewrite func([]byte) []byte, trees ...string) string {

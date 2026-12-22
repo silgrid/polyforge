@@ -120,7 +120,7 @@ func TestButlerHandbookFormat(t *testing.T) {
 		// every workspace's butler loads this text: no product component, no
 		// built-in lane, no ticket reference and no dated ruling
 		lower := strings.ToLower(doc)
-		for _, w := range []string{"polyforge", "aihub", "pi-web", "pi web", "webui", "pf-core", "pf-cli", "pf-station", "pf-engine", "workstation", "develop", "integrate", "rehearse", "micro", "epic"} {
+		for _, w := range []string{"polyforge", "aihub", "pi-web", "pi web", "webui", "pf-core", "pf-cli", "pf-station", "pf-engine", "workstation", "develop", "integrate", "epic"} {
 			if strings.Contains(lower, w) {
 				t.Errorf("%s names %q: the handbook is project-neutral", path, w)
 			}

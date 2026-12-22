@@ -36,7 +36,7 @@ func workflowsJSON(t *testing.T, verb, dir string, want int, target any) {
 }
 
 func TestConformanceWorkflowShow(t *testing.T) {
-	for _, lane := range []string{"develop", "epic", "integrate", "micro", "rehearse", "release"} {
+	for _, lane := range []string{"develop", "epic", "integrate", "release"} {
 		t.Run(lane, func(t *testing.T) {
 			dir := filepath.Join(v1Root(t), "workflows", lane)
 			var got struct {

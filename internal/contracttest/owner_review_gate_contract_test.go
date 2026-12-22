@@ -30,9 +30,7 @@ func TestOwnerReviewDocsNameTheGate(t *testing.T) {
 }
 
 // the routing skill keeps the deliver question human-only, so a session
-// agent never answers the owner-review question in the owner's place (the
-// micro resolved-conflict question went with micro's daemon sync, workflow
-// contract 2)
+// agent never answers the owner-review question in the owner's place
 func TestOwnerReviewQuestionIsHumanOnlyInTheSkill(t *testing.T) {
 	skill := ownerReviewFlat(w149CarrierRead(t, "skills/polyforge/SKILL.md"))
 	if !strings.Contains(skill, "never resolve the publish step's owner-review park yourself: it is human-only") {

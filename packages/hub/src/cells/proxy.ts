@@ -81,7 +81,7 @@ function createFields(body: Uint8Array): Record<string, GoRawJSON> | null {
 /**
  * stampCreateSource: for a work-item create through the proxy — a pf CLI process, a session agent's or a script's —
  * the body with source "ai", or "butler" when it says so (pf running as the butler), forwarded signed so AIHub takes
- * the stamp; null for any other request. The butler stamp only spares its batch, rehearsal and fix tickets a
+ * the stamp; null for any other request. The butler stamp only spares its batch and fix tickets a
  * person's approval and lets them file ready. The page files human in-process; a body that is not one JSON
  * object is forwarded as it is, for AIHub's own refusal.
  */

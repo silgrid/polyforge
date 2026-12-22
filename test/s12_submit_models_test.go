@@ -33,7 +33,7 @@ func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	}
 
 	// an ordinary submit of another WI is unaffected: the yaml chain governs.
-	wi2 := w113NewWI(t, inst, "e2e", "s12 plain submit keeps yaml", envelopeMicro())
+	wi2 := w113NewWI(t, inst, "e2e", "s12 plain submit keeps yaml", envelopeVehicle())
 	cap2 := submitModelPlan(t, d, wi2)
 	waitModelRun(t, cap2, "done", "", 240*time.Second)
 	inst.waitWIStatus(t, wi2, "done", 90*time.Second)
@@ -46,7 +46,7 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
-	wi := w113NewWI(t, inst, "e2e", "s12 bad models", envelopeMicro())
+	wi := w113NewWI(t, inst, "e2e", "s12 bad models", envelopeVehicle())
 	for _, bad := range []string{"pi:a,,pi:b", "pi:a,pi:a", ",", "codex:a", "claude:"} {
 		out := d.pfWant(inst, 1, "submit", wi, "--models", bad)
 		if !strings.Contains(out, "--models") {
