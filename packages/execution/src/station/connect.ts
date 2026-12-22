@@ -575,14 +575,17 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   function statusJobs(): cli.StatusJob[] {
     // A butler waiting on a reply retains its session, not an execution job.
-    const jobs = activityRows().filter(job => job.state !== 'paused' || ownerPaused(guard, guard.get(job.wi)));
-    return [...jobs.map(job => {
-      const id = guard.get(job.wi).session;
+    const jobs = activityRows().flatMap(job => {
+      const run = guard.get(job.wi);
+      if (job.state === 'paused' && !ownerPaused(guard, run)) return [];
+      const id = run.session;
       const progress = id && sessions.progress(id);
-      return { work_item_id: job.wi, status: job.state, candidate: job.model,
+      const slug = typeof run.lane.slug === 'string' ? run.lane.slug : undefined;
+      return [{ work_item_id: job.wi, ...(slug && { slug }), status: job.state, candidate: job.model,
         session_fingerprint: job.state === 'paused' ? pausedFingerprints.get(job.wi) : undefined,
-        ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) };
-    }),
+        ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) }];
+    });
+    return [...jobs,
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
   async function recheck() {
