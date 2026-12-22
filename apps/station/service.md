@@ -26,7 +26,7 @@ The page cannot choose another sender; the same mailbox acknowledges socket
 and HTTP calls. User conversations keep their original team-message routes.
 The station wires every mailbox path to the session service: `admitMail` uses the
 session admission point (resuming a stopped ordinary session with its interactive
-profile, attaching a bound butler, validating an active Step dispatch) and
+profile, attaching a bound butler, waking a sleeping Step for a letter from its ticket) and
 `onAvailable` retries deferred pending mail (including the runtime's real steer-ready
 signal); `echoed` and `validateReply` check history and source dispatch. Mailbox
 events are `msg.received`, `msg.status` and `msg.ack`; buffered Step mail passes
@@ -50,7 +50,7 @@ host-user-only pages `GET|POST /api/local-messages`, `POST /api/local-messages/r
 `GET /api/local-messages/status`, `GET /api/local-agents` and
 `GET /api/local-agents/show`. Every call resolves one actor from the verified
 dispatch (local CLI user, active interactive session marker, bound Step
-round/session or bound butler row/generation) before touching the directory or
+session or bound butler row/generation) before touching the directory or
 mailbox; task tokens, stale markers and cross-project selectors are refused.
 Pages list local agents and the human inbox, send or reply by unique agent
 address and show delivery state; they never need an AIHub login or a selected

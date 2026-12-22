@@ -68,8 +68,7 @@ to owner, other butlers and its project's sessions and read/ack only its own box
 ticket butler (`{kind:'butler', wi}`) reads/acknowledges only its own ticket's mail in
 the logical box, and mail it sends to the logical box resolves to the project butler
 instead of itself. A step (`{kind:'step', session:id}`) sends from its fixed member
-address (or concrete session) to the same ticket's members, its ticket butler or its
-project butler, and reads/acks only its own fixed mailbox. A fixed ticket-butler
+address to agents of its project or to its butler, and reads only its own mailbox. A fixed ticket-butler
 address routes to the current session (or logical box) and keeps the generation
 migration path; a ticket butler sending from its fixed address still reads its
 concrete session box.
@@ -100,7 +99,8 @@ address, role, channel, optional member key/title, workspace, harness, model,
 state and internal scope/dispatch/generation; the default channel contains
 recoverable ordinary sessions only, while ticket channels are keyed by Cell,
 project, work item and the Guard ledger `run.opened` or settings-bearing
-reclaim anchor. Step members are fixed by `step+round+session`; project and ticket butlers by
+reclaim anchor. Every session step of an open run is listed under its fixed address, with its current
+session and round (`0` before a formal dispatch); project and ticket butlers by
 their bound generation keyed by Cell, project and ticket (`wi`), so a ticket
 channel names its ticket butler while the project butler stays listed beside it. `resolve(actor, selector)` returns a unique member,
 all candidates when ambiguous, or an unavailable reason, including

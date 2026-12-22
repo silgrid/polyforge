@@ -244,8 +244,8 @@ merge from a green-looking paragraph.
 `pf run start <wi>` claims and snapshots. Read `pf run show <wi>` for the
 current step and round, settings, recent results and open questions.
 `pf agent start --role step <wi> <step> [--context TEXT] [--resume] [--harness H --model M [--effort E]]` starts or
-promotes a step session asynchronously: an awake step is promoted in the same session (a
-different explicit model replaces it), `--resume` continues its previous session (a step
+promotes a step session asynchronously: an awake step is promoted in the same session (an
+explicit model replaces it), `--resume` continues its previous session (a step
 that never started opens a new one), and without `--resume` a step that has already replied
 and exited may open a new session. A resumed Step replays a formal owner answer before its
 brief. After a station restart, the Guard ledger's direct continuation of the

@@ -42,11 +42,12 @@ brief's address book; resumes, reworks and restarts keep it. Ordinary human
 mail uses `user:owner@localhost` and never the formal `owner` address;
 `--to owner` is the formal question path for the butler. An interactive Agent
 is attributed by its active Station session, not as the owner, and a stale
-marker is refused. A step sends from its fixed member address to same-ticket
-members, its ticket butler or its `butler` formal path; local Step/butler
-messages address visible agents of their project only (`pf msg send --to
-agent:…` or `--member … [--channel …]`), and `pf msg reply/status` plus
-`pf msg inbox --agent` stay inside their own local mailbox. Ordinary mail
+marker is refused. A step sends from its fixed member address to agents of
+its project or to its `butler` formal path; a letter to another ticket's member
+only queues and does not wake it. Local Step/butler messages address visible
+agents of their project only (`pf msg send --to agent:…` or `--member …
+[--channel …]`), and `pf msg reply/status` plus `pf msg inbox --agent` stay
+inside their own local mailbox. Ordinary mail
 between ticket members is not bound to a dispatch round and stays deliverable
 across session replacement. A letter from a same-ticket member or the ticket
 butler to a sleeping step wakes it; owner, other-ticket and project-butler mail

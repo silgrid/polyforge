@@ -291,7 +291,7 @@ command heavy. Each such command, not the whole session, occupies a slot.
   `tools/gate/groups.tsv` — the quick checks (`Q`, comment-lint and
   architecture lint and loc-report among them), Go units and fast checks
   (`G0`), dependency audit (`AU`), CLI replays (`G1`), Go acceptance (`G2`),
-  the guard crash matrix, nine real restarts and remaining kill -9 checks
+  the guard crash matrix, eleven real restarts and remaining kill -9 checks
   (`G3`), native recovery and compatibility (`G5`), production entry (`G6`),
   release verification, reachability and package units (`G8`), and scenario
   replay (`SC` for releases or changes to execution, the handbook or

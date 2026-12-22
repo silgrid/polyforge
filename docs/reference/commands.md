@@ -224,12 +224,7 @@ instead of landing. Otherwise merge the verified heads automatically;
 ticket, but the ticket stays active and only this moment is stopped: later mail still wakes
 members again, and letters already queued but undelivered when the stop happens are
 delivered and may wake their recipient immediately. Pause or park the ticket to keep
-members stopped. A letter from a same-ticket member or the ticket butler to a sleeping step
-wakes it; a woken step's `PF_ROUND` is `0`, its reply is not a conclusion, and only the step
-the ticket butler dispatches may hand off. `pf agent start --role step` on an awake step
-promotes the same session, `--resume` continues its previous session (a never-started step
-opens new), and the reserved step id `butler` names the ticket butler. Members' fixed
-addresses appear in `pf agent list` (not as extra rows on `pf run show`).
+members stopped. See [ticket members and wake-ups](workflow-contract.md#ticket-members-and-wake-ups).
 
 ## `pf override` — ticket settings and parameter sources
 
@@ -1081,8 +1076,8 @@ pf msg ack --id <id> [--reply <text>] [--project NAME]
 Address a fixed member (`agent:<uuid>@localhost` or a unique short prefix),
 a concrete session (`session:<id>`), a project butler (`butler:<project>`) or
 `owner`; `pf agent list` shows each ticket member's fixed address. A step sends
-from its fixed member address to same-ticket members, its ticket butler or its
-project butler, and reads/acks only its own fixed mailbox. Ordinary mail between
+from its fixed member address to agents of its project or to `butler`, and reads
+only its own mailbox. Ordinary mail between
 ticket members carries no round stamp: it is delivered across session replacement
 and round changes, and a letter from a same-ticket member or the ticket butler to
 a sleeping step wakes it (letters from the owner, other tickets or the project
