@@ -41,5 +41,8 @@ case $mode in
   *) echo 'usage: run-desktop-smoke.sh source|packaged CLIENT OUT' >&2; exit 2 ;;
 esac
 "$CLIENT_SMOKE_CERTUTIL" -H > /dev/null 2>&1 || true
-test -x node_modules/electron/dist/electron
+if [[ ! -x node_modules/electron/dist/electron ]]; then
+  echo "run-desktop-smoke.sh：缺少 Electron 可执行文件 $PWD/node_modules/electron/dist/electron（装依赖或运行 node node_modules/electron/install.js）" >&2
+  exit 1
+fi
 xvfb-run -a npm run test:desktop

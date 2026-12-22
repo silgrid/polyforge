@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plan, type Repo } from '@polyforge/execution';
+import { planDeclarations } from '../../src/tools/scope.ts';
 import { commit, save, world } from './world.ts';
+
+test('check_capability is a known key and ignores an audit-prefixed name like other check keys', () => {
+  const diagnostics: string[] = [];
+  const { conf } = planDeclarations('check_capability=release|cap-a\ncheck_capability=audit|cap-a\n', diagnostics);
+  assert.deepEqual(conf.all('check_capability'), ['release|cap-a']);
+  assert.deepEqual(diagnostics, ["conf ignores check_capability for 'audit'"]);
+});
 
 const header = { format: 1 as const, summary: 'planning', lane: 'work', steps: [{ id: 'work', run: 'session' as const, brief: 'work.md' }] };
 

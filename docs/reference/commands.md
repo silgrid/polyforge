@@ -1429,8 +1429,11 @@ pf step note --wi <id> --kind <…> --title "<one line>" [...]   # outside a ste
 pf step note list --wi <id>
 ```
 
-`pf step plan` lists verification commands without running them. Pass one
-executable and its arguments after `--` to `pf step run`. The step runs it
+`pf step plan` lists verification commands without running the planned
+commands. It probes the capabilities a selected `release_check` declares by
+running their check commands in the repository checkout; a check whose
+capabilities are missing is listed in `deferred` instead of `commands`. Pass
+one executable and its arguments after `--` to `pf step run`. The step runs it
 locally, in the named repository if `--repo` is set. Use `--heavy` to wait
 for a host slot. Output goes to `artifacts/runs/<id>.log`; the evidence
 row records the arguments, working directory, repository heads, exit code,

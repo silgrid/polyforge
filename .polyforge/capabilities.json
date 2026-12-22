@@ -5,6 +5,11 @@
       "id": "release-env",
       "label": "holds the release environment (the release config the release kit reads)",
       "check": "test -f \"${PF_RELEASE_CONFIG:-$HOME/.config/polyforge-release/release.env}\""
+    },
+    {
+      "id": "netns",
+      "label": "creates network and mount namespaces (unshare -n -m)",
+      "check": "unshare -n -m true"
     }
   ]
 }

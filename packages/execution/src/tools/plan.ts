@@ -1,6 +1,8 @@
 import { git as readGit } from '../taskrepo/index.ts';
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/contract/host';
+import { CapabilityCheckTimeoutMs, CheckEnvAllowlist, runCheck } from '@polyforge/hub/host';
 import { doc, planDeclarations, goScope, matches, sourceTests, suites, text, type Scope } from './scope.ts';
 import type { Repo, ToolInputs } from './index.ts';
 
@@ -20,11 +22,41 @@ function forced(stack: string, file: string) {
     python: /^(pyproject\.toml|requirements.*\.txt|setup\.py|setup\.cfg|pytest\.ini|tox\.ini|conftest\.py)$/, rust: /^(Cargo\.(lock|toml)|build\.rs|rust-toolchain.*)$/ };
   return triggers[stack]?.test(file) ?? false;
 }
-function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, allFiles: string[]) {
+type Deferred = { name: string; repo: string; missing: string[] };
+function capabilityHost(repo: Repo) {
+  let declared: Map<string, Capability> | null | undefined;
+  const env: Record<string, string> = {};
+  for (const name of CheckEnvAllowlist) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  const probes = new Map<string, Promise<boolean>>();
+  return {
+    declared() {
+      if (declared === undefined) {
+        const raw = text(repo.dir, CapabilitiesFile);
+        try { declared = raw ? new Map(parseCapabilities(raw).map(c => [c.id, c])) : null; }
+        catch { declared = null; }
+      }
+      return declared;
+    },
+    probe(cap: Capability) {
+      let result = probes.get(cap.id);
+      if (!result) {
+        result = runCheck(cap.check, repo.dir, env, CapabilityCheckTimeoutMs).then(a => a.code === 0);
+        probes.set(cap.id, result);
+      }
+      return result;
+    },
+  };
+}
+async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, allFiles: string[], capabilities: ReturnType<typeof capabilityHost>) {
   const { root, files, stack, conf, diagnostics, paths } = s;
   const commands: PlanCommand[] = [];
+  const hostCommands = new Set<PlanCommand>();
+  const deferred: Deferred[] = [];
   const counts = { fast: 0, full: 0, scoped: 0, supplement: 0 };
-  function add(phase: PlanCommand['phase'], script: string, id?: string) {
+  function add(phase: PlanCommand['phase'], script: string, id?: string, onHost = false) {
     const name = id || `${phase}-${++counts[phase]}`;
     if (commands.some(c => c.name === name)) throw new Error(`Duplicate check: ${name}`);
     if (name === 'audit') {
@@ -33,11 +65,21 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
     }
     const fields = (key: string) => conf.all(key).filter(v => v.startsWith(name + '|')).flatMap(v => v.slice(name.length + 1).split(','));
     const group = conf.all('group').find(v => v.split('|')[1] === name)?.split('|')[0];
-    commands.push({ name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
-      timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group });
+    const command: PlanCommand = { name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
+      timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group };
+    commands.push(command);
+    if (onHost) hostCommands.add(command);
   }
   const configured = { fast: [] as [string, string?][], full: [] as [string, string?][] };
-  const scoped: [string, string?][] = [];
+  const scoped: [string, string?, boolean?][] = [];
+  const releases = new Set<string>();
+  for (const [key, value] of conf.lines) {
+    if (key !== 'release_check') continue;
+    const m = /^([\w.-]+)\|([^|]+)\|(.+)$/.exec(value);
+    if (m && !m[2].split(',').some(g => !g)) releases.add(m[1]);
+  }
+  const declaredCaps = capabilities.declared();
+  const checkCaps = new Map<string, string[]>();
   for (const [key, value] of conf.lines) {
     let bad = !value;
     if (key === 'fast_gate' && value) configured.fast.push([value]);
@@ -50,7 +92,13 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
     if (key === 'scoped_command' || key === 'release_check') {
       const m = (key === 'release_check' ? /^([\w.-]+)\|([^|]+)\|(.+)$/ : /^()([^|]+)\|(.+)$/).exec(value);
       if (!m || m[2].split(',').some(g => !g)) bad = true;
-      else if (paths.some(p => m[2].split(',').some(g => matches(g, p)))) scoped.push([key === 'scoped_command' ? m[3].replace(/\$PF_CHANGE_BASE\b/g, repo.base) : m[3], m[1]]);
+      else if (paths.some(p => m[2].split(',').some(g => matches(g, p)))) scoped.push([key === 'scoped_command' ? m[3].replace(/\$PF_CHANGE_BASE\b/g, repo.base) : m[3], m[1], key === 'release_check']);
+    }
+    if (key === 'check_capability') {
+      const m = /^([\w.-]+)\|(.+)$/.exec(value);
+      const ids = m ? m[2].split(',') : [];
+      if (!m || !releases.has(m[1]) || checkCaps.has(m[1]) || !declaredCaps || !ids.every(id => declaredCaps.has(id))) bad = true;
+      else checkCaps.set(m[1], ids);
     }
     if (bad) { diagnostics.push(`invalid declaration: ${key}`); s.full = true; }
   }
@@ -78,7 +126,15 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
     if (!s.full && tier !== 'full') {
       for (const c of narrowed) add('scoped', c);
       if (extra) for (const c of extra.commands(extra.selected, true)) add('scoped', c);
-      for (const [cmd, id] of scoped) add('scoped', cmd, id);
+      for (const [cmd, id, onHost] of scoped) {
+        const required = onHost && id ? checkCaps.get(id) : undefined;
+        if (required?.length && declaredCaps) {
+          const missing: string[] = [];
+          for (const capId of required) if (!await capabilities.probe(declaredCaps.get(capId)!)) missing.push(capId);
+          if (missing.length) { deferred.push({ name: id!, repo: repo.name, missing }); continue; }
+        }
+        add('scoped', cmd, id, onHost);
+      }
     } else {
       const selected: string[] = [];
       if (!s.full && extra?.smoke.length && paths.length) {
@@ -116,13 +172,14 @@ function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, al
       }
     }
   }
-  if (commands.length && allFiles.includes('.polyforge/Dockerfile.verify')) {
+  const container = commands.filter(c => !hostCommands.has(c));
+  if (container.length && allFiles.includes('.polyforge/Dockerfile.verify')) {
     const tag = `pf-verify-${repo.name.toLowerCase()}`;
     const workdir = join('/repo', relative(repo.dir, root));
-    for (const cmd of commands) cmd.argv = ['docker', 'run', '--rm', '-v', `${repo.dir}:/repo`, '-w', workdir, tag, ...cmd.argv];
+    for (const cmd of container) cmd.argv = ['docker', 'run', '--rm', '-v', `${repo.dir}:/repo`, '-w', workdir, tag, ...cmd.argv];
     commands.unshift({ name: 'build', repo: repo.name, cwd: root, heavy: true, phase: 'fast', argv: ['docker', 'build', '-f', '.polyforge/Dockerfile.verify', '-t', tag, '.'] });
   }
-  return { commands, uncovered: extra?.uncovered ?? [] };
+  return { commands, uncovered: extra?.uncovered ?? [], deferred };
 }
 function supplement(repos: Repo[], dir: string, only?: string): PlanCommand[] {
   const raw = text(dir, 'artifacts/build/change-analysis.json');
@@ -153,8 +210,10 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
   const commands: PlanCommand[] = [];
   const diagnostics: string[] = [];
   const uncovered: Record<string, string[]> = {};
+  const deferred: Deferred[] = [];
   for (const repo of repos) {
     if (only && only !== repo.name) continue;
+    const capabilities = capabilityHost(repo);
     const git = async (...args: string[]) => (await readGit(repo.dir, ...args)).split('\0').filter(Boolean);
     const files = await git('ls-files', '-z', '--cached', '--others', '--exclude-standard');
     let paths: string[];
@@ -173,12 +232,13 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
       const scope = { root, conf, stack, paths: local(paths), files: local(files).filter(f => !/(^|\/)testdata\//.test(f)), full: full || invalid, diagnostics };
       if (prefix && !scope.paths.length && !checkCarries && tier !== 'full') continue;
       const allFiles = files.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length)).filter(f => !/(^|\/)node_modules\//.test(f));
-      const report = analyze(scope, repo, tier, audit, allFiles);
+      const report = await analyze(scope, repo, tier, audit, allFiles, capabilities);
       commands.push(...report.commands);
+      deferred.push(...report.deferred);
       uncovered[repo.name + (prefix ? '/' + prefix.slice(0, -1) : '')] = report.uncovered;
     }
   }
   if (checkCarries && diagnostics.some(d => /carries|suite_glob|e2e_/.test(d))) throw new Error(diagnostics.join('; '));
   if (tier !== 'fast') commands.push(...supplement(repos, dir, only));
-  return { commands, diagnostics, uncovered };
+  return { commands, diagnostics, uncovered, deferred };
 }
