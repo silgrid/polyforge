@@ -129,8 +129,61 @@ func (q *ticketQueue) enqueue(job func()) {
 
 var ticketTurns sync.Map
 
+func (d *driveEnv) recordButlerPrompt(role, message string) {
+	d.journal("butler_prompt", map[string]any{
+		"role": role, "wi": os.Getenv("PF_BUTLER_WI"), "bytes": len(message),
+		"sha256": promptDigest(message), "headings": promptHeadings(message), "text": message,
+	})
+	plans := os.Getenv("FAKEPI_PLANS")
+	if plans == "" {
+		return
+	}
+	for _, line := range strings.Split(message, "\n") {
+		rest, ok := strings.CutPrefix(line, "# ")
+		if !ok {
+			continue
+		}
+		wi, path, ok := strings.Cut(rest, " — ")
+		if !ok || !strings.HasSuffix(path, "/lane/LANE.md") {
+			continue
+		}
+		dir := filepath.Dir(filepath.Dir(strings.TrimPrefix(path, "开跑后读 ")))
+		_ = os.WriteFile(filepath.Join(plans, "lane-"+wi+".txt"), []byte(dir), 0o600)
+	}
+}
+
+func loadLaneDir(wi string) string {
+	plans := os.Getenv("FAKEPI_PLANS")
+	if plans == "" || wi == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(plans, "lane-"+wi+".txt"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+func acceptanceRounds(dir string) int {
+	raw, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var row struct {
+			Change struct{ Kind, Action string }
+		}
+		if json.Unmarshal([]byte(line), &row) == nil && row.Change.Kind == "decision" && row.Change.Action == "accept" {
+			n++
+		}
+	}
+	return n
+}
+
 func (d *driveEnv) projectPrompt(message string) {
 	emitUserMessage(message)
+	d.recordButlerPrompt("project", message)
 	var batch struct {
 		Project string
 		Events  []projectWake
@@ -185,6 +238,21 @@ func (e projectWake) playProject(d *driveEnv) error {
 		if r.Status != "active" || r.Awaiting != "acceptance" {
 			return nil
 		}
+		if script, _ := loadPlan(e.WI); script != nil && script.AcceptanceReworks > 0 {
+			if dir := loadLaneDir(e.WI); dir != "" && acceptanceRounds(dir) <= script.AcceptanceReworks {
+				target := "fix"
+				if steps := parseSteps(script.ProjectSteps); len(steps) > 0 {
+					target = steps[0].name
+				}
+				note := script.AcceptanceNote
+				if note == "" {
+					note = "验收退回：缺少交付物"
+				}
+				_, err := e.call("decide", "--rework", target, "--note", note, "--why", "acceptance: "+note,
+					"--expect", fmt.Sprintf("%s@%d", r.Step, r.Round))
+				return err
+			}
+		}
 		if _, err := e.call("wrap"); err != nil {
 			return err
 		}
@@ -203,6 +271,7 @@ func (e projectWake) playProject(d *driveEnv) error {
 
 func (d *driveEnv) ticketPrompt(message string) {
 	emitUserMessage(message)
+	d.recordButlerPrompt("ticket", message)
 	var batch struct {
 		Project string
 		Events  []projectWake
@@ -213,7 +282,18 @@ func (d *driveEnv) ticketPrompt(message string) {
 		}
 	}
 	if batch.Project != os.Getenv("PF_BUTLER_PROJECT") || batch.Events == nil {
-		// A direct letter into the ticket session is accepted by the session itself.
+		// An acceptance-rework note delivered straight into the ticket session resumes its workflow.
+		if wi := os.Getenv("PF_BUTLER_WI"); wi != "" {
+			dir := loadLaneDir(wi)
+			if script, _ := loadPlan(wi); dir != "" && script != nil && script.AcceptanceNote != "" && strings.Contains(message, script.AcceptanceNote) {
+				queue, _ := ticketTurns.LoadOrStore(wi, &ticketQueue{})
+				queue.(*ticketQueue).enqueue(func() {
+					if err := (projectWake{Kind: "note", WI: wi}).play(d, dir); err != nil {
+						d.journal("project_error", map[string]any{"wi": wi, "event": "note", "detail": err.Error()})
+					}
+				})
+			}
+		}
 		emitAssistantTurn(d, "已处理来信", "")
 		return
 	}
