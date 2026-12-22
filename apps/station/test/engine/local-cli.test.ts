@@ -48,9 +48,11 @@ test('real station host routes serve the local CLI directory and mailbox without
     projectOf: () => undefined,
     directory: () => ({ cell: 'default', mappings: [{ cell: 'default', workspace: root, projects: ['fixture'] }], executions: [
       { cell: 'default', project: 'fixture', wi: 'wi_1', status: 'active', step: 'work', round: 1, session: stepSession.id,
-        ledger: [{ seq: 1, change: { kind: 'run.opened' } }] },
+        ledger: [{ seq: 1, change: { kind: 'run.opened' } }],
+        members: { agents: { work: stepSession.id }, butler: ticketButlerSession.id, woken: {} } },
       { cell: 'default', project: 'fixture', wi: 'wi_2', status: 'active', step: 'work', round: 1, session: targetSession.id,
-        ledger: [{ seq: 1, change: { kind: 'run.opened' } }] },
+        ledger: [{ seq: 1, change: { kind: 'run.opened' } }],
+        members: { agents: { work: targetSession.id }, butler: ticketButlerSession.id, woken: {} } },
     ], butlers: [
       { cell: 'default', project: 'fixture', generation: 2, session: butlerSession.id, state: 'running', harness: 'pi' },
       { cell: 'default', project: 'fixture', generation: 1, wi: 'wi_1', session: ticketButlerSession.id, state: 'running', harness: 'pi' },
