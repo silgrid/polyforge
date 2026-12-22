@@ -369,14 +369,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       }
       return { session: sessionId, step, round: active.round };
     } catch (error) {
-      if (id && error instanceof Error && error.message === 'Stale step@round') {
-        const current = guard.get(wi);
-        if (current.status === 'active' && current.awaiting === 'session' && current.session && current.step === step &&
-            current.round === run.round + 1) {
-          if (id !== current.session) await close(id);
-          return { session: current.session, step, round: current.round };
-        }
-      }
       if (id && guard.get(wi).session === id) await ended(id, startupExit ?? 'delivery failed');
       else if (id) await close(id);
       else dispatch.revoke();
