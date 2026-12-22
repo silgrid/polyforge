@@ -23,9 +23,8 @@ type Tree = { top: string; common: string };
 // A linked worktree shares the main clone's common git dir but has its own root; git tells us both.
 async function tree(dir: string): Promise<Tree | undefined> {
   try {
-    const top = (await git(dir, 'rev-parse', '--show-toplevel')).trim();
-    const common = (await git(dir, 'rev-parse', '--git-common-dir')).trim();
-    return { top: resolve(dir, top), common: resolve(dir, common) };
+    const [top, common] = (await git(dir, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir')).trim().split('\n');
+    return { top: top!, common: common! };
   } catch {
     return undefined;
   }
