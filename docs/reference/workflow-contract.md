@@ -103,7 +103,7 @@ header keys.
 | `PF_CAPSULE` | Run directory. |
 | `PF_LANE_DIR` | Frozen lane directory. |
 | `PF_STEP` | Step ID. |
-| `PF_ROUND` | Dispatch round. |
+| `PF_ROUND` | Dispatch round; `0` for a step woken by ticket mail before formal dispatch. |
 | `PF_STATION_WORKSPACES` | Registered workspace paths (JSON array) for sub-agent worktree isolation. |
 | `PF_STEP_WORKSPACE_RULES` | Absolute path of the mapped workspace `AGENTS.md`; a Pi step and its managed subagents append it when the native ancestor loader does not already read it. |
 | `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. |
@@ -162,6 +162,42 @@ against today's head. Use `pf run evidence <wi> --head <sha>` on each
 commit to check the unit, command, commit order and actual exits. This
 historical check never substitutes for current-head verification.
 
+### Ticket members and wake-ups
+
+Every session step and the ticket butler get a fixed agent address (`agent:<UUID>@localhost`)
+when the run opens, recorded in the ticket's address book. A step's brief and the ticket
+butler's opening brief include the address book: each member id, its address and its duty
+(the first heading of its brief). The reserved step id `butler` names the ticket butler, and
+the address book keeps the same addresses across resumes, rework sessions and restarts.
+See [Agent mailboxes](../../packages/messaging/src/mailbox/README.md) for the mailbox rules.
+
+A letter from a same-ticket member or the ticket butler to a sleeping step wakes it: a
+sleeping step first gets its brief with a leading line saying it is not formally its turn
+and who woke it (or only the letter when it continues an earlier session), then the letter.
+The woken session's `PF_ROUND` is `0` and its credential proves the session and step; the
+guard reads the formal round from the ledger. While not formally dispatched a step may
+read, run checks, reply to mail, create its own checkout and write its own `artifacts/`
+records, but does not change the code under review or commit. It cannot hand off, record
+hub writes (`pf step remember`, `pf step hub` writes, `env.deploy`, `followup.add`); those
+are refused with 「还没轮到 <step>，当前是 <current>；先用 pf msg send 说」. Evidence run while
+woken is recorded at round 0 and becomes valid for the formal round only when it is still at
+the current heads after promotion. Owner mail, other tickets' mail and the project butler's
+mail only queue; letters queued while a tool step runs, or while the ticket is parked, wait.
+
+A tool step (`tool:sync`, `tool:publish`, `tool:merge`) stops every awake member before it
+starts and queues incoming mail until `tool.done`; its output lists the members it stopped.
+`pf run stop <wi>` also stops every awake member, but only for that moment: the ticket stays
+active and later mail wakes members again (letters already queued and undelivered are
+delivered and may wake them immediately). Pause or park the ticket to keep members stopped.
+
+On a station restart or kill -9 the guard records the interrupted current step as
+`station_restart` and waits for the ticket butler's `pf agent start --role step <wi> <step> --resume`.
+Live woken members are not started again automatically: their `live` mark is cleared and the
+guard sends `member.failed` (cause `station_restart`) to the ticket butler once. Undelivered
+letters stay `pending` and are redelivered after the station connects, waking their recipient
+when the sender is a ticket member or the ticket butler; text already in the session history
+is not delivered again.
+
 ### Handoff
 
 `pf step handoff --status done|fail|ask --body @file` requires nonempty
@@ -173,7 +209,15 @@ nonempty. The tool stamps and appends the handoff (`handoffs.jsonl`,
 `handoff.md`). Use the [handoff outline](../../workflows/_shared/handoff.md)
 and the [step checklist](../../workflows/_shared/step-header.md). The agent
 does not choose the next step. An ended session
-without a handoff is not success.
+without a handoff is not success. Only the step the ticket butler formally dispatches can hand
+off; a woken step's reply is not a conclusion, and its handoff is refused until promotion.
+Dispatching a step that is already awake promotes that same session (one ordinary
+`step.started` in the ledger) and sends it a notice carrying the formal round, current step
+and butler context; a request naming an explicit model closes the old session and starts a
+new one, and `--resume` continues the previous session (including the session a letter woke),
+or starts a new session when the step never started before. When a reply ends, a current
+step that still has a background task, an undelivered notice, a replying sibling or ticket
+butler, or undelivered member mail waits instead of being recorded as ended without result.
 
 ### Checking a result
 
@@ -199,8 +243,11 @@ merge from a green-looking paragraph.
 
 `pf run start <wi>` claims and snapshots. Read `pf run show <wi>` for the
 current step and round, settings, recent results and open questions.
-`pf agent start --role step <wi> <step> [--context TEXT] [--resume] [--harness H --model M [--effort E]]` starts a
-session asynchronously. A resumed Step replays a formal owner answer before its
+`pf agent start --role step <wi> <step> [--context TEXT] [--resume] [--harness H --model M [--effort E]]` starts or
+promotes a step session asynchronously: an awake step is promoted in the same session (an
+explicit model replaces it), `--resume` continues its previous session (a step
+that never started opens a new one), and without `--resume` a step that has already replied
+and exited may open a new session. A resumed Step replays a formal owner answer before its
 brief. After a station restart, the Guard ledger's direct continuation of the
 same claim, ticket, session and step (`step.ended` with `station_restart`,
 then `step.started` without an intervening decision or other dispatch)
@@ -213,7 +260,9 @@ Step was not directly resumed are not forwarded; they keep their ordinary
 failure or execution `formalUndelivered` handling, and neither `--per-owner` nor
 `sameDispatch` is relaxed. Ordinary mail waits until the brief is accepted and
 never opens the first round ahead of it. On wake, reread the run and check the handoff.
-`pf run stop <wi>` stops the session; it does not cancel the ticket.
+`pf run stop <wi>` stops the current session and every awake member; the ticket stays active
+and later mail can wake members again (letters already queued may wake them immediately), so
+pause or park the ticket to keep it stopped.
 
 Record one decision with `pf run decide <wi> --expect <step>@<round>
 --why TEXT` and exactly one of `--next ID`, `--rework ID`, `--accept`,

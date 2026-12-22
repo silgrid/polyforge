@@ -543,11 +543,21 @@ func sessionDispatch(wi string) (spawnJournalEntry, bool) {
 	if resume := claudeArg("--resume"); resume != "" {
 		id = resume
 	}
-	if err != nil || wi == "" || round < 1 || id == "" || step == "" {
+	if err != nil || wi == "" || round < 0 || id == "" || step == "" {
 		return spawnJournalEntry{}, false
 	}
-	entry := spawnJournalEntry{PID: os.Getpid(), Step: step, WorkItem: wi, SessionHandle: id, SpawnN: round, Transcript: filepath.Join(claudeArg("--session-dir"), id+".jsonl")}
-	appendJournalLine(dispatchLog, map[string]any{"step_id": step, "spawn_n": round, "work_item": wi})
+	spawnN := round
+	if spawnN == 0 {
+		// A woken step carries round zero; keep a distinct positive spawn ordinal for the step's dispatch count.
+		for _, e := range spawnEntries(wi) {
+			if e.SpawnN > spawnN {
+				spawnN = e.SpawnN
+			}
+		}
+		spawnN++
+	}
+	entry := spawnJournalEntry{PID: os.Getpid(), Step: step, WorkItem: wi, SessionHandle: id, SpawnN: spawnN, Transcript: filepath.Join(claudeArg("--session-dir"), id+".jsonl")}
+	appendJournalLine(dispatchLog, map[string]any{"step_id": step, "spawn_n": spawnN, "work_item": wi})
 	return entry, true
 }
 

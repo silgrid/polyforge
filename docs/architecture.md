@@ -311,8 +311,8 @@ and the host-user page routes under `/api/local-*`; the Engine router keeps
 `bindSocket(..., 'host', ...)` so none of them needs a routed Cell. The host
 identities are verified at that boundary: a local CLI user is the ordinary
 human box, an interactive Agent is the active Station session named by
-`PF_STATION_SESSION`, a Step must match its bound active session, project,
-round and dispatch, and a butler must match its bound project row and
+`PF_STATION_SESSION`, a Step must match its bound session, project and step (the
+guard supplies the round), and a butler must match its bound project row and
 generation; task tokens and unmatched markers are refused. Steps and butlers
 see only agents of their project for targeted sends and their own inbox, while
 groups and formal answers remain closed. Signed-in host pages show the local
@@ -341,16 +341,17 @@ another domain or a same-named session.
 
 Station owns one `createMailbox` instance with banked admission: ordinary stopped
 sessions resume through the interactive profile, a butler attaches through its bound
-project driver, and a Step accepts input only for the current bound, active,
-non-handed-off dispatch. Deferred pending mail waits on the session service's
+project driver, and a ticket member is reached through its fixed address: a letter from
+the same ticket wakes a sleeping Step, any other waits for its next session, and a formal
+owner answer enters only the current, active, non-handed-off dispatch. Deferred pending mail waits on the session service's
 `onAvailable`; no caller pre-reads busy. A Step holds ordinary mail until its brief is
 accepted, while a formal owner answer may open the first round and the brief remains a
 required input ahead of ordinary mail; a transient steer or lifecycle refusal keeps the
 brief pending and the ordinary queue held until the instance can accept it. A
 continuable Step's normal response boundary asks execution to validate the live
 dispatch and messaging to claim one matching pending input; the claim excludes
-concurrent flush and a closed dispatch expires remaining input without crossing into
-another round. Formal owner answers are owned by execution: a parked, handoff or
+concurrent flush. A closed dispatch expires its formal input without crossing into
+another round; ordinary letters stay in the fixed mailbox. Formal owner answers are owned by execution: a parked, handoff or
 no-Step answer is persisted under the ticket's `owner-answers.jsonl` with its message
 id, original text and frozen lane instead of being delivered to the butler mailbox,
 and owner acknowledgement processes only a fresh first consumption question. A Cell
@@ -365,9 +366,8 @@ restart. A consumed answer ID stays idempotent: migration skips it without re-no
 or forwarding an old owner message to a new Step round. Old owner acknowledgement
 checks first that the original message is an unread formal owner question of the
 current scope with a valid non-blank body, then records the same execution fact instead of turning an ordinary
-ticket message into a formal answer; a failed check writes and wakes nothing. Old
-Step-to-butler mail freezes its source dispatch so a same-round reply succeeds while a
-later round rejects. CLI local verbs pass an
+ticket message into a formal answer; a failed check writes and wakes nothing. A reply to
+a Step goes to its fixed address and stays valid in a later round. CLI local verbs pass an
 explicit `--profile` Cell through, and an explicit cross-machine scope is not replaced
 by another Cell's project lookup. Driver
 processes workflow event batches, merge windows, handbooks and recovery events only;
@@ -403,15 +403,36 @@ before acknowledging the source.
    The hub retains `lane_pin` for recovery. There is no workflow state machine
    hidden in the loader.
 4. **Act.** The ticket butler reads `LANE.md` and calls a tool or opens a step
-   session. Inside the session the agent obtains a plan, runs commands and
-   hands off. The ticket butler checks evidence against current heads and
-   records each decision; on completion it writes the close-out and runs
-   `pf run wrap`, asks for acceptance, and the project butler closes or returns
-   the ticket. See [the contract](reference/workflow-contract.md).
+   session. Every session step and the ticket butler have fixed member addresses
+   from the ticket's opening, listed in the address book in each step brief and
+   the ticket butler's opening brief. Inside the session the agent obtains a
+   plan, runs commands and hands off. A letter from a same-ticket member or the
+   ticket butler to a sleeping step wakes it: a new wake receives the brief with
+   a not-yet-formal-turn line and the letter, a continued wake receives only the
+   letter, and its `PF_ROUND` is `0` until promotion. A woken step may read, run
+   checks, reply to mail, create its own checkout and write its own artifacts,
+   but does not change the code under review or commit and cannot hand off or
+   record hub writes. Dispatching an awake step promotes that same session (one
+   ordinary `step.started` in the ledger; a notice carries the formal round); an explicit
+   model replaces it, `--resume` continues its previous session and a never-started
+   step opens new. Only that dispatched step can hand off. The ticket butler
+   checks evidence against current heads and records each decision; on completion
+   it writes the close-out and runs `pf run wrap`, asks for acceptance, and the
+   project butler closes or returns the ticket. A tool step (sync, publish, merge)
+   stops all awake members before running and queues mail until it finishes;
+   `pf run stop` stops every awake member for that moment only, while later mail
+   still wakes them (queued letters may wake them immediately), so pausing or
+   parking is how a ticket stays stopped. See [the contract](reference/workflow-contract.md).
 5. **Persist and recover.** The guard serializes mutations per work item,
    records state and the decision ledger, checks the expected step and
    round, counts rework and manages leases and slots. On restart it ends
-   orphan sessions and reports recovered work to the butler. The butler
+   orphan sessions and reports recovered work to the butler: the interrupted
+   current step is recorded as `station_restart` and waits for the ticket
+   butler's `--resume`; live woken steps are not restarted automatically, their
+   wake mark is cleared and the ticket butler receives one `member.failed` per
+   interrupted member. Undelivered member letters stay pending and are
+   redelivered after the station connects, waking their recipient when needed
+   (text already in the session history is not delivered again). The butler
    checks what completed before continuing. Queued hub writes retry on
    reconnection; a pending write is not permission to rerun a merge.
 

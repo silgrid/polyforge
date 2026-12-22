@@ -2,7 +2,12 @@
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
-resolveButler, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines})`.
+resolveButler, ticketButlerSession, ticketOpen, formal, formalRoute, recordFormal,
+formalState, formalUndelivered, machines, members})`. `members` is the ticket
+member-file port: `fixedStep(session)` maps a public Step session to its fixed
+`agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
+maps a fixed Step or ticket-butler address to its current or woken session, or the
+logical butler box when the ticket butler is down.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. `admitMail` is the Station's admission
 of one stored message: it resumes a stopped ordinary session through its interactive
@@ -38,6 +43,23 @@ sender notice. `formalRoute` keeps a non-active Step answer out of direct sessio
 delivery and records do not leave a second unread butler copy. `machines(cell?)` normalizes only the selected Cell's local Machine ID while
 legacy session@machine addresses keep the cross-machine transport.
 
+Ticket members have fixed addresses from the moment the run opens: a session Step's
+mailbox is stored under its fixed `agent:<UUID>@localhost` address (as `session:<UUID>`),
+and the sender `from`, reply target, echo lookup and `hold`/`resume`/`expireDispatch`
+all use that fixed address. Ordinary mail between ticket members (Steps and the ticket
+butler) carries no dispatch stamp or round, so it stays deliverable when the target
+session is replaced or a round changes; formal owner answers keep their dispatch and
+round validation. A letter to a sleeping fixed Step stays `pending` and is handed to
+the station's admission port to wake the Step; delivery failures leave one failure
+notice in the sender's fixed mailbox. `resume(id, kind, onBoundary?)` releases held
+ordinary mail (`formal` replays owner answers before the brief); continuation mail is
+prefaced by the station's delivery layer, not stored in the message. `pending(addresses?)`
+lists undelivered mail, `failPending(address, reason, only)` fails only the matching
+pending letters when a wake fails (outsider owner mail stays queued), and
+`expireTicket(scope, wi, reason)` fails pending mail addressed to that ticket's fixed
+members or its ticket butler's ticket mail when the ticket reaches a terminal status,
+leaving project mail and other tickets untouched.
+
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
 mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete
@@ -45,8 +67,11 @@ mail goes through `service.local(actor)` from `user:owner@localhost` or a concre
 to owner, other butlers and its project's sessions and read/ack only its own box. A
 ticket butler (`{kind:'butler', wi}`) reads/acknowledges only its own ticket's mail in
 the logical box, and mail it sends to the logical box resolves to the project butler
-instead of itself. A step (`{kind:'step', session:id}`) may only send from
-`session:<id>` to its project butler.
+instead of itself. A step (`{kind:'step', session:id}`) sends from its fixed member
+address to agents of its project or to its butler, and reads only its own mailbox. A fixed ticket-butler
+address routes to the current session (or logical box) and keeps the generation
+migration path; a ticket butler sending from its fixed address still reads its
+concrete session box.
 Do not expose the service's resume or bus snapshot hooks as step operations.
 
 - `send(from,to,{text,ref?,options?})` returns `{id}`. It does not change ticket state.
@@ -74,7 +99,8 @@ address, role, channel, optional member key/title, workspace, harness, model,
 state and internal scope/dispatch/generation; the default channel contains
 recoverable ordinary sessions only, while ticket channels are keyed by Cell,
 project, work item and the Guard ledger `run.opened` or settings-bearing
-reclaim anchor. Step members are fixed by `step+round+session`; project and ticket butlers by
+reclaim anchor. Every session step of an open run is listed under its fixed address, with its current
+session and round (`0` before a formal dispatch); project and ticket butlers by
 their bound generation keyed by Cell, project and ticket (`wi`), so a ticket
 channel names its ticket butler while the project butler stays listed beside it. `resolve(actor, selector)` returns a unique member,
 all candidates when ambiguous, or an unavailable reason, including
@@ -120,8 +146,9 @@ message naming a superseded generation fails and notifies its sender. `formalSta
 answer by its original id without notify or forwarding to a new Step round. Lookups
 prefer the concrete session copy and recovery includes read-but-pending inputs; a
 final failure from an AIHub user sends one durable notice to the local human box.
-Old Step sends freeze their source dispatch so replies validate the original round,
-and explicit cross-machine scopes are kept rather than replaced by another Cell.
+Ordinary Step-to-Step mail is not round-bound, so replies stay valid after a new
+session or round while formal owner answers keep their dispatch validation;
+explicit cross-machine scopes are kept rather than replaced by another Cell.
 
 ## Station lookups
 

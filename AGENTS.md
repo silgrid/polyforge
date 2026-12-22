@@ -13,7 +13,7 @@ below as a blocking finding.
   Keep the mental model simple.
 - **Resumable capsules.** Every work item has a complete capsule and can resume
   from any stage. Shutdown is designed as crash-equals-shutdown; keep the
-  guard crash matrix, eight real kill -9 restarts and boundary tests green.
+  guard crash matrix, eleven real kill -9 restarts and boundary tests green.
 - **Runtime locking.** One serial queue per work item owns its state: every
   operation that changes it is one turn of that queue, and the turns run one
   at a time. Shared tables are read and written with no `await` in between,

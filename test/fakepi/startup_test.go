@@ -41,6 +41,31 @@ func TestSessionDispatchSelectsStepWithoutDriverState(t *testing.T) {
 	}
 }
 
+func TestSessionDispatchAcceptsAWokenRoundZero(t *testing.T) {
+	t.Chdir(t.TempDir())
+	old := os.Args
+	t.Cleanup(func() { os.Args = old })
+	t.Setenv("PF_STEP", "beta")
+	t.Setenv("PF_ROUND", "0")
+	t.Setenv("PF_WI_ID", "sample")
+	os.Args = []string{"agent", "--session-id", "woken", "--session-dir", "local"}
+	got, ok := sessionDispatch("sample")
+	if !ok || got.Step != "beta" || got.WorkItem != "sample" || got.SpawnN != 1 {
+		t.Fatalf("first woken spawn: %+v (%v)", got, ok)
+	}
+	os.Args = []string{"agent", "--session-id", "woken-2", "--session-dir", "local"}
+	again, ok := sessionDispatch("sample")
+	if !ok || again.SpawnN != 2 {
+		t.Fatalf("second woken spawn: %+v (%v)", again, ok)
+	}
+	os.Args = []string{"agent", "--session-id", "formal", "--session-dir", "local"}
+	t.Setenv("PF_ROUND", "3")
+	formal, ok := sessionDispatch("sample")
+	if !ok || formal.SpawnN != 3 {
+		t.Fatalf("formal spawn keeps the round: %+v (%v)", formal, ok)
+	}
+}
+
 func TestStateNamesTheLaunchedSession(t *testing.T) {
 	out := capture(t)
 	oldArgs, oldIn, oldDrive := os.Args, os.Stdin, drv

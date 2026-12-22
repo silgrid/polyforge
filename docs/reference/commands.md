@@ -184,7 +184,7 @@ The station returns JSON for these tools.
 | `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it; the project butler does not run it again. |
-| `pf run stop <wi>` | Stop the current step session. |
+| `pf run stop <wi>` | Stop the current step and all awake member sessions for this ticket, for now. |
 | `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. Supply `--project NAME` outside the project butler. |
 
 A decision takes exactly one action: `--next STEP`, `--rework STEP`,
@@ -228,6 +228,12 @@ accepts them only in that status; with no closing session the conclusion
 comes from `artifacts/wrap.md`, and a retry writes no duplicate follow-up.
 The whole close-out belongs to the ticket butler; the project butler checks
 `wrap_report` and never runs `pf run wrap` a second time.
+
+`pf run stop <wi>` stops the current step session and every awake member session of the
+ticket, but the ticket stays active and only this moment is stopped: later mail still wakes
+members again, and letters already queued but undelivered when the stop happens are
+delivered and may wake their recipient immediately. Pause or park the ticket to keep
+members stopped. See [ticket members and wake-ups](workflow-contract.md#ticket-members-and-wake-ups).
 
 ## `pf override` — ticket settings and parameter sources
 
@@ -1102,11 +1108,21 @@ pf msg inbox [--since <id>] [--unread] [--project NAME]
 pf msg ack --id <id> [--reply <text>] [--project NAME]
 ```
 
-Address a session (`session:<id>`), a project butler (`butler:<project>`)
-or `owner`. A step can send only to its own `butler`. A question returns a
-message ID. `--option` is repeatable; a send is not a park. The butler
-records a separate decision to wait. Read the inbox before acknowledging
-an item. Do not confuse a mailbox ID with a team conversation's sequence.
+Address a fixed member (`agent:<uuid>@localhost` or a unique short prefix),
+a concrete session (`session:<id>`), a project butler (`butler:<project>`) or
+`owner`; `pf agent list` shows each ticket member's fixed address. A step sends
+from its fixed member address to agents of its project or to `butler`, and reads
+only its own mailbox. Ordinary mail between
+ticket members carries no round stamp: it is delivered across session replacement
+and round changes, and a letter from a same-ticket member or the ticket butler to
+a sleeping step wakes it (letters from the owner, other tickets or the project
+butler only queue until the step wakes). While a tool step runs or the ticket is
+parked, letters stay queued. A failed delivery leaves one failure notice in the
+sender's fixed mailbox; a ticket that ends fails mail still pending for its members
+and notifies senders. A question returns a message ID. `--option` is repeatable; a
+send is not a park. The butler records a separate decision to wait. Read the inbox
+before acknowledging an item. Do not confuse a mailbox ID with a team
+conversation's sequence.
 
 ## `pf agent` and local messages
 
@@ -1125,15 +1141,26 @@ pf msg inbox --agent [--since <id>] [--unread]
 ```
 
 `pf agent start` launches an agent through the station's tool route
-(`POST /agent/start`). With `--role step` it starts or resumes one step
-session of an open work item and returns its session, step and round.
-`--role ticket-butler` validates the candidate and starts the ticket run in
+(`POST /agent/start`). With `--role step` it starts, resumes or promotes one step
+session of an open work item and returns its session, step and round: an awake step
+is promoted in the same session; `--resume` continues its previous session
+(including a session woken by mail, and a step that never started opens a new
+session instead of failing `No previous session`); an explicit model replaces an
+awake session with a new one; without `--resume`, a step that replied and exited may
+open a new session. A letter from a same-ticket member or the ticket butler wakes a
+sleeping step; its `PF_ROUND` is `0`, its brief is marked not yet its formal turn,
+and it may read, run checks, reply, create its own checkout and write its own
+`artifacts/`, but does not change the code under review or commit and cannot hand
+off or record hub writes until dispatched (refusals say 「还没轮到 <step>，当前是
+<current>；先用 pf msg send 说」). `--role ticket-butler` validates the candidate and starts the ticket run in
 the background, returning `{ "state": "queued" }`; `--cwd` and `--context`
 bind to that ticket butler session. A project butler may only start a ticket
 butler; a ticket butler may only start steps of its own ticket; a step token
 cannot call this route. `--harness`, `--model` and `--effort` choose an
 explicit session candidate and `--context` injects text (or an `@file`) into
-the brief.
+the brief. Every session step and the ticket butler have a fixed
+`agent:<UUID>@localhost` member address from the run's opening; `pf agent list`
+shows them, and a resumed or reworked session keeps the same address.
 
 These local directory and mailbox commands use the station's host-scoped directory and local mailbox and
 need no AIHub or Cell mapping; an explicit `--profile` still selects the Cell whose
