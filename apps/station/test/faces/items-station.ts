@@ -46,33 +46,37 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const ref = decodeURIComponent(req.path.slice('/api/v1/work-items/'.length));
     return answer(req, 'file show', ref, ['file', 'show', ref]);
   });
-  // the release gate's reads (a version ticket's confirm): one list reply per filter, and the milestone's notes
-  s.hub('GET', '/api/v1/work-items', req => answer(req, 'list', req.query.get('milestone') ?? req.query.get('attr') ?? '', ['list']));
   s.hub('GET', '/api/v1/notes', req => answer(req, 'notes', '', ['notes']));
   s.hub('GET', '/api/v1/work-items/{ref}/notes', req => {
     const ref = decodeURIComponent(req.path.split('/')[4]!);
     return answer(req, 'file note list', ref, ['file', 'note', 'list', ref]);
   });
-  // registered after the item row: the summary path matches its pattern too, and the latest registration wins
-  s.hub('GET', '/api/v1/work-items/summary', req => {
+  /** One queue page: `pf queue` summary rows, or the full list (the brief search) with content and attrs. */
+  function queueAnswer(req: FakeRequest, summary: boolean) {
     const q = req.query;
     const project = q.get('project') ?? '';
     const [status, limit, after] = [q.get('status') ?? '', q.get('limit') ?? '', q.get('after') ?? ''];
-    const argv = ['queue', '--project', project, '--summary', ...(status ? ['--status', status] : []), ...(limit ? ['--limit', limit] : []),
-      ...(after ? ['--after', after] : [])];
+    const argv = ['queue', '--project', project, ...(summary ? ['--summary'] : []), ...(status ? ['--status', status] : []),
+      ...(limit ? ['--limit', limit] : []), ...(after ? ['--after', after] : [])];
     return answer(req, 'queue', project, argv, (json, reply) => {
       if (!Array.isArray(json?.items)) return json;
       const listed = json.items.filter((item: any) => !status || item.status === status);
       const from = after ? Buffer.from(after, 'base64url').toString('utf8').split('|').slice(1) : undefined;
       const rest = from ? listed.filter((item: any) => precedes(from, [item.created_at, item.id])) : listed;
       const items = rest.slice(0, limit ? Number(limit) : undefined).map((item: any) => {
+        if (!summary) return item;
         const { content: _c, attrs: _a, labels: _l, comments: _m, ...kept } = item;
         return kept;
       });
       const next = rest.length > items.length ? Buffer.from(place(items.at(-1))).toString('base64url') : '';
       return { ...json, items, total: items.length, ...(reply.pageless ? {} : { next_cursor: next }) };
     });
-  });
+  }
+  // registered after the item row: the summary path matches its pattern too, and the latest registration wins
+  s.hub('GET', '/api/v1/work-items/summary', req => queueAnswer(req, true));
+  s.hub('GET', '/api/v1/work-items', req => req.query.has('milestone') || req.query.has('attr')
+    ? answer(req, 'list', req.query.get('milestone') ?? req.query.get('attr') ?? '', ['list'])
+    : queueAnswer(req, false));
   s.hub('POST', '/api/v1/work-items', req => {
     const body = req.json();
     stdins.push(body.content);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
+import type { TicketBrief } from '@polyforge/contract';
 import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, toast } from '@polyforge/ui/kit/components';
 
@@ -23,13 +24,23 @@ export function prepRequest(target: PrepTarget, action: 'confirm' | 'answer', ex
 export function prepRefusal(error: Error): string {
   const status = error instanceof HostError ? error.status : undefined;
   if (status === 403) return '只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。';
-  if (status === 409) return '工单的状态已经变了，什么都没有改；请刷新后再看。';
+  if (status === 409) return '没有放行：工单可能已经变了，或者主机不允许这一步，原因见下。刷新后再看。';
   return '主机拒绝了这次操作，什么都没有改。';
 }
 
 /** A failed decision as the page shows it: refused (nothing written) or unknown (it may have been written). */
 export function prepFailure(error: unknown): { error: string; detail?: string } {
   return writeRefused(error) ? { error: prepRefusal(error), detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` };
+}
+
+/** A decision's failure: the friendly refusal, and the host's original words visible when they say more (e.g. a refused dependency edge). */
+function PrepFailure({ state }: { state: { error?: string; detail?: string } }) {
+  if (!state.error) return null;
+  const original = state.detail && state.detail.trim() !== state.error.trim() ? state.detail : undefined;
+  return <>
+    <ErrorDetail className="work-prep-ready-error" detail={state.detail}>{state.error}</ErrorDetail>
+    {original && <p className="work-prep-ready-original">{original}</p>}
+  </>;
 }
 
 /**
@@ -58,22 +69,27 @@ export function ReadyButton({ target, label, sendingLabel = '正在放行…', d
   return <>
     <Button kind="primary" size="small" disabled={Boolean(state.sending) || disabled} onClick={() => void send()}>
       {state.sending ? sendingLabel : label}</Button>
-    {state.error && <ErrorDetail className="work-prep-ready-error" detail={state.detail}>{state.error}</ErrorDetail>}
+    <PrepFailure state={state} />
   </>;
 }
 
+export type PrepLanes = (workspace: string, project: string, signal: AbortSignal) => Promise<readonly { name: string }[]>;
+
 /**
- * 待人回答: the preparation put questions to a person (they are in the work item's comments). 按建议放行 accepts every
- * recommendation; 回答并重新分析 records the answers and lets the analysis update its plan. A work item an AI started also
- * needs a maintainer's approval, given with either; the AIHub refuses it from anyone else. A ticket filed without a lane
- * (`suggested`: the lane its analysis named, '' none) is confirmed with a lane, the suggested one unless the person picks
- * another; the lane is bound in the same write.
+ * 待人回答: the preparation put questions to a person (they are in the work item's comments). The three brief lines show
+ * at the top (the ticket title when it has none); 可以跑 accepts every recommendation; 回答并重新分析 records the
+ * answers and lets the analysis update its plan. A work item an AI started also needs a maintainer's approval, given
+ * with either; the AIHub refuses it from anyone else. A ticket filed without a lane (`suggested`: the lane its analysis
+ * named, '' none) is confirmed with a lane, the suggested one unless the person picks another; the lane is bound in the
+ * same write.
  */
-export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDecided, suggested, asks, lanes }: {
+export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDecided, suggested, asks, lanes, brief, title }: {
   wi: string; profile: string; project: string; workspace?: string; aiStarted: boolean; onDecided: () => void; suggested?: string;
   asks?: readonly { trigger: string; text: string }[];
+  /** The three plain-language lines from the ticket body; `title` shows instead when it has none. */
+  brief?: TicketBrief; title?: string;
   /** The lanes a person may pick instead of the suggested one, injected by the composition (this host's own list). */
-  lanes?: (workspace: string, project: string, signal: AbortSignal) => Promise<readonly { name: string }[]>;
+  lanes?: PrepLanes;
 }) {
   const [text, setText] = useState('');
   const [approve, setApprove] = useState(false);
@@ -108,8 +124,15 @@ export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDec
   }
   const options = lane && !names.includes(lane) ? [lane, ...names] : names;
   return <div className="work-callout work-prep-decision" role="group" aria-label="待人回答">
-    <strong>这张工单在等人回答</strong>
-    <p>准备期的问题列在工单评论里，推荐写在分析的「问人清单」中。按建议放行会把每条推荐记进「已定」；有不同意见就写下回答，分析会据此更新方案。</p>
+    <div className="work-prep-brief">
+      {brief ? <>
+        <span><b>做什么：</b>{brief.what}</span>
+        <span><b>为什么：</b>{brief.why}</span>
+        <span><b>做完后：</b>{brief.after}</span>
+      </> : <strong>{title}</strong>}
+    </div>
+    <strong>等你确认</strong>
+    <p>主机检查出的其他问题（例如前置票失败、报告缺项）写在工单评论里。有不同意见就写下回答，分析会据此更新方案。</p>
     {asks && asks.length > 0 && <ol className="work-prep-asks" aria-label="问人清单">
       {asks.map((ask, index) => <li key={index}><span className="work-prep-trigger">{ask.trigger}</span>{ask.text}</li>)}</ol>}
     {choosing && <label className="work-prep-lane">工作流
@@ -121,13 +144,14 @@ export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDec
       同意立项（这张工单由 AI 发起，需要维护者同意）</label>}
     <textarea aria-label="回答" rows={4} value={text} onChange={event => setText(event.target.value)} placeholder="写下你的回答（可选）" />
     <div className="work-prep-actions">
-      <ReadyButton target={target} label={choosing ? '绑定工作流并放行' : '按建议放行'} approve={approve} bundle={choosing && lane ? lane : undefined}
-        done={choosing ? `已绑定工作流 ${lane} 并放行，工单转为就绪` : '已按建议放行，工单转为就绪'}
+      <ReadyButton target={target} label={choosing ? '绑定工作流并放行' : '可以跑'} approve={approve} bundle={choosing && lane ? lane : undefined}
+        done={choosing ? `已绑定工作流 ${lane} 并放行，工单转为就绪` : '已放行，工单转为就绪'}
         disabled={Boolean(state.sending) || blocked} onBusy={setReleasing} onReady={onDecided} />
+      {asks && asks.length > 0 && <span className="work-prep-accept">会接受上面每条推荐</span>}
       <Button size="small" disabled={Boolean(state.sending) || releasing || !text.trim()} onClick={() => void answer()}>
         {state.sending === 'answer' ? '正在提交…' : '回答并重新分析'}</Button>
     </div>
-    {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
+    <PrepFailure state={state} />
   </div>;
 }
 

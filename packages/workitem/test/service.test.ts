@@ -36,6 +36,39 @@ test('terminal views request just the selected pair, reject duplicate filters an
   assert.deepEqual(calls, [['home', '/fixture', signal, { project: 'one', status: 'done', summary: true, after: '', limit: 50 }]]);
 });
 
+test('needs_owner lists read the full list and carry the brief without content; other statuses stay on the summary list', async () => {
+  const calls: unknown[] = [];
+  const body = '**做什么：** 做一件事\n**为什么：** 因为需要\n**做完后：** 事情可用\n\n## 背景\n正文';
+  const waiting = { ...row, status: 'needs_owner', content: body, created_at: '2026-01-01T00:00:00Z' };
+  const ready = { ...row, id: 'wi_ready', slug: 'one#2', status: 'ready', content: body, created_at: '2026-01-01T00:00:00Z' };
+  const read = work({
+    queue: async (at, input) => {
+      calls.push(input);
+      return { items: input.status === 'needs_owner' ? [waiting] : input.status === 'ready' ? [ready] : [waiting], next_cursor: '' };
+    },
+    status: async () => ({ queue: {}, jobs: [] }),
+  });
+  const waitingPage = await read(user, { kind: 'work-items', query: query('status=needs_owner&project=one'), verify }, signal);
+  assert.deepEqual(waitingPage.items, [{ ...row, status: 'needs_owner', profile: 'home', createdAt: '2026-01-01T00:00:00Z',
+    brief: { what: '做一件事', why: '因为需要', after: '事情可用' } }]);
+  assert.equal(Object.hasOwn(waitingPage.items[0]!, 'content'), false);
+  assert.deepEqual(calls, [{ project: 'one', summary: false, status: 'needs_owner', limit: 50, after: '' }]);
+  await read(user, { kind: 'work-items', query: query('status=ready&project=one'), verify }, signal);
+  await read(user, { kind: 'work-items', query: query('status=all&project=one'), verify }, signal);
+  assert.deepEqual(calls.slice(1), [
+    { project: 'one', summary: true, status: 'ready', limit: 50, after: '' },
+    { project: 'one', summary: true, status: '', limit: 50, after: '' },
+  ]);
+});
+
+test('workRow reads the brief only on a needs_owner row and only when all three lines are present', () => {
+  const body = '**做什么：** 做一件事\n**为什么：** 因为需要\n**做完后：** 事情可用\n';
+  assert.equal(workRow({ ...row, status: 'needs_owner', content: body }, pair)?.brief?.what, '做一件事');
+  assert.equal(Object.hasOwn(workRow({ ...row, status: 'needs_owner', content: body }, pair)!, 'content'), false);
+  assert.equal(workRow({ ...row, status: 'ready', content: body }, pair)?.brief, undefined);
+  assert.equal(workRow({ ...row, status: 'needs_owner', content: '**做什么：** 只有一句\n' }, pair)?.brief, undefined);
+});
+
 test('a decoded slug is resolved once; no notes or write reach an out-of-scope project', async () => {
   const refs: string[] = [];
   const read = work({ show: async (_, ref) => { refs.push(ref); return { ...row, project: 'other' }; } });
