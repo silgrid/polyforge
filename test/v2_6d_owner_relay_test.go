@@ -214,7 +214,7 @@ func relayEchoMatches(row relayEcho, id string) bool {
 		row.Message.Content[0].Type == "text" && row.Message.Content[0].Text == v26dReply
 }
 
-func validateOwnerMailbox(rows relayRows, echoes []relayEcho, wi, session string) (relayMail, error) {
+func validateOwnerMailbox(rows relayRows, echoes []relayEcho, wi, fixed string) (relayMail, error) {
 	if len(rows.ack) != 0 || len(rows.notice) != 0 {
 		return relayMail{}, fmt.Errorf("unexpected ack or failure notice rows: %+v %+v", rows.ack, rows.notice)
 	}
@@ -222,7 +222,7 @@ func validateOwnerMailbox(rows relayRows, echoes []relayEcho, wi, session string
 		return relayMail{}, fmt.Errorf("expected one owner message, got %+v", rows.mail)
 	}
 	msg := rows.mail[0]
-	if msg.ID == "" || msg.Status != "pending" || msg.From != "owner" || msg.By != "usr_root" || msg.To != "session:"+session || msg.Text != v26dReply || msg.Ref.WI != wi || msg.Ref.Step != "fix" || msg.Project != v1Project || msg.Hub != "default" || msg.At == "" {
+	if msg.ID == "" || msg.Status != "pending" || msg.From != "owner" || msg.By != "usr_root" || msg.To != "session:"+fixed || msg.Text != v26dReply || msg.Ref.WI != wi || msg.Ref.Step != "fix" || msg.Project != v1Project || msg.Hub != "default" || msg.At == "" {
 		return msg, fmt.Errorf("owner message identity or body: %+v", msg)
 	}
 	hasPending, hasDelivered := false, false
@@ -251,7 +251,8 @@ func validateOwnerMailbox(rows relayRows, echoes []relayEcho, wi, session string
 // A delivered status alone cannot prove the queued message reached the model.
 func checkOwnerDelivery(t *testing.T, d *v1Daemon, wi, session string) {
 	t.Helper()
-	path := relayMailbox(d, session)
+	fixed := readWokenMembers(t, d, wi).Agents["fix"]
+	path := relayMailbox(d, fixed)
 	history := filepath.Join(d.dataDir, "station", "sessions", session, "history.jsonl")
 	var rows relayRows
 	var echoes []relayEcho
@@ -275,7 +276,7 @@ func checkOwnerDelivery(t *testing.T, d *v1Daemon, wi, session string) {
 		}
 		return len(rows.mail) > 0 && delivered != "" && matched
 	})
-	if _, err := validateOwnerMailbox(rows, echoes, wi, session); err != nil {
+	if _, err := validateOwnerMailbox(rows, echoes, wi, fixed); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -349,7 +350,8 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
 		return false
 	})
 	session := relaySession(t, capDir, wi)
-	path := relayMailbox(d, session)
+	fixed := readWokenMembers(t, d, wi).Agents["fix"]
+	path := relayMailbox(d, fixed)
 	// Stop the reader so the CLI is still awaiting admission when the station dies.
 	pid := int(first["pid"].(float64))
 	if pid <= 1 || first["wi"] != wi || first["spawn_n"] != float64(1) {
@@ -418,7 +420,7 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
 	if len(after.mail) != 1 || !reflect.DeepEqual(after.mail, before.mail) {
 		t.Fatalf("the restart rewrote the record: %+v, was %+v", after, before)
 	}
-	if _, err := validateOwnerMailbox(after, relayHistoryEchoes(t, history), wi, session); err != nil {
+	if _, err := validateOwnerMailbox(after, relayHistoryEchoes(t, history), wi, fixed); err != nil {
 		t.Fatalf("after restart: %v", err)
 	}
 	count := 0

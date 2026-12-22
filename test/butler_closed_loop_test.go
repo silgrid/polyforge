@@ -986,6 +986,16 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir, no
 			book = ticketBook
 		}
 		wake := strings.TrimPrefix(text, book+"\n\n")
+		if strings.HasPrefix(wake, "## 地址簿\n") {
+			if strings.Count(text, "## 地址簿") != 1 {
+				t.Fatalf("%s wake prompt address book count: %d", role, strings.Count(text, "## 地址簿"))
+			}
+			at := strings.Index(wake, "\n\n{")
+			if at < 0 {
+				t.Fatalf("%s wake prompt address book is not followed by its context: %.200q", role, wake)
+			}
+			wake = wake[at+2:]
+		}
 		if !strings.HasPrefix(wake, "{\"hub\":") {
 			directs++
 			if !strings.Contains(text, "[local message id=") || !strings.Contains(text, note) ||
