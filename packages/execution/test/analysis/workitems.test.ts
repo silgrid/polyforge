@@ -167,7 +167,7 @@ test('no workspace clone: no clone section, the prompt as before', T, async () =
   }
 });
 
-test('two tickets on one component: the second analysis reads the first through the route, names it after, and the edge follows its ready move', T, async () => {
+test('two tickets on one component: the second analysis reads the first through the route, names it after, and waits for confirmation', T, async () => {
   const w = await new World().start();
   try {
     const report = (item4: string) => [
@@ -193,13 +193,37 @@ test('two tickets on one component: the second analysis reads the first through 
     w.hub.ticket('wi_1', '## 背景\n\nfirst\n\n## 验收\n\n- AC1 it works\n', { slug: 'proj#1', status: 'draft' });
     assert.equal((await w.enqueue('wi_1')).state, 'scheduled');
     await waitFor('the first decision', () => w.hub.tickets.get('wi_1')!.status !== 'draft' && !w.face.rounds.has('wi_1'), 20_000);
-    assert.equal(w.hub.tickets.get('wi_1')!.status, 'ready', JSON.stringify({ c: w.hub.commentsOf('wi_1'), logs: w.logs }));
+    assert.equal(w.hub.tickets.get('wi_1')!.status, 'needs_owner', JSON.stringify({ c: w.hub.commentsOf('wi_1'), logs: w.logs }));
     w.hub.ticket('wi_2', '## 背景\n\nsecond\n\n## 验收\n\n- AC1 it works\n', { slug: 'proj#2', status: 'draft' });
     assert.equal((await w.enqueue('wi_2')).state, 'scheduled');
-    await waitFor('the second decision', () => w.hub.tickets.get('wi_2')!.status === 'ready' && !w.face.rounds.has('wi_2'), 20_000);
+    await waitFor('the second decision', () => w.hub.tickets.get('wi_2')!.status === 'needs_owner' && !w.face.rounds.has('wi_2'), 20_000);
     assert.deepEqual(seen, ['wi_1:', 'wi_2:proj#1']);
     assert.match(w.hub.content('wi_2'), /依赖：after #1/);
-    assert.deepEqual(w.hub.deps, [{ blocking: 'proj#1', blocked: 'wi_2', kind: 'blocks' }]);
+    assert.deepEqual(w.hub.deps, [], 'the edge is written on confirmation, not by the decision');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a draft already on a lane, re-bound to the same lane with a hand-written analysis, stops at needs_owner without a task', T, async () => {
+  const w = await new World().start();
+  try {
+    const report = [
+      '## 分析', '',
+      '### 1. 改动范围', '', '估算：app 新增 0 个文件、修改 1 个文件、单元 1 个', '组件：1 个（app:core）', '底层：否（内部实现）', '涉及路径：app:src/core/a.ts', '',
+      '### 2. 验收', '', '- AC1 运行 (proof: `go test ./x`, run in app; expect: PASS) [能失败]', '',
+      '### 7. 已定（原型验证）', '', '无', '',
+      '### 8. 问人清单', '', '无', '',
+      '### 9. 建议车道', '', '建议车道：develop', '', '改的是代码', '',
+    ].join('\n');
+    const content = '## 背景\n\nrebound\n\n## 验收\n\n- AC1 it works\n\n' + report;
+    w.hub.ticket('wi_rebind', 'old', { slug: 'proj#10', status: 'draft', bundle: 'develop' });
+    await w.hub.client.patchWorkItem('wi_rebind', { bundle_name: 'develop', content, expected_updated_at: '2026-11-16T00:00:00Z' });
+    const r = await w.req('POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_rebind', project: 'proj' }));
+    assert.equal(r.code, 200, r.body);
+    assert.deepEqual(r.json, { outcome: 'needs_owner', state: 'decided' });
+    assert.equal(w.hub.tickets.get('wi_rebind')!.status, 'needs_owner');
+    assert.equal((await w.tasks.list()).length, 0);
   } finally {
     await w.dispose();
   }

@@ -184,7 +184,7 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
   let detail = res.detail;
   switch (res.state) {
     case 'scheduled':
-      cli.stderr.write(`${verb}: 分析已安排：${res.taskID}（daemon 的分析任务；结束后主机自动判定：就绪，或待人回答）\n`);
+      cli.stderr.write(`${verb}: 分析已安排：${res.taskID}（daemon 的分析任务；结束后等你确认）\n`);
       break;
     case 'decided':
       cli.stderr.write(`${verb}: 票里已有分析，主机判定：${decidedText(res.outcome ?? '')}\n`);
@@ -208,10 +208,8 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
 /** What the station's decision over a ticket's own analysis came to, in words. */
 function decidedText(outcome: string): string {
   switch (outcome) {
-    case 'ready':
-      return '就绪';
     case 'needs_owner':
-      return '待人回答（问题见票的评论）';
+      return '等你确认';
     case 'plan_review':
       return '先由独立审查代理审方案';
     default:

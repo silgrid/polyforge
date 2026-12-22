@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyDecision, approvedByPerson, readPrepTicket, writeAfterEdges } from '../../src/analysis/prep.ts';
+import { applyDecision, approvedByPerson, readPrepTicket } from '../../src/analysis/prep.ts';
+import { acceptAnalysis } from '@polyforge/workitem';
 import { writePlanReviewSection } from '../../src/analysis/analysis_write.ts';
 import { T, World, waitFor } from './fixtures.ts';
 
@@ -19,11 +20,11 @@ test('prep reads a pre-escaped slug once, including raw waiting entries and appr
   assert.deepEqual(w.hub.calls.map(c => c.path), [path, path + '?include=events']);
 });
 
-test('prep sends the whole slug to the dependency, transition and owner comment routes', T, async t => {
+test('acceptance sends the whole slug to the dependency route, and the decision to the transition and comment routes', T, async t => {
   const w = await new World().start();
   t.after(() => w.dispose());
   w.hub.ticket(ref, '', { status: 'draft' });
-  await writeAfterEdges(w.face, { id: 'proj%2342', slug: ref, project: 'proj', content: '## 分析\n\n### 4. 与其他未完成票的依赖或冲突\n\n依赖：after #3\n' });
+  await acceptAnalysis(w.hub.client, { id: 'proj%2342', slug: ref, project: 'proj', content: '## 分析\n\n### 4. 与其他未完成票的依赖或冲突\n\n依赖：after #3\n' }, '2026-12-07', 'owner');
   assert.deepEqual(w.hub.deps, [{ blocking: 'proj#3', blocked: ref, kind: 'blocks' }]);
   const result = await applyDecision(w.face, ref, async () => ({ kind: 'needs_owner', asks: ['check <this>'] }));
   assert.equal(result.kind, 'needs_owner');

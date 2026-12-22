@@ -41,11 +41,13 @@ export type ButlerEnded = { wi: string; sessionId: string; harness: Harness; cwd
 export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number };
 export type ButlerTicketRead = { running?: ButlerTicket; ended?: ButlerEnded };
 export type HandbookFactoryPart = 'common' | 'project' | 'ticket';
-export type HandbookPart = 'memory' | HandbookFactoryPart;
+export type HandbookPart = 'memory' | 'ticketMemory' | HandbookFactoryPart;
 type FactoryHandbook = { text: string; modified: boolean; factoryUpdated: boolean };
 export type Handbook = {
-  /** The project's own book (AIHub memory); `updatedAt` its newest version. */
+  /** The project butler's own book (AIHub memory); `updatedAt` its newest version. */
   memory: { text: string; updatedAt?: string };
+  /** The ticket butler's own book (AIHub memory); `updatedAt` its newest version. */
+  ticketMemory: { text: string; updatedAt?: string };
   /** The host's copy of each shipped factory part: `modified` once edited, `factoryUpdated` a newer shipped one waits. */
   common: FactoryHandbook;
   project: FactoryHandbook;

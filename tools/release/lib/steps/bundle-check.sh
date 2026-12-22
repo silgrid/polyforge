@@ -8,7 +8,7 @@
 #              tailscale, tailscaled and LICENSE on Linux (tailscale.json pins), tailscale_source_dir's on darwin (that
 #              version's source build); hostop/hostop.mjs = the
 #              one package built; workflows/ = the artifact's file for file;
-#              station/skills/{polyforge,output-format,lane-authoring} = the artifact's; web/ = W/web, none of PAGE_FORBIDDEN in its JS
+#              station/skills/{polyforge,output-format,lane-authoring,ticket-talk} = the artifact's; web/ = W/web, none of PAGE_FORBIDDEN in its JS
 #              (common.sh page_text_scan; precheck.sh scans a fresh build:web the same way before the freeze).
 set -euo pipefail
 # shellcheck source=../common.sh
@@ -62,7 +62,7 @@ for platform in "${PLATFORMS[@]}"; do
   cmp "$x/hostop/hostop.mjs" "$W/bundle/hostop.mjs" || die "$platform hostop/hostop.mjs 不是本次构建的"
   n_flow=$(same_tree "$x/workflows" "$art/workflows") || die "$platform workflows/ 与 pf 制品不同"
   [[ $n_flow == "$(cd "$art/workflows" && find . -type f | wc -l)" ]] || die "$platform workflows/ 的文件数与 pf 制品不同"
-  for skill in polyforge output-format lane-authoring; do
+  for skill in polyforge output-format lane-authoring ticket-talk; do
     same_tree "$x/station/skills/$skill" "$art/skills/$skill" > /dev/null || die "$platform station/skills/$skill 与 pf 制品不同"
   done
   n_web=$(same_tree "$x/web" "$W/web") || die "$platform web/ 与 W/web 不同"

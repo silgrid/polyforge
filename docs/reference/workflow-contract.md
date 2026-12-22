@@ -297,7 +297,7 @@ version history, comparison and starting from an older version read those
 records. Check a copy offline with
 `pf workflows validate .polyforge/workflows/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The same lookup
-applies to the three butler handbooks at `.polyforge/workflows/_butler/{common,project,ticket}.md`: project and ticket butlers each load their role handbook with the shared common one (and the project's `rule.butler` memory) at process start.
+applies to the three butler handbooks at `.polyforge/workflows/_butler/{common,project,ticket}.md`: project and ticket butlers each load their role handbook with the shared common one and their own project handbook memory (`rule.butler` for the project butler, `rule.butler-ticket` for the ticket butler) at process start.
 
 ### A user lane, end to end
 

@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn } from 'node:child_process';
-import { mkBare, mkCapsule, setIdentity, testOpts, writeDirty, mustRun, bareRefSHA } from './helpers.ts';
+import { mkBare, mkCapsule, mkTaskRepoWithWork, tempDir, setIdentity, testOpts, writeDirty, mustRun, bareRefSHA } from './helpers.ts';
 import { clearIndexLocks, commitPush, type Opts } from '../../src/gitops/index.ts';
 
 /** Go's staleLockAge (gitops.go:1570). */
@@ -107,4 +107,23 @@ test('after reaping the writer, clearing a fresh index.lock allows publishing to
   assert.equal(next.pushed, true);
   assert.equal(mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD~1').trim(), r.sha);
   assert.equal(bareRefSHA(bare, 'refs/heads/main').sha, next.sha);
+});
+
+test('after reaping the writer, clearing removes index locks of task-repo linked worktrees too', { timeout: 120_000 }, async (t) => {
+  setIdentity(t);
+  const { o, bare } = testOpts(t, 'wi_g3_worktree');
+  mkBare(bare, false);
+  await mkCapsule(o);
+  mkTaskRepoWithWork(o.capsuleDir, 'demo', tempDir(t));
+  const repo = path.join(o.capsuleDir, 'repos', 'demo');
+  const wt = path.join(o.capsuleDir, 'worktrees', 'unit');
+  fs.mkdirSync(path.dirname(wt), { recursive: true });
+  mustRun('git', '-C', repo, 'worktree', 'add', '--quiet', '--detach', wt, 'HEAD');
+  const wtLock = path.join(fs.readdirSync(path.join(repo, '.git', 'worktrees')).map(n => path.join(repo, '.git', 'worktrees', n, 'index.lock'))[0]!);
+  const repoLock = path.join(repo, '.git', 'index.lock');
+  fs.writeFileSync(repoLock, '');
+  fs.writeFileSync(wtLock, '');
+  assert.deepEqual(await clearIndexLocks(o.workItemID, o.gitDir, o.capsuleDir), [repoLock, wtLock]);
+  assert.equal(fs.existsSync(repoLock), false);
+  assert.equal(fs.existsSync(wtLock), false);
 });

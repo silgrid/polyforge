@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { type api, analysisUnconfirmed, hasAnalysis, hasAcceptance } from '@polyforge/contract/host';
 import { laneClaims, type LaneClaimOptions } from '../../src/index.ts';
+import { acceptAnalysis } from '@polyforge/workitem';
 import { freezeSettings } from '@polyforge/workspace';
 
 const pin: LanePin = { name: 'demo', source: 'workspace', version: 0, hash: 'sha256:' + 'c'.repeat(64) };
@@ -175,4 +176,24 @@ test('adoption stages the pinned handoff and both carriers only for a new matchi
   const adopted = await claims.claim(item.id);
   assert.deepEqual(adopted.repos, [{ name: 'src', source: src, target: 'main', adopt: head, wip }]);
   assert.equal(adopted.content, '');
+});
+
+test('an analysis accepted by a person loses the unconfirmed marker and is claimable', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'accepted-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const marked = '## 验收\n- 通过\n\n## 分析\n<!-- pf:auto-analysis trial unconfirmed -->\n正文\n';
+  const accepted = await acceptAnalysis({ async addDependency() { return { dependencies: [] }; } } as any, { id: item.id, slug: item.id, project: item.project, content: marked }, '2026-12-07', 'owner');
+  assert.ok(!accepted.includes('pf:auto-analysis'));
+  const current = { ...item, content: accepted };
+  const claims = laneClaims(options(root, {
+    async getWorkItemRaw() { return Buffer.from(JSON.stringify(current)); },
+    async getWorkItem() { return current; },
+    async sessionClaim(req) {
+      assert.equal(req.work_item_id, item.id);
+      return { claim: {} as api.SessionClaim, work_item: { ...current, status: 'running', lane_pin: pin } };
+    },
+  }));
+  const claimed = await claims.claim(item.id);
+  assert.equal(claimed.content, accepted);
+  assert.equal(claimed.lane, 'demo');
 });

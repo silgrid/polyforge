@@ -43,7 +43,7 @@ export function commands(options: ToolOptions) {
       try {
         if (heavy) await guard.slots.acquire('heavy', key(id), signal);
         if (!pending.has(key(id))) throw new Error('Step ended');
-        row.heads = await heads(run);
+        row.heads = await heads(run, cwd);
         if (!pending.has(key(id))) throw new Error('Step ended');
         row.started = new Date().toISOString();
         return { id, log, cwd, path: join(dir, log) };

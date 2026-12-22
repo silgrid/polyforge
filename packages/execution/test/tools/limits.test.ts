@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, appendFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, appendFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { world, save, commit, git } from './world.ts';
-import { runTools } from '@polyforge/execution';
+import { heads, runTools, type Evidence } from '@polyforge/execution';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Limits', lane: 'custom', steps: [{ id: 'work', run: 'session', brief: 'step.md', hub: { verbs: ['get', 'attrs', 'batch'], attrs: ['result'] } }] };
 
@@ -88,4 +88,75 @@ test('recovery can consume the same session service without closing a newer disp
   await tools.ended('other');
   assert.equal(w.guard.get(w.wi).session, 's');
   await tools.ended('s');
+});
+
+test('step evidence in a ticket linked worktree records that worktree head and cleanliness', async t => {
+  const w = world(t, header);
+  const { owner, tools, wi, worker, repo, dir, base } = w;
+  await w.start();
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
+  const wt = join(dir, 'worktrees/unit');
+  mkdirSync(join(dir, 'worktrees'), { recursive: true });
+  git(repo, 'worktree', 'add', '-q', '-b', 'unit', wt, 'HEAD');
+  save(wt, 'unit.txt', 'unit\n');
+  const unitHead = commit(wt, 'unit work');
+  const run = async (cwd?: string, more: Record<string, unknown> = {}): Promise<Evidence> => {
+    const lease = await tools.call(worker, '/step/run', { phase: 'begin', argv: ['true'], cwd, ...more }) as { id: string };
+    return await tools.call(worker, '/step/run', { phase: 'end', id: lease.id, exit: 0 }) as Evidence;
+  };
+  const recorded = await run(wt);
+  assert.notEqual(unitHead, base);
+  assert.equal(recorded.heads.r.head, unitHead);
+  assert.equal(recorded.heads.r.clean, true);
+  const found = await tools.call(owner, '/run/evidence', { wi, head: unitHead });
+  assert.deepEqual(found.map(e => e.id), [recorded.id]);
+
+  save(wt, 'dirty.txt', 'dirty\n');
+  const dirty = await run(wt);
+  assert.equal(dirty.heads.r.head, unitHead);
+  assert.equal(dirty.heads.r.clean, false);
+
+  const otherRepo = join(w.root, 'other-repo');
+  const other = join(w.root, 'other-wt');
+  mkdirSync(otherRepo);
+  git(otherRepo, 'init', '-q');
+  git(otherRepo, 'config', 'user.name', 'Test');
+  git(otherRepo, 'config', 'user.email', 'test@example.invalid');
+  save(otherRepo, 'x', 'x\n');
+  git(otherRepo, 'add', '.');
+  git(otherRepo, 'commit', '-qm', 'other');
+  git(otherRepo, 'worktree', 'add', '-q', '-b', 'other', other, 'HEAD');
+  const mainHead = git(repo, 'rev-parse', 'HEAD');
+  for (const cwd of [repo, dir, other]) {
+    const e = await run(cwd);
+    assert.equal(e.heads.r.head, mainHead);
+    assert.equal(e.heads.r.clean, true);
+  }
+  const forced = await run(wt, { repo: 'r' });
+  assert.equal(forced.heads.r.head, mainHead);
+  assert.equal(forced.heads.r.clean, true);
+});
+
+test('heads reads a linked worktree entered through a symlinked ticket directory', async t => {
+  const w = world(t, header);
+  const real = join(w.root, 'ticket-real');
+  const repo = join(real, 'repos/r');
+  mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q');
+  git(repo, 'config', 'user.name', 'Test');
+  git(repo, 'config', 'user.email', 'test@example.invalid');
+  save(repo, 'one', 'main\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'main');
+  const mainHead = git(repo, 'rev-parse', 'HEAD');
+  const wt = join(real, 'worktrees/unit');
+  mkdirSync(join(real, 'worktrees'), { recursive: true });
+  git(repo, 'worktree', 'add', '-q', '-b', 'unit', wt, 'HEAD');
+  save(wt, 'unit', 'unit\n');
+  const unitHead = commit(wt, 'unit');
+  const link = join(w.root, 'ticket-link');
+  symlinkSync(real, link, 'dir');
+  const run = { lane: { repos: [{ name: 'r', dir: join(link, 'repos/r'), branch: 'task', target: 'main', base: mainHead }] } } as unknown as Parameters<typeof heads>[0];
+  assert.deepEqual(await heads(run, join(link, 'worktrees/unit')), { r: { head: unitHead, clean: true } });
+  assert.deepEqual(await heads(run, join(link, 'repos/r')), { r: { head: mainHead, clean: true } });
 });

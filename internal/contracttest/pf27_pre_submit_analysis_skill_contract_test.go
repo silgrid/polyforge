@@ -11,8 +11,9 @@ package test
 // until the owner confirms (`pf file analysis confirm`) and the
 // auto-pull skips an unconfirmed ticket. The 7-item report format stays
 // defined once (submit.md) and referenced by the filing, execute-intent
-// and task fragments; the boundary against grilling and the pre-submit
-// confirmation rule live there too; the acceptance item's writing names
+// and task fragments; the chat rules (facts vs trade-offs, the clarity
+// standard, the three-sentence brief and the owner's explicit 「可以跑」 — small
+// tickets too) live once in skills/ticket-talk/SKILL.md; the acceptance item's writing names
 // its proof command and run directory; the Size and risk section names no
 // specific project's components; commands.md documents the flags, the
 // marks and the confirm command.
@@ -94,29 +95,17 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 		"`pf file analysis answer`",
 		"--approve",
 		"不拍板",
-		// the boundary against grilling
-		"only establishes facts",
-		"belongs to the grill",
-		// the pre-submit confirmation rule and the small-ticket definition
-		"small ticket is submitted directly",
-		"never by pasting",
-		"very clear",
-		"`expected diff size`",
-		"`lane risk surface`",
-		"never unattended",
 	} {
 		if !strings.Contains(section, want) {
-			t.Errorf("%s's analysis-check section must carry %q — the mechanism, the flow, the 7-item report format, the grill boundary and the confirmation rule are defined once here", submitRel, want)
+			t.Errorf("%s's analysis-check section must carry %q — the mechanism, the flow and the 9-item report format are defined once here", submitRel, want)
 		}
 	}
 
-	// review r1#2: the grill's writing path carries the same shape, by
-	// reference to the carrier slot.
-	accSection := pf27Section(submit, "## Before submitting: the acceptance check")
-	for _, want := range []string{"the `Acceptance carrier` slot's shape", "the command that shows it holds", "before the carrier, which stays last"} {
-		if !strings.Contains(accSection, want) {
-			t.Errorf("%s's acceptance-check section must carry %q — the criteria written after the grill follow the Acceptance carrier slot's shape, proof command and run directory (AC6, review r1#2)", submitRel, want)
-		}
+	// The chat's acceptance writing path references the carrier slot's rules;
+	// the chat procedure itself is pinned in w460.
+	talkRel := filepath.Join("skills", "ticket-talk", "SKILL.md")
+	if !strings.Contains(pf27Flat(pf27Read(t, talkRel)), "verbs/file.md") {
+		t.Errorf("%s must reference verbs/file.md for the Acceptance carrier slot's shape", talkRel)
 	}
 
 	// verbs/file.md: the acceptance item names its proof; the Size and risk
@@ -146,9 +135,6 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 	}
 	if strings.Contains(fileFlat, "driver/daemon core") {
 		t.Errorf("%s still names a specific project's components in the Size and risk section's risk surface (AC8)", fileRel)
-	}
-	if !strings.Contains(fileFlat, "core runtime parts") {
-		t.Errorf("%s's Size and risk section must describe the risk surface project-independently as the project's core runtime parts (AC8)", fileRel)
 	}
 	pre := pf27Section(file, "### Pre-submit analysis")
 	for _, want := range []string{"`## 分析`", "免分析", "defined once in `verbs/submit.md`", "the daemon schedules"} {

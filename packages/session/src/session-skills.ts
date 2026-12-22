@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 // Work-item steps never read these directories: pf runs Claude steps with --safe-mode and
 // --disable-slash-commands, and Pi steps with --no-skills in a daemon-owned agent directory.
 
-const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/lane-authoring'];
+const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/lane-authoring', 'skills/ticket-talk'];
 
 export type SkillLink = {
   /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */

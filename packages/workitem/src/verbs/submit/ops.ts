@@ -8,7 +8,7 @@
 import { type AihubClient } from '@polyforge/hub';
 import { api, cli as cliT, decode, ERROR_CODES, hasAcceptance, hasAnalysis, trimSpace, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import { displayName, errorReason } from '../file/ops.ts';
+import { acceptAnalysis, displayName, errorReason } from '../file/ops.ts';
 
 /** A body's text. */
 const text = (raw: Uint8Array | null | undefined): string =>
@@ -18,8 +18,10 @@ const text = (raw: Uint8Array | null | undefined): string =>
 export type LaneRequires = (project: string, bundle: string, pin: api.LanePin | null) => Promise<boolean>;
 
 /**
- * submitReady: a submit is the owner's explicit go, so a draft or needs_owner work item is moved to ready (the claim
- * takes ready only) once the submit's own checks passed; a ready one is left as it is. Read with the caller's key.
+ * submitReady: a submit is the owner's explicit confirmation, so a draft or needs_owner work item accepts its
+ * analysis (marker gone, recommendations decided, dependency edges written) and moves to ready in one write (the
+ * claim takes ready only) once the submit's own checks passed; a ready one is left as it is. Read with the caller's
+ * key.
  */
 export async function submitReady(hub: AihubClient, id: string, name: string, approve = false): Promise<void> {
   let wi: api.WorkItem | null;
@@ -30,9 +32,18 @@ export async function submitReady(hub: AihubClient, id: string, name: string, ap
   }
   const from = wi?.status ?? '';
   if (from !== wistatus.StatusDraft && from !== wistatus.StatusNeedsOwner) return;
+  let content: string;
+  try {
+    content = await acceptAnalysis(hub, { id: wi.id ?? id, slug: wi.slug ?? '', project: wi.project ?? '', content: wi.content ?? '' }, new Date().toISOString().slice(0, 10), 'owner');
+  } catch (e) {
+    throw new WrappedError(`submit: ${name} is ${from} and accepting its analysis failed, so it was not submitted: `, e);
+  }
+  const changed = content !== (wi.content ?? '');
   try {
     // a maintainer's approval of an AI-started ticket rides the move (the PATCH door carries the approve flag)
-    if (approve) await hub.patchWorkItem(id, { transition: { from, to: wistatus.StatusReady, note: 'pf submit', approve: true } });
+    const transition = { from, to: wistatus.StatusReady, note: 'pf submit', ...(approve ? { approve: true } : {}) };
+    if (changed) await hub.patchWorkItem(id, { content, expected_updated_at: wi.updated_at, transition });
+    else if (approve) await hub.patchWorkItem(id, { transition });
     else await hub.transitionWorkItem(id, { from, to: wistatus.StatusReady, note: 'pf submit' });
   } catch (e) {
     throw new WrappedError(`submit: ${name} is ${from} and moving it to ready failed, so it was not submitted: `, e);

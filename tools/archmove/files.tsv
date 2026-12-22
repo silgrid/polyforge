@@ -2973,6 +2973,7 @@ internal/version/version.go	apps	-	internal/version/version.go	-
 internal/version/version_inject_test.go	apps	-	internal/version/version_inject_test.go	-
 package-lock.json	repo	-	package-lock.json	-
 package.json	repo	-	package.json	-
+packages/contract/src/contract/ticket-brief.ts	contract	-	packages/contract/src/contract/ticket-brief.ts	-
 packages/execution/src/addressbook.ts	execution	-	packages/execution/src/addressbook.ts	-
 packages/execution/src/guard/members.ts	execution	-	packages/execution/src/guard/members.ts	-
 packages/execution/test/tools/wake-mailbox.test.ts	execution	-	packages/execution/test/tools/wake-mailbox.test.ts	-
@@ -4069,6 +4070,7 @@ skills/polyforge/verbs/version.md	repo	-	skills/polyforge/verbs/version.md	-
 skills/polyforge/verbs/watch.md	repo	-	skills/polyforge/verbs/watch.md	-
 skills/polyforge/verbs/workflow.md	repo	-	skills/polyforge/verbs/workflow.md	-
 skills/polyforge/verbs/wrap.md	repo	-	skills/polyforge/verbs/wrap.md	-
+skills/ticket-talk/SKILL.md	repo	-	skills/ticket-talk/SKILL.md	-
 test/conformance_workflows_test.go	repo	-	test/conformance_workflows_test.go	-
 test/corpus_test.go	repo	-	test/corpus_test.go	-
 test/deploy_dev_channel_test.go	repo	-	test/deploy_dev_channel_test.go	-

@@ -244,6 +244,32 @@ function who(ctx: { identity: { user: string } }): string {
 }
 
 /**
+ * Accepts a ticket's analysis: strips the unconfirmed marker, writes each question's recommendation into `## 已定`
+ * and writes the blocks edges item 4's 依赖 line names. Returns the new content (unchanged when there was nothing to
+ * accept). A refused edge throws before any caller writes the ticket.
+ */
+export async function acceptAnalysis(
+  hub: Pick<AihubClient, 'addDependency'>,
+  wi: { id: string; slug: string; project: string; content: string },
+  stamp: string,
+  who: string,
+): Promise<string> {
+  const { content: stripped } = confirmAnalysisSection(wi.content);
+  const decided = recommendationsAsDecided(parsePrepReport(wi.content), stamp, who);
+  const content = appendDecided(stripped, decided);
+  for (const blocking of afterDependenciesOf(wi.content, wi.project)) {
+    try {
+      await hub.addDependency(blocking, wi.id, 'blocks');
+    } catch (err) {
+      const why = `accept analysis ${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and run the same command again: `;
+      const ae = asPfError(err);
+      throw ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err);
+    }
+  }
+  return content;
+}
+
+/**
  * `pf file analysis confirm`: the person accepts the analysis as it stands — the
  * unconfirmed marker goes, each question's recommendation is written into `## 已定`,
  * and a ticket waiting on its answers moves needs_owner → ready in the same write
@@ -259,29 +285,19 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: 
     throw new Error(`file analysis confirm ${name}: the ticket is draft — its analysis is still running or not decided yet, so there is nothing finished to confirm; ` +
       `confirm once it waits on you (needs_owner). An analysis that stopped says why in a comment; run \`pf file analysis redo ${name}\` for a new one`);
   }
-  const { content: stripped, changed } = confirmAnalysisSection(wi.content);
+  const { changed } = confirmAnalysisSection(wi.content);
   // a ticket waiting on a person is confirmed whatever wrote its analysis (a session's report, a waiver, the cascade)
   if (!changed && wi.status !== wistatus.StatusNeedsOwner) {
     throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: no unconfirmed auto-analysis marker on the ticket — nothing to confirm (\`pf file show ${ref}\` to read the section)`);
   }
   if (wi.approval && approve !== true) throw approvalRefusal('confirm', wi);
-  const decided = recommendationsAsDecided(parsePrepReport(wi.content), ctx.now().toISOString().slice(0, 10), who(ctx));
-  const body: Record<string, unknown> = { content: appendDecided(stripped, decided), expected_updated_at: wi.updated_at };
   // the lane: the one named, else (a ticket filed without one) the analysis's suggestion — bound in the same write
   const lane = bundle !== undefined && bundle !== '' ? bundle : wi.bundle === '' && wi.suggest ? parsePrepReport(wi.content).lane : '';
   if (wi.bundle === '' && wi.suggest && lane === '') throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: the ticket has no lane and its analysis suggests none — name one with --bundle`);
+  const content = await acceptAnalysis(ctx.hub, wi, ctx.now().toISOString().slice(0, 10), who(ctx));
+  const body: Record<string, unknown> = { content, expected_updated_at: wi.updated_at };
   if (lane !== '' && lane !== wi.bundle) body['bundle_name'] = lane;
   if (wi.status === wistatus.StatusNeedsOwner) body['transition'] = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady, ...(approve === true ? { approve: true } : {}) };
-  // the edges before the ready move: a ready ticket is claimable at once, and only its blocks edges hold the claim back
-  for (const blocking of afterDependenciesOf(wi.content, wi.project)) {
-    try {
-      await ctx.hub.addDependency(blocking, wi.id, 'blocks');
-    } catch (err) {
-      const why = `file analysis confirm ${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and confirm again: `;
-      const ae = asPfError(err);
-      throw ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err);
-    }
-  }
   try {
     return raw(await ctx.hub.patchWorkItem(wi.id, body));
   } catch (err) {
@@ -374,7 +390,7 @@ export const fileAnalysisRedo: Op<{ ref: string }, FileAnalysisRedoResult> = asy
 
 /**
  * What scheduling a fresh ticket's analysis came to: scheduled, queued, not_needed, decided (the body carried its
- * analysis; outcome ready, needs_owner or plan_review), or failed with the reason.
+ * analysis; outcome needs_owner or plan_review), or failed with the reason.
  */
 export interface AnalysisEnqueueResult {
   state: string;

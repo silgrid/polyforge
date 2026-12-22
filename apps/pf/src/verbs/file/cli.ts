@@ -41,8 +41,8 @@ export const fileUsage =
   'pf file note list [<id>] [--project P] [--milestone M] [--state S]\n' +
   followupUsage + '\n' +
   releaseUsage + '\n\n' +
-  "A finished analysis is decided by the station: the ticket goes ready, or\n" +
-  'waits on a person (needs_owner) with its questions in a comment.\n' +
+  "A finished analysis is decided by the station: the ticket waits on a\n" +
+  'person (needs_owner) for confirmation, with its questions in a comment.\n' +
   '`pf file analysis confirm <id>` accepts every recommendation (written into\n' +
   '`## 已定`) and makes the ticket ready; `pf file analysis answer <id>`\n' +
   'records the answers in `## 已定`, sends the ticket back to draft and runs\n' +
@@ -143,7 +143,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
     }
     case 'redo': {
       const r = await fileAnalysisRedo(await cli.opContext(), { ref });
-      if (r.state === 'scheduled') cli.stdout.write(`已重新安排分析：${r.taskID}（旧分析已归档到 \`## 历次分析\`；分析结束后主机自动判定：就绪或待人回答）\n`);
+      if (r.state === 'scheduled') cli.stdout.write(`已重新安排分析：${r.taskID}（旧分析已归档到 \`## 历次分析\`；分析结束后等你确认）\n`);
       else cli.stdout.write(`分析重排已排队（${r.requestID}；daemon 会在有空位时自动派出）\n`);
       return;
     }

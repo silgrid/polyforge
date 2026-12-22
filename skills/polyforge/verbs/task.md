@@ -72,10 +72,10 @@ its draft as it goes with `pf task analysis-write --content <text|@file|->`
 other ticket). Each candidate model starts from the ticket as it stands, so
 what an earlier candidate wrote is kept and continued. A stopped analysis
 leaves a comment on the ticket naming the cause and how far it got; a
-finished one is decided by the daemon (ready, waiting on a person, or an
-independent plan review task first — that review is the other task that
+finished one is left by the daemon waiting on its owner in `needs_owner` (or
+an independent plan review task first — that review is the other task that
 writes, through the same command, into the ticket's `## 方案审查` section
-only). Before it runs, the daemon clones each of the ticket's repositories at
+only; after the owner confirms, the ticket becomes ready). Before it runs, the daemon clones each of the ticket's repositories at
 its default branch's head into the task's scratch directory and names the
 clones in the prompt; the analysis lists its project's work items with
 `pf task queue` (a running task's one project read), compares the ticket

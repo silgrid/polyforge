@@ -1197,6 +1197,17 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
       for (const n of names) {
         const p = path.join(reposDir, n, '.git', 'index.lock');
         if (await lstatOrNull(p)) paths.push(p);
+        const worktrees = path.join(reposDir, n, '.git', 'worktrees');
+        let linked: string[] = [];
+        try {
+          linked = (await fsp.readdir(worktrees)).sort(compareNames);
+        } catch {
+          // no linked worktrees
+        }
+        for (const w of linked) {
+          const q = path.join(worktrees, w, 'index.lock');
+          if (await lstatOrNull(q)) paths.push(q);
+        }
       }
     }
     const removed: string[] = [];
