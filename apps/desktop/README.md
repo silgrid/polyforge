@@ -90,7 +90,7 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 {"v":1,"version":"0.3.0-rc.6","source":{"type":"channel","channel":"rc","sha256":"…"},"release":"/opt/polyforge/releases/0.3.0-rc.6"}
 ```
 
-`source` 只有频道来源 `{"type":"channel","channel":"rc","sha256":"…"}`（`channel` 也可以是 `release` 或 `dev`）。它不是锁：任何操作都能直接开始，下一次准备直接覆盖它，并删掉上一份没点的版本（当前、上一版本和操作记录里提到的除外）；版本不比当前新、或 release 的来源对不上时视为没有。左下角 `NativeHostUpdateCard` 显示可更新的版本和频道，并提示「更新会暂停并重启主机服务。」；点击后经应用确认启动 `hostop upgrade`，卡片每 2 s 查询一次，进度条按步骤前进，验证一段显示倒计时；页面重载后会接着显示进行中的升级。「稍后」只隐藏到下一个版本。升级卡片对已解包的 release 直接跳过下载。
+`source` 只有频道来源 `{"type":"channel","channel":"rc","sha256":"…"}`（`channel` 也可以是 `release` 或 `dev`）。它不是锁：任何操作都能直接开始，下一次准备直接覆盖它，并删掉上一份没点的版本（当前、上一版本和操作记录里提到的除外）；版本不比当前新、或 release 的来源对不上时视为没有。左下角 `NativeHostUpdateCard` 显示可更新的版本和频道，并提示「更新会暂停并重启主机服务。」；点击后经应用确认启动 `hostop upgrade`，等待启动时卡片显示「正在启动更新…」和不定进度条。启动后卡片每 2 s 查询一次，进度条按步骤前进，验证一段显示倒计时；页面重载后会接着显示进行中的升级。「稍后」只隐藏到下一个版本。升级卡片对已解包的 release 直接跳过下载。
 
 隔离夹具：`env -u NODE_ENV npm run test:browser -w polyforge-client -- --config=test/native-host-update-card.config.ts`（只在环回地址服务单页，不启动主机和桌面桥）。
 

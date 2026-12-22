@@ -26,6 +26,7 @@ type Props = { candidate: NativePrepared | null; progress?: NativeProgress | nul
 /** The lower-left card: a prepared host version waiting for the user's click, then that upgrade's progress. */
 export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, refreshBlocked, onRefresh }: Props) {
   const inFlight = useRef(false);
+  const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<string>();
   if (!candidate && !progress) return null;
   const terminal = progress && done[progress.status];
@@ -33,10 +34,11 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
   async function upgrade() {
     if (inFlight.current) return;
     inFlight.current = true;
+    setStarting(true);
     setFailed(undefined);
     try { await onUpgrade(); }
     catch (error) { setFailed(error instanceof Error && error.message ? error.message : '未能启动更新。'); }
-    finally { inFlight.current = false; }
+    finally { inFlight.current = false; setStarting(false); }
   }
 
   if (progress) {
@@ -53,6 +55,10 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
       </div>}
     </section>;
   }
+  if (starting) return <section className="native-host-update-card" aria-label="主机更新">
+    <p role="status">正在启动更新…</p>
+    <progress aria-label="主机更新进度" />
+  </section>;
   const { version, source } = candidate!;
   const channel = source.channel === 'dev' ? '开发频道' : `${source.channel} 频道`;
   return <section className="native-host-update-card" aria-label="主机有新版本">
