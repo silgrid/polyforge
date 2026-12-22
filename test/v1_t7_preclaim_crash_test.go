@@ -205,7 +205,7 @@ func TestPreClaimCrashJournalReplay(t *testing.T) {
 
 	spawns := w159Spawns(t, dir, "fakepi.jsonl")
 	ledger := boundaryLedger(t, dir)
-	if len(spawns) != 2 || len(ledger) != 7 || ledger[0].Kind != "run.opened" || spawns[0]["handle"] == spawns[1]["handle"] {
+	if len(spawns) != 2 || len(ledger) != 8 || ledger[0].Kind != "run.opened" || ledger[6].Action != "accept" || ledger[7].Action != "done" || spawns[0]["handle"] == spawns[1]["handle"] {
 		t.Fatalf("expected a single pass, got %d dispatches and %+v", len(spawns), ledger)
 	}
 	for i, step := range []string{"fix", "review"} {

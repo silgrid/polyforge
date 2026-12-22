@@ -772,13 +772,13 @@ func (d *driveEnv) appendTranscript(rec map[string]any) {
 	}
 }
 
-// journal appends one record to the capsule's assertion ledger.
+// journal appends one record to the capsule's assertion ledger. A butler runs at the
+// workspace root, so its journal goes beside the plans instead of creating logs/ there.
 func (d *driveEnv) journal(kind string, body map[string]any) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	path := journalPath
-	// A project session configures its model in a workspace, not a step capsule.
-	if os.Getenv("PF_ACTOR") == "butler" && (kind == "set_model" || kind == "set_thinking_level") {
+	if os.Getenv("PF_ACTOR") == "butler" {
 		plans := os.Getenv("FAKEPI_PLANS")
 		if plans == "" {
 			return

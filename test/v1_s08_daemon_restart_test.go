@@ -15,11 +15,10 @@ func TestDaemonRestart(t *testing.T) {
 		}, nil)
 	d := newSessionDaemon(t, inst)
 	capDir := submitSessionPlan(t, d, wi)
-	// Start the first step through the public tools. The project session owns
-	// the hand-off, the next dispatch and recovery, with the normal wake window.
+	// Start the run through the public tools. The ticket session owns the first
+	// dispatch, the hand-off, the next dispatch and recovery.
 	deadline := time.Now().Add(30 * time.Second)
 	d.pf(t, "run", "start", wi)
-	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	spawns := recoverySpawns(t, capDir, 2, time.Until(deadline))
 	t.Cleanup(func() { killOrphans(wi) })
 	checkLiveRound(t, capDir, "review", 3)

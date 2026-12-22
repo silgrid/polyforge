@@ -1658,6 +1658,19 @@ func (u *v1Install) bareFileAtMain(t *testing.T, wi, path string) string {
 // ---------------------------------------------------------------------------
 // Fake-agent journal + spawn journal readers (capsule-side ledgers).
 
+// butlerJournal parses the fake butler's journal, kept under FAKEPI_PLANS so the
+// workspace root (its cwd) gets no logs directory.
+func butlerJournal(t *testing.T, d *v1Daemon) []map[string]any {
+	t.Helper()
+	plans := d.inst.planDir
+	for _, kv := range d.extraEnv {
+		if v, ok := strings.CutPrefix(kv, "FAKEPI_PLANS="); ok {
+			plans = v
+		}
+	}
+	return fakeJournal(t, plans)
+}
+
 // fakeJournal parses logs/fakepi.jsonl of one capsule.
 func fakeJournal(t *testing.T, capsuleDir string) []map[string]any {
 	t.Helper()

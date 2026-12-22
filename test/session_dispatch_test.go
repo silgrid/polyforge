@@ -34,7 +34,7 @@ func newSessionDaemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemo
 	d.extraEnv = append(d.extraEnv, sessionEnvironment(d)...)
 	t.Cleanup(func() {
 		if t.Failed() {
-			for _, row := range fakeJournal(t, d.workspace) {
+			for _, row := range butlerJournal(t, d) {
 				if row["type"] == "project_error" {
 					t.Logf("project session: %v", row["detail"])
 				}
@@ -114,7 +114,7 @@ func submitSessionPlan(t *testing.T, d *v1Daemon, wi string) string {
 					t.Logf("handoff: %v", e["output"])
 				}
 			}
-			for _, e := range fakeJournal(t, d.workspace) {
+			for _, e := range butlerJournal(t, d) {
 				t.Logf("butler event=%v", e["type"])
 			}
 		}

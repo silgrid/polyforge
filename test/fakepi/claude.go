@@ -70,8 +70,21 @@ func claudeHasFlag(name string) bool {
 	return false
 }
 
+func claudeLog(name string) string {
+	if os.Getenv("PF_ACTOR") == "butler" {
+		plans := os.Getenv("FAKEPI_PLANS")
+		if plans == "" {
+			return ""
+		}
+		return filepath.Join(plans, "logs", name)
+	}
+	return filepath.Join("logs", name)
+}
+
 func claudeJournal(kind string, body map[string]any) {
-	appendJournalLine(claudeJournalPath, withKind(body, kind))
+	if path := claudeLog("fakeclaude.jsonl"); path != "" {
+		appendJournalLine(path, withKind(body, kind))
+	}
 }
 
 // claudeConfigRoot answers the config dir the fake resolves the way real
@@ -276,7 +289,9 @@ func runClaude() {
 		"wi":                wi,
 	})
 	if ok && entry.SpawnN > 0 {
-		_ = os.WriteFile(filepath.Join("logs", "fakeclaude-prompt-"+strconv.Itoa(entry.SpawnN)+".txt"), []byte(prompt), 0o644)
+		if path := claudeLog("fakeclaude-prompt-" + strconv.Itoa(entry.SpawnN) + ".txt"); path != "" {
+			_ = os.WriteFile(path, []byte(prompt), 0o644)
+		}
 	}
 	if !ok || entry.SpawnN <= 0 || session == "" {
 		fmt.Fprintln(os.Stderr, "fakeclaude: no dispatch identity or session id; exiting")

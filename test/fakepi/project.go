@@ -225,6 +225,13 @@ func (e projectWake) playProject(d *driveEnv) error {
 		if script, _ := loadPlan(e.WI); script == nil {
 			return nil
 		}
+		if dir := loadLaneDir(e.WI); dir != "" {
+			if _, err := os.Stat(filepath.Join(dir, "ledger.jsonl")); os.IsNotExist(err) {
+				if plans := os.Getenv("FAKEPI_PLANS"); plans != "" {
+					_ = os.WriteFile(filepath.Join(plans, "newclaim-"+e.WI), []byte("1"), 0o600)
+				}
+			}
+		}
 		return e.startTicketButler()
 	case "ticket.accept_requested":
 		raw, err := e.call("show")
@@ -545,6 +552,13 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 		steps = []stepEntry{{name: "fix"}, {name: "review"}}
 	}
 	var newClaim bool
+	if plans := os.Getenv("FAKEPI_PLANS"); plans != "" {
+		marker := filepath.Join(plans, "newclaim-"+e.WI)
+		if _, err := os.Stat(marker); err == nil {
+			newClaim = true
+			_ = os.Remove(marker)
+		}
+	}
 	// A tool step's call answers synchronously — no wake follows it — so
 	// one play drives past every tool step until a session step is
 	// dispatched (the next wake's business) or the run closes.

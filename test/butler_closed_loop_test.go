@@ -445,7 +445,7 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 	}
 	// The butler checked the owes itself (its journal), and the public
 	// check agrees: the evidence is fresh at the current heads.
-	butler := fakeJournal(t, d.workspace)
+	butler := butlerJournal(t, d)
 	checked := false
 	for _, row := range butler {
 		if row["type"] == "check" && row["step"] == "evidence" {
@@ -799,13 +799,13 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 		t.Fatalf("the owner's answer is not the resumed fix's note (prompt %d): %v (%s)", promptN, err, string(prompt))
 	}
 	var answered bool
-	for _, row := range fakeJournal(t, d.workspace) {
+	for _, row := range butlerJournal(t, d) {
 		if row["type"] == "owner_answer" && row["text"] == answer {
 			answered = true
 		}
 	}
 	if !answered {
-		t.Fatalf("the butler never played the owner's answer (journal: %+v)", fakeJournal(t, d.workspace))
+		t.Fatalf("the butler never played the owner's answer (journal: %+v)", butlerJournal(t, d))
 	}
 	// The answered question left the owner's unread box.
 	for _, row := range butlerLoopOwnerBox(t, d) {
@@ -836,7 +836,7 @@ func TestButlerClosedLoopAcceptanceRework(t *testing.T) {
 	if run := butlerLoopRunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "review" {
 		t.Fatalf("final run: %+v", run)
 	}
-	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), note); ticket != 1 || project != 0 {
+	if ticket, project := butlerLoopPromptRoles(butlerJournal(t, d), note); ticket != 1 || project != 0 {
 		t.Fatalf("acceptance note delivery: ticket=%d project=%d", ticket, project)
 	}
 	butlerLoopWaitArchived(t, d, wi)
@@ -870,14 +870,14 @@ func TestButlerClosedLoopAcceptanceLimitOwnerAnswerAndRestart(t *testing.T) {
 	if text, _ := box[0]["text"].(string); !strings.HasPrefix(text, "验收退回超出返工上限：") || !strings.Contains(text, note) {
 		t.Fatalf("owner question card: %+v", box[0])
 	}
-	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), note); ticket != 0 || project != 0 {
+	if ticket, project := butlerLoopPromptRoles(butlerJournal(t, d), note); ticket != 0 || project != 0 {
 		t.Fatalf("over-limit acceptance rework still sent the note: ticket=%d project=%d", ticket, project)
 	}
-	ledgerLen, spawns, prompts := len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(fakeJournal(t, d.workspace))
+	ledgerLen, spawns, prompts := len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d))
 	d.stop()
 	d = restartSameDaemon(t, d, "pf604-l5-restart.log")
 	time.Sleep(5 * time.Second)
-	if got := [3]int{len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(fakeJournal(t, d.workspace))}; got != [3]int{ledgerLen, spawns, prompts} {
+	if got := [3]int{len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d))}; got != [3]int{ledgerLen, spawns, prompts} {
 		t.Fatalf("restart changed parked state: ledger=%d spawns=%d prompts=%d -> %v", ledgerLen, spawns, prompts, got)
 	}
 	if got := len(butlerLoopOwnerBox(t, d)); got != 1 {
@@ -892,7 +892,7 @@ func TestButlerClosedLoopAcceptanceLimitOwnerAnswerAndRestart(t *testing.T) {
 		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:", "rework:fix",
 		"resumed", "start:review", "hand:review", "accept:", "done:",
 	})
-	if ticket, project := butlerLoopPromptRoles(fakeJournal(t, d.workspace), answer); ticket != 1 || project != 0 {
+	if ticket, project := butlerLoopPromptRoles(butlerJournal(t, d), answer); ticket != 1 || project != 0 {
 		t.Fatalf("owner answer delivery: ticket=%d project=%d", ticket, project)
 	}
 	butlerLoopWaitArchived(t, d, wi)
@@ -959,7 +959,7 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir, no
 	}
 	lanePath := "# " + wi + " — " + filepath.Join(dir, "lane", "LANE.md")
 	minBytes, maxBytes, wakes, directs := 0, 0, 0, 0
-	for _, row := range fakeJournal(t, d.workspace) {
+	for _, row := range butlerJournal(t, d) {
 		if row["type"] != "butler_prompt" {
 			continue
 		}
@@ -1027,7 +1027,7 @@ func butlerLoopSubmit(t *testing.T, d *v1Daemon, wi string) string {
 					t.Logf("handoff: %v", e["output"])
 				}
 			}
-			for _, e := range fakeJournal(t, d.workspace) {
+			for _, e := range butlerJournal(t, d) {
 				t.Logf("butler event=%v %v", e["type"], e["detail"])
 			}
 		}
