@@ -141,15 +141,20 @@ chains keep it for the uses it supports and skip it for tasks.
 
 ## Delivery conventions
 
-- In `develop`, review can request a bounded fix or a return to build.
-  The server landing lease protects sync through merge. It belongs to the
-  tools, not a `landing_lock` header setting. If the target moves, sync
-  again and verify the resulting heads before merging.
+- In `develop`, build works through the execution table's units (in
+  parallel worktrees when there is more than one) and sends each unit to
+  review as it finishes; review uses one session for the whole ticket and
+  returns a rejection to build — there is no fixup step. The server landing
+  lease protects sync through merge. It belongs to the tools, not a
+  `landing_lock` header setting. If the target moves, sync again and verify
+  the resulting heads before merging.
 - `develop` merges automatically by default. For a human merge use
   `workflows.develop.step.merge.by = "human"` in AIHub project settings. Wait for a verified
   merge commit; both routes feed the next integration batch. For a
   publish-only result set `workflows.develop.step.merge.skip = true` instead: go directly
-  from publish to wrap and record `published`, not a landing. The choice
+  from publish to wrap and record `published`, not a landing. When the
+  lane ends, the ticket butler writes the wrap report and follow-ups and
+  runs `pf run wrap`; there is no closing session step. The choice
   is frozen at first claim, not written into the lane file. See the
   [merge policy](reference/workflow-contract.md#merge-policy).
 - `branch: epic/{seq}` sets the target for children. For an owner-confirmed

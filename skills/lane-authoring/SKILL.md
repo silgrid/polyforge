@@ -86,7 +86,7 @@ pf step run --label unit-green --unit parser --expect pass -- npm test
 
 ```text
 ---
-verdict: fixup
+verdict: redo
 ---
 阻断项 1：空输入会被当成有效记录。详见 artifacts/review.md。
 只需补边界测试并修复解析器；沿用本轮范围。
@@ -144,11 +144,6 @@ steps:
     owes:
       - file: artifacts/review.md
       - handoff: verdict
-  - id: fixup
-    run: session
-    brief: steps/fixup.md
-    back: [build]
-    owes: [evidence:fixup-red, evidence:fixup-green, evidence:fast]
   - id: sync
     run: tool:sync
     brief: steps/sync.md
@@ -166,10 +161,6 @@ steps:
   - id: merge
     run: tool:merge
     back: [sync]
-  - id: wrap
-    run: session
-    brief: steps/wrap.md
-    owes: [file:artifacts/wrap.md]
 ---
 # develop
 
@@ -177,20 +168,19 @@ steps:
 把满足验收条件的提交合入目标分支；若项目跳过合并，交付已发布的 PR。
 
 ## 正常路径
-build → review → sync → verify → publish → merge → wrap。
-只有 review 要求小修时才在 sync 前插入一次 fixup。
+build → review → sync → verify → publish → merge，由票管家收尾。
 
 ## 步骤
 每次会话交接后用 pf run check 核对本步。缺项退回补，过期先核对提交。
-- build：核对计划、每个行为改动的先红后绿和当前提交的快检，再开新 review。
-- review：看 verdict。merge 去 sync，fixup 去小修，redo 带阻断项编号退回 build。
-- fixup：只修阻断项，核对通过直接去 sync，否则退回 build。
+- build：按执行表做单元，多个单元并行并逐个送 review；核对计划、每个行为改动的先红后绿和当前提交的快检，再交接。
+- review：看 verdict。merge 去 sync，redo 带阻断项编号退回 build；整张票同一个会话，复审只收口。
 - sync：用 pf run sync 拿落地锁并同步。冲突时开 sync 会话，交接后用
   pf run sync <票> --continue；解决不了就问人。同步完成再验证。
 - verify：核对计划中的每条命令和当前提交的结果。本票导致的红退回 build。
-- publish：验证通过后用 pf run publish；若项目跳过合并则直接去 wrap。
+- publish：验证通过后用 pf run publish；若项目跳过合并则直接收尾。
 - merge：再核对 verify 与提交，用 pf run merge；人工模式等人合入再核实。
-- wrap：会话交报告后用 pf run wrap 登记结果与跟进事项。
+- 收尾：不派会话。由票管家写 artifacts/wrap.md 与 artifacts/wrap/wrap.json，
+  用 pf run wrap 登记结果与跟进事项。
 
 ## 何时问人
 红灯归因不清、验收有歧义、需要放宽检查或人工合入内容不符时，
@@ -208,20 +198,17 @@ build → review → sync → verify → publish → merge → wrap。
 以下会话都用 `pf step handoff` 交接，附文件路径和实际证据号。
 
 ```markdown steps/build.md
-读票和验收，在 artifacts/plan.md 列实现单元。每个行为改动先提交测试，
+读票和验收，在 artifacts/plan.md 列实现单元。多个单元各在自己的 worktree
+里做，每做完一个就发信给 review；单单元不发送审信。每个行为改动先提交测试，
 用 pf step run 标 unit-red、单元 id 和 --expect fail；提交实现再用同一
 单元 id 标 unit-green、--expect pass。纯文档改动说明不涉及行为。
 按 pf step plan --tier fast 逐条运行，标 fast。交接列单元、提交和证据号。
 ```
 
 ```markdown steps/review.md
-逐项对照验收、差异和测试，把有编号的阻断项写到 artifacts/review.md。
-交接头写 verdict：无阻断 merge，局部可修 fixup，需要重做 redo。
-```
-
-```markdown steps/fixup.md
-只处理评审列出的阻断项。按项先红后绿，pf step run 分别标 fixup-red、
-fixup-green，带单元 id 和对应预期；重跑快检标 fast。交接按编号列结果。
+整张票用同一个会话，先逐项对照验收、差异和测试，把有编号的阻断项写到
+artifacts/review.md；复审只核对旧问题和修复引入的问题，其余新发现进跟进事项。
+交接头写 verdict：无阻断 merge，需要重做 redo。
 ```
 
 ```markdown steps/sync.md
@@ -233,11 +220,6 @@ fixup-green，带单元 id 和对应预期；重跑快检标 fast。交接按编
 执行 pf step plan --tier light，按计划逐条用 pf step run --label plan-light
 留证据，重命令加 --heavy。把提交、证据号、退出码和失败分析写到
 artifacts/verify/report.md；有红如实报告。
-```
-
-```markdown steps/wrap.md
-核实合入或发布结果，在 artifacts/wrap.md 写交付内容、验收结论、遗留和跟进。
-交接时列出报告路径。
 ```
 
 ## 校验、交付与恢复

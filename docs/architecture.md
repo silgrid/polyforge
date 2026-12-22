@@ -417,12 +417,12 @@ before acknowledging the source.
    model replaces it, `--resume` continues its previous session and a never-started
    step opens new. Only that dispatched step can hand off. The ticket butler
    checks evidence against current heads and records each decision; on completion
-   it asks for acceptance, and the project butler wraps and closes or returns the
-   ticket. A tool step (sync, publish, merge) stops all awake members before
-   running and queues mail until it finishes; `pf run stop` stops every awake
-   member for that moment only, while later mail still wakes them (queued
-   letters may wake them immediately), so pausing or parking is how a ticket
-   stays stopped. See [the contract](reference/workflow-contract.md).
+   it writes the close-out and runs `pf run wrap`, asks for acceptance, and the
+   project butler closes or returns the ticket. A tool step (sync, publish, merge)
+   stops all awake members before running and queues mail until it finishes;
+   `pf run stop` stops every awake member for that moment only, while later mail
+   still wakes them (queued letters may wake them immediately), so pausing or
+   parking is how a ticket stays stopped. See [the contract](reference/workflow-contract.md).
 5. **Persist and recover.** The guard serializes mutations per work item,
    records state and the decision ledger, checks the expected step and
    round, counts rework and manages leases and slots. On restart it ends

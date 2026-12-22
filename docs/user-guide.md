@@ -113,7 +113,11 @@ a choice and its basis. See [concepts](concepts.md) for details.
 
 The order the system actually runs:
 
-1. **File.** One command makes an execution ticket:
+1. **Settle and file.** Talk a ticket through with the `ticket-talk` skill
+   (聊票): it asks the open choices with a recommended answer, writes the
+   three-line brief (what it does, why, what changes when done) and the
+   acceptance, and only turns the ticket ready after you say 「可以跑」. One
+   command makes an execution ticket:
    `pf file create --project <project> --goal "<one line>" --content @background.md --bundle <bundle>`;
    without `--bundle` it is a plain tracking ticket that never runs. Check the
    queue first (`pf queue --project <project>`) and file `--after <existing>`
@@ -129,6 +133,21 @@ The order the system actually runs:
    lanes can open and merge a PR. `pf wrap` is a separate human close
    action, not a way to approve a red check. To close a bundle-less
    tracking ticket, use `pf wrap <id> --note "<why>"`.
+
+**Cleanup tickets.** When delivered tickets leave 10 or more unclaimed items
+in the project's follow-up ledger, the project butler files one cleanup
+ticket (attr `followup_cleanup=yes`) that collects them and stops for your
+confirmation like any ticket. Confirm it with the page's 「可以跑」 (tick
+「同意立项」 when asked, since the butler filed it) or with `pf file analysis
+confirm <id> --approve`; `pf submit <id> --approve` also confirms and starts
+it when you say so. Cancel it with `pf cancel <id>`: the items listed in its
+body no longer count toward the threshold, and a later cleanup ticket can
+still collect them. While a cleanup ticket waits for confirmation, new
+unclaimed items join it instead of filing another only when they again
+reach 10. To change the threshold
+(default 10) or turn cleanup off, edit the project handbook for the project
+butler — the 「项目手册 · 项目管家」 tab — and write the number or say no
+cleanup; it is handbook text, not a setting.
 
 ## A worked example on the develop lane
 
@@ -151,16 +170,22 @@ When the content carries no `## 分析` section, the daemon schedules the
 pre-submit analysis as soon as the ticket is filed: `pf file create` names
 the analysis task (or says it is queued), and that task writes its 9-item
 report into the ticket's `## 分析` section itself (`pf task analysis-write`).
-When it finishes, the daemon decides the ticket from the report: ready when
-the report puts no question to a person, every acceptance criterion names a
-command and an observable result, and the change is small; an independent
-plan review task first when it touches more than 20 files or 3+ components;
-otherwise the ticket waits on you — its questions in a comment, and
-`pf queue` marks it 需要交互：分析待确认. Accept every recommendation with
-`pf file analysis confirm demo#7`, or answer with
+When it finishes, the ticket always waits on you in `needs_owner` — never
+directly ready: the comment first shows the ticket's three brief lines (what
+it does, why, what changes when it is done; the title when any is missing)
+and 「等你确认」, then any questions the report or the host added, and
+`pf queue` marks it 需要交互：分析待确认. The list and the confirm area on the
+page show the same three lines, and a person only confirms or answers: accept
+every recommendation with `pf file analysis confirm demo#7` (or the page's
+「可以跑」), or answer with
 `pf file analysis answer demo#7 --content @answers.md` (the answers go into
-`## 已定` and an update round revises the analysis). A ticket an AI started
-needs a maintainer's approval: the button on the work item page, or
+`## 已定` and an update round revises the analysis, then waits for your
+confirmation again). A change touching more than 20 files or 3+ components
+runs an independent plan review task first, and still ends waiting for you.
+`pf submit demo#7` also counts as your confirmation when you say to run the
+ticket; it accepts the analysis and moves the ticket ready in one write. A
+ticket an AI started needs a maintainer's approval: the button on the work
+item page, or
 `--approve` on either command when the owner says so. If that analysis was written before the
 current report format, against a stale base, or the scope changed materially,
 re-schedule it for a ticket in preparation or parked with
@@ -183,8 +208,13 @@ pf watch demo#7 --once
 The butler follows the frozen develop lane:
 
 - **Build** plans against the acceptance criteria, then records red and
-  green evidence for each fix. **Review** reads the change independently.
-  A small correction can go to fixup; a larger one returns to build.
+  green evidence for each fix. On a ticket with several execution-table
+  units it works through them in parallel and sends each unit to **Review**
+  as soon as it is done. Review uses one session for the whole ticket: the
+  first pass looks for everything, later passes only confirm the old fixes
+  and check the fix broke nothing, and other new findings go to the
+  follow-up ledger. A rejected change returns to build; there is no fixup
+  step.
 - **Sync** takes the server landing lease and updates the branch. **Verify**
   runs the light verification plan on that head. The step agent runs the commands; the
   butler checks what ran and how it ended.
@@ -193,7 +223,10 @@ The butler follows the frozen develop lane:
   a merge commit**; the tool waits and checks the result. If merge is
   skipped the result is `published`, not a landing. Answering a question
   does not change the merge policy frozen when the item was claimed.
-  **Wrap** records the outcome and follow-ups.
+  The ticket butler then closes the run itself, without a closing session:
+  it writes the wrap report and follow-ups, runs `pf run wrap`, and asks
+  the project butler for acceptance. The project butler does not run
+  `pf run wrap` again.
 
 For a custom flow see [authoring a bundle](bundles.md).
 

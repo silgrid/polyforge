@@ -135,6 +135,9 @@ export function taskElapsed(task: Pick<TaskRow, 'status' | 'startedAt' | 'endedA
   return end === undefined ? undefined : end - Date.parse(task.startedAt);
 }
 
+/** The three plain-language lines a work item waiting on a person carries. */
+export type TicketBrief = { what: string; why: string; after: string };
+
 /**
  * One row of the 工单 page's lists and details (`GET /api/polyforge/work-items…` and `…/tasks…` with a workspace): a work
  * item (`slug`, `bundle` its lane, `currentStep`, `childCount`) or a task (`summary`, `model`, its times).
@@ -156,6 +159,8 @@ export type WorkRow = {
   suggestedLane?: string;
   /** A milestone's version ticket: the milestone it releases (its confirmation is a maintainer's release confirmation). */
   version?: string;
+  /** A work item waiting on a person: the three plain-language lines its body carries. */
+  brief?: TicketBrief;
   /** A work item waiting on a person: the questions its analysis put to them (item 8), each naming its trigger. */
   prepAsks?: { trigger: string; text: string }[];
   /** 「前置被搁置」: the dependency blockers parked for a person (the slugs). */
@@ -177,6 +182,13 @@ export type WorkNote = {
 };
 /** One comment of a work item; `replyTo` names the comment it answers. */
 export type WorkComment = { id: string; author: string; body: string; createdAt: string; replyTo?: string };
+
+/** The host's three-line brief of a row; any missing or blank line drops it. */
+function workBrief(value: unknown): TicketBrief | undefined {
+  const { what, why, after } = record(value);
+  if (!optionalText(what) || !optionalText(why) || !optionalText(after)) return;
+  return { what: what as string, why: why as string, after: after as string };
+}
 
 /** The host's comments of a detail; one that does not name itself and its time is left out. */
 function workComments(value: unknown): WorkComment[] | undefined {
@@ -214,7 +226,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    childCount, comments, source, approval, notes, notesError, suggestLane, suggestedLane, prepAsks, blockerParked, version } = record(value);
+    childCount, comments, source, approval, notes, notesError, suggestLane, suggestedLane, brief, prepAsks, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -241,6 +253,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     ...(!task && suggestLane === true ? { suggestLane: true as const } : {}),
     ...(!task && optionalText(version) ? { version: version as string } : {}),
     ...(!task && suggestLane === true && optionalText(suggestedLane) ? { suggestedLane: suggestedLane as string } : {}),
+    ...(!task && workBrief(brief) ? { brief: workBrief(brief) } : {}),
     ...(!task && Array.isArray(prepAsks) && prepAsks.length ? { prepAsks: prepAsks.flatMap(entry => {
       const { trigger, text } = record(entry);
       return typeof trigger === 'string' && trigger && typeof text === 'string' && text ? [{ trigger, text }] : [];

@@ -97,6 +97,7 @@ export async function replay({ world, check }, n, path, runtime) {
       for (const wi of setup.tickets) {
         const item = JSON.parse(await client.getWorkItemRaw(wi));
         tickets[wi].comments = item.comments;
+        tickets[wi].followups = await client.followups('scenario', item.id);
       }
       const artifacts = inspectRun(fixture.repo, tickets, events);
       writeFileSync(join(path, 'items.json'), JSON.stringify(artifacts.items, null, 2));

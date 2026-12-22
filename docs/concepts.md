@@ -20,7 +20,9 @@ rewrite the copy inside a running capsule.
 ### Work item
 
 The unit of tracked work: a goal, a content body, a project, a status,
-and a human-readable slug such as `polyforge#140`. Filed with
+and a human-readable slug such as `polyforge#140`. Settled in conversation through the `ticket-talk` skill (聊票) — which asks
+the open choices with a recommended answer, writes the three-line brief and
+acceptance, and waits for the owner's 「可以跑」 — then filed with
 `pf file create`, submitted with `pf submit`, closed when its workflow
 run ends (a delivery lane's `merge` step lands it) or by a human's
 `pf wrap`. A work item with a bundle is
@@ -50,10 +52,18 @@ command and an observable result, what a small prototype settled, and
 only the questions that need a person — a conflict with a ruling, a
 product-behaviour change, deleting data or writing outward, credentials
 or permissions, or an unclear acceptance), and the daemon decides the
-ticket from it mechanically: ready, waiting on a person (who accepts the
-recommendations or answers), or, for a change of more than 20 files or
-3+ components, an independent review of the report's plan first. A
-ticket an AI started also waits for a maintainer's approval. A change of
+ticket from it mechanically — always into waiting on a person
+(`needs_owner`), never directly ready: the comment first gives three plain
+lines (what it does, why, what changes when it is done) and 「等你确认」,
+then the questions if any, and the owner confirms every recommendation
+(`pf file analysis confirm`) or answers to update the plan
+(`pf file analysis answer`, after which the update round waits for
+confirmation again). `pf submit` counts as confirmation too, used only
+when the owner says to run the ticket. For a change of more than 20 files
+or 3+ components an independent review of the report's plan runs first; a
+ticket an AI started also waits for a maintainer's approval. A lane that
+requires no acceptance (integrate, release) becomes ready when the lane is
+bound, with no analysis and nothing to confirm. A change of
 scope belongs in the ticket and a new analysis, not a silent change to a
 running step's brief.
 
@@ -91,8 +101,11 @@ A **tool** does a defined operation such as synchronizing a branch. The
 rework, and owns the locks and capacity. It does not decide whether a review
 is persuasive. The step id `butler` is reserved: it names the ticket butler's
 fixed address in the ticket's address book, alongside every session step's
-own fixed `agent:<UUID>@localhost` address. A ticket that completes asks for acceptance (`--accept`);
-the project butler wraps it and decides `--done`, or returns it with
+own fixed `agent:<UUID>@localhost` address. A ticket that completes asks for
+acceptance (`--accept`); before that the ticket butler closes the run itself —
+writes the wrap report and follow-ups, runs `pf run wrap` once (which marks
+the ticket `wrapping` before writing the ledger) — and then the project butler
+checks the deliverables and decides `--done`, or returns it with
 `--rework --note`. Finished ticket sessions are archived and can be opened
 read-only.
 
@@ -102,12 +115,23 @@ A durable note stored in aihub, scoped to a project: designs, decisions,
 reviews, pitfalls, experience. Written with `pf remember`, searched with
 `pf recall`. Memories are non-binding history — a decision or authoring
 step (its skill runs `pf step recall`) recalls them for context,
-never as instructions; the gates and the release steps do not recall. The
-lane's wrap step (in a lane without one, its last step) writes the work
-item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
+never as instructions; the gates and the release steps do not recall. A
+lane's wrap step (custom lanes may still have one) writes the work
+item's one wrap-summary memory under the project's memory policy; a lane
+without a wrap step, like the shipped lanes, writes no new summary and
+`pf run wrap` reports the last hand-off step's existing one when present.
+The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
-item that reported it a source).
+item that reported it a source). After each accepted ticket the project
+butler checks the ledger: when 10 or more items are unclaimed it files one
+cleanup ticket (attr `followup_cleanup=yes`) claiming all of them and waits
+for the owner to confirm; it never confirms or starts it by itself. While
+that ticket waits for confirmation, newly unclaimed items join it only when
+they again reach 10; while it
+is confirmed, running or parked it is left alone; if it is canceled or
+failed, the ids listed in its 「收进来的条目」 section do not count toward the
+threshold, and a later cleanup ticket collects the unclaimed items then.
 
 ### Step
 
@@ -221,8 +245,9 @@ second copy.
 A workflow bundle is the lane selected for an execution ticket. Among
 the shipped lanes are **develop** — the default delivery flow; **epic** —
 one work item per epic, following verify-children → sync → build → review →
-verify → publish → merge → wrap; **integrate** — an integration batch over
-landed work; and **release** — cutting and deploying a release.
+verify → publish → merge, closed by the ticket butler; **integrate** — an
+integration batch over landed work; and **release** — cutting and deploying
+a release. None of the shipped lanes has a closing session step.
 
 All workflows are installed locally in the workspace: the host Bundle's
 built-in lanes are seeded into the local installed set on first initialization
@@ -326,7 +351,7 @@ current branch tip.
 ### Release
 
 `release` releases the pinned commits, verifies independently, deploys only
-verified artifacts and wraps. The shared AIHub ships before the host Bundle;
+verified artifacts, and the ticket butler closes the run. The shared AIHub ships before the host Bundle;
 a built-in AIHub is part of that Bundle. See [release](reference/release.md).
 
 ### Claim

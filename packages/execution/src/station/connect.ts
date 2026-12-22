@@ -257,6 +257,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const awaitingButler = new Map<string, { project: string; at: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '') });
+  const markWrapping = async (wi: string) => {
+    const id = claims.sessionID(wi);
+    if (id) await client.sessionEnd(wi, { session_id: id, status: 'wrapping' });
+  };
   const guard: Guard = new Guard({ root, hub, slots, bus, log,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages },
@@ -375,9 +379,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         const holder = await verifyHolder(run.wi, id);
         if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
       }
-      if (wrapsUp(run.step, (run.lane as Snapshot).header.steps)) {
-        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
-      }
+      if (wrapsUp(run.step, (run.lane as Snapshot).header.steps)) await markWrapping(run.wi);
       if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
         .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
     } else if (run.status === 'needs_owner') {
@@ -452,7 +454,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     },
     attrs: async (wi, patch, previous) => {
       for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });
-    }, followups: client,
+    }, followups: client, wrapping: markWrapping,
     async project(project) {
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
       return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };

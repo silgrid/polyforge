@@ -322,7 +322,14 @@ ticket workflow's `settings.step` snapshot of project setting
 For either merge route, check `merged` and the returned `commit` for each
 changed repository before reporting a landing. Confirmed landings enter
 the next integration batch. Merge or parking releases the landing lock.
-`pf run wrap` records close-out attributes and follow-ups.
+`pf run wrap` records close-out attributes and follow-ups. The shipped
+lanes have no closing session step: the ticket butler writes
+`artifacts/wrap.md` and `artifacts/wrap/wrap.json` and runs it once. It
+refuses while a step or a tool is running (or a woken step is still live),
+marks the work item `wrapping` before writing follow-ups, and with no
+closing session takes the conclusion from `artifacts/wrap.md`; repeating it
+is safe and writes no duplicate follow-up. The project butler checks the
+`wrap_report` and does not run `pf run wrap` again.
 
 ## User lanes
 

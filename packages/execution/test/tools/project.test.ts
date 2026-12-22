@@ -97,6 +97,85 @@ test('wrap recognizes the last done handoff while awaiting acceptance without a 
   assert.deepEqual(reports, [{ wrap_report: result }]);
 });
 
+test('wrap by the butler marks the item wrapping before it writes follow-ups', async t => {
+  const calls: string[] = [];
+  const reports: Record<string, unknown>[] = [];
+  const rows = new Map<string, { id: string; state: string; title: string; occurrences: number }>();
+  let interrupt = true;
+  const lane: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [
+    { id: 'build', run: 'session', brief: 'build.md' }, { id: 'sync', run: 'tool:sync' }, { id: 'merge', run: 'tool:merge' },
+  ] };
+  const w = world(t, lane, {
+    wrapping: async wi => { calls.push(`wrapping ${wi}`); },
+    async attrs(_, patch) {
+      if (interrupt) { interrupt = false; throw new Error('interrupted'); }
+      calls.push('attrs');
+      reports.push(patch);
+    },
+    followups: {
+      async searchMemories() { return '{"items":[]}'; },
+      async followups() { return { followups: [...rows.values()] }; },
+      async stepAddFollowup(_wi: string, input: { title: string }) {
+        calls.push(`followup ${input.title}`);
+        if (!rows.has(input.title)) rows.set(input.title, { id: 'f1', state: 'open', title: input.title, occurrences: 1 });
+        return { followup: rows.get(input.title)! };
+      },
+    } as never,
+  });
+  await w.start();
+  const { tools, wi, owner, worker } = w;
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'build' });
+  await tools.call(worker, '/step/handoff', { status: 'done', body: 'session handoff' });
+  save(w.dir, 'artifacts/wrap.md', 'butler conclusion');
+  save(w.dir, 'artifacts/wrap/wrap.json', JSON.stringify({ followups: [{ title: 'remember' }] }));
+  await assert.rejects(tools.call(owner, '/run/wrap', { wi }), /interrupted/);
+  assert.deepEqual(calls.slice(0, 2), ['wrapping W1', 'followup remember']);
+  const result = await tools.call(owner, '/run/wrap', { wi });
+  assert.deepEqual(result, { summary: 'butler conclusion', followups: ['f1'], encode_checks: [], conclusion: 'butler conclusion' });
+  assert.equal(rows.size, 1);
+  assert.equal(reports.length, 1);
+  await tools.call(owner, '/run/wrap', { wi });
+  assert.equal(rows.size, 1);
+  assert.deepEqual(reports, [reports[0], reports[0]]);
+  assert.equal(calls.filter(call => call === 'wrapping W1').length, 3);
+  assert.ok(calls.lastIndexOf('wrapping W1') < calls.lastIndexOf('attrs'));
+});
+
+test('wrap refuses while a step is running and keeps the closing session conclusion', async t => {
+  const lane: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [
+    { id: 'finish', run: 'session', brief: 'step.md', owes: ['file:artifacts/wrap.md'] },
+  ] };
+  const w = world(t, lane, { attrs: async () => {} });
+  await w.start();
+  const { tools, wi, owner, worker } = w;
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
+  save(w.dir, 'artifacts/wrap.md', 'wrap file');
+  await assert.rejects(tools.call(owner, '/run/wrap', { wi }), /while a step or tool is running/);
+  await tools.call(worker, '/step/handoff', { status: 'done', body: 'closing session conclusion' });
+  const result = await tools.call(owner, '/run/wrap', { wi });
+  assert.equal(result.summary, 'wrap file');
+  assert.equal(result.conclusion, 'closing session conclusion');
+});
+
+test('wrap refuses while a tool is running', async t => {
+  const lane: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [
+    { id: 'merge', run: 'tool:merge' },
+  ] };
+  const w = world(t, lane, { attrs: async () => {} });
+  await w.start();
+  await w.guard.apply(w.wi, { kind: 'tool.started', tool: 'merge' });
+  save(w.dir, 'artifacts/wrap.md', 'tool wrap');
+  await assert.rejects(w.tools.call(w.owner, '/run/wrap', { wi: w.wi }), /while a step or tool is running/);
+});
+
+test('wrap refuses while a woken step is still live', async t => {
+  const w = world(t, header, { attrs: async () => {} });
+  await w.start();
+  await w.guard.setWoken(w.wi, 'finish', { session: 'woken-session' });
+  save(w.dir, 'artifacts/wrap.md', 'woken wrap');
+  await assert.rejects(w.tools.call(w.owner, '/run/wrap', { wi: w.wi }), /while a step or tool is running/);
+});
+
 test('wrap reports follow-ups and claims a repeated one for an encoded check', async t => {
   const reports: unknown[] = [];
   const w = world(t, header, { attrs: async (_, value) => { reports.push(value); }, followups: {

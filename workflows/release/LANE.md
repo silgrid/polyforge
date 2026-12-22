@@ -20,11 +20,6 @@ steps:
     run: session
     brief: steps/deploy.md
     budget: 60m
-  - id: wrap
-    run: session
-    brief: _shared/steps/wrap.md
-    budget: 20m
-    owes: [{file: artifacts/wrap.md}]
 ---
 # release
 
@@ -32,10 +27,10 @@ steps:
 发出并核验同一组确定的产物，按项目发布和部署规程执行。
 
 ## 正常路径
-release → verify → deploy → wrap。没有部署规程则跳过 deploy。
+release → verify → deploy，由票管家收尾。没有部署规程则跳过 deploy。
 
 ## 步骤
-先用 `pf run release-object --project <项目>` 确定批次和固定提交，核实 `ok`、分支、`batch`、整组 `main` 和已知红判定，通过 `pf agent start --role step <票> release --context '<批次、固定提交和已知红判定>'` 交给 release。release 先检查部署规程是否提供 `.polyforge/deploy.sh --preflight`（可选）。提供时必须在核对已有版本和发布前通过预检。随后按仓库规程发版并留 release 证据。verify 独立核对已发布版本和产物，留 release-verify 证据。deploy 只部署已核验版本；wrap 汇总版本、批次、核验与部署结果，交 `pf run wrap`。
+先用 `pf run release-object --project <项目>` 确定批次和固定提交，核实 `ok`、分支、`batch`、整组 `main` 和已知红判定，通过 `pf agent start --role step <票> release --context '<批次、固定提交和已知红判定>'` 交给 release。release 先检查部署规程是否提供 `.polyforge/deploy.sh --preflight`（可选）。提供时必须在核对已有版本和发布前通过预检。随后按仓库规程发版并留 release 证据。verify 独立核对已发布版本和产物，留 release-verify 证据。deploy 只部署已核验版本；由票管家收尾，汇总版本、批次、核验与部署结果。
 
 ## 何时问人
 批次不绿、已知红未获明确放行、目标不清或远端产物与预期不同即停票问 owner。

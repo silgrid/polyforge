@@ -35,7 +35,7 @@ test('the runner supplies fresh hub and station resources and preserves failures
       writeFileSync(join(artifacts, 'wrap.md'), 'Verified landing\n');
       const tools = runTools({ root, guard, hub: 'local', attrs: client.attrs });
       const report = await tools.call({ kind: 'butler' }, '/run/wrap', { wi });
-      assert.deepEqual(report, { summary: 'Verified landing', followups: [], encode_checks: [] });
+      assert.deepEqual(report, { summary: 'Verified landing', followups: [], encode_checks: [], conclusion: 'Verified landing' });
       assert.deepEqual(JSON.parse(await client.getWorkItemRaw(wi)).attrs.wrap_report, report);
     }
     homes.add(env.HOME);

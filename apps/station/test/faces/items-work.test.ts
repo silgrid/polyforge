@@ -148,12 +148,12 @@ const unordered = (calls: unknown[]) => calls.map(call => JSON.stringify(call)).
 const onExit = (code: string, detail: string, reason?: string, context = '') => ({
   exit: 1, stderr: `${context ? `${context}\n` : ''}${JSON.stringify({ code, detail, extra: { reason } })}\n`,
 });
-/** The default (active) view's first page of one project: one summary page per unfinished status. */
-const activeQueue = (project: string) => ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'].map(status =>
-  ['queue', '--project', project, '--summary', '--status', status, '--limit', '50']);
-/** The cards' goals of one project: the first summary page of each unfinished status, pf's largest --limit. */
-const goalQueue = (project: string) => ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'].map(status =>
-  ['queue', '--project', project, '--summary', '--status', status, '--limit', '200']);
+/** The default (active) view's first page of one project: one page per unfinished status (`needs_owner` reads the full list). */
+const statusQueue = (project: string, limit: string, briefs = true) => ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'].map(status =>
+  ['queue', '--project', project, ...(briefs && status === 'needs_owner' ? [] : ['--summary']), '--status', status, '--limit', limit]);
+const activeQueue = (project: string) => statusQueue(project, '50');
+/** The cards' goals of one project: the first page of each unfinished status, pf's largest --limit. */
+const goalQueue = (project: string) => statusQueue(project, '200', false);
 
 test('list and detail commands project the official pf JSON onto the workstation wire', async t => {
   const f = await fixture(t);
@@ -176,6 +176,30 @@ test('list and detail commands project the official pf JSON onto the workstation
   assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, content: '# 任务报告\n任务结论' } });
   assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'], ['file', 'show', wi],
     ['file', 'note', 'list', wi], ['task', 'list'], ['task', 'show', taskId]]));
+});
+
+test('needs_owner rows read the full list for the brief without its content; other statuses stay on the summary list', async t => {
+  const f = await fixture(t);
+  const body = '**做什么：** 关掉遥测\n**为什么：** 用户要求\n**做完后：** 不再上报\n\n## 背景\n正文';
+  const waiting = { ...row, status: 'needs_owner', content: body, attrs: { secret: true } };
+  const ready = { ...row, id: 'wi_ready1', slug: 'polyforge#288', status: 'ready', content: body, created_at: '2026-11-29T15:59:00Z' };
+  await f.replies({ queue: { json: { items: [waiting, ready], total: 2, next_cursor: '' } },
+    'ops status': { json: { queue: {}, jobs: [] } } });
+  const { items } = (await f.raw(`${prefix}/work-items?project=polyforge&status=needs_owner,ready`)).body;
+  assert.deepEqual(items.map((item: Record<string, unknown>) => [item.id, item.brief, 'content' in item]),
+    [[wi, { what: '关掉遥测', why: '用户要求', after: '不再上报' }, false], ['wi_ready1', undefined, false]]);
+  assert.deepEqual(unordered(await f.calls()), unordered([
+    ['queue', '--project', 'polyforge', '--status', 'needs_owner', '--limit', '50'],
+    ['queue', '--project', 'polyforge', '--summary', '--status', 'ready', '--limit', '50'],
+    ['ops', 'status']]));
+  // The all-status view stays one summary page, which strips content: no brief there.
+  const before = (await f.calls()).length;
+  await f.replies({ queue: { json: { items: [waiting], total: 1, next_cursor: '' } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const all = (await f.raw(`${prefix}/work-items?project=polyforge&status=all`)).body;
+  assert.equal(all.items[0].brief, undefined);
+  assert.equal('content' in all.items[0], false);
+  assert.deepEqual(unordered((await f.calls()).slice(before)), unordered([
+    ['queue', '--project', 'polyforge', '--summary', '--limit', '50'], ['ops', 'status']]));
 });
 
 test('task titles come only from explicit metadata or safe IDs on list and detail', { timeout: 30_000 }, async t => {

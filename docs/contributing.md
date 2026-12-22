@@ -65,7 +65,8 @@ merge. The report is filed on the window ticket and readings never
 rewrite history.
 
 **The develop lane's gates, in brief** (see [develop](../workflows/develop/LANE.md)).
-Filing does not grill you: start with a draft, then settle acceptance and
+Filing does not grill you: start with a draft, settle the design in
+conversation with the `ticket-talk` skill (聊票), then settle acceptance and
 analysis before submission. On a lane requiring acceptance, `pf submit` refuses
 an execution ticket without a criterion under `## Acceptance` or `## 验收`.
 On creation without `## 分析` or `## Analysis`, the daemon schedules a
@@ -73,7 +74,10 @@ preparation task. Missing analysis is marked 需要交互：未分析.
 `--allow-no-acceptance` and `--allow-no-analysis` bypass the respective CLI
 prechecks only on the owner's explicit instruction. They do not supply
 missing content or guarantee the station will accept the claim. When
-analysis raises questions, the owner confirms recommendations or answers.
+analysis finishes, the ticket waits on the owner (`needs_owner`, never
+directly ready) showing three plain lines and 「等你确认」; the owner confirms
+the recommendations or answers, and `pf submit` counts as confirmation when
+the owner says to run the ticket.
 For a stale analysis use `pf file analysis redo <id>`; the old report goes
 to `## 历次分析`. Use the ticket's actual rulings, not an agent's guess.
 Map the analysis and the rulings to the plan, including tests and affected
@@ -84,14 +88,19 @@ For each change in behavior, run the reproduction on the test commit
 before fixing it. Use `pf step run --unit <id> --label unit-red --expect fail`
 with `--` and the test command; repeat on the implementation commit with
 `--label unit-green --expect pass`. Check that the red reached the intended
-assertion. Record both IDs. In a fresh review compare the plan with the
-actual changes, confirm test coverage and flag any missing evidence.
-Review blocks on five
+assertion. Record both IDs. A ticket with several execution-table units does
+them in parallel worktrees and sends each finished unit to the same review
+session as it lands; one unit is reviewed once in the formal round. Review
+compares the plan with the actual changes, confirms test coverage and flags
+any missing evidence. It blocks on five
 classes — `bug`, `ac_gap`, `regression`, `ruling`, `project_rule` (defined once in
 `workflows/_shared/steps/review.md`; a deviation or a self-written acceptance list without
 an owner reply, or a reading of the owner's reply its words do not support, is `ruling`; a
 test relaxed so it no longer catches what it caught is `regression`).
-The review handoff gives a verdict and the evidence behind each finding.
+The review handoff gives a verdict and the evidence behind each finding; a
+rejection returns to build, and no fixup step exists. When the lane ends,
+the ticket butler writes the wrap report and follow-ups and runs
+`pf run wrap`; the project butler does not run it again.
 
 **Merge-review checklist**:
 

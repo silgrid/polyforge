@@ -371,7 +371,10 @@ export class Guard {
     if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
     if (prev) this.#comment(prev, entry);
-    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {
+    const at = (hit: (s: LaneSnapshot['header']['steps'][number]) => boolean) => run.lane.header.steps.findIndex(hit);
+    // A rewind before the lock-taking tool releases the landing lock so other tickets do not wait.
+    const rolledBeforeLock = change.kind === 'decision' && at(s => s.id === run.step) < at(s => s.run === 'tool:sync');
+    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge') || rolledBeforeLock) {
       await this.landing.leave(wi);
     }
     await this.#publish(run, run.session ?? prev?.session);
