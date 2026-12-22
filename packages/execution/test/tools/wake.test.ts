@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { LANE_FORMAT, type LaneHeader } from '@polyforge/contract';
+import { ticketAddressBook } from '../../src/addressbook.ts';
 import { save, world } from './world.ts';
 
 const header: LaneHeader = { format: LANE_FORMAT, summary: 'Wake', lane: 'wake', steps: [
@@ -81,14 +82,14 @@ test('waking a sleeping member starts one woken session with the wake brief, add
   assert.equal('dispatch' in rec.delivers[0]!, false);
   const text = rec.delivers[0]!.text;
   assert.ok(text.startsWith('还没正式轮到你，是 alpha 的消息叫醒了你。'));
-  assert.ok(text.includes('## 成员地址'));
+  assert.ok(text.includes('## 地址簿'));
   assert.ok(text.includes(`| alpha | agent:${members.agents.alpha}@localhost | Alpha：写实现 |`));
   assert.ok(text.includes(`| beta | agent:${members.agents.beta}@localhost | Beta：独立检查 |`));
   assert.ok(text.includes(`| gamma | agent:${members.agents.gamma}@localhost | gamma |`));
   assert.ok(text.includes(`| butler | agent:${members.butler}@localhost | 票管家 |`));
   assert.deepEqual(rec.holds, ['w1']);
   assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary', preface: undefined }]);
-  const book = w.tools.addressBook(w.wi);
+  const book = ticketAddressBook(w.guard, w.options.root, w.wi);
   assert.ok(book.includes(`| beta | agent:${members.agents.beta}@localhost | Beta：独立检查 |`));
 });
 
@@ -211,7 +212,6 @@ test('a start failure reports member failed; a delivery failure closes the sessi
   assert.equal(rec.failed.length, 1);
   assert.equal(w.guard.members(w.wi).woken.beta?.live, false);
   assert.deepEqual(rec.stops, ['w-bad']);
-  assert.equal(rec.expired.length, 0);
   assert.equal(rec.mailResumes.length, 0);
 });
 
@@ -250,7 +250,6 @@ test('parking while a wake is starting closes the new session and leaves the mai
   assert.deepEqual(rec.stops, ['w-park']);
   assert.equal(w.guard.members(w.wi).woken.beta?.live ?? false, false);
   assert.equal(rec.mailResumes.length, 0);
-  assert.equal(rec.expired.length, 0);
 });
 
 test('waking while a ticket is parked only queues', async t => {

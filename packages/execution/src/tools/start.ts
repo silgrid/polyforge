@@ -8,6 +8,7 @@ import type { Mailbox, MailDispatch, MailPrincipal, Project as MailScope } from 
 import type { workflow } from '@polyforge/workflow';
 import { asPfError, errorText, write } from '@polyforge/kernel';
 import { memberSteps, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
+import { ticketAddressBook } from '../addressbook.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
 import { EventTaskWIPNotApplied } from '../gitops/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
@@ -143,7 +144,7 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
 
 export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
   const { root, hub, guard, sessions } = options;
-  type Entry = { wi: string; step: string; dispatch: Issued; member?: boolean; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string } };
+  type Entry = { wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string } };
   const issued = new Map<string, Entry>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
@@ -267,13 +268,12 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   async function close(session: string, cause?: string) {
     cleanup(session);
     const entry = issued.get(session);
-    const waking = entry?.member === true && (guard.view(session)?.round ?? 0) === 0;
     issued.delete(session);
     entry?.stopBrief?.();
     entry?.dispatch.revoke();
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
-      if (!waking) await options.mailbox?.expireDispatch?.(session, 'dispatch-ended', undefined, { retainFormal: cause === 'station_restart' });
+      await options.mailbox?.expireDispatch?.(session, 'dispatch-ended', undefined, { retainFormal: cause === 'station_restart' });
       if (entry) await cleanupDispatch(entry.wi, entry.dispatch.env);
     }
   }
@@ -364,30 +364,12 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (onStartupExit) profile.onStartupExit = onStartupExit;
     return profile;
   }
-  function addressBook(wi: string): string {
-    const run = guard.get(wi);
-    const members = guard.members(wi);
-    const header = frozenLane(run.lane).header;
-    const rows = memberSteps(header).map(step => {
-      const spec = header.steps.find(s => s.id === step)!;
-      let duty = step;
-      if (spec.brief) {
-        try {
-          const line = readFileSync(join(root, wi, 'lane', spec.brief), 'utf8').split(/\r?\n/).find(l => l.trim());
-          if (line && /^#\s+/.test(line.trim())) duty = line.trim().replace(/^#\s+/, '').trim() || step;
-        } catch { /* missing brief keeps the step id */ }
-      }
-      return `| ${step} | agent:${members.agents[step]}@localhost | ${duty.replace(/\|/g, '\\|')} |`;
-    });
-    if (members.butler) rows.push(`| butler | agent:${members.butler}@localhost | 票管家 |`);
-    return ['## 成员地址', '| 成员 | 地址 | 职责 |', '| --- | --- | --- |', ...rows].join('\n');
-  }
   async function stepText(run: Run, ctx: ReturnType<typeof stepContext>, step: string, round: number,
     ruleText: string | undefined, context?: string, wakeFrom?: string, language?: string) {
     const read = (name: string) => readFileSync(join(ctx.lane, name), 'utf8');
     const body = [`${run.wi} · ${step}@${round}`, conciseRule(),
       '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
-      read('LANE.md'), read(ctx.spec.brief!), addressBook(run.wi),
+      read('LANE.md'), read(ctx.spec.brief!), ticketAddressBook(guard, root, run.wi),
       frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json',
       await options.inject?.(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
     const head = [wakeFrom && `还没正式轮到你，是 ${wakeFrom} 的消息叫醒了你。`,
@@ -454,7 +436,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     });
     const entry = issued.get(session);
     if (!entry) return { session, step, round: active.round };
-    entry.member = false;
     entry.stopBrief?.();
     entry.stopBrief = undefined;
     const pending = entry.pending;
@@ -609,7 +590,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
           } catch (error) { d.revoke(); throw error; }
         }
         const sessionId = id!;
-        const entry: Entry = { wi, step, dispatch: dispatch!, member: true, ...(resumed ? {} : { pending: text }) };
+        const entry: Entry = { wi, step, dispatch: dispatch!, ...(resumed ? {} : { pending: text }) };
         issued.set(sessionId, entry);
         if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
         await options.mailbox?.hold?.(sessionId);
@@ -679,5 +660,5 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (input.role === 'ticket-butler') return ticketButlerRole(input, p, signal);
     throw new Error('Expected --role ticket-butler|step');
   }
-  return { start, agent, stop, ended, close, release, takeBrief, wake, addressBook, withSteps };
+  return { start, agent, stop, ended, close, release, takeBrief, wake, withSteps };
 }
