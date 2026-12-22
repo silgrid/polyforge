@@ -75,7 +75,8 @@ const workDecision = (item: WorkRow, workspace: string | undefined, onDecided: (
   ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} />
   : item.bundle || item.suggestLane
     ? <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true}
-      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes} />
+      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes}
+      brief={item.brief} title={item.goal || item.slug || item.id} />
     : undefined;
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
@@ -328,7 +329,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           workspaceRevision={workspaceRevision}
-          catalogs={panelModels?.catalogs} stepSettings={stepSettingsView(panelModels)} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
+          catalogs={panelModels?.catalogs} stepSettings={stepSettingsView(panelModels)} labels={workLabels} lanes={availableLanes} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
           onOpenModelSettings={configureWorkspace}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}

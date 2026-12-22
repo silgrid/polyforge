@@ -10,6 +10,7 @@ import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import { PrepDecision } from './PrepReady.tsx';
+import type { PrepLanes } from './PrepReady.tsx';
 import { runClient } from './run-client.ts';
 import { LiveRun } from './LivePanels.tsx';
 import { readRunSummary, type RunSummary, type ButlerPending } from './butler-client.ts';
@@ -79,8 +80,8 @@ export function analysisSection(content: string | undefined): string | undefined
 }
 
 /** A work item whose analysis waits for the owner: the conclusion and the existing preparation decision (放行 or 回答). */
-function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
-  row: WorkRow; workspace: string; onDecided: () => void; onOpenWorkItem?: (wi: string) => void;
+function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem, lanes }: {
+  row: WorkRow; workspace: string; onDecided: () => void; onOpenWorkItem?: (wi: string) => void; lanes?: PrepLanes;
 }) {
   const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
   useEffect(() => {
@@ -98,12 +99,13 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
     {!read ? <p className="run-muted" role="status">正在读取分析…</p>
       : !item ? <p className="run-error" role="alert">无法读取分析：{read.error}</p>
       : <>
-        <section className="run-section" aria-label="分析结论">
-          <h4>分析结论</h4>
-          {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
-        </section>
         <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true} onDecided={onDecided}
-          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />
+          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={lanes}
+          brief={item.brief} title={item.goal || item.slug || item.id} />
+        <details className="run-section run-analysis-fold">
+          <summary>分析结论</summary>
+          {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
+        </details>
       </>}
     {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.id)}>打开工单</button></div>}
   </>;
@@ -113,7 +115,7 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem }: {
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAskJump, stepSettings, renderStep }: {
+export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAskJump, stepSettings, renderStep, lanes }: {
   card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   /** An analysis card was decided: the cards are read again. */
   onDecided: () => void;
@@ -125,6 +127,8 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   onAskJump?: (target: AskJump) => void;
   /** The per-step dispatch table (ui/workspace's StepSettings), injected: see JobDetail. */
   stepSettings?: (row: JobRow, phone: boolean) => ReactNode;
+  /** The lanes a person may bind to an analysed work item filed without one: see PrepDecision. */
+  lanes?: PrepLanes;
   /** Renders a Step session by id in the app's record-mode SessionPanel: see RunDetail. */
   renderStep: (session: string) => ReactNode;
 }) {
@@ -168,7 +172,7 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
     </header>
     {card.kind === 'job' ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} onOpenWorkItem={onOpenWorkItem} renderStep={renderStep}
       labels={labels} asks={asks} onAskJump={onAskJump} stepSettings={stepSettings} />
-      : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} onOpenWorkItem={onOpenWorkItem}
+      : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} lanes={lanes} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}
   </div>;

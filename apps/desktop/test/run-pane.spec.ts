@@ -224,20 +224,52 @@ test('an analysis waiting for the owner is a 分析 card; its detail shows the c
   const card = pane(page).getByRole('button', { name: /^分析 polyforge#480/ });
   await expect(card).toContainText('分析');
   await expect(card).toContainText('删掉旧的任务页');
+  await expect(card.locator('.run-card-brief')).toHaveText('做什么：删掉旧的任务页为什么：任务页并入了运行态做完后：界面只剩一套入口');
   await expect(card).toContainText('待人回答');
   await card.click();
   const detail = page.getByRole('dialog', { name: '分析详情 polyforge#480' });
-  await expect(detail.getByRole('region', { name: '分析结论' })).toContainText('建议：任务页的分析卡片挪进运行态。');
-  await expect(detail.getByRole('region', { name: '分析结论' })).not.toContainText('页面里没有旧入口');
-  await expect(detail.getByRole('list', { name: '问人清单' })).toContainText('旧入口直接删，不留跳转？');
+  const box = detail.getByRole('group', { name: '待人回答' });
+  await expect(detail.locator('.work-prep-decision + details.run-analysis-fold')).toHaveCount(1);
+  await expect(box.locator('.work-prep-brief')).toHaveText('做什么：删掉旧的任务页为什么：任务页并入了运行态做完后：界面只剩一套入口');
+  await expect(box).toContainText('等你确认');
+  await expect(box.getByText('会接受上面每条推荐')).toBeVisible();
+  await expect(box.getByRole('list', { name: '问人清单' })).toContainText('旧入口直接删，不留跳转？');
+  const conclusion = detail.locator('details.run-analysis-fold');
+  await expect(conclusion).not.toHaveAttribute('open', '');
+  await expect(conclusion.locator('summary')).toHaveText('分析结论');
   await shot(page, info, 'desktop-analysis');
-  // 回答 needs words; 放行 accepts every recommendation, and the card leaves once the cards are read again.
-  await expect(detail.getByRole('button', { name: '回答并重新分析' })).toBeDisabled();
-  await detail.getByRole('button', { name: '按建议放行' }).click();
+  await conclusion.locator('summary').click();
+  await expect(conclusion.locator('.run-analysis')).toContainText('建议：任务页的分析卡片挪进运行态。');
+  await expect(conclusion.locator('.run-analysis')).not.toContainText('页面里没有旧入口');
+  // 回答 needs words; 可以跑 accepts every recommendation, and the card leaves once the cards are read again.
+  await expect(box.getByRole('button', { name: '回答并重新分析' })).toBeDisabled();
+  await box.getByRole('button', { name: '可以跑' }).click();
   await expect(page.getByRole('dialog', { name: '分析详情 polyforge#480' })).toHaveCount(0);
   await expect(card).toHaveCount(0);
   expect((await writes(page)).flatMap(write => write.prep ? [write.prep] : []))
     .toEqual([{ wi: 'wi_ana480', profile: 'default', workspace: '/fixture/work', action: 'confirm' }]);
+});
+
+test('an analysis with no lane or suggestion lists the host lanes in the run detail and binds the chosen one', async ({ page }) => {
+  await openPane(page, { analyses: [{ id: 'wi_ana481', slug: 'polyforge#481', project: 'polyforge', profile: 'default', status: 'needs_owner',
+    goal: '整理运行态入口', source: 'human', suggestLane: true,
+    brief: { what: '整理运行态入口', why: '旧入口重复', after: '只留一个入口' },
+    content: '# 整理运行态入口\n\n## 分析\n\n- 改一处。' }] });
+  const card = pane(page).getByRole('button', { name: /^分析 polyforge#481/ });
+  await card.click();
+  const detail = page.getByRole('dialog', { name: '分析详情 polyforge#481' });
+  const box = detail.getByRole('group', { name: '待人回答' });
+  const choice = box.getByRole('combobox', { name: '工作流' });
+  await expect(choice).toHaveValue('');
+  await expect(choice.locator('option')).toHaveText(['分析没有建议，请选一个', 'demo']);
+  const confirm = box.getByRole('button', { name: '绑定工作流并放行' });
+  await expect(confirm).toBeDisabled();
+  await choice.selectOption('demo');
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByRole('dialog', { name: '分析详情 polyforge#481' })).toHaveCount(0);
+  expect((await writes(page)).flatMap(write => write.prep ? [write.prep] : []))
+    .toEqual([{ wi: 'wi_ana481', profile: 'default', workspace: '/fixture/work', action: 'confirm', bundle: 'demo' }]);
 });
 
 test('手册: both project books and this host\'s three copies are edited; each copy goes back to the shipped one', async ({ page }) => {

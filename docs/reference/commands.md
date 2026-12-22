@@ -273,6 +273,14 @@ refusing with exit 1 and nothing claimed:
   maintainer approves it (`pf file analysis confirm --approve`, or the
   work item page).
 
+`pf submit` is also the owner's confirmation of the ticket's analysis: a
+ticket in `draft` or `needs_owner` that passes the checks above accepts its
+analysis first (the unconfirmed marker goes, each recommendation is written
+into `## 已定`, and the `after #N` dependency edges are written before the
+move), then the ticket moves to `ready` and is claimed. `pf submit --session`
+does the same before its session claim. Submit only when the owner has said
+to run this ticket; an AI-started ticket still needs `--approve`.
+
 A ticket missing these requirements stays unclaimed. `pf queue` marks
 it in the STATUS cell —
 `ready (需要交互：缺验收)` (no acceptance criterion),
@@ -307,7 +315,8 @@ either way. Only `pf file create` asks: a ticket a workflow step files
 (`pf step hub file`) gets no automatic analysis. A content that already carries its
 `## 分析` (a session's report, or a dated 「免分析」 waiver) is decided at create
 instead (`POST /analysis/enqueue` answers `{"state":"decided","outcome":…}`; the create
-says 票里已有分析，主机判定：…). The analysis task follows the 9-item report format and writes
+says 票里已有分析，主机判定：… — 等你确认 (or 先由独立审查代理审方案). The create's
+analysis notice also says 结束后等你确认. The analysis task follows the 9-item report format and writes
 its draft with `pf task analysis-write`
 (`pf task analysis-write --content <text|@file|->`), which replaces only
 the analyzed ticket's `## 分析` section (a compare-and-swap on the ticket's
@@ -343,36 +352,52 @@ whatever branch the workspace clone is on; a repository that cannot be
 cloned is logged and left out. The report's item 4 compares the ticket,
 one by one, with the work items `pf task queue` lists and ends with one
 line `依赖：after #N[, after #M]` (or `依赖：无`); when the ticket is made
-ready — by the daemon's decision or by `pf file analysis confirm` — each
-`after #N` becomes the edge "#N blocks this ticket", written before the
-ready move so the claim waits for it (an existing edge is no change; the
-daemon logs a refused edge and decides on, while `confirm` stops with the
-refusal and writes nothing more). A finished analysis task is
-decided by the daemon, mechanically from the report (items 1, 2, 7, 8 and 9):
-questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
-凭据或权限、验收写不清), an acceptance criterion with no command and observable
-result, a malformed report, a failed or canceled blocker,
-`confirm_plan: true`, an AI-started ticket (source `ai`) no maintainer
-approved, a bound lane whose `fits` (`LANE.md`) the expected paths
-(item 1's `涉及路径：<repo>:<path>` lines) or file count break, or a
-ticket filed without a lane (its suggestion to confirm) → draft → needs_owner, the marker kept, the questions in one
-comment; a change of more than 20 files or 3+ components → an independent
-plan review task over the same analysis round, which writes the ticket's
-`## 方案审查` section (`结论：通过|改后通过|退回`) through the same
-`pf task analysis-write`; not passed → an update round and a second review,
-then needs_owner; else → draft → ready with the marker stripped, in one
-write fenced by the round. `pf file analysis confirm`
+ready — by `pf file analysis confirm` or by `pf submit` (which accepts the
+analysis as confirm does, `pf submit --session` too) — each `after #N`
+becomes the edge "#N blocks this ticket", written before the ready move so
+the claim waits for it (an existing edge is no change; an edge the AIHub
+refuses stops the confirm or submit with that refusal and writes nothing
+more). A finished analysis task is always decided into `needs_owner`, never
+directly to ready: the daemon's decision moves `draft` → `needs_owner` in
+one write fenced by the round, with the marker kept. Its one comment first
+gives the ticket's three brief lines (做什么 / 为什么 / 做完后, read from the
+top of `## 分析`, else the top of the ticket; the ticket title when any is
+missing) and then 「等你确认」, followed by the host-added questions when
+there are any, and ends with the confirm and answer commands. The host adds
+a question for: a question list naming a trigger (与已有裁定冲突、改变产品行为、
+删除数据或对外写入、凭据或权限、验收写不清), an acceptance criterion with no
+command and observable result, a malformed report, a failed or canceled
+blocker, `confirm_plan: true`, an AI-started ticket (source `ai`) no
+maintainer approved, a bound lane whose `fits` (`LANE.md`) the expected
+paths (item 1's `涉及路径：<repo>:<path>` lines) or file count break, or a
+ticket filed without a lane (its suggestion to confirm); a change of more
+than 20 files or 3+ components → an independent plan review task over the
+same analysis round, which writes the ticket's `## 方案审查` section
+(`结论：通过|改后通过|退回`) through the same `pf task analysis-write`; not
+passed → an update round and a second review, then needs_owner; a passed
+review also ends in needs_owner. `pf file analysis confirm`
 (`pf file analysis confirm <id> [--approve] [--bundle <lane>]`) strips the marker, writes each question's
-recommendation into `## 已定` and moves needs_owner → ready — on a
-ticket filed with `--suggest-lane` it binds the lane the analysis
-suggests, or the `--bundle` named, in that same write (one with neither
-is refused, nothing written). A draft is refused too: its analysis is
+recommendation into `## 已定`, writes the dependency edges and moves
+needs_owner → ready — on a ticket filed with `--suggest-lane` it binds the
+lane the analysis suggests, or the `--bundle` named, in that same write
+(one with neither is refused, nothing written). A draft is refused too: its analysis is
 still running or not decided, and the analysis task's writes never move
 the ticket — only the decision after the task ends does;
 `pf file analysis answer <id> --content <text|@file|-> [--approve] [--bundle <lane>]` writes
 the answers into `## 已定`, moves needs_owner → draft and asks the daemon
 for an update round (`POST /analysis/redo` with `"mode":"update"`: the
-draft is revised in place, nothing archived). On an AI-started ticket both
+draft is revised in place, nothing archived; the update round also ends in
+needs_owner, so the owner confirms again). `pf submit` itself counts as
+confirmation: on a `draft` or `needs_owner` ticket it accepts the analysis
+(marker gone, recommendations into `## 已定`, dependency edges written),
+then writes the new content and the move to `ready` in the same PATCH
+(fenced by `expected_updated_at`) and claims; `pf submit --session` does the
+same before its session claim. On a `ready` ticket it only claims, and an
+unchanged body still moves the status alone. An answer to a session-authored analysis
+(one with no unconfirmed marker) is written with
+`pf file edit <id> --content @file` (pass the bound lane again to make the
+daemon decide a draft): `pf file analysis answer` starts an update round that
+needs the marker and refuses the ticket otherwise. On an AI-started ticket both
 refuse without `--approve` (a maintainer's approval, recorded by the
 AIHub); `pf submit --approve` records it on the submit's own move. Only
 a ticket's reporter, a project maintainer or an admin moves it on from
@@ -710,7 +735,8 @@ a status is named (`pf queue --status`, the list filter).
   its item 9; such a ticket always waits on a person (`needs_owner`), and
   `pf file analysis confirm` binds the suggestion (`--bundle <lane>`
   another) in the same write that moves it to `ready`. `pf submit` moves a ticket in preparation that passes its checks
-  to `ready` and claims it; AIHub claims `ready` only.
+  to `ready` and claims it (accepting its analysis in the same write as
+  `pf file analysis confirm` does); AIHub claims `ready` only.
 - `pf file create --relation KIND:ID` (repeatable) writes an edge from ID
   to the new work item in the create's transaction (KIND `blocks`,
   `fixes`, `follows_up`, `supersedes` or `related`; a bad entry creates
