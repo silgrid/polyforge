@@ -46,6 +46,9 @@ func writeVehicle(t testing.TB, root string, limit int, wrap, merge bool) {
 		if id == "review" {
 			body += "    back: [fix]\n"
 		}
+		if id == "wrap" {
+			body += "    owes:\n      - file: artifacts/wrap.md\n"
+		}
 		if err := os.WriteFile(filepath.Join(dir, id+".md"), []byte("Complete "+id+" and hand off.\n"), 0644); err != nil {
 			t.Fatal(err)
 		}

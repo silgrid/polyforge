@@ -371,7 +371,13 @@ export class Guard {
     if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
     if (prev) this.#comment(prev, entry);
-    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {
+    const rolledBeforeLock = change.kind === 'decision' && (change.action === 'next' || change.action === 'rework') && (() => {
+      const steps = run.lane.header.steps;
+      const lock = steps.findIndex(step => step.run === 'tool:sync');
+      const target = steps.findIndex(step => step.id === change.target);
+      return lock >= 0 && target >= 0 && target < lock;
+    })();
+    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge') || rolledBeforeLock) {
       await this.landing.leave(wi);
     }
     await this.#publish(run, run.session ?? prev?.session);
