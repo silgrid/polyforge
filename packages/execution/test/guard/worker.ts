@@ -4,7 +4,7 @@ import { Guard, Slots, type DecisionComment, type GuardOptions, type LaneSnapsho
 
 const [, , mode, scenario] = process.argv;
 const lane: LaneSnapshot = { project: 'local', header: { lane: 'restart', steps: [
-  { id: 'a', run: 'session' }, { id: 'b', run: 'session' },
+  { id: 'alpha', run: 'session' }, { id: 'beta', run: 'session' }, { id: 'gamma', run: 'session' },
   { id: 'sync', run: 'tool:sync' }, { id: 'merge', run: 'tool:merge' },
 ] } };
 function cut(name: string) {
@@ -26,6 +26,7 @@ const options: GuardOptions = {
   hub: 'fixture', root: 'runs', stepTimeoutMs: 60000,
   slots: new Slots({ job: 1, task: 1, heavy: 1 }),
   bus: { publish(_, kind, data) { appendFileSync('events', JSON.stringify({ kind, data }) + '\n'); } },
+  sessionMessages: () => [1],
   stop: async (wi, session) => {
     process.send!({ stop: session });
     await once(process, 'message');
@@ -53,9 +54,12 @@ const options: GuardOptions = {
     },
   },
   crashpoint(point, _, kind) {
+    if (point === 'beforeMemberWrite') cut('member file before write');
+    if (point === 'afterMemberWrite') cut('member file after write');
     if (kind === 'run.opened' && point === 'afterAppend') cut('opening ledger');
     if (kind === 'decision' && point === 'afterAppend') cut('decision ledger');
     if (kind === 'decision' && point === 'afterSnapshot') cut('decision snapshot');
+    if (kind === 'step.started' && point === 'afterAppend') cut('promotion ledger');
   },
 };
 const guard = new Guard(options);
@@ -70,14 +74,17 @@ const merge = async () => {
 if (mode === 'crash') {
   await guard.open(wi, lane, { model: 'local' });
   if (scenario === 'live session') {
-    await guard.apply(wi, { kind: 'step.started', step: 'a', session: 'child' });
+    await guard.apply(wi, { kind: 'step.started', step: 'alpha', session: 'child' });
     cut('live session');
+  } else if (scenario === 'promotion ledger') {
+    await guard.setWoken(wi, 'beta', { session: 'woken', model: 'local' });
+    await guard.apply(wi, { kind: 'step.started', step: 'beta', session: 'woken', model: 'local' }, guard.get(wi));
   } else if (scenario === 'lease granted' || scenario === 'sync running') {
     await guard.apply(wi, { kind: 'tool.started', tool: 'sync' });
     await guard.landing.enter(wi, ['repo']);
     cut('sync running');
   } else if (scenario === 'merge applied') await merge();
-  else await guard.apply(wi, { kind: 'decision', action: 'next', target: 'b', why: 'ok' }, guard.get(wi));
+  else await guard.apply(wi, { kind: 'decision', action: 'next', target: 'beta', why: 'ok' }, guard.get(wi));
   throw new Error(`Missed ${scenario}`);
 }
 if (mode === 'restart' && scenario === 'merge applied') await merge();
