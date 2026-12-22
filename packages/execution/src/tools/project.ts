@@ -4,6 +4,7 @@ import { WrapType } from '@polyforge/memory';
 import { handoffs } from './records.ts';
 import { project as replayRun } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
+import { wrapsUp } from '../station/completion.ts';
 import { BatchAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
 import { git } from './git.ts';
 import { frozenLane } from './snapshot.ts';
@@ -17,6 +18,7 @@ export type ProjectServices = {
   project?(project: string): Promise<Project>;
   attrs?(wi: string, patch: Record<string, unknown>, previous?: Record<string, unknown>): Promise<void>;
   followups?: Parameters<typeof fileEncodeCheck>[0] & Pick<AihubClient, 'searchMemories'>;
+  wrapping?(wi: string): Promise<void>;
 };
 
 async function wrapMemory(hub: Pick<AihubClient, 'searchMemories'>, project: string, wi: string, step: string) {
@@ -108,6 +110,9 @@ export function projectTools(options: ToolOptions) {
   }
   async function wrap({ wi }: ToolInputs['/run/wrap']) {
     const run = options.guard.get(wi);
+    if (run.session || run.tool || Object.values(options.guard.members(wi).woken).some(woken => woken.live)) {
+      throw new Error('Cannot wrap while a step or tool is running');
+    }
     const root = join(options.root, wi);
     const dir = join(root, 'artifacts');
     const last = handoffs(root).findLast(h => h.status === 'done');
@@ -123,7 +128,8 @@ export function projectTools(options: ToolOptions) {
       }
       return recorded;
     })();
-    const summary = (text(dir, 'wrap.md').trim() || (handed ? last!.body.trim() : '')).slice(0, 2048);
+    const wrapText = text(dir, 'wrap.md').trim();
+    const summary = (wrapText || (handed ? last!.body.trim() : '')).slice(0, 2048);
     if (!summary || !options.attrs) throw new Error('Expected wrap summary and work item service');
     const report = JSON.parse(text(dir, 'wrap/wrap.json') || '{}');
     const patch: Record<string, unknown> = {};
@@ -157,13 +163,17 @@ export function projectTools(options: ToolOptions) {
     const followups = new Set<string>();
     const checks = new Set<string>();
     const hub = options.followups;
-    if (report.followups?.length && !hub) throw new Error('Follow-up service required');
+    const items = report.followups ?? [];
+    if (items.length && !hub) throw new Error('Follow-up service required');
+    for (const item of items) {
+      if (typeof item.title !== 'string' || !item.title.trim() || /[\n\r]/.test(item.title)) throw new Error('Invalid follow-up title');
+    }
+    await options.wrapping?.(wi);
     if (hub) {
       const existing = await hub.followups(run.lane.project, { state: 'all', source: wi });
       const entries = new Map((existing.followups ?? []).map(f => [f.id, f]));
-      for (const item of report.followups ?? []) {
+      for (const item of items) {
         const { title, area, body, note, severity, recurs } = item;
-        if (typeof title !== 'string' || !title.trim() || /[\n\r]/.test(title)) throw new Error('Invalid follow-up title');
         const { followup } = await hub.stepAddFollowup(wi, { title, area, body, step: run.step, note_id: note, severity, recurs });
         entries.set(followup.id, followup);
       }
@@ -174,8 +184,11 @@ export function projectTools(options: ToolOptions) {
       }
     }
     const memory = hub && handed && last && await wrapMemory(hub, lane.project, wi, last.step);
+    const closing = wrapsUp(lane.header.steps.at(-1)?.id ?? '', lane.header.steps);
+    const conclusion = !closing && wrapText ? wrapText.slice(0, 2048)
+      : handed && last ? last.body.trim().slice(0, 2048) : undefined;
     const result = { summary, followups: [...followups], encode_checks: [...checks],
-      ...(handed && last && { conclusion: last.body.trim().slice(0, 2048) }), ...(memory && { memory }) };
+      ...(conclusion !== undefined && { conclusion }), ...(memory && { memory }) };
     await options.attrs(wi, { ...patch, wrap_report: result });
     return result;
   }

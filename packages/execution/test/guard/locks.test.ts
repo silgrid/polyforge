@@ -117,6 +117,19 @@ test('park retries release by request id after the first release fails', async t
   assert.equal(holders.size, 0);
 });
 
+test('rework to a step before the lock-taking tool releases the landing lock; after it keeps it', async t => {
+  const { g, holders } = await setup(t);
+  const steps = [{ id: 'alpha', run: 'session' }, { id: 'lock', run: 'tool:sync' }, { id: 'check', run: 'session' }, { id: 'land', run: 'tool:merge' }];
+  await g.open('a', { project: 'p', header: { lane: 'tools', max_rework: 2, steps } }, {});
+  await g.landing.enter('a', ['a']);
+  await g.apply('a', { kind: 'decision', action: 'rework', target: 'check', why: 'advance' }, g.get('a'));
+  await g.landing.check('a');
+  assert.equal(holders.size, 1);
+  await g.apply('a', { kind: 'decision', action: 'rework', target: 'alpha', why: 'back' }, g.get('a'));
+  await assert.rejects(g.landing.check('a'), /not held/);
+  assert.equal(holders.size, 0);
+});
+
 test('unconfirmed lease recovery blocks re-entry until the hub reconnects', async t => {
   const { g, create, state, requests } = await setup(t);
   await g.landing.enter('a', ['a']);

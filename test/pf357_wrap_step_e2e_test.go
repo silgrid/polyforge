@@ -33,6 +33,7 @@ PY`
 
 func wrapAction() map[string]any {
 	return map[string]any{"do": "envelope", "id": "wrap", "run": []string{
+		"mkdir -p artifacts && printf 'fix and review passed\\n' > artifacts/wrap.md",
 		wrapStepCommands,
 		"pf step remember --type experience.wrap --title 'cache review' '做了什么：e2e 收尾'",
 	}, "output": map[string]any{"summary": "fix and review passed"}}

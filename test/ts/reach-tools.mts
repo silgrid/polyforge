@@ -79,7 +79,7 @@ export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'ma
     await run('decide', '--done', '--why', 'landed', '--expect', `merge@${w.guard.get(w.wi).round}`);
     save(w.dir, 'artifacts/wrap.md', 'done');
     await run('wrap');
-    assert.deepEqual(attrs.wrap_report, { summary: 'done', followups: [], encode_checks: [], conclusion: 'ready' });
+    assert.deepEqual(attrs.wrap_report, { summary: 'done', followups: [], encode_checks: [], conclusion: 'done' });
     for (const sub of ['landings', 'known-red', 'release-object']) await cli('run', sub);
     assert.deepEqual([...seen].sort(), tools.paths.toSorted());
     return face;
