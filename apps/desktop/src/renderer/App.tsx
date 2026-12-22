@@ -12,7 +12,7 @@ import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
 import { PrepDecision, ReleaseDecision, RunPane, TicketButler, runAsks } from '@polyforge/ui/execution';
-import { availableLanes } from './lanes.ts';
+import { availableLanes, projectSettings } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, useDispatchModelsOf, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
@@ -294,7 +294,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
               onAskJump={target => { setRunningJobFocus(target); setPanel('jobs'); }}
               renderStep={renderStep} />}
-            decide={workDecision} lanes={availableLanes}
+            decide={workDecision} lanes={availableLanes} projectSettings={projectSettings}
             ticketButler={connection && (item => <TicketButler cell={item.profile} project={item.project} wi={item.id}
               transport={transport} connectionKey={connection.key} renderSession={session => <SessionPanel transport={transport}
                 connection={connection} sessionId={session.id} session={session} record={session.archived}

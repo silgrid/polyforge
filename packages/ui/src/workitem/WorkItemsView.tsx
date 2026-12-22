@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
-import { errorText } from '@polyforge/contract';
+import { defaultWorkflow, errorText } from '@polyforge/contract';
 import { Note, WorkBody, WorkComments, WorkRunNotes } from './WorkDetails.tsx';
 import {
   runningTask, taskElapsed, validWorkItem, workListing, workRow,
@@ -20,7 +20,7 @@ import { usePhone } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import type { DataScope, Scope, ScopeOption } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import type { LaneEntry, Workspace } from '@polyforge/contract';
+import type { LaneEntry, ProjectSettings, Workspace } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
 import { api, request } from './WorkItemParts.tsx';
 import { connectionLost, HostError, writeRefused } from '@polyforge/ui/kit/browser';
@@ -60,6 +60,8 @@ type Props = {
   decide?: (item: WorkRow, workspace: string | undefined, onDecided: () => void) => ReactNode;
   /** The lanes offered by 建工单's 工作流 field, injected: this host's own list (availableLanes). */
   lanes?: (workspace: string, project: string, signal: AbortSignal) => Promise<LaneEntry[]>;
+  /** 建工单's project settings read for its default workflow, injected like lanes. */
+  projectSettings?: (profile: string, project: string, signal: AbortSignal) => Promise<ProjectSettings>;
   /** The work item's ticket butler panel, injected: ui-execution owns its client and session rendering. */
   ticketButler?: (item: WorkRow) => ReactNode;
 };
@@ -300,8 +302,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
 /** The 工作流 choice 「由分析建议」: no lane name starts with '@' (bundleName). */
 const suggestOption = '@suggest';
 
-function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, onClose, onCreated, onUnknown, onFileInSession }: {
+function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSettings: readSettings, onClose, onCreated, onUnknown, onFileInSession }: {
   workspace: string; pairs: readonly ScopeOption[]; initial: string; lanes?: Props['lanes'];
+  projectSettings?: Props['projectSettings'];
   onClose: (unknown: boolean) => void; onCreated: (item: WorkRow, closed: boolean) => void; onUnknown: () => void;
   onFileInSession?: Props['onFileInSession'];
 }) {
@@ -311,9 +314,11 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, onClose, 
   const [goal, setGoal] = useState('');
   const [content, setContent] = useState('');
   const [lane, setLane] = useState('');
+  const [laneChosen, setLaneChosen] = useState(false);
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; unknown?: true }>({});
   const [lanes, setLanes] = useState<{ value?: LaneEntry[]; error?: string }>({});
   const [lanesRead, setLanesRead] = useState(0);
+  const [settingsRead, setSettingsRead] = useState<{ key: string; value?: ProjectSettings; error?: string }>();
   useEffect(() => {
     const controller = new AbortController();
     setLanes({});
@@ -321,9 +326,33 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, onClose, 
       error => { if (!controller.signal.aborted) setLanes({ error: errorText(error) }); });
     return () => controller.abort();
   }, [workspace, pairKey, lanesRead]);
+  const profile = pair?.profile;
+  const project = pair?.project;
+  const pairId = profile !== undefined && project !== undefined ? JSON.stringify([profile, project]) : '';
+  useEffect(() => {
+    setSettingsRead(undefined);
+    if (!pairId || !readSettings || profile === undefined || project === undefined) return;
+    const controller = new AbortController();
+    const key = pairId;
+    readSettings(profile, project, controller.signal).then(
+      value => { if (!controller.signal.aborted) setSettingsRead({ key, value }); },
+      error => { if (!controller.signal.aborted) setSettingsRead({ key, error: errorText(error) }); },
+    );
+    return () => controller.abort();
+  }, [pairId, profile, project, readSettings]);
+  const current = settingsRead?.key === pairId ? settingsRead : undefined;
+  const boundSettings = current?.value;
   const builtin = lanes.value?.filter(row => row.source === 'factory') ?? [];
   const locals = lanes.value?.filter(row => row.source === 'workspace') ?? [];
   const local = locals.some(row => row.name === lane);
+  const bound = boundSettings ? defaultWorkflow(boundSettings) : undefined;
+  const boundLabel = boundSettings?.default_workflow ? '项目绑定的工作流' : '默认工作流';
+  const boundUnavailable = Boolean(lanes.value && bound && ![...builtin, ...locals].some(row => row.name === bound));
+  useEffect(() => {
+    if (laneChosen || !lanes.value || !boundSettings) return;
+    const name = defaultWorkflow(boundSettings);
+    if (lanes.value.some(row => (row.source === 'factory' || row.source === 'workspace') && row.name === name)) setLane(name);
+  }, [laneChosen, lanes.value, boundSettings]);
   // Nothing to run a work item on yet: the entry says where a lane comes from.
   const noLanes = Boolean(lanes.value) && !builtin.length && !locals.length;
   const suggest = lane === suggestOption;
@@ -365,6 +394,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, onClose, 
 
   async function create() {
     if (!pair?.project) return;
+    setLaneChosen(true);
     setState({ sending: true });
     let data: Record<string, unknown>;
     try {
@@ -402,20 +432,24 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, onClose, 
     <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : suggest ? '建票并分析' : lane ? '加入队列' : '登记'}</Button>
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
-      onChange={event => { setPairKey(event.target.value); setLane(''); setChat({}); }}>
+      onChange={event => { setPairKey(event.target.value); setLane(''); setLaneChosen(false); setChat({}); }}>
       {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
     <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
     <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
     <Field label="工作流" hint={local ? '本地工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
-      <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setLane(event.target.value)}>
+      <select aria-label="工作流" value={lane} disabled={locked} onChange={event => { setLaneChosen(true); setLane(event.target.value); }}>
         <option value="">不执行，只登记</option>
         <option value={suggestOption}>由分析建议</option>
         {builtin.length + locals.length > 0 && <optgroup label="工作流">
           {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 已安装`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
+    {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在本机不可用。</p>}
+    {current?.error && <p className="desktop-field-hint" role="note">
+      无法读取项目设置，未预选默认工作流：{current.error}。仍可手动选择工作流或只登记。</p>}
+    {pairId && readSettings && !current && <p className="desktop-field-hint" role="status">正在读取项目设置…</p>}
     {noLanes && <div className="work-create-no-lanes" role="note">
       <p>这个项目还没有可用的工作流：在「工作流」页新建一条，或从内置安装入口重装一条。</p>
     </div>}
@@ -441,7 +475,7 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, decide, ticketButler, lanes, focus, onFocused, actions, onFileInSession }: {
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, decide, ticketButler, lanes, projectSettings, focus, onFocused, actions, onFileInSession }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
   /** The title row's end, where 建工单 goes (the page's 「工单｜任务」 row is its title, UI-COPY R2). */
   actions: HTMLElement | null;
@@ -459,6 +493,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   ticketButler?: Props['ticketButler'];
   /** The lanes offered by 建工单's 工作流 field: see Props. */
   lanes?: Props['lanes'];
+  /** 建工单's project settings read for its default workflow: see Props. */
+  projectSettings?: Props['projectSettings'];
   focus?: WorkItemFocus; onFocused: () => void;
 }) {
   const phone = usePhone();
@@ -576,7 +612,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       : <Button kind="primary" className="work-create-open"
         icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
     {/* A phone files by the form only (it keeps the main things). */}
-    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} onFileInSession={phone ? undefined : onFileInSession}
+    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} projectSettings={projectSettings}
+      onFileInSession={phone ? undefined : onFileInSession}
       onClose={unknown => {
       setCreating(undefined);
       if (unknown) unknownCreate();
@@ -651,7 +688,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
 }
 
 export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
-  workspaceRevision, onFileInSession, catalogs, runView, decide, ticketButler, lanes }: Props) {
+  workspaceRevision, onFileInSession, catalogs, runView, decide, ticketButler, lanes, projectSettings }: Props) {
   const [section, setSection] = useState<Section>('work-items');
   const range = useScope(scope, 'filter', !blocked, workspaceRevision);
   const { status } = range;
@@ -686,7 +723,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
           filter={filter} onFilter={setFilter} type={type} onType={setType} catalogs={catalogs} runView={runView} decide={decide}
-          ticketButler={ticketButler} lanes={lanes}
+          ticketButler={ticketButler} lanes={lanes} projectSettings={projectSettings}
           focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} />}
     </div>
   </main>;

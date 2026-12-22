@@ -7,7 +7,7 @@ import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
 import { SessionPanel } from '@polyforge/ui/session/pane';
 import { PrepDecision, ReleaseDecision } from '@polyforge/ui/execution';
-import { availableLanes } from '../src/renderer/lanes.ts';
+import { availableLanes, projectSettings } from '../src/renderer/lanes.ts';
 import type { Connection, WorkRow } from '@polyforge/contract';
 import { useDispatchModels, stepSettingsView } from '../src/renderer/pages/work-execution.tsx';
 import { ToastHost } from '@polyforge/ui/kit/components';
@@ -57,7 +57,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
       {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开运行态</button>}</header>
     <div className="shell-main">
       <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
-        decide={decide} runView={undefined} lanes={availableLanes} catalogs={models?.catalogs} /></div>
+        decide={decide} runView={undefined} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs} /></div>
       <div className="shell-panel-slot">
         <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
           catalogs={models?.catalogs} stepSettings={stepSettings}
@@ -94,7 +94,7 @@ function Fixture() {
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center">
       {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
-        connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} />}
+        connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} projectSettings={projectSettings} />}
       {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} sessionWorkspace={scope.workspace}
         onToggleReference={() => undefined} />}
       {view === 'session' && <h1>会话</h1>}
