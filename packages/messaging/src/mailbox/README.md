@@ -42,8 +42,11 @@ Bind trusted identity and project at assembly: `service.for({kind:'butler'}, sco
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
 mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete
 `session:<id>`; ordinary mail never uses the formal `owner` address. A butler may send
-to owner, other butlers and its project's sessions and read/ack only its own box. A step
-(`{kind:'step', session:id}`) may only send from `session:<id>` to its project butler.
+to owner, other butlers and its project's sessions and read/ack only its own box. A
+ticket butler (`{kind:'butler', wi}`) reads/acknowledges only its own ticket's mail in
+the logical box, and mail it sends to the logical box resolves to the project butler
+instead of itself. A step (`{kind:'step', session:id}`) may only send from
+`session:<id>` to its project butler.
 Do not expose the service's resume or bus snapshot hooks as step operations.
 
 - `send(from,to,{text,ref?,options?})` returns `{id}`. It does not change ticket state.
@@ -71,8 +74,9 @@ address, role, channel, optional member key/title, workspace, harness, model,
 state and internal scope/dispatch/generation; the default channel contains
 recoverable ordinary sessions only, while ticket channels are keyed by Cell,
 project, work item and the Guard ledger `run.opened` or settings-bearing
-reclaim anchor. Step members are fixed by `step+round+session`; butlers by
-their bound generation. `resolve(actor, selector)` returns a unique member,
+reclaim anchor. Step members are fixed by `step+round+session`; project and ticket butlers by
+their bound generation keyed by Cell, project and ticket (`wi`), so a ticket
+channel names its ticket butler while the project butler stays listed beside it. `resolve(actor, selector)` returns a unique member,
 all candidates when ambiguous, or an unavailable reason, including
 `remote-unsupported` for remote machine addresses. Resolve once at entry;
 sending later uses the concrete member address.
@@ -106,7 +110,7 @@ status. Cross-machine business delivery and replay stay on the project group and
 enter the same receive path; new remote agent addresses are refused before any
 group write or replay.
 
-`migrate(scope, target?)` moves unread mail from a logical butler box: a formal
+`migrateSession(scope, sessionId, wi?)` re-resolves unread pending mail from a replaced butler session: a message naming an open ticket goes to that ticket's butler (or the logical box while it is down), any other goes to the project butler, and the old copy is marked delivered so recovery does not retry it. `migrate(scope, target?)` moves unread mail from a logical butler box: a formal
 owner message is routed through the Station's `formal` callback into the current
 active Step or recorded for execution, while an unresolved ordinary request moves to
 the ready bound butler instance. A resolved `session:<id>` box is never rewritten.

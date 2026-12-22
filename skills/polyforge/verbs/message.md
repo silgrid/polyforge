@@ -53,7 +53,11 @@ and a project butler may only start ticket butlers while a ticket butler may
 only start steps of its own ticket. `--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
 starts or resumes one step session (`POST /agent/start`). A step agent
 cannot call it. Mail for a running ticket resolves to its ticket butler; a
-ticket butler reads and acknowledges only its own ticket's mail.
+ticket butler reads and acknowledges only its own ticket's mail, while mail it
+sends to the logical butler address resolves to the project butler. A replaced
+ticket butler session's undelivered mail is re-resolved by ticket state and
+ticket ownership. The directory lists project and ticket butlers side by side,
+each ticket channel naming that ticket's butler (`pf agent list --role butler`).
 Preserve the message ID for an owner decision. A question alone
 does not park a run. Distinguish `ack --id` in the mailbox from the
 conversation read cursor below; local `reply` sends to the original sender,

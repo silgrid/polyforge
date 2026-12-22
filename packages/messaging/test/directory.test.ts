@@ -77,7 +77,7 @@ test('two Cells with the same project keep channels and project filters apart', 
   });
   const alpha = dir.list(user, { cell: 'alpha', project: 'demo' });
   assert.deepEqual(alpha.map(m => [m.role, m.address, m.channel]).sort(), [
-    ['butler', `agent:${idC}@localhost`, ticketChannel('alpha', 'demo', 'wi_1', 1)],
+    ['butler', `agent:${idC}@localhost`, DefaultChannel],
     ['step', `agent:${idA}@localhost`, ticketChannel('alpha', 'demo', 'wi_1', 1)],
   ]);
   const steps = dir.list(user, { role: 'step', project: 'demo' });
@@ -157,6 +157,36 @@ test('old butler generations stay hidden; archived and disabled spaces remove th
   assert.equal(dir.list({ kind: 'butler', cell: 'alpha', project: 'demo' }, { role: 'butler' }).length, 1);
 });
 
+
+test('project and ticket butlers coexist by generation key and a ticket channel names its ticket butler', () => {
+  const projectId = idC;
+  const ticketId = idD;
+  const dir = createDirectory({
+    sessions: [
+      { id: projectId, harness: 'pi', cwd: wsOne, kind: 'butler', butler: { cell: 'alpha', project: 'demo', generation: 2 } },
+      { id: ticketId, harness: 'claude', cwd: wsOne, kind: 'butler', butler: { cell: 'alpha', project: 'demo', generation: 5, wi: 'wi_1' } },
+    ],
+    mappings: [{ cell: 'alpha', workspace: wsOne, projects: ['demo'] }],
+    executions: [
+      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'work', round: 1, ledger: opened() },
+    ],
+    butlers: [
+      { cell: 'alpha', project: 'demo', generation: 2, session: projectId, state: 'running' },
+      { cell: 'alpha', project: 'demo', generation: 1, wi: 'wi_1', session: idB, state: 'old' },
+      { cell: 'alpha', project: 'demo', generation: 5, wi: 'wi_1', session: ticketId, state: 'running' },
+    ],
+  });
+  const butlers = dir.list(user, { role: 'butler', project: 'demo' });
+  assert.deepEqual(butlers.map(member => [member.address, member.channel, member.scope.wi, member.generation]).sort(), [
+    [`agent:${projectId}@localhost`, DefaultChannel, undefined, 2],
+    [`agent:${ticketId}@localhost`, ticketChannel('alpha', 'demo', 'wi_1', 1), 'wi_1', 5],
+  ].sort());
+  assert.equal(dir.resolve(user, `agent:${projectId}@localhost`).kind, 'unique');
+  assert.equal(dir.resolve(user, `agent:${ticketId}@localhost`).kind, 'unique');
+  const ticketMember = dir.resolve(user, { member: 'butler', channel: ticketChannel('alpha', 'demo', 'wi_1', 1) });
+  assert.equal(ticketMember.kind === 'unique' && ticketMember.member.address, `agent:${ticketId}@localhost`);
+  assert.equal(dir.resolve(user, `agent:${idB}@localhost`).kind, 'unavailable');
+});
 
 test('a Step query maps an ordinary session by workspace and active project without an execution row', () => {
   const dir = createDirectory({

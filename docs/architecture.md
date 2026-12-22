@@ -279,7 +279,12 @@ and a failed prompt becomes a visible failed state with one sender notice.
 Recovery checks an existing history echo before re-writing an unconfirmed
 pending input, actively retries pending ordinary mail on station rebuild, and
 never revives an archived session, disabled workspace or closed dispatch. A
-missing logical butler stays pending instead of being marked delivered. New
+missing logical butler stays pending instead of being marked delivered. Mail
+to a logical butler address resolves to a ticket butler while its ticket run is
+open (and stays waiting until that butler is up); senders that are themselves
+ticket butlers resolve to the project butler, project migration skips open-ticket
+mail, and pending mail in a replaced ticket butler session is re-resolved by
+ticket state and ticket ownership. New
 remote agent addresses are refused rather than posted to the legacy project
 group; an explicit connected local Machine ID delivers locally while a legacy
 `session:<id>@<machine>` keeps the old cross-machine route. `packages/messaging/src/directory.ts` lists and resolves local
@@ -287,7 +292,9 @@ members: the default channel holds recoverable ordinary sessions (not
 archived, disabled or deleted workspaces, Step history, butler history or
 non-session agents), ticket channels are keyed by Cell, project, work item
 and the Guard ledger's opened or reclaim anchor, and Step members carry
-`step+round+session` while butlers carry their bound generation. Project
+`step+round+session` while project and ticket butlers carry their bound
+generation keyed by Cell, project and ticket (`wi`): a ticket channel names its
+ticket butler while the project butler stays in the default channel. Project
 membership is the intersection of the workspace mapping and active project
 specializations, so a Step query sees an ordinary session in its workspace and
 project even when that session has no execution row, while Step history and

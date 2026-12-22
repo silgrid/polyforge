@@ -203,6 +203,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         state = 'running';
         reason = undefined;
       }
+      if (previous && previous.id !== id) await station.mailbox.migrateSession(scope, previous.id, wi).catch(onError);
       await station.mailbox.migrate(scope, { session: id, generation }, wi).catch(onError);
       return id;
     }

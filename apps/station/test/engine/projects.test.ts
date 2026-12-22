@@ -110,7 +110,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const projects = projectDrivers(c, station, guard, tokens, root,
     () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings);
   guard.onChange(event => projects.syncTicket(event));
-  station.hubs.set('local', { root, guard, projects, machine: 'here' } as never);
+  station.hubs.set('local', { root, guard, projects, machine: 'here', projectOf: () => 'demo' } as never);
   station.handbook = { read: async () => ({ text: '项目专属手册' }) } as unknown as typeof station.handbook;
   t.after(async () => {
     await projects.stop();
@@ -823,8 +823,10 @@ test('a handbook change resumes the old session and hands over to a new generati
     { reply: text => text.includes('请简要记录') ? 'BOOK_SUMMARY' : undefined });
   const oldId = row.view().sessionId!;
   assert.ok(oldId && children.length === 1);
+  const migrateSession = t.mock.method(station.mailbox, 'migrateSession');
   writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册 新版');
   await row.restart();
+  assert.equal(migrateSession.mock.calls.some(call => call.arguments[1] === oldId), true);
   assert.equal(row.view().generation, 2);
   const nextId = row.view().sessionId!;
   assert.notEqual(nextId, oldId);
@@ -874,7 +876,14 @@ test('running-ticket mail stays out of the project migrate and resolves to the t
   await t.waitFor(() => assert.equal(prompts.length >= 1, true));
   const ticketId = projects.rowFor('demo', 'wi_m')!.view().sessionId!;
   assert.ok(ticketId);
+  assert.equal(projects.rowFor('demo', 'wi_m')!.view().wi, 'wi_m');
   await t.waitFor(() => assert.equal((station.sessions.store.sessions.get(ticketId)?.butler?.wi), 'wi_m'));
+  const ticketBox = station.mailbox.for({ kind: 'butler', wi: 'wi_m' }, scope);
+  const report = await ticketBox.send('butler:local/demo', 'butler:local/demo', { text: 'ticket report', ref: { wi: 'wi_m' } });
+  assert.equal((await station.mailbox.message(scope, report.id))?.to, `session:${projectId}`);
+  const note = await station.mailbox.for({ kind: 'butler' }, scope).send(
+    'butler:local/demo', 'butler:local/demo', { text: 'acceptance note', ref: { wi: 'wi_m' } });
+  assert.equal((await station.mailbox.message(scope, note.id))?.to, `session:${ticketId}`);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('butler:local/demo', { unread: true })).length, 0);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox(`session:${ticketId}`))
     .some(message => message.text === 'running ticket mail'), true);

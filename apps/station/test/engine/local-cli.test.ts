@@ -31,23 +31,30 @@ test('real station host routes serve the local CLI directory and mailbox without
   const butlerSession = await services.sessions.start(owner, { cwd: root, harness: 'pi',
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture-token' } },
     butler: { cell: 'default', project: 'fixture', generation: 2 } });
+  const ticketButlerSession = await services.sessions.start(owner, { cwd: root, harness: 'pi',
+    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture-ticket-token' } },
+    butler: { cell: 'default', project: 'fixture', generation: 1, wi: 'wi_1', book: 'a'.repeat(64) } });
   services.sessions.patch(owner, { id: a.id, name: 'Worker' });
   const runs = [
     { wi: 'wi_1', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: stepSession.id, step: 'work', round: 1, seq: 2 },
     { wi: 'wi_2', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: targetSession.id, step: 'work', round: 1, seq: 2 },
   ];
   const fixtureRows = new Map([['fixture', { view: () => ({ sessionId: butlerSession.id }) }]]);
+  const ticketRows = new Map([['wi_1', { view: () => ({ sessionId: ticketButlerSession.id }) }]]);
   services.hubs.set('default', {
     machine: 'm-default',
     guard: { list: () => runs },
-    projects: { rows: fixtureRows, rowFor: (project: string, wi?: string) => wi === undefined ? fixtureRows.get(project) : undefined },
+    projects: { rows: fixtureRows, rowFor: (project: string, wi?: string) => wi === undefined ? fixtureRows.get(project) : ticketRows.get(wi) },
     projectOf: () => undefined,
     directory: () => ({ cell: 'default', mappings: [{ cell: 'default', workspace: root, projects: ['fixture'] }], executions: [
       { cell: 'default', project: 'fixture', wi: 'wi_1', status: 'active', step: 'work', round: 1, session: stepSession.id,
         ledger: [{ seq: 1, change: { kind: 'run.opened' } }] },
       { cell: 'default', project: 'fixture', wi: 'wi_2', status: 'active', step: 'work', round: 1, session: targetSession.id,
         ledger: [{ seq: 1, change: { kind: 'run.opened' } }] },
-    ], butlers: [] }),
+    ], butlers: [
+      { cell: 'default', project: 'fixture', generation: 2, session: butlerSession.id, state: 'running', harness: 'pi' },
+      { cell: 'default', project: 'fixture', generation: 1, wi: 'wi_1', session: ticketButlerSession.id, state: 'running', harness: 'pi' },
+    ] }),
   } as never);
   services.hubs.set('other', { machine: 'm-other', guard: { list: () => [] }, projects: { rows: new Map(), rowFor: () => undefined },
     projectOf: () => undefined, directory: () => ({ cell: 'other', mappings: [], executions: [], butlers: [] }) } as never);
@@ -60,7 +67,7 @@ test('real station host routes serve the local CLI directory and mailbox without
   const server = await listenStation({ socket, router, tokens });
   t.after(async () => {
     await server.close();
-    for (const row of [a, b, agy, stepSession, targetSession, butlerSession]) services.sessions.stop(owner, { id: row.id });
+    for (const row of [a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession]) services.sessions.stop(owner, { id: row.id });
     await rm(root, { recursive: true, force: true });
   });
   const pf = async (args: string[], env: Record<string, string> = {}) => {
@@ -81,6 +88,13 @@ test('real station host routes serve the local CLI directory and mailbox without
   const listed = await json(['agent', 'list']) as unknown as { address: string; role: string }[];
   assert.ok(listed.some(row => row.address === `agent:${a.id}@localhost`));
   assert.ok(listed.some(row => row.address === `agent:${b.id}@localhost`));
+  const butlers = await json(['agent', 'list', '--role', 'butler', '--project', 'fixture']) as unknown as
+    { address: string; role: string; channel: string; scope: { wi?: string } }[];
+  assert.equal(butlers.filter(row => row.address === `agent:${butlerSession.id}@localhost` && row.channel === 'default').length, 1);
+  const ticketButler = butlers.find(row => row.address === `agent:${ticketButlerSession.id}@localhost`);
+  assert.equal(ticketButler?.role, 'butler');
+  assert.equal(ticketButler?.channel, 'wi:default/fixture/wi_1@1');
+  assert.equal(ticketButler?.scope.wi, 'wi_1');
   const shown = await json(['agent', 'show', '--member', 'Worker']) as unknown as { kind: string; member: { address: string } };
   assert.equal(shown.kind, 'unique');
   assert.equal(shown.member.address, `agent:${a.id}@localhost`);

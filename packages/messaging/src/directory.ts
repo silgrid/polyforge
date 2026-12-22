@@ -16,7 +16,7 @@ export type DirectorySession = {
   state?: string;
   workspace?: string;
   workspaceState?: 'active' | 'disabled' | 'deleted';
-  butler?: { cell: string; project: string; generation: number };
+  butler?: { cell: string; project: string; generation: number; wi?: string };
   dispatch?: 'step';
   kind?: string;
   nonSession?: boolean;
@@ -47,6 +47,7 @@ export type DirectoryButler = {
   cell: string;
   project: string;
   generation: number;
+  wi?: string;
   session?: string;
   state: string;
   harness?: string;
@@ -168,6 +169,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
 
   const ticketRows: Row[] = [];
   const openByProject = new Map<string, DirectoryExecution[]>();
+  const openByTicket = new Map<string, DirectoryExecution>();
   for (const execution of executions) {
     if (!openRun(execution.status)) continue;
     const mapping = mappingFor(mappings, execution.cell, execution.project);
@@ -180,6 +182,8 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
     const list = openByProject.get(key) ?? [];
     list.push(execution);
     openByProject.set(key, list);
+    const ticketKey = `${key}\0${execution.wi}`;
+    if (!openByTicket.has(ticketKey)) openByTicket.set(ticketKey, execution);
     if (!execution.step || !execution.session) continue;
     const session = byId.get(execution.session);
     let address;
@@ -225,15 +229,18 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
   const butlerMap = new Map<string, { butler: DirectoryButler; session?: DirectorySession }>();
   for (const butler of input.butlers ?? []) {
     if (!Number.isSafeInteger(butler.generation) || butler.generation < 1) continue;
+    const wi = typeof butler.wi === 'string' && butler.wi !== '' ? butler.wi : undefined;
     const explicit = butler.session ? byId.get(butler.session) : undefined;
     const byKey = sessions.find(session => session.butler?.cell === butler.cell && session.butler?.project === butler.project &&
+      (session.butler?.wi ?? undefined) === wi &&
       session.butler?.generation === butler.generation && (session.kind === 'butler' || session.butler !== undefined));
     const session = explicit ?? byKey;
-    const existing = butlerMap.get(`${butler.cell}\0${butler.project}`);
+    const key = `${butler.cell}\0${butler.project}\0${wi ?? ''}`;
+    const existing = butlerMap.get(key);
     if (existing && existing.butler.generation >= butler.generation) continue;
-    butlerMap.set(`${butler.cell}\0${butler.project}`, { butler, ...(session && { session }) });
+    butlerMap.set(key, { butler: wi === undefined ? butler : { ...butler, wi }, ...(session && { session }) });
   }
-  for (const [key, { butler, session }] of butlerMap) {
+  for (const [, { butler, session }] of butlerMap) {
     const mapping = mappingFor(mappings, butler.cell, butler.project);
     if (mapping !== undefined && !mappingAvailable(mapping)) continue;
     const sessionId = butler.session ?? session?.id;
@@ -243,34 +250,32 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
     const workspace = mapping?.workspace ?? butler.workspace ?? session?.workspace ?? session?.cwd ?? '';
     const harness = butler.harness ?? session?.harness ?? 'pi';
     const model = butler.model ?? session?.model;
-    const runs = openByProject.get(key) ?? [];
-    if (runs.length === 0) {
+    if (butler.wi !== undefined) {
+      const execution = openByTicket.get(`${butler.cell}\0${butler.project}\0${butler.wi}`);
+      const anchor = execution ? runAnchor(execution.ledger) : undefined;
+      if (!execution || anchor === undefined) continue;
       rows.push({
-        lookup: true,
+        lookup: false,
         member: {
-          address, role: 'butler', channel: DefaultChannel, member: 'butler',
-          workspace: cleanPath(workspace), harness,
+          address, role: 'butler', channel: ticketChannel(butler.cell, butler.project, butler.wi, anchor), member: 'butler',
+          workspace: cleanPath(mapping?.workspace ?? execution.workspace ?? workspace),
+          harness,
           ...(model && { model }),
-          state: butler.state, scope: { cell: butler.cell, project: butler.project }, generation: butler.generation,
+          state: butler.state, scope: { cell: butler.cell, project: butler.project, wi: butler.wi, anchor },
+          generation: butler.generation,
         },
       });
-    } else {
-      for (const execution of runs) {
-        const anchor = runAnchor(execution.ledger);
-        if (anchor === undefined) continue;
-        rows.push({
-          lookup: false,
-          member: {
-            address, role: 'butler', channel: ticketChannel(execution.cell, execution.project, execution.wi, anchor), member: 'butler',
-            workspace: cleanPath(mapping?.workspace ?? execution.workspace ?? workspace),
-            harness,
-            ...(model && { model }),
-            state: butler.state, scope: { cell: execution.cell, project: execution.project, wi: execution.wi, anchor },
-            generation: butler.generation,
-          },
-        });
-      }
+      continue;
     }
+    rows.push({
+      lookup: true,
+      member: {
+        address, role: 'butler', channel: DefaultChannel, member: 'butler',
+        workspace: cleanPath(workspace), harness,
+        ...(model && { model }),
+        state: butler.state, scope: { cell: butler.cell, project: butler.project }, generation: butler.generation,
+      },
+    });
   }
   rows.push(...ticketRows);
   return rows;
