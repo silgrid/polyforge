@@ -1,6 +1,7 @@
 import { ConfigProvider } from './ConfigSections.tsx';
 import { clientApp } from '../client-workstations.ts';
 import { call } from '@polyforge/ui/kit/browser';
+import { LaneGraph } from '@polyforge/ui';
 import { SettingsView } from '../SettingsView.tsx';
 import { mergePreferences } from '@polyforge/ui/kit/state';
 import type { useDesktop } from '../useDesktop.tsx';
@@ -14,6 +15,7 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
   const { onRefreshSettings } = workstationSettings;
   return <ConfigProvider settings={workstationSettings}>
     <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
+      renderLaneGraph={props => <LaneGraph {...props} />}
       onAddCell={connection && workstationSettings.onAddCell && (async input => {
         await workstationSettings.onAddCell?.(input);
         void loadWorkspaces(connection.key, true);

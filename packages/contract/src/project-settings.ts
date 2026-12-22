@@ -17,12 +17,16 @@ export interface FilingRule {
   every_minutes: number;
 }
 
+export interface WorkflowSettings {
+  step?: Record<string, StepSettings>;
+}
+
 export interface ProjectSettings {
   models?: string[];
   task?: { models: string[] };
   memory_policy?: { record?: string[]; skip?: string[] };
   butler?: { auto_run?: boolean; file?: FilingRule[]; project?: { models: string[] }; ticket?: { models: string[] } };
-  step?: Record<string, StepSettings>;
+  workflows?: Record<string, WorkflowSettings>;
 }
 
 export type ConfigCheck = (value: unknown, key: string) => void;
@@ -134,6 +138,8 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
     configRequireValue(Object.keys(v).length > 0 && !('skip' in v && 'by' in v), key, reason);
     if (v.params) configRequireValue(Object.keys(v.params).length > 0, `${key}.params`, reason);
   };
+  const steps: ConfigCheck = configNamed(nonblank, step, reason);
+  const workflow: ConfigCheck = configFields<{ step?: unknown }>({ step: steps }, [], reason);
   const rule = configFields<FilingRule>({
     lane: string, goal: string, count: configList(string, true), min: count, every_minutes: count,
   }, ['lane', 'goal', 'count', 'min', 'every_minutes'], reason);
@@ -151,7 +157,7 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
       project: configFields<{ models: unknown }>({ models }, ['models'], reason),
       ticket: configFields<{ models: unknown }>({ models }, ['models'], reason),
     }, [], reason),
-    step: configNamed(nonblank, step, reason),
+    workflows: configNamed(nonblank, workflow, reason),
   };
 }
 

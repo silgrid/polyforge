@@ -47,10 +47,10 @@ test('TestTaskModelsPrecedence', () => {
   const host = ['pi:host/default'];
   assert.deepEqual(taskModels({ models, task: { models: ['pi:task'] } }, host), ['pi:task']);
   assert.deepEqual(taskModels({ models }, host), models);
-  assert.equal(taskModels({ step: { code: { models: ['pi:code'] } } }), undefined);
+  assert.equal(taskModels({ workflows: { develop: { step: { code: { models: ['pi:code'] } } } } }), undefined);
   assert.deepEqual(taskModels({ models, task: { models: [] } }, host), []);
   assert.deepEqual(taskModels({ models: [] }, host), []);
-  assert.deepEqual(taskModels({ step: { code: { models: ['pi:code'] } } }, host), host);
+  assert.deepEqual(taskModels({ workflows: { develop: { step: { code: { models: ['pi:code'] } } } } }, host), host);
 });
 
 test('projectModels prefers project models, falls back to host defaults, and keeps an explicit empty list', () => {

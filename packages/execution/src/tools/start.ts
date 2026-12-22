@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
-import type { ProjectSettings as Project } from '@polyforge/settings';
+import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailDispatch, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
 import { asPfError, errorText, write } from '@polyforge/kernel';
@@ -14,7 +14,7 @@ import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
 import { candidatePicksOf } from '../butler.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
-export type ProjectSettings = Pick<Project, 'models' | 'step' | 'memory_policy'>;
+export type ProjectSettings = FrozenSettings;
 export type Claim = {
   project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string; goal?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];

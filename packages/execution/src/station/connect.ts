@@ -158,7 +158,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   const awaitingButler = new Map<string, { project: string; at: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
-    lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project)) });
+    lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '') });
   const guard: Guard = new Guard({ root, hub, slots, bus, log,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages },

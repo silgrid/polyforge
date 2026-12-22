@@ -22,8 +22,8 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
   initialWorkspace?: string; revision?: number; blocked?: string;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
   updateComposer?: (sessionId: string, update: (current: ComposerState) => ComposerState) => void;
-  /** Opens a project's 步骤 tab in 设置 › AIHub. */
-  onOpenProjectSettings?: (target: { cell: string; project: string }) => void;
+  /** Opens a project's 工作流 tab in 设置 › AIHub at the selected workflow. */
+  onOpenProjectSettings?: (target: { cell: string; project: string; workflow?: string }) => void;
 }) {
   const scope = useScope({ workspace: initialWorkspace }, 'pair', !blocked, revision); const workspace = scope.workspace?.path ?? '';
   const project = scope.option?.project ?? ''; const profile = scope.option?.profile;
@@ -32,7 +32,6 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
   const phone = usePhone(); const narrow = useNarrow();
   const readOnly = phone || narrow; const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
-  const models = useWorkflowModels(workspace || undefined, project, revision ?? 0);
   const [query, setQuery] = useState(''); const [reloadTick, setReloadTick] = useState(0);
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: false, entries: [] });
   const [selectedName, setSelectedName] = useState<string>(); const [detail, setDetail] = useState<DetailState>({ loading: false });
@@ -46,10 +45,13 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
   const loadedKey = useRef(''); const copiesKey = useRef('');
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
+  const models = useWorkflowModels(workspace || undefined, project, selectedName, revision ?? 0);
   const projectChoices = scope.options.flatMap(item => item.project ? [{ cell: item.profile, project: item.project, label: item.label }] : []);
   function openProjectOverride() {
     if (!onOpenProjectSettings || !projectChoices.length) return;
-    if (projectChoices.length === 1) { const only = projectChoices[0]!; onOpenProjectSettings({ cell: only.cell, project: only.project }); return; }
+    const workflow = selectedEntry?.name;
+    const target = (cell: string, project: string) => ({ cell, project, ...(workflow ? { workflow } : {}) });
+    if (projectChoices.length === 1) { const only = projectChoices[0]!; onOpenProjectSettings(target(only.cell, only.project)); return; }
     setChoosingProject(true);
   }
   const pendingIds = new Set(list.entries.filter(entry => entry.pending && entry.id).map(entry => entry.id!));
@@ -292,7 +294,8 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
         <p>这个工作空间绑定了多个项目，先选要打开项目设置的项目。</p>
         <div className="wf-project-choices">
           {projectChoices.map(choice => <Button key={choice.cell + ':' + choice.project} onClick={() => {
-            setChoosingProject(false); onOpenProjectSettings?.({ cell: choice.cell, project: choice.project });
+            setChoosingProject(false);
+            onOpenProjectSettings?.({ cell: choice.cell, project: choice.project, ...(selectedEntry?.name ? { workflow: selectedEntry.name } : {}) });
           }}>{choice.label}</Button>)}
         </div>
       </Dialog>}

@@ -19,7 +19,7 @@ export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
       catch (error) { return ['skip', `not run: project settings of ${name} could not be read: ${errorText(error)}`]; }
       try { projects[name] = parseProjectSettings(record.settings); }
       catch (error) { return ['fail', `${name}: invalid project settings: ${errorText(error)}`]; }
-      if (Object.keys(projects[name].step ?? {}).length) withSteps++;
+      if (Object.values(projects[name].workflows ?? {}).some(workflow => Object.keys(workflow.step ?? {}).length)) withSteps++;
     }
     if (!root) continue;
     let lanes;
@@ -39,7 +39,7 @@ export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
       for (const lane of lanes) {
         for (const step of lane.steps) {
           if (step.run !== 'session' && !(step.run === 'tool:sync' && step.brief)) continue;
-          const chain = project.step?.[step.id]?.models ?? projectModels(project, document.host.default_models);
+          const chain = project.workflows?.[lane.lane]?.step?.[step.id]?.models ?? projectModels(project, document.host.default_models);
           if (chain?.[0] && isPlaceholder(chain[0])) placeholders.push(`${name}/${lane.lane}/${step.id} → ${chain[0]}`);
         }
       }

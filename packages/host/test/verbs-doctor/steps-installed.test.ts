@@ -27,13 +27,13 @@ async function setup() {
 test('the doctor\'s workspace yaml row: a step no installed or user lane declares is a stale key', T, async () => {
   const { m, seen, settings } = await setup();
   const before = readFileSync(m.cfgPath);
-  settings.polyforge = { step: { fix: { models: ['pi:b'] }, triage: { models: ['pi:t'] } } };
+  settings.polyforge = { workflows: { good: { step: { fix: { models: ['pi:b'] }, triage: { models: ['pi:t'] } } } } };
   const row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'warn');
-  assert.ok(row.detail.includes('stale key(s)') && row.detail.includes('project.polyforge.step.triage'), row.detail);
-  assert.ok(!row.detail.includes('project.polyforge.step.fix'), row.detail);
+  assert.ok(row.detail.includes('stale key(s)') && row.detail.includes('project.polyforge.workflows.good.step.triage'), row.detail);
+  assert.ok(!row.detail.includes('project.polyforge.workflows.good.step.fix'), row.detail);
   assert.deepEqual(readFileSync(m.cfgPath), before);
-  settings.polyforge = { step: { fix: { models: ['pi:c'] } } };
+  settings.polyforge = { workflows: { good: { step: { fix: { models: ['pi:c'] } } } } };
   assert.equal(find((await doctorJSON(m.env)).doc, 'workspace yaml').status, 'pass');
   assert.deepEqual(readFileSync(m.cfgPath), before);
   assert.deepEqual(seen.filter((p) => /workflow|lane-install/.test(p)), []);

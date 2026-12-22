@@ -191,7 +191,7 @@ export const extensionsPointer = 'shapes: docs/extending.md (pf help extensions)
 const extensionPoints: readonly [string, string][] = [
   ['repos/<repo>/AGENTS.md (else CLAUDE.md)', 'Per-repo rules'],
   ['docs/agents/ area notes', 'Area notes'],
-  ['config.toml [workspace."<path>".project.<p>.step.<id>] models, skip', 'Model candidates'],
+  ['AIHub project settings workflows.<lane>.step.<id> models, params, skip', 'Model candidates'],
   ['harnessFacts (packages/contract/src/candidate.ts)', 'Harness facts and lookup'],
   ['config.toml [host] default_models', 'Host default chain'],
   ['AIHub project settings memory_policy', 'Memory policy'],

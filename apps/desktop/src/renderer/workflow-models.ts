@@ -13,13 +13,13 @@ export function projectHub(config: Record<string, unknown>, workspace: string, p
   return typeof hub === 'string' && hub ? hub : undefined;
 }
 
-export function configModels(config: Record<string, unknown>, settings: unknown, workspace: string, project: string): WorkflowModels {
+export function configModels(config: Record<string, unknown>, settings: unknown, workspace: string, project: string, lane?: string): WorkflowModels {
   const host = strings((config.host as { value?: { default_models?: unknown } } | undefined)?.value?.default_models) ?? [];
   const value = (settings as { settings?: unknown } | undefined)?.settings;
   const proj = project && value && typeof value === 'object' && !Array.isArray(value)
-    ? value as { models?: unknown; step?: Record<string, { models?: unknown }> } : undefined;
+    ? value as { models?: unknown; workflows?: Record<string, { step?: Record<string, { models?: unknown }> }> } : undefined;
   const projectModels = strings(proj?.models); const steps: Record<string, string[]> = {};
-  for (const [id, row] of Object.entries(proj?.step ?? {})) {
+  for (const [id, row] of Object.entries((lane && proj?.workflows?.[lane]?.step) || {})) {
     const chain = strings(row?.models); if (chain?.length) steps[id] = chain;
   }
   return { host, ...(projectModels ? { project: projectModels } : {}), ...(Object.keys(steps).length ? { steps } : {}) };

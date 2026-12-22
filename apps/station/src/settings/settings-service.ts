@@ -252,7 +252,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
           for (const { name, header } of lanes) {
             if (!header) continue;
             for (const step of header.steps) {
-              if (projects.some(p => names(p.step?.[step.id]?.models ?? p.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
+              if (projects.some(p => names(p.workflows?.[name]?.step?.[step.id]?.models ?? p.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
             }
           }
           return [id, [...references]] as const;

@@ -14,7 +14,7 @@ export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
   return versionText(label);
 }
 /** Reads this host's real model configuration for the selected workspace and project; unknown is not invented. */
-export function useWorkflowModels(workspace: string | undefined, project: string, revision = 0): WorkflowModels | undefined {
+export function useWorkflowModels(workspace: string | undefined, project: string, lane: string | undefined, revision = 0): WorkflowModels | undefined {
   const [models, setModels] = useState<WorkflowModels>(); useEffect(() => {
     if (!workspace) { setModels(undefined); return; }
     const controller = new AbortController(); setModels(undefined);
@@ -27,15 +27,15 @@ export function useWorkflowModels(workspace: string | undefined, project: string
         if (!value || typeof value !== 'object') { setModels({ host: [], error: '主机未返回模型配置' }); return; }
         config = value as Record<string, unknown>;
         const hub = projectHub(config, workspace, project);
-        if (!hub) { setModels(configModels(config, undefined, workspace, project)); return; }
+        if (!hub) { setModels(configModels(config, undefined, workspace, project, lane)); return; }
         const answer = await readProjectSettings(hub, project, controller.signal);
-        if (!controller.signal.aborted) setModels(configModels(config, answer, workspace, project));
+        if (!controller.signal.aborted) setModels(configModels(config, answer, workspace, project, lane));
       } catch (error) {
-        if (!controller.signal.aborted) setModels({ host: config ? (configModels(config, undefined, workspace, project).host) : [], error: errorText(error) });
+        if (!controller.signal.aborted) setModels({ host: config ? (configModels(config, undefined, workspace, project, lane).host) : [], error: errorText(error) });
       }
     })();
     return () => controller.abort();
-  }, [workspace, project, revision]); return models;
+  }, [workspace, project, lane, revision]); return models;
 }
 function ModelCell({ step, models, onProjectOverride }: { step: LaneStep; models?: WorkflowModels; onProjectOverride?: () => void }) {
   const found = stepModel(step, models);

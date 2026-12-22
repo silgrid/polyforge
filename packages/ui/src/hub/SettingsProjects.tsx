@@ -98,6 +98,8 @@ export function SettingsProjects({ props, target = {}, navigate }: {
 export type ProjectsPane = { profile: string; project?: string; onSelect: (project: string) => void;
   /** The project tab 设置 opened at. */
   section?: string;
+  /** The workflow the project's 工作流 tab opens at. */
+  workflow?: string;
   /** Counts the AIHub page's 「刷新」: the project shown is read again on each. */
   revision: number };
 
@@ -178,7 +180,7 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
     if (!connected) return <Empty>未连接主机。</Empty>;
     if (!list.data) return <ReadState loading={list.loading} error={list.error?.message} detail={list.error?.detail} what="项目" />;
     return shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
-      section={pane.section} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
+      section={pane.section} workflow={pane.workflow} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
       onWrite={onWrite} /> : cell ? <ProjectGroup cell={cell} navigate={navigate}
       onSelect={pane.onSelect} onCreate={draft => create(cell, draft)} /> : <Empty>{list.data.unavailable ?? '此 AIHub 暂无项目信息。'}</Empty>;
   }
@@ -201,7 +203,7 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
       </nav>
       <section className="pf-settings-detail" aria-label="项目详情" hidden={level.list}>
         {shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
-          section={target.section} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
+          section={target.section} workflow={target.workflow} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
           onWrite={onWrite} /> : cells.length > 0 && <Empty>选择左侧的项目查看成员。</Empty>}
       </section>
     </div>}
@@ -243,19 +245,19 @@ function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
   </section>;
 }
 
-function ProjectPanel({ cell, read, onRetry, onWrite, navigate, section, props, onOpenConnections }: {
+function ProjectPanel({ cell, read, onRetry, onWrite, navigate, section, workflow, props, onOpenConnections }: {
   cell?: ProjectsHub; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>; navigate?: Navigate;
-  section?: string; props: SettingsViewProps; onOpenConnections?: () => void;
+  section?: string; workflow?: string; props: SettingsViewProps; onOpenConnections?: () => void;
 }) {
   const data = read.data;
   if (!data) return <ReadState loading={!read.error} error={read.error?.message} detail={read.error?.detail} what="项目成员" onRetry={onRetry} />;
   return <ProjectPanelBody cell={cell} data={data} read={read} onRetry={onRetry} onWrite={onWrite} navigate={navigate}
-    section={section} props={props} onOpenConnections={onOpenConnections} />;
+    section={section} workflow={workflow} props={props} onOpenConnections={onOpenConnections} />;
 }
 
-function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, section, props, onOpenConnections }: {
+function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, section, workflow, props, onOpenConnections }: {
   cell?: ProjectsHub; data: ProjectDetail; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>;
-  navigate?: Navigate; section?: string; props: SettingsViewProps; onOpenConnections?: () => void;
+  navigate?: Navigate; section?: string; workflow?: string; props: SettingsViewProps; onOpenConnections?: () => void;
 }) {
   const [tab, setTab] = usePageTab(projectTabs, section);
   const settingsState = useProjectSettings(data.profile, data.project.name);
@@ -272,7 +274,7 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
     <Row label="我的角色">{role}</Row>
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
-    <PageTabs label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
+    <PageTabs className="pf-projects-tabs" label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'overview'}>
       <Section title="运行" scope={{ aihub: hub }}>
         <InlineField label="最大并发" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
@@ -310,7 +312,8 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
     </div>
     {tab !== 'overview' && <div role="tabpanel">
       <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
-        hub={hub} workspaces={props.workspaces} profile={data.profile} project={project.name}
+        hub={hub} workspaces={props.workspaces} profile={data.profile} project={project.name} initialWorkflow={workflow}
+        renderLaneGraph={props.renderLaneGraph}
         hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={onOpenConnections} />
     </div>}
   </>;

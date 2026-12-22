@@ -190,14 +190,14 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   const fix = { models: ['pi:b'] };
   const yamlRow = async () => find((await doctorJSON(m.env)).doc, 'workspace yaml');
 
-  settings.polyforge = { models: ['pi:a'], step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } };
+  settings.polyforge = { models: ['pi:a'], workflows: { autopilot: { step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } } } };
   let y = await yamlRow();
   assert.equal(y.status, 'warn');
-  assert.ok(y.detail.includes('project.polyforge.step.gate, ') && y.detail.includes('project.polyforge.step.verify-judge'), y.detail);
-  assert.ok(!y.detail.includes('project.polyforge.step.fix') && !y.detail.includes('project.polyforge.step.default'), y.detail);
+  assert.ok(y.detail.includes('project.polyforge.workflows.autopilot.step.gate, ') && y.detail.includes('project.polyforge.workflows.autopilot.step.verify-judge'), y.detail);
+  assert.ok(!y.detail.includes('project.polyforge.workflows.autopilot.step.fix') && !y.detail.includes('project.polyforge.workflows.autopilot.step.default'), y.detail);
   assert.ok(y.detail.includes('docs/upgrade.md') && y.detail.includes('LANE.md'), y.detail);
 
-  settings.polyforge = { step: { fix } };
+  settings.polyforge = { workflows: { autopilot: { step: { fix } } } };
   assert.equal((await yamlRow()).status, 'pass');
 
   const bad = machine(t, st.socket, ['polyforge'], 'models = ["pi:b"]');
@@ -211,7 +211,7 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   assert.ok(y.detail.includes('unknown hub for ghost'), y.detail);
 
   // a station reporting no workflows dir
-  const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: settingsHub({ polyforge: { step: { fix } } }, new Set(['polyforge'])) });
+  const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: settingsHub({ polyforge: { workflows: { autopilot: { step: { fix } } } } }, new Set(['polyforge'])) });
   const m2 = machine(t, old.socket, ['polyforge']);
   y = find((await doctorJSON(m2.env)).doc, 'workspace yaml');
   assert.deepEqual(y, { status: 'warn', detail: '1 project(s) have unchecked per-step keys: the daemon reported no workflows dir' });

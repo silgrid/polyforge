@@ -29,7 +29,7 @@ name = "b"
 project.b.hub = "default"
 `, { mode: 0o600 });
   const state = new Map<string, { settings: unknown; rev: number }>([
-    ['a', { settings: { models: ['pi:initial'], step: { sync: { params: { mode: 'strict' } } } }, rev: 1 }],
+    ['a', { settings: { models: ['pi:initial'], workflows: { demo: { step: { sync: { params: { mode: 'strict' } } } } } }, rev: 1 }],
     ['b', { settings: { task: { models: ['pi:task'] } }, rev: 1 }],
   ]);
   let down = false, claims = 0;
@@ -90,7 +90,7 @@ project.b.hub = "default"
   assert.equal(c.projects.rows.get('a'), driver);
   await assert.rejects(c.settings('a'), unreadable);
   down = false;
-  state.set('a', { settings: { models: ['pi:next'], step: { sync: { params: { mode: 'next' } } } }, rev: 3 });
+  state.set('a', { settings: { models: ['pi:next'], workflows: { demo: { step: { sync: { params: { mode: 'next' } } } } } }, rev: 3 });
   await c.reconcile();
   assert.notEqual(c.projects.rows.get('a'), driver);
   assert.deepEqual((await c.settings('a')).models, ['pi:next']);

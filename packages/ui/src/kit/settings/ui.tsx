@@ -310,10 +310,10 @@ export function usePageTab<T extends string>(tabs: readonly PageTab<T>[], sectio
  * A page's tabs (a page with much on it splits into tabs): above its details, each showing a part of it
  * (its panel: `hidden` on the others). A phone shows every part in one run, so a page leaves them out there.
  */
-export function PageTabs<T extends string>({ label, tabs, value, onChange }: {
-  label: string; tabs: readonly PageTab<T>[]; value: T; onChange: (tab: T) => void;
+export function PageTabs<T extends string>({ label, tabs, value, onChange, className }: {
+  label: string; tabs: readonly PageTab<T>[]; value: T; onChange: (tab: T) => void; className?: string;
 }) {
-  return <div className="pf-settings-tabs" role="tablist" aria-label={label}>
+  return <div className={className ? `pf-settings-tabs ${className}` : 'pf-settings-tabs'} role="tablist" aria-label={label}>
     {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} onClick={() => onChange(tab.id)}>
       {tab.label}</button>)}
   </div>;
