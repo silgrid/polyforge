@@ -43,6 +43,7 @@ export function butlerDefaults() {
         prepAsks: [{ trigger: '改变产品行为', text: '旧入口直接删，不留跳转？推荐：直接删。' }] },
     ],
     handbook: { memory: { text: '# polyforge 项目手册\n发版前先过集成批次。', updatedAt: minutes(-120) },
+      ticketMemory: { text: '# polyforge 票管家项目手册\n清理台账前先确认。', updatedAt: minutes(-90) },
       common: { text: '# 通用手册\n需要人裁决的事一律问人。', modified: false, factoryUpdated: false },
       project: { text: '# 项目管家手册\n按车道照看项目。', modified: false, factoryUpdated: false },
       ticket: { text: '# 票管家手册\n按本票车道推进。', modified: false, factoryUpdated: false } },
@@ -161,7 +162,7 @@ export function createButler(options, sessions) {
     if (pathname === '/api/butler/handbook') {
       if (method === 'PUT') {
         writes.push({ handbook: input });
-        if (input.part === 'memory') Object.assign(state.handbook.memory, { text: input.text, updatedAt: new Date().toISOString() });
+        if (input.part === 'memory' || input.part === 'ticketMemory') Object.assign(state.handbook[input.part], { text: input.text, updatedAt: new Date().toISOString() });
         else Object.assign(state.handbook[input.part], { text: input.text, modified: input.text !== factory[input.part] });
       }
       return send(response, state.handbook);

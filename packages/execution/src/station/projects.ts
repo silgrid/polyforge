@@ -141,7 +141,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     async function readBooks() {
       const [parts, projectText] = await Promise.all([
         Promise.all(butlerHandbookPreface[roleKey].map(part => source.handbook.read(part).catch(() => undefined))),
-        station.handbook?.read(pair).catch(() => undefined),
+        station.handbook?.read(pair, roleKey).catch(() => undefined),
       ]);
       const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
       const book = createHash('sha256').update(handbooks).digest('hex');
