@@ -36,11 +36,6 @@ steps:
   - id: merge
     run: tool:merge
     back: [sync]
-  - id: wrap
-    run: session
-    brief: _shared/steps/wrap.md
-    budget: 20m
-    owes: [{file: artifacts/wrap.md}]
 ---
 # epic
 
@@ -48,11 +43,11 @@ steps:
 以父票序号对应的子票分支为基础，统一验收并落地。
 
 ## 正常路径
-verify-children → sync → review → verify → publish → merge → wrap。仅返工时插入 build。
+verify-children → sync → review → verify → publish → merge，由票管家收尾。仅返工时插入 build。
 
 ## 步骤
 用 `pf agent start --role step <票> verify-children --context '<认领时子票清单、当前状态和落地事实>'` 交付，verify-children 对照每张票的落地记录。sync 先汇入子票分支再同步目标，冲突开同名会话处理。build 沿用计划仅修接缝。review 看总体验收、落地记录、PR 正文和最终差异，不重审子票内部。
-verify 用 `pf step plan` 取全量计划，逐条 `pf step run` 留 plan-full 证据。核对后用 `pf run publish <票>`、`pf run merge <票>`，若声明 `owner-review:` 先停票等用户过目通过；人工合并时只核实内容并登记，跳过合并则保留 PR，落地记录附子票；wrap 写结论与跟进后收尾。
+verify 用 `pf step plan` 取全量计划，逐条 `pf step run` 留 plan-full 证据。核对后用 `pf run publish <票>`、`pf run merge <票>`，若声明 `owner-review:` 先停票等用户过目通过；人工合并时只核实内容并登记，跳过合并则保留 PR，落地记录附子票；由票管家收尾。
 
 ## 何时问人
 子票清单改变、验收冲突或要跳过检查时停票问 owner。
