@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { configChecks, configFields, parseProjectSettings, type ProjectSettings } from '../src/project-settings.ts';
+import { configChecks, configFields, defaultWorkflow, parseProjectSettings, type ProjectSettings } from '../src/project-settings.ts';
 
 const sample: ProjectSettings = {
   models: ['pi:example/model', 'claude:demo:high'],
@@ -8,6 +8,7 @@ const sample: ProjectSettings = {
   memory_policy: { record: ['决定'], skip: [] },
   butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }],
     project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } },
+  default_workflow: 'micro',
   workflows: {
     develop: {
       step: {
@@ -38,7 +39,7 @@ test('project settings accept the closed settings shape without a hub binding', 
 test('project settings reject unknown keys and any hub binding', () => {
   assert.throws(() => parseProjectSettings({ hub: 'demo' }), (error: Error & { key?: string }) => {
     assert.equal(error.key, 'settings.hub');
-    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: models, task, memory_policy, butler, workflows\)/);
+    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: models, task, memory_policy, butler, default_workflow, workflows\)/);
     return true;
   });
   refuses({ models: ['pi:demo'], extra: true }, 'settings.extra');
@@ -115,7 +116,7 @@ test('project settings validate butler filing rules and step fields', () => {
 test('project settings reject the old top-level step key and keep same-named steps in workflows apart', () => {
   assert.throws(() => parseProjectSettings({ step: {} }), (error: Error & { key?: string }) => {
     assert.equal(error.key, 'settings.step');
-    assert.match(error.message, /Invalid project settings: settings\.step \(allowed: models, task, memory_policy, butler, workflows\)/);
+    assert.match(error.message, /Invalid project settings: settings\.step \(allowed: models, task, memory_policy, butler, default_workflow, workflows\)/);
     return true;
   });
   const two = parseProjectSettings({ workflows: {
@@ -124,4 +125,14 @@ test('project settings reject the old top-level step key and keep same-named ste
   } });
   assert.equal(two.workflows?.develop?.step?.build?.skip, true);
   assert.equal(two.workflows?.ship?.step?.build?.by, 'human');
+});
+
+test('project settings validate default_workflow and resolve it to develop when absent', () => {
+  for (const bad of ['', ' ', 1, null]) refuses({ default_workflow: bad }, 'settings.default_workflow');
+  refuses({ default_workflow: ['develop'] }, 'settings.default_workflow');
+  assert.equal(parseProjectSettings({ default_workflow: 'a/b' }).default_workflow, 'a/b');
+  assert.equal(defaultWorkflow(undefined), 'develop');
+  assert.equal(defaultWorkflow(null), 'develop');
+  assert.equal(defaultWorkflow({}), 'develop');
+  assert.equal(defaultWorkflow({ default_workflow: 'micro' }), 'micro');
 });

@@ -26,6 +26,7 @@ export interface ProjectSettings {
   task?: { models: string[] };
   memory_policy?: { record?: string[]; skip?: string[] };
   butler?: { auto_run?: boolean; file?: FilingRule[]; project?: { models: string[] }; ticket?: { models: string[] } };
+  default_workflow?: string;
   workflows?: Record<string, WorkflowSettings>;
 }
 
@@ -157,8 +158,16 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
       project: configFields<{ models: unknown }>({ models }, ['models'], reason),
       ticket: configFields<{ models: unknown }>({ models }, ['models'], reason),
     }, [], reason),
+    default_workflow: string,
     workflows: configNamed(nonblank, workflow, reason),
   };
+}
+
+/** The workflow a project binds for tickets that name none. */
+export const DEFAULT_WORKFLOW = 'develop';
+
+export function defaultWorkflow(settings?: Pick<ProjectSettings, 'default_workflow'> | null): string {
+  return settings?.default_workflow ?? DEFAULT_WORKFLOW;
 }
 
 const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');

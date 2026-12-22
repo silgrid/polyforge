@@ -167,6 +167,7 @@ keeps its last in-memory values.
 
 | Key | Meaning |
 | --- | --- |
+| `default_workflow` | Workflow bound to a ticket that names none at an ordinary `pf submit`. A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
 | `models` | Ordered project candidates, falling back to `host.default_models` when absent. |
 | `task.models` | Candidates for one-shot tasks, otherwise project then host defaults. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
@@ -188,6 +189,8 @@ project step settings, validation refuses the whole legacy project settings
 object, so its `models`, `memory_policy`, `butler` and step settings are not
 imported. Set them all again on the project page, with step settings under
 `workflows.<lane>.step.<id>`.
+
+A ticket in preparation with no `bundle_name` is bound at an ordinary `pf submit` to the project's `default_workflow`, or the built-in `develop` when the key is omitted; `--session`, `--adopt-capsule`, version tickets and `--suggest-lane` tickets waiting for confirmation keep their own behavior. Unreadable or invalid project settings refuse the submit without changing the ticket, and a bound workflow this host does not have is refused naming it, never replaced with `develop`. If the bound lane requires analysis and the ticket carries none (and `--allow-no-analysis` is not given), the same ticket write also returns it to `draft` and schedules the analysis; the submit stops without moving it to ready or claiming it.
 
 A project's `max_running` stays a project column changed with `PATCH
 /api/v1/projects/{id}`; every other project preference is this settings object.

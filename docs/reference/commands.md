@@ -247,6 +247,8 @@ See [project settings](config.md#project-settings).
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
 
+An ordinary `pf submit` of an unbound ticket in preparation (`draft`, `needs_owner` or `ready`, no `bundle_name`, not a version ticket and not a `--suggest-lane` ticket waiting for confirmation) first determines the ticket's workflow: the project's `default_workflow` setting, or the built-in `develop` when the key is omitted. A ticket that already names a workflow is left unchanged and its project settings are not read; `--session`, `--adopt-capsule` and `pf answer` keep their existing behavior. In order, submit reads the project settings, resolves the name, asks this host's lane set whether the workflow exists, writes `bundle_name` with `expected_updated_at` (the PATCH is refused with AIHub's reason; `CORE-409 CONTENT_STALE` asks to run `pf submit` again), and then proceeds. Unreadable or invalid settings and a workflow this host does not have refuse the submit without changing the ticket, naming the workflow, and never fall back to `develop`. If the bound workflow requires analysis and the ticket has none (and `--allow-no-analysis` is not given), the same PATCH returns a ready or needs_owner ticket to `draft`, schedules the analysis (`POST /analysis/enqueue`), and the submit ends with a non-zero exit and `已绑定 <name> 并安排分析，本次没有提交`, without moving to ready or claiming; `--json` follows the same error path. `--allow-no-analysis` continues to the checks and claim.
+
 An execution ticket (one with a bundle) on a lane that requires acceptance
 (the lane's `LANE.md` key `acceptance`, default `required`; the shipped
 `integrate`, `rehearse` and `release` lanes declare `none`) passes two CLI prechecks
@@ -700,7 +702,9 @@ a status is named (`pf queue --status`, the list filter).
   to `ready` through the preparation door (`POST
   /api/v1/work-items/{id}/transition` `{from, to, note}`, compare-and-set
   on `from`; `CORE-409 STATUS_CHANGED` when the status moved first); on
-  any other lane the station's decision of its analysis moves it on. With
+  any other lane the station's decision of its analysis moves it on. A
+  ticket with no workflow is bound at an ordinary `pf submit` as described
+  in `pf submit` above (`pf file edit --bundle` keeps its own behavior). With
   `--suggest-lane` (not with `--bundle`) it files no lane, the attribute
   `prep_lane: suggest`, and asks for the analysis, which names a lane in
   its item 9; such a ticket always waits on a person (`needs_owner`), and

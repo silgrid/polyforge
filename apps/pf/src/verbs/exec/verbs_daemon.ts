@@ -1,17 +1,19 @@
 import { resolve } from 'node:path';
 import { normalizeModels } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
-import { api, cli as cliT, decode, encodeDocument, ERROR_CODES, OrderedObject, rawMembers, replyString, wistatus } from '@polyforge/contract/host';
-import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
+import { defaultWorkflow, parseProjectSettings } from '@polyforge/contract';
+import { api, cli as cliT, decode, encodeDocument, ERROR_CODES, hasAnalysis, OrderedObject, rawMembers, releasePlanOf, replyString, SuggestLaneAttr, SuggestLaneValue, wistatus } from '@polyforge/contract/host';
+import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, type AnswerInput, type AnswerResult } from '@polyforge/execution';
-import { submitAcceptanceCheck, submitAnalysisCheck, submitPrecheck, submitReady, submitRefusal, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
+import { errorReason, reasonErr, submitAcceptanceCheck, submitAnalysisCheck, submitPrecheck, submitReady, submitRefusal, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
 import { requiresAcceptance, laneOf } from '../../shared/lanes.ts';
+import { scheduleAnalysisNotice } from '../file/create.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
-import type { Op, RawJSON } from '@polyforge/execution';
+import type { Op, OpContext, RawJSON } from '@polyforge/execution';
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishRead, finishLine } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';
@@ -28,6 +30,63 @@ const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.st
  */
 const submitLaneRequires = (cli: CliContext): LaneRequires =>
   async (project, bundle, pin) => requiresAcceptance(await laneOf(cli, project, bundle, pin));
+
+/** The default-workflow PATCH refusal: AIHub's reason as is, retrying only when the ticket changed since it was read. */
+function defaultWorkflowPatchRefusal(e: unknown): unknown {
+  const refusal = reasonErr(e);
+  const ae = asPfError(e);
+  if (ae === null || errorReason(ae) !== 'CONTENT_STALE') return refusal;
+  return new PfError(ae.code, `${(asPfError(refusal) ?? ae).detail} — 票在读取后被改动，请重新运行 pf submit`, ae.extra);
+}
+
+/**
+ * Bind the project's default workflow to an unbound preparation ticket on an
+ * ordinary submit, before the acceptance and analysis checks. A ticket that
+ * already names a workflow, a version ticket, a suggestion waiting on its
+ * person, and statuses outside preparation are left to the existing flow.
+ */
+async function bindDefaultWorkflow(cli: CliContext, ctx: OpContext, name: string, wi: api.WorkItem | null, noAnalysis: boolean): Promise<api.WorkItem | null> {
+  if (wi === null || wi.id === '') return wi;
+  if (!wistatus.PrepStatuses.includes(wi.status ?? '')) return wi;
+  if (trimSpace(wi.bundle_name ?? '') !== '') return wi;
+  if (releasePlanOf(wi.attrs).plan !== null) return wi;
+  if (wi.attrs?.[SuggestLaneAttr] === SuggestLaneValue) return wi;
+
+  const project = wi.project ?? '';
+  let workflow: string;
+  let missing = '';
+  try {
+    const parsed = parseProjectSettings((await ctx.hub.getProjectSettings(project)).settings);
+    workflow = defaultWorkflow(parsed);
+    missing = parsed.default_workflow === undefined ? '默认工作流 ' : '项目绑定的工作流 ';
+  } catch (e) {
+    const ae = asPfError(e);
+    const head = `submit: ${name}: 项目设置读取失败或不合法，无法确定默认工作流（未改票）：`;
+    if (ae !== null) throw new PfError(ae.code, `${head}${ae.detail}`, ae.extra);
+    throw new Error(`${head}${errorText(e)}`);
+  }
+  const header = await laneOf(cli, project, workflow);
+  if (header === null) {
+    throw new Error(`submit: ${name}: ${missing}${workflow} 在本机不可用，未绑定工作流，票未改动`);
+  }
+
+  const needsAnalysis = !noAnalysis && requiresAcceptance(header) && !hasAnalysis(wi.content ?? '');
+  const body: Record<string, unknown> = { bundle_name: workflow, expected_updated_at: wi.updated_at };
+  if (needsAnalysis && wi.status !== wistatus.StatusDraft) {
+    body.transition = { from: wi.status, to: wistatus.StatusDraft, note: 'pf submit' };
+  }
+  try {
+    await ctx.hub.patchWorkItem(wi.id, body);
+  } catch (e) {
+    throw defaultWorkflowPatchRefusal(e);
+  }
+  if (needsAnalysis) {
+    const outcome = await scheduleAnalysisNotice(cli, ctx, { project, goal: wi.goal ?? '', bundle_name: workflow }, wi.id, wistatus.StatusDraft, 'submit');
+    if (outcome === 'scheduled' || outcome === 'queued') throw new Error(`已绑定 ${workflow} 并安排分析，本次没有提交`);
+    throw new Error(`已绑定 ${workflow}，但分析没有安排成功，本次没有提交；可用 pf file analysis redo ${name} 重新安排`);
+  }
+  return { ...wi, bundle_name: workflow };
+}
 
 // ---------------------------------------------------------------------------
 // submit — interactive submit of one WI (a plain claim).
@@ -68,8 +127,9 @@ export const submitVerb: Verb = {
     if (bundle !== '') return submitAdopt(cli, id, bundle, str(fs, 'priority'), models);
     const ctx = await cli.opContext();
     const { name, wi } = await submitPrecheck(ctx.hub, id);
-    if (wi !== null && !flagOn(fs, 'allow-no-acceptance')) await submitAcceptanceCheck(wi, name, submitLaneRequires(cli));
-    if (wi !== null && !flagOn(fs, 'allow-no-analysis')) await submitAnalysisCheck(ctx.hub, wi, name, submitLaneRequires(cli));
+    const effective = await bindDefaultWorkflow(cli, ctx, name, wi, flagOn(fs, 'allow-no-analysis'));
+    if (effective !== null && !flagOn(fs, 'allow-no-acceptance')) await submitAcceptanceCheck(effective, name, submitLaneRequires(cli));
+    if (effective !== null && !flagOn(fs, 'allow-no-analysis')) await submitAnalysisCheck(ctx.hub, effective, name, submitLaneRequires(cli));
     await submitReady(ctx.hub, id, name, flagOn(fs, 'approve'));
     let raw: RawJSON;
     try {

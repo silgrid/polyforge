@@ -160,7 +160,7 @@ export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof 
  * analyzes (or decides) it, and stderr says what came of it; on one that needs none the draft moves to ready (warn
  * only, either way). The rule itself is the workitem package's (scheduleAnalysis); this renders its result.
  */
-export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<void> {
+export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<'scheduled' | 'queued' | 'other'> {
   const suggest = (req.attrs as Record<string, unknown> | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
   const project = req.project ?? '';
   const bundle = req.bundle_name ?? '';
@@ -175,10 +175,10 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
   switch (r.kind) {
     case 'none':
     case 'readied':
-      return;
+      return 'other';
     case 'ready_failed':
       cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${r.error}\n`);
-      return;
+      return 'other';
   }
   const res = r.result;
   let detail = res.detail;
@@ -193,7 +193,7 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
       cli.stderr.write(`${verb}: 分析已排队（任务槽满或执行暂停中），daemon 会在有空位时自动派出\n`);
       break;
     case 'not_needed':
-      return;
+      return 'other';
     default:
       if (detail === '') detail = 'the daemon refused';
       cli.stderr.write(`${verb}: 未安排分析：${detail}\n`);
@@ -202,6 +202,7 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
     const analysis = new OrderedObject([['state', res.state], ['task_id', res.taskID || undefined], ['detail', detail || undefined]]);
     cli.stderr.write(encodeDocument({ analysis }) + '\n');
   }
+  return res.state === 'scheduled' || res.state === 'queued' ? res.state : 'other';
 }
 
 /** What the station's decision over a ticket's own analysis came to, in words. */
