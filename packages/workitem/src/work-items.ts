@@ -67,8 +67,8 @@ type QueueView = string;
 const namedViews: Readonly<Record<string, readonly string[]>> = { active: unfinished, all: [''] };
 const aihubStatuses: readonly string[] = [...unfinished, ...finished];
 /**
- * The AIHub statuses a view reads, one paged `pf queue --summary` list each, merged into one order (pagedList); `''` is
- * every status. Undefined: no view.
+ * The AIHub statuses a view reads, one paged `pf queue` list each (the summary list, or the full list for
+ * `needs_owner`), merged into one order (pagedList); `''` is every status. Undefined: no view.
  */
 function viewStatuses(view: string): readonly string[] | undefined {
   if (Object.hasOwn(namedViews, view)) return namedViews[view];
@@ -76,8 +76,8 @@ function viewStatuses(view: string): readonly string[] | undefined {
   return statuses.every(status => aihubStatuses.includes(status)) && new Set(statuses).size === statuses.length ? statuses : undefined;
 }
 /**
- * One page of a work-item list: at most this many rows, the latest by creation first (`pf queue --summary --limit`, the
- * AIHub's created_at DESC, id DESC). Each list a view merges is read this many at a time.
+ * One page of a work-item list: at most this many rows, the latest by creation first (`pf queue --limit`, the AIHub's
+ * created_at DESC, id DESC). Each list a view merges is read this many at a time.
  */
 const pageSize = 50;
 /** pf pages one list read may take per request while skipping rows an earlier page already showed. */
@@ -251,7 +251,8 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const bundle = line(row.bundle_name, Infinity);
   const updatedAt = moment(row.updated_at);
   const createdAt = moment(row.created_at);
-  // A summary row's child_count: a work item with children is an epic. An AIHub before the field sends none.
+  // A summary row's child_count: a work item with children is an epic (a needs_owner full-list row sends none). An
+  // AIHub before the field sends none.
   const children = count(row.child_count);
   // Who started it (human, ai, schedule:<name>); an AIHub before the field sends none.
   const source = line(row.source, Infinity);
@@ -262,9 +263,11 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const suggestLane = !bundle && attrs?.[SuggestLaneAttr] === SuggestLaneValue;
   // a milestone's version ticket: its confirmation is a maintainer's release confirmation
   const version = line((attrs?.release as Data | undefined)?.milestone, Infinity);
-  // the lane its analysis suggests (report item 9), read only from a detail that carries the body
+  // the lane its analysis suggests (report item 9), read from any row that carries the body (a detail, or a
+  // needs_owner full-list row)
   const suggestedLane = suggestLane && typeof row.content === 'string' ? line(parsePrepReport(row.content).lane, Infinity) : undefined;
-  // the questions the analysis put to a person (item 8) on a work item waiting on them; the station's own are in a comment
+  // the questions the analysis put to a person (item 8) on a work item waiting on them; the station's own are in a
+  // comment; a needs_owner full-list row carries these too, though only the detail shows them
   const prepAsks = status === wistatus.StatusNeedsOwner && typeof row.content === 'string'
     ? parsePrepReport(row.content).asks.slice(0, 20).flatMap(ask => {
       const trigger = line(ask.trigger, Infinity);
@@ -670,9 +673,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
    * read the full list for the brief lines. A pf or an AIHub that predates the summary list fails the read; it is
    * never read whole instead.
    */
-  async function summaryPage(pair: Scoped, status: string, limit: number, after: string, verify: Verify) {
+  async function summaryPage(pair: Scoped, status: string, limit: number, after: string, verify: Verify, briefs = true) {
     const result = await source.queue(at(pair, listTimeoutMs), {
-      project: pair.project, summary: status !== wistatus.StatusNeedsOwner, status, limit, after,
+      project: pair.project, summary: !briefs || status !== wistatus.StatusNeedsOwner, status, limit, after,
     });
     verify();
     const raw = decoded(result);
@@ -885,11 +888,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const failed = cells.filter((_, index) => !actives[index].jobs);
     if (failed.length === cells.length) return { pfPresent: true, cards: null, error: jobsUnavailable, ...report };
     // Goals come from the unfinished summary lists of the pairs that have jobs only (a running job's work item is
-    // unfinished): the first `wideLimit` of each status.
+    // unfinished): the first `wideLimit` of each status. Cards need no brief, so `needs_owner` stays on summaries too.
     const wanted = distinctPairs(cells.flatMap((cell, index) => [...new Set(actives[index].jobs?.map(job => job.project))]
       .map(project => ({ workspace: cell.cwd, profile: cell.profile, project }))));
     const pages = await mapLimited(wanted, pairConcurrency, pair => Promise.all(unfinished.map(status =>
-      summaryPage(pair, status, wideLimit, '', verify))));
+      summaryPage(pair, status, wideLimit, '', verify, false))));
     verify();
     const listed = new Map(pages.flat().flatMap(page => page.rows ?? []).map(item => [`${item.profile}\n${item.id}`, item]));
     return { pfPresent: true, cards: cells.flatMap((cell, index) => (actives[index].jobs ?? []).map(

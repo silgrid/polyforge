@@ -329,7 +329,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           workspaceRevision={workspaceRevision}
-          catalogs={panelModels?.catalogs} stepSettings={stepSettingsView(panelModels)} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
+          catalogs={panelModels?.catalogs} stepSettings={stepSettingsView(panelModels)} labels={workLabels} lanes={availableLanes} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
           onOpenModelSettings={configureWorkspace}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}

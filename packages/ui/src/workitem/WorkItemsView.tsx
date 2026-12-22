@@ -372,8 +372,8 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const [chat, setChat] = useState<{ reading?: true; choices?: Workspace[]; note?: string }>({});
 
   /** The new session's message box: the project, how the session files the work item, and what the form holds so far. */
-  const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 ticket-talk 技能聊清楚再建票，`
-    + `再用 pf file create 建票；建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
+  const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 ticket-talk 技能聊清楚再建票；`
+    + `建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
   const openChat = (path: string) => {
     if (!pair?.project || !onFileInSession) return;
     onFileInSession(path, opening(pair.project, pair.profile));

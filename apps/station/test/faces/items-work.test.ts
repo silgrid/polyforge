@@ -149,11 +149,11 @@ const onExit = (code: string, detail: string, reason?: string, context = '') => 
   exit: 1, stderr: `${context ? `${context}\n` : ''}${JSON.stringify({ code, detail, extra: { reason } })}\n`,
 });
 /** The default (active) view's first page of one project: one page per unfinished status (`needs_owner` reads the full list). */
-const statusQueue = (project: string, limit: string) => ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'].map(status =>
-  ['queue', '--project', project, ...(status === 'needs_owner' ? [] : ['--summary']), '--status', status, '--limit', limit]);
+const statusQueue = (project: string, limit: string, briefs = true) => ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'].map(status =>
+  ['queue', '--project', project, ...(briefs && status === 'needs_owner' ? [] : ['--summary']), '--status', status, '--limit', limit]);
 const activeQueue = (project: string) => statusQueue(project, '50');
 /** The cards' goals of one project: the first page of each unfinished status, pf's largest --limit. */
-const goalQueue = (project: string) => statusQueue(project, '200');
+const goalQueue = (project: string) => statusQueue(project, '200', false);
 
 test('list and detail commands project the official pf JSON onto the workstation wire', async t => {
   const f = await fixture(t);

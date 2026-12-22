@@ -24,7 +24,7 @@ export function prepRequest(target: PrepTarget, action: 'confirm' | 'answer', ex
 export function prepRefusal(error: Error): string {
   const status = error instanceof HostError ? error.status : undefined;
   if (status === 403) return '只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。';
-  if (status === 409) return '工单的状态已经变了，什么都没有改；请刷新后再看。';
+  if (status === 409) return '没有放行：工单可能已经变了，或者主机不允许这一步，原因见下。刷新后再看。';
   return '主机拒绝了这次操作，什么都没有改。';
 }
 
@@ -39,7 +39,7 @@ function PrepFailure({ state }: { state: { error?: string; detail?: string } }) 
   const original = state.detail && state.detail.trim() !== state.error.trim() ? state.detail : undefined;
   return <>
     <ErrorDetail className="work-prep-ready-error" detail={state.detail}>{state.error}</ErrorDetail>
-    {original && <p className="work-prep-ready-original" role="alert">{original}</p>}
+    {original && <p className="work-prep-ready-original">{original}</p>}
   </>;
 }
 
@@ -73,6 +73,8 @@ export function ReadyButton({ target, label, sendingLabel = '正在放行…', d
   </>;
 }
 
+export type PrepLanes = (workspace: string, project: string, signal: AbortSignal) => Promise<readonly { name: string }[]>;
+
 /**
  * 待人回答: the preparation put questions to a person (they are in the work item's comments). The three brief lines show
  * at the top (the ticket title when it has none); 可以跑 accepts every recommendation; 回答并重新分析 records the
@@ -87,7 +89,7 @@ export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDec
   /** The three plain-language lines from the ticket body; `title` shows instead when it has none. */
   brief?: TicketBrief; title?: string;
   /** The lanes a person may pick instead of the suggested one, injected by the composition (this host's own list). */
-  lanes?: (workspace: string, project: string, signal: AbortSignal) => Promise<readonly { name: string }[]>;
+  lanes?: PrepLanes;
 }) {
   const [text, setText] = useState('');
   const [approve, setApprove] = useState(false);
@@ -130,7 +132,7 @@ export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDec
       </> : <strong>{title}</strong>}
     </div>
     <strong>等你确认</strong>
-    <p>有不同意见就写下回答，分析会据此更新方案。</p>
+    <p>主机检查出的其他问题（例如前置票失败、报告缺项）写在工单评论里。有不同意见就写下回答，分析会据此更新方案。</p>
     {asks && asks.length > 0 && <ol className="work-prep-asks" aria-label="问人清单">
       {asks.map((ask, index) => <li key={index}><span className="work-prep-trigger">{ask.trigger}</span>{ask.text}</li>)}</ol>}
     {choosing && <label className="work-prep-lane">工作流
@@ -145,7 +147,7 @@ export function PrepDecision({ wi, profile, project, workspace, aiStarted, onDec
       <ReadyButton target={target} label={choosing ? '绑定工作流并放行' : '可以跑'} approve={approve} bundle={choosing && lane ? lane : undefined}
         done={choosing ? `已绑定工作流 ${lane} 并放行，工单转为就绪` : '已放行，工单转为就绪'}
         disabled={Boolean(state.sending) || blocked} onBusy={setReleasing} onReady={onDecided} />
-      <span className="work-prep-accept">会接受下面每条推荐</span>
+      {asks && asks.length > 0 && <span className="work-prep-accept">会接受上面每条推荐</span>}
       <Button size="small" disabled={Boolean(state.sending) || releasing || !text.trim()} onClick={() => void answer()}>
         {state.sending === 'answer' ? '正在提交…' : '回答并重新分析'}</Button>
     </div>

@@ -122,7 +122,7 @@ async function mock(page: Page, options: {
   /** `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without approval. */
   prep?: 'human' | 'ai' | 'butler' | 'butler-claim' | 'suggest';
   /** wi_291 has no three-line brief (the confirmation shows its title) and no ask list. */
-  noBrief?: boolean; noAsks?: boolean;
+  noBrief?: boolean; noAsks?: boolean; longBrief?: boolean;
   /** The host refuses a prep write with these words (e.g. a refused dependency edge). */
   prepRefusal?: { status?: number; error: string };
   /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
@@ -147,7 +147,7 @@ async function mock(page: Page, options: {
   const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
     ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
       updatedAt: at, ...(options.noAsks ? {} : { prepAsks: [{ trigger: '改变产品行为', text: '遥测默认开还是关？推荐：关' }] }),
-      ...(options.noBrief ? {} : { brief: { what: '关闭遥测上报', why: '现在默认打开', after: '不再上报使用数据' } }),
+      ...(options.noBrief ? {} : { brief: { what: options.longBrief ? `${'先把涉及的每个仓库拉到最新再读代码，'.repeat(4)}https://example.com/${'a'.repeat(80)}` : '关闭遥测上报', why: '现在默认打开', after: '不再上报使用数据' } }),
       // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and attrs.claim_for).
       ...(options.prep === 'suggest' ? { source: 'human', suggestLane: true, suggestedLane: 'epic' }
         : { bundle_name: 'develop', source: options.prep === 'butler-claim' ? 'butler' : options.prep,
@@ -1016,7 +1016,8 @@ test('待人回答的工单给「可以跑」与「回答并重新分析」，�
   const box = detail(page).getByRole('group', { name: '待人回答' });
   await expect(box.locator('.work-prep-brief')).toHaveText('做什么：关闭遥测上报为什么：现在默认打开做完后：不再上报使用数据');
   await expect(box).toContainText('等你确认');
-  await expect(box.getByText('会接受下面每条推荐')).toBeVisible();
+  await expect(box).toContainText('主机检查出的其他问题（例如前置票失败、报告缺项）写在工单评论里。');
+  await expect(box.getByText('会接受上面每条推荐')).toBeVisible();
   const confirm = box.getByRole('button', { name: '可以跑' });
   const answer = box.getByRole('button', { name: '回答并重新分析' });
   await expect(confirm).toBeDisabled();
@@ -1108,18 +1109,21 @@ test('待人回答的票没有三句时确认区显示票标题，没有问题�
   await expect(box).toContainText('等你确认');
   await expect(box.getByRole('button', { name: '可以跑' })).toBeVisible();
   await expect(box.getByRole('list', { name: '问人清单' })).toHaveCount(0);
+  await expect(box.getByText('会接受上面每条推荐')).toHaveCount(0);
 });
 
 test('手机宽度下待人回答的列表行与确认区三句换行不溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mock(page, { prep: 'human' });
+  await mock(page, { prep: 'human', longBrief: true });
   await page.goto(url);
   const rowButton = list(page).getByRole('button', { name: /#291/ });
-  await expect(rowButton).toContainText('做什么：关闭遥测上报');
+  await expect(rowButton).toContainText('做什么：先把涉及的每个仓库');
+  await noOverflow(page, '.work-row-brief');
   await noOverflow(page, '.work-row[data-id="wi_291"]');
   await rowButton.click();
   const box = detail(page).getByRole('group', { name: '待人回答' });
   await expect(box.locator('.work-prep-brief')).toContainText('做完后：不再上报使用数据');
+  await noOverflow(page, '.work-prep-brief');
   await noOverflow(page, '.work-prep-decision');
   await noOverflow(page, '.work-detail');
   await noOverflow(page, '.work-workspace');
@@ -1135,6 +1139,19 @@ test('「可以跑」时依赖边被 AIHub 拒绝，确认区显示主机返回�
   await expect(box.locator('.work-prep-ready-original')).toHaveText(error);
   await expect(box.locator('.work-prep-ready-original')).toBeVisible();
   await expect(box.getByText('主机拒绝了这次操作，什么都没有改。')).toBeVisible();
+  await expect(box.getByRole('alert')).toHaveCount(1);
+  const [button, original] = await Promise.all([box.getByRole('button', { name: '可以跑' }).boundingBox(),
+    box.locator('.work-prep-ready-original').boundingBox()]);
+  expect(original!.y).toBeGreaterThan(button!.y + button!.height - 1);
+});
+
+test('App 的确认区接线把三句和标题从工单详情传进来', async ({ page }) => {
+  await mock(page, { prep: 'human' });
+  await page.goto(url + '?app=1');
+  await page.getByRole('button', { name: '工单入口' }).click();
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).getByRole('group', { name: '待人回答' });
+  await expect(box.locator('.work-prep-brief')).toHaveText('做什么：关闭遥测上报为什么：现在默认打开做完后：不再上报使用数据');
 });
 
 test('待人回答的工单列出分析的问人清单，每条写明触发', async ({ page }) => {
@@ -2858,7 +2875,7 @@ test('版本票的确认被主机拒绝时，按钮下给出统一的拒绝说�
   await list(page).getByRole('button', { name: /#293/ }).click();
   const box = detail(page).getByRole('group', { name: '确认发版' });
   await box.getByRole('button', { name: '确认发版' }).click();
-  await expect(box.getByText('工单的状态已经变了，什么都没有改；请刷新后再看。')).toBeVisible();
+  await expect(box.getByText('没有放行：工单可能已经变了，或者主机不允许这一步，原因见下。刷新后再看。')).toBeVisible();
 });
 
 test('工单详情显示票管家状态并能重启运行中的票管家', async ({ page }) => {
