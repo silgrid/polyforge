@@ -105,7 +105,7 @@ export function runView(item: { id: string; slug: string; project: string; goal?
       ...(typeof lock?.enter === 'string' && typeof lock.exit === 'string' ? { landing_lock: { enter: lock.enter, exit: lock.exit } } : {}) },
     runs,
     rewinds: [...rewinds].map(([key, count]) => { const [from, to] = key.split('\0'); return { from, to, count }; }),
-    counts: { rewinds: rounds.length - 1, uncounted: 0, fixups: runs.fixup ?? 0 },
+    counts: { rewinds: rounds.length - 1, uncounted: 0 },
     rounds: rounds.filter(round => round.steps.length).map(round => ({ round: round.round,
       steps: round.steps.map(({ since: _since, ...row }) => row) })),
     logTail: log.slice(-40),

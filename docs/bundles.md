@@ -54,7 +54,8 @@ Start with `notes` and make the draft a file that can be inspected later:
 2. In `steps/check.md`, have a fresh reader compare the file with the
    ticket. Require a `verdict` field in its handoff by adding
    `owes: [{handoff: verdict}]` to `check`. Ask for a header with a line
-   `verdict: accept` or `verdict: redo` between two `---` lines.
+   `verdict: accept` or `verdict: redo` between two `---` lines. With no `metric` on `check`,
+   any verdict value is accepted; a step with `metric: review` is held to `merge`, `fixup` or `redo`.
 3. In the body, say when the butler may post the note. Require a current
    file and an accepting verdict. Say how to describe omissions to the
    drafter, and what to ask the owner on a second rejection. Keep

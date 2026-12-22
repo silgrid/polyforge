@@ -40,10 +40,11 @@ report before submission.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. Used in decisions, overrides and evidence. |
+| `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. `session` and `butler` are reserved. Used in decisions, overrides and evidence. |
 | `run` | yes | `session` for an agent or one of `tool:sync`, `tool:publish`, `tool:merge` for a deterministic action. |
 | `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief. |
 | `budget` | no | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry stop the session and notify the butler. |
+| `metric` | no | Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. |

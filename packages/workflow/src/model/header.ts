@@ -61,12 +61,14 @@ export function parseHeader(md: string, name?: string): LaneHeader {
   for (const s of h.steps) {
     check(text(s?.id) && /^[a-z][a-z0-9-]*$/.test(s.id) && !ids.has(s.id), `steps.id ${s?.id}`);
     check(s.id !== 'session', 'steps.id session is reserved for manual claims');
+    check(s.id !== 'butler', 'steps.id butler is reserved for the ticket butler');
     ids.add(s.id);
     check(['session', 'tool:sync', 'tool:publish', 'tool:merge'].includes(s.run), `${s.id}.run`);
     if (s.run === 'session' || 'brief' in s) {
       check(text(s.brief), `${s.id}.brief`);
       relativeFile(s.brief);
     }
+    if ('metric' in s) check(s.metric === 'review' || s.metric === 'fixup' || s.metric === 'verification', `${s.id}.metric`);
     if ('budget' in s) check(text(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
       && /[1-9]/.test(s.budget), `${s.id}.budget`);
     if ('owes' in s) check(Array.isArray(s.owes) && s.owes.every(owe), `${s.id}.owes`);
