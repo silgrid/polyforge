@@ -79,10 +79,10 @@ test('claim freezes the exact lane and optional conflict brief; pinned reclaims 
   assert.equal(await readFile(join(dest, header.steps[1].brief!), 'utf8'), 'run');
 });
 
-test('shipped lanes declare the summary metric on review, fixup and verification steps', async () => {
+test('shipped lanes declare the summary metric on their review and verification steps', async () => {
   const root = new URL('../../../workflows/', import.meta.url);
   const expected = {
-    develop: { review: 'review', fixup: 'fixup', verify: 'verification' },
+    develop: { review: 'review', verify: 'verification' },
     epic: { review: 'review', verify: 'verification' },
     integrate: { review: 'review' },
     release: { verify: 'verification' },

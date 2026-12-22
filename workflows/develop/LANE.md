@@ -1,7 +1,7 @@
 ---
 lane: develop
 format: 1
-summary: 默认开发车道：build → review →（fixup）→ sync → verify → publish → merge → wrap，每张票自己合入默认分支。
+summary: 默认开发车道：build ⇄ review → sync → verify → publish → merge，票管家收尾；每张票自己合入默认分支。
 max_rework: 2
 params:
   audit: "on"
@@ -9,58 +9,42 @@ steps:
   - id: build
     run: session
     brief: steps/build.md
-    budget: 60m
+    budget: 180m                  # 包含等单元审的时间
     owes:
       - file: artifacts/plan.md
       - file: artifacts/build/units.json
       - file: artifacts/build/change-analysis.json
-      - evidence: unit-red        # 每个单元：测试提交上 expect=fail 的运行
-      - evidence: unit-green      # 每个单元：实现提交上 expect=pass 的运行
-      - evidence: fast            # 当前 head 上快检通过
+      - evidence: unit-red
+      - evidence: unit-green
+      - evidence: fast
   - id: review
-    metric: review
     run: session
     brief: _shared/steps/review.md
+    metric: review
     back: [build]
-    budget: 30m
+    budget: 60m
     owes:
       - file: artifacts/review.md
-      - handoff: verdict          # 交接头里写 verdict: merge | fixup | redo
-  - id: fixup
-    metric: fixup
-    run: session
-    brief: steps/fixup.md
-    back: [build]
-    budget: 30m
-    owes:
-      - evidence: fixup-red
-      - evidence: fixup-green
-      - evidence: fast
+      - handoff: verdict          # 交接头里写 verdict: merge | redo
   - id: sync
-    run: tool:sync                # 有冲突时开 sync 会话（brief: _shared/steps/sync.md）解决，再 pf run sync --continue
+    run: tool:sync
     brief: _shared/steps/sync.md
     budget: 20m
   - id: verify
-    metric: verification
     run: session
     brief: steps/verification.md
+    metric: verification
     back: [build]
     budget: 150m
     owes:
       - file: artifacts/verify/report.md
-      - evidence: plan-light      # pf step plan 列出的每条命令，在当前 head 上各一条记录
+      - evidence: plan-light
   - id: publish
     run: tool:publish
     back: [build]
   - id: merge
     run: tool:merge
     back: [sync]
-  - id: wrap
-    run: session
-    brief: _shared/steps/wrap.md
-    budget: 20m
-    owes:
-      - file: artifacts/wrap.md
 ---
 
 # develop：默认开发车道
@@ -72,29 +56,35 @@ steps:
 
 ## 正常路径
 
-build → review → sync → verify → publish → merge → wrap。review 判 `fixup` 时在 review 和 sync 之间插一次 fixup。
-每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据都在；各步是否完成，以「步骤」一节写明的完成条件为准。缺什么就把上一步退回去补，不要自己补。
+build → review → sync → verify → publish → merge → 票管家收尾。
+每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据。缺什么就退回去补，不要自己补。
+
+## build 与 review 怎么配合
+
+- 票里有「执行表」且单元不止一个时，build 每做完一个单元就发信给 review，review 审完直接回信。两边自己配合，票管家不转发、不审代码。
+- 没有执行表，或只有一个单元：不发送审信，等 review 正式轮一次审完。
+- 单元审的往来不算返工，也不算结论。结论只认 review 正式轮的 `verdict`。
+- review 整张票只用一个会话，所以派 review **总带 `--resume`**。
+- 收到 `member.failed`：发信告诉 build 哪个步骤没起来、什么原因，由它重发一次或把单元标为没审过。build 已经停了，就带 `--resume` 续开，把同样的话写进 `--context`。这种情况不停票，没审过的单元在正式轮补审。
 
 ## 步骤
 
 ### build（会话）
-- 开：认领后第一步；或任何一步把票退回 build 时。退回时 `pf agent start --role step <票> build --context "<退回原因，指向证据>"`。
-- 交接后跑 `pf run check <票> build`。按 `units.json` 逐单元用 `pf run evidence <票> --head <提交>` 分别查测试提交的 `unit-red` 和后续实现提交的 `unit-green`，按硬底线 5 核对；决定引用本轮 unit-red、unit-green 和 fast 的证据号（未给 `--evidence` 时工具自动引用该步最新一条）。
-- build 的完成条件就一句，照做：交接 status=done，且当前 head 上有 label=fast、exit=0 的证据，即进 review；不因其他理由返工 build。
+- 开：认领后第一步；或任何一步把票退回时。首次不带 `--resume`；退回时 `pf agent start --role step <票> build --resume --context '<退回原因，指向证据或阻断项编号>'`。
+- 交接后跑 `pf run check <票> build`。按 `units.json` 逐单元用 `pf run evidence <票> --head <提交>` 查 `unit-red` 和 `unit-green`，按硬底线 5 核对。
+- 完成条件：交接 status=done，且当前 head 上有 label=fast、exit=0 的证据，即进 review；不因其他理由返工。
+- 交接里列出没审过的单元时，把名单写进派 review 的 `--context`。
+- build 交接 `ask`（同一单元复审两次仍没过，或裁定不够）：票里有答案就代答并续开，没有就停票问人。
 - 文档票（每条验收都是 doc、改动全在 `docs/` 或 `*.md`）：`units.json` 为 `[]`，不要求 unit-red/unit-green。
 
-### review（会话，每轮新开）
-- 开：build 交接且核对通过后。每轮都开新会话（不续上一轮的上下文）。
-- 交接后读交接头的 `verdict`：
+### review（会话，整张票同一个）
+- 开：build 交接且核对通过后，`pf agent start --role step <票> review --resume`。
+- 交接后跑 `pf run check <票> review`，再读 `verdict`：
   - `merge` → sync；
-  - `fixup` → fixup（同一 review 轮只一次 fixup；fixup 之后不再回 review）；
-  - `redo` → 退回 build：`pf run decide <票> --rework build --why … --expect …`，再 `pf agent start --role step <票> build --context '<review 的阻断项编号>'`。
-
-### fixup（会话）
-- 只在 review 判 fixup 后开。每条阻断项都要有先红后绿的修复（`fixup-red`/`fixup-green`），且只改 review 指出的范围。
-- 交接后跑 `pf run check <票> fixup`。逐项用 `pf run evidence <票> --head <提交>` 分别查测试提交的 `fixup-red` 和后续实现提交的 `fixup-green`，按硬底线 5 核对。全部符合且当前 head 的 `fast` 通过才进 sync；否则退回 build（fixup 只有一轮）。
+  - `redo` → `pf run decide <票> --rework build --why … --expect …`，再续开 build，附阻断项编号。修完再续开 review 复审。
 
 ### sync（工具）
+- 先用 `pf agent list` 确认没有步骤还在回复；工具启动会停掉它们。
 - `pf run sync <票>`：把目标分支合进票的分支，并拿住落地锁（到 merge 或停票时放）。
 - 结果是 `ff`/`merged` → verify。结果有冲突 → 开 sync 会话解决（它在会话里 `pf step run` 跑受影响的快检），会话交接后 `pf run sync <票> --continue`；
   工具拒绝残留冲突标记或丢掉两边都有的行，拒绝就把同一个 sync 会话续开（`--resume`）并附上拒绝原因。
@@ -104,9 +94,11 @@ build → review → sync → verify → publish → merge → wrap。review 判
   再对每条命令 `pf step run --label plan-light ...`。
 - 交接后 `pf run check <票> verify`：每条计划命令在当前 head 上都有记录。
   - 全部 exit 0 → publish。
-  - 有红：读 `artifacts/verify/report.md` 和对应日志。能定位到本票的改动 → 退回 build：`pf run decide <票> --rework build --why … --expect …`，再 `pf agent start --role step <票> build --context '<证据号>'`。
+  - 有红：读 `artifacts/verify/report.md` 和对应日志。能定位到本票的改动 → 退回 build：`pf run decide <票> --rework build --why … --expect …`，再 `pf agent start --role step <票> build --resume --context '<证据号>'`。
     定位不到 → 按「硬底线」2–4 判断是偶发还是早就红；都不是 → 问 owner。
   - 同一 head、同一 units.json、同一 change-analysis 的上一轮已经红过：不要再跑一遍，直接问 owner（重跑 / 接受红 / 取消）。
+
+build 修完要重新过 review：复审只看这次修复，再回到 sync。
 
 ### publish（工具）
 - `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。计划或交接声明 `owner-review:` 时列出产物与 PR，停票等 owner 原话确认过目后再合并。
@@ -115,10 +107,14 @@ build → review → sync → verify → publish → merge → wrap。review 判
 - 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。
 - `pf run merge <票>`：在落地锁内把 PR 按「验证过的 head」合入；结果是 `base-moved`（锁外有人推了目标分支）→ 回 sync（不算返工）。
 - 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问 owner。
-- 项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`。未落地的 PR 不进入集成批次。
+- 项目设了跳过 merge：publish 之后直接收尾，票的结果是 `published`。未落地的 PR 不进入集成批次。
 
-### wrap（会话）
-- 最后一步。会话写 `artifacts/wrap.md`（结论、跟进事项）；交接后 `pf run wrap <票>` 写收尾属性、跟进台账（同类事项第二次出现自动建「编码成检查」票）。
+## 收尾
+
+merge（或跳过合并时的 publish）成功后，由票管家按手册「收尾」一节做，不派会话。`artifacts/wrap.md` 除通用内容外，还要写：
+- 每个单元的提交、谁审过、最终合入的提交；
+- review 正式结论和 verify 报告的证据号；
+- review 记下但没拦的问题，逐条进 `wrap.json` 的 `followups`。
 
 ## 何时问人
 
@@ -139,9 +135,10 @@ build → review → sync → verify → publish → merge → wrap。review 判
 3. **偶发**：一个失败的检查在同一 head 上用同一命令重跑一次通过，才算偶发；两次运行的证据号都写进决定。
    同一张票同一个检查第二次偶发，当真红处理。
 4. **早就红**：只有在目标分支的基线 head 上用同一命令复现出同样的失败（有证据号），才算早就红；否则算本票的红。
-5. **先红后绿**：只认本票本轮、对应步骤和仓库的同一单元或修复项。核对提交顺序和实际测试命令：测试提交上 `expect=fail` 且退出码非零，后续实现提交上同一命令 `expect=pass` 且退出码为 0。
+5. **先红后绿**：只认本票本轮、对应步骤和仓库的同一单元。核对提交顺序和实际测试命令：测试提交上 `expect=fail` 且退出码非零，后续实现提交上同一命令 `expect=pass` 且退出码为 0。单元提交可能只在 worktree 里跑过，证据按那个提交查。
    `run check` 按当前 head 判断，历史红绿记录可能显示 `stale`；须用 `run evidence --head` 按上述提交逐条核实，不要求实现头上再跑红。证据缺失、与本轮不符或无法核实都退回 build。
 6. 不替步骤补产物，不手工合并，不改写已有提交历史，不读凭据。
+7. **审过才能合**：最终 head 里的每个改动，都要被 review 按提交审过一次，单元审或正式轮都算。
 
 ## 返工与停票
 
