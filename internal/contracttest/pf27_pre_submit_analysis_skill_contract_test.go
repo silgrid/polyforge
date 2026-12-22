@@ -101,34 +101,11 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 		}
 	}
 
-	// The chat rules moved to ticket-talk: the analysis establishes facts, the
-	// trade-offs and confirmation belong to the chat; small tickets wait for the
-	// owner's explicit 「可以跑」 too (owner ruling 2026-12-22).
+	// The chat's acceptance writing path references the carrier slot's rules;
+	// the chat procedure itself is pinned in w460.
 	talkRel := filepath.Join("skills", "ticket-talk", "SKILL.md")
-	talk := pf27Flat(pf27Read(t, talkRel))
-	for _, want := range []string{
-		"事实由你查",
-		"取舍问用户",
-		"一轮只问现在就能定的，并且一次问完",
-		"用表格问，每题都有推荐答案，用户回「按推荐」就能全部接受",
-		"小票也要用户说「可以跑」，只问一轮：查完事实，给出三句说明和验收，直接问「可以跑吗？」",
-		"用户明确同意才转就绪",
-		"提交就等于确认",
-		"没有用户的同意不能用它",
-		"用户没回答的题不算同意",
-		"用户推翻了前面的决定，就重新检查依赖它的决定",
-	} {
-		if !strings.Contains(talk, want) {
-			t.Errorf("%s must carry %q — the facts-vs-trade-offs boundary, the question rounds and the owner's explicit confirmation live once here", talkRel, want)
-		}
-	}
-
-	// review r1#2: the chat's writing path carries the same shape, by
-	// reference to the carrier slot.
-	for _, want := range []string{"proof: <命令>, run in <目录>", "— carried by <步骤>", "`verbs/file.md`"} {
-		if !strings.Contains(talk, want) {
-			t.Errorf("%s must carry %q — the criteria written after the chat follow the Acceptance carrier slot's shape, proof command and run directory (AC6, review r1#2)", talkRel, want)
-		}
+	if !strings.Contains(pf27Flat(pf27Read(t, talkRel)), "verbs/file.md") {
+		t.Errorf("%s must reference verbs/file.md for the Acceptance carrier slot's shape", talkRel)
 	}
 
 	// verbs/file.md: the acceptance item names its proof; the Size and risk
@@ -158,9 +135,6 @@ func TestPreSubmitAnalysisSkillContract(t *testing.T) {
 	}
 	if strings.Contains(fileFlat, "driver/daemon core") {
 		t.Errorf("%s still names a specific project's components in the Size and risk section's risk surface (AC8)", fileRel)
-	}
-	if !strings.Contains(fileFlat, "core runtime parts") {
-		t.Errorf("%s's Size and risk section must describe the risk surface project-independently as the project's core runtime parts (AC8)", fileRel)
 	}
 	pre := pf27Section(file, "### Pre-submit analysis")
 	for _, want := range []string{"`## 分析`", "免分析", "defined once in `verbs/submit.md`", "the daemon schedules"} {

@@ -79,6 +79,19 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 	if p, ok := paraWith("code or tests"); !ok || !strings.Contains(p, "`develop`") {
 		t.Errorf("%s's acceptance-check section must state the lane rule in one paragraph: a change to code or tests goes to `develop`", submitRel)
 	}
+	submitFlat := strings.Join(strings.Fields(submit), " ")
+	for _, want := range []string{
+		"waiting on a person in `needs_owner`",
+		"each item is its own subsection headed `### <n>. <标题>`",
+		"Submitting counts as the owner's confirmation",
+		"Present → the check passes.",
+		"Pass the ticket's lane again in the same edit",
+		"Then the owner confirms",
+	} {
+		if !strings.Contains(submitFlat, want) {
+			t.Errorf("%s must carry %q — the analysis waits in needs_owner, the report items are ### subsections, submitting equals the owner's confirmation, and a draft is decided when its lane is passed again", submitRel, want)
+		}
+	}
 	// No-compat: the old sentence calling a ticket without the section legal
 	// to submit is rewritten, not kept.
 	for _, p := range strings.Split(submit, "\n\n") {
@@ -111,10 +124,15 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 		"proof: <命令>, run in <目录>; expect: <可观察的结果>",
 		"— carried by <步骤>",
 		"9 项格式",
+		"第 8 项只留还没定的",
 		"执行表",
+		"同一波里的单元不改同一个文件",
 		"依赖写到单元",
 		"needs_owner",
-		"改代码或测试的票用 `develop`",
+		"没有设置就用 `develop`",
+		"会话建的票记为 AI 发起，需要加 `--approve`",
+		"否则票会一直停在草稿",
+		"不要求验收的车道，绑定的那一刻就会就绪",
 		"用户明确同意才转就绪",
 		"看起来不错",
 		"先这样",
@@ -154,6 +172,9 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 			t.Errorf("%s session rule 7 must carry %q — submit runs the acceptance check of verbs/submit.md first; filing does not grill; the chat is ticket-talk", skillRel, want)
 		}
 	}
+	if !strings.Contains(skill, "| 聊票 / 把这件事聊清楚") {
+		t.Errorf("%s's routing table must map 聊票 / 把这件事聊清楚 / 整理一下存量票 to ticket-talk", skillRel)
+	}
 
 	// verbs/file.md: creation may record a bare idea and points at ticket-talk.
 	fileRel := filepath.Join("skills", "polyforge", "verbs", "file.md")
@@ -167,7 +188,7 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 	// AC7 reverse: the old rule flags must not come back to the routing files.
 	for _, rel := range []string{submitRel, fileRel, skillRel, filepath.Join("skills", "polyforge", "verbs", "execute-intent.md")} {
 		text := read(rel)
-		for _, bad := range []string{"then grill in the", "The pre-submit confirmation rule", "requirement is **very clear**"} {
+		for _, bad := range []string{"then grill in the", "The pre-submit confirmation rule", "requirement is **very clear**", "small ticket is submitted directly", "belongs to the grill", "expected diff size", "lane risk surface"} {
 			if strings.Contains(text, bad) {
 				t.Errorf("%s still carries the moved rule phrase %q — the grill rules live only in %s", rel, bad, talkRel)
 			}

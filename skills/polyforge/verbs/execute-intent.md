@@ -26,10 +26,9 @@ it" of an existing work item → `verbs/submit.md`.
    Answer both; do not file on prose alone. A lane runs the verification
    its steps declare; a work item chooses no tier.
    - **Lane + reason** — the chosen `--bundle` and one line why; the owner may
-     veto or re-route. Apply the filing skill's `Size and risk` section first —
-     judge how much the change touches and what it can break — and use
-     `--suggest-lane` when the project carries lanes of its own or the judgement
-     does not settle it. Never choose a lane whose step table carries no step for the acceptance criteria.
+     veto or re-route. Apply the filing skill's `Size and risk` section first:
+     use `--suggest-lane` when the project carries lanes of its own or you
+     cannot tell which lane fits. Never choose a lane whose step table carries no step for the acceptance criteria.
      Shipped lanes: `develop` — **the default** for
      development work (build → review → verification → publish: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before

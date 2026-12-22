@@ -253,7 +253,10 @@ test('every skill under skills/ is listed in the runtime, packaging, build, rele
   assert.deepEqual(values(archiveLine, /skills\/([a-z0-9-]+)/g).sort(), names, 'tools/dev-build.sh host artifact skills');
 
   const pfSh = await read('tools/release/lib/steps/pf.sh');
-  assert.deepEqual([...new Set(values(pfSh, /skills\/([a-z0-9-]+)/g))].sort(), names, 'tools/release/lib/steps/pf.sh skill list');
+  const unpack = pfSh.match(/^\s*run tar .*skills\/.*$/m)?.[0] ?? '';
+  assert.deepEqual(values(unpack, /skills\/([a-z0-9-]+)/g).sort(), names, 'tools/release/lib/steps/pf.sh unpack line');
+  assert.deepEqual(values(pfSh, /check "\$platform\/skills\/([a-z0-9-]+)\/SKILL\.md 就位"/g).sort(), names, 'tools/release/lib/steps/pf.sh presence checks');
+  assert.deepEqual(values(pfSh, /tree\.skills\/([a-z0-9-]+)=/g).sort(), names, 'tools/release/lib/steps/pf.sh BUILD-INFO tree lines');
 
   const bundleCheck = await read('tools/release/lib/steps/bundle-check.sh');
   const loop = bundleCheck.match(/for skill in ([^;]+); do/);

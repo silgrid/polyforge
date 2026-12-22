@@ -154,26 +154,15 @@ prose it may skip:
 Any read of `<workspace>/.repo/<name>` behind these slots (manifests, conf, code) happens
 after the session clone sync: SKILL.md session rule 8.
 
-**Size and risk.** Judge the ticket's size and risk before you settle the lane,
-and name the result in the `Lane + reason` slot above (when the project carries
-lanes of its own, or the judgement does not settle it, file with `--suggest-lane`
-instead of stopping to ask: the analysis checks each lane's declared `fits`
-against the paths it expects and suggests one, and the owner confirms it with
-one click or `pf file analysis confirm`): how much a competent implementation
-touches — one file or a handful of lines in one module, versus many files
-across modules — and what the change can break or newly expose — a new
-user-visible behavior or behavior face, a cross-module change, a gate-type
-change, or the project's core runtime parts — whatever components keep the
-product itself running; each project names its own, and the section never names
-a specific project's components. Never choose a lane whose step table carries no step for the acceptance criteria:
+**Size and risk.** When the project carries lanes of its own, or you cannot
+tell which lane fits, file with `--suggest-lane` instead of stopping to ask:
+the analysis checks each lane's declared `fits` against the paths it expects
+and suggests one, and the owner confirms it with one click or `pf file
+analysis confirm`. Never choose a lane whose step table carries no step for the acceptance criteria:
 a carrier-less lane is not a cheaper lane, it is the wrong one (see the `Acceptance carrier` slot). Work on
-`docs/concepts.md`'s "never unattended" list counts as high risk by definition
-and is filed `develop` with the content line
-`confirm_plan: true` (build parks before its first test unless the ticket
-carries an approved plan, and review blocks a build that did not). When the two
-sides disagree, or the estimate is genuinely unclear, fail closed to the heavier
-lane. The lane definitions and the selection authority stay in
-`docs/bundles.md`.
+`docs/concepts.md`'s "never unattended" list is filed `develop` with the
+content line `confirm_plan: true` (build parks before its first test unless
+the ticket carries an approved plan, and review blocks a build that did not).
 
 ### Acceptance at creation
 
