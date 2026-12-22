@@ -115,7 +115,15 @@ lane's wrap step (in a lane without one, its last step) writes the work
 item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
-item that reported it a source).
+item that reported it a source). After each accepted ticket the project
+butler checks the ledger: when 10 or more items are unclaimed it files one
+cleanup ticket (attr `followup_cleanup=yes`) claiming all of them and waits
+for the owner to confirm; it never confirms or starts it by itself. While
+that ticket waits for confirmation, newly unclaimed items join it only when
+they again reach 10; while it
+is confirmed, running or parked it is left alone; if it is canceled or
+failed, the ids listed in its 「收进来的条目」 section do not count toward the
+threshold, and a later cleanup ticket collects the unclaimed items then.
 
 ### Step
 

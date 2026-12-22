@@ -161,6 +161,16 @@ func TestButlerHandbookFormat(t *testing.T) {
 			if strings.Join(handover, "|") != strings.Join(butlerHandoverSections, "|") {
 				t.Errorf("%s handover template headings = %q, want %q", path, handover, butlerHandoverSections)
 			}
+		case "project.md":
+			mustMention(t, path, butlerSection(t, path, bodies, "只管运行期"), "只管运行期",
+				"pf file followup list --project <项目> --state unclaimed",
+				"followup_cleanup=yes",
+				"满 10 条",
+				"最近一张清理票",
+				"claims_followups",
+				"收进来的条目",
+				"不替用户确认",
+				"用户取消了就不再为这些条目建票")
 		case "ticket.md":
 			mustMention(t, path, butlerSection(t, path, bodies, "你自己能做的"), "你自己能做的",
 				"领", "退回", "已定范围", "重试一次", "额度",
