@@ -403,6 +403,23 @@ test('leaving the active status and starting a tool stop every live woken member
 });
 
 
+test('previousSession keeps an interrupted formal dispatch with no messages, while an empty woken session still has none', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-previous-empty-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} },
+    bus: { publish() {} }, sessionMessages: () => [],
+  });
+  await g.open('w', memberLane, {});
+  await g.apply('w', { kind: 'step.started', step: 'alpha', session: 's1', model: 'm1' }, g.get('w'));
+  await g.apply('w', { kind: 'step.ended', session: 's1', cause: 'station_restart' }, g.get('w'));
+  assert.equal(g.previousSession('w', 'alpha'), 's1');
+  await g.setWoken('w', 'beta', { session: 'wake-b' });
+  assert.equal(g.previousSession('w', 'beta'), undefined);
+  await g.close();
+});
+
 test('previousSession drops the last session after a replan and replanning clears woken', async t => {
   const root = mkdtempSync(join(tmpdir(), 'guard-replan-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

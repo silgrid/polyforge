@@ -87,7 +87,7 @@ export function previousSession(
     (entry.change.kind === 'step.started' && entry.change.step === step)
     || (entry.change.kind === 'run.resumed' && entry.change.settings !== undefined));
   if (last?.change.kind !== 'step.started') return undefined;
-  return hasMessages(messages, last.change.session) ? last.change.session : undefined;
+  return last.change.session;
 }
 
 /** Recovery: ledger-winning and empty woken records are dropped; live members are reported once. */

@@ -113,7 +113,8 @@ func TestCallerIDEnvWinsOverTheFile(t *testing.T) {
 	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wi) })
 	dir := submitSessionPlan(t, d, wi)
 	waitHeld(t, hold, 60*time.Second)
-	path := relayMailbox(d, relaySession(t, dir, wi))
+	relaySession(t, dir, wi)
+	path := relayMailbox(d, readWokenMembers(t, d, wi).Agents["fix"])
 	for _, tc := range []struct {
 		text, want string
 		env        []string

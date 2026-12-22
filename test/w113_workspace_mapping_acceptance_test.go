@@ -39,6 +39,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -1200,8 +1201,9 @@ func w113CheckHome(t *testing.T, dir, wi string, pid int) {
 	if raw, err := os.ReadFile(filepath.Join(dir, "w113-marker.txt")); err != nil || string(raw) != "in flight\n" {
 		t.Fatalf("marker file lost or changed: %q, %v", raw, err)
 	}
-	if got := w113TopLevel(t, filepath.Dir(dir)); len(got) != 2 || got[0] != ".claims" || got[1] != filepath.Base(dir) {
-		t.Fatalf("capsules dir holds %v, want .claims and only %s", got, filepath.Base(dir))
+	want := []string{".claims", ".members", filepath.Base(dir)}
+	if got := w113TopLevel(t, filepath.Dir(dir)); !slices.Equal(got, want) {
+		t.Fatalf("capsules dir holds %v, want %v", got, want)
 	}
 	if r := lifecycleState(t, dir); r.WI != wi {
 		t.Fatalf("wrong work item in %s: %+v", dir, r)
@@ -1338,8 +1340,9 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	if status := boundaryStatus(t, capX); status != "done" {
 		t.Fatalf("resumed run: %s", status)
 	}
-	if got := w113TopLevel(t, filepath.Dir(capX)); len(got) != 3 || got[0] != ".claims" || got[1] != wi || got[2] != filepath.Base(parked) {
-		t.Fatalf("unexpected checkouts after reclaim: %v", got)
+	want := []string{".claims", ".members", wi, filepath.Base(parked)}
+	if got := w113TopLevel(t, filepath.Dir(capX)); !slices.Equal(got, want) {
+		t.Fatalf("unexpected checkouts after reclaim: %v, want %v", got, want)
 	}
 	w113EmptyWorkspace(t, wsA)
 	w113CheckRoute(t, d3, wi, "acme-ops", wsX)

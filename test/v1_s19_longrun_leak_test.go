@@ -190,7 +190,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	}
 	for _, dir := range dirs {
 		wi := dir.Name()
-		if !dir.IsDir() || wi == ".claims" {
+		if !dir.IsDir() || wi == ".claims" || wi == ".members" {
 			continue
 		}
 		if !run[wi] {
