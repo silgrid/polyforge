@@ -122,7 +122,7 @@ test('the candidate card is compact, shows version and channel, and leaves no em
 test('pending start shows immediate indeterminate feedback until progress takes over', async ({ page }) => {
   const start = Promise.withResolvers<Reply>();
   const { calls } = await setup(page, { check: { ok: true, prepared }, start: start.promise });
-  const firstFrame = await page.getByRole('button', { name: '更新' }).evaluate(button => {
+  const firstFrame = await page.getByRole('button', { name: '更新' }).evaluate((button: HTMLButtonElement) => {
     button.click(); button.click();
     return new Promise<string>(resolve => requestAnimationFrame(() => resolve(document.body.innerText)));
   });
@@ -139,6 +139,32 @@ test('pending start shows immediate indeterminate feedback until progress takes 
   await expect(page.getByText('主机正在更新')).toBeVisible();
   await expect(bar).toHaveAttribute('aria-valuenow', String(1 / 11));
   expect(calls.filter(action => action === 'start')).toHaveLength(1);
+});
+test('failed start restores the candidate despite a late check and allows retry', async ({ page }) => {
+  const check = Promise.withResolvers<Reply>(), start = Promise.withResolvers<Reply>();
+  const options = { check: Promise.resolve({ ok: true, prepared } as Reply), start: start.promise };
+  const { calls } = await setup(page, options);
+  const update = page.getByRole('button', { name: '更新' });
+  await expect(update).toBeVisible();
+  options.check = check.promise;
+  await page.clock.fastForward(300000);
+  await expect.poll(() => calls.filter(a => a === 'check').length).toBe(2);
+  await update.click();
+  await expect(page.getByText('正在启动更新…')).toBeVisible();
+  check.resolve({ ok: true, prepared: null });
+  start.resolve({ ok: false, message: '主机忙' });
+  await expect(page.getByRole('status')).toHaveText('主机忙');
+  await expect(page.getByText('可更新至 0.3.0-rc.6（rc 频道）')).toBeVisible();
+  await expect(page.getByRole('button', { name: '稍后' })).toBeVisible();
+  options.start = Promise.resolve({ ok: true });
+  await update.click();
+  await expect(page.getByText('主机正在更新')).toBeVisible();
+  expect(calls.filter(a => a === 'start')).toHaveLength(2);
+});
+test('failed start without a message shows the fallback even for cancelled', async ({ page }) => {
+  await setup(page, { check: { ok: true, prepared }, start: { ok: false, code: 'cancelled' } });
+  await page.getByRole('button', { name: '更新' }).click();
+  await expect(page.getByRole('status')).toHaveText('未能启动更新。');
 });
 test('the running card shows step, countdown and bar, then the committed card closes', async ({ page }) => {
   await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [{ step: 'verify', ev: 'wait', detail: 'stable-ms-remaining=2500' }] } }, polls: [committed] });
