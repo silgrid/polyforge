@@ -61,6 +61,17 @@ Start with `notes` and make the draft a file that can be inspected later:
    drafter, and what to ask the owner on a second rejection. Keep
    `back: [draft]` on `check` and `max_rework: 1` on the lane.
 
+Session steps in a ticket have fixed member addresses from the moment it opens;
+each brief and the ticket butler's opening carry the address book, and a letter
+from a same-ticket member or the ticket butler wakes a sleeping step. A woken
+step is not formally dispatched (round 0): it may read, run checks, reply and
+write its own `artifacts/`, but does not change the code under review or commit
+and cannot hand off; only the step the butler dispatches can hand off. Say in
+the lane body who writes to whom and when, and use `--resume` on a dispatch when
+the formal round should continue the woken session. A tool step stops awake
+members while it runs, and `pf run stop` stops them only for that moment (later
+mail wakes them again; pause or park the ticket to keep it stopped).
+
 The page draws the main path in array order and a return arrow for `back`.
 The arrow advises the butler; it does not cause the return. The butler
 chooses `--rework draft` and explains why. The guard counts that decision

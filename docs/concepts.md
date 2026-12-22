@@ -89,7 +89,9 @@ and handles that ticket's steps, handoffs, questions, messages and recovery.
 A **tool** does a defined operation such as synchronizing a branch. The
 **guard** serializes updates, checks the expected step and round, limits
 rework, and owns the locks and capacity. It does not decide whether a review
-is persuasive. A ticket that completes asks for acceptance (`--accept`);
+is persuasive. The step id `butler` is reserved: it names the ticket butler's
+fixed address in the ticket's address book, alongside every session step's
+own fixed `agent:<UUID>@localhost` address. A ticket that completes asks for acceptance (`--accept`);
 the project butler wraps it and decides `--done`, or returns it with
 `--rework --note`. Finished ticket sessions are archived and can be opened
 read-only.
@@ -111,7 +113,30 @@ item that reported it a source).
 
 A unit of work named by a lane. A session step gives a Pi, Claude Code or
 Antigravity agent the lane, its own brief, previous handoffs and any note from
-the butler.
+the butler. From the moment the ticket opens, every session step has a fixed
+member address that survives resumes, rework and restarts; the step brief and
+the ticket butler's opening brief carry the address book (member, address and
+duty). A letter from a same-ticket member or the ticket butler to a sleeping
+step wakes it: a new wake gets its brief with a leading line saying it is not
+yet formally its turn and who woke it, then the letter; a continued wake gets
+only the letter. Its `PF_ROUND` is `0` until the ticket butler formally
+dispatches it. A woken step may read, run checks, reply, create its own
+checkout and write its own `artifacts/` records, but does not change the code
+under review or commit; only the dispatched step may hand off, so a woken
+step's reply is not a conclusion. Dispatching an awake step promotes that same
+session (the formal round arrives in the promotion notice), `--resume` keeps
+the previous session and a step that never started opens a new one. Mail from
+the owner, other tickets or the project butler only queues. A tool step
+(sync, publish, merge) stops all awake members before running and queues mail
+until it ends; `pf run stop` also stops them for that moment only, so later
+mail still wakes them (already queued letters may wake them immediately) —
+pause or park the ticket to keep it stopped. After a station restart or kill
+-9 the current step is recorded as interrupted and waits for the ticket
+butler's `--resume`; live woken steps are not restarted automatically, their
+wake mark is cleared and the ticket butler receives `member.failed`.
+Undelivered letters stay pending and are redelivered after the station
+returns, waking their recipient; text already in the session history is not
+delivered again.
 A session step reads the workspace `AGENTS.md` mapped to its project (Pi
 through an appended system prompt when its native ancestor loader does not
 already read the file; Claude Code and Antigravity through the step brief
@@ -124,7 +149,9 @@ as a session.
 
 ### Result delivery
 
-A step hands off with `pf step handoff`: `done`, `fail` or `ask`. Its
+Only the step the ticket butler formally dispatched can hand off (a woken
+step's handoff is refused with 「还没轮到 <step>，当前是 <current>；先用
+pf msg send 说」). A step hands off with `pf step handoff`: `done`, `fail` or `ask`. Its
 message explains the result. The records from `pf step run` show what
 actually ran, on which commits, with what exit code and log. A file, an
 evidence label or a field in the handoff header can be required by `owes`.

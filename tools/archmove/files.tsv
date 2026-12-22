@@ -4165,6 +4165,7 @@ test/pf468_claim_owner_test.go	repo	-	test/pf468_claim_owner_test.go	-
 test/pf471_model_wait_test.go	repo	-	test/pf471_model_wait_test.go	-
 test/pf479_butler_e2e_test.go	repo	-	test/pf479_butler_e2e_test.go	-
 test/pf49_upgrade_analysis_section_test.go	repo	-	test/pf49_upgrade_analysis_section_test.go	-
+test/pf591_woken_e2e_test.go	repo	-	test/pf591_woken_e2e_test.go	-
 test/pf89_repo_components_test.go	repo	-	test/pf89_repo_components_test.go	-
 test/pi_pin_test.go	repo	-	test/pi_pin_test.go	-
 test/pi_subagent_lifecycle_test.go	repo	-	test/pi_subagent_lifecycle_test.go	-
@@ -4234,6 +4235,7 @@ test/suites/kill9.d/TestW21DaemonRestartRecoveryArchivesTreeHash	repo	-	test/sui
 test/suites/kill9.d/TestW348Kill9DuringDrainRestoresEffectiveAndPending	repo	-	test/suites/kill9.d/TestW348Kill9DuringDrainRestoresEffectiveAndPending	-
 test/suites/kill9.d/TestW348SharedDirectoryKill9RestoresBothCells	repo	-	test/suites/kill9.d/TestW348SharedDirectoryKill9RestoresBothCells	-
 test/suites/kill9.d/TestW3ConfigCrashAtomicAndMode	repo	-	test/suites/kill9.d/TestW3ConfigCrashAtomicAndMode	-
+test/suites/kill9.d/TestWokenStepsSurviveKill9	repo	-	test/suites/kill9.d/TestWokenStepsSurviveKill9	-
 test/suites_lists_test.go	repo	-	test/suites_lists_test.go	-
 test/testdata/audit/baseline/go-module.json	repo	-	test/testdata/audit/baseline/go-module.json	-
 test/testdata/audit/baseline/npm-webui.json	repo	-	test/testdata/audit/baseline/npm-webui.json	-

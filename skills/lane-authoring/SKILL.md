@@ -95,12 +95,17 @@ verdict: fixup
 `metric: review` 的步骤交接头写 `verdict`，只取 `merge`、`fixup`、`redo`；其他步骤的 `verdict` 不限。它不是 `--status`。
 交接正文列明实际结果、产物路径、证据号和未解决项；不要让步骤自行决定下一步。
 需要上下文时可用 `pf step recall`、`remember`、`memory`；记录事项用 `note`、
-`followup`，向管家发消息用 `pf msg send --to butler`。这些都不替代正式交接。
+`followup`，向管家发消息用 `pf msg send --to butler`。同票步骤有固定地址，
+地址簿在每份步骤说明和票管家开场里；同票成员或票管家的信会叫醒没在跑的步骤，
+被叫醒的步骤轮次为 0，可以读、跑检查、回信、写自己的 `artifacts/`，不改被审的
+代码、不提交，也不能交接，只有管家正式派发的那一步能交接。这些都不替代正式交接。
 
 ### 管家：核对后决定
 
 - `pf run start <票>` 认领；`show <票>` 看当前步骤、轮次和最近交接。
-  `pf agent start --role step <票> <步骤>` 开会话，退回说明用 `--context`，续开用 `--resume`。
+  `pf agent start --role step <票> <步骤>` 开会话；醒着的步骤会在原会话转正，
+  `--resume` 续开上一个会话（从没启动过时改为新开），退回说明用 `--context`。
+  `member.failed` 说明哪个没轮到的步骤没起来或中途停了，票没停也不算返工。
 - `pf run check <票> <步骤>` 逐项看 `owes` 的 `ok`、`missing`、`stale`。
   `pf run evidence <票>` 可按 `--step`、`--label`、`--head` 找记录。
   在场不等于通过：还要对照正文查退出码、提交、单元和命令覆盖。
@@ -110,7 +115,9 @@ verdict: fixup
   `--accept` 让等待管家的票进入 `awaiting: 'acceptance'` 待验收（此时只允许 done、rework、park、fail）；`--rework <步骤> --note '<缺什么>'` 的退回和给管家信箱发说明是同一操作。
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
-  需要时用 `pf run stop` 停当前会话；集成或发版可查 `landings`、`known-red`、`release-object`。
+  工具步骤启动前会停掉醒着的步骤，先等在回复的步骤回完；需要时用 `pf run stop`
+  全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；集成或发版可查
+  `landings`、`known-red`、`release-object`。
 
 ## develop 示例：一张票从实现到收尾
 

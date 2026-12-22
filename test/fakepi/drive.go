@@ -1194,6 +1194,8 @@ func (d *driveEnv) runCommands(cmds []string) {
 		emitRecord(map[string]any{"type": "tool_execution_end", "toolCallId": callID, "toolName": "bash", "result": map[string]any{}})
 		emitRecord(map[string]any{"type": "turn_end", "message": map[string]any{"role": "assistant", "stopReason": "toolUse", "content": []any{}}, "toolResults": []any{}})
 		d.journal("run", map[string]any{"cmd": c, "exit_code": exitOf(err), "output": string(out)})
+		// The tool call ended a turn: a message queued meanwhile reaches the model here, as Pi's steer/follow-up does.
+		d.drainSteers()
 	}
 }
 

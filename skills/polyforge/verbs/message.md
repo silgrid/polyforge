@@ -34,16 +34,26 @@ pf msg inbox [--since <id>] [--unread] [--project NAME]
 pf msg ack --id <id> [--reply <text>] [--project NAME]
 ```
 
-Use a concrete `agent:<uuid>@localhost` or `session:<id>` address, or the
-project's `butler:<project>` while it resolves to its ready bound instance.
-Ordinary human mail uses `user:owner@localhost` and never the formal `owner`
-address; `--to owner` is the formal question path for the butler. An
-interactive Agent is attributed by its active Station session, not as the
-owner, and a stale marker is refused. A step can only send to its own
-`butler` on the formal path; local Step/butler messages address visible agents
-of their project only (`pf msg send --to agent:…` or `--member … [--channel …]`),
-and `pf msg reply/status` plus `pf msg inbox --agent` stay inside their own
-local mailbox. `pf agent self|list|show` reads the same local directory; it
+Use a member's fixed `agent:<uuid>@localhost` address (or a concrete
+`session:<id>`), or the project's `butler:<project>` while it resolves to its
+ready bound instance. Every session step and the ticket butler have a fixed
+member address from the run's opening, listed by `pf agent list` and in each
+brief's address book; resumes, reworks and restarts keep it. Ordinary human
+mail uses `user:owner@localhost` and never the formal `owner` address;
+`--to owner` is the formal question path for the butler. An interactive Agent
+is attributed by its active Station session, not as the owner, and a stale
+marker is refused. A step sends from its fixed member address to same-ticket
+members, its ticket butler or its `butler` formal path; local Step/butler
+messages address visible agents of their project only (`pf msg send --to
+agent:…` or `--member … [--channel …]`), and `pf msg reply/status` plus
+`pf msg inbox --agent` stay inside their own local mailbox. Ordinary mail
+between ticket members is not bound to a dispatch round and stays deliverable
+across session replacement. A letter from a same-ticket member or the ticket
+butler to a sleeping step wakes it; owner, other-ticket and project-butler mail
+only queues until the step wakes, and letters queue while a tool step runs or
+the ticket is parked. A failed delivery leaves one failure notice in the
+sender's mailbox; mail still pending for a finished ticket's members fails and
+notifies its sender. `pf agent self|list|show` reads the same local directory; it
 needs no AIHub or selected project, and `--to` / `--member` are exclusive.
 `pf agent start` launches an agent:
 `--role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]`
@@ -51,8 +61,19 @@ validates the candidate and starts the ticket run in the background, returning
 `{state:'queued'}`; `--cwd` and `--context` bind to the ticket butler session,
 and a project butler may only start ticket butlers while a ticket butler may
 only start steps of its own ticket. `--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
-starts or resumes one step session (`POST /agent/start`). A step agent
-cannot call it. Mail for a running ticket resolves to its ticket butler; a
+starts, resumes or promotes one step session (`POST /agent/start`): an awake
+step is promoted in the same session (an explicit model closes it and opens a
+new one), `--resume` continues its previous session (including the session a
+letter woke) and a step that never started opens a new session instead of
+failing `No previous session`. A woken step has `PF_ROUND=0`, may read, run
+checks, reply to mail, create its own checkout and write its own `artifacts/`,
+but does not change the code under review or commit and cannot hand off or
+record hub writes until dispatched — refusals say 「还没轮到 <step>，当前是
+<current>；先用 pf msg send 说」. A tool step (sync, publish, merge) stops all
+awake members before starting and queues mail until it ends; `pf run stop` stops
+every awake member but only for that moment (later mail still wakes them, and
+letters already queued may wake them immediately) — pause or park the ticket to
+keep it stopped. A step agent cannot call it. Mail for a running ticket resolves to its ticket butler; a
 ticket butler reads and acknowledges only its own ticket's mail, while mail it
 sends to the logical butler address resolves to the project butler. A replaced
 ticket butler session's undelivered mail is re-resolved by ticket state and
