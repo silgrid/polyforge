@@ -70,7 +70,7 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 		t.Fatalf("session remember answer carries no memory id: %q", out)
 	}
 
-	// The step write: a work item on the micro lane whose fix step runs
+	// The step write: a work item on the vehicle lane whose fix step runs
 	// `pf step remember` as its scripted command, then hands off.
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project:    v1Project,

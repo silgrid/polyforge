@@ -1,20 +1,17 @@
 // releasegate.ts — the release gate a release ticket passes in its prepare
 // phase, and the version-ticket rules around it: which batch a
-// release may take, whether the branch's known reds block it, whether the
-// latest release rehearsal is green and covers the release commit, whether a
+// release may take, whether the branch's known reds block it, whether a
 // ticket waits for a person, whether the rulings are settled and every manual
 // check has its record, and where a ticket
 // filed after a milestone's cutoff goes. Pure functions over hub records:
 // the station gathers them, decides nothing else, and writes the answer.
 //
-// The batch and known-red rules are shared with the release lane's
-// resolver (workflows/_shared/scripts/release.py); both replay
-// conformance/tables/release-gate.json, so the gate and the lane never
-// disagree about one release object.
+// conformance/tables/release-gate.json holds the batch and known-red vectors
+// the gate replays.
 
 import { acceptanceCriteria } from './acceptance.ts';
 import { trimSpace } from '../whitespace.ts';
-import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type RehearsalChoice, type ReleasePlan } from './version-ticket.ts';
+import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type ReleasePlan } from './version-ticket.ts';
 import * as wistatus from './wistatus.ts';
 
 /** The attrs key the gate writes its last answer under. */
@@ -23,8 +20,6 @@ export const ReleaseGateAttr = 'release_gate';
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
 export const LandingRecordAttr = 'integration';
-/** A rehearsal's wrap record (the rehearse lane's `close`): read whatever lane wrote it. */
-export const RehearsalAttr = 'rehearsal';
 
 export const TerminalStatuses: readonly string[] = wistatus.TerminalStatuses;
 /** The statuses a ticket waits for a person in: an answer to its questions, or a parked step's. */
@@ -35,8 +30,6 @@ export const RefuseNoGreenBatch = 'PF-RELEASE-NO_GREEN_BATCH';
 export const RefuseBatchRunning = 'PF-RELEASE-BATCH_RUNNING';
 export const RefuseLatestNotGreen = 'PF-RELEASE-LATEST_NOT_GREEN';
 export const RefuseKnownRed = 'PF-RELEASE-KNOWN_RED';
-export const RefuseRehearsalNotGreen = 'PF-RELEASE-REHEARSAL_NOT_GREEN';
-export const RefuseRehearsalStale = 'PF-RELEASE-REHEARSAL_STALE';
 
 /** The hub fields the gate reads of a work item (list rows and details alike). */
 export interface GateWorkItem {
@@ -182,55 +175,6 @@ export function knownRedVerdict(items: readonly GateWorkItem[], branch: string, 
   }
   const byWi = (a: KnownRedEntry, b: KnownRedEntry) => (a.wi < b.wi ? -1 : a.wi > b.wi ? 1 : 0);
   return { ok: blocking.length === 0, blocking: blocking.sort(byWi), waived: waived.sort(byWi) };
-}
-
-// ---------------------------------------------------------------- the rehearsal
-
-function short12(sha: string): string {
-  return sha.slice(0, 12);
-}
-
-/**
- * The branch's latest finished rehearsal against the release commits (a batch's main): it must be green, name at
- * least one repo of main, and list each such repo's pin among the commits it covers — the rehearsed head and the
- * first-parent commits before it back to the newest that changed a release path, so only changes outside the release
- * paths lie between a covered pin and the head. A record without that list (an older lane wrote it) covers nothing.
- */
-export function rehearsalCoverage(items: readonly GateWorkItem[], branch: string, main: Readonly<Record<string, string>>): RehearsalChoice {
-  const none = { rehearsal: '', closed_at: '' };
-  let seen = false;
-  let best: { at: number; seq: number; it: GateWorkItem; rec: Record<string, unknown> } | null = null;
-  for (const it of items) {
-    const rec = objectAt(it.attrs, RehearsalAttr);
-    if (rec === null || rec.branch !== branch) continue;
-    seen = true;
-    if (it.status !== DoneStatus) continue;
-    const at = stampOf(rec.closed_at);
-    if (at === null) continue;
-    const seq = typeof it.seq === 'number' ? it.seq : 0;
-    if (best === null || at > best.at || (at === best.at && seq > best.seq)) best = { at, seq, it, rec };
-  }
-  if (!seen) return { required: false, ok: true, code: '', reason: `${branch} 上没有演练记录，不要求演练`, ...none };
-  if (best === null) return { required: true, ok: false, code: RefuseRehearsalNotGreen, reason: `${branch} 上还没有结束的演练`, ...none };
-  const id = label(best.it);
-  const closed = best.rec.closed_at as string;
-  const got = { rehearsal: best.it.id, closed_at: closed };
-  const refuse = (code: string, reason: string): RehearsalChoice => ({ required: true, ok: false, code, reason, ...got });
-  const result = typeof best.rec.result === 'string' ? best.rec.result : '';
-  if (result !== 'green') return refuse(RefuseRehearsalNotGreen, `${branch} 最近一次演练 ${id}（${closed}）是 ${result || '未判定'}`);
-  const repos = objectAt(best.rec, 'repos') ?? {};
-  const names = Object.keys(main).filter((r) => r in repos).sort();
-  if (names.length === 0) return refuse(RefuseRehearsalStale, `最近一次演练 ${id} 没有演练发版对象的仓库（${Object.keys(main).sort().join('、') || '无'}）`);
-  for (const r of names) {
-    const e = objectAt(repos, r);
-    const head = typeof e?.commit === 'string' ? e.commit : '';
-    if (e?.result !== 'green') return refuse(RefuseRehearsalNotGreen, `最近一次演练 ${id} 里 ${r} 是 ${typeof e?.result === 'string' ? e.result : '未判定'}`);
-    if (!Array.isArray(e.covers)) return refuse(RefuseRehearsalStale, `最近一次演练 ${id} 的 ${r} 记录没有覆盖清单，等下一次演练`);
-    if (!e.covers.includes(main[r])) {
-      return refuse(RefuseRehearsalStale, `最近一次演练 ${id} 在 ${r}@${short12(head)}，没有覆盖发版提交 ${short12(main[r]!)}（它不在演练提交的主线历史上，或两者之间改了发布路径）`);
-    }
-  }
-  return { required: true, ok: true, code: '', reason: '', ...got };
 }
 
 // ---------------------------------------------------------------- the batches' landings
@@ -403,8 +347,6 @@ export interface GateInputs {
   batches: readonly GateWorkItem[];
   /** The work items carrying a known red on the branch. */
   knownReds: readonly GateWorkItem[];
-  /** The work items carrying a rehearsal record of the branch (any status). */
-  rehearsals: readonly GateWorkItem[];
   /** Every note of each done milestone ticket that has manual checks; null when unreadable. */
   notesOf: ((wi: string) => readonly GateNote[] | null) | null;
   /** A ticket reference's status (null: no such ticket). */
@@ -443,17 +385,15 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   const milestoneFinished = d1.length === 0;
   items.push({ id: '1', ok: d1.length === 0, title: '里程碑的票全部到终态', details: d1 });
 
-  // 2 — the release object: the latest batch is green, the latest rehearsal covers it, the known reds are cleared or waived
+  // 2 — the release object: the latest batch is green, the known reds are cleared or waived
   const d2: string[] = [];
   const batch = latestBatch(inp.batches, inp.branch);
   if (!batch.ok) d2.push(`${batch.code}：${batch.reason}`);
-  const rehearsal = batch.ok ? rehearsalCoverage(inp.rehearsals, inp.branch, batch.main) : null;
-  if (rehearsal !== null && !rehearsal.ok) d2.push(`${rehearsal.code}：${rehearsal.reason}`);
   const kr = knownRedVerdict(inp.knownReds, inp.branch, inp.now);
   for (const b of kr.blocking) d2.push(`${RefuseKnownRed}：${b.wi}（${b.why}）`);
   d2.push(...unbatchedLandings(inp.milestoneItems, inp.batches, inp.branch));
   if (plan?.frozen_at !== undefined) d2.push(...frozenLandings(inp.batches, inp.branch, stampOf(plan.frozen_at)!));
-  items.push({ id: '2', ok: d2.length === 0, title: `${inp.branch} 最新一批是绿的，最近一次演练是绿的并覆盖它，已知红为空或豁免有效`, details: d2 });
+  items.push({ id: '2', ok: d2.length === 0, title: `${inp.branch} 最新一批是绿的，已知红为空或豁免有效`, details: d2 });
 
   // 3 — no ticket of the milestone waits for a person
   const d3: string[] = [];
@@ -489,5 +429,5 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
 
   items.push({ id: '5', ok: d5.length === 0, title: '每个人工核对项都有记录', details: d5 });
 
-  return { pass: items.every((i) => i.ok), items, blockers, batch, rehearsal, milestoneFinished };
+  return { pass: items.every((i) => i.ok), items, blockers, batch, milestoneFinished };
 }

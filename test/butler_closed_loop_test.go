@@ -74,12 +74,19 @@ func butlerLoopAcceptancePlan(t *testing.T, inst *v1Install, wi, note string, re
 	})
 }
 
-// butlerLoopMaxRework rewrites the micro lane's rework budget for one scenario.
+// butlerLoopMaxRework writes the vehicle lane's rework budget for one scenario.
 func butlerLoopMaxRework(t *testing.T, inst *v1Install, n int) {
 	t.Helper()
-	dir := copyWorkflowsTrees(t, func(raw []byte) []byte {
-		return []byte(strings.Replace(string(raw), "max_rework: 2", fmt.Sprintf("max_rework: %d", n), 1))
-	}, filepath.Join(inst.root, "workflows"))
+	dir := copyWorkflowsTrees(t, nil, filepath.Join(inst.root, "workflows"))
+	writeVehicle(t, dir, 2, false, false)
+	path := filepath.Join(dir, vehicleLane, "LANE.md")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), "max_rework: 2", fmt.Sprintf("max_rework: %d", n), 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	inst.strippedWF = dir
 }
 
@@ -229,16 +236,25 @@ func butlerLoopOwnerBox(t *testing.T, d *v1Daemon) []map[string]any {
 }
 
 // ---------------------------------------------------------------------------
-// The landing lane (the main chain): micro rewritten to its shipped step
-// list minus wrap — fix → review (back fix) → sync → evidence (owes the
+// The landing lane (the main chain): the vehicle lane with the landing
+// steps — fix → review (back fix) → sync → evidence (owes the
 // loop-labeled evidence) → publish → merge.
 
 func butlerLoopLandingLane(t *testing.T, inst *v1Install) {
 	t.Helper()
 	dir := copyWorkflowsTrees(t, nil, filepath.Join(inst.root, "workflows"))
+	steps := filepath.Join(dir, vehicleLane, "steps")
+	if err := os.MkdirAll(steps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"fix.md", "review.md", "evidence.md"} {
+		if err := os.WriteFile(filepath.Join(steps, name), []byte("Complete "+name+" and hand off.\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	body := `---
 format: 1
-lane: micro
+lane: ` + vehicleLane + `
 summary: The butler-loop landing vehicle.
 max_rework: 2
 steps:
@@ -490,7 +506,7 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 			Summary    json.RawMessage `json:"summary"`
 		} `json:"items"`
 	}
-	if err := inst.client.Do("GET", "/api/v1/run-summaries?lane=micro&project="+v1Project, nil, &summaries); err != nil {
+	if err := inst.client.Do("GET", "/api/v1/run-summaries?lane="+vehicleLane+"&project="+v1Project, nil, &summaries); err != nil {
 		t.Fatalf("run summaries: %v", err)
 	}
 	found := false

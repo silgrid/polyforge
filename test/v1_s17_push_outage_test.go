@@ -16,7 +16,7 @@ func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	inst := newV1Install(t)
 	const outageRounds = 9
 	holds := make([]string, outageRounds+2)
-	inst.microMaxRewinds = len(holds) + 1
+	inst.vehicleMaxRework = len(holds) + 1
 	var actions []map[string]any
 	for i := range holds {
 		holds[i] = t.TempDir()

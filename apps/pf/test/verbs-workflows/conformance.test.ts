@@ -11,7 +11,7 @@ test('show and validate read every factory header, text, and referenced brief', 
   t.after(() => b.close());
   const root = join(repoRoot, 'workflows');
   const names = readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('_')).map(d => d.name).sort();
-  assert.deepEqual(names, ['develop', 'epic', 'integrate', 'micro', 'rehearse', 'release']);
+  assert.deepEqual(names, ['develop', 'epic', 'integrate', 'release']);
   const dirs = names.map(n => join(root, n));
   for (const dir of dirs) {
     const r = await pf(b, ['--json', 'workflows', 'show', dir]);
@@ -25,7 +25,7 @@ test('show and validate read every factory header, text, and referenced brief', 
     for (const { brief } of header.steps) if (brief) assert.equal(files[brief], readFileSync(join(brief.startsWith('_shared/') ? root : dir, brief), 'utf8'));
   }
   const result = await pf(b, ['--json', 'workflows', 'validate', ...dirs]);
-  assert.deepEqual(result, { code: 0, stderr: '', stdout: JSON.stringify({ format: 1, lanes: names.map((name, i) => ({ name, dir: dirs[i], errors: [], ok: true })), rehearsals: [], ok: true }) + '\n' });
+  assert.deepEqual(result, { code: 0, stderr: '', stdout: JSON.stringify({ format: 1, lanes: names.map((name, i) => ({ name, dir: dirs[i], errors: [], ok: true })), ok: true }) + '\n' });
 });
 
 test('validate rejects invalid headers, unknown back targets and missing briefs in one report', async t => {

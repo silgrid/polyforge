@@ -74,7 +74,7 @@ func TestReviewFirstpassMetricsBlock(t *testing.T) {
 		"== process metrics: session run (run)",
 		"| 1 | first-pass merge rate | 1/1 (100%) | 1 |  | yes |",
 		"| 10 | L2 red rate | 1/1 (100%) | 1 |  | no (per gate run, not per batch) |",
-		"| 13 | reds found after the freeze | 1 (G2 1) | 1 |  | no |",
+		"| 12 | reds found after the freeze | 1 (G2 1) | 1 |  | no |",
 		"| #10 | 3 | 40 | 5 | 2 | 50 | partial: 1 of 2 agents without a transcript (a2) |",
 		"| dev | 1 | 20 | 20 | 20 |",
 	} {

@@ -49,7 +49,7 @@ func checkMergePolicy(t *testing.T, key string) {
 	write := func(rev float64, steps map[string]any, want int, diagnostic string) {
 		t.Helper()
 		code, body := h.call(t, "PUT", "/api/projects/default/"+v1Project+"/settings", map[string]any{
-			"settings": map[string]any{"workflows": map[string]any{"micro": map[string]any{"step": steps}}}, "expected_rev": rev,
+			"settings": map[string]any{"workflows": map[string]any{vehicleLane: map[string]any{"step": steps}}}, "expected_rev": rev,
 		})
 		raw, err := json.Marshal(body)
 		if err != nil || code != want || !strings.Contains(string(raw), diagnostic) {
@@ -64,15 +64,15 @@ func checkMergePolicy(t *testing.T, key string) {
 	_, initial := read()
 	write(initial, map[string]any{"review": review}, 200, "")
 	_, current := read()
-	write(current, map[string]any{"review": map[string]any{"skip": true, "by": "human"}}, 400, "settings.workflows.micro.step.review")
-	write(current, map[string]any{"review": map[string]any{key: wrong}}, 400, "settings.workflows.micro.step.review."+key)
+	write(current, map[string]any{"review": map[string]any{"skip": true, "by": "human"}}, 400, "settings.workflows."+vehicleLane+".step.review")
+	write(current, map[string]any{"review": map[string]any{key: wrong}}, 400, "settings.workflows."+vehicleLane+".step.review."+key)
 	steps := map[string]any{"review": review, "merge": policy}
 	write(initial, steps, 409, "settings_rev")
 	write(current, steps, 200, "")
 	saved, final := read()
 	workflows, _ := saved["workflows"].(map[string]any)
-	micro, _ := workflows["micro"].(map[string]any)
-	if current == final || !reflect.DeepEqual(micro["step"], steps) {
+	vehicle, _ := workflows[vehicleLane].(map[string]any)
+	if current == final || !reflect.DeepEqual(vehicle["step"], steps) {
 		t.Fatalf("wrong persisted policies: %v", saved["workflows"])
 	}
 }

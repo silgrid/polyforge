@@ -258,7 +258,7 @@ test('an AIHub before dev.31 does not echo mine: 只看我的 says it is too old
 
 test('执行 asks AIHub for one page: status, bundle, after and limit=25, no project; the cursor goes through unchanged', async t => {
   const items = Array.from({ length: 27 }, () => wi('paused', { session_machine: 'm-1', session_started_at: ago(100) }));
-  const f = await fixture(t, { me, projects: projects(), items: [...items, wi('paused', { bundle_name: 'micro' }), wi('ready'),
+  const f = await fixture(t, { me, projects: projects(), items: [...items, wi('paused', { bundle_name: 'epic' }), wi('ready'),
     wi('ready', { bundle_name: null })] });
   const first = await f.get('/api/dashboard/active?profile=public&status=paused&bundle=develop');
   assert.equal(first.status, 200);

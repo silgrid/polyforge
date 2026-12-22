@@ -27,7 +27,7 @@ description: 在 Polyforge 工作空间新建、复制、修改、校验或恢�
 
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
   不含路径分隔符；`summary` 是一句非空说明。
-- `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`。
+- `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
   `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
   `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
@@ -40,7 +40,7 @@ description: 在 Polyforge 工作空间新建、复制、修改、校验或恢�
 - `max_rework: 2`：最多返工几次，非负整数，默认 2。
 - `acceptance: required`（默认）；确实无需验收和准备分析才写 `none`。
 - `exclusive: true`：同项目同时只跑一张；`branch: "epic/{seq}"` 指定子票分支模板。
-- `fits: {conf_paths: "micro_path"}`：给准备分析的适用范围。
+- `fits: {conf_paths: "docs_path"}`：给准备分析的适用范围。
 - `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
 
 可选的步骤字段：
@@ -50,6 +50,8 @@ description: 在 Polyforge 工作空间新建、复制、修改、校验或恢�
 - `access`：`files`、`network` 是字符串，`deny` 是字符串列表。只写任务需要的权限。
 - `hub`：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
   可选 `attrs` 也是字符串列表。不要把账户凭据写进车道。
+- `metric`：步骤轮次填进摘要的栏目，选 `review`、`fixup` 或 `verification`。不写就没有对应统计；
+  `review` 步骤的 `verdict` 只取三个判决值，其他步骤不限。
 - `owes`：每项只写一个键和非空值，也可写成 `"evidence:fast"` 这样的字符串。
   `file` 指胶囊中的相对产物路径，`evidence` 指命令标签，`handoff` 指交接头字段名。
   只列每次都要交的东西；条件性的要求写在正文里。
@@ -90,7 +92,7 @@ verdict: fixup
 只需补边界测试并修复解析器；沿用本轮范围。
 ```
 
-`verdict` 只取 `merge`、`fixup`、`redo`。它不是 `--status`。
+`metric: review` 的步骤交接头写 `verdict`，只取 `merge`、`fixup`、`redo`；其他步骤的 `verdict` 不限。它不是 `--status`。
 交接正文列明实际结果、产物路径、证据号和未解决项；不要让步骤自行决定下一步。
 需要上下文时可用 `pf step recall`、`remember`、`memory`；记录事项用 `note`、
 `followup`，向管家发消息用 `pf msg send --to butler`。这些都不替代正式交接。

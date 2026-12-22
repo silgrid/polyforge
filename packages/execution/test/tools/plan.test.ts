@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { world, save, commit } from './world.ts';
 import { plan, type Repo } from '@polyforge/execution';
 
@@ -217,4 +218,32 @@ test('a woken step plan uses its own audit setting instead of the current step m
   assert.equal(current.commands.some(c => c.name === 'audit'), false);
   const woken = await w.tools.call({ kind: 'step', session: 'w0', wi: w.wi }, '/step/plan', { tier: 'full' });
   assert.equal(woken.commands.some(c => c.name === 'audit'), true);
+});
+
+test('a workflow-reference doc change carries the reference test in the light plan', async t => {
+  const w = world(t, header);
+  const shipped = readFileSync(resolve(import.meta.dirname, '../../../../.polyforge/verify-scope.conf'), 'utf8');
+  save(w.remote, '.polyforge/verify-scope.conf', shipped);
+  save(w.remote, '.polyforge/capabilities.json', readFileSync(resolve(import.meta.dirname, '../../../../.polyforge/capabilities.json'), 'utf8'));
+  save(w.remote, 'go.mod', 'module fixture.test/ref\ngo 1.21\n');
+  save(w.remote, 'docs/reference/workflow-contract.md', '# reference\n');
+  commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'docs/reference/workflow-contract.md', '# reference changed\n');
+  commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.ok(out.commands.some(c => c.argv[2] === 'node --conditions=source --test packages/workflow/test/reference.test.ts'), JSON.stringify(out.commands));
+});
+
+test('a leftover micro_path key is only diagnosed as ignored and does not force the full plan', async t => {
+  const w = world(t, header);
+  save(w.remote, 'package.json', '{}');
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=npm\nfast_gate=echo fast\nfull_command=echo all\nmicro_path=docs/*\n');
+  commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'docs/a.md', 'changed\n');
+  commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.ok(out.diagnostics.includes('conf ignores unknown key micro_path'), JSON.stringify(out.diagnostics));
+  assert.ok(!out.commands.some(c => c.argv[2] === 'echo all'), JSON.stringify(out.commands));
 });

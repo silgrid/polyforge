@@ -8,7 +8,7 @@ const sample: ProjectSettings = {
   memory_policy: { record: ['决定'], skip: [] },
   butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }],
     project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } },
-  default_workflow: 'micro',
+  default_workflow: 'epic',
   workflows: {
     develop: {
       step: {
@@ -134,5 +134,5 @@ test('project settings validate default_workflow and resolve it to develop when 
   assert.equal(defaultWorkflow(undefined), 'develop');
   assert.equal(defaultWorkflow(null), 'develop');
   assert.equal(defaultWorkflow({}), 'develop');
-  assert.equal(defaultWorkflow({ default_workflow: 'micro' }), 'micro');
+  assert.equal(defaultWorkflow({ default_workflow: 'epic' }), 'epic');
 });

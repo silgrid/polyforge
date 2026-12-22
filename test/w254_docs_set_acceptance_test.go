@@ -170,9 +170,8 @@ func w254Section(t *testing.T, pages []string, headingRe *regexp.Regexp, what st
 var w254UnattendedHeadingRe = regexp.MustCompile(`(?i)unattended`)
 
 // w254UnattendedSection answers the unattended-mode section (the spec:
-// no question asked + the merge rule ⇒ auto-merge in the delivery lanes —
-// develop and micro since the four older ones were removed; the
-// "never unattended" list as settled docs-only policy) — wherever in the
+// no question asked + the merge rule ⇒ auto-merge in the delivery lanes;
+// the "never unattended" list as settled docs-only policy) — wherever in the
 // new doc set it lives.
 func w254UnattendedSection(t *testing.T) (string, string) {
 	t.Helper()
@@ -296,14 +295,10 @@ func w254Framed(sentences []string, not *regexp.Regexp, res ...string) bool {
 
 // TestDocSetUnattendedModeActualBehavior: the unattended-mode section
 // states the behavior the code actually has — when no question is asked
-// and the merge rule holds, the work item merges unattended in the develop
-// and micro lanes (the four lanes it named before were removed),
-// unattended merging is every delivery lane's default and
-// only a park that fires keeps a human in the loop; and micro has no
-// declared checkpoint, but a step may still park the work item for a
-// person (sync on a conflict resolution it doubts), and fix narrows an
-// out-of-bounds change or parks it for develop. Each framing
-// must hold within one sentence, not as tokens scattered over the section.
+// and the merge rule holds, the work item merges unattended on develop,
+// unattended merging is every delivery lane's default and only a park
+// that fires keeps a human in the loop. Each framing must hold within one
+// sentence, not as tokens scattered over the section.
 func TestDocSetUnattendedModeActualBehavior(t *testing.T) {
 	page, sec := w254UnattendedSection(t)
 	sentences := w254Sentences(sec)
@@ -316,25 +311,17 @@ func TestDocSetUnattendedModeActualBehavior(t *testing.T) {
 	}{
 		{"no question asked + the merge rule holding ⇒ the work item merges unattended", nil,
 			[]string{`(?i)no\s+question`, `(?i)merge\s+rule`, `(?i)\bmerges?\s+unattended\b`}},
-		{"the develop and micro lanes merging unattended", negated,
-			[]string{`(?i)\bdevelop\b`, `(?i)\bmicro\b`, `(?i)\bmerges?\s+unattended\b`}},
+		{"the develop lane merging unattended", negated,
+			[]string{`(?i)\bdevelop\b`, `(?i)\bmerges?\s+unattended\b`}},
 		{"unattended merging as every delivery lane's default, only a park that fires keeping a human in the loop", nil,
 			[]string{`(?i)\bevery\s+delivery\s+lane\b`, `(?i)\bdefault\b`, `(?i)\bpark\s+that\s+fires\b`}},
-		{"micro having no declared checkpoint, while a step may still park the work item for a person", nil,
-			[]string{`(?i)\bmicro\b`, `(?i)\bno\s+declared\s+checkpoint\b`, `(?i)\ba\s+step\s+may\s+still\s+park\b`}},
-		// micro's steps take no question at run time: sync parks when unsure
-		// of a conflict resolution, out of bounds is fix's park
-		{"the sync agent parking the work item when unsure of a conflict resolution", nil,
-			[]string{`(?i)\bsync\b`, `(?i)\bpark`, `(?i)\bconflict\s+resolution\b`}},
-		{"fix narrowing an out-of-bounds change or parking it for the owner to re-plan on develop", nil,
-			[]string{`(?i)\bfix\b`, `(?i)\bnarrows?\b`, `(?i)\bparks?\b`, `(?i)\bdevelop\b`}},
 	} {
 		if !w254Framed(sentences, c.not, c.res...) {
 			missing = append(missing, c.what)
 		}
 	}
 	if len(missing) > 0 {
-		t.Fatalf("%s's unattended-mode section must state the behavior the code actually has, each framing within one sentence — no question + the merge rule ⇒ auto-merge in develop and micro, every delivery lane's default unless a park fires; micro declares no checkpoint, but a step may still park — no sentence states: %s", page, strings.Join(missing, "; "))
+		t.Fatalf("%s's unattended-mode section must state the behavior the code actually has, each framing within one sentence — no question + the merge rule ⇒ auto-merge on develop, every delivery lane's default unless a park fires — no sentence states: %s", page, strings.Join(missing, "; "))
 	}
 }
 
@@ -682,8 +669,8 @@ func TestDocSetInTreePointersFollowMoves(t *testing.T) {
 		stale = append(stale, "skills/polyforge/verbs/extensions.md points at no docs/extending.md location")
 	}
 	lanes, err := fs.Glob(os.DirFS(w254Root(t)), "workflows/*/LANE.md")
-	if err != nil || len(lanes) != 6 {
-		t.Fatalf("glob workflows/*/LANE.md: %v (%d lanes, want 6)", err, len(lanes))
+	if err != nil || len(lanes) != 4 {
+		t.Fatalf("glob workflows/*/LANE.md: %v (%d lanes, want 4)", err, len(lanes))
 	}
 	for _, lane := range lanes {
 		if strings.Contains(w254Page(t, lane), "README, `pf daemon` flags") {

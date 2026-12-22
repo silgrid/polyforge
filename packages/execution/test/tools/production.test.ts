@@ -67,11 +67,9 @@ test('claim freezes children and recall once; wrap projects the checked-out fact
   const {mkdir} = await import('node:fs/promises');
   await mkdir(file('artifacts/wrap'));
   const batch = {branch:'main', result:'red', new_red:true, closed_at:new Date().toISOString(), main:{r:'a'.repeat(40)}};
-  const rehearsal = {branch:'main',result:'none',closed_at:batch.closed_at,repos:{}};
-  await writeFile(file('artifacts/wrap/wrap.json'), JSON.stringify({ integration_batch: batch, rehearsal }));
+  await writeFile(file('artifacts/wrap/wrap.json'), JSON.stringify({ integration_batch: batch }));
   await tools.call(owner,'/run/wrap',{wi});
   assert.deepEqual(patches[0]?.integration_batch, batch);
-  assert.deepEqual(patches[0]?.rehearsal, rehearsal);
   await writeFile(file('artifacts/wrap/wrap.json'), JSON.stringify({integration_batch:{...batch,result:'green'}}));
   await assert.rejects(tools.call(owner,'/run/wrap',{wi}), /green/);
   assert.equal(patches.length, 1);

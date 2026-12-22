@@ -79,7 +79,7 @@ test('all factory definitions materialize on initialize with shared briefs and a
   const workspace = await temp(t, 'factory-');
   const manifest = await initializeWorkspace(realFactory, workspace);
   const names = (await readdir(realFactory, { withFileTypes: true })).filter(d => d.isDirectory() && !d.name.startsWith('_')).map(d => d.name).sort();
-  assert.equal(names.length, 6);
+  assert.equal(names.length, 4);
   assert.deepEqual(Object.keys(manifest.builtins).sort(), names);
   for (const name of names) assert.equal(manifest.builtins[name]!.state, 'installed');
   const { lanes } = workflow({ workspace, factory: realFactory, version: 1 });
@@ -105,6 +105,49 @@ test('all factory definitions materialize on initialize with shared briefs and a
   const entries = await readdir(join(workspace, '.polyforge/workflows/_installed/content'));
   assert.equal(entries.filter(n => !n.startsWith('.')).length, names.length);
   assert.deepEqual((await readdir(join(workspace, '.polyforge/workflows/_installed'))).filter(n => n.includes('.tmp')), []);
+});
+
+test('initialize drops installed built-ins the package no longer ships, keeps conflicts and old content', async t => {
+  const factory = await makeFactory(t, ['alpha', 'beta', 'gamma', 'delta']);
+  const workspace = await temp(t, 'removed-');
+  const custom = join(workspace, '.polyforge/workflows/beta');
+  await mkdir(join(custom, 'steps'), { recursive: true });
+  await mkdir(join(custom, '_shared/steps'), { recursive: true });
+  for (const [path, body] of Object.entries(laneFiles('beta', true, ' my-custom'))) await writeFile(join(custom, path), body);
+  const before = await initializeWorkspace(factory, workspace);
+  assert.equal(before.builtins.alpha?.state, 'installed');
+  assert.equal(before.builtins.beta?.state, 'conflict');
+  assert.equal(before.builtins.gamma?.state, 'installed');
+  assert.equal(before.builtins.delta?.state, 'installed');
+  // A same-name custom directory appears after the built-in installed, and its lane leaves the package too.
+  const customDelta = join(workspace, '.polyforge/workflows/delta');
+  await mkdir(join(customDelta, 'steps'), { recursive: true });
+  await mkdir(join(customDelta, '_shared/steps'), { recursive: true });
+  for (const [path, body] of Object.entries(laneFiles('delta', true, ' delta-custom'))) await writeFile(join(customDelta, path), body);
+  const { lanes } = workflow({ workspace, factory, version: 1 });
+  const oldBeta = await lanes.read('beta');
+  const oldGamma = await lanes.read('gamma');
+  // The next package ships only alpha.
+  await rm(join(factory, 'beta'), { recursive: true, force: true });
+  await rm(join(factory, 'gamma'), { recursive: true, force: true });
+  await rm(join(factory, 'delta'), { recursive: true, force: true });
+  const after = await initializeWorkspace(factory, workspace);
+  assert.equal(after.builtins.alpha?.state, 'installed');
+  assert.equal(after.builtins.beta?.state, 'conflict');
+  assert.equal(after.builtins.gamma, undefined);
+  assert.equal(after.builtins.delta, undefined);
+  assert.deepEqual((await lanes.read('beta')).files, oldBeta.files);
+  // The custom directory survives its built-in's removal and is read as the custom lane.
+  assert.match((await lanes.read('delta')).files['LANE.md']!, /delta-custom/);
+  const raw = JSON.parse(await readFile(join(workspace, '.polyforge/workflows/_installed/manifest.json'), 'utf8'));
+  assert.equal(raw.builtins.gamma, undefined);
+  assert.equal(raw.builtins.delta, undefined);
+  // The removed built-in's content stays readable by hash from the content library, with or without its pin.
+  const pinned = await lanes.read('gamma', oldGamma.pin);
+  assert.deepEqual(pinned.files, oldGamma.files);
+  const content = await readFile(join(workspace, '.polyforge/workflows/_installed/content', oldGamma.hash.slice(7), 'LANE.md'), 'utf8');
+  assert.match(content, /lane: gamma/);
+  await assert.rejects(lanes.read('gamma'), (err: unknown) => err instanceof LaneError && err.code === 'lane-not-found');
 });
 
 test('each handbook part stays editable locally; initialization is idempotent and never republishes over an existing manifest', async t => {

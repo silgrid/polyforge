@@ -1411,7 +1411,7 @@ func TestNoWorkspaceCellServesDataPlaneWithExecutionDisabled(t *testing.T) {
 		t.Fatalf("create alpha-only: %v", err)
 	}
 	hubDraft(t, alpha, "alpha-only", "no mapping")
-	wi := alpha.newWI(t, "w348 no-workspace cell", envelopeMicro(), nil)
+	wi := alpha.newWI(t, "w348 no-workspace cell", envelopeVehicle(), nil)
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, nil)
@@ -1712,7 +1712,7 @@ func TestKeyRotationAppliesAtOnceWhileAJobRuns(t *testing.T) {
 	}, 10*time.Second)
 
 	// No drain refuses new work: a second submit is accepted while the first job still runs.
-	wi2 := w348SessionWI(t, alpha, "w348 rotation new submit", envelopeMicro())
+	wi2 := w348SessionWI(t, alpha, "w348 rotation new submit", envelopeVehicle())
 	if out, code = h.pf("", "--profile", "alpha", "submit", wi2); code != 0 {
 		t.Fatalf("a new submit was refused although the rotation applied at once: exit %d (%q)", code, out)
 	}
@@ -1758,7 +1758,7 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 		t.Fatalf("pause the held job: exit %d (%q)", code, out)
 	}
 	w348WaitJobStatus(t, h, "alpha", held, "paused", 30*time.Second)
-	next := w348SessionWI(t, def, "w348 waiting frees slot (queued)", envelopeMicro())
+	next := w348SessionWI(t, def, "w348 waiting frees slot (queued)", envelopeVehicle())
 	if out, code := h.pf("", "submit", next); code != 0 {
 		t.Fatalf("submit queued job: exit %d (%q)", code, out)
 	}
@@ -2245,7 +2245,7 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	w113EnsureProject(t, alpha, "alpha-only")
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wiDef := w348SessionWI(t, def, "w291 shared dir default", envelopeMicro())
+	wiDef := w348SessionWI(t, def, "w291 shared dir default", envelopeVehicle())
 	hold := t.TempDir()
 	wiAlpha := w348ProjectWI(t, alpha, "alpha-only", "w291 shared dir alpha", w348HeldPlan(hold))
 	shared := t.TempDir()

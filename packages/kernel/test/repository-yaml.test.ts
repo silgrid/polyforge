@@ -42,7 +42,7 @@ test('every YAML file of the repository (and every skill and lane Markdown front
       }
     }
   }
-  for (const lane of ['develop', 'epic', 'integrate', 'micro', 'rehearse', 'release']) {
+  for (const lane of ['develop', 'epic', 'integrate', 'release']) {
     assert.ok(headers.has(`workflows/${lane}/LANE.md`), `missing factory lane: ${lane}`);
   }
   assert.ok(n >= 19, `${n} YAML and frontmatter files read`);

@@ -28,7 +28,7 @@ lane's version and of a host Bundle's release number.
 | `acceptance` | no | `required` by default. `none` removes the acceptance and preparation-analysis requirement, as for an integration batch. |
 | `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. |
 | `branch` | no | Child branch template, e.g. `epic/{seq}`. |
-| `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: micro_path}` for lane selection. |
+| `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
 | `params` | no | Parameter names to string defaults. Quote numbers and booleans; the step receives values as `PF_PARAM_*`. |
 
 For a stale analysis on a ticket in preparation or parked, use
@@ -40,10 +40,11 @@ report before submission.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. Used in decisions, overrides and evidence. |
+| `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. `session` and `butler` are reserved. Used in decisions, overrides and evidence. |
 | `run` | yes | `session` for an agent or one of `tool:sync`, `tool:publish`, `tool:merge` for a deterministic action. |
 | `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief. |
 | `budget` | no | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry stop the session and notify the butler. |
+| `metric` | no | Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. |
@@ -381,9 +382,3 @@ are not claimable until explicitly saved; a save records its version in
 the installed lane. Execution always uses
 the frozen claim snapshot, and changing or deleting the installed lane cannot
 change a running item.
-
-## Release rehearsal
-
-The `rehearse` lane is exclusive and needs no acceptance report. It checks
-a prospective release without publishing it. For actual release selection,
-see [the release reference](release.md) and the factory `release` lane.

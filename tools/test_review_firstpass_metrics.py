@@ -151,7 +151,6 @@ class SessionRunMetrics(unittest.TestCase):
         # L1: Q 0/1; L2: G1 green, G2 red (the reused G3 and the summary-less G2 run apart); freeze: the release-mode G8
         self.assertEqual(_row(out, 'L1 red rate')[2:4], ['0/1 (0%)', '1'])
         self.assertEqual(_row(out, 'L2 red rate')[2:5], ['1/2 (50%); reused 1, incomplete 1', '2', '1'])
-        self.assertTrue(_row(out, 'L3 red rate')[2].startswith('n/a'))
         self.assertEqual(_row(out, 'freeze-check red rate')[2:4], ['1/1 (100%)', '1'])
         self.assertEqual(_row(out, 'reds found after the freeze')[2:4], ['1 (G8rel 1)', '1'])
 
@@ -504,8 +503,8 @@ class HubMetrics(unittest.TestCase):
         self.assertEqual(_row(out, 'reds found after the freeze')[2:4],
                          ['1 (integrate red 1); freeze 2026-12-10T05:30Z (--freeze-at)', '2'])
 
-    def test_rehearsals_batches_and_the_version_tickets_freeze(self):
-        d = os.path.join(self.tmp.name, 'l23')
+    def test_batches_and_the_version_tickets_freeze(self):
+        d = os.path.join(self.tmp.name, 'l2')
         batches = [('green', '05:00', None), ('red', '06:00', True), ('red', '06:30', False), ('empty', '07:00', None)]
         for i, (res, closed, new) in enumerate(batches):
             w = _wi(f'wi_b{i}', [])
@@ -513,10 +512,6 @@ class HubMetrics(unittest.TestCase):
             if new is not None:
                 w['attrs']['integration_batch']['new_red'] = new
             _write(os.path.join(d, f'b{i}.json'), json.dumps(w))
-        for i, (res, closed) in enumerate([('green', '04:00'), ('red', '07:00'), ('error', '07:30'), ('none', '08:00')]):
-            w = _wi(f'wi_r{i}', [])
-            w['attrs']['rehearsal'] = {'result': res, 'branch': 'main', 'closed_at': f'2026-12-10T{closed}:00Z'}
-            _write(os.path.join(d, f'r{i}.json'), json.dumps(w))
         v = _wi('wi_v', [])
         v['attrs']['release'] = {'milestone': 'm1', 'frozen_at': '2026-12-10T05:30:00Z'}
         _write(os.path.join(d, 'v.json'), json.dumps(v))
@@ -524,11 +519,9 @@ class HubMetrics(unittest.TestCase):
         self.assertEqual(code, 0, err)
         # judged batches: green, red (new), red (known reds only); empty is not judged
         self.assertEqual(_row(out, 'L2 red rate')[2:4], ['2/3 (67%); empty 1', '3'])
-        # judged rehearsals: green, red; error and none apart
-        self.assertEqual(_row(out, 'L3 red rate')[2:4], ['1/2 (50%); error 1, none 1', '2'])
-        # after the version ticket's freeze: the new-red batch and the red rehearsal; the known-red-only batch is no new red
+        # after the version ticket's freeze: the new-red batch; the known-red-only batch is no new red
         self.assertEqual(_row(out, 'reds found after the freeze')[2:4],
-                         ['2 (integrate red 1, rehearsal red 1); freeze 2026-12-10T05:30:00Z (version ticket wi_v)', '3'])
+                         ['1 (integrate red 1); freeze 2026-12-10T05:30:00Z (version ticket wi_v)', '2'])
 
     def test_parked_notes_count_by_park_kind(self):
         d = os.path.join(self.tmp.name, 'kinds')

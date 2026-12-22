@@ -395,7 +395,7 @@ func TestListPagingOverHTTP(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		w286CreateWI(t, e, map[string]any{"goal": "paged", "bundle_name": "develop", "content": "body"})
 	}
-	w286CreateWI(t, e, map[string]any{"goal": "other lane", "bundle_name": "micro"})
+	w286CreateWI(t, e, map[string]any{"goal": "other lane", "bundle_name": "epic"})
 	all := get("/api/v1/work-items?project=alpha&bundle=develop")
 	if len(all.Items) != 5 || *all.NextCursor != "" || all.Total != 5 {
 		t.Fatalf("the whole filtered list: %+v", all)

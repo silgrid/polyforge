@@ -54,7 +54,7 @@ Third-party comparisons are separate.
 ## Release flow
 
 A release is a work item on the [release lane](../../workflows/release/LANE.md).
-Delivery lanes (`develop`, `micro`) never release or deploy. A release is its
+Delivery lanes (`develop`, `epic`, `integrate`) never release or deploy. A release is its
 milestone's version ticket (`pf file release`, docs/reference/commands.md):
 the host files it and judges its gate, and a project maintainer's `pf file
 release confirm <id>` binds it to the release bundle and makes it ready —
@@ -483,21 +483,7 @@ steps through `rehearse` and then puts Docker back and deletes its key: it
 publishes the `test` channel only, signs with a key made for the run (the
 release's private key is never read, and nothing it signs verifies on a
 host), never contacts the distribution VM, reads the release state
-and artifacts through copies, writes no handoff and never resumes. The
-repository's rehearsal procedure is `.polyforge/rehearse.sh`, declared by
-`.polyforge/rehearsal.json`: it rehearses one mainline commit in a
-throwaway worktree, after assembling the upgrade-note fragments there as a
-release does, and reports the commit and every check (exit 0 green, 1 red,
-2 error).
-Its `release_paths` are the release tooling and the product surface the
-release smokes run (the host service, the native host's packer and
-operation script, the client's main, preload and local page interface,
-the home page, the Android app): a landing on one fires
-a rehearsal at once, other landings once a day. A version ticket's gate
-passes only once the latest finished rehearsal of its branch is green and
-covers the commit the release batch pins — it ran at that commit, or at a
-first-parent descendant with no release path changed in between
-([workflow contract](workflow-contract.md#release-rehearsal)).
+and artifacts through copies, writes no handoff and never resumes.
 
 The host Bundle supplies read-only factory lanes. Publishing a lane to the
 AIHub workflow registry is separate from shipping that Bundle.

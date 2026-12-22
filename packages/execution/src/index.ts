@@ -3,7 +3,6 @@ export { stampSessionWriter } from './step/writerstamp.ts';
 export * from './tools/index.ts';
 export * from './workflow/analysis.ts';
 export * from './workflow/prep.ts';
-export * from './workflow/rehearsal.ts';
 export * from './workflow/laneanalysis.ts';
 export * from './workflow/lane-session.ts';
 export { engineDownText, engineRetryMs, engineRetrySoonMs, engineTextPrefix, localRegistry } from './engine-state.ts';

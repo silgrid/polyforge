@@ -130,7 +130,7 @@ func TestConcurrentTwoWI(t *testing.T) {
 func s14HeldMicro(hold, wi string) []map[string]any {
 	held := shellQuote(filepath.Join(hold, wi+".held"))
 	release := shellQuote(filepath.Join(hold, "release"))
-	plan := envelopeMicro()
+	plan := envelopeVehicle()
 	plan[0]["run"] = []string{"touch " + held + "; i=0; while [ ! -e " + release + " ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done"}
 	return plan
 }

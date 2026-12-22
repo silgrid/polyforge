@@ -198,10 +198,10 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   await expect(pager.locator('span')).toHaveText('第 26–50 条，共 112 条');
   expect(active().slice(reads - 1).every(call => call.params.cursor === undefined && call.params.status === 'running')).toBe(true);
   // A workflow: the AIHub filters, from the first page; running still knows its total.
-  await dash(page).getByRole('combobox', { name: '工作流' }).selectOption('micro');
+  await dash(page).getByRole('combobox', { name: '工作流' }).selectOption('epic');
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 37 条');
-  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'running', bundle: 'micro', lens: 'ops' });
-  await expect(list(page).locator('tbody td[data-label="项目 · 工作流"] small')).toHaveText(Array(25).fill('micro'));
+  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'running', bundle: 'epic', lens: 'ops' });
+  await expect(list(page).locator('tbody td[data-label="项目 · 工作流"] small')).toHaveText(Array(25).fill('epic'));
   // Grouped by machine over all of them: each group's count is the whole group.
   await dash(page).getByRole('combobox', { name: '分组' }).selectOption('machine');
   await expect(list(page).locator('.dash-group th').first()).toHaveText(/^机器：\S+ · \d+ 张$/);

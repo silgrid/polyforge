@@ -60,6 +60,6 @@ func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 		wantDispatchModels(t, d, wi, dir, dispatches...)
 	}
 	finish(wi, dir, a, "fix="+a, "fix="+a, "review="+a)
-	fresh := w113NewWI(t, inst, "e2e", "host chain after reload", envelopeMicro())
+	fresh := w113NewWI(t, inst, "e2e", "host chain after reload", envelopeVehicle())
 	finish(fresh, submitModelPlan(t, d, fresh), b, "fix="+b, "review="+b)
 }

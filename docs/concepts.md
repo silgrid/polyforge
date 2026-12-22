@@ -192,10 +192,10 @@ second copy.
 ### Bundle
 
 A workflow bundle is the lane selected for an execution ticket. Among
-the shipped lanes are **develop** — the default delivery flow; **micro** —
-a small documentation change; and **epic** — one work item per epic,
-following verify-children → sync → build → review → verify → publish →
-merge → wrap. Integration, rehearsal and release are separate lanes.
+the shipped lanes are **develop** — the default delivery flow; **epic** —
+one work item per epic, following verify-children → sync → build → review →
+verify → publish → merge → wrap; **integrate** — an integration batch over
+landed work; and **release** — cutting and deploying a release.
 
 All workflows are installed locally in the workspace: the host Bundle's
 built-in lanes are seeded into the local installed set on first initialization
@@ -296,13 +296,11 @@ batch has not yet passed. Release examines the latest finished batch with
 `pf run release-object`; it must not substitute an older green batch or the
 current branch tip.
 
-### The release rehearsal lane
+### Release
 
-`rehearse` checks release readiness without publishing. Only one rehearsal
-runs per project at a time. `release` is separate: release the pinned
-commits, verify independently, deploy only verified artifacts and wrap.
-The shared AIHub ships before the host Bundle; a built-in AIHub is part of
-that Bundle. See [release](reference/release.md).
+`release` releases the pinned commits, verifies independently, deploys only
+verified artifacts and wraps. The shared AIHub ships before the host Bundle;
+a built-in AIHub is part of that Bundle. See [release](reference/release.md).
 
 ### Claim
 
@@ -377,15 +375,10 @@ message does not by itself change the ticket's state. Cancellation needs owner c
 ## Unattended mode — when a work item merges with no human in the loop
 
 When no question is asked and the merge rule holds, the work item merges
-unattended. Both develop and micro merge unattended in the normal automatic
-mode. That is the default for every delivery lane shipped here; a park that
-fires keeps a person in the loop. Human merge and publish-only settings
-change the outcome as described above.
-
-Micro has no declared checkpoint, but a step may still park the work item
-by asking the butler for help. If unsure of a conflict resolution, sync
-asks the butler to park. For an out-of-bounds change, fix narrows the work
-or parks it for the owner to re-plan on develop.
+unattended. Develop merges unattended in the normal automatic mode. That is
+the default for every delivery lane shipped here; a park that fires keeps a
+person in the loop. Human merge and publish-only settings change the outcome
+as described above.
 
 ### The "never unattended" list — settled, docs-only policy
 

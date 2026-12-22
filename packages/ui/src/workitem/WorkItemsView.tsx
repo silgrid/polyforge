@@ -92,9 +92,9 @@ const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进�
  * lane, is an epic; one without a lane is a registration ticket (登记: it runs nothing); any other is its lane, the
  * default develop being 普通. A lane of this list's own (a workspace lane) is shown by its name.
  */
-const laneTypes = new Map([['develop', '普通'], ['integrate', '集成'], ['release', '发布'], ['micro', '微改']]);
+const laneTypes = new Map([['develop', '普通'], ['integrate', '集成'], ['release', '发布']]);
 const plainType = '普通';
-const types = [plainType, 'Epic', '集成', '发布', '微改', '登记'];
+const types = [plainType, 'Epic', '集成', '发布', '登记'];
 function workType(row: WorkRow): string {
   if (row.childCount || row.bundle === 'epic') return 'Epic';
   if (!row.bundle) return '登记';

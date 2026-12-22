@@ -448,10 +448,10 @@ test('a replan of a work item on no lane that needs one is logged, nothing sched
   }
 });
 
-/** A clone of repository app in the world's workspace whose conf declares micro_path=docs/. */
+/** A clone of repository app in the world's workspace whose conf declares docs_path=docs/. */
 function appClone(w: World): void {
   mkdirSync(join(w.ws, '.repo', 'app', '.polyforge'), { recursive: true });
-  writeFileSync(join(w.ws, '.repo', 'app', '.polyforge', 'verify-scope.conf'), 'micro_path=docs/\n');
+  writeFileSync(join(w.ws, '.repo', 'app', '.polyforge', 'verify-scope.conf'), 'docs_path=docs/\n');
 }
 
 test('a ticket filed for the analysis to suggest its lane: analyzed without a lane, then waits on a person to confirm the suggestion', T, async () => {
@@ -478,17 +478,17 @@ test('a registration ticket (no lane, nothing left to the analysis) is not analy
   }
 });
 
-test('a micro ticket whose change touches code: the bound lane breaks its own fits, a question for a person', T, async () => {
-  const w = await world(body, { bundle: 'micro' });
+test('a docs-only ticket whose change touches code: the bound lane breaks its own fits, a question for a person', T, async () => {
+  const w = await world(body, { bundle: 'docs-only' });
   try {
-    writeLane(w.wf, 'micro', 'fits:\n  conf_paths: micro_path\nsteps:\n  - { id: fix, run: session, brief: work.md }\n');
+    writeLane(w.wf, 'docs-only', 'fits:\n  conf_paths: docs_path\nsteps:\n  - { id: fix, run: session, brief: work.md }\n');
     appClone(w);
     w.runner.custom = writingRunner(w, () => report({ paths: '涉及路径：app:docs/guide.md, app:src/a.ts' }));
     await w.enqueue('wi_p');
     await settled(w);
     assert.equal(w.hub.tickets.get('wi_p')!.status, 'needs_owner');
     const c = w.hub.commentsOf('wi_p')[0]!;
-    assert.ok(c.includes('[车道条件冲突] 绑定的车道 micro 不适用：app:src/a.ts 不在仓库 app 用 micro_path 声明的路径里；建议改绑 develop'), c);
+    assert.ok(c.includes('[车道条件冲突] 绑定的车道 docs-only 不适用：app:src/a.ts 不在仓库 app 用 docs_path 声明的路径里；建议改绑 develop'), c);
   } finally {
     await w.dispose();
   }
@@ -499,12 +499,12 @@ test('a workspace lane whose fits the change meets can be suggested: only the co
   try {
     mkdirSync(join(w.ws, '.polyforge', 'workflows'), { recursive: true });
     appClone(w);
-    writeLane(join(w.ws, '.polyforge', 'workflows'), 'docs-only', 'fits:\n  conf_paths: micro_path\nsteps:\n  - { id: build, run: session, brief: work.md }\n');
+    writeLane(join(w.ws, '.polyforge', 'workflows'), 'docs-only', 'fits:\n  conf_paths: docs_path\nsteps:\n  - { id: build, run: session, brief: work.md }\n');
     w.runner.custom = writingRunner(w, () => report({ paths: '涉及路径：app:docs/guide.md', lane: '建议车道：docs-only' }));
     await w.enqueue('wi_p');
     await settled(w);
     const c = w.hub.commentsOf('wi_p')[0]!;
-    assert.ok(w.runner.specs[0]!.prompt.includes('`docs-only`：') && w.runner.specs[0]!.prompt.includes('改动只落在各仓库用 micro_path 声明的路径里'), 'the workspace lane and its fits are listed');
+    assert.ok(w.runner.specs[0]!.prompt.includes('`docs-only`：') && w.runner.specs[0]!.prompt.includes('改动只落在各仓库用 docs_path 声明的路径里'), 'the workspace lane and its fits are listed');
     assert.ok(c.includes('[确认车道] 建议车道 docs-only') && !c.includes('车道条件冲突'), c);
   } finally {
     await w.dispose();

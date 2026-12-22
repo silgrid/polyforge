@@ -27,7 +27,7 @@
 # the engine-appended audit command's --npm-prod-level).
 # They are kept in file order, byte for byte
 # otherwise. Every other key (forced_full, module_root, test_glob,
-# base_setup, the selection and micro keys, report=) and every
+# base_setup, the selection and forced-full keys, report=) and every
 # comment is left out: editing them does not change the gate. The engine
 # itself, the tests and the code are not hashed — a green tag names one
 # commit, whose tree pins them.

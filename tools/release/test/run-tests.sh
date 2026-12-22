@@ -1956,7 +1956,6 @@ RKK=$RKR/tools/release
 mkdir -p "$RKK/lib/steps" "$RK/rc" "$RK/state" "$RK/artifacts/base" "$RKR/apps" "$RKR/.polyforge"
 cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$LIB/aihub-build.sh" "$LIB/release-version.mjs" "$LIB/android-source.sh" "$RKK/lib/"
 mkdir -p "$RKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$RKR/packages/contract/src/"
-cp "$KIT/../../.polyforge/rehearse.sh" "$RKR/.polyforge/"
 printf 'LAST_VERSION=0.3.0-dev.89\n' > "$RK/state/last-release.env"
 echo base > "$RK/artifacts/base/b"
 for s in $(plan_for full) handoff; do
@@ -2013,86 +2012,6 @@ ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 秒内等不到发布锁 → 拒绝�
 exec 8>&-
 RK_RC=$(RELEASE_RUN_LOCK_WAIT=x rk_run lockx)
 ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 不是秒数 → 拒绝' bash -c '[[ $1 != 0 ]] && grep -q "要是秒数" "$2/lockx.out"' _ "$RK_RC" "$RK"
-# .polyforge/rehearse.sh on the fake repo: its worktree, the fragments a release assembles, the result and exit code.
-mkdir -p "$RK/bin" "$RK/work"
-printf '#!/bin/sh\n[ "$*" = "run ./tools/fragments assemble" ] || exit 2\ncat docs/upgrade.d/*.md >> docs/upgrade.md && rm -r docs/upgrade.d\n' > "$RK/bin/go"
-chmod +x "$RK/bin/go"
-rk_reh() {   # rk_reh NAME ARGS...: the fake repo's .polyforge/rehearse.sh; result RK/NAME.json, stdout+stderr RK/NAME.log, rc echoed
-  "${rk_env[@]}" PATH="$RK/bin:$PATH" PF_REHEARSAL_WORK="$RK/work" RELEASE_SESSIONS="$RK/rs" RELEASE_RAW="$RK/rr" \
-    bash "$RKR/.polyforge/rehearse.sh" --out "$RK/$1.json" "${@:2}" > "$RK/$1.log" 2>&1
-  echo $?
-}
-RK_C1=$(git -C "$RKR" rev-parse HEAD)
-RK_RC=$(rk_reh green)
-ok 'rehearse.sh：全部通过 → 0，结果 green、记下提交与版本、每项 pass，临时 worktree 已删' bash -c '
-  [[ $1 == 0 ]] && jq -e --arg c "$3" ".status == \"green\" and .commit == \$c and .assembled_commit == \$c and .version == \"0.3.0-dev.90\"
-    and ([.checks[] | select(.status != \"pass\")] | length == 0) and ([.checks[].name] | index(\"rehearse\") != null)
-    and ([.checks[].name] | index(\"verify:test-unit\") != null)" "$2/green.json" > /dev/null &&
-  [[ $(git -C "$2/repo" worktree list | wc -l) == 1 && -z $(ls -A "$2/work") ]]' _ "$RK_RC" "$RK" "$RK_C1"
-ok 'rehearse.sh：运行目录只留步骤表、运行上下文、冻结的提交（构建产物删掉），日志留着' bash -c '
-  w=$(jq -r .run_dir "$1/green.json"); [[ $(ls "$w" | paste -sd " ") == "release.env source-commit.txt steps.tsv" ]] &&
-  [[ -f $(jq -r .log_dir "$1/green.json")/rehearse-kit.out ]]' _ "$RK"
-mkdir -p "$RKR/docs/upgrade.d" && echo head > "$RKR/docs/upgrade.md" && echo frag > "$RKR/docs/upgrade.d/1.md"
-printf 'doc=docs/upgrade.md docs/upgrade.d\n' > "$RKR/.polyforge/fragments.conf"
-rk_git add -A && rk_git commit -qm fragments
-RK_C2=$(git -C "$RKR" rev-parse HEAD)
-RK_RC=$(rk_reh frag)
-ok 'rehearse.sh：有等待拼接的片段 → 在 worktree 里拼接并提交（不推送），冻结的是拼接后的提交' bash -c '
-  [[ $1 == 0 ]] && a=$(jq -r .assembled_commit "$2/frag.json") && [[ $(jq -r .commit "$2/frag.json") == "$3" && $a != "$3" ]] &&
-  [[ $(cat "$(jq -r .run_dir "$2/frag.json")/source-commit.txt") == "$a" ]] && [[ $(git -C "$2/repo" rev-parse HEAD) == "$3" ]]' _ "$RK_RC" "$RK" "$RK_C2"
-echo 1 > "$RK/rc/host-smoke"
-RK_RC=$(rk_reh red)
-ok 'rehearse.sh：一项检查失败 → 1，结果 red，列出失败的检查' bash -c '
-  [[ $1 == 1 ]] && jq -e ".status == \"red\" and ([.checks[] | select(.status == \"fail\") | .name] == [\"host-smoke\"])" "$2/red.json" > /dev/null' _ "$RK_RC" "$RK"
-echo 1 > "$RK/rc/verify"; echo 1 > "$RK/rc/verify-unit"
-RK_RC=$(rk_reh vred)
-ok 'rehearse.sh：verify 的子项失败 → red，结果里有 verify:<子项>' bash -c '
-  [[ $1 == 1 ]] && jq -e "[.checks[] | select(.status == \"fail\") | .name] == [\"verify\", \"verify:test-unit\"]" "$2/vred.json" > /dev/null' _ "$RK_RC" "$RK"
-rm -f "$RK/rc/verify" "$RK/rc/verify-unit"
-RK_RC=$(rk_reh rerun --rerun verify)
-ok 'rehearse.sh --rerun verify：跑到 verify 为止，只报 verify（后面失败的 host-smoke 没跑到）→ green' bash -c '
-  [[ $1 == 0 ]] && jq -e "[.checks[].name] == [\"verify\"] and .status == \"green\"" "$2/rerun.json" > /dev/null' _ "$RK_RC" "$RK"
-RK_RC=$(rk_reh rerunbad --rerun publish-vm)
-ok 'rehearse.sh --rerun 演练计划以外的检查 → 2' test "$RK_RC" = 2
-rm -f "$RK/rc/"*
-echo 1 > "$RK/rc/preflight"
-RK_RC=$(rk_reh env)
-ok 'rehearse.sh：preflight 失败（环境）→ 2，结果 error' bash -c '[[ $1 == 2 ]] && jq -e ".status == \"error\"" "$2/env.json" > /dev/null' _ "$RK_RC" "$RK"
-rm -f "$RK/rc/"*
-RK_RC=$(rk_reh nocommit --commit no-such-ref)
-ok 'rehearse.sh：提交不存在 → 2，结果 error 并写明原因' bash -c '[[ $1 == 2 ]] && jq -e ".status == \"error\" and (.reason | test(\"no-such-ref\"))" "$2/nocommit.json" > /dev/null' _ "$RK_RC" "$RK"
-# unmatched_release_paths ROOT: the release_paths globs of ROOT's rehearsal.json no tracked file matches. A glob inside a
-# fragment directory .polyforge/fragments.conf declares (doc=<file> <dir>) is exempt: a release assembles the fragments
-# into their file and empties the directory, and the glob must hold on both sides of that.
-unmatched_release_paths() {
-  local root=$1 g dirs=() line rest
-  while IFS= read -r line; do
-    [[ $line == doc=* ]] || continue
-    read -r _ rest <<< "${line#doc=}"
-    [[ -n $rest ]] && dirs+=("${rest%/}/")
-  done < <(cat "$root/.polyforge/fragments.conf" 2> /dev/null)
-  while IFS= read -r g; do
-    [[ -n $(git -C "$root" ls-files -- ":(glob)$g") ]] && continue
-    local exempt=0 d
-    for d in "${dirs[@]}"; do [[ $g == "$d"* ]] && exempt=1; done
-    (( exempt )) || echo "$g"
-  done < <(jq -r ".release_paths[]" "$root/.polyforge/rehearsal.json")
-}
-RP=$T/release-paths
-mkdir -p "$RP/.polyforge" "$RP/tools" && git -C "$RP" init -q && echo x > "$RP/tools/a.sh"
-printf 'doc=docs/upgrade.md docs/upgrade.d\n' > "$RP/.polyforge/fragments.conf"
-printf '{"release_paths": ["tools/**", "docs/upgrade.d/**", "gone/**"]}\n' > "$RP/.polyforge/rehearsal.json"
-git -C "$RP" add -A
-eq 'release_paths：片段目录拼接后为空也不算没匹配（fragments.conf 声明的目录），别的空 glob 照报' 'gone/**' unmatched_release_paths "$RP"
-rehearsal_json_ok() {   # rehearsal_json_ok ROOT: ROOT's rehearsal.json names the procedure, the kit and real paths
-  local f=$1/.polyforge/rehearsal.json left
-  jq -e '.contract == 1 and .run.command == ["bash", ".polyforge/rehearse.sh"] and .rerun.command[1] == ".polyforge/rehearse.sh"
-    and (.release_paths | index("tools/release/**") != null and index(".polyforge/rehearse.sh") != null)
-    and (.daily_after | test("^[0-2][0-9]:[0-5][0-9]$"))' "$f" > /dev/null || return 1
-  left=$(unmatched_release_paths "$1")
-  [[ -z $left ]] || { echo "没有文件匹配：$left"; return 1; }
-}
-ok '.polyforge/rehearsal.json：契约 1，命令是 rehearse.sh，每条 release_paths 都匹配到仓库里的文件（片段目录除外），发布工具与 rehearse.sh 在内' rehearsal_json_ok "$KIT/../.."
 # The smokes' own keep-going: lib/smoke/keepgoing.mjs (ui-check)
 ok 'keepgoing.mjs：SMOKE_KEEP_GOING=1 时失败的段记下，后面的段照跑，最后一次报全部' node --input-type=module -e '
   const { checklist } = await import(process.argv[1]);

@@ -156,16 +156,6 @@ export interface BatchChoice {
   closed_at: string;
 }
 
-export interface RehearsalChoice {
-  /** false: the branch carries no rehearsal record, so the project does not rehearse and nothing is required */
-  required: boolean;
-  ok: boolean;
-  code: string;
-  reason: string;
-  rehearsal: string;
-  closed_at: string;
-}
-
 export interface GateItem {
   id: '1' | '2' | '3' | '4' | '5';
   ok: boolean;
@@ -179,8 +169,6 @@ export interface GateResult {
   /** The milestone tickets not yet terminal: the ones that hold the release back. */
   blockers: string[];
   batch: BatchChoice;
-  /** Judged only when the batch is: the latest rehearsal against the batch's pins. */
-  rehearsal: RehearsalChoice | null;
   /** The gate found the milestone finished: the moment freezing starts when not frozen yet. */
   milestoneFinished: boolean;
 }
@@ -193,6 +181,5 @@ export function renderGateSection(r: GateResult, at: string): string {
     for (const d of it.details) lines.push(`  - ${d}`);
   }
   if (r.batch.ok) lines.push('', `发版对象：批次 ${r.batch.batch}（${r.batch.result}，${r.batch.closed_at}）。`);
-  if (r.rehearsal?.ok) lines.push(r.rehearsal.required ? `演练：${r.rehearsal.rehearsal}（green，${r.rehearsal.closed_at}）覆盖发版提交。` : `演练：${r.rehearsal.reason}。`);
   return lines.join('\n');
 }

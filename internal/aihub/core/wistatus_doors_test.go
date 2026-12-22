@@ -107,7 +107,7 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	}
 	// a stale move takes the binding and the body down with it
 	_, err = env.WIs.Patch(id, map[string]json.RawMessage{
-		"bundle_name": json.RawMessage(`"micro"`),
+		"bundle_name": json.RawMessage(`"epic"`),
 		"content":     json.RawMessage(`"lost"`),
 		"transition":  json.RawMessage(`{"from":"needs_owner","to":"ready"}`),
 	}, env.UserID)

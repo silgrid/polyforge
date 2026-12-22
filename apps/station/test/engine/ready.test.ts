@@ -32,12 +32,12 @@ test('ready filing uses the routed project, declared lanes and primary machine w
   }
   assert.equal((await engine.router.dispatch({ method: 'GET', path: '/status' }, actor)).status, 403);
   assert.match(Buffer.from((await create({})).body).toString(), /files ready no lane: no repository of demo declares ready_lanes=/);
-  await writeFile(join(conf, 'butler.conf'), 'ready_lanes=integrate,rehearse\n');
+  await writeFile(join(conf, 'butler.conf'), 'ready_lanes=integrate\n');
   assert.equal((await create({ project: 'other' })).status, 403);
   assert.equal((await create({ source: 'ai' })).status, 403);
   assert.equal((await create({}, { kind: 'user', profile: 'default' })).status, 403);
   assert.match(JSON.parse(Buffer.from((await create({ idempotency_key: '  ' })).body).toString()).detail, /with --idem <key>/);
-  assert.match(Buffer.from((await create({ bundle_name: 'develop' })).body).toString(), /files ready only on integrate, rehearse/);
+  assert.match(Buffer.from((await create({ bundle_name: 'develop' })).body).toString(), /files ready only on integrate/);
   primary = 'm-other';
   assert.match(JSON.parse(Buffer.from((await create({})).body).toString()).detail, /this host \(m-here\) is not the primary host of owner \(m-other\)/);
   primary = '';

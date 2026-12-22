@@ -121,10 +121,8 @@ Research, experiments and feasibility checks happen in the session before
 submitting; only their conclusion goes into the ticket — the claimed build
 plans and implements, it does not investigate.
 
-Re-check the lane while grilling: `micro` only for a pure text change inside
-the paths every touched repository declares with `micro_path`; a change to
-code or tests goes to `develop` (re-bind a ticket in preparation with `pf file edit
-<id> --bundle develop`).
+Re-check the lane while grilling: a change to code or tests goes to `develop`
+(re-bind a ticket in preparation with `pf file edit <id> --bundle develop`).
 
 `pf submit` refuses an execution ticket with no criterion when its lane
 requires acceptance (exit 1, nothing is claimed): the lane's steps need a
@@ -234,7 +232,7 @@ such a ticket with a plain `pf submit` (polyforge#47).
   is project-independent):
   1. the requirement is **very clear** — the "Acceptance at creation"
      definition of `verbs/file.md`;
-  2. the Down-lane check's `expected diff size` is small (`verbs/file.md`);
+  2. the `Size and risk` section's `expected diff size` is small (`verbs/file.md`);
   3. its `lane risk surface` is low;
   4. the work is not on `docs/concepts.md`'s "never unattended" list.
 

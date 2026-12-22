@@ -32,7 +32,7 @@ func TestSummarizeKeyValidates(t *testing.T) {
 
 	claim := func(goal string) {
 		t.Helper()
-		actions := envelopeMicro()
+		actions := envelopeVehicle()
 		actions[0]["ms"] = 45000
 		wi := inst.newWI(t, goal, actions, nil)
 		t.Cleanup(func() { killOrphans(wi) })
@@ -57,7 +57,7 @@ func TestSummarizeKeyValidates(t *testing.T) {
 	}
 	setFixtureProject(t, d, stepModels("w224nope", "pi:e2e-good"))
 	docOut, _ = w113Pf(t, inst, w113Env{config: cfgPath}, "doctor")
-	if !strings.Contains(docOut, "project.e2e.workflows.micro.step.w224nope") || !strings.Contains(docOut, "stale key") {
+	if !strings.Contains(docOut, "project.e2e.workflows."+vehicleLane+".step.w224nope") || !strings.Contains(docOut, "stale key") {
 		t.Fatalf("the doctor does not warn about the stale per-step id: %s", docOut)
 	}
 }

@@ -83,15 +83,15 @@ func w426QueueRow(t *testing.T, out, wi string) map[string]any {
 
 // TestTerminalWorkItemOnRemovedBundleStillDisplays: a work item that
 // ran to its end on a bundle the next release does not install (it ran on
-// micro, then the daemon restarts on a tree without micro — the shape of
-// any lane removal), canceled work items bound to the four lanes
-// removed and to a name no release ever installed, and a
-// control on the installed develop bundle all display through file show,
-// the JSON queue and watch --once, the same way; a queued one on a removed
-// bundle is refused at submit, naming it.
+// the vehicle fixture lane, then the daemon restarts on a tree without it —
+// the shape of any lane removal), canceled work items bound to removed
+// lanes and to a name no release ever installed, and a control on the
+// installed develop bundle all display through file show, the JSON queue
+// and watch --once, the same way; a queued one on a removed bundle is
+// refused at submit, naming it and the re-bind command, and stays ready.
 func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
-	ran := inst.newWI(t, "w426: ran on a lane the next release removes", envelopeMicro(), nil)
+	ran := inst.newWI(t, "w426: ran on a lane the next release removes", envelopeVehicle(), nil)
 	prepareSessionPlan(t, inst, ran)
 	d := newSessionDaemon(t, inst)
 	d.start()
@@ -108,6 +108,11 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	for _, gone := range []string{vehicleLane, "autopilot", "bug-fix", "chore", "feature-full"} {
 		if _, err := os.Stat(filepath.Join(inst.workflowsPath(), gone, "LANE.md")); !os.IsNotExist(err) {
 			t.Fatalf("the restarted daemon must not install %s (stat: %v)", gone, err)
+		}
+	}
+	for _, name := range listedLanes(t, d2) {
+		if name == vehicleLane {
+			t.Fatalf("the workspace manifest still lists %s after the package removed it", vehicleLane)
 		}
 	}
 
@@ -149,21 +154,37 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	}
 
 	// only a claim needs the installed bundle: a queued work item on a
-	// removed one is refused at submit, naming the bundle, and stays queued
+	// removed one is refused at submit, naming the bundle and the re-bind
+	// command, and stays queued; the vehicle lane's ready ticket proves the
+	// manifest really dropped it
 	queued := w426NewWI(t, inst, "w426: queued on a removed lane", "feature-full")
-	stdout, stderr, code := w426Pf(t, inst, d2, "submit", queued)
-	if code == 0 || !strings.Contains(stdout+stderr, "WFC-123 the work item's lane feature-full is not in this daemon's lane set") {
-		t.Errorf("submit of a work item on a removed bundle: exit %d, want a refusal naming the bundle:\nstdout %s\nstderr %s", code, stdout, stderr)
-	}
-	if st := inst.wiStatus(t, queued); st != "ready" {
-		t.Fatalf("a refused submit must leave the work item queued, got %q", st)
+	vehicleReady := w426NewWI(t, inst, "w426: queued on the removed vehicle lane", vehicleLane)
+	for _, tc := range []struct{ wi, lane string }{{queued, "feature-full"}, {vehicleReady, vehicleLane}} {
+		stdout, stderr, code := w426Pf(t, inst, d2, "submit", tc.wi)
+		combined := stdout + stderr
+		if code == 0 || !strings.Contains(combined, "WFC-123 the work item's lane "+tc.lane+" is not in this daemon's lane set") || !strings.Contains(combined, "pf file edit") || !strings.Contains(combined, "re-bind") {
+			t.Errorf("submit of a work item on a removed bundle %s: exit %d, want a refusal naming the bundle and the re-bind command:\nstdout %s\nstderr %s", tc.lane, code, stdout, stderr)
+		}
+		if st := inst.wiStatus(t, tc.wi); st != "ready" {
+			t.Fatalf("a refused submit must leave the work item ready, got %q for %s", st, tc.wi)
+		}
 	}
 	var missing struct {
 		Rows []struct{ ID, Bundle, Code string } `json:"lanes_missing"`
 	}
 	out := w113PfWant(t, inst, 0, w113Env{config: d2.configPath(), socket: d2.sock, json: true}, "queue")
-	if err := json.Unmarshal([]byte(out), &missing); err != nil || len(missing.Rows) != 1 || missing.Rows[0].ID != queued || missing.Rows[0].Bundle != "feature-full" || missing.Rows[0].Code != "WFC-123" {
-		t.Errorf("missing-lane rows for %s: %+v (%v)", queued, missing.Rows, err)
+	found := map[string]bool{}
+	if err := json.Unmarshal([]byte(out), &missing); err != nil || len(missing.Rows) != 2 {
+		t.Errorf("missing-lane rows: %+v (%v)", missing.Rows, err)
+	} else {
+		for _, row := range missing.Rows {
+			if row.Code == "WFC-123" && ((row.ID == queued && row.Bundle == "feature-full") || (row.ID == vehicleReady && row.Bundle == vehicleLane)) {
+				found[row.ID] = true
+			}
+		}
+		if !found[queued] || !found[vehicleReady] {
+			t.Errorf("missing-lane rows for %s and %s: %+v", queued, vehicleReady, missing.Rows)
+		}
 	}
 	if out, _, code := w426Pf(t, inst, d2, "queue", "--project", v1Project); code != 0 || !strings.Contains(out, "WFC-123: ") || !strings.Contains(out, wiSlug(t, inst, queued)+" (lane feature-full)") {
 		t.Fatalf("pf queue does not list the item on the missing lane under its table: exit %d\n%s", code, out)

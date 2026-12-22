@@ -41,7 +41,7 @@ async function fixture(t) {
   const output = join(root, 'out');
   await mkdir(join(workflows, '_butler'), { recursive: true });
   for (const part of ['common', 'project', 'ticket']) await writeFile(join(workflows, '_butler', `${part}.md`), `book ${part}`);
-  await mkdir(join(workflows, 'micro'), { recursive: true });
+  await mkdir(join(workflows, 'sample'), { recursive: true });
   await mkdir(join(skill, 'hooks'), { recursive: true });
   await mkdir(formatSkill, { recursive: true });
   const authoring = join(artifact, 'skills', 'lane-authoring');
@@ -63,8 +63,8 @@ async function fixture(t) {
   await writeFile(join(tailscale, 'LICENSE'), 'Tailscale license\n');
   const aihub = Buffer.from('aihub\n');
   await writeFile(join(artifact, 'aihub'), aihub, { mode: 0o600 });
-  await writeFile(join(workflows, 'micro', 'LANE.md'), 'name: micro\n');
-  await writeFile(join(workflows, 'micro', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
+  await writeFile(join(workflows, 'sample', 'LANE.md'), 'name: sample\n');
+  await writeFile(join(workflows, 'sample', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
   await mkdir(join(workflows, '_shared', 'scripts'), { recursive: true });
   await writeFile(join(workflows, '_shared', 'scripts', 'step.py'), 'print()\n', { mode: 0o755 });
   await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\ndescription: fixture\n---\n');
@@ -138,7 +138,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), []);
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')), []);
   assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_butler/common.md', 'workflows/_butler/project.md',
-    'workflows/_butler/ticket.md', 'workflows/_shared/scripts/step.py', 'workflows/micro/LANE.md', 'workflows/micro/run.sh']);
+    'workflows/_butler/ticket.md', 'workflows/_shared/scripts/step.py', 'workflows/sample/LANE.md', 'workflows/sample/run.sh']);
   assert.deepEqual(names.filter(name => name.startsWith('web/')).sort(), ['web/assets/index-test.js', 'web/index.html']);
   assert.deepEqual(names.filter(name => name.startsWith('bin/')).sort(), ['bin/pf', 'bin/pf.mjs']);
   assert.deepEqual(names.filter(name => name.startsWith('runtime/')).sort(), ['runtime/LICENSE', 'runtime/bin/node']);
@@ -150,7 +150,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   assert.equal((await stat(join(extracted, AIHUB_ENTRY))).mode & 0o111, 0o111);
   assert.deepEqual(await readFile(join(extracted, AIHUB_ENTRY)), aihub);
   assert.equal((await stat(join(extracted, 'workflows', '_shared', 'scripts', 'step.py'))).mode & 0o100, 0o100);
-  assert.equal((await stat(join(extracted, 'workflows', 'micro', 'run.sh'))).mode & 0o100, 0o100);
+  assert.equal((await stat(join(extracted, 'workflows', 'sample', 'run.sh'))).mode & 0o100, 0o100);
   assert.equal((await stat(join(extracted, 'station', 'skills', 'polyforge', 'hooks', 'claude-session-start.sh'))).mode & 0o100, 0o100);
   assert.equal(await readFile(join(extracted, 'bin', 'pf'), 'utf8'), PF_WRAPPER);
   assert.deepEqual(await readFile(join(extracted, 'bin', 'pf.mjs')), pf);
@@ -170,7 +170,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   for (const dir of ['ws', 'web', 'config']) await mkdir(join(home, dir), { recursive: true });
   await writeFile(join(home, 'web', 'index.html'), '<p>fixture</p>\n');
   const station = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', join(extracted, 'station', 'station.mjs'),
-    // The repository's own lanes: the fixture's micro lane is no lane under workflow contract 1, and an engine refuses it.
+    // The repository's own lanes: the fixture's sample lane is no lane under workflow contract 1, and an engine refuses it.
     '--config', join(home, 'config', 'config.toml'), '--data-dir', join(home, 'data'), '--workflows-dir', repoWorkflows], {
     cwd: join(extracted, 'station'), stdio: ['ignore', 'ignore', 'pipe'],
     env: { PATH: process.env.PATH, HOME: home, PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: `http://127.0.0.1:${port}`,
@@ -244,11 +244,11 @@ test('a pf artifact without the shared workflows tree packs nothing: its lanes w
 
 test('rejects incomplete web builds and workflow symlinks', async t => {
   const { root, workflows, web, run } = await fixture(t);
-  await symlink(join(web, 'index.html'), join(workflows, 'micro', 'linked.html'));
+  await symlink(join(web, 'index.html'), join(workflows, 'sample', 'linked.html'));
   let result = run();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Expected a regular file: .*linked\.html/);
-  await rm(join(workflows, 'micro', 'linked.html'));
+  await rm(join(workflows, 'sample', 'linked.html'));
 
   await mkdir(join(root, 'incomplete', 'assets'), { recursive: true });
   await writeFile(join(root, 'incomplete', 'index.html'), '<div id="root"></div>');

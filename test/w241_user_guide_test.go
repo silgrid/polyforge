@@ -238,8 +238,7 @@ func TestUserGuideChatPathPrimary(t *testing.T) {
 // delivered, explicitly labeled composed/illustrative (never a
 // transcript of a real run), walking the develop lane end to end
 // (build → review → verification → publish → merge) with real command
-// shapes, plus a sidebar naming what the micro lane trims. (It walked the
-// autopilot lane until removed it.)
+// shapes. (It walked the autopilot lane until removed it.)
 func TestUserGuideWorkedExampleDevelop(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	if !regexp.MustCompile(`(?i)\b(composed|illustrative)\b`).MatchString(norm) {
@@ -267,9 +266,6 @@ func TestUserGuideWorkedExampleDevelop(t *testing.T) {
 			t.Fatalf("the worked example follows the develop lane end to end — build → review → verification → publish → merge; no %s after byte %d of the worked example section", step.label, at)
 		}
 		at += m[1]
-	}
-	if !regexp.MustCompile(`(?i)\bmicro\b`).MatchString(sec) {
-		t.Fatalf("the worked example's sidebar names what the micro lane trims (no verification step); the worked example never names micro")
 	}
 }
 

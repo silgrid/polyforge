@@ -269,8 +269,8 @@ commit lands a change. **Rebase and merge** and **Squash and merge** fail
 the verified second-parent check. A confirmed human merge, like an automatic
 one, is `landed` and enters the next integration batch. With
 `workflows.develop.step.merge.skip = true` the butler goes from publish to wrap. The result
-is `published`; an open PR never enters an integration batch. For micro
-and other lanes, consult the frozen lane's instructions and step IDs.
+is `published`; an open PR never enters an integration batch. For other
+lanes, consult the frozen lane's instructions and step IDs.
 See [merge policy](workflow-contract.md#merge-policy).
 
 ### Independent settings
@@ -393,7 +393,7 @@ with `pf step run`. A declaration alone is not evidence of execution.
 | `report` | `<name>\|junit\|<path>` | Repository convention for a check report. |
 | `rerun` | `<name>\|<template>` | Repository convention for rerunning a check. |
 | `heavy` | `<name>` | Mark a named command heavy; run it with `pf step run --heavy`. |
-| `host_requires` | `<name>\|<probe>\|<hint>` | Repeatable: a host prerequisite of the repository's commands — a declaration only, bound to no command, changing no tier or micro-lane selection (a command missing it still fails). Split at the first two `\|`: `<name>` has the `check` name shape, `<probe>` is a bash command that exits 0 when the host has the prerequisite (it cannot contain `\|`), `<hint>` is the rest of the line, kept verbatim — the install instruction. Fewer fields, a bad name, a blank probe or hint, or a probe beginning with `$(` or a backtick is diagnosed and dropped; the first one per name wins. Echoed as `host_requires: [{name, probe, hint}]` (file order), only when one is accepted. |
+| `host_requires` | `<name>\|<probe>\|<hint>` | Repeatable: a host prerequisite of the repository's commands — a declaration only, bound to no command, changing no tier or lane selection (a command missing it still fails). Split at the first two `\|`: `<name>` has the `check` name shape, `<probe>` is a bash command that exits 0 when the host has the prerequisite (it cannot contain `\|`), `<hint>` is the rest of the line, kept verbatim — the install instruction. Fewer fields, a bad name, a blank probe or hint, or a probe beginning with `$(` or a backtick is diagnosed and dropped; the first one per name wins. Echoed as `host_requires: [{name, probe, hint}]` (file order), only when one is accepted. |
 | `forced_full` | glob | Repeatable: a changed path matching it forces the full tier — except on the light tier (`--tier light`, the develop lane's verification), where it forces nothing. |
 | `module_root` | path | Repeatable: the Go spanning roots (a diff spanning two forces the full tier, except on the light tier). |
 | `exclude` | glob | Repeatable: a path the full-tier triggers ignore; a matching file is never a carries suite, and a changed matching path never forces full. |
@@ -411,8 +411,6 @@ with `pf step run`. A declaration alone is not evidence of execution.
 | `release_check` | `<name>\|<glob>[,<glob>…]\|<command>` | Repeatable: a check the repository otherwise runs only for a release, registered by the paths that reach it. A changed path an `exclude=` match has not removed that matches one of its globs adds `<command>` to a scoped report (the light tier included) once, named `<name>`, phase `scoped`, source `release`, after the `scoped_command` lines; This is a scoped check; the release kit also checks its declared inputs. `<name>` has the `check` name shape and no conf command shares it, so `check_requires_env`, `check_requires_cmd` and `check_timeout` bind to it. It runs on the host in the repository checkout, not wrapped in the verification container; a plan with no container command adds no image build. `check_capability` binds it to host capabilities: the planner probes the selected checks' capabilities, leaves a check missing any out of `commands`, and lists it in `deferred` (`{name, repo, missing}`) instead of marking it red; a check whose capabilities are met runs and is red when it fails. A malformed or repeated declaration is diagnosed, naming the line, and fails the conf closed. |
 | `env_umask` | octal umask | Repository convention for the verification environment. |
 | `env_tool` | `<name>[ <name>…]` | Tool name to record when comparing environments. |
-| `micro_path` | path pattern | Repeatable: a repository-relative path the `micro` lane may change. Declaring at least one is the repository's micro opt-in; a repository that declares none is refused by that lane. An absolute, `./`-prefixed, blank or `..`-escaping value is diagnosed and contributes nothing. Echoed as `micro_paths` (see the micro paragraph below). |
-| `micro_check` | command | Repeatable, ordered: an extra micro-lane evidence command run by the session after the fast phase. |
 | `component` | `<name>\|<path>[,<path>…]` | Named component and repository paths for analysis. |
 | `epic_components` | positive integer | Component threshold; the pre-submit analysis no longer reads it. The owner-confirmed split's filing steps are the routing skill's file verb's. |
 | `epic_units` | positive integer | Unit-count threshold; not an automatic split. |
@@ -427,6 +425,11 @@ with `pf step run`. A declaration alone is not evidence of execution.
 For each `component`, `epic_components`, `epic_units` or `epic_files`
 declaration, the verification planner accepts the line without the unknown-key diagnostic.
 These keys do not select verification commands.
+
+A custom key named by a lane's `fits.conf_paths` (for example `docs_path`)
+still works for lane selection, but the verification planner reports
+`conf ignores unknown key <key>` for it and continues with the remaining
+declarations.
 
 Repository conventions for component grouping, base setup and review do not
 add steps or transition rules to the format 1 header. A component match uses

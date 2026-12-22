@@ -26,26 +26,18 @@ it" of an existing work item → `verbs/submit.md`.
    Answer both; do not file on prose alone. A lane runs the verification
    its steps declare; a work item chooses no tier.
    - **Lane + reason** — the chosen `--bundle` and one line why; the owner may
-     veto or re-route. Apply the filing skill's `Down-lane check` first — judge
-     `expected diff size` and `lane risk surface`; with `develop` the default, a
-     small, low-risk pure text ticket whose every touched repository declares
-     `micro_path=` covering its paths may go to `micro`, but it
-     never down-lanes onto a lane whose step table carries no step for the
-     acceptance criteria. Shipped lanes: `develop` — **the default** for
+     veto or re-route. Apply the filing skill's `Size and risk` section first —
+     judge `expected diff size` and `lane risk surface`, and use
+     `--suggest-lane` when the project carries lanes of its own or the axes do
+     not settle it. Never choose a lane whose step table carries no step for the acceptance criteria.
+     Shipped lanes: `develop` — **the default** for
      development work (build → review → verification → publish: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before
      its implementation and reviews itself; review blocks only on its five classes;
-     a ticket without `## Acceptance` stops at build for the owner's list) — and
-     `micro` (a pure text change — docs or locale message text, no code,
-     config, generated file, test or behavior change — inside the paths every
-     touched repository declares with `micro_path=` in its own
-     `.polyforge/verify-scope.conf`: fix → review → sync → evidence → publish
-     → merge, no verification step, the ticket body as its spec; never for a repository without that
-     declaration nor for work on the "never unattended" list, and a criterion
-     only a full bar, an e2e scenario or a verification step carries makes the
-     ticket ineligible for it).
-     `release` is the separate release lane — see the lane table in
-     `verbs/file.md`. Every delivery lane can merge unattended, so
+     a ticket without `## Acceptance` stops at build for the owner's list); `integrate`
+     and `release` are in the lane table (`verbs/file.md`), and `epic` is bound
+     only after the owner confirms splitting the work into children.
+     Every delivery lane can merge unattended, so
      work on `docs/concepts.md`'s "never unattended" list is filed `develop` with
      the content line `confirm_plan: true` (build stops for the owner after its
      plan; the butler requires the owner's reply before proceeding). A project may carry its own

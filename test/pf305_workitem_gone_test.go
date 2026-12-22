@@ -95,7 +95,7 @@ func (r *goneRig) watchShowsGone(t *testing.T) {
 // slotFrees files a second work item on the restored store and checks the Cell's one slot takes it to its end.
 func (r *goneRig) slotFrees(t *testing.T) {
 	t.Helper()
-	wi2 := w348SessionWI(t, r.alpha, "next job", envelopeMicro())
+	wi2 := w348SessionWI(t, r.alpha, "next job", envelopeVehicle())
 	if out, code := r.h.pf("", "--profile", "alpha", "submit", wi2); code != 0 {
 		t.Fatalf("submit the next job: exit %d (%q)", code, out)
 	}

@@ -692,7 +692,7 @@ func pfAs(t *testing.T, d *v1Daemon, args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
-func TestButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
+func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
 	inst := newV1Install(t)
 	inst.newWI(t, "wake for filing", nil, nil)
 	h := newButlerHost(t, inst, butlerChains["pi"], false)
@@ -701,7 +701,7 @@ func TestButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 	if err := os.MkdirAll(conf, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(conf, "butler.conf"), []byte("ready_lanes=integrate,rehearse\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(conf, "butler.conf"), []byte("ready_lanes=integrate\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(h.control, "filing"), nil, 0600); err != nil {
@@ -759,11 +759,10 @@ func TestButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 	t.Run("ready lanes", func(t *testing.T) {
 		batch := created(t, "--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
 		again := created(t, "--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
-		rehearsal := created(t, "--bundle", "rehearse", "--goal", "pf479: a rehearsal", "--ready", "--idem", "butler:rehearse:r1")
 		if again["id"] != batch["id"] {
 			t.Fatalf("the same key filed a second batch: %v, %v", batch["id"], again["id"])
 		}
-		for _, item := range []map[string]any{batch, rehearsal} {
+		for _, item := range []map[string]any{batch} {
 			got := read(t, fmt.Sprint(item["id"]))
 			if got["status"] != "ready" || got["source"] != "butler" {
 				t.Fatalf("the butler's %v: status %v source %v, want ready, butler", got["bundle_name"], got["status"], got["source"])
@@ -773,7 +772,7 @@ func TestButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
 
 	// any other lane: not ready, and its draft waits for a person's approval as an agent's does
 	code, _, errText := butler(t, "file", "create", "--project", v1Project, "--bundle", "develop", "--goal", "pf479: a change", "--ready", "--idem", "butler:develop:x")
-	if code == 0 || !strings.Contains(errText, "files ready only on integrate, rehearse") {
+	if code == 0 || !strings.Contains(errText, "files ready only on integrate") {
 		t.Errorf("a ready develop ticket from the butler: exit %d %s", code, errText)
 	}
 	change := created(t, "--bundle", "develop", "--goal", "pf479: a change the butler proposes", "--content", v1AcceptanceContent)

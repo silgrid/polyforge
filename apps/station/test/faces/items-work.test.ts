@@ -1386,12 +1386,12 @@ test('a work item filed for the analysis to suggest its lane: no lane, the attrs
   }
 
   const waiting = { ...row, status: 'needs_owner', bundle_name: null, attrs: { prep_lane: 'suggest' }, updated_at: at,
-    content: '## 验收\n\n- AC1 x\n\n## 分析\n\n### 9. 建议车道\n\n建议车道：micro\n\n只改文档\n' };
+    content: '## 验收\n\n- AC1 x\n\n## 分析\n\n### 9. 建议车道\n\n建议车道：epic\n\n只改文档\n' };
   await f.replies({ 'file show': { json: waiting }, door: { json: { ...waiting, status: 'ready', bundle_name: 'develop' } } });
   const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
   assert.equal(detail.status, 200);
   assert.equal(detail.body.item.suggestLane, true);
-  assert.equal(detail.body.item.suggestedLane, 'micro');
+  assert.equal(detail.body.item.suggestedLane, 'epic');
   f.station.reset();
   const confirmed = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', bundle: 'develop' } });
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
@@ -1431,7 +1431,6 @@ test('confirming a version ticket is the release confirmation: the gate judged a
     'list/v2': { json: { items: [version, ...milestone], next_cursor: '' } },
     'list/integration_batch.branch:main': { json: { items: [batch], next_cursor: '' } },
     'list/known_red.branch:main': { json: { items: [], next_cursor: '' } },
-    'list/rehearsal.branch:main': { json: { items: [], next_cursor: '' } },
     notes: { json: { notes: [], tickets: [] } },
     door: { json: { ...version, status: 'ready', bundle_name: 'release' } },
   });
