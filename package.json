@@ -10,7 +10,8 @@
     "skills": [
       "./skills/polyforge",
       "./skills/output-format",
-      "./skills/lane-authoring"
+      "./skills/lane-authoring",
+      "./skills/ticket-talk"
     ]
   },
   "workspaces": [

@@ -50,8 +50,8 @@ empty segment refuse the whole create),
 
 A new work item starts `draft`. Filed on a lane that needs no acceptance
 (or a lane bound later with `pf file edit --bundle`), the CLI moves it to
-`ready` in the same step; on any other lane the station decides its
-analysis: `ready`, or `needs_owner` (waiting on a person) until
+`ready` in the same step; on any other lane the station schedules or reads its
+analysis and leaves the ticket in `needs_owner` (waiting on a person) until
 `pf file analysis confirm` (or `answer`) moves it on. Filed with
 `--suggest-lane`, it waits on a person once analyzed: the analysis names a
 lane in its item 9 and `pf file analysis confirm <id>` binds it
@@ -110,8 +110,9 @@ position. `build` pins each criterion with a test (or names the existing test or
 doc validator) and `review` judges that coverage criterion by criterion (`## 验收`
 counts the same). Filing does not grill: an idea may be filed as-is, and a ticket
 without the section is legal to file; `pf submit` refuses it without
-`--allow-no-acceptance` — the session grills its acceptance first
-(`verbs/submit.md`, the acceptance check). Submitted anyway, its build parks for
+`--allow-no-acceptance` — the session settles its acceptance with the `ticket-talk`
+skill first (`skills/ticket-talk/SKILL.md`), and `pf submit` runs the acceptance
+check (`verbs/submit.md`). Submitted anyway, its build parks for
 the owner's list — the judged list is never self-written — proposed together
 with the plan; a content line `confirm_plan: true` parks the build after the
 plan as well, unless the ticket carries an approved plan. `build` does not grill
@@ -153,47 +154,34 @@ prose it may skip:
 Any read of `<workspace>/.repo/<name>` behind these slots (manifests, conf, code) happens
 after the session clone sync: SKILL.md session rule 8.
 
-**Size and risk.** Judge the ticket on two axes before you settle the lane, and
-name the result in the `Lane + reason` slot above (when the project carries
-lanes of its own, or the two axes do not settle it, file with `--suggest-lane`
-instead of stopping to ask: the analysis checks each lane's declared `fits`
-against the paths it expects and suggests one, and the owner confirms it with
-one click or `pf file analysis confirm`):
-`expected diff size` (how much a competent implementation touches — one file or
-a handful of lines in one module, versus many files across modules) and
-`lane risk surface` (what the change can break or newly expose — a new
-user-visible behavior or behavior face, a cross-module change, a gate-type
-change, or the project's core runtime parts — whatever components keep the
-product itself running; each project names its own, and the section never names
-a specific project's components). Never choose a lane whose step table carries no step for the acceptance criteria:
+**Size and risk.** When the project carries lanes of its own, or you cannot
+tell which lane fits, file with `--suggest-lane` instead of stopping to ask:
+the analysis checks each lane's declared `fits` against the paths it expects
+and suggests one, and the owner confirms it with one click or `pf file
+analysis confirm`. Never choose a lane whose step table carries no step for the acceptance criteria:
 a carrier-less lane is not a cheaper lane, it is the wrong one (see the `Acceptance carrier` slot). Work on
-`docs/concepts.md`'s "never unattended" list counts as a high `lane risk
-surface` by definition and is filed `develop` with the content line
-`confirm_plan: true` (build parks before its first test unless the ticket
-carries an approved plan, and review blocks a build that did not). When the two
-axes disagree, or the estimate is genuinely unclear, fail closed to the heavier
-lane. The lane definitions and the selection authority stay in
-`docs/bundles.md`.
+`docs/concepts.md`'s "never unattended" list is filed `develop` with the
+content line `confirm_plan: true` (build parks before its first test unless
+the ticket carries an approved plan, and review blocks a build that did not).
 
 ### Acceptance at creation
 
-Filing any ticket, write its `## Acceptance` at creation only when the
-requirement is **very clear**: what to do, its scope and when it is done are all
-settled, and there is nothing the owner must decide — when unsure, it is not
-clear. Then each item is a verifiable criterion written in the `Acceptance
- carrier` slot's shape (above): its proof — the command that shows the
-criterion holds and the directory that command runs in — before the carrier,
-for example `- AC1 the timeout is gone (proof: <the command that shows it>,
-run in <its directory>) — carried by build`, so the ticket passes the
-submit-time acceptance check. It is submitted once it passes both the
-acceptance and the analysis checks: the pre-submit analysis (below,
-`verbs/submit.md`) still has to be in the ticket — or the owner's dated
-「免分析」 — before `pf submit` takes it.
-Otherwise file it as usual without the section and write no guessed criteria:
-the submit-time acceptance check (`verbs/submit.md`) brings the interaction that
-settles them. Claiming a follow-up item (`verbs/followup.md`, Claim) whose
-completion standard can be settled from the wrap's evidence is this very-clear
-case.
+Filing writes `## Acceptance` at creation only for a requirement already clear
+enough for another agent to carry without asking — the chat and clarity
+standard lives once in `skills/ticket-talk/SKILL.md` ("聊清的标准"). Each item
+is a verifiable criterion written in the `Acceptance carrier` slot's shape
+(above): its proof — the command that shows the criterion holds and the
+directory that command runs in — before the carrier, for example
+`- AC1 the timeout is gone (proof: <the command that shows it>, run in <its
+directory>) — carried by build`, so the ticket passes the submit-time
+acceptance check. It is submitted once it passes both the acceptance and the
+analysis checks: the pre-submit analysis (below, `verbs/submit.md`) still has
+to be in the ticket — or the owner's dated 「免分析」 — before `pf submit`
+takes it. Otherwise file it as usual without the section and write no guessed
+criteria: settle the acceptance through `skills/ticket-talk/SKILL.md` before
+`pf submit` (its acceptance check, `verbs/submit.md`). Claiming a follow-up
+item (`verbs/followup.md`, Claim) whose completion standard can be settled
+from the wrap's evidence is this case.
 
 ### Pre-submit analysis
 
@@ -208,12 +196,12 @@ once — an analysis task that writes its draft into the ticket's
 names the task, says it is queued for a free slot, or says 未安排分析 (no daemon reachable —
 fall back to a session errand). A ticket a workflow step files
 (`pf step hub file`) gets no automatic analysis. When the analysis finishes the daemon
-decides the ticket (ready, waiting on a person with its questions in a comment, or an
-independent plan review first); a body that already carries its `## 分析` — a session's
-report, or the owner's dated 「免分析」 waiver — is decided at create the same way. A
-ticket waiting on a person is answered with `pf file analysis confirm <id>` (accept every
-recommendation, ready) or `pf file analysis answer <id> --content <answers>` (back to
-draft, an update round); an AI-started ticket needs `--approve` on either, a maintainer's,
+leaves the ticket waiting on the owner in `needs_owner` (its questions in a comment,
+or an independent plan review first); a body that already carries its `## 分析` — a session's
+report, or the owner's dated 「免分析」 waiver — is decided at create the same way,
+waiting on the owner as well. A ticket waiting on the owner is answered with
+`pf file analysis confirm <id>` (accept every recommendation, ready) or
+`pf file analysis answer <id> --content <answers>` (back to draft, an update round); an AI-started ticket needs `--approve` on either, a maintainer's,
 only when the owner has said so. The analysis of an execution ticket in
 preparation or parked — in the old format, written against a stale base, or after
 a materially changed scope — is re-scheduled with `pf file analysis redo <id>`:
@@ -229,9 +217,9 @@ machine's round holds is refused (the redo) or not scheduled (the create's
 the round to lapse after 5 minutes when its machine is gone, then retry.
 An answer that the AIHub must be upgraded first means exactly that: upgrade
 the AIHub before the machines. `pf file analysis confirm` confirms
-the TICKET TEXT only and sets no override. The flow, the 9-item report
-format, the boundary against grilling and the pre-submit confirmation rule
-are defined once in `verbs/submit.md` (the analysis check) — this fragment
+the TICKET TEXT only and sets no override. The flow and the 9-item report
+format are defined once in `verbs/submit.md` (the analysis check); the chat
+and confirmation flow is `skills/ticket-talk/SKILL.md` — this fragment
 adds nothing to them.
 
 When the draft is what you promised the owner to check ("I'll look at it when
