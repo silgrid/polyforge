@@ -376,3 +376,8 @@ test('去设置模型 opens the workspace bindings tab that holds the butler\'s 
   await expect(detail.getByRole('tab', { name: '项目绑定', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(detail).toContainText('/fixture/work');
 });
+
+test('the panel counts the tickets waiting for acceptance', async ({ page }) => {
+  await openPane(page, { accepting: { polyforge: 2 } });
+  await expect(pane(page).getByRole('region', { name: '正在运行' })).toContainText('2 张票等验收');
+});

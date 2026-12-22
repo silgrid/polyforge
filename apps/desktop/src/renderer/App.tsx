@@ -11,7 +11,7 @@ import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
-import { PrepDecision, ReleaseDecision, RunPane, runAsks } from '@polyforge/ui/execution';
+import { PrepDecision, ReleaseDecision, RunPane, TicketButler, runAsks } from '@polyforge/ui/execution';
 import { availableLanes } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, useDispatchModelsOf, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
@@ -295,6 +295,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onAskJump={target => { setRunningJobFocus(target); setPanel('jobs'); }}
               renderStep={renderStep} />}
             decide={workDecision} lanes={availableLanes}
+            ticketButler={connection && (item => <TicketButler cell={item.profile} project={item.project} wi={item.id}
+              transport={transport} connectionKey={connection.key} renderSession={session => <SessionPanel transport={transport}
+                connection={connection} sessionId={session.id} session={session} record={session.archived}
+                label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} />} />)}
             onOpenRunning={wi => {
             setRunningJobFocus({ wi });
             setCenterPage('conversation');

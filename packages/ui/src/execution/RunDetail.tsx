@@ -17,11 +17,15 @@ export function RunDetail({ run, ledger, renderStep, asks, onAskJump, stepLabel 
   stepLabel?: (name: string) => string;
 }) {
   const [selected, select] = useState<string>();
+  const last = ledger.findLast(entry => entry.change.kind === 'decision')?.change;
+  const rejected = last?.kind === 'decision' && last.action === 'rework' && last.why.trimStart().startsWith('acceptance:') ? last.why : undefined;
+  const state = run.awaiting === 'owner' ? '待你确认' : run.awaiting === 'butler' ? '等待管家' : run.awaiting === 'acceptance' ? '待验收' : run.status;
   return <section aria-label="运行态">
     <h3>{run.wi} · {run.step} · 第 {run.round} 轮</h3>
     {run.awaiting === 'owner' && asks?.length
       ? <ButlerAskJump asks={asks} onJump={onAskJump} />
-      : <p>{run.awaiting === 'owner' ? '待你确认' : run.awaiting === 'butler' ? '等待管家' : run.status}</p>}
+      : <p>{state}</p>}
+    {rejected && <p className="run-acceptance-rejected">验收不过：{rejected}</p>}
     <ol aria-label="决定台账">{ledger.map(({ seq, change, at }) => {
       if (change.kind === 'step.started') return <li key={seq}>
         <Button aria-expanded={selected === change.session} onClick={() => select(selected === change.session ? undefined : change.session)}>

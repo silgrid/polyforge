@@ -8,6 +8,7 @@
 .run-cards { flex: none; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
 .run-cards-head { display: flex; align-items: center; gap: 8px; }
 .run-cards-count { display: flex; flex: none; align-items: baseline; gap: 6px; white-space: nowrap; }
+.run-accepting-count { color: var(--amber); }
 .run-project-controls { display: flex; align-items: center; min-width: 0; gap: 4px; margin-inline-start: auto; }
 .run-butler-tabs { display: flex; min-width: 0; gap: 4px; overflow-x: auto; }
 .run-cards-empty { padding: 8px 0 2px; }
@@ -89,3 +90,12 @@
 /* Titles take the screen's bold, small text never under 11px (the shell's type rules). */
 :is(.run-pane, .run-flyout) :is(b, strong, h3, h4, th) { font-weight: var(--pf-ui-bold, 700); }
 :is(.run-pane, .run-flyout) small { font-size: calc(11px * var(--pf-ui-scale, 1)); }
+
+.ticket-butler { display: grid; gap: 8px; padding: 12px 16px; }
+.ticket-butler-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ticket-butler-head h2 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.ticket-butler-state { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.ticket-butler-state[data-state='running'] { color: var(--green); }
+.ticket-butler-state:is([data-state='stopped'], [data-state='no-model']) { color: var(--red); }
+.ticket-butler-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.ticket-butler-session { min-height: 240px; }

@@ -127,6 +127,8 @@ async function mock(page: Page, options: {
   notes?: Record<string, unknown[] | string>;
   /** wi_286's run awaits the owner, with one unanswered butler question naming it. */
   ownerAsk?: boolean;
+  /** wi_286's ticket butler: running (status and restart) or ended (archived session only). */
+  ticketButler?: 'running' | 'ended';
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
@@ -145,6 +147,7 @@ async function mock(page: Page, options: {
       bundle_name: 'develop', updatedAt: at, blockerParked: ['polyforge#290'] }] : [])];
   const preps: unknown[] = [];
   const acks: unknown[] = [];
+  const restarts: unknown[] = [];
   let inbox = options.ownerAsk ? [{ id: 'q1', at, hub: 'public', project: 'polyforge', from: 'butler:public/polyforge',
     text: '发布前要跑冒烟测试吗？', body: '步骤搁置并留言：请确认是否跑冒烟测试。', ref: { wi: 'wi_286', step: 'review' }, read: false,
     options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] }] : [];
@@ -228,6 +231,11 @@ async function mock(page: Page, options: {
       inbox = inbox.map(item => item.id === input.id ? { ...item, read: true } : item);
       return send({ ok: true });
     }
+    if (pathname === '/api/butler/public/polyforge/restart' && request.method() === 'POST') {
+      const input = request.postDataJSON();
+      restarts.push(input);
+      return send({ row: { cell: 'public', project: 'polyforge', state: 'starting', generation: 2, pending: [], cwd: home } });
+    }
     if (request.method() !== 'GET') return route.fulfill({ status: 405 });
     if (pathname === '/api/settings') return send({ harnessCatalogs: catalogs });
     if (pathname === '/api/lanes') {
@@ -281,8 +289,25 @@ async function mock(page: Page, options: {
       ledger:[{seq:1,change:{kind:'step.started',session:'step-review',step:'review'}}]});
     if (pathname === '/api/sessions/step-review') return send({sessionId:'step-review',context:{entryIds:['msg'],messages:[{role:'assistant',content:[{type:'text',text:'步骤正在审查'}]}]}});
     if (pathname === '/api/agent/step-review/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
-    if (pathname === '/api/butler') return send({ rows: options.ownerAsk
-      ? [{ cell: 'public', project: 'polyforge', state: 'running', generation: 1, pending: [] }] : [], handoverThreshold: 600_000 });
+    if (pathname === '/api/sessions/ticket-archive') return send({ sessionId: 'ticket-archive',
+      context: { entryIds: ['msg'], messages: [{ role: 'assistant', content: [{ type: 'text', text: '票管家已经收尾。' }] }] } });
+    if (pathname === '/api/agent/ticket-archive/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
+    if (pathname === '/api/sessions/ticket-butler') return send({ sessionId: 'ticket-butler',
+      context: { entryIds: ['msg'], messages: [{ role: 'assistant', content: [{ type: 'text', text: '票管家正在推进。' }] }] } });
+    if (pathname === '/api/agent/ticket-butler/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
+    if (pathname === '/api/butler') {
+      const wanted = searchParams.get('wi');
+      const butler = options.ticketButler && {
+        cell: 'public', project: 'polyforge', state: 'running', generation: 2, pending: [], cwd: home,
+        ...(wanted === 'wi_286' && options.ticketButler === 'running' && { ticket: {
+          wi: 'wi_286', cell: 'public', project: 'polyforge', state: 'running', generation: 2,
+          sessionId: 'ticket-butler', harness: 'claude', cwd: home } }),
+        ...(wanted === 'wi_286' && options.ticketButler === 'ended' && { ended: [
+          { wi: 'wi_286', sessionId: 'ticket-archive', harness: 'claude', cwd: home }] }),
+      };
+      return send({ rows: butler ? [butler] : options.ownerAsk
+        ? [{ cell: 'public', project: 'polyforge', state: 'running', generation: 1, pending: [] }] : [], handoverThreshold: 600_000 });
+    }
     if (pathname === '/api/sessions') return send({ sessions: [] });
     if (pathname === '/api/harnesses') return send({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }] });
     if (options.job || options.pane || options.ownerAsk) {
@@ -350,7 +375,7 @@ async function mock(page: Page, options: {
     }
     return send({}, 404);
   });
-  return { requests, transcripts, overrides, created, preps, acks, setWatch(wi: string, answer: unknown) {
+  return { requests, transcripts, overrides, created, preps, acks, restarts, setWatch(wi: string, answer: unknown) {
     watches.set(wi, answer);
   }, setOverlay(step: string, models: string[]) {
     dispatch.set(step, { ...dispatch.get(step), models, effective: models });
@@ -2649,4 +2674,28 @@ test('版本票的确认被主机拒绝时，按钮下给出统一的拒绝说�
   const box = detail(page).getByRole('group', { name: '确认发版' });
   await box.getByRole('button', { name: '确认发版' }).click();
   await expect(box.getByText('工单的状态已经变了，什么都没有改；请刷新后再看。')).toBeVisible();
+});
+
+test('工单详情显示票管家状态并能重启运行中的票管家', async ({ page }) => {
+  const { restarts } = await mock(page, { ticketButler: 'running' });
+  await openRunningItem(page);
+  const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
+  await expect(butler).toContainText('管家运行中');
+  await butler.getByRole('button', { name: '打开会话', exact: true }).click();
+  await expect(butler.getByRole('region', { name: '票管家会话', exact: true })).toContainText('票管家正在推进。');
+  await butler.getByRole('button', { name: '重启', exact: true }).click();
+  await expect.poll(() => restarts).toEqual([{ wi: 'wi_286' }]);
+});
+
+test('已结束的票只读打开最新一代归档票管家会话', async ({ page }) => {
+  await mock(page, { ticketButler: 'ended' });
+  await openRunningItem(page);
+  const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
+  await expect(butler).toContainText('已归档');
+  await expect(butler.getByRole('button', { name: '重启', exact: true })).toHaveCount(0);
+  await butler.getByRole('button', { name: '打开会话', exact: true }).click();
+  const record = butler.getByRole('region', { name: '票管家记录', exact: true });
+  await expect(record).toContainText('票管家已经收尾。');
+  await expect(record.getByText('只读', { exact: true })).toBeVisible();
+  await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
 });

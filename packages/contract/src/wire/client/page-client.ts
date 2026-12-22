@@ -368,7 +368,8 @@ export class PageClient {
     const rows = await this.json(pageButler.rows, wi ? { query: new URLSearchParams({ wi }) } : {});
     const row = (Array.isArray(rows.rows) ? rows.rows : []).map(record).find(item => item.cell === cell && item.project === project);
     const ended = wi ? (Array.isArray(row?.ended) ? row.ended : []).map(record).find(item => item.wi === wi) : undefined;
-    const target = ended ?? (wi ? undefined : row);
+    const ticket = wi ? record(row?.ticket) : undefined;
+    const target = ended ?? (wi ? ticket : row);
     if (!target || !validId(target.sessionId) || typeof target.cwd !== 'string' || !target.cwd.trim()) {
       throw new Error(wi ? '主机没有这张票的管家会话。' : '主机没有这个项目的管家会话。');
     }
