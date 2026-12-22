@@ -14,6 +14,7 @@ const fixedButler = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
 const sesA = '4faf1898-ea66-41bb-8a09-6fa48381bdee';
 const sesB = '5faf1898-ea66-41bb-8a09-6fa48381bdee';
 const sesB2 = '6faf1898-ea66-41bb-8a09-6fa48381bdee';
+const sesC = 'bfaf1898-ea66-41bb-8a09-6fa48381bdee';
 const butlerSes = '7faf1898-ea66-41bb-8a09-6fa48381bdee';
 const butlerSes2 = '8faf1898-ea66-41bb-8a09-6fa48381bdee';
 const projectSes = '9faf1898-ea66-41bb-8a09-6fa48381bdee';
@@ -27,13 +28,14 @@ test('directory lists every member step and the ticket butler by fixed address w
     sessions: [
       { id: sesA, harness: 'pi', cwd: ws, workspace: ws },
       { id: sesB, harness: 'claude', cwd: ws, workspace: ws },
+      { id: sesC, harness: 'pi', cwd: ws, workspace: ws },
       { id: butlerSes, harness: 'pi', cwd: ws, kind: 'butler', butler: { cell: 'alpha', project: 'demo', generation: 1, wi: 'wi_1' } },
     ],
     mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }],
     executions: [{
       cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 2, session: sesA, workspace: ws,
       ledger: owned(),
-      members: { agents: openLane.agents, butler: fixedButler, woken: { beta: { session: sesB, live: true } } },
+      members: { agents: openLane.agents, butler: fixedButler, woken: { beta: { session: sesB, live: true }, gamma: { session: sesC, live: false } } },
     }],
     butlers: [{ cell: 'alpha', project: 'demo', generation: 1, wi: 'wi_1', session: butlerSes, state: 'running' }],
   });
@@ -43,7 +45,7 @@ test('directory lists every member step and the ticket butler by fixed address w
     ['butler', 'butler', addressOf(fixedButler), undefined, undefined, 'running'],
     ['step', 'alpha', addressOf(fixedA), sesA, 2, 'running'],
     ['step', 'beta', addressOf(fixedB), sesB, 0, 'running'],
-    ['step', 'gamma', addressOf(fixedC), undefined, undefined, 'idle'],
+    ['step', 'gamma', addressOf(fixedC), sesC, 0, 'idle'],
   ]);
   assert.equal(dir.resolve(user, addressOf(fixedB)).kind, 'unique');
   assert.equal(dir.resolve(user, addressOf(fixedC)).kind, 'unique');
