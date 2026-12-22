@@ -58,6 +58,7 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
   return <section className="native-host-update-card" aria-label="主机有新版本">
     <h2>主机有新版本</h2>
     <p className="native-host-update-summary">可更新至 {version}（{channel}）</p>
+    <p>更新会暂停并重启主机服务。</p>
     {failed && <p className="native-host-update-status" role="status">{failed}</p>}
     <div className="native-host-update-actions">
       <button type="button" className="native-host-update-later" onClick={onLater}>稍后</button>
