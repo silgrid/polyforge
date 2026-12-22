@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { sameModel, type Catalog } from '@polyforge/contract';
+import { canonicalAgentAddress, sameModel, type Catalog } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -12,6 +14,7 @@ import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
 import { projectButlerModels, ticketButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
+import { addressBook, stepDuty, type AddressBookEntry } from '@polyforge/messaging';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
 import { candidatePicks, contentFactsOf, projectButler, readyLanes, ticketButler, ticketOpen, type Guard, type Run } from '../index.ts';
 import type { StationWiring } from './connect.ts';
@@ -20,6 +23,31 @@ import type { StationWiring } from './connect.ts';
 const owner = { kind: 'user' } as const;
 
 export type TicketBinding = { cwd?: string; context?: string; candidate?: string };
+
+/** The ticket's address book: every member step and the ticket butler, with duties from step brief headings. */
+export function ticketAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string): string {
+  const members = guard.members(wi);
+  const run = guard.list().find(row => row.wi === wi);
+  const steps = (run?.lane as { header?: { steps?: readonly { id: string; brief?: string }[] } } | undefined)?.header?.steps ?? [];
+  const ordered = [...steps.map(step => step.id).filter(id => id in members.agents),
+    ...Object.keys(members.agents).filter(id => !steps.some(step => step.id === id))];
+  const entries: AddressBookEntry[] = [];
+  for (const step of ordered) {
+    const id = members.agents[step];
+    if (!id) continue;
+    let duty = step;
+    const brief = steps.find(row => row.id === step)?.brief;
+    if (brief) {
+      try { duty = stepDuty(readFileSync(join(root, wi, 'lane', brief), 'utf8'), step); }
+      catch { duty = step; }
+    }
+    try { entries.push({ member: step, address: canonicalAgentAddress(id), duty }); } catch { /* skip invalid id */ }
+  }
+  if (members.butler) {
+    try { entries.push({ member: 'butler', address: canonicalAgentAddress(members.butler), duty: '票管家' }); } catch { /* skip invalid id */ }
+  }
+  return addressBook(entries);
+}
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Promise<Partial<ProjectSettings>>) {
@@ -225,10 +253,11 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       });
     }
     function lifecycleFor(handbooks: string, _book: string): SessionLifecycle {
-      const preface = [handbooks, binding.context].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
       return {
         async prepare() {
           if (pendingHandover) consumingHandover = true;
+          const book = ticket && wi !== undefined ? ticketAddressBook(guard, root, wi) : '';
+          const preface = [handbooks, binding.context, book].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
           return { ...(preface ? { handbooks: preface } : {}), ...(pendingHandover ? { handover: pendingHandover } : {}) };
         },
         consumed() {

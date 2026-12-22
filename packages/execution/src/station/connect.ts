@@ -2,21 +2,21 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { harnessFacts, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
+import { canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
-import type { createMailbox, DirectReplies, DirectoryContribution } from '@polyforge/messaging';
+import type { createMailbox, DirectReplies, DirectoryContribution, DirectoryMemberFile, LocalAddress, MailDispatch, MemberMailboxPort } from '@polyforge/messaging';
 import { configFile, importedProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, projectModels, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
-  runTools, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
+  runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
@@ -104,6 +104,69 @@ export async function pollMail(state: MailState, deps: MailDeps): Promise<void> 
   }
   for (const project of deps.projects()) await deps.poll(project);
 }
+export type FixedMemberAddress = {
+  kind: 'step' | 'butler'; wi: string; step?: string; address: string;
+  session?: string; target?: LocalAddress;
+};
+
+function fixedIdOf(value: string): string | undefined {
+  const parsed = parseAddress(value);
+  if (parsed?.kind === 'agent' && !parsed.remote && !parsed.short) return parsed.id;
+  if (value.startsWith('session:')) {
+    const id = value.slice('session:'.length);
+    try { canonicalAgentAddress(id); return id; } catch { return undefined; }
+  }
+}
+
+/** Maps fixed ticket member addresses to the mailbox that currently serves them. */
+export function memberMailboxPort(options: {
+  runs(): readonly Run[];
+  members(wi: string): Members;
+  butlerSession(wi: string, project: string): string | undefined;
+  logicalButler(project: string): LocalAddress;
+}): MemberMailboxPort {
+  const scan = (address: LocalAddress) => {
+    const id = fixedIdOf(address);
+    if (!id) return undefined;
+    for (const run of options.runs()) {
+      const members = options.members(run.wi);
+      for (const [step, fixed] of Object.entries(members.agents)) {
+        if (fixed !== id) continue;
+        const session = run.step === step && run.session ? run.session : members.woken[step]?.session;
+        return { kind: 'step' as const, wi: run.wi, session: session ? `session:${session}` as LocalAddress : undefined };
+      }
+      if (members.butler === id) {
+        const session = options.butlerSession(run.wi, run.lane.project);
+        return { kind: 'butler' as const, wi: run.wi,
+          target: session ? `session:${session}` as LocalAddress : options.logicalButler(run.lane.project) };
+      }
+    }
+    return undefined;
+  };
+  return {
+    fixedStep(session) {
+      for (const run of options.runs()) {
+        const members = options.members(run.wi);
+        if (run.session === session && members.agents[run.step]) return `session:${members.agents[run.step]}` as LocalAddress;
+        for (const [step, woken] of Object.entries(members.woken)) {
+          if (woken.session === session && members.agents[step]) return `session:${members.agents[step]}` as LocalAddress;
+        }
+      }
+      return undefined;
+    },
+    resolve: scan,
+  };
+}
+/** The directory contribution for one open run: every member step and its ticket butler by fixed address. */
+export function directoryMembers(members: Members): DirectoryMemberFile | undefined {
+  if (!Object.keys(members.agents).length && !members.butler) return undefined;
+  return {
+    agents: members.agents,
+    ...(members.butler && { butler: members.butler }),
+    woken: Object.fromEntries(Object.entries(members.woken).map(([step, woken]) => [step, { session: woken.session, live: woken.live }])),
+  };
+}
+
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegistry, taskSlots: TaskSlots,
   opts: EngineInputs, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
@@ -167,6 +230,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
     stop: (_, id, cause) => tools.close(id, cause),
+  });
+  const memberMail = memberMailboxPort({
+    runs: () => guard.list(),
+    members: wi => guard.members(wi),
+    butlerSession: (wi, project) => projects.rowFor(project, wi)?.view().sessionId,
+    logicalButler: project => `butler:${hub}/${project}` as LocalAddress,
   });
   const held = () => guard.list().filter(active);
   const pausedFingerprints = new Map<string, string>();
@@ -325,8 +394,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     },
     stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id), envDeploy }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
-    dispatch(wi, step, round) {
-      const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
+    dispatch(wi, step) {
+      // The credential proves the session and step; the ledger round is always read from guard.view(session).
+      const token = tokens.mint({ cell: hub, kind: 'step', wi, step, round: 0, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
       const window = cfg.supervision.toolWindowMs;
       return { language: c.live.getAgentLanguage(), stepAgent, stationPath: opts.env.PATH, commandPath: c.core.commandPath,
         env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
@@ -361,7 +431,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await tools.call(principal, '/run/start', { wi }, signal);
   }
   const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
-  guard.onChange(event => projects.syncTicket(event));
+  guard.onChange(event => {
+    projects.syncTicket(event);
+    if (!('removed' in event) && (event.status === 'done' || event.status === 'fail')) {
+      void mailbox.expireTicket({ hub, project: event.lane.project }, event.wi).catch(error => log(errorText(error)));
+    }
+  });
   async function catalogue() {
     const failed = new Set<string>();
     for (const ws of c.plan().workspaces()) {
@@ -614,8 +689,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
           ...((change.kind === 'run.settings' || change.kind === 'run.resumed') && change.settings !== undefined && { settings: change.settings }),
         },
       }));
+      const members = directoryMembers(guard.members(run.wi));
       return { cell: hub, project: run.lane.project, wi: run.wi, status: run.status, step: run.step, round: run.round,
-        ...(run.session && { session: run.session }), ...(workspacePath && { workspace: workspacePath }), ledger };
+        ...(run.session && { session: run.session }), ...(workspacePath && { workspace: workspacePath }), ledger,
+        ...(members && { members }) };
     });
     const butlerRows = [...projects.rows.values(), ...[...projects.tickets.values()].flatMap(tickets => [...tickets.values()])];
     const butlers = butlerRows.map(row => {
@@ -628,8 +705,45 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     });
     return { cell: hub, mappings, executions, butlers };
   }
+  function fixedAddress(wi: string, member: string): string | undefined {
+    const members = guard.members(wi);
+    const id = member === 'butler' ? members.butler : members.agents[member];
+    if (!id) return undefined;
+    try { return canonicalAgentAddress(id); } catch { return undefined; }
+  }
+  function resolveFixedAddress(address: string): FixedMemberAddress | undefined {
+    const id = fixedIdOf(address);
+    if (!id) return undefined;
+    for (const run of guard.list()) {
+      const members = guard.members(run.wi);
+      for (const [step, fixed] of Object.entries(members.agents)) {
+        if (fixed !== id) continue;
+        const session = run.step === step && run.session ? run.session : members.woken[step]?.session;
+        return { kind: 'step', wi: run.wi, step, address: canonicalAgentAddress(id), ...(session && { session }) };
+      }
+      if (members.butler === id) {
+        const sid = projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
+        return { kind: 'butler', wi: run.wi, address: canonicalAgentAddress(id),
+          ...(sid && { session: sid }),
+          target: sid ? `session:${sid}` as LocalAddress : `butler:${hub}/${run.lane.project}` as LocalAddress };
+      }
+    }
+    return undefined;
+  }
+  function dispatchOf(session: string): MailDispatch | undefined {
+    const located = guard.view(session);
+    if (located) return { step: located.step, round: located.round, session };
+    const row = sessions.store.sessions.get(session);
+    if (row?.butler) {
+      const current = projects.rowFor(row.butler.project, row.butler.wi)?.view().sessionId;
+      if (row.butler.generation !== undefined && current === session) return { session, generation: row.butler.generation };
+    }
+    return undefined;
+  }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
     lanes, recover, reconcile, stop, workspace, machine, settings, directory,
+    view: (session: string) => guard.view(session),
+    dispatchOf, memberMailbox: memberMail, fixedAddress, resolveFixedAddress,
     ownerAnswerRecorded(wi: string) {
       const run = guard.list().find(row => row.wi === wi);
       if (!run) return;
@@ -650,7 +764,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (remote) return mailState.machines.some(m => m.id === remote) && c.plan().projects().length === 1 ? c.plan().projects()[0] : undefined;
       const session = sessions.store.sessions.get(id);
       if (session?.butler?.cell === hub) return session.butler.project;
-      for (const run of guard.list()) if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
+      for (const run of guard.list()) {
+        if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
+        const members = guard.members(run.wi);
+        if (members.butler === id || Object.values(members.agents).includes(id) ||
+            Object.values(members.woken).some(woken => woken.session === id)) return run.lane.project;
+      }
       if (session) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
     },
     max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
