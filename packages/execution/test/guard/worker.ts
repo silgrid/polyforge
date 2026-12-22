@@ -26,6 +26,7 @@ const options: GuardOptions = {
   hub: 'fixture', root: 'runs', stepTimeoutMs: 60000,
   slots: new Slots({ job: 1, task: 1, heavy: 1 }),
   bus: { publish(_, kind, data) { appendFileSync('events', JSON.stringify({ kind, data }) + '\n'); } },
+  sessionMessages: () => [1],
   stop: async (wi, session) => {
     process.send!({ stop: session });
     await once(process, 'message');

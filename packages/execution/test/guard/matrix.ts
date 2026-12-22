@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -245,8 +245,12 @@ for (const cut of ['beforeMemberWrite', 'afterMemberWrite'] as const) test(`woke
       assert.equal(members.woken.beta.at, crashed.woken.beta.at);
       assert.equal(members.woken.beta.model, 'model-1');
       assert.equal(members.woken.beta.live, false);
-      assert.deepEqual(restarted.view('wake-1'), { step: 'beta', round: 0, session: 'wake-1' });
+      assert.deepEqual(restarted.view('wake-1'), { wi: 'w', step: 'beta', round: 0, session: 'wake-1' });
       assert.equal(f.events.includes('member.failed'), i === 0);
+      assert.deepEqual(restarted.interruptedMembers(), i === 0 ? [{
+        wi: 'w', step: 'beta', session: 'wake-1', seq: 1, at: crashed.woken.beta.at, model: 'model-1',
+        cause: 'station_restart',
+      }] : []);
     } else {
       assert.deepEqual(members.woken, {});
       assert.equal(restarted.view('wake-1'), undefined);
@@ -336,7 +340,7 @@ test(`promotion / ${cut} / restart twice`, async t => {
       assert.equal(members.woken.beta.session, 'wake-2');
       assert.equal(members.woken.beta.live, false);
       assert.equal(f.events.includes('member.failed'), i === 0);
-      assert.deepEqual(restarted.view('wake-2'), { step: 'beta', round: 0, session: 'wake-2' });
+      assert.deepEqual(restarted.view('wake-2'), { wi: 'w', step: 'beta', round: 0, session: 'wake-2' });
     }
     if (firstRun) {
       assert.deepEqual(run, firstRun);
@@ -359,9 +363,9 @@ test('view resolves the ledger session and woken members; only the current sessi
   await g.open('w', memberLane, {});
   assert.equal(g.view('s1'), undefined);
   await g.apply('w', { kind: 'step.started', step: 'alpha', session: 's1', model: 'm1' }, g.get('w'));
-  assert.deepEqual(g.view('s1'), { step: 'alpha', round: 1, session: 's1' });
+  assert.deepEqual(g.view('s1'), { wi: 'w', step: 'alpha', round: 1, session: 's1' });
   await g.setWoken('w', 'beta', { session: 'wake-1', model: 'm2' });
-  assert.deepEqual(g.view('wake-1'), { step: 'beta', round: 0, session: 'wake-1' });
+  assert.deepEqual(g.view('wake-1'), { wi: 'w', step: 'beta', round: 0, session: 'wake-1' });
   assert.equal(g.previousSession('w', 'beta'), 'wake-1');
   assert.deepEqual(await g.withStep('w', 'wake-1', run => [run.step, run.round]), ['beta', 0]);
   await assert.rejects(g.handoff('w', 'wake-1', async () => 'no'), /还没轮到 beta/);
@@ -396,4 +400,227 @@ test('leaving the active status and starting a tool stop every live woken member
   assert.equal(g.get('w').status, 'needs_owner');
   assert.equal(Object.values(g.members('w').woken).every(w => !w.live), true);
   await g.close();
+});
+
+
+test('previousSession drops the last session after a replan and replanning clears woken', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-replan-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} },
+    bus: { publish() {} }, sessionMessages: () => arrived,
+  });
+  await g.open('w', memberLane, {});
+  await g.apply('w', { kind: 'step.started', step: 'alpha', session: 's1', model: 'm1' }, g.get('w'));
+  await g.apply('w', { kind: 'step.ended', session: 's1' }, g.get('w'));
+  await g.setWoken('w', 'beta', { session: 'wake-b', model: 'm2' });
+  assert.equal(g.previousSession('w', 'alpha'), 's1');
+  assert.equal(g.previousSession('w', 'beta'), 'wake-b');
+  await g.apply('w', { kind: 'decision', action: 'park', why: 'replan' }, g.get('w'));
+  assert.equal(g.members('w').woken.beta.live, false);
+  assert.equal(g.previousSession('w', 'beta'), 'wake-b');
+  await g.apply('w', { kind: 'run.resumed', settings: { replan: true } });
+  assert.deepEqual(g.members('w').woken, {});
+  assert.equal(g.previousSession('w', 'alpha'), undefined);
+  assert.equal(g.previousSession('w', 'beta'), undefined);
+  await g.close();
+});
+
+test('discard stops live woken members before quarantining', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-discard-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const order: string[] = [];
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async (_, session) => { order.push(`stop:${session}`); },
+    pendingwrites: { enqueue: async () => {} }, bus: { publish() {} }, sessionMessages: () => arrived,
+  });
+  await g.open('w', memberLane, {});
+  await g.setWoken('w', 'beta', { session: 'wake-b' });
+  await g.discard('w', () => { order.push('quarantine'); });
+  assert.deepEqual(order, ['stop:wake-b', 'quarantine']);
+  assert.deepEqual(g.list(), []);
+  assert.equal(g.members('w').woken.beta.live, false);
+});
+
+test('setWoken refuses a live wake while a tool runs or the ticket is parked', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-wake-recheck-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} },
+    bus: { publish() {} }, sessionMessages: () => arrived,
+  });
+  await g.open('w', memberLane, {});
+  await g.apply('w', { kind: 'tool.started', tool: 'sync' });
+  await assert.rejects(g.setWoken('w', 'beta', { session: 'wake-tool' }), /not running/);
+  await g.setWoken('w', 'beta', { session: 'idle-b', live: false });
+  await g.apply('w', { kind: 'tool.done', tool: 'sync' });
+  await g.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g.get('w'));
+  await assert.rejects(g.setWoken('w', 'gamma', { session: 'wake-park' }), /not running/);
+  assert.equal(g.members('w').woken.beta.session, 'idle-b');
+  await g.close();
+});
+
+test('a failed member stop is logged while every member is still attempted and committed', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-stop-fail-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stopped: string[] = [];
+  const logs: string[] = [];
+  const events: string[] = [];
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async (_, session) => {
+      stopped.push(session);
+      if (session === 'wake-b') throw new Error('boom');
+    },
+    log: line => { logs.push(line); },
+    pendingwrites: { enqueue: async () => {} }, bus: { publish(_, kind) { events.push(kind); } },
+    sessionMessages: () => arrived,
+  });
+  await g.open('w', memberLane, {});
+  await g.setWoken('w', 'beta', { session: 'wake-b' });
+  await g.setWoken('w', 'gamma', { session: 'wake-g' });
+  await g.apply('w', { kind: 'tool.started', tool: 'sync' });
+  assert.deepEqual([...stopped].sort(), ['wake-b', 'wake-g']);
+  assert.equal(g.get('w').tool, 'sync');
+  assert.equal(events.includes('tool.started'), true);
+  assert.equal(logs.some(line => /boom/.test(line)), true);
+  assert.deepEqual(Object.values(g.members('w').woken).map(w => w.live), [false, false]);
+  await g.close();
+});
+
+test('open writes members before its event and read interfaces never write the member file', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-member-read-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const memberFile = join(root, '.members/w.json');
+  const events: string[] = [];
+  const fileAtEvent: boolean[] = [];
+  const options: GuardOptions = {
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} }, sessionMessages: () => arrived,
+    bus: { publish(_, kind) {
+      events.push(kind);
+      if (kind === 'run.opened') fileAtEvent.push(existsSync(memberFile));
+    } },
+  };
+  const g = new Guard(options);
+  await g.open('w', memberLane, {});
+  assert.deepEqual(fileAtEvent, [true]);
+  assert.equal(events.includes('run.opened'), true);
+  rmSync(memberFile);
+  assert.deepEqual(g.members('w'), { agents: {}, butler: '', woken: {} });
+  assert.equal(g.previousSession('w', 'alpha'), undefined);
+  assert.equal(existsSync(memberFile), false);
+  const restarted = new Guard(options);
+  await restarted.recover();
+  assert.equal(existsSync(memberFile), true);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(memberFile, 'utf8')).agents).sort(), memberNames);
+  await g.close();
+  await restarted.close();
+});
+
+test('member addresses survive resume and rework, and a takeover host generates new ones', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-member-ids-'));
+  const root2 = mkdtempSync(join(tmpdir(), 'guard-member-takeover-'));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(root2, { recursive: true, force: true });
+  });
+  const options: GuardOptions = {
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async () => {}, pendingwrites: { enqueue: async () => {} },
+    bus: { publish() {} }, sessionMessages: () => arrived,
+  };
+  const g = new Guard(options);
+  await g.open('w', memberLane, {});
+  const agents = g.members('w').agents;
+  const butler = g.members('w').butler;
+  await g.apply('w', { kind: 'step.started', step: 'alpha', session: 's1', model: 'm1' }, g.get('w'));
+  await g.apply('w', { kind: 'step.ended', session: 's1' }, g.get('w'));
+  await g.apply('w', { kind: 'decision', action: 'rework', target: 'alpha', why: 'again' }, g.get('w'));
+  await g.apply('w', { kind: 'step.started', step: 'alpha', session: 's2', model: 'm1' }, g.get('w'));
+  await g.apply('w', { kind: 'step.ended', session: 's2' }, g.get('w'));
+  await g.setWoken('w', 'beta', { session: 'wake-b', model: 'm2' });
+  assert.deepEqual(g.members('w').agents, agents);
+  const resumed = new Guard(options);
+  await resumed.recover();
+  assert.deepEqual(resumed.members('w').agents, agents);
+  assert.equal(resumed.members('w').butler, butler);
+  assert.equal(resumed.previousSession('w', 'beta'), 'wake-b');
+  cpSync(join(root, 'w'), join(root2, 'w'), { recursive: true });
+  const takeover = new Guard({ ...options, root: root2 });
+  await takeover.recover();
+  const next = takeover.members('w');
+  assert.deepEqual(Object.keys(next.agents).sort(), memberNames);
+  assert.notDeepEqual(next.agents, agents);
+  assert.notEqual(next.butler, butler);
+  for (const step of memberNames) assert.notEqual(next.agents[step], agents[step]);
+  await resumed.close();
+  await takeover.close();
+});
+
+test('stopAll returns the stopped members and a repeated call returns none', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-stop-all-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stopped: string[] = [];
+  const g = new Guard({
+    root, hub: 'h', stepTimeoutMs: 1000, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stop: async (_, session, cause) => { stopped.push(`${session}:${cause}`); },
+    pendingwrites: { enqueue: async () => {} }, bus: { publish() {} }, sessionMessages: () => arrived,
+  });
+  await g.open('w', memberLane, {});
+  await g.setWoken('w', 'beta', { session: 'wake-b' });
+  await g.setWoken('w', 'gamma', { session: 'wake-g' });
+  assert.deepEqual((await g.stopAll('w', 'tool')).sort(), ['beta', 'gamma']);
+  assert.deepEqual([...stopped].sort(), ['wake-b:tool', 'wake-g:tool']);
+  assert.deepEqual(await g.stopAll('w'), []);
+  assert.equal(stopped.length, 2);
+  await g.setWoken('w', 'gamma', { session: 'wake-close' });
+  await g.close();
+  assert.deepEqual(stopped.at(-1), 'wake-close:undefined');
+  assert.equal(stopped.length, 3);
+  assert.equal(g.members('w').woken.gamma.live, true);
+});
+
+for (const cut of ['beforeMemberWrite', 'afterMemberWrite'] as const)
+test(`stop members on tool start / ${cut} / restart twice`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-stop-crash-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const memberFile = join(root, '.members/w.json');
+  const f = memberGuard(t, root, cut);
+  const g = new Guard(f.options);
+  await g.open('w', memberLane, {});
+  await g.setWoken('w', 'beta', { session: 'wake-b', model: 'm2' });
+  f.arm();
+  await assert.rejects(g.apply('w', { kind: 'tool.started', tool: 'sync' }), e => e === crash);
+  assert.equal(f.armed, false);
+  assert.equal(g.ledger('w').length, 2);
+  assert.equal(JSON.parse(readFileSync(memberFile, 'utf8')).woken.beta.live, cut === 'beforeMemberWrite');
+  let firstRun: Run | undefined;
+  let firstMembers: unknown;
+  for (let i = 0; i < 2; i++) {
+    f.events.length = 0;
+    const restarted = new Guard(f.options);
+    await restarted.recover();
+    const run = restarted.get('w');
+    const members = JSON.parse(readFileSync(memberFile, 'utf8'));
+    const ledger = restarted.ledger('w');
+    assert.equal(run.status, 'active');
+    assert.equal(run.tool, undefined);
+    assert.equal(run.awaiting, 'butler');
+    assert.equal(ledger.length, 3);
+    assert.deepEqual(ledger[2].change, { kind: 'tool.done', tool: 'sync', cause: 'station_restart' });
+    assert.equal(members.woken.beta.live, false);
+    const reported = cut === 'beforeMemberWrite' && i === 0;
+    assert.equal(f.events.includes('member.failed'), reported);
+    assert.equal(restarted.interruptedMembers().length, reported ? 1 : 0);
+    if (firstRun) {
+      assert.deepEqual(run, firstRun);
+      assert.deepEqual(members, firstMembers);
+    }
+    firstRun = run;
+    firstMembers = members;
+  }
 });

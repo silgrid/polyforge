@@ -9,7 +9,7 @@ import { Store } from './store.ts';
 import { Capsule, type CapsuleOptions } from './capsule.ts';
 import {
   MemberStore, locateSession, memberSteps, previousSession as pickPreviousSession, recoverWoken,
-  type Members, type SessionView, type Woken,
+  type InterruptedMember, type LocatedView, type Members, type Woken,
 } from './members.ts';
 
 export * from './model.ts';
@@ -20,6 +20,7 @@ export { Landing, type LandingOptions } from './landing.ts';
 export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop'
   | 'beforeMemberWrite' | 'afterMemberWrite';
 export type CrashpointKind = LedgerEntry['change']['kind'] | 'members';
+export type InterruptedRecovery = InterruptedMember & { wi: string; cause: 'station_restart' };
 export interface GuardOptions {
   root: string;
   hub: string;
@@ -58,6 +59,7 @@ export class Guard {
   readonly #options: GuardOptions;
   readonly #store: Store;
   readonly #members: MemberStore;
+  readonly #recovered: InterruptedRecovery[] = [];
   readonly #runs = new Map<string, Run>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
@@ -108,18 +110,21 @@ export class Guard {
   }
 
   /** The session's step and round as the ledger or a woken member sees it. */
-  view(session: string): SessionView | undefined {
-    const located = locateSession(this.#runs.values(), id => this.#members.read(id), session);
-    if (!located) return undefined;
-    return { step: located.step, round: located.round, session: located.session };
+  view(session: string): LocatedView | undefined {
+    return locateSession(this.#runs.values(), id => this.#members.read(id), session);
   }
 
   members(wi: string): Members {
-    return structuredClone(this.#landed(wi));
+    return structuredClone(this.#members.read(wi));
   }
 
   previousSession(wi: string, step: string): string | undefined {
-    return pickPreviousSession(this.ledger(wi), this.#landed(wi), step, session => this.#messages(session));
+    return pickPreviousSession(this.ledger(wi), this.#members.read(wi), step, session => this.#messages(session));
+  }
+
+  /** Members interrupted by this guard's recovery; the butler reads them after it starts. */
+  interruptedMembers(): InterruptedRecovery[] {
+    return structuredClone(this.#recovered);
   }
 
   setWoken(wi: string, step: string, entry: {
@@ -128,10 +133,12 @@ export class Guard {
     return this.#turn(wi, () => {
       const run = this.get(wi);
       if (!memberSteps(run.lane.header).includes(step)) throw new Error(`Unknown member step: ${step}`);
+      const live = entry.live ?? true;
+      if (live && (run.status !== 'active' || run.tool)) throw new Error('Cannot wake a member while the ticket is not running');
       const members = this.#landed(wi);
       const woken: Woken = {
         session: entry.session, seq: entry.seq ?? run.seq, at: entry.at ?? new Date().toISOString(),
-        ...(entry.model !== undefined && { model: entry.model }), live: entry.live ?? true,
+        ...(entry.model !== undefined && { model: entry.model }), live,
       };
       members.woken[step] = woken;
       this.#writeMembers(wi, members);
@@ -160,17 +167,23 @@ export class Guard {
   }
 
   /** Stop every live woken member; the ticket queue calls this without the step queue. */
-  stopAll(wi: string, cause?: string): Promise<void> {
+  stopAll(wi: string, cause?: string): Promise<string[]> {
     return this.#turn(wi, () => this.#stopMembers(wi, cause));
   }
 
-  async #stopMembers(wi: string, cause?: string) {
+  async #stopMembers(wi: string, cause?: string): Promise<string[]> {
     const members = this.#members.read(wi);
     const live = Object.entries(members.woken).filter(([, woken]) => woken.live);
-    if (!live.length) return;
+    if (!live.length) return [];
     for (const [, woken] of live) woken.live = false;
     this.#writeMembers(wi, members);
-    for (const [, woken] of live) await this.#options.stop(wi, woken.session, cause);
+    const results = await Promise.allSettled(live.map(([, woken]) => this.#options.stop(wi, woken.session, cause)));
+    const stopped: string[] = [];
+    for (const [index, result] of results.entries()) {
+      if (result.status === 'fulfilled') stopped.push(live[index][0]);
+      else (this.#options.log ?? this.#options.capsule?.log)?.(`guard stop member ${wi}/${live[index][0]} failed: ${result.reason}`);
+    }
+    return stopped;
   }
 
   #capsule(wi: string) {
@@ -193,9 +206,7 @@ export class Guard {
         await this.#replay(wi, change.settings);
         return this.get(wi);
       }
-      const run = await this.#commit(wi, change);
-      this.#members.ensure(wi, run.lane.header);
-      return this.get(wi);
+      return this.#commit(wi, change);
     });
   }
 
@@ -268,15 +279,9 @@ export class Guard {
 
   handoff<T>(wi: string, session: string, write: (run: Run) => Promise<T>) {
     return this.withStep(wi, session, async run => {
-      const view = this.view(session);
-      if (!view || view.round === 0) {
+      if (run.round === 0) {
         const current = this.get(wi);
-        throw new Error(view
-          ? `还没轮到 ${view.step}，当前是 ${current.step}；先用 pf msg send 说`
-          : 'Not the current session');
-      }
-      if (run.session !== session || run.step !== view.step || run.round !== view.round) {
-        throw new Error('Not the current session');
+        throw new Error(`还没轮到 ${run.step}，当前是 ${current.step}；先用 pf msg send 说`);
       }
       const result = await write(run);
       await this.#commit(wi, { kind: 'step.handed_off', session });
@@ -329,6 +334,7 @@ export class Guard {
     if (next) this.#dispatches.set(wi, next);
     else this.#dispatches.delete(wi);
     point('afterAppend');
+    if (change.kind === 'run.opened') this.#members.ensure(wi, run.lane.header);
     this.#runs.set(wi, run);
     this.#changed(structuredClone(run));
     if (leaving || change.kind === 'tool.started') await this.#stopMembers(wi);
@@ -427,6 +433,7 @@ export class Guard {
         const last = this.ledger(wi).findLast(e => e.change.kind === 'step.started')?.change;
         if (last?.kind === 'step.started') await this.#expire(last.session);
       }
+      await this.#stopMembers(wi);
       await this.landing.leave(wi);
       quarantine();
       this.#dispatches.delete(wi);
@@ -460,6 +467,7 @@ export class Guard {
   }
 
   async recover(): Promise<void> {
+    this.#recovered.length = 0;
     await this.landing.recover();
     for (const wi of this.#store.tickets()) {
       await this.#turn(wi, () => this.#replay(wi));
@@ -508,7 +516,9 @@ export class Guard {
     const { changed, interrupted } = recoverWoken(ledger, members, session => this.#messages(session), run.status === 'active');
     if (changed) this.#writeMembers(wi, members);
     for (const member of interrupted) {
-      this.#emit(wi, 'member.failed', { wi, ...member, cause: 'station_restart' });
+      const record: InterruptedRecovery = { wi, ...member, cause: 'station_restart' };
+      this.#recovered.push(record);
+      this.#emit(wi, 'member.failed', structuredClone(record));
     }
   }
 }

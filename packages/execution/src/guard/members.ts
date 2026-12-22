@@ -6,8 +6,7 @@ import type { LedgerEntry, LaneSnapshot, Run } from './model.ts';
 
 export type Woken = { session: string; seq: number; at: string; model?: string; live: boolean };
 export type Members = { agents: Record<string, string>; butler: string; woken: Record<string, Woken> };
-export type SessionView = { step: string; round: number; session: string };
-export type LocatedView = SessionView & { wi: string };
+export type LocatedView = { wi: string; step: string; round: number; session: string };
 export type InterruptedMember = { step: string; session: string; seq: number; at: string; model?: string };
 export type MemberCrashpoint = 'beforeMemberWrite' | 'afterMemberWrite';
 
@@ -84,9 +83,11 @@ export function previousSession(
   if (woken && !ledgerTakesOver(ledger, step, woken.seq)) {
     return hasMessages(messages, woken.session) ? woken.session : undefined;
   }
-  const started = [...ledger].reverse().find(entry => entry.change.kind === 'step.started' && entry.change.step === step);
-  if (started?.change.kind !== 'step.started') return undefined;
-  return hasMessages(messages, started.change.session) ? started.change.session : undefined;
+  const last = [...ledger].reverse().find(entry =>
+    (entry.change.kind === 'step.started' && entry.change.step === step)
+    || (entry.change.kind === 'run.resumed' && entry.change.settings !== undefined));
+  if (last?.change.kind !== 'step.started') return undefined;
+  return hasMessages(messages, last.change.session) ? last.change.session : undefined;
 }
 
 /** Recovery: ledger-winning and empty woken records are dropped; live members are reported once. */
@@ -126,12 +127,4 @@ export function locateSession(
     }
   }
   return undefined;
-}
-
-export function sessionView(
-  runs: Iterable<Run>, membersOf: (wi: string) => Members, session: string,
-): SessionView | undefined {
-  const located = locateSession(runs, membersOf, session);
-  if (!located) return undefined;
-  return { step: located.step, round: located.round, session: located.session };
 }
