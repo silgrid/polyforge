@@ -47,8 +47,6 @@ import (
 	"time"
 )
 
-const claudeJournalPath = "logs/fakeclaude.jsonl"
-
 // fakeClaudeVersion is what `--version` answers (the verified version).
 const fakeClaudeVersion = "2.1.296"
 

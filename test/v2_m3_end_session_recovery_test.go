@@ -324,6 +324,7 @@ func assertStaleWritesRejected(t *testing.T, inst *v1Install, wi, secret, holder
 		t.Fatal(err)
 	}
 	cmd := exec.Command("git", "push", inst.url+"/git/"+wi+".git", "HEAD:refs/heads/main")
+	cmd.Dir = pushTmp
 	cmd.Env = append(os.Environ(), "GIT_ASKPASS="+askpass, "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.CombinedOutput()
 	if err == nil {
