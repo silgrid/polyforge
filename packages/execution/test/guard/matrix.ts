@@ -624,3 +624,48 @@ test(`stop members on tool start / ${cut} / restart twice`, async t => {
     firstMembers = members;
   }
 });
+
+for (const cut of ['afterAppend', 'afterSnapshot', 'afterEvent', 'beforeMemberWrite'] as const)
+test(`replan ledger wins over woken after crash / ${cut} / restart twice`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'guard-replan-crash-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const memberFile = join(root, '.members/w.json');
+  const f = memberGuard(t, root, cut);
+  const g = new Guard(f.options);
+  await g.open('w', memberLane, {});
+  await g.setWoken('w', 'beta', { session: 'wake-b', model: 'm2' });
+  await g.apply('w', { kind: 'decision', action: 'park', why: 'replan' }, g.get('w'));
+  assert.equal(JSON.parse(readFileSync(memberFile, 'utf8')).woken.beta.live, false);
+  f.arm();
+  await assert.rejects(g.apply('w', { kind: 'run.resumed', settings: { replan: true } }), e => e === crash);
+  assert.equal(f.armed, false);
+  assert.equal(g.ledger('w').length, 3);
+  assert.equal('beta' in JSON.parse(readFileSync(memberFile, 'utf8')).woken, true);
+  let firstRun: Run | undefined;
+  let firstMembers: unknown;
+  for (let i = 0; i < 2; i++) {
+    f.events.length = 0;
+    const restarted = new Guard(f.options);
+    await restarted.recover();
+    const run = restarted.get('w');
+    const members = JSON.parse(readFileSync(memberFile, 'utf8'));
+    const ledger = restarted.ledger('w');
+    assert.deepEqual(members.woken, {});
+    assert.equal(restarted.previousSession('w', 'beta'), undefined);
+    assert.equal(restarted.view('wake-b'), undefined);
+    assert.equal(run.status, 'active');
+    assert.equal(run.awaiting, 'butler');
+    assert.equal(run.round, 2);
+    assert.equal(run.session, undefined);
+    assert.equal(ledger.length, 3);
+    assert.deepEqual(ledger[2].change, { kind: 'run.resumed', settings: { replan: true } });
+    assert.equal(f.events.includes('member.failed'), false);
+    assert.deepEqual(restarted.interruptedMembers(), []);
+    if (firstRun) {
+      assert.deepEqual(run, firstRun);
+      assert.deepEqual(members, firstMembers);
+    }
+    firstRun = run;
+    firstMembers = members;
+  }
+});
