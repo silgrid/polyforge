@@ -57,7 +57,7 @@ steps:
 ## 正常路径
 
 build → review → sync → verify → publish → merge → 票管家收尾。
-每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据。缺什么就退回去补，不要自己补。
+每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据。各步是否完成，以「步骤」里写的完成条件为准。缺什么就退回去补，不要自己补。
 
 ## build 与 review 怎么配合
 
@@ -75,7 +75,7 @@ build → review → sync → verify → publish → merge → 票管家收尾�
 - 完成条件：交接 status=done，且当前 head 上有 label=fast、exit=0 的证据，即进 review；不因其他理由返工。
 - 交接里列出没审过的单元时，把名单写进派 review 的 `--context`。
 - build 交接 `ask`（同一单元复审两次仍没过，或裁定不够）：票里有答案就代答并续开，没有就停票问人。
-- 文档票（每条验收都是 doc、改动全在 `docs/` 或 `*.md`）：`units.json` 为 `[]`，不要求 unit-red/unit-green。
+- 只改文档的单元（验收都是 doc、改动全在 `docs/` 或 `*.md`）：不要求 unit-red/unit-green，核对 `units.json` 里它的校验证据号。没有执行表的文档票，`units.json` 为 `[]`。
 
 ### review（会话，整张票同一个）
 - 开：build 交接且核对通过后，`pf agent start --role step <票> review --resume`。
@@ -84,7 +84,7 @@ build → review → sync → verify → publish → merge → 票管家收尾�
   - `redo` → `pf run decide <票> --rework build --why … --expect …`，再续开 build，附阻断项编号。修完再续开 review 复审。
 
 ### sync（工具）
-- 先用 `pf agent list` 确认没有步骤还在回复；工具启动会停掉它们。
+- 先用 `pf agent list --wi <票>` 确认没有步骤还在回复；工具启动会停掉它们。还在回复就在本轮里隔一会儿再看，它们回完不会通知你。
 - `pf run sync <票>`：把目标分支合进票的分支，并拿住落地锁（到 merge 或停票时放）。
 - 结果是 `ff`/`merged` → verify。结果有冲突 → 开 sync 会话解决（它在会话里 `pf step run` 跑受影响的快检），会话交接后 `pf run sync <票> --continue`；
   工具拒绝残留冲突标记或丢掉两边都有的行，拒绝就把同一个 sync 会话续开（`--resume`）并附上拒绝原因。
@@ -135,13 +135,13 @@ merge（或跳过合并时的 publish）成功后，由票管家按手册「收�
 3. **偶发**：一个失败的检查在同一 head 上用同一命令重跑一次通过，才算偶发；两次运行的证据号都写进决定。
    同一张票同一个检查第二次偶发，当真红处理。
 4. **早就红**：只有在目标分支的基线 head 上用同一命令复现出同样的失败（有证据号），才算早就红；否则算本票的红。
-5. **先红后绿**：只认本票本轮、对应步骤和仓库的同一单元。核对提交顺序和实际测试命令：测试提交上 `expect=fail` 且退出码非零，后续实现提交上同一命令 `expect=pass` 且退出码为 0。单元提交可能只在 worktree 里跑过，证据按那个提交查。
-   `run check` 按当前 head 判断，历史红绿记录可能显示 `stale`；须用 `run evidence --head` 按上述提交逐条核实，不要求实现头上再跑红。证据缺失、与本轮不符或无法核实都退回 build。
+5. **先红后绿**：只认本票、对应步骤和仓库的同一单元；续开或返工前的轮次也算，看提交，不看轮次。核对提交顺序和实际测试命令：测试提交上 `expect=fail` 且退出码非零，后续实现提交上同一命令 `expect=pass` 且退出码为 0。单元提交可能只在 worktree 里跑过，证据按那个提交查。
+   `run check` 按当前 head 判断，历史红绿记录可能显示 `stale`；须用 `run evidence --head` 按上述提交逐条核实，不要求实现头上再跑红。证据缺失、与提交不符或无法核实都退回 build。
 6. 不替步骤补产物，不手工合并，不改写已有提交历史，不读凭据。
-7. **审过才能合**：最终 head 里的每个改动，都要被 review 按提交审过一次，单元审或正式轮都算。
+7. **审过才能合**：进 sync 前，本票的每个改动都要被 review 按提交审过一次，单元审或正式轮都算。sync 带进来的目标分支提交和冲突解决不回 review，由 verify 在最终 head 上验证。
 
 ## 返工与停票
 
 - 「返工」= 把票退回到它已经走过的一步（`pf run decide --rework <步>`）。守卫层计数，超过 `max_rework` 直接停票等 owner。
 - merge 报 `base-moved`、sync 冲突后的续开、偶发重跑：不算返工，用 `--next`。
-- 步骤会话没交接就结束（崩溃、超时、模型不可用）：同一原因续开一次（`--resume`）；第二次还这样就问 owner。
+- 步骤会话没交接就结束（崩溃、超时、模型不可用）：同一原因续开一次（`--resume`）；第二次还这样就问 owner。build 因 review 没起来而停下的不算，按「build 与 review 怎么配合」办。
