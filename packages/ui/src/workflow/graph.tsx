@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { KeyboardEvent } from 'react';
-import { effortLabel, harnessFacts, isCandidateHarness, type LaneStep } from '@polyforge/contract';
-import { candidateName } from '../kit/model-label.ts';
+import type { LaneStep } from '@polyforge/contract';
+import { harnessModelText } from '../kit/model-label.ts';
 import { runText, stepModel, stepUsesSession } from './model.ts';
 import type { WorkflowModels } from './types.ts';
 import './graph.css';
@@ -13,11 +13,7 @@ function captionLines(step: LaneStep, models?: WorkflowModels): CaptionLine[] {
   const found = stepModel(step, models);
   if (found.kind === 'unknown') return [{ text: '模型未知', title: found.text }];
   if (found.kind !== 'models') return [{ text: '未配置模型' }];
-  return found.models.map(candidate => {
-    const harness = candidate.slice(0, candidate.indexOf(':')), { name, effort } = candidateName(candidate);
-    return { title: candidate, text: [isCandidateHarness(harness) ? harnessFacts[harness].displayName : harness, name,
-      effort && `思考 ${effortLabel(effort)}`].filter(Boolean).join(' · ') };
-  });
+  return found.models.map(candidate => ({ text: harnessModelText(candidate), title: candidate }));
 }
 export function LaneGraph({ steps, selected, onSelect, models }: LaneGraphProps) {
   const arrow = useId();
@@ -62,7 +58,7 @@ export function LaneGraph({ steps, selected, onSelect, models }: LaneGraphProps)
         </g>;
       })}
       {back.map((link, index) => <path key={index} className="wf-graph-back" strokeDasharray="4 2"
-        markerEnd={`url(#${arrow})`} d={`M ${center(link.from) + 10} ${foot} V ${foot + 2 + 17 * index} H ${center(link.to) - 10} V ${foot + 2}`}><title>{link.label}</title></path>)}
+        markerEnd={`url(#${arrow})`} d={`M ${center(link.from) + 10} ${foot} V ${foot + 12 + 17 * index} H ${center(link.to) - 10} V ${foot + 1}`}><title>{link.label}</title></path>)}
     </svg>
     {!!back.length && <small>返工（虚线）：{back.map(link => link.label).join('；')}</small>}
   </div>;

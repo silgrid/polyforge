@@ -384,9 +384,9 @@ test('search, in-place detail with real model chain, explicit update and ifHash 
   await expect.poll(() => box.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(157, 179, 227)');
   const steps = detail(page).getByRole('region', { name: '步骤表' });
   await expect(steps).toContainText('工具 · 合入');
-  await expect(steps).toContainText('主机默认：pi:host/model');
-  await expect(steps).toContainText('项目覆盖：pi:step/model（步骤设置）');
-  await expect(steps).toContainText('项目覆盖：claude:project/model（项目默认）');
+  await expect(steps).toContainText('主机默认：Pi · model');
+  await expect(steps).toContainText('项目覆盖：Pi · model（步骤设置）');
+  await expect(steps).toContainText('项目覆盖：Claude Code · project/model（项目默认）');
   await expect(steps).toContainText('file:report.md');
   // The five short columns stay on one line; the model chain column holds the host default and the project override link.
   for (const cell of await steps.locator('tbody tr').first().locator('td.wf-step-short').all()) {
@@ -591,7 +591,7 @@ test('model chain column falls back to the host chain or says where to configure
   await list(page).getByRole('button', { name: /^develop/ }).click();
   const steps = detail(page).getByRole('region', { name: '步骤表' });
   await expect(steps).toContainText('未配置：去项目设置或主机默认回退链');
-  await expect(steps).toContainText('项目覆盖：pi:step/model（步骤设置）');
+  await expect(steps).toContainText('项目覆盖：Pi · model（步骤设置）');
 });
 
 test('a step card stacks its models one per line without the connection key, and stays narrow', async ({ page }, info) => {
@@ -605,6 +605,10 @@ test('a step card stacks its models one per line without the connection key, and
   expect(await lines.evaluateAll(all => all.map(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(''))))
     .toEqual(['Pi · gpt-6.3-astra', 'Antigravity · gemini-4-neon-high', 'Claude Code · default · 思考 高']);
   await expect(lines.first().locator('title')).toHaveText(chain[0]);
+  // The steps table names the chain the same way, on one line of text in order.
+  const row = detail(page).getByRole('region', { name: '步骤表' }).locator('tbody tr').first();
+  await expect(row).toContainText('项目覆盖：Pi · gpt-6.3-astra → Antigravity · gemini-4-neon-high → Claude Code · default · 思考 高（步骤设置）');
+  await expect(row.getByTitle(chain[0], { exact: true })).toHaveText('Pi · gpt-6.3-astra');
   const box = (await card.locator('.wf-graph-box').boundingBox())!;
   expect(box.width).toBeLessThanOrEqual(260);
   let above = 0;
@@ -620,7 +624,13 @@ test('a step card stacks its models one per line without the connection key, and
   const bottom = 18 + Number(await card.locator('.wf-graph-box').getAttribute('height'));
   const tops = await graph.locator('.wf-graph-back').evaluateAll(all => all.map(link => (link as SVGPathElement).getBBox().y));
   expect(tops.length).toBeGreaterThan(0); for (const top of tops) expect(top).toBeGreaterThanOrEqual(bottom);
-  await graph.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/step-card.png` });
+  // The rework line ends going up into the card it returns to.
+  const end = await graph.locator('.wf-graph-back').first().evaluate(link => {
+    const path = link as SVGPathElement, length = path.getTotalLength(), tip = path.getPointAtLength(length), before = path.getPointAtLength(length - 5);
+    return { x: tip.x - before.x, y: tip.y - before.y };
+  });
+  expect(end.x).toBeCloseTo(0, 3); expect(end.y).toBeCloseTo(-5, 3);
+  await detail(page).screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/step-card.png` });
 });
 
 test('项目覆盖 with several bound projects opens a chooser before jumping to the project workflow tab at the selected workflow', async ({ page }) => {

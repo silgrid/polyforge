@@ -4,3 +4,4 @@ export { briefFiles, diffContent, LaneGraph, WorkflowCopyEditor, isBuiltin, lane
 // (below) stays a chunk of its own, so the shell and the panels read these through the package's root.
 export { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './workitem/labels.tsx';
 export { cellQuery, dispatchClient, type DispatchClient } from './workitem/WorkItemParts.tsx';
+export { harnessModelText } from './kit/model-label.ts';

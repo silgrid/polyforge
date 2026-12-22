@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
-import { LaneGraph, isBuiltin, laneBody, runText, shortHash, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
+import { LaneGraph, harnessModelText, isBuiltin, laneBody, runText, shortHash, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { readProjectSettings } from '@polyforge/ui/hub';
 import { hostJson } from '@polyforge/ui/kit/browser';
@@ -44,6 +44,9 @@ export function useWorkflowModels(workspace: string | undefined, project: string
     return configModels(source.config, source.answer, workspace, project, lane);
   }, [source, workspace, project, lane]);
 }
+/** A chain by short names, in order; each full candidate is in its title. */
+const chain = (models: readonly string[]) => models.map((candidate, index) =>
+  <Fragment key={candidate}>{index > 0 && ' → '}<span title={candidate}>{harnessModelText(candidate)}</span></Fragment>);
 function ModelCell({ step, models, onProjectOverride }: { step: LaneStep; models?: WorkflowModels; onProjectOverride?: () => void }) {
   const found = stepModel(step, models);
   if (found.kind === 'tool') return <>工具步骤不调用模型</>;
@@ -51,10 +54,10 @@ function ModelCell({ step, models, onProjectOverride }: { step: LaneStep; models
   const own = models && !models.error ? models.steps?.[step.id] ?? models.project : undefined;
   const source = models?.steps?.[step.id]?.length ? '步骤设置' : models?.project?.length ? '项目默认' : undefined;
   const text = !models ? '未知（模型配置读取中）' : models.error ? `未知（${models.error}）`
-    : host.length ? `主机默认：${host.join(' → ')}` : '未配置：去项目设置或主机默认回退链';
+    : host.length ? <>主机默认：{chain(host)}</> : '未配置：去项目设置或主机默认回退链';
   return <div className="wf-model-cell">
     <span>{text}</span>
-    {own?.length ? <small>项目覆盖：{own.join(' → ')}（{source}）</small> : null}
+    {own?.length ? <small>项目覆盖：{chain(own)}（{source}）</small> : null}
     {onProjectOverride && <button type="button" className="wf-project-override" aria-label={`步骤 ${step.id} 的项目覆盖 ›`} onClick={onProjectOverride}>项目覆盖 ›</button>}
   </div>;
 }
