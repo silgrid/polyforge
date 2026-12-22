@@ -766,16 +766,21 @@ test('unavailable workflow overrides are listed across workflows, deleted with c
   await expect(unavailable).toHaveCount(0);
 });
 
-test('a plain member reads workflow overrides disabled and sees no delete action for unavailable entries', async ({ page }) => {
+test('a plain member reads default workflow and workflow overrides disabled, with no delete action', async ({ page }) => {
   const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }])];
   const boundBench = { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['workbench'] }] }],
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }], candidates: { default: [{ name: 'workbench' }] } };
   await openProjects(page, undefined, { workspaces: boundBench, lanes });
   expect((await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'workbench',
-    settings: { workflows: { develop: { step: { build: { skip: true }, ghost: { skip: true } } } } }, settings_rev: 2, max_running: 4 } })).ok()).toBe(true);
+    settings: { default_workflow: 'develop', workflows: { develop: { step: { build: { skip: true }, ghost: { skip: true } } } } },
+    settings_rev: 2, max_running: 4 } })).ok()).toBe(true);
   await projectRow(page, 'workbench').click();
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '工作流', exact: true }).click();
+  const defaultGroup = detail(page).getByRole('group', { name: /^工单执行工作流/ });
+  await expect(defaultGroup.getByRole('radio', { name: 'develop · 已安装', exact: true })).toBeChecked();
+  await expect(defaultGroup.getByRole('radio', { name: 'develop · 已安装', exact: true })).toBeDisabled();
+  await expect(defaultGroup.getByRole('radio', { name: '默认（内置 develop）', exact: true })).toBeDisabled();
   const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
   await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeDisabled();
   await expect(build.getByText('只读：需要维护者（maintainer）权限才能修改项目设置。')).toBeVisible();
@@ -783,6 +788,54 @@ test('a plain member reads workflow overrides disabled and sees no delete action
   await expect(unavailable.getByRole('listitem')).toHaveCount(1);
   await expect(unavailable.getByRole('listitem', { name: '本机不可用：develop/ghost', exact: true })).toContainText('本机不可用：develop/ghost');
   await expect(unavailable.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
+});
+
+test('the default work order workflow radio selects and clears without touching other settings or workflows', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }]),
+    workflowLane('epic', 'factory', [{ id: 'build', run: 'session' }]),
+    workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  const seeded = { models: ['pi:fixture/swift'], default_workflow: 'demo',
+    workflows: { demo: { step: { build: { skip: true } } }, epic: { step: { build: { models: ['pi:fixture/swift'] } } } } };
+  expect((await seedProject(page, seeded, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const group = detail(page).getByRole('group', { name: /^工单执行工作流/ });
+  await expect(group.getByRole('radio', { name: '默认（内置 develop）', exact: true })).toBeVisible();
+  await expect(group.getByRole('radio', { name: 'develop · 已安装', exact: true })).toBeVisible();
+  await expect(group.getByRole('radio', { name: 'epic · 已安装', exact: true })).toBeVisible();
+  await expect(group.getByRole('radio', { name: 'demo · 本地', exact: true })).toBeChecked();
+  await group.getByRole('radio', { name: '默认（内置 develop）', exact: true }).check();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]!.expected_rev).toBe(2);
+  const cleared = puts[0]!.settings as Record<string, unknown>;
+  expect(cleared).toEqual({ models: ['pi:fixture/swift'], workflows: seeded.workflows });
+  expect('default_workflow' in cleared).toBe(false);
+  await group.getByRole('radio', { name: 'epic · 已安装', exact: true }).check();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]!.expected_rev).toBe(3);
+  expect(puts[1]!.settings).toEqual({ ...seeded, default_workflow: 'epic' });
+});
+
+test('a stored default workflow missing on this host shows its name as unavailable and can be cleared', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }]),
+    workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { default_workflow: 'ghost',
+    workflows: { ghost: { step: { build: { skip: true } } } } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const group = detail(page).getByRole('group', { name: /^工单执行工作流/ });
+  const ghost = group.getByRole('radio', { name: 'ghost · 本机不可用', exact: true });
+  await expect(ghost).toBeChecked();
+  await expect(group.getByRole('radio', { name: '默认（内置 develop）', exact: true })).toBeVisible();
+  await group.getByRole('radio', { name: '默认（内置 develop）', exact: true }).check();
+  await expect.poll(() => puts.length).toBe(1);
+  const cleared = puts[0]!.settings as Record<string, unknown>;
+  expect('default_workflow' in cleared).toBe(false);
+  expect(cleared.workflows).toEqual({ ghost: { step: { build: { skip: true } } } });
 });
 
 test('the workflow tab stays usable at 390 wide: the graph scrolls inside the page and nothing sticks out', async ({ page }, info) => {
