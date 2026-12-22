@@ -772,15 +772,16 @@ test('运行详情把旧 Codex 模型标识只读显示为 gpt · Codex，不恢
 
 test('工单页与运行态显示模型名称：目录列出的模型显示名称而不是原始 id', async ({ page }) => {
   await mock(page, { pane: true });
-  await page.route(url => ['/api/settings', '/api/polyforge/tasks'].includes(url.pathname), route => {
+  await page.route(url => ['/api/settings', '/api/polyforge/tasks'].includes(url.pathname) || url.pathname.startsWith('/api/polyforge/tasks/'), route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/settings') return route.fulfill({ json: { harnessCatalogs: {
       pi: [{ id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol', provider: 'gateway', efforts: ['high'] }],
       claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['high'] }],
     } } });
-    return route.fulfill({ json: { tasks: [
-      { id: 'task_0000000000009e13', project: 'sandbox', goal: '收集首次启动的验收日志', status: 'completed', profile: 'lab',
-        model: 'pi:gateway/gpt-6.1-sol:high', wallMs: 69_000 }], pairs: [] } });
+    const task = { id: 'task_0000000000009e13', project: 'sandbox', goal: '收集首次启动的验收日志', status: 'completed', profile: 'lab',
+      model: 'pi:gateway/gpt-6.1-sol:high', wallMs: 69_000 };
+    if (pathname === '/api/polyforge/tasks') return route.fulfill({ json: { tasks: [task], pairs: [] } });
+    return route.fulfill({ json: { task } });
   });
   await page.goto(url + '?app=1');
   await page.getByRole('button', { name: '工单入口' }).click();

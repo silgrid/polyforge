@@ -13,43 +13,43 @@ import { shortAge } from '../../src/verbs/fleet/index.ts';
 const T = { timeout: 20_000 };
 const route = (s: Seen): string => `${s.method} ${s.path}`;
 
-const now = new Date();
-const ago = (s: number) => new Date(now.getTime() - s * 1000).toISOString();
+const ago = (now: Date, s: number) => new Date(now.getTime() - s * 1000).toISOString();
 const job = (o: Record<string, unknown>) => ({ wi: 'wi_1', state: 'running', throttled: false, project: 'alpha', slug: 'alpha#3', ...o });
-const adminAnswer = JSON.stringify({
+const adminAnswer = (now: Date) => JSON.stringify({
   as_of: now.toISOString(),
   stale_after_seconds: 120,
   drop_after_seconds: 300,
   admin_view: true,
   machines: [
     {
-      machine_id: 'm-a', operator_id: 'usr_lin', received_at: ago(10), as_of: ago(10), age_seconds: 10, stale: false,
+      machine_id: 'm-a', operator_id: 'usr_lin', received_at: ago(now, 10), as_of: ago(now, 10), age_seconds: 10, stale: false,
       slots: { max: 6, busy: 4, pending: 2, tasks_max: 2, tasks_busy: 1 }, drain: '',
       jobs: [
-        job({ step: 'implement', round: 2, spawn_n: 7, harness: 'claude', model: 'claude-opus-5-5', effort: 'high', step_started_at: ago(725), throttled: true }),
-        job({ wi: 'wi_2', slug: 'alpha#4', state: 'paused', step: 'review', harness: 'pi', model: 'glm-5.3', step_started_at: ago(30) }),
+        job({ step: 'implement', round: 2, spawn_n: 7, harness: 'claude', model: 'claude-opus-5-5', effort: 'high', step_started_at: ago(now, 725), throttled: true }),
+        job({ wi: 'wi_2', slug: 'alpha#4', state: 'paused', step: 'review', harness: 'pi', model: 'glm-5.3', step_started_at: ago(now, 30) }),
       ],
     },
-    { machine_id: 'm-b', operator_id: 'usr_wu', received_at: ago(150), as_of: ago(150), age_seconds: 150, stale: true,
+    { machine_id: 'm-b', operator_id: 'usr_wu', received_at: ago(now, 150), as_of: ago(now, 150), age_seconds: 150, stale: true,
       slots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 }, drain: 'upgrade', jobs: [] },
   ],
 });
-const memberAnswer = (mine?: string) => JSON.stringify({
+const memberAnswer = (now: Date, mine?: string) => JSON.stringify({
   as_of: now.toISOString(),
   ...(mine ? { mine } : {}),
   stale_after_seconds: 120,
   drop_after_seconds: 300,
   admin_view: false,
-  machines: [{ machine_id: 'm-a', received_at: ago(5), as_of: ago(5), age_seconds: 5, stale: false, jobs: [job({ step: 'build', harness: 'pi' })] }],
+  machines: [{ machine_id: 'm-a', received_at: ago(now, 5), as_of: ago(now, 5), age_seconds: 5, stale: false, jobs: [job({ step: 'build', harness: 'pi' })] }],
 });
 
 test('fleet live --json: one GET /fleet/live through the station proxy, the filters passed, AIHub\'s answer as is', T, async () => {
+  const now = new Date();
   const sc = await scratch();
   const path = '/aihub/api/v1/fleet/live?machine=m-a&mine=reported&project=alpha';
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, [`GET ${path}`]: { status: 200, body: memberAnswer('reported') } });
+  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, [`GET ${path}`]: { status: 200, body: memberAnswer(now, 'reported') } });
   try {
     const r = await runPf(['--json', 'fleet', 'live', '--project', 'alpha', '--mine', 'reported', '--machine', 'm-a'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
-    assert.deepEqual(r, { code: 0, stdout: memberAnswer('reported') + '\n', stderr: '' });
+    assert.deepEqual(r, { code: 0, stdout: memberAnswer(now, 'reported') + '\n', stderr: '' });
     assert.deepEqual(st.seen.map(route).filter((k) => k.includes('/aihub/')), [`GET ${path}`]);
   } finally {
     await st.close();
@@ -58,8 +58,9 @@ test('fleet live --json: one GET /fleet/live through the station proxy, the filt
 });
 
 test('fleet live: the admin view — the machine table (slots, pending, tasks, drain, stale) and one row per job', T, async () => {
+  const now = new Date();
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer } });
+  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer(now) } });
   try {
     const r = await runPf(['fleet', 'live'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
     assert.equal(r.code, 0, r.stderr);
@@ -79,11 +80,12 @@ test('fleet live: the admin view — the machine table (slots, pending, tasks, d
 });
 
 test('fleet live: a member\'s view names what it leaves out; no job is said so', T, async () => {
+  const now = new Date();
   const sc = await scratch();
   const empty = JSON.stringify({ as_of: now.toISOString(), stale_after_seconds: 120, drop_after_seconds: 300, admin_view: false, machines: [] });
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
-    'GET /aihub/api/v1/fleet/live?mine=any': { status: 200, body: memberAnswer('any') },
+    'GET /aihub/api/v1/fleet/live?mine=any': { status: 200, body: memberAnswer(now, 'any') },
     'GET /aihub/api/v1/fleet/live': { status: 200, body: empty },
   });
   try {
@@ -105,7 +107,7 @@ test('fleet live: a member\'s view names what it leaves out; no job is said so',
 
 test('fleet live --mine: an answer without the echo (an older AIHub ignores mine) is refused, never shown unfiltered', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live?mine=ran': { status: 200, body: memberAnswer() } });
+  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live?mine=ran': { status: 200, body: memberAnswer(new Date()) } });
   try {
     for (const argv of [['fleet', 'live', '--mine', 'ran'], ['--json', 'fleet', 'live', '--mine', 'ran']]) {
       const r = await runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket });
@@ -150,7 +152,7 @@ test('fleet live: an AIHub without the view (CORE-404) is named; a bad --mine, a
 
 test('fleet live: refused inside a workflow step and a task agent (a data-plane verb), nothing sent', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer } });
+  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer(new Date()) } });
   try {
     const step = { ...sc.env, PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' };
     const s = await runPf(['--json', 'fleet', 'live'], step);
