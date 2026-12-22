@@ -1,12 +1,8 @@
 import { trimSpace } from '../whitespace.ts';
 import { analysisText } from './analysis-section.ts';
 
-/** The three plain-language lines a ticket opens with. */
-export interface TicketBrief {
-  what: string;
-  why: string;
-  after: string;
-}
+import type { TicketBrief } from '../wire/client/jobs-wire.ts';
+export type { TicketBrief };
 
 const lineRe = {
   what: /^\*\*做什么：\*\*[\t ]*(.+)$/,

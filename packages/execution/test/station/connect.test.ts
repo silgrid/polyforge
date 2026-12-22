@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -60,7 +61,7 @@ test('a successful listMachines updates machines and polling continues', T, asyn
   assert.deepEqual(h.polled, ['alpha', 'beta']);
 });
 
-test('connect marks a no-closing-session run wrapping before writing its follow-ups', T, async t => {
+test('connect marks a no-closing-session run wrapping before its follow-ups, and a later park still asks the owner', T, async t => {
   const root = await mkdtemp(join(tmpdir(), 'connect-wrap-'));
   const dataDir = join(root, 'data');
   const configDir = join(root, 'config');
@@ -79,11 +80,13 @@ test('connect marks a no-closing-session run wrapping before writing its follow-
     deliver: async () => {},
     stop: async () => {},
   };
+  const sent: string[] = [];
   const station = {
     bus, sessions, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus), log: () => {},
     mailbox: {
       async expireTicket() {}, async recover() {}, async poll() {}, async questions() { return []; },
       ownerMessage: () => undefined,
+      for: () => ({ async send(_from: string, to: string, { text }: { text: string }) { sent.push(`${to} ${text}`); return { id: 'm' }; } }),
     },
     sources: { submitted() {}, progress() {} },
     recheckTicket() {}, disabled: () => false, threshold: () => 0,
@@ -95,7 +98,13 @@ test('connect marks a no-closing-session run wrapping before writing its follow-
     getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
     getWorkItem: async () => ({ id: 'wi', project: 'demo', status: 'running' }),
     getWorkItemRaw: async () => Buffer.from('{}'),
-    async sessionEnd(wi: string, body: { status: string }) { calls.push(`sessionEnd ${wi} ${body.status}`); wrapping = body.status === 'wrapping'; },
+    async sessionEnd(wi: string, body: { status: string }) {
+      calls.push(`sessionEnd ${wi} ${body.status}`);
+      // The hub pauses a running work item only.
+      if (body.status === 'paused' && wrapping) throw Error('ILLEGAL_TRANSITION');
+      wrapping = body.status === 'wrapping';
+    },
+    async sessionVerify() { return { matches: true, status: wrapping ? 'wrapping' : 'running', clean_pause: false }; },
     async stepAddFollowup(wi: string, input: { title: string }) {
       calls.push(`followup ${wi} ${input.title}`);
       if (!wrapping) throw Error('not wrapping');
@@ -131,9 +140,19 @@ test('connect marks a no-closing-session run wrapping before writing its follow-
   await writeFile(join(dataDir, 'capsules', '.claims', wi), JSON.stringify({ session: 'sess-1', project: 'demo' }));
   await writeFile(join(capsule, 'artifacts', 'wrap.md'), 'closed by the ticket butler\n');
   await writeFile(join(capsule, 'artifacts', 'wrap', 'wrap.json'), JSON.stringify({ followups: [{ title: 'remember' }] }));
+  for (const dir of [join(root, 'remote', `${wi}.git`), join(dataDir, 'git', `${wi}.git`)]) execFileSync('git', ['init', '-q', '--bare', dir]);
   await connection.guard.open(wi, { project: 'demo', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
   const result = await connection.tools.call({ kind: 'butler' }, '/run/wrap', { wi });
   assert.equal(calls[0], `sessionEnd ${wi} wrapping`);
   assert.ok(calls.indexOf(`sessionEnd ${wi} wrapping`) < calls.indexOf(`followup ${wi} remember`));
   assert.deepEqual((result as { followups: string[] }).followups, ['f1']);
+  const decide = (decision: object) => {
+    const { step, round } = connection.guard.get(wi);
+    return connection.tools.call({ kind: 'butler' }, '/run/decide', { wi, why: 'why', expect: { step, round }, ...decision } as never);
+  };
+  await decide({ action: 'accept' });
+  await decide({ action: 'rework', target: 'build', note: 'missing' });
+  await decide({ action: 'park', question: 'A or B?' });
+  assert.equal(connection.guard.get(wi).status, 'needs_owner');
+  assert.ok(sent.includes('owner A or B?'));
 });
