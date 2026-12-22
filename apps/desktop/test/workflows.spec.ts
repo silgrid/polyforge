@@ -12,7 +12,7 @@ type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: str
   update?: { hash: string; versionLabel: string }; pending?: boolean };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
-type FakeOptions = { noLanes?: boolean; projects?: string[]; defaultModels?: string[]; buildModels?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[];
+type FakeOptions = { noLanes?: boolean; projects?: string[]; defaultModels?: string[]; buildModels?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[]; bareLane?: boolean; noneAcceptanceLane?: boolean;
   removeConflictOnce?: boolean;
   builtinConflictOnce?: boolean; writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
@@ -36,7 +36,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const lanes = new Map<string, FakeLane>();
   const seedLane = (name: string, builtin: boolean, summary: string, steps: any[], versionLabel: string, hashChar: string, update?: FakeLane['update']): FakeLane =>
     ({ name, builtin, versionLabel, hash: `sha256:${hashChar.repeat(64)}`, header: { format: 1, lane: name, summary,
-      max_rework: 2, acceptance: 'required', exclusive: true, branch: 'work/wf', fits: { conf_paths: 'workflows/**' },
+      max_rework: 2, acceptance: 'required', exclusive: true, branch: 'work/wf', fits: { conf_paths: 'micro_path' },
       params: { slug: 'workflow', note: '说明' }, steps }, files: filesFor(steps), ...(update ? { update } : {}) });
   if (!options.noLanes) {
     lanes.set('develop', seedLane('develop', true, '开发流程', devSteps, 'sha256:aaaaaaaaaaaa', 'a',
@@ -45,6 +45,10 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     local.id = 'wf_1111111111111111';
     if (options.pendingLane) { local.pending = true; local.versionLabel = '待完成保存'; }
     lanes.set('team-review', local);
+    if (options.bareLane) lanes.set('bare', { name: 'bare', builtin: false, versionLabel: '1', hash: `sha256:${'d'.repeat(64)}`,
+      header: { format: 1, lane: 'bare', summary: '最少规则', steps: teamSteps }, files: filesFor(teamSteps) });
+    if (options.noneAcceptanceLane) lanes.set('no-acceptance', { name: 'no-acceptance', builtin: false, versionLabel: '1', hash: `sha256:${'e'.repeat(64)}`,
+      header: { format: 1, lane: 'no-acceptance', summary: '无需验收', acceptance: 'none', steps: teamSteps }, files: filesFor(teamSteps) });
   }
   const entryOf = (lane: FakeLane) => ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
     hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, header: lane.header,
@@ -594,6 +598,33 @@ test('model chain column falls back to the host chain or says where to configure
   await expect(steps).toContainText('项目覆盖：Pi · model（步骤设置）');
 });
 
+test('workflow rules render as one line of effective values without unset cards', async ({ page }) => {
+  await fakeHost(page); await page.goto(url);
+  await list(page).getByRole('button', { name: /^develop/ }).click();
+  const rules = detail(page).locator('.wf-rules');
+  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目一次只跑一张票 · 子票分支 work/wf · 只用于 micro_path 声明的路径 · 可调参数：slug、note');
+  await expect(detail(page)).not.toContainText('未设置');
+  await expect(detail(page).locator('.wf-props')).toHaveCount(0);
+  const lines = await rules.evaluate(el => new Set([...(() => {
+    const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()];
+  })()].map(rect => Math.round(rect.top))).size);
+  expect(lines).toBe(1);
+});
+
+test('a lane without rework limit or acceptance shows the effective defaults', async ({ page }) => {
+  await fakeHost(page, { bareLane: true }); await page.goto(url);
+  await list(page).getByRole('button', { name: /^bare/ }).click();
+  const rules = detail(page).locator('.wf-rules');
+  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目可同时跑多张票');
+  await expect(detail(page)).not.toContainText('未设置');
+});
+
+test('a lane with acceptance none says it needs no acceptance', async ({ page }) => {
+  await fakeHost(page, { noneAcceptanceLane: true }); await page.goto(url);
+  await list(page).getByRole('button', { name: /^no-acceptance/ }).click();
+  await expect(detail(page).locator('.wf-rules')).toHaveText('最多返工 2 次 · 不需要验收 · 同项目可同时跑多张票');
+});
+
 test('a step card stacks its models one per line without the connection key, and stays narrow', async ({ page }, info) => {
   const chain = ['pi:polyforge-b6857920-0589-438d-bb45-f097e4bd6513/gpt-6.3-astra', 'antigravity:gemini-4-neon-high', 'claude:default:high'];
   await fakeHost(page, { buildModels: chain }); await page.goto(url);
@@ -665,6 +696,21 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
     expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
+  });
+  test('the workflow rules wrap inside the page without overflowing', async ({ page }) => {
+    await fakeHost(page); await page.goto(url);
+    await list(page).getByRole('button', { name: /^develop/ }).click();
+    const rules = detail(page).locator('.wf-rules');
+    await expect(rules).toContainText('只用于 micro_path 声明的路径');
+    const metrics = await rules.evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const lines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+      const box = el.getBoundingClientRect();
+      return { lines, right: box.right, viewport: window.innerWidth, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+    });
+    expect(metrics.lines).toBeGreaterThan(1);
+    expect(metrics.right).toBeLessThanOrEqual(metrics.viewport);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
   });
 });
 
