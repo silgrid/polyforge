@@ -367,7 +367,7 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
 	t.Run("refusal", func(t *testing.T) {
 		w079RefusalOutput(t, wi, out, code, "项目设置不合法",
-			"Invalid project settings: settings.step.review.harness (allowed: models, skip, by, params)", "settings.step.review.harness")
+			"Invalid project settings: settings.workflows.micro.step.review.harness (allowed: models, skip, by, params)", "settings.workflows.micro.step.review.harness")
 		if strings.Contains(out, "项目设置读不到") {
 			t.Fatalf("submit refusal conflates invalid project settings with an unreachable AIHub: %q", out)
 		}
@@ -390,13 +390,13 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 			return nil
 		}
 		row := doctorRow(t, 1)
-		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.step.review.harness") {
+		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.workflows.micro.step.review.harness") {
 			t.Fatalf("doctor workspace yaml row does not report the retired key: %+v", row)
 		}
 		// the key gone, the unprefixed id refuses on its own
 		fixtureProjectSettings(t, inst, "e2e", project(map[string]any{"models": []string{"claude-opus-5-5"}}))
 		row = doctorRow(t, 1)
-		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.step.review.models[0]") {
+		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.workflows.micro.step.review.models[0]") {
 			t.Fatalf("doctor workspace yaml row does not report the unprefixed candidate: %+v", row)
 		}
 

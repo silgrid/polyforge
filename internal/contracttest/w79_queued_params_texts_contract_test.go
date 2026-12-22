@@ -14,7 +14,7 @@ func TestQueuedParamsDocsContract(t *testing.T) {
 		text := w68Flat(t, rel)
 		w79Has(t, rel, text,
 			"`pf file create --attr step_params=…` is refused",
-			"The project step settings are frozen on first claim.",
+			"The ticket workflow's project step settings are frozen on first claim.",
 			"A re-claim or `pf answer` keeps the snapshot.",
 			"`pf override <wi>` to inspect values and sources.",
 		)

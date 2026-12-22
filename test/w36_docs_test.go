@@ -48,11 +48,11 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 
 	config := w254Read(t, "docs/reference/config.md")
 	need("docs/reference/config.md (project settings)", w521Section(config, "Project settings"),
-		"| `step.<id>.by` | `\"human\"` for a person's merge")
+		"| `workflows.<lane>.step.<id>.by` | `\"human\"` for a person's merge")
 	need("docs/reference/config.md (Merge and skip)", w521Section(config, "Merge and skip"),
 		"frozen on first claim", "The station refuses a step setting with both `skip` and `by`",
 		"In develop, the default is automatic merge of the verified head",
-		"`step.merge.by = \"human\"`, wait for **Create a merge commit**",
+		"`workflows.develop.step.merge.by = \"human\"`, wait for **Create a merge commit**",
 		"only a merge commit lands a change",
 		"**Rebase and merge** and **Squash and merge** fail the verified second-parent check",
 		"A confirmed human merge, like an automatic one, is `landed` and enters the next integration batch",
@@ -61,13 +61,13 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 	need("docs/concepts.md", w254Read(t, "docs/concepts.md"),
 		"Automatic merge lands the verified head and enters the next integration batch",
 		"Confirmed human merges enter the batch like the lane's own merges do",
-		"With `step.merge.skip = true`, the butler goes from publish to wrap and reports `published`. The open PR does not enter the integration batch.",
+		"With `workflows.develop.step.merge.skip = true`, the butler goes from publish to wrap and reports `published`. The open PR does not enter the integration batch.",
 		"only a merge commit lands a change",
 	)
 
 	// the concepts page: the person's merge among the lane's ends
 	need("docs/concepts.md", w254Read(t, "docs/concepts.md"),
-		`step.merge.by = "human"`,
+		`workflows.develop.step.merge.by = "human"`,
 		"Rebase and merge",
 		"Squash and merge",
 	)
@@ -75,31 +75,31 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 	commands := w254Read(t, "docs/reference/commands.md")
 	need("docs/reference/commands.md (pf run)", w521Section(commands, "`pf run`"),
 		"freeze its lane and project settings", "pf run merge <wi> [--heads JSON]", "The station returns JSON for these tools",
-		"`step.merge.by = \"human\"`, merge returns `waiting` until the person merges",
+		"`settings.step.merge.by = \"human\"`, merge returns `waiting` until the person merges",
 		"verified head as second parent on the target", "reports `merged` with the repository's `commit`",
 		"Otherwise merge the verified heads automatically", "`base-moved` sends the ticket back to sync and verification")
 	policy := w521Section(w254Read(t, "docs/reference/workflow-contract.md"), "Merge policy")
 	need("docs/reference/workflow-contract.md (Merge policy)", policy,
 		"`pf run merge <wi> --heads @file` with the verified head for each repo",
-		"**Human** (`step.merge.by = \"human\"`): the same tool returns `waiting`",
+		"**Human** (`settings.step.merge.by = \"human\"`): the same tool returns `waiting`",
 		"check `merged` and the returned `commit` for each changed repository before reporting a landing",
 	)
 
 	// the bundles chapter and the routing skill: the person's merge is a
 	// route of the develop lane
 	need("docs/bundles.md", w254Read(t, "docs/bundles.md"),
-		`step.merge.by = "human"`,
+		`workflows.develop.step.merge.by = "human"`,
 	)
 	need("skills/polyforge/SKILL.md", w254Read(t, "skills/polyforge/SKILL.md"),
-		"With `step.merge.by = \"human\"`, wait for a person to create the merge commit", "`verbs/ship.md`")
+		"With `workflows.<lane>.step.merge.by = \"human\"`, wait for a person to create the merge commit", "`verbs/ship.md`")
 	ship := w254Read(t, "skills/polyforge/verbs/ship.md")
 	if strings.Contains(w254Norm(ship), "The merge goes ahead unattended once publish passes") {
 		t.Errorf("skills/polyforge/verbs/ship.md still says the merge always goes ahead unattended")
 	}
 	need("skills/polyforge/verbs/ship.md", ship,
-		"Automatic merge lands the verified head", "`step.merge.by = \"human\"`, the tool returns `waiting`",
+		"Automatic merge lands the verified head", "`workflows.<lane>.step.merge.by = \"human\"`, the tool returns `waiting`",
 		"**Create a merge commit**, not **Rebase and merge** or **Squash and merge**",
-		"Both confirmed routes enter the next integration batch", "`step.merge.skip = true`",
+		"Both confirmed routes enter the next integration batch", "`workflows.<lane>.step.merge.skip = true`",
 		"Report `published`, not `landed`", "The open PR does not enter an integration batch")
 
 	// the upgrade note names the new key, the mode and the record's shape

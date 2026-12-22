@@ -7,12 +7,12 @@ and merge, repeating sync and verification if the target moves.
 
 1. Publish pushes the verified branch (fast-forward only) and opens or
    updates its PR. Tell the owner where to inspect it.
-2. Automatic merge lands the verified head. With `step.merge.by = "human"`,
+2. Automatic merge lands the verified head. With `workflows.<lane>.step.merge.by = "human"`,
    the tool returns `waiting` until a person merges. Use **Create a merge
    commit**, not **Rebase and merge** or **Squash and merge**. The verified
    head must be the second parent on the target. Both confirmed routes
    enter the next integration batch.
-3. With `step.merge.skip = true`, go from publish to wrap. Report `published`,
+3. With `workflows.<lane>.step.merge.skip = true`, go from publish to wrap. Report `published`,
    not `landed`. The open PR does not enter an integration batch.
 
 **The owner-review gate.** Before merging, check that the work item declared

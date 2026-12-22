@@ -240,26 +240,27 @@ the referenced words. Cancellation requires owner consent.
 
 ### Merge policy
 
-A project setting such as `step.merge.skip = true` is frozen on first claim.
+A project setting such as `workflows.<lane>.step.merge.skip = true` is frozen on first claim.
 Neither a re-claim nor `pf answer` changes that set. Editing the project
 settings affects future claims, not an existing run. `skip` and `by` are
 mutually exclusive on the same step. A ticket override cannot turn a
 project skip off or change a tool step's merge mode.
 
-After publish, the butler reads the frozen settings with `pf run show`.
-Record the route and its evidence with `pf run decide` on the work item.
-For `develop`, distinguish these cases:
+After publish, the butler reads the frozen settings with `pf run show`: the
+ticket workflow's `settings.step` snapshot of project setting
+`workflows.<lane>.step.merge.*`. Record the route and its evidence with
+`pf run decide` on the work item. For `develop`, distinguish these cases:
 
 - **Automatic** (neither option set): recheck verification, then call
   `pf run merge <wi> --heads @file` with the verified head for each repo.
   If the tool returns `base-moved`, sync and verify again.
-- **Human** (`step.merge.by = "human"`): the same tool returns `waiting`
+- **Human** (`settings.step.merge.by = "human"`): the same tool returns `waiting`
   while the PR is open. It does not merge on the person's behalf. Use
   **Create a merge commit**. The verified head must be the second parent
   of a merge commit in the target branch's history. **Rebase and merge**
   and **Squash and merge** do not qualify. If the PR closes without a
   merge or the contents differ, ask the owner.
-- **Skip** (`step.merge.skip = true`): go from publish to wrap without
+- **Skip** (`settings.step.merge.skip = true`): go from publish to wrap without
   calling merge. Record `published`, not `landed`. An open PR does not
   enter an integration batch.
 

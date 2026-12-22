@@ -153,7 +153,7 @@ reason note names the cause): fix the cause if any, then `answer`, or `cancel`.
 `wrap` (done), never to `cancel` (which only
 applies to WIs with no active execution — draft, needs_owner, ready, paused or parked). "Ship / deliver / push it / open the PR" has no
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
-`submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
+`submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`workflows.<lane>.step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
 
 "Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — the bundle is required, a registration ticket runs nothing (CORE-409) — and submit it; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
 
@@ -293,7 +293,7 @@ Nine standing rules, binding on every polyforge session:
    a workspace; its models, step defaults, memory policy, task model list and
    butler filing rules live in AIHub project settings (Settings › AIHub › 项目).
    In Settings › AIHub › 项目, check the project's `models` and
-   `step.<id>.models` before falling back to `host.default_models` in
+   `workflows.<lane>.step.<id>.models` before falling back to `host.default_models` in
    `config.toml`. If the station reports `DAEMON-414`, stop and report the
    invalid setting, not its secret values. Have the owner correct it before
    retrying the claim.
@@ -304,8 +304,8 @@ Nine standing rules, binding on every polyforge session:
    the effective parameters and their sources for one run, not to change
    the workspace. See `verbs/override.md` and docs/reference/config.md.
    Delivery is automatic unless the frozen project or lane says otherwise.
-   With `step.merge.by = "human"`, wait for a person to create the merge
-   commit. With `step.merge.skip = true`, publish and wrap without landing.
+   With `workflows.<lane>.step.merge.by = "human"`, wait for a person to create the merge
+   commit. With `workflows.<lane>.step.merge.skip = true`, publish and wrap without landing.
    A step's local token is for one dispatch. A step never holds an AIHub
    credential. It reads memory through `pf step recall` or `pf step memory show`.
    The repo inventory and clone URLs come from the AIHub project registry.

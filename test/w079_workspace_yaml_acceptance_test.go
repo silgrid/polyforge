@@ -26,7 +26,7 @@ func w079Models(models ...string) map[string]any {
 }
 
 func w079Steps(steps map[string]any) map[string]any {
-	return map[string]any{"step": steps}
+	return map[string]any{"workflows": map[string]any{vehicleLane: map[string]any{"step": steps}}}
 }
 
 // Simulate a manual edit without exposing a partially written file to a live reader.
@@ -353,7 +353,9 @@ func TestPerProjectModelPrecedence(t *testing.T) {
 	ws := t.TempDir()
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "acme-ops", "w079third"}})
 	e2e := w079Models("pi:fixture/w079-e2e-def")
-	e2e["step"] = map[string]any{"fix": w079Models("pi:fixture/w079-e2e-code-a", "pi:fixture/w079-e2e-code-b")}
+	e2e["workflows"] = map[string]any{vehicleLane: map[string]any{"step": map[string]any{
+		"fix": w079Models("pi:fixture/w079-e2e-code-a", "pi:fixture/w079-e2e-code-b"),
+	}}}
 	w079Project(t, inst, "e2e", e2e)
 	w079Project(t, inst, "acme-ops", w079Models("pi:fixture/w079-acme-ops-def"))
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
@@ -890,7 +892,7 @@ func TestInitFragmentPointerAndWorkspaceInit(t *testing.T) {
 		}
 	}
 	config := w079Doc(t, "docs", "reference", "config.md")
-	for _, tok := range []string{"config.toml", `[workspace."<path>".project.<project>]`, "`models`", "`step.<id>.models`"} {
+	for _, tok := range []string{"config.toml", `[workspace."<path>".project.<project>]`, "`models`", "`workflows.<lane>.step.<id>.models`"} {
 		if !strings.Contains(config, tok) {
 			t.Errorf("configuration guide does not carry %q", tok)
 		}

@@ -47,16 +47,16 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 	contract := w521Section(w254Read(t, "docs/reference/workflow-contract.md"), "Butler decisions")
 	need("docs/reference/workflow-contract.md", contract,
 		"`pf run start <wi>` claims and snapshots", "`pf run show <wi>`",
-		"`step.merge.skip = true`", "`pf run decide", "Decisions go in the ledger and on the work item",
+		"`workflows.<lane>.step.merge.skip = true`", "`pf run decide", "Decisions go in the ledger and on the work item",
 		"`pf run publish` pushes forward and opens or updates the PR",
 		"go from publish to wrap without calling merge. Record `published`, not `landed`", "`pf run wrap` records close-out attributes",
-		"`step.merge.skip = true` is frozen on first claim. Neither a re-claim nor `pf answer` changes that set",
+		"`workflows.<lane>.step.merge.skip = true` is frozen on first claim. Neither a re-claim nor `pf answer` changes that set",
 		"Record the route and its evidence with `pf run decide` on the work item",
 	)
 
 	config := w254Read(t, "docs/reference/config.md")
 	need("docs/reference/config.md (project settings)", w521Section(config, "Project settings"),
-		"| `step.<id>.skip` | Boolean project skip. Cannot be combined with `by`",
+		"| `workflows.<lane>.step.<id>.skip` | Boolean project skip. Cannot be combined with `by`",
 		"A step entry's keys are `models`, `skip`, `by` and `params`")
 	if strings.Contains(config, "next claim") {
 		t.Errorf("docs/reference/config.md says \"next claim\"")
@@ -65,7 +65,7 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 		"frozen on first claim. A re-claim or `pf answer` keeps the snapshot",
 		"refuses a step setting with both `skip` and `by`, even when skip is false",
 		"A ticket cannot undo a project-level skip", "micro",
-		"`step.merge.skip = true` the butler goes from publish to wrap",
+		"`workflows.develop.step.merge.skip = true` the butler goes from publish to wrap",
 		"The result is `published`; an open PR never enters an integration batch")
 
 	commands := w254Read(t, "docs/reference/commands.md")
@@ -76,13 +76,13 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 		"This is not a way to change a merge tool's policy")
 	need("docs/reference/commands.md (pf run)", w521Section(commands, "`pf run`"),
 		"pf run show <wi>", "freeze its lane and project settings", "pf run publish <wi>", "pf run wrap <wi>", "Write the wrap report and follow-ups",
-		"With `step.merge.skip = true`, go from publish to wrap and record `published` instead of landing")
+		"With `settings.step.merge.skip = true`, go from publish to wrap and record `published` instead of landing")
 
 	// The lane's narrative and the bundles chapter.
 	need("workflows/develop/LANE.md", w521Section(w254Read(t, "workflows/develop/LANE.md"), "merge（工具）"),
 		"项目设了跳过 merge：publish 之后直接 wrap，票的结果是 `published`")
 	need("docs/bundles.md", w254Read(t, "docs/bundles.md"),
-		"For a publish-only result set `step.merge.skip = true`", "from publish to wrap and record `published`, not a landing", "frozen at first claim, not written into the lane file")
+		"For a publish-only result set `workflows.develop.step.merge.skip = true`", "from publish to wrap and record `published`, not a landing", "frozen at first claim, not written into the lane file")
 
 	// The routing skill and the doctor verb say no step entry has
 	// one key.
@@ -94,10 +94,10 @@ func TestDocsTeachTheProjectSkip(t *testing.T) {
 	}
 	skill := w254Read(t, "skills/polyforge/SKILL.md")
 	need("skills/polyforge/SKILL.md", skill, "`verbs/override.md`", "A claim freezes its settings",
-		"With `step.merge.skip = true`, publish and wrap without landing")
+		"With `workflows.<lane>.step.merge.skip = true`, publish and wrap without landing")
 	need("skills/polyforge/verbs/doctor.md", w254Read(t, "skills/polyforge/verbs/doctor.md"),
 		"This report name identifies the project step settings check in AIHub project settings; `skip` when AIHub is unreachable.",
-		"`project.<name>.step.<id>`",
+		"`project.<name>.workflows.<lane>.step.<id>`",
 		"An unknown step, undeclared parameter or placeholder first candidate is a warning")
 	need("skills/polyforge/verbs/override.md", w254Read(t, "skills/polyforge/verbs/override.md"),
 		"--skip", "--unskip", "An unskip cannot undo a project-level skip",

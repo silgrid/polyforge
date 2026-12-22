@@ -57,7 +57,7 @@ func TestSummarizeKeyValidates(t *testing.T) {
 	}
 	setFixtureProject(t, d, stepModels("w224nope", "pi:e2e-good"))
 	docOut, _ = w113Pf(t, inst, w113Env{config: cfgPath}, "doctor")
-	if !strings.Contains(docOut, "project.e2e.step.w224nope") || !strings.Contains(docOut, "stale key") {
+	if !strings.Contains(docOut, "project.e2e.workflows.micro.step.w224nope") || !strings.Contains(docOut, "stale key") {
 		t.Fatalf("the doctor does not warn about the stale per-step id: %s", docOut)
 	}
 }
