@@ -560,7 +560,7 @@ export class RemoteInstaller {
   /**
    * The update card of the host page showing saved host `hostId` (§5.2), over that host's saved SSH target with the app
    * key: 'check' prepares the newest version in the background and answers what is waiting; 'start' launches the
-   * prepared upgrade after the app's confirmation; 'poll' follows the operation.
+   * prepared upgrade confirmed by the card click; 'poll' follows the operation.
    */
   async nativeUpdate(hostId: string | undefined, action: unknown): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>> {
     const desktop = this.deps.native;
@@ -584,7 +584,6 @@ export class RemoteInstaller {
       const prepared = await remote.prepared();
       if (!prepared) return failure('not-found');
       const start = { kind: 'upgrade', version: prepared.version } as const;
-      if (!await desktop.confirm(target, start)) return failure('cancelled');
       this.upgradeResults.delete(key);
       await remote.start(start);
       return { ok: true as const };

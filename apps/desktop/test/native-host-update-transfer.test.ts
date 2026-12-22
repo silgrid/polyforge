@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { nativeIntentKey } from '../src/main/remote-install-native.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
+import { NativeRemote } from '../src/shared/native-remote.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
 import { installer, session, sshServer } from './remote-install-fixture.ts';
@@ -12,6 +13,27 @@ const hostId = 'r-0123456789abcdef', version = '0.3.0-rc.5', opId = 'op_20261211
 const source = { type: 'channel', sha256: 'a'.repeat(64) } as const;
 const desktop: NativeDesktop = { clientVersion: '0.3.0-rc.5', version: async () => ({ version, minClient: '0.3.0-rc.4' }),
   confirm: async () => true, confirmRequest: async () => true, catalogue: async () => null };
+test('card start launches only the prepared upgrade without another confirmation', async t => {
+  const server = await sshServer();
+  t.after(() => server.close());
+  const confirm = t.mock.fn(async () => false);
+  const { core, userData } = installer({ saved: () => [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }], native: { ...desktop, confirm } });
+  await new SshStore(userData).saveTarget(hostId, server.target);
+  await session(core, server);
+  const prepared = t.mock.method(NativeRemote.prototype, 'prepared', async () => null);
+  prepared.mock.mockImplementationOnce(async () => ({ version, source: { type: 'channel', channel: 'rc' } } as const));
+  const start = t.mock.method(NativeRemote.prototype, 'start', async () => {});
+  const result = await core.nativeUpdate(hostId, 'start');
+  assert.equal(prepared.mock.callCount(), 1);
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.equal(result.ok, true);
+  assert.deepEqual(start.mock.calls.map(call => call.arguments), [[{ kind: 'upgrade', version }]]);
+  const missing = await core.nativeUpdate(hostId, 'start');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, 'not-found');
+  assert.equal(start.mock.callCount(), 1);
+  assert.equal(confirm.mock.callCount(), 0);
+});
 test('a management poll that reads committed upgrade first hands the same result to the update card once', async t => {
   const state = { v: 1, id: opId, kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '1',
     bootId: '10000000-2000-3000-4000-500000000000', attempt: 1, phase: 'running', step: 'commit',
