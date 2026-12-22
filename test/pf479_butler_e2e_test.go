@@ -338,7 +338,11 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Fatalf("unexpected project opening: %+v", opening)
 	}
 	model := map[string]string{"pi": "fixture/butler-model", "claude": "opus"}[harness]
-	first := h.row(t)
+	var first butlerRow
+	waitUntil(t, 10*time.Second, "the project butler row filled in", func() bool {
+		first = h.row(t)
+		return first.SessionID != ""
+	})
 	if first.Cell != butlerCell || first.Project != v1Project || first.SessionID != opening.Session || first.Harness != harness ||
 		first.Model != model || first.Generation != 1 {
 		t.Errorf("the butler row: %+v", first)
