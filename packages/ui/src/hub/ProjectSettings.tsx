@@ -282,14 +282,14 @@ function ButlerTab({ state, canManage, hub, catalogs, hostModels, onOpenConnecti
       <InlineSwitch label="就绪工单自动开跑" checked={Boolean(butler.auto_run)} disabled={!canManage}
         description="有就绪工单时，管家自动启动它们。"
         onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
-      <Help>项目管家的模型链；留空时回退到 {projectFallback}。</Help>
+      <Help>项目管家的模型链。</Help>
       <ChainField candidates={projectChain} catalogs={catalogs} editable={canManage} pending={state.saving}
         onSave={next => save({ project: next.length ? { models: [...next] } : undefined })}
         empty={<Empty>未配置；留空时回退到 {projectFallback}。</Empty>}
         addLabel="添加项目管家模型" onOpenConnections={onOpenConnections} removeTitle="从项目管家模型链删除模型？" />
     </Section>
     <Section title="票管家" scope={{ aihub: hub }}>
-      <Help>票管家的模型链；留空时回退到 {ticketFallback}。</Help>
+      <Help>票管家的模型链。</Help>
       <ChainField candidates={ticketChain} catalogs={catalogs} editable={canManage} pending={state.saving}
         onSave={next => save({ ticket: next.length ? { models: [...next] } : undefined })}
         empty={<Empty>未配置；留空时回退到 {ticketFallback}。</Empty>}

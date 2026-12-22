@@ -37,17 +37,18 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     rows = wanted === undefined ? rows.slice(0, 20) : rows.filter(item => item.wi === wanted);
     return rows.map(({ at: _at, ...item }) => item);
   }
-  function ticketView(cell: string, project: string, wi: string) {
-    const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
-    if (!item) return undefined;
+  function withUsage<T extends { sessionId?: string }>(item: T) {
     const usage = item.sessionId && services.sessions.contextUsage(owner, { id: item.sessionId });
     return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }) };
+  }
+  function ticketView(cell: string, project: string, wi: string) {
+    const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
+    return item && withUsage(item);
   }
   async function view(driver: ReturnType<typeof row>, wanted?: string) {
     const item = driver.view();
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
-    const usage = item.sessionId && services.sessions.contextUsage(owner, { id: item.sessionId });
-    return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }),
+    return { ...withUsage(item),
       ended: endedRows(item.cell, item.project, wanted),
       ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };

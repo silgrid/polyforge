@@ -299,9 +299,11 @@ async function mock(page: Page, options: {
       const wanted = searchParams.get('wi');
       const butler = options.ticketButler && {
         cell: 'public', project: 'polyforge', state: 'running', generation: 2, pending: [], cwd: home,
-        ...(wanted === 'wi_286' && options.ticketButler === 'running' && { ticket: {
-          wi: 'wi_286', cell: 'public', project: 'polyforge', state: 'running', generation: 2,
-          sessionId: 'ticket-butler', harness: 'claude', cwd: home } }),
+        ...(wanted === 'wi_286' && options.ticketButler === 'running' && {
+          ticket: { wi: 'wi_286', cell: 'public', project: 'polyforge', state: 'running', generation: 2,
+            sessionId: 'ticket-butler', harness: 'claude', cwd: home },
+          ended: [{ wi: 'wi_286', sessionId: 'ticket-archive', harness: 'claude', cwd: home }],
+        }),
         ...(wanted === 'wi_286' && options.ticketButler === 'ended' && { ended: [
           { wi: 'wi_286', sessionId: 'ticket-archive', harness: 'claude', cwd: home }] }),
       };

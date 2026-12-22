@@ -33,8 +33,8 @@ test('the run detail names acceptance and an acceptance rejection', async ({ pag
       ledger={[{seq:1,change:{kind:'decision',action:'accept',why:'交付完成'}}]} renderStep={() => null} />
       <RunDetail run={{wi:'demo-2',round:4,step:'review',status:'active',awaiting:'butler'}}
       ledger={[{seq:1,change:{kind:'decision',action:'accept',why:'交付完成'}},
-        {seq:2,change:{kind:'decision',action:'rework',target:'build',why:'acceptance: 缺证据'}}]} renderStep={() => null} /></>);
+        {seq:2,change:{kind:'decision',action:'rework',target:'build',why:'缺证据'}}]} renderStep={() => null} /></>);
   `) });
   await expect(page.getByText('待验收', { exact: true })).toBeVisible();
-  await expect(page.getByText('验收不过：acceptance: 缺证据', { exact: true })).toBeVisible();
+  await expect(page.getByText('验收不过：缺证据', { exact: true })).toBeVisible();
 });

@@ -368,14 +368,14 @@ export class PageClient {
     const rows = await this.json(pageButler.rows, wi ? { query: new URLSearchParams({ wi }) } : {});
     const row = (Array.isArray(rows.rows) ? rows.rows : []).map(record).find(item => item.cell === cell && item.project === project);
     const ended = wi ? (Array.isArray(row?.ended) ? row.ended : []).map(record).find(item => item.wi === wi) : undefined;
-    const ticket = wi ? record(row?.ticket) : undefined;
-    const target = ended ?? (wi ? ticket : row);
+    const ticket = wi && row?.ticket ? record(row.ticket) : undefined;
+    const target = wi ? (ticket ?? ended) : row;
     if (!target || !validId(target.sessionId) || typeof target.cwd !== 'string' || !target.cwd.trim()) {
       throw new Error(wi ? '主机没有这张票的管家会话。' : '主机没有这个项目的管家会话。');
     }
     const harness = isCandidateHarness(target.harness) ? target.harness : undefined;
     if (!harness) throw new Error(wi ? '主机没有这张票的管家会话。' : '主机没有这个项目的管家会话。');
-    return { id: target.sessionId, harness, cwd: target.cwd, title: wi ? `${wi} 的票管家` : `${project} 的管家`, archived: Boolean(ended),
+    return { id: target.sessionId, harness, cwd: target.cwd, title: wi ? `${wi} 的票管家` : `${project} 的管家`, archived: target === ended,
       workspace: null, general: false };
   }
 

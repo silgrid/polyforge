@@ -577,6 +577,7 @@ test('project and ticket butler chains save under their own keys and show the fa
   const project = section(page, '项目管家');
   const ticket = section(page, '票管家');
   await expect(project.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^Gateway Model/]);
+  await expect(project).not.toContainText('留空时回退到');
   await expect(ticket.getByText(/未配置；留空时回退到 项目管家链/)).toBeVisible();
   // The ticket chain saves beside the project chain and the other butler keys.
   await ticket.getByRole('button', { name: '添加票管家模型', exact: true }).click();
@@ -587,6 +588,7 @@ test('project and ticket butler chains save under their own keys and show the fa
   expect(puts[0]).toEqual({ settings: { models: ['pi:fixture/swift'], butler: { auto_run: true,
     project: { models: ['pi:gateway-fixture/swift'] }, ticket: { models: ['pi:fixture/swift'] } } }, expected_rev: 2 });
   await expect(ticket.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^Fast Model/]);
+  await expect(ticket).not.toContainText('留空时回退到');
   // Removing the last ticket model clears only that chain, and the empty state names the next chain.
   await ticket.getByRole('button', { name: /^删除 / }).click();
   const confirm = page.getByRole('dialog', { name: '从票管家模型链删除模型？' });

@@ -17,8 +17,11 @@ export function RunDetail({ run, ledger, renderStep, asks, onAskJump, stepLabel 
   stepLabel?: (name: string) => string;
 }) {
   const [selected, select] = useState<string>();
-  const last = ledger.findLast(entry => entry.change.kind === 'decision')?.change;
-  const rejected = last?.kind === 'decision' && last.action === 'rework' && last.why.trimStart().startsWith('acceptance:') ? last.why : undefined;
+  const decisions = ledger.filter(entry => entry.change.kind === 'decision').map(entry => entry.change);
+  const last = decisions.at(-1);
+  const prior = decisions.at(-2);
+  const rejected = last?.kind === 'decision' && last.action === 'rework' && prior?.kind === 'decision' && prior.action === 'accept'
+    ? last.why : undefined;
   const state = run.awaiting === 'owner' ? '待你确认' : run.awaiting === 'butler' ? '等待管家' : run.awaiting === 'acceptance' ? '待验收' : run.status;
   return <section aria-label="运行态">
     <h3>{run.wi} · {run.step} · 第 {run.round} 轮</h3>
