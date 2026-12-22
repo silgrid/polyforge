@@ -50,7 +50,8 @@ pf-artifact/
 └── skills/
     ├── polyforge/      同一提交的 skills/polyforge/（必须含 SKILL.md）
     ├── output-format/  同一提交的 skills/output-format/（必须含 SKILL.md）
-    └── lane-authoring/ 同一提交的 skills/lane-authoring/（必须含 SKILL.md）
+    ├── lane-authoring/ 同一提交的 skills/lane-authoring/（必须含 SKILL.md）
+    └── ticket-talk/    同一提交的 skills/ticket-talk/（必须含 SKILL.md）
 
 runtime/                本平台的 Node：nodejs.org 官方归档里的 bin/node 与 LICENSE，别的都不要
 ├── bin/node
@@ -71,4 +72,4 @@ Node 的版本和各平台归档的 sha256 钉在 `runtime.json`；Tailscale 的
 - station 旁的文件（`stationEntries`）：`station/package.json`（取自 `apps/station/package.json`，`type: module` 给 Pi 扩展的 TypeScript 用）；`packages/session/src/adapters/*.{mjs,py}`（station 按路径交给 node 或 pi 加载，只能 import `node:` 模块或彼此）；`station/pi-extensions/`：`packages/session/src/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`。`station.mjs` 里每个 service 或 session 适配器模块的 `import.meta.url` 仍指向它在 `station/` 下原来的位置，所以这些按路径打开的文件留在原处。
 - 页面：`web/index.html` 和 `web/assets/` 下的 Vite 资源（扩展名白名单，必须有 JavaScript）。
 
-pf 的 skill（polyforge、output-format、lane-authoring）和 Pi 扩展只在包里。station 每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>` 和 `~/.pi/agent/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新包不再带某个 skill 时，station 删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随版本一起切换和回退。
+pf 的 skill（polyforge、output-format、lane-authoring、ticket-talk）和 Pi 扩展只在包里。station 每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>`、`~/.pi/agent/skills/<名字>` 和 `~/.agents/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新包不再带某个 skill 时，station 删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随版本一起切换和回退。
