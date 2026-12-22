@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, rmSync } from 'node:fs';
 import { world, save, commit } from './world.ts';
 import { plan, type Repo } from '@polyforge/execution';
 
@@ -55,6 +56,127 @@ test('change analysis only adds existing tests up to the cap', async t => {
   analysis([{ ...test, file: 'absent' }]);
   await assert.rejects(() => plan(lane.repos, w.dir, {}), /absent/);
   await assert.rejects(() => plan([] as Repo[], w.dir, { repo: 'absent' }), /repository/);
+});
+
+test('release checks run on the host while container commands keep the image', async t => {
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', `stack=npm
+fast_gate=echo fast
+full_command=echo all
+release_check=release|src/*|echo release`);
+  save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch');
+  save(w.remote, 'package.json', '{}'); commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.equal(out.commands[0].name, 'build');
+  const fast = out.commands.find(c => c.name === 'fast-1')!;
+  assert.equal(fast.argv[0], 'docker');
+  const release = out.commands.find(c => c.name === 'release')!;
+  assert.deepEqual(release.argv, ['sh', '-c', 'echo release']);
+});
+
+test('a plan with only host checks adds no image build', async t => {
+  const w = world(t, header);
+  save(w.remote, '.gitignore', 'node_modules/\n');
+  save(w.remote, '.polyforge/verify-scope.conf', `stack=npm
+release_check=release|src/*|echo release`);
+  save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch');
+  save(w.remote, 'package.json', '{}'); commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'node_modules/marker', 'installed');
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.deepEqual(out.commands.map(c => c.name), ['release']);
+  assert.deepEqual(out.commands[0].argv, ['sh', '-c', 'echo release']);
+});
+
+test('missing capabilities defer a release check instead of planning it', async t => {
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', `stack=npm
+full_command=echo all
+release_check=release|src/*|echo release
+release_check=other|other/*|echo other
+check_capability=release|cap-a,cap-b
+check_capability=other|cap-marker`);
+  save(w.remote, '.polyforge/capabilities.json', JSON.stringify({ format: 'pf-capabilities/1', capabilities: [
+    { id: 'cap-a', label: 'a', check: 'true' }, { id: 'cap-b', label: 'b', check: 'false' },
+    { id: 'cap-marker', label: 'marker', check: 'touch unprobed-capability' },
+  ] }));
+  save(w.remote, 'package.json', '{}'); commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.deepEqual(out.deferred, [{ name: 'release', repo: 'r', missing: ['cap-b'] }]);
+  assert.ok(!out.commands.some(c => c.name === 'release'));
+  assert.equal(existsSync(`${w.repo}/unprobed-capability`), false);
+  save(w.repo, '.polyforge/capabilities.json', JSON.stringify({ format: 'pf-capabilities/1', capabilities: [
+    { id: 'cap-a', label: 'a', check: 'true' }, { id: 'cap-b', label: 'b', check: 'true' },
+    { id: 'cap-marker', label: 'marker', check: 'touch unprobed-capability' },
+  ] }));
+  commit(w.repo);
+  const present = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.deepEqual(present.deferred, []);
+  assert.ok(present.commands.some(c => c.name === 'release'));
+  const full = await plan(run.lane.repos, w.dir, { tier: 'full' });
+  assert.deepEqual(full.deferred, []);
+  assert.ok(!full.commands.some(c => c.name === 'release'));
+});
+
+test('invalid check_capability declarations fail the plan closed', async t => {
+  const w = world(t, header);
+  const base = `stack=npm
+full_command=echo all
+check=unit|fast|echo unit
+release_check=release|src/*|echo release`;
+  save(w.remote, 'package.json', '{}'); commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.ts', '{}');
+  const caps = (check = 'true') => JSON.stringify({ format: 'pf-capabilities/1', capabilities: [{ id: 'cap-a', label: 'a', check }] });
+  const fails = async (body: string, capsText?: string) => {
+    save(w.repo, '.polyforge/verify-scope.conf', body);
+    if (capsText === undefined) rmSync(`${w.repo}/.polyforge/capabilities.json`, { force: true });
+    else save(w.repo, '.polyforge/capabilities.json', capsText);
+    commit(w.repo);
+    const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+    assert.ok(out.diagnostics.includes('invalid declaration: check_capability'), `${body}: ${out.diagnostics}`);
+    assert.ok(out.commands.some(c => c.argv[2] === 'echo all'));
+    assert.deepEqual(out.deferred, []);
+    assert.ok(!out.commands.some(c => c.name === 'release'));
+  };
+  await fails(`${base}\ncheck_capability=unit|cap-a`, caps());
+  await fails(`${base}\ncheck_capability=release|nope`, caps());
+  await fails(`${base}\ncheck_capability=release|cap-a\ncheck_capability=release|cap-a`, caps());
+  await fails(`${base}\ncheck_capability=release|cap-a`, '{');
+  await fails(`${base}\ncheck_capability=release|cap-a`);
+});
+
+test('a plan with only deferred checks owes no plan-light evidence', async t => {
+  const w = world(t, header);
+  const { tools, wi, owner, worker } = w;
+  save(w.remote, '.gitignore', 'node_modules/\n');
+  save(w.remote, '.polyforge/verify-scope.conf', `stack=npm
+release_check=release|src/*|echo release
+check_capability=release|cap-a`);
+  save(w.remote, 'package.json', '{}');
+  save(w.remote, '.polyforge/capabilities.json', JSON.stringify({ format: 'pf-capabilities/1', capabilities: [
+    { id: 'cap-a', label: 'a', check: 'false' },
+  ] }));
+  commit(w.remote);
+  await w.start();
+  save(w.repo, 'node_modules/marker', 'installed');
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
+  const result = await tools.call(worker, '/step/plan', { tier: 'light' });
+  assert.deepEqual(result.commands, []);
+  assert.deepEqual(result.deferred, [{ name: 'release', repo: 'r', missing: ['cap-a'] }]);
+  const status = async () => (await tools.call(owner, '/run/check', { wi, step: 'work' }))[0].status;
+  assert.equal(await status(), 'ok');
+  save(w.repo, '.polyforge/capabilities.json', JSON.stringify({ format: 'pf-capabilities/1', capabilities: [
+    { id: 'cap-a', label: 'a', check: 'true' },
+  ] }));
+  commit(w.repo);
+  assert.equal(await status(), 'missing');
 });
 
 test('a matching label does not discharge another command or a changed plan', async t => {

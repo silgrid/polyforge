@@ -177,8 +177,10 @@ commit carries the title in its body, where the landing count
 
 The step agent asks `pf step plan` for commands. The planner reads the
 repository and its `.polyforge/verify-scope.conf`, including nested roots.
-It never executes checks. Use `pf step run` in the session to execute the
-returned argv in the returned cwd. Preserve the command exactly and cite
+It runs no planned check: the only commands it executes are the capability
+checks declared by selected `release_check` entries (in the repository
+checkout, with the host capability allowlist and timeout). Use
+`pf step run` in the session to execute the returned argv in the returned cwd. Preserve the command exactly and cite
 its evidence ID even if it fails. Use `--heavy` when the plan marks a
 command heavy. Each such command, not the whole session, occupies a slot.
 
@@ -189,7 +191,8 @@ command heavy. Each such command, not the whole session, occupies a slot.
   unresolved scope can require the full tail. The planner adds tests from
   `artifacts/build/change-analysis.json`; it checks the repository, working
   directory, marker, argv and supplement limit. Supplements cannot subtract
-  a planned check. Verify with `plan-light` evidence on the current heads.
+  a planned check. Verify with `plan-light` evidence on the current heads;
+  checks the plan lists in `deferred` for missing capabilities are not owed.
 - **Full** (`--tier full`): integration checks including full commands and
   the applicable dependency audit. `group=` labels the declared groups
   that can run in parallel (polyforge#253);
@@ -271,6 +274,9 @@ command heavy. Each such command, not the whole session, occupies a slot.
     hand the list to `npm run test:browser --`.
   - `release_check=test-desktop` is selected by the desktop app's main and
     preload code (`apps/desktop/src/main/*`, `apps/desktop/src/preload/*`).
+    Release checks run on the host in the checkout, and `check_capability=`
+    binds them to `.polyforge/capabilities.json` capabilities; a host lacking
+    one gets the check in the plan's `deferred` instead of `commands`.
   - `check=fragments-composed|full|…` runs every internal package
     (`go test ./internal/...`) and the tests that pin the upgrade notes'
     text once more on HEAD with its fragments assembled (`tools/fragments

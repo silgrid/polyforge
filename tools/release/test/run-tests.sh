@@ -1058,6 +1058,12 @@ ok 'run-desktop-smoke：副本的根 node_modules、client 的 node_modules 是�
   [[ $(readlink "$1/out/source/node_modules") == "$1/src/node_modules" && $(readlink "$1/out/source/apps/desktop/node_modules") == "$1/src/apps/desktop/node_modules" ]]' _ "$RD"
 ok 'run-desktop-smoke：test:desktop 在副本 client 里找到 node_modules/electron/dist/electron（经链接到根）' \
   env PATH="$RD/bin:$PATH" bash "$LIB/run-desktop-smoke.sh" source "$RD/src/apps/desktop" "$RD/out2"
+RM=$T/rds-missing
+mkdir -p "$RM/apps/desktop/out/main" "$RM/apps/desktop/node_modules/electron" "$RM/bin"
+echo '{}' > "$RM/apps/desktop/out/main/index.js"
+ok 'run-desktop-smoke：缺 Electron 二进制时说出缺的是哪个文件' bash -c '
+  out=$(env PATH="$1/bin:$PATH" bash "$2" packaged "$1/apps/desktop" "$1/out" 2>&1); rc=$?
+  [[ $rc != 0 && $out == *"node_modules/electron/dist/electron"* ]]' _ "$RM" "$LIB/run-desktop-smoke.sh"
 
 # ---------------------------------------------------------------- distribution channel (vm/, steps stage rehearse publish-vm prune-vm)
 for s in stage rehearse publish-vm prune-vm; do
@@ -2723,6 +2729,19 @@ echo test:unit > "$VS/fail"
 eq 'run-check.sh：那一项红 → 退出码 1' 1 bash -c 'env PATH="$1/bin:$PATH" VS="$1" bash "$2" test-unit > /dev/null 2>&1; echo $?' _ "$VS" "$FRK/lib/run-check.sh"
 : > "$VS/fail"
 eq 'run-check.sh：未知的子项 → 退出码 2' 2 bash -c 'bash "$1" nope > /dev/null 2>&1; echo $?' _ "$FRK/lib/run-check.sh"
+: > "$VS/calls"; : > "$VS/fail"
+touch "$FR/node_modules/sentinel"
+find "$FR/node_modules" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort > "$T/fr-node_modules.before"
+ok 'run-check.sh test-desktop：在 HEAD 导出的副本里装依赖并运行' \
+  env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/lib/run-check.sh" test-desktop
+ok 'run-check.sh test-desktop：不读写检出里的 node_modules' bash -c '
+  grep -q "^npm ci .* @ .*/run-check-.*/source$" "$1" &&
+  grep -q "^npm run build @ .*/run-check-.*/desktop/source/apps/desktop$" "$1" &&
+  grep -q "^npm run test:desktop @ .*/run-check-.*/desktop/source/apps/desktop$" "$1" &&
+  ! grep -q " @ $2" "$1" &&
+  [[ -f "$2/node_modules/sentinel" && ! -e "$2/apps/desktop/node_modules" ]] &&
+  cmp -s "$3" <(find "$2/node_modules" -mindepth 1 -maxdepth 1 -printf "%f\n" | sort)' _ "$VS/calls" "$FR" "$T/fr-node_modules.before"
+rm -f "$FR/node_modules/sentinel"
 # a judgement that fails runs every check, never keeps one: verify_plan beside a verify-items.sh with a fault appended
 FR_SEGFETCH=$(fr_commit apps/site/segfetch.sh '# x')
 eq 'verify_plan：某项的输入表读不出（引用了没设的变量）→ 10 项都跑，那一项不会因此被复用' 10 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '

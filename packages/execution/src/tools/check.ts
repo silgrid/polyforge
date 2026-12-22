@@ -22,9 +22,10 @@ export async function check(run: Run, dir: string, step: string) {
       const valid = selected.filter(e => fresh(e.heads));
       if (selected.length) status = valid.length ? 'ok' : 'stale';
       const tier = /^plan-(fast|light|full)$/.exec(key)?.[1] as 'fast' | 'light' | 'full' | undefined;
-      if (tier && valid.length) {
-        const { commands } = await plan(repos, dir, { tier }, auditEnabled(run, step));
-        if (!commands.every(c => valid.some(e => e.cwd === c.cwd && JSON.stringify(e.argv) === JSON.stringify(c.argv)))) status = 'missing';
+      if (tier) {
+        const { commands, deferred } = await plan(repos, dir, { tier }, auditEnabled(run, step));
+        if (!commands.length && deferred.length) status = 'ok';
+        else if (valid.length && !commands.every(c => valid.some(e => e.cwd === c.cwd && JSON.stringify(e.argv) === JSON.stringify(c.argv)))) status = 'missing';
       }
     } else if (kind === 'file' ? existsSync(join(dir, key)) : kind === 'handoff' && last?.header[key]) {
       status = last && !fresh(last.heads) ? 'stale' : 'ok';

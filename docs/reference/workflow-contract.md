@@ -122,7 +122,9 @@ See [deployment rules](release.md).
 ### Plan and run
 
 `pf step plan [--tier fast|light|full] [--repo NAME] [--check-carries]`
-returns a plan, **never runs it**. The planner reads each repository's
+returns a plan and runs none of the planned commands; it executes only the
+capability checks declared by selected `release_check` entries to decide
+whether those checks belong in `commands` or `deferred`. The planner reads each repository's
 `.polyforge/verify-scope.conf` and applies a nested project's own file
 relative to that project's root. Without a declaration it uses stack
 defaults. The default `light` tier selects checks for changed paths;
@@ -182,7 +184,8 @@ single-key mapping or a string such as `evidence:fast`.
 - `handoff` — the latest handoff for that step has this header field.
 - `evidence` — a completed row for that step has this label on the current
   heads. For `plan-fast`, `plan-light` or `plan-full`, the current plan's
-  commands must all be covered, matching cwd and argv.
+  commands must all be covered, matching cwd and argv. For `plan-light`, a
+  plan with no commands and a non-empty `deferred` is not owed.
 
 `pf run check <wi> <step>` returns `ok`, `missing` or `stale` per entry.
 A changed head can invalidate evidence or a handoff. **Presence is not a
