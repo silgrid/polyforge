@@ -32,9 +32,10 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
   const base = commit(remote);
   const wi = 'W1', hub = 'test';
   const events: string[] = [];
+  let stopSession: (id: string, cause?: string) => void | Promise<void> = () => {};
   const guard = new Guard({ root: join(root, 'runs'), hub,
     bus: { publish(_topic, kind) { events.push(kind); } }, slots: new Slots({ job: 2, task: 1, heavy: 1 }),
-    stepTimeoutMs: 5000, async stop() {}, pendingwrites: { async enqueue() {} },
+    stepTimeoutMs: 5000, stop: async (_, id, cause) => { await stopSession(id, cause); }, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1],
     landing: { branch: () => 'main', client: {
       async acquireLease() { return { status: 'granted', key: 'repo', token: 'fixture' }; },
       async renewLease() {}, async releaseLease() {}, async lookupLease() { return null; },
@@ -72,6 +73,7 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
     dispatch: () => ({ env: { PF_STEP_TOKEN: 'fixture' }, revoke() { calls.push('revoke'); } }),
     ...more };
   const tools = runTools(options);
+  stopSession = (id, cause) => tools.close(id, cause);
   const owner = { kind: 'user' } as const, worker = { kind: 'step', session: 's', wi } as const;
   const dir = join(options.root, wi), repo = join(dir, 'repos/r');
   async function start() {

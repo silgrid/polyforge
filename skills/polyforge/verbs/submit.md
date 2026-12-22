@@ -111,6 +111,9 @@ stop, tell the user 「这张票需要先交互、补齐验收才能提交」, a
 `ticket-talk` skill (`skills/ticket-talk/SKILL.md`) to settle it in the
 session.
 
+Re-check the lane: a change to code or tests goes to `develop` (re-bind a
+ticket in preparation with `pf file edit <id> --bundle develop`).
+
 `pf submit` refuses an execution ticket with no criterion when its lane
 requires acceptance (exit 1, nothing is claimed): the lane's steps need a
 criterion to carry, so the ticket needs interaction first. `pf submit <id>

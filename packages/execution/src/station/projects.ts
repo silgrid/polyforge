@@ -15,6 +15,7 @@ import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
 import { candidatePicks, contentFactsOf, projectButler, readyLanes, ticketButler, ticketOpen, type Guard, type Run } from '../index.ts';
 import type { StationWiring } from './connect.ts';
+import { ticketPreface } from '../addressbook.ts';
 
 // The owner the butler's session turns run as (the app's services keep their own).
 const owner = { kind: 'user' } as const;
@@ -225,10 +226,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       });
     }
     function lifecycleFor(handbooks: string, _book: string): SessionLifecycle {
-      const preface = [handbooks, binding.context].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
       return {
         async prepare() {
           if (pendingHandover) consumingHandover = true;
+          const preface = ticketPreface({ handbooks, context: binding.context, ticket, guard, root, ...(wi !== undefined && { wi }) });
           return { ...(preface ? { handbooks: preface } : {}), ...(pendingHandover ? { handover: pendingHandover } : {}) };
         },
         consumed() {

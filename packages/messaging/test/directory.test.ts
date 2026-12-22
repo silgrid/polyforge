@@ -67,8 +67,8 @@ test('two Cells with the same project keep channels and project filters apart', 
       { cell: 'beta', workspace: wsTwo, projects: ['demo'] },
     ],
     executions: [
-      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'review', round: 1, session: idA, ledger: opened() },
-      { cell: 'beta', project: 'demo', wi: 'wi_2', status: 'active', step: 'review', round: 1, session: idB, ledger: opened() },
+      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'review', round: 1, session: idA, ledger: opened(), members: { agents: { review: idA } } },
+      { cell: 'beta', project: 'demo', wi: 'wi_2', status: 'active', step: 'review', round: 1, session: idB, ledger: opened(), members: { agents: { review: idB } } },
     ],
     butlers: [
       { cell: 'alpha', project: 'demo', generation: 1, session: idC, state: 'running' },
@@ -104,6 +104,7 @@ test('same Step reclaim fixes step+round+session and only settings reclaims move
     mappings: [{ cell: 'alpha', workspace: wsOne, projects: ['demo'] }],
     executions: [{
       cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'review', round: 2, session: current,
+      members: { agents: { review: current } },
       ledger: [
         { seq: 1, change: { kind: 'run.opened', settings: {} } },
         { seq: 2, change: { kind: 'step.started' } },
@@ -141,7 +142,7 @@ test('old butler generations stay hidden; archived and disabled spaces remove th
       { cell: 'beta', workspace: wsTwo, projects: ['other'], disabled: true },
     ],
     executions: [
-      { cell: 'beta', project: 'other', wi: 'wi_9', status: 'active', step: 'build', round: 1, session: idB, ledger: opened(), workspace: wsTwo },
+      { cell: 'beta', project: 'other', wi: 'wi_9', status: 'active', step: 'build', round: 1, session: idB, ledger: opened(), workspace: wsTwo, members: { agents: { build: idB } } },
     ],
     butlers: [
       { cell: 'alpha', project: 'demo', generation: 1, session: idC, state: 'stopped' },
@@ -168,7 +169,7 @@ test('project and ticket butlers coexist by generation key and a ticket channel 
     ],
     mappings: [{ cell: 'alpha', workspace: wsOne, projects: ['demo'] }],
     executions: [
-      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'work', round: 1, ledger: opened() },
+      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'work', round: 1, ledger: opened(), members: { agents: { work: idA }, butler: ticketId } },
     ],
     butlers: [
       { cell: 'alpha', project: 'demo', generation: 2, session: projectId, state: 'running' },
@@ -200,7 +201,7 @@ test('a Step query maps an ordinary session by workspace and active project with
       { cell: 'beta', workspace: wsTwo, projects: ['demo'] },
     ],
     executions: [
-      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'review', round: 1, session: idA, ledger: opened() },
+      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'review', round: 1, session: idA, ledger: opened(), members: { agents: { review: idA } } },
     ],
   });
   const stepActor = { kind: 'step' as const, id: idA, cell: 'alpha', project: 'demo' };

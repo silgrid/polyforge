@@ -99,6 +99,7 @@ pf file create --project <项目> --bundle <车道> --goal '<一句标题>' --co
 ```
 
 - 车道：用项目的默认工作流；没有设置就看 `pf workflows list` 选。拿不准时用 `--suggest-lane`，由分析建议。
+  改代码或测试的票用 `develop`；已建好仍在准备中的票用 `pf file edit <票> --bundle develop` 重绑。
   不要求验收的车道，绑定的那一刻就会就绪，所以先得到用户同意再绑。
 - 想先占个号，就不带 `--bundle` 建，不会触发自动分析；聊清后用
   `pf file edit <票> --content @<文件> --bundle <车道>` 一次写全。

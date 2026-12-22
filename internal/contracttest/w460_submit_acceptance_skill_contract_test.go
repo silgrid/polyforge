@@ -67,6 +67,18 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 			t.Errorf("%s still carries the old grill step %q — the chat procedure lives once in skills/ticket-talk/SKILL.md", submitRel, gone)
 		}
 	}
+	paras := strings.Split(section, "\n\n")
+	paraWith := func(marker string) (string, bool) {
+		for _, p := range paras {
+			if strings.Contains(p, marker) {
+				return p, true
+			}
+		}
+		return "", false
+	}
+	if p, ok := paraWith("code or tests"); !ok || !strings.Contains(p, "`develop`") {
+		t.Errorf("%s's acceptance-check section must state the lane rule in one paragraph: a change to code or tests goes to `develop`", submitRel)
+	}
 	// No-compat: the old sentence calling a ticket without the section legal
 	// to submit is rewritten, not kept.
 	for _, p := range strings.Split(submit, "\n\n") {
@@ -102,6 +114,7 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 		"执行表",
 		"依赖写到单元",
 		"needs_owner",
+		"改代码或测试的票用 `develop`",
 		"用户明确同意才转就绪",
 		"看起来不错",
 		"先这样",
