@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { generateKeyPairSync } from 'node:crypto';
 import * as stepcall from '../../src/step/ops.ts';
 import { stepHubSink } from '../../src/step/index.ts';
 import { FakeHub, Fixture, T } from './fixtures.ts';
@@ -169,4 +170,44 @@ test('TestStepHubSinkFilesOncePerKey: the sink files a ticket idempotently by it
   assert.equal(await sink.file(null, { ...op, key: 'K2' }, 'collect'), 'proj#8');
   assert.equal(posts.length, 1);
   assert.match(posts[0]!, /integration-ticket-key: K2/);
+});
+
+test('a woken member before its turn may run commands, notes and reads but cannot hand off or write', T, async (t) => {
+  const f = new Fixture('wi_wake');
+  t.after(() => f.cleanup());
+  f.ready = f.start();
+  await f.ready;
+  await f.guard.setWoken(f.wi, 'wrap', { session: 'w0' });
+  assert.deepEqual(f.guard.view('w0'), { wi: f.wi, step: 'wrap', round: 0, session: 'w0' });
+  const handoff = await f.call('handoff', { status: 'done', body: 'not yet' }, 'w0');
+  assert.match(handoff.body, /还没轮到 wrap/);
+  for (const [verb, args] of [
+    ['hub.file', { key: 'K1', lane: 'fixture', goal: 'g', content: 'x' }],
+    ['hub.attrs', { target: 'x', name: 'result', value: true }],
+    ['hub.batch', { ops: [{ verb: 'file', key: 'K2', lane: 'fixture', goal: 'g', content: 'x' }] }],
+  ] as const) {
+    const a = await f.call(verb, args, 'w0');
+    assert.equal(a.code, 403, `${verb}: ${a.body}`);
+    assert.match(a.body, /还没轮到 wrap/);
+  }
+  assert.equal(f.pending().length, 0);
+  let deployed = 0;
+  (f.cell as unknown as { envDeploy?: unknown }).envDeploy = async () => { deployed++; return {}; };
+  const env = await f.call('env.deploy', { env: 'dev' }, 'w0');
+  assert.equal(env.code, 403, env.body);
+  assert.match(env.body, /还没轮到 wrap/);
+  assert.equal(deployed, 0);
+  const follow = await f.call('followup.add', { title: 'later' }, 'w0');
+  assert.equal(follow.code, 403, follow.body);
+  assert.match(follow.body, /还没轮到 wrap/);
+  f.hub.client.setMachineIdentity('m1', generateKeyPairSync('ed25519').privateKey);
+  f.hub.handler = c => c.path.endsWith('/notes') ? '{"id":"win_1"}' : '{"id":"wi_wake","project":"proj"}';
+  assert.equal((await f.call('hub.get', { wi: f.wi }, 'w0')).code, 200);
+  assert.equal((await f.call('note.add', { kind: 'decision', title: 't' }, 'w0')).code, 200);
+  const woken = { kind: 'step' as const, session: 'w0', wi: f.wi };
+  const lease = await f.tools.call(woken, '/step/run', { phase: 'begin', argv: ['true'], label: 'probe' });
+  const row = await f.tools.call(woken, '/step/run', { phase: 'end', id: lease.id, exit: 0 }) as { round: number; step: string; session: string };
+  assert.equal(row.round, 0);
+  assert.equal(row.step, 'wrap');
+  assert.equal(row.session, 'w0');
 });

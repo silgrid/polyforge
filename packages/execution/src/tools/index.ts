@@ -66,9 +66,9 @@ export function runTools(options: ToolOptions) {
   const handlers = {
     ...projectTools(options),
     '/run/start': life.start,
-    '/run/sync': gitTool(options, 'sync'),
-    '/run/publish': gitTool(options, 'publish'),
-    '/run/merge': gitTool(options, 'merge'),
+    '/run/sync': gitTool(options, 'sync', life),
+    '/run/publish': gitTool(options, 'publish', life),
+    '/run/merge': gitTool(options, 'merge', life),
     '/agent/start': life.agent,
     '/run/stop': life.stop,
     '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
@@ -138,6 +138,8 @@ export function runTools(options: ToolOptions) {
       }
     },
     '/step/handoff': async (input: HandoffInput, p: ToolPrincipal) => {
+      const view = guard.view(p.session!);
+      if (!view || view.wi !== p.wi) throw new Error('Not the current session');
       const run = guard.get(p.wi!);
       const current = await heads(run);
       const row = await guard.handoff(run.wi, p.session!, async active => {
@@ -174,5 +176,5 @@ export function runTools(options: ToolOptions) {
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call, stepCall: stepServices(options), pause, resume, cancel, ended: life.ended, close: life.close,
-    takeBrief: life.takeBrief, paths: Object.keys(handlers) as Path[] };
+    takeBrief: life.takeBrief, wake: life.wake, addressBook: life.addressBook, paths: Object.keys(handlers) as Path[] };
 }

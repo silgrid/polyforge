@@ -18,18 +18,25 @@ function forbidden(reason: string): never {
 export function activeStep(options: ToolOptions, principal: ToolPrincipal): Run {
   const { kind, session, wi } = principal;
   if (kind !== 'step' || !session || !wi) forbidden('/step/call: serves step agents only');
-  if (options.guard.get(wi).session !== session) forbidden('not the current dispatch');
-  return options.guard.get(wi);
+  const view = options.guard.view(session);
+  if (!view || view.wi !== wi) forbidden('not the current dispatch');
+  const run = options.guard.get(wi);
+  return view.round === 0 ? { ...run, step: view.step, round: 0, session } : run;
 }
 
 /** The step-call service: verifies the calling dispatch, keeps the call to its own project, and serves the verb. */
 export function stepServices(options: ToolOptions) {
   return async (p: ToolPrincipal, { verb, args = {} }: { verb: string; args?: Args }, signal?: AbortSignal) => {
-    const { wi, step, round, lane } = activeStep(options, p);
+    const active = activeStep(options, p);
+    const { wi, step, round, lane } = active;
     const scope = { wi, project: lane.project, step, round, session: p.session! };
     if (args.project && args.project !== lane.project) {
       if (verb === 'recall') throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'Forbidden project: recall is scoped to the current ticket');
       forbidden(`a step of ${wi} writes to project ${lane.project} only`);
+    }
+    if (round === 0 && (verb === 'followup.add' || verb === 'env.deploy')) {
+      const current = options.guard.get(wi).step;
+      throw new PfError(ERROR_CODES.ErrDaemonForbidden, `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`);
     }
     if (verb === 'followup.add' && lane.header.steps.at(-1)?.id !== step) forbidden("not its lane's wrap step; only the wrap step reports the follow-ups");
     const call = options.stepServices?.call;
