@@ -3,6 +3,7 @@ import test from 'node:test';
 import { configFile } from '@polyforge/settings';
 import { dirname, join } from 'node:path';
 import { fakeStation, runPf } from '../verbs-step/station.ts';
+import { verbs as msgVerbs } from '../../src/verbs/msg/index.ts';
 
 test('handoff help lists the current flags without reading the report or contacting the station', async t => {
   const st = await fakeStation(() => ({ body: '{}' }));
@@ -15,6 +16,17 @@ test('handoff help lists the current flags without reading the report or contact
       assert.deepEqual(await runPf(['step', 'handoff', ...args], env), { code: 1, stdout: '', stderr });
     }
     assert.deepEqual(await runPf(['step', 'handoff', flag], { PF_DAEMON_SOCKET: st.sock }), { code: 1, stdout: '', stderr });
+  }
+  assert.deepEqual(st.seen, []);
+});
+
+test('agent start help prints the verb usage without contacting the station', async t => {
+  const st = await fakeStation(() => ({ body: '{}' }));
+  t.after(() => st.close());
+  for (const flag of ['-h', '--help']) {
+    assert.deepEqual(await runPf(['agent', 'start', flag], { PF_DAEMON_SOCKET: st.sock }), {
+      code: 0, stdout: `${msgVerbs.agent.usage}\n`, stderr: '',
+    });
   }
   assert.deepEqual(st.seen, []);
 });

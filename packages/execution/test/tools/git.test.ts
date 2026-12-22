@@ -8,13 +8,14 @@ import type { ToolForge } from '@polyforge/execution';
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Landing', lane: 'git', steps: [{ id: 'align', run: 'tool:sync', brief: 'step.md' }, { id: 'send', run: 'tool:publish' }, { id: 'land', run: 'tool:merge' }] };
 function forge() {
   let published = '', merged = '', merges = 0;
+  const titles: string[] = [];
   const service: ToolForge = {
     async inspect() { return { published, merged, head: published }; },
-    async publish({ head }) { published = head; return 'pr'; },
+    async publish({ head, title }) { published = head; titles.push(title); return 'pr'; },
     async merge({ head }) { merges++; merged = head; return head; },
     async record() {}, async clean() {},
   };
-  return { service, merges: () => merges };
+  return { service, merges: () => merges, titles };
 }
 
 test('a conflict ends the tool before entering the named session; continuation refuses dropped lines', async t => {
@@ -73,6 +74,39 @@ test('publish is fast forward only, merge uses the supplied SHA and retry never 
   assert.equal(f.merges(), 1);
   git(repo, 'switch', '--detach', w.base);
   await assert.rejects(tools.call(owner, '/run/publish', { wi }), /fast.forward|branch/);
+});
+
+test('publish titles a new pull request with the ticket slug and the first goal line', async t => {
+  const f = forge(), w = world(t, header, { forge: f.service });
+  const claim = w.options.claim!;
+  w.options.claim = async wi => ({ ...(await claim(wi)), goal: '修复登录失败\n详细说明' });
+  w.options.stepServices = { async prepare() { return { slug: 'proj#7', memory: '' }; } };
+  await w.start();
+  save(w.repo, 'new', 'a'); commit(w.repo);
+  await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+  await w.tools.call(w.owner, '/run/publish', { wi: w.wi });
+  assert.deepEqual(f.titles, ['proj#7: 修复登录失败']);
+});
+
+test('publish truncates a long goal to 120 code points and falls back to the work item id', async t => {
+  const long = forge(), w = world(t, header, { forge: long.service });
+  const claim = w.options.claim!;
+  w.options.claim = async wi => ({ ...(await claim(wi)), goal: `${'目'.repeat(121)}\nmore` });
+  w.options.stepServices = { async prepare() { return { slug: 'proj#8', memory: '' }; } };
+  await w.start();
+  save(w.repo, 'new', 'a'); commit(w.repo);
+  await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+  await w.tools.call(w.owner, '/run/publish', { wi: w.wi });
+  assert.deepEqual(long.titles, [`proj#8: ${'目'.repeat(120)}…`]);
+
+  const bare = forge(), v = world(t, header, { forge: bare.service });
+  const bareClaim = v.options.claim!;
+  v.options.claim = async wi => ({ ...(await bareClaim(wi)), goal: 'first line\nsecond' });
+  await v.start();
+  save(v.repo, 'new', 'b'); commit(v.repo);
+  await v.tools.call(v.owner, '/run/sync', { wi: v.wi });
+  await v.tools.call(v.owner, '/run/publish', { wi: v.wi });
+  assert.deepEqual(bare.titles, ['W1: first line']);
 });
 
 test('human mode waits and checks merged contents instead of calling merge', async t => {

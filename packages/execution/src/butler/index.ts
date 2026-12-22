@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readyOrder } from '@polyforge/contract/host';
 export * from './ready.ts';
@@ -66,7 +67,7 @@ function wakeQueue(options: QueueOptions) {
     try {
       const events = [...batch.values()];
       const tickets = new Set(events.map(e => e.wi));
-      const lanes = [...tickets].filter((wi): wi is string => !!wi)
+      const lanes = [...tickets].filter((wi): wi is string => !!wi && existsSync(join(root, wi, 'lane', 'LANE.md')))
         .map(wi => `# ${wi} — ${join(root, wi, 'lane', 'LANE.md')}`);
       const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => pendingOwnerAnswers(root, wi));
       const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);

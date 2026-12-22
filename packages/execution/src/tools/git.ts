@@ -8,7 +8,7 @@ import { frozenLane, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
 import { evidence, handoffs } from './records.ts';
 
-export type ForgeInput = { wi: string; repo: Repo; head: string; base: string };
+export type ForgeInput = { wi: string; repo: Repo; head: string; base: string; title: string };
 export type ToolForge = {
   inspect(input: ForgeInput): Promise<{ published?: string; merged?: string; head?: string; closed?: boolean }>;
   /** Push without force and create or update the pull request for this head. */
@@ -126,6 +126,11 @@ function verified(dir: string, name: string) {
   const latest = evidence(dir).at(-1) ?? handoffs(dir).at(-1);
   return latest?.heads[name]?.head;
 }
+function pullRequestTitle(root: string, wi: string, slug: string | undefined) {
+  const goal = readFileSync(join(root, wi, 'work-item.goal'), 'utf8').split(/\r?\n/, 1)[0] ?? '';
+  const points = [...goal];
+  return `${slug || wi}: ${points.length > 120 ? points.slice(0, 120).join('') + '…' : goal}`;
+}
 async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, expected?: string, signal?: AbortSignal): Promise<Outcome> {
   const { forge, guard } = options;
   if (!forge) throw new Error('Forge unavailable');
@@ -135,7 +140,7 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
   const previous = synced(run, options, repo);
   const base = previous?.base ?? repo.base;
   if (head === base) return { name, base, head, status: 'unchanged' };
-  const input = { wi, repo, base, head };
+  const input = { wi, repo, base, head, title: pullRequestTitle(options.root, wi, frozenLane(run.lane).slug) };
   if (run.tool === 'publish') {
     if (await git(repo, 'status', '--porcelain')) throw new Error('Dirty repository');
     const { published } = await forge.inspect(input);

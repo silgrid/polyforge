@@ -19,9 +19,11 @@ test('forge updates the same PR on replay and supplies the verified head on merg
       return '';
     }, async record() {},
   });
-  const input = { wi: 'ticket', head: 'abc', base: 'base', repo: { name: 'repo', dir: 'repo', branch: 'work', target: 'main', base: 'base' } };
+  const input = { wi: 'ticket', title: 'proj#7: fix login', head: 'abc', base: 'base', repo: { name: 'repo', dir: 'repo', branch: 'work', target: 'main', base: 'base' } };
   assert.equal(await forge.publish(input), 'pr');
+  assert.deepEqual(calls.find(c => c[2] === 'create')?.slice(-4), ['--title', input.title, '--body', input.wi]);
   assert.equal(await forge.publish(input), 'pr');
+  assert.equal(calls.filter(c => c[2] === 'create').length, 1);
   assert.equal(calls.filter(c => c[1] === 'push').length, 1);
   assert.ok(!calls.flat().includes('--force'));
   assert.equal(await forge.merge(input), 'merged');
