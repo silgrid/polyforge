@@ -390,8 +390,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       } else if (note && !(await mailbox.questions({ hub, project: run.lane.project }, run.wi)).length) {
         await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note });
         claims.forget(run.wi);
-      } else if (!clean || (await verifyHolder(run.wi, id, true)).status !== 'paused') {
-        await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
+      } else {
+        // The hub never pauses a work item once its wrap report started: it stays wrapping while a person answers.
+        const { status } = await verifyHolder(run.wi, id, clean);
+        if (status !== 'wrapping' && !(clean && status === 'paused')) {
+          await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
+        }
       }
     } else {
       const status = run.status === 'done' ? 'done' : 'failed';

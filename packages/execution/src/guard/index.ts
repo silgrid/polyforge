@@ -163,15 +163,6 @@ export class Guard {
     });
   }
 
-  clearWoken(wi: string, step: string): Promise<void> {
-    return this.#turn(wi, () => {
-      const members = this.#members.read(wi);
-      if (!(step in members.woken)) return;
-      delete members.woken[step];
-      this.#writeMembers(wi, members);
-    });
-  }
-
   #clearWoken(wi: string, steps?: readonly string[]) {
     const members = this.#landed(wi);
     let changed = false;

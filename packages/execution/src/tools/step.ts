@@ -34,7 +34,7 @@ export function stepServices(options: ToolOptions) {
       if (verb === 'recall') throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'Forbidden project: recall is scoped to the current ticket');
       forbidden(`a step of ${wi} writes to project ${lane.project} only`);
     }
-    if (verb === 'followup.add' && lane.header.steps.at(-1)?.id !== step) forbidden("not its lane's wrap step; only the wrap step reports the follow-ups");
+    if (verb === 'followup.add' && lane.header.steps.at(-1)?.id !== step) forbidden("not the lane's last step; only the last step reports the follow-ups");
     const call = options.stepServices?.call;
     if (!call) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb "${verb}"`);
     return call(scope, verb, args, signal);

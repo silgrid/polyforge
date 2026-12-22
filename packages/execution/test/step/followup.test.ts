@@ -49,7 +49,7 @@ test('followup.add: the wrap step reports its own work item on the machine key; 
   t.after(() => other.cleanup());
   const r = await other.call('followup.add', { title: 't' });
   assert.equal(r.code, 403, r.body);
-  assert.match(r.body, /not its lane's wrap step/);
+  assert.match(r.body, /not the lane's last step/);
   assert.equal(other.hub.calls.length, 0);
 });
 
