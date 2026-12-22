@@ -33,7 +33,7 @@ function setup(t: Parameters<typeof world>[0]) {
   const read = (file: string) => readFileSync(join(w.dir, file),'utf8');
   const restart = async () => {
     const guard = new Guard({root:w.options.root, hub:w.options.hub, slots:new Slots({job:1,heavy:1,task:1}),
-      stepTimeoutMs:5000, async stop() {}, pendingwrites:{async enqueue() {}}, bus:{publish(){}}});
+      stepTimeoutMs:5000, async stop() {}, pendingwrites:{async enqueue() {}}, bus:{publish(){}}, sessionMessages:() => [1]});
     const tools = runTools({...w.options, guard});
     await guard.recover();
     return {guard,tools};
@@ -86,8 +86,8 @@ test('an explicit plan change rewinds a later step and retries the interrupted c
   assert.equal(git(w.repo,'branch','--show-current'),'task');
   assert.equal(git(w.repo,'rev-parse','HEAD'),head);
   assert.equal(w.read('repos/r/work'),'dirty');
-  await assert.rejects(tools.call(butler(wi),'/agent/start',{role: 'step', wi,step:'begin',resume:true}),/No previous/);
-  await tools.call(butler(wi),'/agent/start',{role: 'step', wi,step:'begin'});
+  const opened = await tools.call(butler(wi),'/agent/start',{role: 'step', wi,step:'begin',resume:true});
+  assert.equal((opened as { session: string }).session, 's');
   assert.equal(guard.get(wi).session,'s');
   await guard.close();
 });

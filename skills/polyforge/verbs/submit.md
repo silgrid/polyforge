@@ -121,10 +121,8 @@ Research, experiments and feasibility checks happen in the session before
 submitting; only their conclusion goes into the ticket — the claimed build
 plans and implements, it does not investigate.
 
-Re-check the lane while grilling: pick the lane whose step table carries every
-acceptance criterion; a change to code or tests goes to `develop` or an `epic`
-or `integrate` lane that carries it (re-bind a ticket in preparation with
-`pf file edit <id> --bundle develop`).
+Re-check the lane while grilling: a change to code or tests goes to `develop`
+(re-bind a ticket in preparation with `pf file edit <id> --bundle develop`).
 
 `pf submit` refuses an execution ticket with no criterion when its lane
 requires acceptance (exit 1, nothing is claimed): the lane's steps need a

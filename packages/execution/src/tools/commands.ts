@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { append, stamp, type Evidence } from './records.ts';
 import { frozenLane, heads } from './snapshot.ts';
+import { activeStep } from './step.ts';
 import type { ToolPrincipal, ToolOptions } from './index.ts';
 
 export type CommandInput = {
@@ -11,7 +12,8 @@ export type CommandInput = {
 } | { phase: 'end'; id: string; exit: number };
 
 type Pending = Omit<Evidence, 'ended' | 'sha256' | 'exit'>;
-export function commands({ guard, root, hub }: ToolOptions) {
+export function commands(options: ToolOptions) {
+  const { guard, root, hub } = options;
   const pending = new Map<string, Pending>();
   function release(key: string) {
     pending.delete(key);
@@ -21,7 +23,7 @@ export function commands({ guard, root, hub }: ToolOptions) {
     for (const [key, row] of pending) if (row.session === session) release(key);
   }
   async function command(input: CommandInput, p: ToolPrincipal, signal?: AbortSignal) {
-    const run = guard.get(p.wi!);
+    const run = activeStep(options, p);
     const dir = join(root, run.wi);
     const key = (id: string) => `${hub}/${run.wi}/${id}`;
     if (input.phase === 'begin') {

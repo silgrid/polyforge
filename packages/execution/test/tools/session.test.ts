@@ -123,7 +123,7 @@ test('claim freezes the pin, repos and settings; resume delivers mail before new
   assert.equal((await w.start()).lane.lane_pin.hash, w.pin.hash);
   assert.equal(calls.length, 2);
   assert.equal(readFileSync(join(dir, 'lane/step.md'), 'utf8'), 'do work');
-  await assert.rejects(tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work', resume: true }), /previous/);
+  assert.equal((await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work', resume: true }) as { session: string }).session, 's');
   assert.equal((await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' }) as { session: string }).session, 's');
   assert.equal(calls.at(-2), 'start project');
   assert.match(calls.at(-1)!, /lane text[\s\S]*do work/);

@@ -5,7 +5,7 @@ import { recallSnapshot } from './memface.ts';
 import type { AihubClient } from '@polyforge/hub';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { ERROR_CODES, LandingRecordAttr, type EngineResponse } from '@polyforge/contract/host';
-import type { Guard, Run } from '../guard/index.ts';
+import { notTurnMessage, type Guard, type Run } from '../guard/index.ts';
 import { stepArgs } from '../request.ts';
 import { append, rows } from '../tools/records.ts';
 import { frozenLane } from '../tools/snapshot.ts';
@@ -16,7 +16,7 @@ import { hubVerb, stepFileSource, stepHubSink } from './stephub.ts';
 import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, stepRememberAs, type StepRememberRequest } from './stepmem.ts';
-import { resolveRefs, type Op } from './ops.ts';
+import { isHubWrite, resolveRefs, type Op } from './ops.ts';
 import type { StepHubContext, StepJob } from './types.ts';
 
 export type ProductionSteps = StepHubContext & { root: string; guard: Guard; hub: AihubClient };
@@ -39,7 +39,15 @@ function writes(lines: Line[], round: number) {
   return lines.filter(l => l.round === round && l.outcome === 'ok').flatMap(l => l.pending ?? []);
 }
 
+function notTurn(sc: StepCall): PfError {
+  const current = sc.cell.guard.get(sc.j.wi).step;
+  return new PfError(ERROR_CODES.ErrDaemonForbidden, notTurnMessage(sc.j.step, current));
+}
+
 async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<EngineResponse> {
+  const write = verb === 'remember' || verb === 'env.deploy' || verb === 'followup.add' ||
+    (verb.startsWith('hub.') && isHubWrite(verb.slice(4)));
+  if (sc.j.attempt === 0 && write) throw notTurn(sc);
   switch (verb) {
     case 'recall': return recallVerb(sc, args);
     case 'memory.show': {
@@ -65,10 +73,19 @@ export function productionSteps(cell: ProductionSteps): StepServices {
     return cell.guard.withStep(wi, session, async run => {
       signal?.throwIfAborted();
       const capsuleDir = join(cell.root, wi);
-      const started = cell.guard.ledger(wi).findLast(e => e.change.kind === 'step.started');
-      if (started?.change.kind !== 'step.started' || started.change.session !== session || started.change.step !== step || run.round !== round) {
+      const view = cell.guard.view(session);
+      if (!view || view.wi !== wi || view.step !== step || view.round !== round) {
         throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'The run ledger does not name the calling dispatch');
       }
+      const started = round === 0 ? undefined : cell.guard.ledger(wi).findLast(e => e.change.kind === 'step.started');
+      const woken = round === 0 ? cell.guard.members(wi).woken[step] : undefined;
+      if (round === 0) {
+        if (woken?.session !== session) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'The run ledger does not name the calling dispatch');
+      } else if (started?.change.kind !== 'step.started' || started.change.session !== session || started.change.step !== step) {
+        throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'The run ledger does not name the calling dispatch');
+      }
+      const at = round === 0 ? woken!.at : started!.at;
+      const model = round === 0 ? woken!.model ?? '' : started?.change.kind === 'step.started' ? started.change.model ?? '' : '';
       const raw = JSON.stringify(args);
       let lines: Line[], call: Line;
       try {
@@ -79,8 +96,8 @@ export function productionSteps(cell: ProductionSteps): StepServices {
         throw new PfError(ERROR_CODES.ErrDaemonInternal, `Call was not run: ${error}`);
       }
       const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub ?? { verbs: [] };
-      const j = { wi, project, step, attempt: round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model: started.change.model ?? '' };
-      const sc: StepCall = { j, cell, started: started.at, call, grants, previous: writes(lines, round) };
+      const j = { wi, project, step, attempt: round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model };
+      const sc: StepCall = { j, cell, started: at, call, grants, previous: writes(lines, round) };
       let outcome = 'failed', code: string | undefined, error: string | undefined;
       try {
         const answer = await serve(sc, verb, new GoRawJSON(raw));

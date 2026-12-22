@@ -34,8 +34,9 @@ it" of an existing work item → `verbs/submit.md`.
      development work (build → review → verification → publish: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before
      its implementation and reviews itself; review blocks only on its five classes;
-     a ticket without `## Acceptance` stops at build for the owner's list) — with
-     `epic`, `integrate` and `release`; see the lane table in `verbs/file.md`.
+     a ticket without `## Acceptance` stops at build for the owner's list); `integrate`
+     and `release` are in the lane table (`verbs/file.md`), and `epic` is bound
+     only after the owner confirms splitting the work into children.
      Every delivery lane can merge unattended, so
      work on `docs/concepts.md`'s "never unattended" list is filed `develop` with
      the content line `confirm_plan: true` (build stops for the owner after its
