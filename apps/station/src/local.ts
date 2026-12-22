@@ -64,15 +64,16 @@ function sessionContext(id: string, cell?: string): LocalActorContext {
   };
 }
 
-type StepInput = { session: string; scope: Project; cell?: string; wi?: string; step?: string; round?: number; dispatch?: MailDispatch };
+type StepInput = { session: string; scope: Project; cell?: string; wi?: string; step?: string; round?: number; dispatch?: MailDispatch; address?: LocalAddress };
 type ButlerInput = { session: string; scope: Project; generation?: number; wi?: string };
 
 function stepContext(input: StepInput): LocalActorContext {
   const cell = input.cell ?? input.scope.hub;
   const dispatch = input.dispatch ?? { session: input.session, ...(input.step && { step: input.step }), ...(input.round !== undefined && { round: input.round }) };
+  const address = input.address ?? `session:${input.session}` as LocalAddress;
   return {
-    kind: 'step', address: `session:${input.session}` as LocalAddress,
-    actor: { kind: 'step', address: `session:${input.session}` as LocalAddress, dispatch },
+    kind: 'step', address,
+    actor: { kind: 'step', address, dispatch },
     directoryActor: { kind: 'step', id: input.session, cell, project: input.scope.project, ...(input.wi && { wi: input.wi }) },
     session: input.session, scope: input.scope, dispatch, cell,
     ...(input.wi && { workItem: input.wi }), ...(input.step && { step: input.step }),
@@ -109,10 +110,10 @@ export function stationSessionID(services: StationServices, headers: Readonly<Re
   return marker;
 }
 
-export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string, wi?: string): { principal: MailPrincipal; address: LocalAddress; session?: string; wi?: string } {
+export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string, wi?: string, address?: LocalAddress): { principal: MailPrincipal; address: LocalAddress; session?: string; wi?: string } {
   const principal: MailPrincipal = kind === 'step' ? { kind: 'step', session: session! } : { kind: 'butler', ...(wi && { wi }) };
-  const address: LocalAddress = kind === 'step' ? `session:${session}` as LocalAddress : butlerAddress(scope);
-  return { principal, address, ...(kind === 'step' ? { session } : {}), ...(kind === 'butler' && wi && { wi }) };
+  const resolved: LocalAddress = kind === 'step' ? address ?? `session:${session}` as LocalAddress : butlerAddress(scope);
+  return { principal, address: resolved, ...(kind === 'step' ? { session } : {}), ...(kind === 'butler' && wi && { wi }) };
 }
 
 function stepClaims(services: StationServices, claims: Claims): LocalActorContext {
@@ -120,13 +121,16 @@ function stepClaims(services: StationServices, claims: Claims): LocalActorContex
   const connection = services.hubs.get(claims.cell);
   const run = connection?.guard.list().find(row => row.wi === claims.wi);
   const session = services.sessions.store.sessions.get(claims.session);
-  if (!connection || !run || !session || session.archived || run.status !== 'active' || run.awaiting !== 'session' ||
-      run.lane.project !== claims.project || run.session !== claims.session || run.step !== claims.step || run.round !== claims.round) {
+  const view = connection?.guard.view?.(claims.session);
+  if (!connection || !run || !view || !session || session.archived || run.status !== 'active' ||
+      run.lane.project !== claims.project || view.wi !== claims.wi || view.step !== claims.step) {
     throw new PfError('AUTH-403', 'Step dispatch is not active.');
   }
+  const fixed = connection.guard.members?.(view.wi)?.agents?.[view.step];
   return stepContext({
     session: claims.session, scope: { hub: claims.cell, project: claims.project }, cell: claims.cell,
-    wi: claims.wi, step: claims.step, round: claims.round, dispatch: { step: claims.step, round: claims.round, session: claims.session },
+    wi: claims.wi, step: view.step, round: view.round, dispatch: { step: view.step, round: view.round, session: claims.session },
+    ...(fixed && { address: `session:${fixed}` as LocalAddress }),
   });
 }
 
@@ -158,8 +162,10 @@ export function stationLocalContext(services: StationServices, identity: Identit
 function actorView(ctx: LocalActorContext): { address: string; session?: string } {
   if (!ctx.session) return { address: OwnerLocalAddress };
   const session = ctx.session;
-  try { return { address: canonicalAgentAddress(session), session }; }
-  catch {
+  try {
+    const raw = ctx.address.startsWith('session:') ? ctx.address.slice('session:'.length) : session;
+    return { address: canonicalAgentAddress(raw), session };
+  } catch {
     if (ctx.fixture) return { address: `agent:${session}@localhost`, session };
     throw new PfError('CORE-400', 'Invalid agent address.');
   }

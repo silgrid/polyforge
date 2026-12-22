@@ -518,13 +518,13 @@ async function stepWorld(t: TestContext, name: string) {
 
 test('station restart replays one directly resumed formal answer before brief, keeps ordinary mail failed and is idempotent', async t => {
   const { prompts, state, station, session, root, guard } = await stepWorld(t, 'restart-formal');
+  station.hubs.set('demo', { root, guard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
   await guard.open('wi', restartLane, {});
   await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+  await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
   await station.mailbox.ingest(restartMail(session.id, 'formal-one', 'FORMAL_ONE'));
   await station.mailbox.ingest(restartMail(session.id, 'ordinary-one', 'ORDINARY_ONE', 'user:owner@localhost'));
-  await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
   station.bindExecutionCell('demo', { root });
-  station.hubs.set('demo', { root, guard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
   await station.mailbox.expireDispatch(session.id, 'dispatch-ended', undefined, { retainFormal: true });
   await station.mailbox.recover();
   assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'formal-one'))?.status, 'pending');
@@ -560,13 +560,13 @@ test('formal answers for an ended or changed Step stay with execution without an
     undefined,
   ].entries()) {
     const { prompts, station, session, root, guard } = await stepWorld(t, `formal-end-${i}`);
+    station.hubs.set('demo', { root, guard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
     await guard.open('wi', restartLane, {});
     await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
+    await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
     const id = `formal-end-${i}`;
     await station.mailbox.ingest(restartMail(session.id, id, 'FORMAL_END'));
-    await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
     station.bindExecutionCell('demo', { root });
-    station.hubs.set('demo', { root, guard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
     await station.mailbox.recover();
     assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'pending');
     if (decision) await guard.apply('wi', { ...decision, kind: 'decision' }, guard.get('wi'));
@@ -580,6 +580,7 @@ test('formal answers for an ended or changed Step stay with execution without an
 
 test('a recorded answer completes the interrupted close without a second Step delivery', async t => {
   const { prompts, station, session, root, guard } = await stepWorld(t, 'recorded');
+  station.hubs.set('demo', { root, guard, projectOf: () => undefined, turnLimits: () => ({}) } as never);
   await guard.open('wi', restartLane, {});
   await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
   for (const id of ['pending', 'consumed']) {
@@ -588,7 +589,6 @@ test('a recorded answer completes the interrupted close without a second Step de
     recordOwnerAnswer(root, 'wi', { ...mail, wi: 'wi' });
   }
   consumeOwnerAnswer(root, 'wi', 'consumed');
-  station.hubs.set('demo', { root, guard, turnLimits: () => ({}) } as never);
   await guard.recover();
   await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
   await station.sessions.resume(owner, { id: session.id, profile: { kind: 'step', env: {} } });

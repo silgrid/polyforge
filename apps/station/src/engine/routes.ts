@@ -72,6 +72,12 @@ function mail(call: Call): MailContext {
   if (!project || !c.projects.rows.has(project)) throw bad('Expected a mapped project');
   const scope = { hub: c.hub, project };
   const party = formalParty(scope, who.kind as 'step' | 'butler', who.claims.session, who.claims.wi || undefined);
+  if (who.kind === 'step' && who.claims.session) {
+    const view = c.guard.view(who.claims.session);
+    if (!view) throw new PfError('AUTH-403', 'Step dispatch is not active.');
+    const fixed = c.guard.members(view.wi).agents[view.step];
+    if (fixed) party.address = `session:${fixed}` as LocalAddress;
+  }
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: party.session,
     ...(party.wi && { wi: party.wi }) };
 }

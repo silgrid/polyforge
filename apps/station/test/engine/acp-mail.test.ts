@@ -36,7 +36,11 @@ async function setup(t: TestContext, delayMs = 200) {
   let ended = 0;
   let run: Frame | undefined;
   station.hubs.set('local', {
-    root: state, guard: { list: () => run ? [run] : [] }, tools: { takeBrief() {}, async ended() { ended++; } },
+    root: state,
+    guard: { list: () => run ? [run] : [],
+      view: (id: string) => run && run.session === id ? { wi: run.wi, step: run.step, round: run.round, session: id } : undefined,
+      members: () => ({ agents: { build: a.id }, butler: '', woken: {} }), ledger: () => [] },
+    tools: { takeBrief() {}, async ended() { ended++; } },
     turnLimits: () => ({ stepTimeoutMs: 5000 }), projectOf: () => 'demo',
   } as never);
   const a = await station.sessions.start(owner, { cwd: state, harness: 'pi', profile: { kind: 'step', env: { PF_STEP: 'build' } } });
@@ -114,7 +118,8 @@ test('an immediate ACP reply continues with the resumed brief before ordinary ma
   await mkdir(lane, { recursive: true });
   await writeFile(join(lane, 'LANE.md'), 'LANE');
   const guard: Guard = new Guard({ root, hub: 'local', slots: station.slots, bus: station.bus, stepTimeoutMs: 5000,
-    stop: (_, id, cause) => tools.close(id, cause), pendingwrites: { async enqueue() {} } });
+    stop: (_, id, cause) => tools.close(id, cause), pendingwrites: { async enqueue() {} },
+    sessionMessages: id => id === a.id ? [1] : [] });
   const tools = runTools({ root, hub: 'local', guard, sessions: station.sessions, mailbox: station.mailbox,
     dispatch: () => ({ env: {}, revoke() {} }) });
   station.hubs.set('local', { root, guard, tools, projectOf: () => 'demo', turnLimits: () => ({}) } as never);
@@ -148,8 +153,7 @@ test('a handoff before the ACP Step boundary sends no continuation and expires p
   run.awaiting = 'owner';
   await eventually(() => h.ended() === 1, 'one step end');
   const status = await h.sender.status(sent.id);
-  assert.equal(status.state, 'failed');
-  assert.equal(status.reason, 'dispatch-ended');
+  assert.equal(status.state, 'pending');
   const entries = await h.entries();
   const pid = entries.filter(entry => entry.kind === 'launch')[0]!.pid;
   assert.deepEqual(await promptsFor(entries, pid), ['brief']);
@@ -157,7 +161,7 @@ test('a handoff before the ACP Step boundary sends no continuation and expires p
   run.status = 'done';
   const late = await h.sender.send({ to: `session:${h.a.id}`, text: 'after-end' });
   await eventually(async () => (await h.sender.status(late.id)).state === 'failed', 'late mail failed');
-  assert.equal((await h.sender.status(late.id)).reason, 'dispatch-ended');
+  assert.equal((await h.sender.status(late.id)).reason, 'ticket-ended');
 });
 
 test('an ended ACP Step fails ordinary mail in the cleanup window and records a formal answer for execution', opts, async t => {

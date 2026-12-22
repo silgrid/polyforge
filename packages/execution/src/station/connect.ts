@@ -403,6 +403,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
     log,
+    memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     bindTicket: (project, wi, binding) => projects.bindTicket(project, wi, binding),
     resolveTicketProject: async wi => guard.list().find(run => run.wi === wi)?.lane.project ??
       (await client.getWorkItem(wi).catch(() => undefined))?.project,

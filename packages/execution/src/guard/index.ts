@@ -83,13 +83,14 @@ export class Guard {
   #closed = false;
   readonly #retries = new Set<NodeJS.Timeout>();
   #progress?: (run: Run) => Promise<void> | void;
-  #change?: (run: Run | { wi: string; removed: true }) => void;
+  readonly #changes: Array<(run: Run | { wi: string; removed: true }) => void> = [];
   onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
-  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#change = listener; }
+  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#changes.push(listener); }
   #changed(event: Run | { wi: string; removed: true }) {
-    if (!this.#change) return;
-    try { this.#change(event); }
-    catch (error) { (this.#options.log ?? this.#options.capsule?.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
+    for (const listener of this.#changes) {
+      try { listener(event); }
+      catch (error) { (this.#options.log ?? this.#options.capsule?.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
+    }
   }
 
   get(wi: string): Run {
@@ -130,6 +131,13 @@ export class Guard {
   /** Members interrupted by this guard's recovery; the butler reads them after it starts. */
   interruptedMembers(): InterruptedRecovery[] {
     return structuredClone(this.#recovered);
+  }
+
+  /** The interrupted members reported once to the ticket butler at startup. */
+  consumeInterruptedMembers(): InterruptedRecovery[] {
+    const list = structuredClone(this.#recovered);
+    this.#recovered.length = 0;
+    return list;
   }
 
   setWoken(wi: string, step: string, entry: {

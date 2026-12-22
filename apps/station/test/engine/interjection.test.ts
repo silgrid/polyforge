@@ -60,7 +60,7 @@ for (const harness of ['pi', 'claude'] as const) {
     assert.equal(view.entries?.[0].truncated, true);
     await guard.apply('wi_test', { kind: 'step.handed_off', session: id });
     const late = await sender.send({ to: `agent:${id}@localhost`, text: 'after handoff' });
-    assert.equal(late.state, 'failed');
-    assert.equal((await sender.inbox()).filter(m => m.notice === true).length >= 1, true);
+    assert.equal(late.state, 'pending');
+    assert.equal((await sender.inbox()).filter(m => m.notice === true).length, 0);
   });
 }

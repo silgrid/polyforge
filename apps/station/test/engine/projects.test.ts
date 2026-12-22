@@ -918,3 +918,20 @@ test('running-ticket mail stays out of the project migrate and resolves to the t
   });
   assert.equal(draft.to, `session:${projectId}`);
 });
+
+test('ticket butler opening preface carries the member address book from the real member file', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { guard, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
+  await guard.open('wi_m', lane, {});
+  await setImmediate();
+  t.mock.timers.tick(0);
+  await setImmediate();
+  await t.waitFor(() => assert.equal(prompts.some(prompt => prompt.includes('## 地址簿')), true));
+  const members = guard.members('wi_m');
+  const prompt = prompts.find(text => text.includes('## 地址簿'))!;
+  assert.ok(prompt.includes(`| work | agent:${members.agents.work}@localhost | work |`), prompt);
+  assert.ok(prompt.includes(`| butler | agent:${members.butler}@localhost | 票管家 |`), prompt);
+  assert.match(prompt, /票管家手册/);
+});

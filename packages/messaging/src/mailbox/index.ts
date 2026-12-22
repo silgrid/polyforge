@@ -544,7 +544,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       async send(from, to, content) {
         check(from);
         if (principal.kind === 'step') {
-          if (from !== `session:${principal.session}` || to !== own) deny();
+          const fixed = canonical(`session:${principal.session}` as LocalAddress);
+          if ((from !== `session:${principal.session}` && from !== fixed) || to !== own) deny();
         } else if (principal.kind === 'butler') {
           if (from !== own) deny();
           if (to.startsWith('session:')) {
@@ -830,6 +831,28 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
   }
 
+  function pending(addresses?: readonly LocalAddress[]): { address: LocalAddress; message: Message }[] {
+    const wanted = addresses ? new Set(addresses) : undefined;
+    const out: { address: LocalAddress; message: Message }[] = [];
+    for (const { address, id } of store.pending()) {
+      if (wanted && !wanted.has(address) && !wanted.has(targetKey(address))) continue;
+      const message = store.get(address, id);
+      if (message) out.push({ address, message: structuredClone(message) });
+    }
+    return out;
+  }
+
+  async function failPending(address: LocalAddress, reason: string) {
+    const key = keyFor(address);
+    await serialized(key, async () => {
+      for (const message of store.inbox(key)) {
+        if (message.notice || message.source === 'system') continue;
+        if (store.status(key, message.id)?.state !== 'pending') continue;
+        await fail(key, message, reason);
+      }
+    });
+  }
+
   async function expireTicket(scope: Project, wi: string, reason = 'ticket-ended') {
     for (const { address } of store.pending()) {
       await serialized(address, async () => {
@@ -846,7 +869,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   }
 
   return { for: bind, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local,
-    takeForDispatch, expireDispatch, expireTicket, migrate, migrateSession, ingest: receive, recover,
+    takeForDispatch, expireDispatch, expireTicket, pending, failPending, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)),
     poll: (scope: Project) => remote.poll(scope, async msg => { await receive(msg); }) };
 }

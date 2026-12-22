@@ -41,9 +41,14 @@ test('real station host routes serve the local CLI directory and mailbox without
   ];
   const fixtureRows = new Map([['fixture', { view: () => ({ sessionId: butlerSession.id }) }]]);
   const ticketRows = new Map([['wi_1', { view: () => ({ sessionId: ticketButlerSession.id }) }]]);
+  const membersOf = (wi: string) => ({ agents: { work: wi === 'wi_1' ? stepSession.id : targetSession.id }, butler: ticketButlerSession.id, woken: {} });
   services.hubs.set('default', {
     machine: 'm-default',
-    guard: { list: () => runs },
+    guard: { list: () => runs,
+      view: (id: string) => { const run = runs.find(row => row.session === id); return run ? { wi: run.wi, step: run.step, round: run.round, session: id } : undefined; },
+      members: (wi: string) => membersOf(wi),
+      ledger: () => [],
+    },
     projects: { rows: fixtureRows, rowFor: (project: string, wi?: string) => wi === undefined ? fixtureRows.get(project) : ticketRows.get(wi) },
     projectOf: () => undefined,
     directory: () => ({ cell: 'default', mappings: [{ cell: 'default', workspace: root, projects: ['fixture'] }], executions: [
@@ -142,7 +147,7 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.equal(wrongCell.code, 0);
   assert.equal((JSON.parse(wrongCell.stdout) as { reason?: string }).reason, 'remote-unsupported');
 
-  const stepToken = tokens.mint({ kind: 'step', cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 1, spawnN: 2 });
+  const stepToken = tokens.mint({ kind: 'step', cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 0, spawnN: 2 });
   const stepEnv = { PF_WI_ID: 'wi_1', PF_DAEMON_ID: 'fixture', PF_STEP_TOKEN: stepToken };
   const stepSelf = await json(['agent', 'self'], stepEnv) as unknown as { kind: string; role: string; address: string };
   assert.deepEqual([stepSelf.kind, stepSelf.role, stepSelf.address], ['step', 'step', `agent:${stepSession.id}@localhost`]);
@@ -152,7 +157,7 @@ test('real station host routes serve the local CLI directory and mailbox without
   const stepToHuman = await pf(['msg', 'send', '--to', 'user:owner@localhost', '--text', 'no'], stepEnv);
   assert.equal(stepToHuman.code, 1);
   assert.match(stepToHuman.stderr, /refused inside a workflow step/);
-  const staleClaims = { kind: 'step' as const, cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 7, spawnN: 2 };
+  const staleClaims = { kind: 'step' as const, cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'other', round: 0, spawnN: 2 };
   const staleByIdentity = await router.dispatch({ method: 'POST', path: '/msg/local/send',
     body: Buffer.from(JSON.stringify({ to: `agent:${targetSession.id}@localhost`, text: 'stale' })) }, { kind: 'step', claims: staleClaims });
   assert.equal(staleByIdentity.status, 403);
