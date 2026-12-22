@@ -28,6 +28,7 @@ func TestReviewChecksTheDocImpact(t *testing.T) {
 		"文档不同步须阻断，指明文档和遗漏",
 		"`AGENTS.md` 指定的耦合文档记 `project_rule`，其他记 `bug`",
 		"写 `artifacts/review.md`：核验的提交、各 AC、证据号、文档清单",
+		"能拦的只有：没修好的旧问题；这次修复弄坏的；验收不成立；会丢数据",
 	} {
 		if !strings.Contains(step, want) {
 			t.Errorf("the review checklist must state %q", want)
@@ -38,6 +39,9 @@ func TestReviewChecksTheDocImpact(t *testing.T) {
 	}
 	if old := "`guarantee` for user-visible wording that contradicts the behaviour) Docs not updated with the code they describe."; strings.Contains(step, old) {
 		t.Errorf("the old Stale docs wording must be gone (one fact, one place): %q", old)
+	}
+	if bad := "任何真实 bug"; strings.Contains(step, bad) {
+		t.Errorf("the review brief must not keep the non-converging rule %q", bad)
 	}
 
 	lane := w68Flat(t, "workflows/develop/LANE.md")

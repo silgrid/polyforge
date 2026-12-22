@@ -35,7 +35,7 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 	// Both routes live under merge; keep each integration rule on its own bullet.
 	for _, route := range []struct{ mode, action, reach string }{
 		{"项目设了 `merge.by = \"human\"`", "工具不合并，只等人合入后核对内容并登记", "确认落地后与自动合入一样进入下一集成批次"},
-		{"项目设了跳过 merge", "publish 之后直接 wrap，票的结果是 `published`", "未落地的 PR 不进入集成批次"},
+		{"项目设了跳过 merge", "publish 之后直接收尾，票的结果是 `published`", "未落地的 PR 不进入集成批次"},
 	} {
 		_, body, ok := strings.Cut(merge, "- "+route.mode)
 		if !ok {
