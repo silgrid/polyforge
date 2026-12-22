@@ -624,7 +624,7 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   const puts = settingsPuts(page);
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
   const build = detail(page).getByRole('region', { name: '步骤 work', exact: true });
-  await expect(detail(page).getByRole('combobox', { name: '工作流', exact: true })).toHaveValue('demo');
+  await expect(detail(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true })).toHaveValue('demo');
   await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: /^步骤 / })).toHaveCount(1);
   await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
@@ -694,7 +694,7 @@ test('two workflows keep same-named steps apart, the graph switches one card, an
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
   const defaultSelect = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
   await expect(defaultSelect.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装', 'demo · 本地']);
-  const select = detail(page).getByRole('combobox', { name: '工作流', exact: true });
+  const select = detail(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true });
   await expect(select.locator('option')).toHaveText(['develop · 已安装', 'demo · 本地', 'broken · 本地']);
   await expect(select).toHaveValue('develop');
   await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
@@ -728,7 +728,7 @@ test('the default workflow is the first option with installed workflows before l
   await openProjects(page, undefined, { workspaces: boundWork, lanes });
   await pickProject(page, 'polyforge');
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
-  const select = detail(page).getByRole('combobox', { name: '工作流', exact: true });
+  const select = detail(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true });
   await expect(select.locator('option')).toHaveText(['develop · 已安装', 'audit · 本地']);
   await expect(select).toHaveValue('develop');
   await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();

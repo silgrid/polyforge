@@ -155,7 +155,7 @@ applies to WIs with no active execution — draft, needs_owner, ready, paused or
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
 `submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`workflows.<lane>.step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
 
-"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — the bundle is required, a registration ticket runs nothing (CORE-409) — and submit it; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
+"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and the project's default workflow (`develop` when unset) is bound at `pf submit`; a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
 
 "Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to
 `file release` (verbs/file.md). A release is its milestone's version ticket: the host files one
@@ -337,8 +337,9 @@ Nine standing rules, binding on every polyforge session:
 7. **Execution work routes into the lifecycle (owner ruling 2026-10-20).** Owner-directed
    code work on a project repo — change it, upgrade a library, fix a bug — is execution
    work. Your whole action is routing it into the lifecycle: `pf file create --project P
-   --bundle <lane>` (an execution ticket; the bundle is required — a registration ticket
-   is not claimable) → `pf submit` → watch and answer its parks
+   [--bundle <lane>]` (an execution ticket; without `--bundle` the project's default
+   workflow is bound at `pf submit`, and a ticket with no workflow does not run until
+   then; never submit a pure design, decision or tracking ticket) → `pf submit` → watch and answer its parks
    (`verbs/execute-intent.md` owns the procedure). You never hand-execute: no `git
    branch` / `git commit` / `git push`, no `gh pr create`, no Edit/Write under `.repo/` —
    write operations happen only inside the daemon's claimed work-item capsule. Before

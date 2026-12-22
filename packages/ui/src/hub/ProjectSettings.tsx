@@ -273,7 +273,7 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, 
       {missingInitial && <p className="pf-settings-muted pf-projects-workflow-missing" role="status">{missingInitial} 本机不可用</p>}
       {ordered.length === 0 ? <Empty>这台主机没有可用的工作流。</Empty> : <>
         <div className="pf-projects-workflow-picker">
-          <label htmlFor={selectId}>工作流</label>
+          <label htmlFor={selectId}>配置步骤的工作流</label>
           <select id={selectId} className="pf-projects-workflow-select" value={chosen?.name ?? ''}
             onChange={event => {
               const name = event.target.value;

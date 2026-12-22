@@ -124,13 +124,13 @@ test('{ page: projects, section: workflows, workflow } selects that workflow and
     laneEntry('ship', 'workspace', [{ id: 'ship', run: 'session' }])];
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ship' }, projects,
     { workspaces, lanes });
-  await expect(settings(page).getByRole('combobox', { name: '工作流', exact: true })).toHaveValue('ship');
+  await expect(settings(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true })).toHaveValue('ship');
   await expect(settings(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: '步骤 ship', exact: true })).toBeVisible();
 
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ghost' }, projects,
     { workspaces, lanes });
-  await expect(settings(page).getByRole('combobox', { name: '工作流', exact: true })).toHaveValue('develop');
+  await expect(settings(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true })).toHaveValue('develop');
   await expect(settings(page).getByRole('status').filter({ hasText: 'ghost 本机不可用' })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
 });

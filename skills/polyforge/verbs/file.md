@@ -91,7 +91,7 @@ The skill routes by intent only (`SKILL.md` §Project routing).
 | a pure text change — docs or locale message text — inside the paths every touched repository declares with `micro_path=` in its own `.polyforge/verify-scope.conf`; the ticket body is the spec (`fix` → `review` → `sync` → `evidence` → `publish` → `merge`) | `micro` | none (no verification step: its `evidence` step re-runs fix's evidence plan — the repository's fast evidence — using `pf step run` in its session) |
 | gate what landed: one integration batch over a project's landed work items (`collect` → `land` → `full-gate` → `close` → `wrap`; on a repairable test or documentation failure add `repair` and `review`), filed by a person and run with `pf submit`; check for an existing batch on the branch before filing another | `integrate` | `full` (its `full-gate` runs the full gate on the pinned default branches) |
 | cut a release / deploy a published version | `release` | use the latest eligible integration batch and verify the published artifacts independently |
-| no execution at all — a design, decision or tracking ticket | omit `--bundle`: a registration ticket runs nothing (it is not claimable, `CORE-409`) | not applicable |
+| no execution at all — a design, decision or tracking ticket | omit `--bundle`: a registration ticket does not run until `pf submit` binds the project's default workflow (`develop` when unset); design, decision and tracking tickets must not be `pf submit`ted | not applicable |
 
 The lane's step table is the `steps:` list in its `workflows/<lane>/LANE.md`:
 every acceptance criterion of an execution ticket must name the

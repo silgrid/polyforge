@@ -84,10 +84,12 @@ it" of an existing work item → `verbs/submit.md`.
    two sections **gap and oracle** — the gap rides the background, the oracle
    the acceptance. A pure registry / design / tracking
    ticket (no bundle) is a **light ticket** and is exempt.
-3. `pf file create --project P --bundle <lane> --goal "<one line>"` — the
-   bundle is REQUIRED (or `--suggest-lane`, which binds the lane at
-   `pf file analysis confirm`): a registration ticket (no bundle) is not
-   claimable (CORE-409). Background goes in `--content`, the clone scope in `--repo`,
+3. `pf file create --project P [--bundle <lane>] --goal "<one line>"` — `--bundle`
+   selects the lane; omit it (or pass `--suggest-lane`, which binds the lane at
+   `pf file analysis confirm`) and the project's default workflow (`develop` when unset)
+   is bound at `pf submit`; a ticket without a workflow does not run until then
+   (a claim without a lane is refused `CORE-409`). Never submit a pure design, decision
+   or tracking ticket. Background goes in `--content`, the clone scope in `--repo`,
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
    results from step 2 land in `--content`.
 4. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:
