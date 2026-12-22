@@ -127,9 +127,21 @@ export class Guard {
     return pickPreviousSession(this.ledger(wi), this.#members.read(wi), step, session => this.#messages(session));
   }
 
-  /** Members interrupted by this guard's recovery; the butler reads them after it starts. */
+  /** Members interrupted by this guard's recovery. */
   interruptedMembers(): InterruptedRecovery[] {
     return structuredClone(this.#recovered);
+  }
+
+  /** Each ticket's butler takes its own interrupted members once. */
+  takeInterrupted(wi: string): InterruptedRecovery[] {
+    const taken = this.#recovered.filter(member => member.wi === wi);
+    this.#recovered.splice(0, Infinity, ...this.#recovered.filter(member => member.wi !== wi));
+    return taken;
+  }
+
+  /** The budget of a step, whether or not it is the current one. */
+  budgetOf(wi: string, step: string): number {
+    return budget({ ...this.get(wi), step }, this.#options.stepTimeoutMs);
   }
 
   setWoken(wi: string, step: string, entry: {

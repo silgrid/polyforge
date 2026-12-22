@@ -366,3 +366,170 @@ test('a session turn end alone is not a failed step when a handoff arrives', asy
   await tick(t);
   assert.deepEqual(x.turns[0].events.map(e => e.kind), ['step.handed_off']);
 });
+
+test('member.failed wakes the ticket butler for every step in the same window', async t => {
+  const x = setup(t);
+  await x.open('a');
+  await x.startTicket('a');
+  await tick(t, 0);
+  const before = x.turns.length;
+  const run = (kind: string, data: Record<string, unknown>) => x.notify('run/local/a', kind, { wi: 'a', ...data });
+  run('member.failed', { step: 'probe', session: 's1', reason: 'no-model' });
+  run('member.failed', { step: 'other', session: 's2', reason: 'exit_other' });
+  await tick(t, 20_000);
+  const events = x.turns.slice(before)[0]!.events.filter(e => e.kind === 'member.failed');
+  assert.deepEqual(events.map(e => (e.data as { step: string }).step).sort(), ['other', 'probe']);
+  assert.deepEqual(events.map(e => (e.data as { reason: string }).reason).sort(), ['exit_other', 'no-model']);
+});
+
+test('ticket butler reports recovered interrupted members once at startup and a restart does not repeat them', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
+  const root = mkdtempSync(join(tmpdir(), 'project-recovered-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const turns: ButlerTurn[] = [];
+  const bus = {
+    subscribe: t.mock.fn<ButlerOptions['bus']['subscribe']>(() => () => {}),
+    snapshotOf: t.mock.fn<ButlerOptions['bus']['snapshotOf']>(() => {}),
+    publish: t.mock.fn((topic: string, kind: string, data: unknown) => ({ topic, kind, data, at: '', epoch: 'test', seq: 1 })),
+  };
+  const lane = { project: 'toy', header: { lane: 'tiny', steps: [
+    { id: 'probe', run: 'session' }, { id: 'beta', run: 'session' },
+  ] } };
+  const make = () => new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 2, task: 2, heavy: 1 }),
+    stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
+  const first = make();
+  await first.open('w', lane, {});
+  await first.apply('w', { kind: 'step.started', step: 'probe', session: 's1' });
+  await first.setWoken('w', 'beta', { session: 's2', live: true });
+  await first.close();
+  const guard = make();
+  await guard.recover();
+  assert.equal(guard.interruptedMembers().length, 1);
+  const options: ButlerOptions = { hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
+    queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+    async turn(input) { turns.push(input); }, onError: error => { throw error; } };
+  const butler = ticketButler({ ...options, wi: 'w' });
+  t.after(() => butler.stop());
+  await butler.start();
+  await tick(t, 20_000);
+  const reported = turns.flatMap(turn => turn.events).filter(event => event.kind === 'member.failed');
+  assert.equal(reported.length, 1);
+  assert.equal((reported[0]!.data as { step: string }).step, 'beta');
+  assert.equal((reported[0]!.data as { cause: string }).cause, 'station_restart');
+  assert.equal(guard.interruptedMembers().length, 0);
+  butler.stop();
+  await butler.start();
+  await tick(t, 20_000);
+  assert.equal(turns.flatMap(turn => turn.events).filter(event => event.kind === 'member.failed').length, 1);
+  await guard.close();
+});
+
+test('every ticket butler takes only its own interrupted members after recovery', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
+  const root = mkdtempSync(join(tmpdir(), 'project-recovered-two-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const got: { wi?: string; kind: string }[] = [];
+  const bus = {
+    subscribe: t.mock.fn<ButlerOptions['bus']['subscribe']>(() => () => {}),
+    snapshotOf: t.mock.fn<ButlerOptions['bus']['snapshotOf']>(() => {}),
+    publish: t.mock.fn((topic: string, kind: string, data: unknown) => ({ topic, kind, data, at: '', epoch: 't', seq: 1 })),
+  };
+  const lane = { project: 'toy', header: { lane: 'tiny', steps: [
+    { id: 'probe', run: 'session' }, { id: 'beta', run: 'session' },
+  ] } };
+  const make = () => new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 4, task: 2, heavy: 1 }),
+    stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
+  const first = make();
+  for (const wi of ['w1', 'w2']) {
+    await first.open(wi, lane, {});
+    await first.apply(wi, { kind: 'step.started', step: 'probe', session: `p-${wi}` });
+    await first.setWoken(wi, 'beta', { session: `s-${wi}`, live: true });
+  }
+  // A kill leaves live true; recover reports both interrupted members.
+  const guard = make();
+  await guard.recover();
+  for (const wi of ['w1', 'w2']) {
+    const butler = ticketButler({ hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
+      queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+      async turn(input) { got.push(...input.events.map(event => ({ ...event, wi: event.wi ?? wi }))); },
+      onError: (error: unknown) => { throw error; }, wi });
+    t.after(() => butler.stop());
+    await butler.start();
+  }
+  for (let i = 0; i < 40; i++) { t.mock.timers.tick(1000); await setImmediate(); }
+  assert.deepEqual(got.filter(event => event.kind === 'member.failed').map(event => event.wi).sort(), ['w1', 'w2']);
+  await guard.close();
+});
+
+test('two stalled members in one wake window both reach the ticket butler', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
+  const root = mkdtempSync(join(tmpdir(), 'project-stalled-two-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const events: string[] = [];
+  const subs: { topic: string; receive: (event: unknown) => void }[] = [];
+  const bus: ButlerOptions['bus'] = {
+    subscribe: ((topics: readonly string[], _since: unknown, receive: (event: unknown) => void) => {
+      subs.push({ topic: topics[0]!, receive });
+      return () => {};
+    }) as ButlerOptions['bus']['subscribe'],
+    snapshotOf: () => {},
+    publish: () => ({ topic: '', kind: '', data: undefined, at: '', epoch: 't', seq: 1 }),
+  };
+  const lane = { project: 'toy', header: { lane: 'tiny', steps: [
+    { id: 'probe', run: 'session' }, { id: 'beta', run: 'session' },
+  ] } };
+  const guard = new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 4, task: 2, heavy: 1 }),
+    stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
+  await guard.open('w1', lane, {});
+  const butler = ticketButler({ hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
+    queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+    async turn(input) { events.push(...input.events.filter(event => event.kind === 'step.model_wait')
+      .map(event => (event.data as { step: string }).step)); },
+    onError: (error: unknown) => { throw error; }, wi: 'w1' });
+  t.after(() => butler.stop());
+  await butler.start();
+  for (const step of ['probe', 'beta']) {
+    for (const { topic, receive } of subs) if (topic === 'run/local/w1') {
+      receive({ topic, kind: 'step.model_wait', data: { wi: 'w1', step }, at: '', epoch: 't', seq: 2 });
+    }
+  }
+  for (let i = 0; i < 40; i++) { t.mock.timers.tick(1000); await setImmediate(); }
+  assert.deepEqual(events.sort(), ['beta', 'probe']);
+  await guard.close();
+});
+
+test('one stalled current step reaches the ticket butler once from session and run topics', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
+  const root = mkdtempSync(join(tmpdir(), 'project-stalled-one-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  let count = 0;
+  const subs: { topic: string; receive: (event: unknown) => void }[] = [];
+  const bus: ButlerOptions['bus'] = {
+    subscribe: ((topics: readonly string[], _since: unknown, receive: (event: unknown) => void) => {
+      subs.push({ topic: topics[0]!, receive });
+      return () => {};
+    }) as ButlerOptions['bus']['subscribe'],
+    snapshotOf: () => {},
+    publish: () => ({ topic: '', kind: '', data: undefined, at: '', epoch: 't', seq: 1 }),
+  };
+  const lane = { project: 'toy', header: { lane: 'tiny', steps: [{ id: 'probe', run: 'session' }] } };
+  const guard = new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 4, task: 2, heavy: 1 }),
+    stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
+  await guard.open('w1', lane, {});
+  await guard.apply('w1', { kind: 'step.started', step: 'probe', session: 's1' });
+  const butler = ticketButler({ hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
+    queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+    async turn(input) { count += input.events.filter(event => event.kind === 'step.stalled').length; },
+    onError: (error: unknown) => { throw error; }, wi: 'w1' });
+  t.after(() => butler.stop());
+  await butler.start();
+  for (const { topic, receive } of subs) if (topic === 'session/s1') {
+    receive({ topic, kind: 'step.stalled', data: { id: 's1' }, at: '', epoch: 't', seq: 2 });
+  }
+  for (const { topic, receive } of subs) if (topic === 'run/local/w1') {
+    receive({ topic, kind: 'step.stalled', data: { id: 's1', wi: 'w1', step: 'probe' }, at: '', epoch: 't', seq: 3 });
+  }
+  for (let i = 0; i < 40; i++) { t.mock.timers.tick(1000); await setImmediate(); }
+  assert.equal(count, 1);
+  await guard.close();
+});

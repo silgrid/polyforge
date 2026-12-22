@@ -3,7 +3,7 @@ import type { AihubClient } from '@polyforge/hub';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, ownerAnswers, recordOwnerAnswer, ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
-import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
+import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailDispatch, type MailNetwork, type MemberMailboxPort, type Message, type Project } from '@polyforge/messaging';
 import type { TeamSendRequest } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import type { HarnessUse } from '@polyforge/contract';
@@ -20,6 +20,7 @@ export type FormalCell = {
 export interface Connected {
   root: string;
   client: AihubClient;
+  hub?: string;
   machine: string;
   guard: Guard;
   turnLimits(): TurnLimits;
@@ -29,6 +30,7 @@ export interface Connected {
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
   directory(): DirectoryContribution;
+  memberMailbox?: MemberMailboxPort;
   ownerAnswerRecorded?(wi: string): void;
   reconcile(): Promise<void>;
   stop(): Promise<void>;
@@ -49,9 +51,64 @@ function restartResume(guard: Guard, run: Run, message: Message, session: string
 }
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
-  const hubs = new Map<string, Connected>();
   const formalCells = new Map<string, FormalCell>();
+  const hubs = new Map<string, Connected>();
   const cellFor = (profile: string): FormalCell | undefined => formalCells.get(profile) ?? hubs.get(profile);
+  const waking = new Set<string>();
+  function viewOf(id: string) {
+    for (const [profile, connection] of hubs) {
+      const view = connection.guard.view?.(id);
+      if (view) return { profile, connection, view };
+    }
+  }
+  function runOf(connection: Connected, wi: string) {
+    return connection.guard.list().find(run => run.wi === wi);
+  }
+  const memberFor = (address: LocalAddress) => firstOf(connection => connection.memberMailbox?.resolve?.(address));
+  function firstOf<T>(find: (connection: Connected) => T | undefined): T | undefined {
+    for (const connection of hubs.values()) {
+      const found = find(connection);
+      if (found) return found;
+    }
+  }
+  /** The ticket member that wrote a letter: a step id, or `butler` for the ticket butler. */
+  function senderLabel(connection: Connected, run: Run, from: string): string | undefined {
+    const step = Object.entries(connection.guard.members(run.wi).agents).find(([, id]) => from === `session:${id}`)?.[0];
+    const butler = service.store.sessions.get(from.slice('session:'.length))?.butler;
+    const current = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
+    return step ?? (from === `session:${current}` || (butler?.wi === run.wi && butler.project === run.lane.project) ? 'butler' : undefined);
+  }
+  /** Undelivered letters from ticket members, to one member or to any member of the ticket. */
+  function memberMail(connection: Connected, run: Run, step?: string) {
+    const { agents } = connection.guard.members(run.wi);
+    return mailbox.pending(step ? [`session:${agents[step]}` as LocalAddress] : undefined).filter(({ message }) =>
+      senderLabel(connection, run, String(message.from)) !== undefined && (step !== undefined ||
+        memberFor(message.to as LocalAddress)?.wi === run.wi || senderLabel(connection, run, String(message.to)) !== undefined ||
+        (String(message.to).startsWith('butler:') && message.workItem === run.wi)));
+  }
+  const memberSessions = (connection: Connected, run: Run) => [run.session,
+    ...Object.values(connection.guard.members(run.wi).woken).filter(woken => woken.live).map(woken => woken.session)]
+    .filter((id): id is string => id !== undefined);
+  function stayRound(id: string): boolean {
+    const found = viewOf(id);
+    const run = found && runOf(found.connection, found.view.wi);
+    if (!found || run?.status !== 'active') return false;
+    const { connection, view } = found;
+    if (view.round === 0) {
+      return waking.has(`${found.profile}\0${run.wi}\0${view.step}`) ||
+        mailbox.pending([`session:${connection.guard.members(run.wi).agents[view.step]}` as LocalAddress]).length > 0;
+    }
+    const butler = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
+    return connection.tools.undelivered(id) || [...waking].some(key => key.startsWith(`${found.profile}\0${run.wi}\0`)) ||
+      [...memberSessions(connection, run), butler].some(other => other && other !== id && service.hosts.get(other)?.status().running) ||
+      memberMail(connection, run).length > 0;
+  }
+  function sessionLimits(id: string): TurnLimits {
+    const found = viewOf(id);
+    if (!found) return typeof options.limits === 'function' ? options.limits(id) : options.limits ?? {};
+    const { connection, view } = found;
+    return { ...connection.turnLimits(), ...(view.round === 0 && { stepTimeoutMs: connection.guard.budgetOf(view.wi, view.step) }) };
+  }
   const slots = new Slots({ job: jobs, task: jobs, heavy: 1 }, bus);
   function hub(profile: string) {
     const connected = hubs.get(profile);
@@ -64,45 +121,99 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (project) return { hub, project };
     }
   }
-  function limits(id: string) {
-    for (const connection of hubs.values()) {
-      if (connection.guard.list().some(run => run.session === id)) return connection.turnLimits();
-    }
-    return typeof options.limits === 'function' ? options.limits(id) : options.limits ?? {};
-  }
   const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => {
     if (options.workspaces?.deletedAt(cwd)) return 'deleted';
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
-  const service = sessions({ ...options, limits,
+  const service = sessions({ ...options, limits: sessionLimits, stayRound: options.stayRound ?? stayRound,
     takeNextForDispatch: options.takeNextForDispatch ?? takeNextForDispatch,
     publish(topic, kind, data) {
       bus.publish(topic, kind, data);
       const id = topic.slice('session/'.length);
-      if (kind === 'session.row') return mailbox.sessionRow(id, data);
-      for (const [profile, { guard, tools }] of hubs) {
-        const run = guard.list().find(run => run.session === id);
+      if (kind === 'session.row') {
+        mailbox.sessionRow(id, data);
+        if (data.type === 'agent_settled' || data.type === 'prompt_done') recheckForSession(id);
+        return;
+      }
+      const located = viewOf(id);
+      for (const [profile, connection] of hubs) {
+        if (located && located.profile !== profile) continue;
+        const { guard, tools } = connection;
+        const run = located ? guard.list().find(row => row.wi === located.view.wi)
+          : guard.list().find(row => row.session === id);
         if (!run) continue;
-        if (kind === 'step.ended') void tools.ended(id, String(data.cause ?? 'exit')).catch(error => log(errorText(error)));
-        else bus.publish(topics.run(profile, run.wi), kind, { ...data, wi: run.wi });
+        if (kind === 'step.ended') {
+          void Promise.resolve(tools?.ended?.(id, String(data.cause ?? 'exit'))).catch(error => log(errorText(error)))
+            .finally(() => recheckTicket(profile, connection, run.wi));
+        } else if (located?.view.round === 0 && kind === 'step.overtime') {
+          // A woken member's timeout is reported as member.failed only; the ticket topic must not see step.overtime.
+          void Promise.resolve(tools?.ended?.(id, String(data.cause ?? kind))).catch(error => log(errorText(error)))
+            .finally(() => recheckTicket(profile, connection, run.wi));
+        } else {
+          bus.publish(topics.run(profile, run.wi), kind, { ...data, wi: run.wi, ...(located && { step: located.view.step }) });
+          if (located?.view.round === 0 && kind === 'step.stalled') {
+            void Promise.resolve(tools?.ended?.(id, String(data.cause ?? kind))).catch(error => log(errorText(error)))
+              .finally(() => recheckTicket(profile, connection, run.wi));
+          }
+        }
         break;
       }
     } });
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
-  function runForSession(id: string) {
-    for (const [profile, connection] of hubs) {
-      const run = connection.guard.list().find(row => row.session === id);
-      if (run) return { profile, connection, run };
-    }
-  }
   function runForWi(scope: Project, wi: string | undefined) {
     if (!wi) return;
     const connection = hubs.get(scope.hub);
     const run = connection?.guard.list().find(row => row.wi === wi && row.lane.project === scope.project);
     return run ? { connection: connection!, run } : undefined;
+  }
+  function recheckForSession(id: string) {
+    const session = service.store.sessions.get(id);
+    if (!session?.butler || session.butler.wi === undefined) return;
+    const connection = hubs.get(session.butler.cell);
+    if (connection) recheckTicket(session.butler.cell, connection, session.butler.wi);
+  }
+  function startWake(connection: Connected, profile: string, wi: string, step: string, from: string) {
+    const key = `${profile}\0${wi}\0${step}`;
+    if (waking.has(key)) return;
+    waking.add(key);
+    void (async () => {
+      try {
+        const { state, session } = await connection.tools.wake({ wi, step, from });
+        if (state === 'awake' && !service.hosts.has(session!)) await connection.tools.ended(session!, 'exit_other');
+        waking.delete(key);
+        // A wake that opened no reply and has no letter left would never close by itself.
+        if (session && connection.guard.view(session)?.round === 0 && !service.hosts.get(session)?.status().running && !stayRound(session)) {
+          await connection.tools.ended(session, 'ended_without_result');
+        }
+      } catch (error) {
+        log(`wake ${wi}/${step}: ${errorText(error)}`);
+        const run = runOf(connection, wi);
+        const fixed = connection.guard.members(wi).agents[step];
+        if (run) await mailbox.failPending(`session:${fixed}` as LocalAddress, errorText(error),
+          message => senderLabel(connection, run, String(message.from)) !== undefined);
+      }
+    })().catch(error => log(errorText(error))).finally(() => {
+      waking.delete(key);
+      recheckTicket(profile, connection, wi);
+    });
+  }
+  /** Wakes sleeping members with undelivered letters and asks waiting sessions again whether anyone can wake them. */
+  function recheckTicket(profile: string, connection: Connected, wi: string) {
+    const run = runOf(connection, wi);
+    if (!run || run.status !== 'active' || run.tool) return;
+    const { agents, woken } = connection.guard.members(wi);
+    for (const step of Object.keys(agents)) {
+      const session = run.step === step && run.session ? run.session : woken[step]?.live ? woken[step].session : undefined;
+      if (session && service.hosts.has(session)) continue;
+      const letter = memberMail(connection, run, step)[0];
+      if (letter && !(run.step === step && run.session)) {
+        startWake(connection, profile, wi, step, senderLabel(connection, run, String(letter.message.from))!);
+      }
+    }
+    for (const id of memberSessions(connection, run)) service.reconsider(id);
   }
   function butlerSessionFor(scope: Project, wi?: string) {
     return [...service.store.sessions.values()]
@@ -117,27 +228,32 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {
     return `${profile}/${wi}/${step}/${round}/${session}`;
   }
+  const stepMailText = (message: Message, round: number) => formalOwner(message) ? message.text
+    : `${round === 0 ? '还没轮到你\n' : ''}${deliveryText(message)}`;
   async function takeNextForDispatch(input: { id: string; token: string; dispatch?: string }) {
-    const found = runForSession(input.id);
-    if (!found || found.run.status !== 'active' || found.run.awaiting !== 'session' || found.run.session !== input.id) {
-      const stale = found ? { step: found.run.step, round: found.run.round, session: input.id } : undefined;
+    const located = viewOf(input.id);
+    const run = located ? runOf(located.connection, located.view.wi) : undefined;
+    const woken = located?.view.round === 0;
+    if (!located || !run || run.status !== 'active' || (woken ? !!run.tool : run.awaiting !== 'session' || run.session !== input.id)) {
+      const stale = located && run ? { step: located.view.step, round: located.view.round, session: input.id } : undefined;
       await mailbox.expireDispatch(input.id, 'dispatch-ended', stale);
       return undefined;
     }
-    const current: MailDispatch = { step: found.run.step, round: found.run.round, session: input.id };
-    const key = dispatchKey(found.profile, found.run.wi, current.step!, current.round!, current.session!);
+    const current: MailDispatch = { step: located.view.step, round: located.view.round, session: input.id };
+    const key = dispatchKey(located.profile, run.wi, current.step!, current.round!, current.session!);
     if (input.dispatch !== undefined && input.dispatch !== key) return undefined;
-    const brief = found.connection.tools.takeBrief(input.id, key);
+    const brief = woken ? undefined : located.connection.tools?.takeBrief(input.id, key);
     if (brief) return brief;
     const picked = await mailbox.takeForDispatch(input.id, current);
     if (!picked) return undefined;
-    const after = runForSession(input.id);
-    if (!after || after.run.status !== 'active' || after.run.session !== input.id ||
-        after.run.step !== current.step || after.run.round !== current.round) {
+    const after = viewOf(input.id);
+    const afterRun = after ? runOf(after.connection, after.view.wi) : undefined;
+    if (!after || !afterRun || afterRun.status !== 'active' || after.view.round !== current.round || after.view.step !== current.step ||
+        (woken && (!!afterRun.tool || after.view.session !== input.id))) {
       await mailbox.expireDispatch(input.id, 'dispatch-ended', current);
       return undefined;
     }
-    return { text: formalOwner(picked) ? picked.text : deliveryText(picked), sendId: picked.id, dispatch: key };
+    return { text: stepMailText(picked, current.round!), sendId: picked.id, dispatch: key };
   }
   function formalRoot(scope: Project) {
     return cellFor(scope.hub)?.root;
@@ -170,6 +286,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return true;
   }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
+    members: { fixedStep: session => firstOf(connection => connection.memberMailbox?.fixedStep?.(session)), resolve: memberFor },
     network: scope => hubs.get(scope.hub)?.network(scope.project),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
@@ -192,9 +309,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return row?.view().sessionId === session.id ? `session:${session.id}` as const : undefined;
     },
     dispatchOf(id) {
-      const found = runForSession(id);
-      if (found && found.run.status === 'active' && found.run.awaiting === 'session' && found.run.session === id) {
-        return { step: found.run.step, round: found.run.round, session: id };
+      const located = viewOf(id);
+      if (located) {
+        const run = runOf(located.connection, located.view.wi);
+        if (run?.status === 'active') return { step: located.view.step, round: located.view.round, session: id };
       }
       const session = service.store.sessions.get(id);
       if (session?.butler) {
@@ -219,6 +337,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     formalState({ scope, message }) {
       return formalState(scope, message);
     },
+    notifyFailure({ message }) {
+      const connection = message.hub ? hubs.get(message.hub) : undefined;
+      const wi = message.workItem ?? message.ref?.wi;
+      if (connection && wi) recheckTicket(message.hub!, connection, wi);
+    },
     formalUndelivered({ message, reason }) {
       const scope = message.hub && message.project ? { hub: message.hub, project: message.project } : undefined;
       if (!scope) throw new PfError('CORE-500', 'Cannot persist the owner answer without its project.');
@@ -241,44 +364,57 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
     },
     async admitMail({ address, message, onBoundary }) {
-      if (!address.startsWith('session:')) return { outcome: 'failed', reason: 'not-a-session' };
-      const id = address.slice('session:'.length);
-      const session = service.store.sessions.get(id);
-      if (!session) return { outcome: 'failed', reason: 'session-not-found' };
-      if (session.kind === 'workflow') return { outcome: 'failed', reason: 'session-workflow' };
-      if (session.archived) return { outcome: 'failed', reason: 'session-archived' };
-      const workspace = workspaceState(session.cwd);
-      if (workspace !== 'active') return { outcome: 'failed', reason: `workspace-${workspace}` };
       const formal = formalOwner(message);
+      const failed = (reason: string) => ({ outcome: 'failed' as const, reason });
+      const later = (reason: string) => ({ outcome: 'deferred' as const, reason, wait: false });
+      const member = memberFor(address);
+      if (!member && address.startsWith('session:') && !service.store.sessions.has(address.slice('session:'.length)) && !hubs.size && message.hub !== undefined) return later('connections-starting');
+      let target: LocalAddress | undefined = member?.kind === 'butler' ? member.target : address;
+      if (member?.kind === 'step') target = member.session;
+      const entry = member && [...hubs].find(([, connection]) => runOf(connection, member.wi));
+      const run = member && entry && runOf(entry[1], member.wi);
+      if (run?.status === 'done' || run?.status === 'fail') return failed(formal ? 'dispatch-ended' : 'ticket-ended');
+      if (member?.kind === 'step' && run && entry && !formal) {
+        const [profile, connection] = entry;
+        if (run.status !== 'active') return later('ticket-not-active');
+        if (run.tool) return later('tool-running');
+        const id = target?.slice('session:'.length);
+        const step = connection.guard.view(sessionIDOf(address) ?? '')?.step ??
+          Object.entries(connection.guard.members(run.wi).agents).find(([, fixed]) => address === `session:${fixed}`)![0];
+        if (!id || !service.hosts.has(id)) {
+          // The ledger still names a session that is closing: its end rechecks the ticket.
+          if (id && run.session === id) return later('member-not-awake');
+          const from = senderLabel(connection, run, String(message.from));
+          if (from) startWake(connection, profile, run.wi, step, from);
+          return later(from ? 'member-wake' : 'member-not-awake');
+        }
+      }
+      if (!target?.startsWith('session:')) return later(target ? 'butler-not-ready' : 'member-not-awake');
+      const id = target.slice('session:'.length);
+      const session = service.store.sessions.get(id);
+      if (!session) return failed('session-not-found');
+      if (session.kind === 'workflow') return failed('session-workflow');
+      if (session.archived) return failed('session-archived');
+      const workspace = workspaceState(session.cwd);
+      if (workspace !== 'active') return failed(`workspace-${workspace}`);
       if (session.dispatch === 'step') {
+        const found = viewOf(id);
+        const active = found && runOf(found.connection, found.view.wi);
+        if (!found && !service.hosts.has(id) && (message.hub !== undefined ? !hubs.has(message.hub) : hubs.size === 0)) return later('connections-starting');
+        if (!found || active?.status !== 'active' || (found.view.round > 0 && active.awaiting !== 'session')) {
+          const scope = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : message.scope;
+          const waiting = formal && message.toDispatch && scope ? runForWi(scope, message.workItem ?? message.ref?.wi) : undefined;
+          return waiting?.run.status === 'active' && waiting.run.awaiting === 'butler' &&
+            restartResume(waiting.connection.guard, waiting.run, message, id)?.ended ? later('dispatch-restart') : failed('dispatch-ended');
+        }
+        if (!service.hosts.has(id)) return failed('dispatch-ended');
+        const { view } = found;
         const boundaryOnly = protocolOf(session) === 'acp';
-        const found = runForSession(id);
-        if (!found && !service.hosts.has(id)) {
-          const hub = message.hub;
-          if (hub !== undefined ? !hubs.has(hub) : hubs.size === 0) {
-            return { outcome: 'deferred', reason: 'connections-starting', wait: false };
-          }
-        }
-        const waiting = found ?? (formal && message.toDispatch ? (() => {
-          const wi = message.workItem ?? message.ref?.wi;
-          const scope = message.hub !== undefined && message.project !== undefined
-            ? { hub: message.hub, project: message.project } : message.scope;
-          return wi && scope ? runForWi(scope, wi) : undefined;
-        })() : undefined);
-        if (!service.hosts.has(id) || !found || found.run.status !== 'active' ||
-            found.run.awaiting !== 'session' || found.run.session !== id) {
-          if (formal && waiting && waiting.run.status === 'active' && waiting.run.awaiting === 'butler' &&
-              restartResume(waiting.connection.guard, waiting.run, message, id)?.ended) {
-            return { outcome: 'deferred', reason: 'dispatch-restart', wait: false };
-          }
-          return { outcome: 'failed', reason: 'dispatch-ended' };
-        }
-        const current: MailDispatch = { step: found.run.step, round: found.run.round, session: id };
-        if (message.toDispatch && !sameDispatch(message.toDispatch, current)) {
-          const chain = restartResume(found.connection.guard, found.run, message, id);
-          if (!chain || chain.ended) return { outcome: 'failed', reason: 'dispatch-ended' };
+        if (message.toDispatch && !sameDispatch(message.toDispatch, { step: view.step, round: view.round, session: id })) {
+          const chain = restartResume(found.connection.guard, active, message, id);
+          if (!chain || chain.ended) return failed('dispatch-ended');
           if (boundaryOnly && onBoundary) {
-            const dispatch = dispatchKey(found.profile, found.run.wi, found.run.step, found.run.round, id);
+            const dispatch = dispatchKey(found.profile, active.wi, view.step, view.round, id);
             const opening = service.admit({ id, text: message.text, sendId: message.id, source: 'user', dispatch });
             const result = opening instanceof Promise ? await opening : opening;
             if (result.outcome === 'accepted') {
@@ -287,36 +423,28 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
               await result.turn.submitted;
               return { outcome: 'accepted' };
             }
-            if (result.outcome === 'refused') return { outcome: 'failed', reason: result.reason };
+            if (result.outcome === 'refused') return failed(result.reason);
           }
         }
-        if (boundaryOnly) return { outcome: 'deferred', reason: 'dispatch-boundary', wait: false };
-        if (formal) {
-          try {
-            const result = await service.deliver(owner, { id, text: message.text, sendId: message.id, source: 'user' });
-            if (result === 'queued') return { outcome: 'accepted', queued: true };
-            if (typeof result === 'object' && result.accepted === true) return { outcome: 'accepted' };
-            if (typeof result === 'object' && result.accepted === false && result.deferred) {
-              return { outcome: 'deferred', reason: result.reason, wait: false };
-            }
-          } catch (error) {
-            const detail = error instanceof PfError ? error.detail : errorText(error);
-            const transient = transientMail(error);
-            if (/not running/i.test(transient ?? '')) return { outcome: 'failed', reason: 'dispatch-ended' };
-            if (transient) return { outcome: 'deferred', reason: transient,
-              wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) };
-            return { outcome: 'failed', reason: detail };
-          }
-        } else {
-          const source = message.source === 'user' ? 'user' : 'agent';
-          const mode = session.harness === 'pi' ? 'followUp' : 'steer';
-          const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source, mode });
+        const host = service.hosts.get(id)!;
+        if (boundaryOnly && !host.openingAvailable()) return later('dispatch-boundary');
+        const source = message.source === 'user' ? 'user' as const : 'agent' as const;
+        const text = stepMailText(message, view.round);
+        try {
+          const mode = session.harness === 'pi' ? 'followUp' as const : 'steer' as const;
+          const result = !formal && host.status().running
+            ? await service.admit({ id, text, sendId: message.id, source, mode })
+            : await service.deliver(owner, { id, text, sendId: message.id, source: formal ? 'user' : source });
+          if (result === 'queued') return { outcome: 'accepted', queued: true };
+          if ('accepted' in result) return result.accepted ? { outcome: 'accepted' } : later(result.reason);
           if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
-          if (result.outcome === 'deferred') return { outcome: 'deferred', reason: result.reason, wait: true };
-          if (/turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|steer-not-ready|self-started|compacting/i.test(result.reason)) {
-            return { outcome: 'deferred', reason: result.reason, wait: true };
-          }
-          return { outcome: 'failed', reason: result.reason };
+          return { outcome: result.outcome === 'deferred' || transientMail(new Error(result.reason)) ? 'deferred' : 'failed', reason: result.reason };
+        } catch (error) {
+          const transient = transientMail(error);
+          if (/not running/i.test(transient ?? '')) return formal ? failed('dispatch-ended') : later('member-not-awake');
+          return transient ? { outcome: 'deferred', reason: transient,
+            wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) }
+            : failed(error instanceof PfError ? error.detail : errorText(error));
         }
       }
       if (session.butler) {
@@ -361,18 +489,24 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       }
     },
     async echoed({ address, message }) {
-      if (!address.startsWith('session:')) return false;
+      const member = memberFor(address);
+      const concrete = member?.kind === 'step' ? member.session
+        : member?.kind === 'butler' ? member.target
+        : address.startsWith('session:') ? address as LocalAddress : undefined;
+      if (!concrete?.startsWith('session:')) return false;
       try {
-        const page = service.history(owner, { id: address.slice('session:'.length), tail: 1000 });
+        const page = service.history(owner, { id: concrete.slice('session:'.length), tail: 1000 });
         return page.rows.some(row => row.kind === 'message' && row.message.role === 'user' &&
           row.message.requestId === message.id && (!formalOwner(message) || row.message.text === message.text));
       } catch { return false; }
     },
     validateReply({ target }) {
+      if (memberFor(target)) return;
       if (!target.startsWith('session:')) return;
       const id = target.slice('session:'.length);
       const session = service.store.sessions.get(id);
-      if (!session || session.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
+      if (!session && !viewOf(id)) throw new PfError('CORE-404', 'Reply target instance not found.');
+      if (session?.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
     } });
   const directReplies = createDirectReplies({ state: options.state, log,
     async deliver(record) {
@@ -421,7 +555,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
     await mailbox.recover().catch(error => log(errorText(error)));
   }
-  return { bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
+  return { recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
+    bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {

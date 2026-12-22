@@ -40,7 +40,7 @@ export type StartOptions = {
   };
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
-    resume(id: string, kind?: 'formal' | 'ordinary', onBoundary?: () => void, preface?: string): Promise<unknown>;
+    resume(id: string, kind?: 'formal' | 'ordinary', onBoundary?: () => void): Promise<unknown>;
     expireDispatch?(id: string, reason?: string, dispatch?: MailDispatch, opts?: { retainFormal?: boolean }): Promise<unknown> | void;
     for(principal: MailPrincipal, scope: MailScope): Mailbox;
   };
@@ -542,7 +542,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       if (awake) {
         if (!awake.formal) {
           const entry = issued.get(awake.session);
-          if (!entry?.pending) await options.mailbox?.resume(awake.session, 'ordinary', undefined, '还没轮到你');
+          if (!entry?.pending) await options.mailbox?.resume(awake.session, 'ordinary');
         }
         return { state: 'awake', session: awake.session, step };
       }
@@ -600,7 +600,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         catch { await cleanup(); return { state: 'queued', step }; }
         if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
         if (resumed) {
-          await options.mailbox?.resume(sessionId, 'ordinary', undefined, '还没轮到你');
+          await options.mailbox?.resume(sessionId, 'ordinary');
         } else {
           await deliverOrWait(entry, p, { id: sessionId, text }, signal, async () => {
             entry.pending = undefined;
@@ -661,5 +661,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (input.role === 'ticket-butler') return ticketButlerRole(input, p, signal);
     throw new Error('Expected --role ticket-butler|step');
   }
-  return { start, agent, stop, ended, close, release, takeBrief, wake, withSteps };
+  /** A dispatch or promotion notice still waits for the session to accept it. */
+  const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
+  return { undelivered, start, agent, stop, ended, close, release, takeBrief, wake, withSteps };
 }
