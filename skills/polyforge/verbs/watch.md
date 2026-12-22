@@ -105,10 +105,10 @@ slug when you pass it back (`pf watch 'polyforge#140' --once`) — `#` is a zsh
 glob character.
 
 When a snapshot presents a work item as done, read its
-delivered follow-ups before presenting the completion: run the Ingest and
-Present steps in `verbs/followup.md` (the PR body's follow-up section or the
-capsule's `artifacts/delivery.md`; if neither is reachable, say so and ask —
-never assume the list is empty). The snapshot carries no count and no list,
+delivered follow-ups before presenting the completion: run the Present step in
+`verbs/followup.md` for it. Work closed by hand runs Ingest first (the PR body's
+follow-up section or the capsule's `artifacts/delivery.md`; if neither is
+reachable, say so and ask — never assume the list is empty). The snapshot carries no count and no list,
 so this lookup is the session's own step, not a fact the daemon already
 checked.
 

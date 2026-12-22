@@ -58,8 +58,8 @@ zero copying. Antigravity supports interactive sessions, Steps and the butler;
 one-shot tasks are not offered there. A Bundle switch swaps it;
 the next harness session loads it. The station registers no hook and
 loads no extension from it: nothing runs when a session starts. There is
-no executor skill: the **project butler** reads the frozen lane and directs the run through the
-station. A user harness does not run the lane. In a chat, submit the
+no executor skill: the project butler opens the ticket, and its **ticket butler** reads the
+frozen lane and directs the run through the station. A user harness does not run the lane. In a chat, submit the
 intent, observe progress and relay questions and the owner's answers.
 
 ## Intent mapping table
@@ -159,8 +159,8 @@ verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/s
 "Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and the project's default workflow (`develop` when unset) is bound at `pf submit`; a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
 
 "Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to
-`file release` (verbs/file.md). A release is its milestone's version ticket: the host files one
-for a milestone by itself (else `file release new --project P --milestone M`), judges its gate,
+`file release` (verbs/file.md). A release is its milestone's version ticket: file it by hand with
+`file release new --project P --milestone M`, judge its gate with `file release check <id>`,
 and a project maintainer's `file release confirm <id>` is what binds it to the project-agnostic
 release bundle (release, then an independent verify, then deploy) — no `--bundle release` on a
 create or an edit, which AIHub refuses. Confirm only when the owner says so in the session. Put
@@ -466,7 +466,7 @@ packages), claude steps run with `--safe-mode`.
 
 ## Routing boundaries this skill never crosses
 
-- Never execute or re-drive a workflow in a chat. The project butler,
+- Never execute or re-drive a workflow in a chat. The butlers,
   guard and tools own the run. Routing an
   execution intent into the lifecycle — filing the execution ticket that carries it and
   submitting it — is routing, not executing (`verbs/execute-intent.md`); the hands-on
