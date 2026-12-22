@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 export function ticketClient({ url, keyFile }, runner, tickets) {
   const seed = Buffer.alloc(32);
@@ -22,6 +23,13 @@ export function ticketClient({ url, keyFile }, runner, tickets) {
       if (lane) invoke('TransitionWorkItem', item.id, { from: 'draft', to: 'ready' });
     },
     async getWorkItemRaw(wi) { return invoke('GetWorkItemRaw', tickets[wi].id); },
+    async followups(project, source) {
+      const res = await fetch(`${url}/api/v1/followups?project=${encodeURIComponent(project)}&state=all&source=${encodeURIComponent(source)}`, {
+        headers: { Authorization: `Bearer ${readFileSync(keyFile, 'utf8').trim()}` },
+      });
+      if (!res.ok) throw Error(`followups: ${res.status}`);
+      return (await res.json()).followups ?? [];
+    },
     async addComment(wi, comment) { return invoke('AddComment', tickets[wi].id, comment); },
     async attrs(wi, patch, previous) {
       const { privateKeyFromSeed, publicKeyRaw } = await import('@polyforge/hub');

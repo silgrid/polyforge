@@ -22,13 +22,8 @@
       "verify": {
         "run": [
           "mkdir -p artifacts/verify && echo verified > artifacts/verify/report.md",
+          "mkdir -p artifacts/wrap && printf '%s\\n' '{\"followups\":[{\"title\":\"develop scenario follow-up\",\"body\":\"left for later\"}]}' > artifacts/wrap/wrap.json",
           "cd repos/project && pf step run --label plan-light -- ./check",
-          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
-        ]
-      },
-      "wrap": {
-        "run": [
-          "echo complete > artifacts/wrap.md",
           "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
         ]
       }

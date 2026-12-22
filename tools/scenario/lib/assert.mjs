@@ -54,6 +54,16 @@ export function assertions(repo, items) {
         },
       };
     },
+    followups(wi, filter = {}) {
+      const rows = matching(item(wi).followups ?? [], filter);
+      const label = `${wi}: followups ${JSON.stringify(filter)}`;
+      return {
+        one() {
+          assert.equal(rows.length, 1, `${label}: expected one, found ${rows.length}`);
+          return rows[0];
+        },
+      };
+    },
     git: {
       branch(name) {
         return {

@@ -100,9 +100,11 @@ A **tool** does a defined operation such as synchronizing a branch. The
 **guard** serializes updates, checks the expected step and round, limits
 rework, and owns the locks and capacity. It does not decide whether a review
 is persuasive. A ticket that completes asks for acceptance (`--accept`);
-the project butler wraps it and decides `--done`, or returns it with
-`--rework --note`. Finished ticket sessions are archived and can be opened
-read-only.
+before that the ticket butler closes the run itself — writes the wrap
+report and follow-ups, runs `pf run wrap` once (which marks the ticket
+`wrapping` before writing the ledger) — and then the project butler checks
+the deliverables and decides `--done`, or returns it with `--rework --note`.
+Finished ticket sessions are archived and can be opened read-only.
 
 ### Memory
 
@@ -110,9 +112,12 @@ A durable note stored in aihub, scoped to a project: designs, decisions,
 reviews, pitfalls, experience. Written with `pf remember`, searched with
 `pf recall`. Memories are non-binding history — a decision or authoring
 step (its skill runs `pf step recall`) recalls them for context,
-never as instructions; the gates and the release steps do not recall. The
-lane's wrap step (in a lane without one, its last step) writes the work
-item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
+never as instructions; the gates and the release steps do not recall. A
+lane's wrap step (custom lanes may still have one) writes the work
+item's one wrap-summary memory under the project's memory policy; a lane
+without a wrap step, like the shipped lanes, writes no new summary and
+`pf run wrap` reports the last hand-off step's existing one when present.
+The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
 item that reported it a source).
@@ -204,8 +209,9 @@ second copy.
 A workflow bundle is the lane selected for an execution ticket. Among
 the shipped lanes are **develop** — the default delivery flow; **epic** —
 one work item per epic, following verify-children → sync → build → review →
-verify → publish → merge → wrap; **integrate** — an integration batch over
-landed work; and **release** — cutting and deploying a release.
+verify → publish → merge, closed by the ticket butler; **integrate** — an
+integration batch over landed work; and **release** — cutting and deploying
+a release. None of the shipped lanes has a closing session step.
 
 All workflows are installed locally in the workspace: the host Bundle's
 built-in lanes are seeded into the local installed set on first initialization
@@ -309,7 +315,7 @@ current branch tip.
 ### Release
 
 `release` releases the pinned commits, verifies independently, deploys only
-verified artifacts and wraps. The shared AIHub ships before the host Bundle;
+verified artifacts, and the ticket butler closes the run. The shared AIHub ships before the host Bundle;
 a built-in AIHub is part of that Bundle. See [release](reference/release.md).
 
 ### Claim

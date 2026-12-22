@@ -11,7 +11,7 @@ test('the authoring skill supplies a complete develop lane and demonstrates real
   assert.ok(md);
   const validate = (text: string) => validateHeader(text, files.keys(), 'develop');
   const header = validate(md);
-  assert.deepEqual(header.steps.map(s => s.id), ['build', 'review', 'fixup', 'sync', 'verify', 'publish', 'merge', 'wrap']);
+  assert.deepEqual(header.steps.map(s => s.id), ['build', 'review', 'sync', 'verify', 'publish', 'merge']);
   for (const step of header.steps) if (step.brief) assert.ok(files.get(step.brief)?.trim());
   assert.deepEqual([...md.matchAll(/^## (.+)$/gm)].map(m => m[1]),
     ['目标', '正常路径', '步骤', '何时问人', '硬底线', '返工与停票']);
