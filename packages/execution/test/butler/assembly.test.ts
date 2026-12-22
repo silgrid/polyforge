@@ -9,7 +9,7 @@ import { pendingwrites } from '@polyforge/hub';
 import { butlerAddress, createMailbox } from '@polyforge/messaging';
 import { sessions, type Adapter } from '@polyforge/session/service';
 import { workflow, formatLane } from '@polyforge/workflow';
-import { Guard, Slots, projectButler, type ButlerTurn, type DecisionComment } from '../../src/index.ts';
+import { Guard, Slots, projectButler, ticketButler, type ButlerTurn, type DecisionComment } from '../../src/index.ts';
 
 test('the scoped session gets frozen lane paths on workflow events without handbook or lane text, leaving mailbox unread untouched', async t => {
   const workspace = await mkdtemp(join(tmpdir(), 'butler-'));
@@ -90,7 +90,7 @@ test('the scoped session gets frozen lane paths on workflow events without handb
   const turns: ButlerTurn[] = [];
   let turn = Promise.withResolvers<void>();
   const start = async (guard: Guard) => {
-    const b = projectButler({ ...scope, root, machine: 'here', guard, bus,
+    const b = ticketButler({ ...scope, wi, root, machine: 'here', guard, bus,
       capabilities: () => ({ declared: new Set(), have: null }), queue: { ready: async () => [] },
       async turn(input) { turns.push(input); turn.resolve(); }, onError(e) { turn.reject(e); },
     });

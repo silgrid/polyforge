@@ -598,11 +598,28 @@ export function createBrain() {
   return { stop() {}, tokens: () => 100, prompt(text) {
     const lines = text.split('\n');
     const batch = JSON.parse(lines.find(line => line.startsWith('{"hub":')));
+    const pf = (...args) => JSON.parse(execFileSync('pf', ['--json', ...args], {encoding: 'utf8'}));
+    if (!process.env.PF_BUTLER_WI) {
+      for (const {kind, wi} of batch.events) {
+        if (kind === 'wi.ready' || kind === 'wi.submitted') pf('agent', 'start', '--role', 'ticket-butler', wi);
+        else if (kind === 'ticket.accept_requested') {
+          const r = pf('run', 'show', wi);
+          if (r.status === 'active' && r.awaiting === 'acceptance') {
+            pf('run', 'wrap', wi);
+            pf('run', 'decide', wi, '--done', '--why', '验收通过', '--expect', r.step + '@' + r.round);
+          }
+        }
+      }
+      return 'Project wake read.';
+    }
     for (const {kind, wi} of batch.events) {
-      const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['run', verb, wi, ...args], {encoding: 'utf8'}));
-      const launch = (step, ...args) => JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, step, ...args], {encoding: 'utf8'}));
-      if (kind === 'wi.ready' || kind === 'wi.submitted') run('start');
-      else if (kind !== 'step.ended' && kind !== 'step.handed_off') continue;
+      const run = (verb, ...args) => pf('run', verb, wi, ...args);
+      const launch = (step, ...args) => pf('agent', 'start', '--role', 'step', wi, step, ...args);
+      if (kind === 'run.opened') {
+        const r = run('show');
+        if (r.status === 'active' && r.awaiting === 'butler' && !r.step) launch('fix');
+        continue;
+      } else if (kind !== 'step.ended' && kind !== 'step.handed_off') continue;
       const r = run('show');
       if (r.status !== 'active' || r.awaiting !== 'butler') continue;
       if (!r.step) launch('fix');
@@ -626,7 +643,7 @@ export function createBrain() {
         } else if (h.status === 'fail' && h.header.verdict === 'redo') {
           decide('--rework', 'fix');
           launch('fix', '--resume');
-        } else if (h.status === 'done' && h.header.verdict === 'merge') decide('--done');
+        } else if (h.status === 'done' && h.header.verdict === 'merge') decide('--accept');
         else throw Error('Unexpected handoff');
       }
     }

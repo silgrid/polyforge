@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { allowAll, presets } from '../src/access/index.ts';
-import { SessionStore } from '../src/store.ts';
+import { SessionStore, validButlerKey } from '../src/store.ts';
 import { workflowAccess } from '../src/workflow.ts';
 
 async function stateDir(t: TestContext) {
@@ -229,4 +229,18 @@ test('a workflow row with a bad binding is skipped and its files stay untouched,
     assert.equal(await readFile(join(state, 'sessions', row.id, 'meta.json'), 'utf8'), JSON.stringify(row));
     assert.match(reports.join(''), new RegExp(row.id));
   }
+});
+
+test('a butler key validates optional ticket id and handbook hash with exact fields', () => {
+  const hash = 'a'.repeat(64);
+  assert.equal(validButlerKey({ cell: 'default', project: 'alpha', generation: 1 }), true);
+  assert.equal(validButlerKey({ cell: 'default', project: 'alpha', generation: 2, wi: 'wi_abc123', book: hash }), true);
+  for (const key of [
+    { cell: 'default', project: 'alpha', generation: 1, wi: 'bad' },
+    { cell: 'default', project: 'alpha', generation: 1, wi: 'wi_abc', book: 'abc' },
+    { cell: 'default', project: 'alpha', generation: 1, book: 'A'.repeat(64) },
+    { cell: 'default', project: 'alpha', generation: 1, extra: true },
+    { cell: 'default', project: 'alpha', generation: 1, wi: undefined },
+    { cell: 'default', project: 'alpha', generation: 0 },
+  ]) assert.equal(validButlerKey(key), false, JSON.stringify(key));
 });

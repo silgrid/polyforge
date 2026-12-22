@@ -319,19 +319,23 @@ func butlerMainLine(t *testing.T, harness string) {
 	}
 
 	opening := h.waitTurn(t, "prompt", 1, 60*time.Second)[0]
-	parts := make([]string, 0, 3)
-	for _, name := range []string{"project.md", "ticket.md", "common.md"} {
-		book, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "_butler", name))
-		if err != nil {
-			t.Fatal(err)
+	bookFor := func(parts ...string) string {
+		var texts []string
+		for _, name := range parts {
+			raw, err := os.ReadFile(filepath.Join(v1Root(t), "workflows", "_butler", name+".md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			texts = append(texts, string(raw))
 		}
-		parts = append(parts, string(book))
+		return strings.Join(texts, "\n\n")
 	}
-	handbook := strings.Join(parts, "\n\n")
+	projectHandbook := bookFor("project", "common")
+	ticketHandbook := bookFor("ticket", "common")
 	if opening.Actor != "butler" || opening.Harness != harness || opening.Project != v1Project || opening.Hub != butlerCell ||
-		handbook == "" || !strings.HasPrefix(opening.Text, handbook) || strings.Count(opening.Text, handbook) != 1 || h.turns(t)[0].Kind != "prompt" ||
+		!strings.HasPrefix(opening.Text, projectHandbook) || strings.Count(opening.Text, projectHandbook) != 1 ||
 		len(opening.Events) != 1 || opening.Events[0].Kind != "wi.ready" || opening.Events[0].WI != wi || opening.Events[0].Data.Lane != vehicleLane {
-		t.Fatalf("unexpected opening: %+v", opening)
+		t.Fatalf("unexpected project opening: %+v", opening)
 	}
 	model := map[string]string{"pi": "fixture/butler-model", "claude": "opus"}[harness]
 	first := h.row(t)
@@ -339,8 +343,23 @@ func butlerMainLine(t *testing.T, harness string) {
 		first.Model != model || first.Generation != 1 {
 		t.Errorf("the butler row: %+v", first)
 	}
-	if start := h.waitTurn(t, "started", 1, 30*time.Second)[0]; start.WI != wi || start.Session != opening.Session {
-		t.Fatalf("wrong start: %+v", start)
+	if delegation := h.waitTurn(t, "delegated", 1, 30*time.Second)[0]; delegation.WI != wi || delegation.Session != opening.Session {
+		t.Fatalf("wrong delegation: %+v", delegation)
+	}
+	start := h.waitTurn(t, "started", 1, 30*time.Second)[0]
+	if start.WI != wi || start.Session == opening.Session || start.Actor != "butler" || start.Harness != harness {
+		t.Fatalf("wrong ticket start: %+v", start)
+	}
+	ticketSession := start.Session
+	var ticketOpening *butlerTurn
+	for _, turn := range turnsOf(h.turns(t), "prompt") {
+		if turn.Session == ticketSession && len(turn.Events) == 1 && turn.Events[0].Kind == "run.opened" {
+			copy := turn
+			ticketOpening = &copy
+		}
+	}
+	if ticketOpening == nil || !strings.HasPrefix(ticketOpening.Text, ticketHandbook) || strings.Count(ticketOpening.Text, ticketHandbook) != 1 {
+		t.Fatalf("the ticket butler opening: %+v", ticketOpening)
 	}
 	inst.waitWIStatus(t, wi, "paused", 180*time.Second)
 	slug := wiSlug(t, inst, wi)
@@ -354,12 +373,17 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Fatalf("parked fix: %d %s %s", code, out, stderr)
 	}
 	wake := h.waitTurn(t, "wake", 1, 60*time.Second)[0]
-	prompts := turnsOf(h.turns(t), "prompt")
-	if len(prompts) != 2 || prompts[1].Session != opening.Session || len(prompts[1].Events) != 1 ||
-		prompts[1].Events[0].Kind != "step.handed_off" || prompts[1].Events[0].WI != wi || prompts[1].Events[0].Data.Step != "fix" ||
-		strings.Contains(prompts[1].Text, handbook) || !strings.Contains(prompts[1].Text, "# "+wi+" — "+filepath.Join(dir, "lane", "LANE.md")) ||
-		wake.WI != wi || wake.Slug != slug || wake.Text != question || wake.ID == "" {
-		t.Fatalf("unexpected wake: %+v, prompts %v", wake, len(prompts))
+	var ticketPrompts []butlerTurn
+	for _, turn := range turnsOf(h.turns(t), "prompt") {
+		if turn.Session == ticketSession {
+			ticketPrompts = append(ticketPrompts, turn)
+		}
+	}
+	if len(ticketPrompts) != 2 || len(ticketPrompts[1].Events) != 1 ||
+		ticketPrompts[1].Events[0].Kind != "step.handed_off" || ticketPrompts[1].Events[0].WI != wi || ticketPrompts[1].Events[0].Data.Step != "fix" ||
+		strings.Contains(ticketPrompts[1].Text, ticketHandbook) || !strings.Contains(ticketPrompts[1].Text, "# "+wi+" — "+filepath.Join(dir, "lane", "LANE.md")) ||
+		wake.WI != wi || wake.Slug != slug || wake.Text != question || wake.ID == "" || wake.Session != ticketSession {
+		t.Fatalf("unexpected wake: %+v, prompts %v", wake, len(ticketPrompts))
 	}
 	var row butlerRow
 	waitUntil(t, 10*time.Second, "the 「待你确认」 on the host's row", func() bool {
@@ -374,12 +398,31 @@ func butlerMainLine(t *testing.T, harness string) {
 	t.Log("The step handoff woke the butler; the owner question is on the host's row")
 
 	// past the threshold: the session writes its handover, and generation 2 opens from it with what it carries
+	waitTurnWhere := func(what string, match func(butlerTurn) bool) butlerTurn {
+		t.Helper()
+		var found *butlerTurn
+		waitUntil(t, 60*time.Second, what, func() bool {
+			for _, turn := range h.turns(t) {
+				if match(turn) {
+					copy := turn
+					found = &copy
+					return true
+				}
+			}
+			return false
+		})
+		return *found
+	}
 	handedOver := func(carries ...string) butlerTurn {
 		t.Helper()
-		note := h.waitTurn(t, "handover", 1, 60*time.Second)[0]
-		second := h.waitTurn(t, "inherit", 1, 60*time.Second)[0]
-		if note.Session != opening.Session || second.Session == opening.Session || second.Actor != "butler" || second.Harness != harness ||
-			!strings.HasPrefix(second.Text, handbook) || strings.Count(second.Text, handbook) != 1 {
+		note := waitTurnWhere("the ticket session's handover", func(turn butlerTurn) bool {
+			return turn.Kind == "handover" && turn.Session == ticketSession
+		})
+		second := waitTurnWhere("generation 2's opening", func(turn butlerTurn) bool {
+			return turn.Kind == "inherit" && strings.HasPrefix(turn.Text, ticketHandbook)
+		})
+		if note.Session != ticketSession || second.Session == ticketSession || second.Actor != "butler" || second.Harness != harness ||
+			!strings.HasPrefix(second.Text, ticketHandbook) || strings.Count(second.Text, ticketHandbook) != 1 {
 			t.Fatalf("generation 2's opening: %+v", second)
 		}
 		for _, c := range carries {
@@ -387,12 +430,19 @@ func butlerMainLine(t *testing.T, harness string) {
 				t.Fatalf("generation 2's opening inherits no %q: %+v", c, second)
 			}
 		}
-		history, err := os.ReadFile(filepath.Join(h.state, "sessions", opening.Session, "history.jsonl"))
+		history, err := os.ReadFile(filepath.Join(h.state, "sessions", ticketSession, "history.jsonl"))
 		if err != nil || !strings.Contains(string(history), note.Text) {
 			t.Fatalf("generation 1 handover not persisted: %v", err)
 		}
-		if r := h.row(t); r.Generation != 2 || r.SessionID != second.Session || r.LastHandoverAt == "" {
-			t.Errorf("the row after the handover: %+v", r)
+		rawMeta, err := os.ReadFile(filepath.Join(h.state, "sessions", second.Session, "meta.json"))
+		var meta struct {
+			Butler struct {
+				Generation int
+				Wi         string
+			}
+		}
+		if err != nil || json.Unmarshal(rawMeta, &meta) != nil || meta.Butler.Generation != 2 || meta.Butler.Wi != wi {
+			t.Fatalf("generation 2's session meta: %v %s", err, rawMeta)
 		}
 		return second
 	}
@@ -401,6 +451,7 @@ func butlerMainLine(t *testing.T, harness string) {
 		h.waitTurn(t, "holding", 1, 30*time.Second)
 	}
 	reply := "照步骤的建议继续"
+	before := len(turnsOf(h.turns(t), "prompt"))
 	if code, body := h.call(t, "POST", "/api/inbox/ack", map[string]any{"id": q.ID, "reply": reply}); code != 200 {
 		t.Fatalf("POST answer: %d %v", code, body)
 	}
@@ -414,7 +465,7 @@ func butlerMainLine(t *testing.T, harness string) {
 		}
 		time.Sleep(2 * time.Second)
 		_, dispatched := os.Stat(filepath.Join(dir, "logs", "fakepi-prompt-4.txt"))
-		if got := turnsOf(h.turns(t), "answer"); len(got) != 0 || len(turnsOf(h.turns(t), "prompt")) != 2 || !os.IsNotExist(dispatched) {
+		if got := turnsOf(h.turns(t), "answer"); len(got) != 0 || len(turnsOf(h.turns(t), "prompt")) != before || !os.IsNotExist(dispatched) {
 			t.Fatalf("the answer reached the butler before its turn ended: %+v", got)
 		}
 		if err := os.Remove(hold); err != nil {
@@ -448,45 +499,104 @@ func butlerMainLine(t *testing.T, harness string) {
 		strings.Contains(string(mail), `"ack":"reply:`+q.ID+`"`) {
 		t.Fatalf("answer reply not delivered: %v %s", err, mail)
 	}
-	prompts = turnsOf(h.turns(t), "prompt")
-	if len(prompts) != 5 || len(prompts[2].Events) != 2 || len(prompts[3].Events) != 1 || len(prompts[4].Events) != 1 {
-		t.Fatalf("unexpected wake batches: %d", len(prompts))
-	}
-	msg := prompts[2]
-	if msg.Events[0].Kind != "run.recovered" || msg.Events[0].WI != wi ||
-		msg.Events[1].Kind != "run.resumed" || msg.Events[1].WI != wi ||
-		!strings.Contains(msg.Text, "# 正式答复 "+wi+" — reply:"+q.ID+"\n"+reply+"\n冻结车道：") {
-		t.Fatalf("owner wake: %+v", msg)
-	}
-	for i, step := range []string{"fix", "review"} {
-		event := prompts[3+i].Events[0]
-		if event.Kind != "step.handed_off" || event.WI != wi || event.Data.Step != step {
-			t.Fatalf("%s wake: %+v", step, event)
-		}
-	}
-	t.Log("the answer reached the step; the ticket ran to done")
 	if claude {
 		second = handedOver(q.ID, reply, slug)
 		t.Log("generation 2 inherited the decision")
 	}
+	projectAfter := h.row(t)
+	if projectAfter.Generation != 2 || projectAfter.SessionID == opening.Session || projectAfter.LastHandoverAt == "" {
+		t.Fatalf("the project row after its handover: %+v", projectAfter)
+	}
+	projectSession := projectAfter.SessionID
+	allTurns := h.turns(t)
+	projectPrompts := map[string][]butlerTurn{}
+	ticketWakes := map[string][]butlerTurn{}
+	var ownerWake *butlerTurn
+	for _, turn := range turnsOf(allTurns, "prompt") {
+		if turn.Session == opening.Session || turn.Session == projectSession {
+			projectPrompts[turn.Session] = append(projectPrompts[turn.Session], turn)
+			continue
+		}
+		ticketWakes[turn.Session] = append(ticketWakes[turn.Session], turn)
+		if len(turn.Events) == 2 && turn.Events[0].Kind == "run.recovered" && turn.Events[0].WI == wi &&
+			turn.Events[1].Kind == "run.resumed" && turn.Events[1].WI == wi {
+			copy := turn
+			ownerWake = &copy
+		}
+	}
+	if len(projectPrompts[opening.Session]) != 1 || len(projectPrompts[projectSession]) != 1 ||
+		len(projectPrompts[opening.Session][0].Events) != 1 || projectPrompts[opening.Session][0].Events[0].Kind != "wi.ready" ||
+		projectPrompts[opening.Session][0].Events[0].WI != wi ||
+		len(projectPrompts[projectSession][0].Events) != 1 || projectPrompts[projectSession][0].Events[0].Kind != "ticket.accept_requested" ||
+		projectPrompts[projectSession][0].Events[0].WI != wi {
+		t.Fatalf("project wake counts per session: %+v", projectPrompts)
+	}
+	wantFirst, wantSecond := 2, 3
+	if claude {
+		wantFirst, wantSecond = 3, 2
+	}
+	if len(ticketWakes[ticketSession]) != wantFirst || len(ticketWakes[second.Session]) != wantSecond {
+		t.Fatalf("ticket wake counts per session: gen1=%d (want %d), gen2=%d (want %d)",
+			len(ticketWakes[ticketSession]), wantFirst, len(ticketWakes[second.Session]), wantSecond)
+	}
+	ownerWakes, fixHandoffs, reviewHandoffs, openedWakes, totalTicket := 0, 0, 0, 0, 0
+	for _, turns := range ticketWakes {
+		for _, turn := range turns {
+			totalTicket++
+			if len(turn.Events) == 1 && turn.Events[0].Kind == "run.opened" && turn.Events[0].WI == wi {
+				openedWakes++
+			}
+			if len(turn.Events) == 1 && turn.Events[0].Kind == "step.handed_off" && turn.Events[0].WI == wi {
+				if turn.Events[0].Data.Step == "fix" {
+					fixHandoffs++
+				}
+				if turn.Events[0].Data.Step == "review" {
+					reviewHandoffs++
+				}
+			}
+			if len(turn.Events) == 2 && turn.Events[0].Kind == "run.recovered" && turn.Events[0].WI == wi &&
+				turn.Events[1].Kind == "run.resumed" && turn.Events[1].WI == wi {
+				ownerWakes++
+			}
+		}
+	}
+	if ownerWake == nil || totalTicket != 5 || openedWakes != 1 || ownerWakes != 1 || fixHandoffs != 2 || reviewHandoffs != 1 ||
+		!strings.Contains(ownerWake.Text, "# 正式答复 "+wi+" — reply:"+q.ID+"\n"+reply+"\n冻结车道：") {
+		t.Fatalf("ticket wakes: total=%d opened=%d owner=%d fix=%d review=%d ownerWake=%+v",
+			totalTicket, openedWakes, ownerWakes, fixHandoffs, reviewHandoffs, ownerWake)
+	}
+	t.Log("the answer reached the step; the ticket ran to done without another wake")
 
-	// 6. the session's process killed: the host starts it again after its backoff, the same generation
-	raw, err := os.ReadFile(filepath.Join(h.control, "pids", second.Session))
+	// 6. the project session's process killed: the host starts it again after its backoff, the same generation
+	raw, err := os.ReadFile(filepath.Join(h.control, "pids", projectSession))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if pid != second.PID {
-		t.Fatalf("generation 2's process %d, its opening's %d", pid, second.PID)
+	var acceptPrompt butlerTurn
+	for _, turn := range projectPrompts[projectSession] {
+		acceptPrompt = turn
+	}
+	if pid != acceptPrompt.PID {
+		t.Fatalf("project session process %d, its acceptance prompt's %d", pid, acceptPrompt.PID)
 	}
 	killed := time.Now()
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, 5*time.Second, "the row to say restarting", func() bool { return h.row(t).State == "restarting" })
-	restart := h.waitTurn(t, "restart", 1, 30*time.Second)[0]
+	var restart butlerTurn
+	waitUntil(t, 30*time.Second, "the project session's restart", func() bool {
+		for _, turn := range turnsOf(h.turns(t), "restart") {
+			if turn.Session == projectSession {
+				restart = turn
+				return true
+			}
+		}
+		return false
+	})
 	at, _ := time.Parse(time.RFC3339Nano, restart.At)
-	if restart.Session != second.Session || restart.PID == pid || at.Sub(killed) < 4*time.Second {
+	if restart.Session != projectSession || restart.PID == pid || at.Sub(killed) < 4*time.Second {
 		t.Fatalf("the restart: %+v (%s after the kill), want the same session in a new process after the 5 s backoff", restart, at.Sub(killed))
 	}
 	if claude {
@@ -502,24 +612,23 @@ func butlerMainLine(t *testing.T, harness string) {
 	}
 	waitUntil(t, 30*time.Second, "the row to run again", func() bool {
 		r := h.row(t)
-		return r.State == "running" && r.Generation == 2 && r.SessionID == second.Session
+		return r.State == "running" && r.Generation == 2 && r.SessionID == projectSession
 	})
 	if syscall.Kill(restart.PID, 0) != nil {
 		t.Fatal("restarted process is not live")
 	}
-	if got := len(turnsOf(h.turns(t), "prompt")); got != 5 {
-		t.Fatalf("got %d wakes, want only ready, ask, reply, fix and review", got)
-	}
 	// A live PID alone does not establish that the subscription survived the restart.
 	const ping = "confirm the project session resumed"
+	beforePing := len(turnsOf(h.turns(t), "prompt"))
 	code, out, stderr = pfAs(t, h.d, "--json", "msg", "send", "--project", v1Project, "--to", "butler", "--text", ping)
 	var sent struct{ ID string }
 	if code != 0 || json.Unmarshal([]byte(out), &sent) != nil || sent.ID == "" {
 		t.Fatalf("post-restart message: %d %s %s", code, out, stderr)
 	}
-	resumed := h.waitTurn(t, "prompt", 6, 30*time.Second)[5]
-	if resumed.PID != restart.PID || resumed.Session != second.Session || len(resumed.Events) != 0 ||
-		!strings.HasPrefix(resumed.Text, handbook) || strings.Count(resumed.Text, handbook) != 1 ||
+	resumedPrompts := h.waitTurn(t, "prompt", beforePing+1, 30*time.Second)
+	resumed := resumedPrompts[beforePing]
+	if resumed.PID != restart.PID || resumed.Session != projectSession || len(resumed.Events) != 0 ||
+		!strings.HasPrefix(resumed.Text, projectHandbook) || strings.Count(resumed.Text, projectHandbook) != 1 ||
 		!strings.Contains(resumed.Text, "[local message id="+sent.ID+" from=user:owner@localhost source=user]\n"+ping) {
 		t.Fatalf("post-restart prompt: %+v", resumed)
 	}

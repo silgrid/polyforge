@@ -35,7 +35,7 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
   const receipt = await tools.call(p, '/step/handoff', { status: 'done', body: '---\nverdict: merge\n---\nOK' });
   assert.equal(receipt.session, 's');
   assert.equal(events.at(-1), 'step.handed_off');
-  const decide = () => tools.call({ kind: 'butler' }, '/run/decide', { wi, action: 'done', why: 'ok', expect: { step: run.step, round: run.round } });
+  const decide = () => tools.call({ kind: 'butler', wi }, '/run/decide', { wi, action: 'done', why: 'ok', expect: { step: run.step, round: run.round } });
   assert.equal((await decide()).ledgerSeq, 4);
   await assert.rejects(decide(), /Stale/);
 });

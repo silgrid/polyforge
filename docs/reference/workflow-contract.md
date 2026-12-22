@@ -1,7 +1,9 @@
 # Workflow contract — lane format 1
 
-A lane tells the project butler how to run a work item. The header names the
-steps and what to check; the Markdown tells the butler **when to act**. A
+A lane tells the ticket butler how to run a work item; the project butler
+delegates the run to that ticket butler and checks its deliverables before
+closing it. The header names the steps and what to check; the Markdown tells
+the butler **when to act**. A
 step brief addresses the agent doing one piece of work. To start from a
 working directory, see [A user lane, end to end](#a-user-lane-end-to-end).
 
@@ -288,7 +290,7 @@ version history, comparison and starting from an older version read those
 records. Check a copy offline with
 `pf workflows validate .polyforge/workflows/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The same lookup
-applies to the three butler handbooks at `.polyforge/workflows/_butler/{common,project,ticket}.md`.
+applies to the three butler handbooks at `.polyforge/workflows/_butler/{common,project,ticket}.md`: project and ticket butlers each load their role handbook with the shared common one (and the project's `rule.butler` memory) at process start.
 
 ### A user lane, end to end
 

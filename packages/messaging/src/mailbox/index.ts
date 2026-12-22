@@ -33,7 +33,9 @@ export interface MailboxPorts {
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
   available?(input: { id: string; source: 'user' | 'agent'; retry(): void; steer?: boolean }): () => void;
   dispatchOf?(session: string): MailDispatch | undefined;
-  resolveButler?(scope: Project): LocalAddress | undefined;
+  resolveButler?(scope: Project, options?: { wi?: string }): LocalAddress | undefined;
+  /** Whether a ticket still has an open run that a ticket butler owns. */
+  ticketOpen?(scope: Project, wi: string): boolean;
   formal?(input: { scope: Project; message: Message }): Promise<{ address: LocalAddress; message: Partial<Message> } | undefined>
     | { address: LocalAddress; message: Partial<Message> } | undefined;
   formalRoute?(input: { scope: Project; run: AnswerTarget }): 'direct' | 'execution' | undefined;
@@ -87,7 +89,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, deliver, network, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines }: MailboxPorts) {
+  available, dispatchOf, resolveButler, ticketOpen, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines }: MailboxPorts) {
   const localMachines = (cell?: string) => machines?.(cell) ?? [];
   function machineSplit(value: string): { dest: string; machine: string } | undefined {
     const match = /^(session:[^\s/@]+)@([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/.exec(value);
@@ -301,10 +303,15 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       }
     });
   }
-  async function migrate(scope: Project, target?: { session: string; generation?: number }) {
+  async function migrate(scope: Project, target?: { session: string; generation?: number }, wi?: string) {
     const from = butlerAddress(scope);
+    const messageWi = (message: Message) => message.workItem ?? message.ref?.wi;
     for (const message of store.inbox(from, { unread: true })) {
       if (message.notice || message.source === 'system') continue;
+      const ticket = messageWi(message);
+      if (wi !== undefined) {
+        if (ticket !== wi) continue;
+      } else if (ticket !== undefined && ticketOpen?.(scope, ticket)) continue;
       if (formalOwner(message)) {
         const known = formalState?.({ scope, message });
         if (known) {
@@ -380,7 +387,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       const slash = dest.indexOf('/');
       hub = dest.slice('butler:'.length, slash);
       project = dest.slice(slash + 1);
-      to = resolveButler?.({ hub, project }) ?? dest;
+      const wi = ref?.wi;
+      to = resolveButler?.({ hub, project }, wi ? { wi } : undefined) ?? dest;
     }
     const base = { hub, project, from, to, text, id, at, read: false, status: 'pending' as const,
       ...(by && { by }), ...(ref && { ref }), ...(options && { options }) };
@@ -411,9 +419,12 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
 
   function bind(principal: MailPrincipal, scope: Project): Mailbox {
     const own = butlerAddress(scope);
+    const ticketOf = (message: Message) => message.workItem ?? message.ref?.wi;
     function readable(address: LocalAddress) {
       check(address);
-      if (principal.kind !== 'user' && !(principal.kind === 'butler' && address === own)) deny();
+      if (principal.kind === 'user') return;
+      if (principal.kind === 'butler' && address === own) return;
+      deny();
     }
     return {
       async send(from, to, content) {
@@ -433,12 +444,15 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       },
       async inbox(address, query) {
         readable(address);
-        return store.inbox(address, query);
+        const rows = store.inbox(address, query);
+        if (principal.kind === 'butler' && principal.wi !== undefined && address === own) return rows.filter(message => ticketOf(message) === principal.wi);
+        return rows;
       },
       async ack(address, id, reply) {
         readable(address);
         const msg = store.get(address, id);
         if (!msg) throw new PfError('CORE-404', 'Message not found.');
+        if (principal.kind === 'butler' && principal.wi !== undefined && ticketOf(msg) !== principal.wi) deny();
         await acknowledge(msg, reply);
       },
     };
@@ -528,9 +542,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       }
       target = targetAddress(raw);
     }
+    const workItem = input.workItem ?? input.ref?.wi ?? original?.workItem;
     if (target.startsWith('butler:')) {
       const slash = target.indexOf('/');
-      const resolved = resolveButler?.({ hub: target.slice('butler:'.length, slash), project: target.slice(slash + 1) });
+      const resolved = resolveButler?.({ hub: target.slice('butler:'.length, slash), project: target.slice(slash + 1) },
+        workItem ? { wi: workItem } : undefined);
       if (resolved) target = resolved;
     }
     const scope = input.scope ?? (original?.hub !== undefined && original.project !== undefined
@@ -538,7 +554,6 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       : original?.scope);
     const dispatch = input.dispatch ?? actor.dispatch;
     const generation = input.generation ?? actor.generation;
-    const workItem = input.workItem ?? input.ref?.wi ?? original?.workItem;
     const step = input.step ?? input.ref?.step ?? original?.step;
     const freshDispatch = input.toDispatch ?? (target.startsWith('session:') ? dispatchOf?.(target.slice('session:'.length)) : undefined);
     const toDispatch = input.replyTo !== undefined ? targetDispatch : freshDispatch;

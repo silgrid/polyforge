@@ -14,6 +14,10 @@ import { canonicalAgentAddress, socket } from '@polyforge/contract';
 import { AgentInviteNotice } from '@polyforge/messaging/station';
 import type { RouteRequest } from '@polyforge/contract/host';
 
+const projects = <T = unknown>(rows = new Map<string, T>()) => ({
+  rows, rowFor: (project: string, wi?: string) => wi === undefined ? rows.get(project) : undefined,
+});
+
 test('station test wiring admits local agent mail and records delivery and status events', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-mail-'));
   const prompts: string[] = [];
@@ -72,7 +76,7 @@ test('the old message route attributes interactive agents and local humans witho
     await rm(state, { recursive: true, force: true });
   });
   const route = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!;
-  const connection = { hub: 'demo', projects: { rows: new Map() }, projectOf: () => undefined };
+  const connection = { hub: 'demo', projects: projects(), projectOf: () => undefined };
   const handle = route.handler({ services: station, connection: () => connection } as never);
   const post = (headers: Record<string, string>, body: Record<string, unknown>, identity: Extract<RouteRequest['identity'], { kind: 'user' }> = { kind: 'user', profile: '' }) =>
     handle({ params: {}, rawQuery: '', identity, headers, body: Buffer.from(JSON.stringify(body)), hub: { profile: 'demo' },
@@ -175,7 +179,7 @@ test('the message route sends an interactive Agent summary through the Station t
     return { message: { id: 'msg_team' }, conversationId: 'conv_team', warning: '已发送，自动回投未登记' };
   };
   const route = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!;
-  const connection = { hub: 'demo', root: state, projects: { rows: new Map([['fixture', {}]]) }, projectOf: () => undefined };
+  const connection = { hub: 'demo', root: state, projects: projects(new Map([['fixture', {}]])), projectOf: () => undefined };
   const handle = route.handler({ services: station, connection: () => connection } as never);
   const res = await handle({ params: {}, rawQuery: '', identity: { kind: 'user', profile: 'demo' },
     headers: { 'x-pf-station-session': session.id }, body: Buffer.from(JSON.stringify({ to: 'peer', text: 'summary', project: 'fixture' })),
@@ -296,7 +300,7 @@ test('station records a parked formal answer for execution without prompting bef
     stepTimeoutMs: 0, stop: async () => {}, pendingwrites: { enqueue: async () => {} } });
   t.after(async () => { await guard.close(); await rm(state, { recursive: true, force: true }); });
   let notifies = 0;
-  station.hubs.set('demo', { root: state, guard, projectOf: () => 'demo', projects: { rows: new Map() },
+  station.hubs.set('demo', { root: state, guard, projectOf: () => 'demo', projects: projects(),
     tools: { resume: async () => {} }, activityRows: () => [], ownerAnswerRecorded: () => { notifies++; } } as never);
   await guard.open('wi_1', { project: 'demo', header: { lane: 'fixture', steps: [{ id: 'build', run: 'session' }] } }, {});
   await mkdir(join(state, 'wi_1', 'lane'), { recursive: true });
@@ -392,13 +396,13 @@ test('pending mail for a butler session waits for the connection and project row
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi',
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'demo', project: 'sample', generation: 1 } });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
-  const connection = { root: state, machine: 'm-local', guard: { list: () => [] }, projectOf: () => 'sample', projects: { rows: new Map() } } as Record<string, unknown>;
+  const connection = { root: state, machine: 'm-local', guard: { list: () => [] }, projectOf: () => 'sample', projects: projects() } as Record<string, unknown>;
   station.hubs.set('demo', connection as never);
   const user = station.mailbox.local({ kind: 'user' });
   const sent = await user.send({ to: `agent:${session.id}@localhost`, text: 'wait for butler' });
   assert.equal(sent.state, 'pending');
   assert.equal(prompts.length, 0);
-  connection.projects = { rows: new Map([['sample', { view: () => ({ sessionId: session.id }) }]]) };
+  connection.projects = projects(new Map([['sample', { view: () => ({ sessionId: session.id }) }]]));
   await station.mailbox.recover();
   for (let i = 0; i < 50 && (await user.status(sent.id)).state !== 'delivered'; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await user.status(sent.id)).state, 'delivered');
@@ -454,7 +458,7 @@ test('a formal answer left unconfirmed when a Step dispatch expires persists for
   const answer = await station.mailbox.answer({ hub: 'demo', project: 'demo' }, run, 'HANDOFF_FORMAL', 'usr_root');
   const reboot = stationServices(opts);
   reboot.hubs.set('default', { root: join(state, 'cells', 'default', 'capsules'), guard: { list: () => [] },
-    projects: { rows: new Map() }, projectOf: () => undefined } as never);
+    projects: projects(), projectOf: () => undefined } as never);
   await reboot.mailbox.recover();
   assert.equal((await reboot.mailbox.message({ hub: 'demo', project: 'demo' }, answer.id))?.status, 'pending');
   assert.equal(ownerAnswers(state, 'wi_exp').length, 0);
@@ -520,7 +524,7 @@ test('station restart replays one directly resumed formal answer before brief, k
   await station.mailbox.ingest(restartMail(session.id, 'ordinary-one', 'ORDINARY_ONE', 'user:owner@localhost'));
   await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
   station.bindExecutionCell('demo', { root });
-  station.hubs.set('demo', { root, guard, projects: { rows: new Map() }, projectOf: () => undefined, turnLimits: () => ({}) } as never);
+  station.hubs.set('demo', { root, guard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
   await station.mailbox.expireDispatch(session.id, 'dispatch-ended', undefined, { retainFormal: true });
   await station.mailbox.recover();
   assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'formal-one'))?.status, 'pending');
@@ -562,7 +566,7 @@ test('formal answers for an ended or changed Step stay with execution without an
     await station.mailbox.ingest(restartMail(session.id, id, 'FORMAL_END'));
     await guard.apply('wi', { kind: 'step.ended', session: session.id, cause: 'station_restart' });
     station.bindExecutionCell('demo', { root });
-    station.hubs.set('demo', { root, guard, projects: { rows: new Map() }, projectOf: () => undefined, turnLimits: () => ({}) } as never);
+    station.hubs.set('demo', { root, guard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
     await station.mailbox.recover();
     assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'pending');
     if (decision) await guard.apply('wi', { ...decision, kind: 'decision' }, guard.get('wi'));

@@ -276,7 +276,7 @@ type Operations = {
    * A project's butler session as GET /api/butler names it: also left out of the session list, kept by the connection
    * the same way.
    */
-  butlerSession: [{ key: string; cell: string; project: string }, Session];
+  butlerSession: [{ key: string; cell: string; project: string; wi?: string }, Session];
   /** Opens or continues the edit session of one workflow copy; the hidden row the session list leaves out. */
   ensureWorkflowSession: [{ key: string; workspace: string; project: string; profile?: string; id: string; harness: Harness }, Session];
   /** Deletes a session nobody used (no message, nothing running); the workstation refuses any other. */

@@ -8,10 +8,31 @@ function play(message) {
   const lines = message.split('\n');
   const batch = JSON.parse(lines.find(line => line.startsWith('{') && line.includes('"events"')));
   if (batch.project !== process.env.PF_BUTLER_PROJECT) throw Error('wrong project');
+  if (!process.env.PF_BUTLER_WI) {
+    for (const { wi, kind } of batch.events) {
+      if (kind === 'wi.ready' || kind === 'wi.submitted') {
+        execFileSync('pf', ['--json', 'agent', 'start', '--role', 'ticket-butler', wi]);
+      } else if (kind === 'ticket.accept_requested') {
+        const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['--json', 'run', verb, wi, ...args], { encoding: 'utf8' }));
+        const r = run('show');
+        if (r.status === 'active' && r.awaiting === 'acceptance') {
+          run('wrap');
+          run('decide', '--done', '--why', '验收通过', '--expect', `${r.step}@${r.round}`);
+        }
+      }
+    }
+    return;
+  }
   for (const { wi, kind } of batch.events) {
     const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['run', verb, wi, ...args], { encoding: 'utf8' }));
-    if (kind === 'wi.ready' || kind === 'wi.submitted') run('start');
-    else if (!['step.handed_off', 'step.overtime', 'step.ended'].includes(kind)) continue;
+    if (kind === 'run.opened') {
+      const r = run('show');
+      if (r.status === 'active' && r.awaiting === 'butler' && !r.step) {
+        JSON.parse(execFileSync('pf', ['--json', 'agent', 'start', '--role', 'step', wi, 'fix'], { encoding: 'utf8' }));
+      }
+      continue;
+    }
+    if (!['step.handed_off', 'step.overtime', 'step.ended'].includes(kind)) continue;
     const r = run('show');
     if (r.status !== 'active' || r.awaiting !== 'butler') continue;
     const step = (name, ...args) => JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, name, ...args], { encoding: 'utf8' }));
@@ -25,7 +46,7 @@ function play(message) {
       else if (r.step === 'fix') {
         decide('Fix handed off', '--next', 'review');
         step('review');
-      } else decide('Review passed', '--done');
+      } else decide('Review passed', '--accept');
     } else {
       const prefix = `# ${wi} — `;
       const lane = lines.find(line => line.startsWith(prefix)).slice(prefix.length);

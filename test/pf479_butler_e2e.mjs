@@ -47,8 +47,9 @@ export function createBrain({ sessionId: session, harness }) {
   mkdirSync(path('pids'), { recursive: true });
   const resumed = exists('pids/' + session);
   writeFileSync(path('pids/' + session), String(process.pid));
+  const ticket = Boolean(process.env.PF_BUTLER_WI);
   const record = (kind, data = {}) => appendFileSync(path('turns.jsonl'), JSON.stringify({
-    session, harness, pid: process.pid, at: new Date(), actor: process.env.PF_ACTOR, kind, ...data,
+    session, harness, pid: process.pid, at: new Date(), actor: process.env.PF_ACTOR, role: ticket ? 'ticket' : 'project', kind, ...data,
   }) + '\n');
   if (resumed) record('restart');
   let memory = '', used = 100;
@@ -70,22 +71,39 @@ export function createBrain({ sessionId: session, harness }) {
       }
       const { hub, project, events, auto_run } = JSON.parse(line);
       record('prompt', { hub, project, events, auto_run, text });
-      // Pi reports usage after the turn, Claude within it. Cross the threshold
-      // after Pi parks the question, in the answer turn for Claude.
-      if (exists('filing')) {
-        // Keep the commands inside this real turn, without exporting its station token.
-        for (let i = 0; !exists('stop'); i++) {
-          while (!exists('request' + i) && !exists('stop')) wait();
-          if (exists('stop')) break;
-          writeFileSync(path('result' + i), JSON.stringify(cli(JSON.parse(read('request' + i)))));
+      if (!ticket) {
+        if (exists('filing')) {
+          // Keep the commands inside this real turn, without exporting its station token.
+          for (let i = 0; !exists('stop'); i++) {
+            while (!exists('request' + i) && !exists('stop')) wait();
+            if (exists('stop')) break;
+            writeFileSync(path('result' + i), JSON.stringify(cli(JSON.parse(read('request' + i)))));
+          }
+          return 'filed';
         }
-        return 'filed';
+        for (const { kind, wi } of events) {
+          if (kind === 'wi.ready' || kind === 'wi.submitted') {
+            pf('agent', 'start', '--role', 'ticket-butler', wi);
+            record('delegated', { wi });
+            used = 52000;
+          } else if (kind === 'ticket.accept_requested') {
+            const run = pf('run', 'show', wi);
+            if (run.status === 'active' && run.awaiting === 'acceptance') {
+              pf('run', 'wrap', wi);
+              pf('run', 'decide', wi, '--done', '--why', '验收通过', '--expect', run.step + '@' + run.round);
+              record('accepted', { wi });
+            }
+          }
+        }
+        return '已处理';
       }
-      for (const { kind, wi, data } of events) {
-        if (kind === 'wi.ready') {
-          pf('run', 'start', wi);
-          pf('agent', 'start', '--role', 'step', wi, 'fix');
-          record('started', { wi });
+      for (const { kind, wi } of events) {
+        if (kind === 'run.opened') {
+          const run = pf('run', 'show', wi);
+          if (run.status === 'active' && run.awaiting === 'butler' && !run.step) {
+            pf('agent', 'start', '--role', 'step', wi, 'fix');
+            record('started', { wi });
+          }
         } else if (kind === 'step.handed_off') {
           const run = pf('run', 'show', wi);
           const { status, body } = run.handoff;
@@ -106,7 +124,7 @@ export function createBrain({ sessionId: session, harness }) {
             decide('fix completed', '--next', 'review');
             pf('agent', 'start', '--role', 'step', wi, 'review');
           } else if (status === 'done' && run.step === 'review') {
-            decide('review completed', '--done');
+            decide('review completed', '--accept');
           } else throw Error('unexpected handoff');
         }
       }

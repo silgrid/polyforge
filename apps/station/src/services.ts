@@ -2,7 +2,7 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { AihubClient } from '@polyforge/hub';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, ownerAnswers, recordOwnerAnswer, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
+import { Slots, ownerAnswers, recordOwnerAnswer, ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
 import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type MailDispatch, type MailNetwork, type Message, type Project } from '@polyforge/messaging';
 import type { TeamSendRequest } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
@@ -104,10 +104,15 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const run = connection?.guard.list().find(row => row.wi === wi && row.lane.project === scope.project);
     return run ? { connection: connection!, run } : undefined;
   }
-  function butlerSessionFor(scope: Project) {
+  function butlerSessionFor(scope: Project, wi?: string) {
     return [...service.store.sessions.values()]
-      .filter(row => row.kind === 'butler' && row.butler?.cell === scope.hub && row.butler?.project === scope.project)
+      .filter(row => row.kind === 'butler' && !row.archived && row.butler?.cell === scope.hub &&
+        row.butler?.project === scope.project && row.butler?.wi === wi)
       .sort((a, b) => b.butler!.generation - a.butler!.generation)[0];
+  }
+  function ticketIsOpen(scope: Project, wi: string) {
+    const run = hubs.get(scope.hub)?.guard.list().find(row => row.wi === wi && row.lane.project === scope.project);
+    return run !== undefined && ticketOpen(run);
   }
   function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {
     return `${profile}/${wi}/${step}/${round}/${session}`;
@@ -167,10 +172,18 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     network: scope => hubs.get(scope.hub)?.network(scope.project),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
-    resolveButler(scope) {
+    ticketOpen: ticketIsOpen,
+    resolveButler(scope, opts) {
+      const wi = opts?.wi;
+      const connection = hubs.get(scope.hub);
+      if (wi && ticketIsOpen(scope, wi)) {
+        const row = connection?.projects.rowFor(scope.project, wi);
+        const sessionId = row?.view().sessionId;
+        return sessionId ? `session:${sessionId}` as const : undefined;
+      }
       const session = butlerSessionFor(scope);
       if (!session) return undefined;
-      const row = hubs.get(scope.hub)?.projects.rows.get(scope.project);
+      const row = connection?.projects.rowFor(scope.project);
       return row?.view().sessionId === session.id ? `session:${session.id}` as const : undefined;
     },
     dispatchOf(id) {
@@ -180,8 +193,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       }
       const session = service.store.sessions.get(id);
       if (session?.butler) {
-        const current = butlerSessionFor({ hub: session.butler.cell, project: session.butler.project });
-        const row = hubs.get(session.butler.cell)?.projects.rows.get(session.butler.project);
+        const current = butlerSessionFor({ hub: session.butler.cell, project: session.butler.project }, session.butler.wi);
+        const row = hubs.get(session.butler.cell)?.projects.rowFor(session.butler.project, session.butler.wi);
         if (current?.id === id && row?.view().sessionId === id) return { session: id, generation: session.butler.generation };
       }
       return undefined;
@@ -308,7 +321,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         if (targetGeneration !== undefined && targetGeneration !== session.butler.generation) {
           return { outcome: 'failed', reason: 'stale-generation' };
         }
-        const row = connection.projects?.rows?.get(session.butler.project);
+        const row = connection.projects.rowFor(session.butler.project, session.butler.wi);
         if (!row) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
         if (row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
         if (!service.hosts.has(id)) {

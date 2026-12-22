@@ -29,8 +29,9 @@ export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'ma
     assert.deepEqual(mounted.map(o => o.path).sort(), tools.paths.toSorted());
     assert.deepEqual(tools.paths.toSorted(), toolOps.map(o => o.path).sort());
     const seen = new Set<string>();
+    const principal = { kind, ...(kind === 'butler' ? { wi: w.wi } : {}) };
     async function cli(verb: 'run' | 'step', ...args: string[]) {
-      const caller = verb === 'step' ? w.worker : { kind };
+      const caller = verb === 'step' ? w.worker : principal;
       const result = await toolCommand([verb, ...args], async (path, body, signal) => {
         const value = await face.call(caller, `socket POST ${path}`, { body, signal });
         results.set(`${caller.kind} ${path}`, { kind: caller.kind, path });
@@ -42,7 +43,7 @@ export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'ma
     const run = (sub: string, ...args: string[]) => cli('run', sub, w.wi, ...args);
     const start = (step: string, ...args: string[]) => toolCommand(['agent', 'start', '--role', 'step', w.wi, step, ...args],
       async (path, body, signal) => {
-        const value = await face.call({ kind }, `socket POST ${path}`, { body, signal });
+        const value = await face.call(principal, `socket POST ${path}`, { body, signal });
         results.set(`${kind} ${path}`, { kind, path });
         seen.add(path);
         return value;

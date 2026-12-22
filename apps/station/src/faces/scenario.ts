@@ -60,7 +60,8 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
     function box(p: Caller) {
       let principal: MailPrincipal;
       if (p.kind === 'step' && p.session) principal = { kind: 'step', session: p.session };
-      else if (p.kind === 'user' || p.kind === 'butler') principal = { kind: p.kind };
+      else if (p.kind === 'user') principal = { kind: 'user' };
+      else if (p.kind === 'butler') principal = { kind: 'butler', ...(p.wi && { wi: p.wi }) };
       else throw new PfError('AUTH-403', 'Mailbox out of scope.');
       const address: LocalAddress = principal.kind === 'step' ? `session:${principal.session}` :
         principal.kind === 'butler' ? butlerAddress(scope) : 'owner';

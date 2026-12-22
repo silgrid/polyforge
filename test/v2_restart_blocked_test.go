@@ -91,7 +91,7 @@ func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 		t.Fatalf("nothing dispatched after round %d", preMax)
 	}
 	snap := d2.watch(t, wi)
-	if snap.Execution.Steps["fix"].Status != "next" || snap.Execution.Steps["review"].Status != "done" {
+	if snap.Execution.Steps["fix"].Status != "next" || snap.Execution.Steps["review"].Status != "accept" {
 		t.Fatalf("incomplete steps: %+v", snap.Execution.Steps)
 	}
 }

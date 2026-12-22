@@ -3,7 +3,7 @@ import { parseAddress, parseAgentAddress, type AgentLocalAddress, type UserHubAd
 export type Project = { hub: string; project: string };
 export type LocalAddress = 'owner' | 'user:owner@localhost' | `butler:${string}/${string}` | `session:${string}`;
 export type Address = LocalAddress | `${LocalAddress}@${string}` | UserHubAddress;
-export type MailPrincipal = { kind: 'user' | 'butler' } | { kind: 'step'; session: string };
+export type MailPrincipal = { kind: 'user' } | { kind: 'butler'; wi?: string } | { kind: 'step'; session: string };
 export type Content = {
   text: string;
   ref?: { wi?: string; step?: string };
@@ -159,7 +159,7 @@ export type DirectoryActor =
   | { kind: 'user' }
   | { kind: 'session'; id: string }
   | { kind: 'step'; id: string; cell?: string; project: string; wi?: string; channel?: string }
-  | { kind: 'butler'; cell: string; project: string; generation?: number; channel?: string };
+  | { kind: 'butler'; cell: string; project: string; wi?: string; generation?: number; channel?: string };
 export type MemberSelector =
   | { kind: 'address'; address: string }
   | { kind: 'member'; member: string; channel?: string };

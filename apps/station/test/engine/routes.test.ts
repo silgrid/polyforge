@@ -403,3 +403,15 @@ test('manual pull and schedules are absent for users and agents; project automat
     await dispose(w);
   }
 });
+
+test('a step token cannot call /agent/start and a project butler only starts ticket butlers', T, async t => {
+  const w = await world();
+  t.after(() => dispose(w));
+  const denied = await w.call('POST', '/agent/start', agent('step', 'default'), '{}');
+  assert.equal(denied.status, 403);
+  assert.match(denied.json().detail, /step agent must never drive the daemon/);
+  const projectButler = { kind: 'butler' as const, claims: { kind: 'butler' as const, cell: 'default', project: 'p', wi: '', step: '', round: 0, spawnN: 1 } };
+  const stepRole = await w.call('POST', '/agent/start', projectButler, JSON.stringify({ role: 'step', wi: 'wi_a', step: 'work' }));
+  assert.equal(stepRole.status, 403);
+  assert.match(stepRole.json().detail, /项目管家只能拉起票管家/);
+});

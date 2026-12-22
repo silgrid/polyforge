@@ -25,12 +25,20 @@ export function projectTurn(main, trace, wi, question, prompt) {
     const batch = prompt.split('\n').find(line => line.startsWith('{') && line.includes('"events":'));
     if (!batch) return;
     const events = JSON.parse(batch).events.filter(e => e.wi === wi).map(e => e.kind);
-    if (events.includes('wi.submitted')) {
-      const started = run('start');
-      record({ started: started.wi, events });
+    if (!process.env.PF_BUTLER_WI) {
+      if (events.includes('wi.submitted') || events.includes('wi.ready')) {
+        pf('agent', 'start', '--role', 'ticket-butler', wi);
+        record({ delegated: wi, events });
+      }
+      return;
+    }
+    if (events.includes('run.opened')) {
+      const run = pf('run', 'show', wi);
+      record({ started: run.wi ?? wi, events });
       start('fix');
     } else if (events.includes('run.resumed')) {
-      const reply = pf('msg', 'inbox').find(m => m.from === 'owner' && m.ref?.wi === wi);
+      const reply = pf('msg', 'inbox', '--agent').find(m => m.from === 'owner' && m.ref?.wi === wi)
+        ?? pf('msg', 'inbox').find(m => m.from === 'owner' && m.ref?.wi === wi);
       if (!reply) throw new Error('missing owner reply');
       record({ reply });
       start('fix', '--resume', '--context', reply.text);

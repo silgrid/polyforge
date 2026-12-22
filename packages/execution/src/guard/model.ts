@@ -47,6 +47,11 @@ export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
 
+/** Whether a run still needs a ticket butler: active, or parked without being returned to draft. */
+export function ticketOpen(run: Run): boolean {
+  return run.status === 'active' || (run.status === 'needs_owner' && !returnedToDraft(run));
+}
+
 export function project(wi: string, previous: Run | undefined, entry: LedgerEntry): Run {
   const { seq, change } = entry;
   if (change.kind === 'run.opened') {

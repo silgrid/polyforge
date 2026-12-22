@@ -174,14 +174,7 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 				}
 				won = i
 			}
-			for _, row := range fakeJournal(t, hosts[i].workspace) {
-				if row["type"] != "project_error" || row["wi"] != wi {
-					continue
-				}
-				detail, _ := row["detail"].(string)
-				if !strings.Contains(detail, "run start:") || (!strings.Contains(detail, "CLAIM_HELD") && !strings.Contains(detail, "component demo:core is taken by")) {
-					t.Fatalf("unexpected refusal for %s: %s", wi, detail)
-				}
+			if log := v1ReadString(hosts[i].logPath); strings.Contains(log, "ticket-butler "+wi+": CORE-409") {
 				lost = i
 			}
 		}

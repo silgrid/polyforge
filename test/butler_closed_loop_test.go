@@ -406,7 +406,7 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 		"start:evidence", "hand:evidence", "next:publish",
 		"toolstart:publish", "tooldone:publish=published", "next:merge",
 		"toolstart:merge", "tooldone:merge=merged",
-		"done:",
+		"accept:", "done:",
 	})
 	if run := butlerLoopRunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "merge" {
 		t.Fatalf("final run: %+v", run)
@@ -531,7 +531,7 @@ func TestButlerClosedLoopRunsTwoTicketsConcurrently(t *testing.T) {
 	for i, wi := range []string{first, second} {
 		ledger := butlerLoopLedger(t, caps[wi])
 		butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
-			"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "done:",
+			"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:", "done:",
 		})
 		sessions[i] = map[string]bool{}
 		for _, e := range ledger {
@@ -608,7 +608,7 @@ func TestButlerClosedLoopRecoversAfterKill(t *testing.T) {
 	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
 		"opened",
 		"start:fix", "ended:station_restart", "start:fix", "hand:fix",
-		"next:review", "start:review", "hand:review", "done:",
+		"next:review", "start:review", "hand:review", "accept:", "done:",
 	})
 	// The resume kept the interrupted step's session: the run recovered, not
 	// restarted from scratch.
@@ -766,7 +766,7 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 		"opened",
 		"start:fix", "hand:fix", "park:",
 		"resumed", "start:fix", "hand:fix",
-		"next:review", "start:review", "hand:review", "done:",
+		"next:review", "start:review", "hand:review", "accept:", "done:",
 	})
 	// The owner's answer rode the resumed dispatch as its note: the second
 	// fix dispatch's prompt (its round is the spawn ordinal the prompt file

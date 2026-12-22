@@ -11,15 +11,14 @@ import (
 	"time"
 )
 
-// The smoke bound is shorter than three project wake windows. Use the public
-// owner tools for the first dispatch; the project still handles both handoffs.
+// The smoke bound is shorter than three butler wake windows. The ticket script
+// starts each step from run.opened; the project still accepts and settles the run.
 func TestDriverEndToEnd(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "Two successful handoffs", []map[string]any{w222Env("fix"), gatePass()}, nil)
 	d := gateProject(t, inst)
 	dir := submitGatePlan(t, d, wi)
 	d.pf(t, "run", "start", wi)
-	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
 }

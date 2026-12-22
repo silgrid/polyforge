@@ -91,7 +91,7 @@ func checkRecoveryRounds(t *testing.T, dir, interrupted, cause string) {
 	spawns := recoverySpawns(t, dir, 3, 60*time.Second)
 	ledger := recoveryRows(t, dir, "ledger.jsonl")
 	handoffs := recoveryRows(t, dir, "handoffs.jsonl")
-	if len(spawns) != 3 || len(handoffs) != 2 || len(ledger) != 9 || ledger[0].Kind != "run.opened" {
+	if len(spawns) != 3 || len(handoffs) != 2 || len(ledger) != 10 || ledger[0].Kind != "run.opened" {
 		t.Fatalf("spawns=%d, handoffs=%v, ledger=%v", len(spawns), handoffs, ledger)
 	}
 	run := recoveryRows(t, dir, "run.json")
@@ -118,7 +118,7 @@ func checkRecoveryRounds(t *testing.T, dir, interrupted, cause string) {
 			continue
 		}
 		h := handoffs[0]
-		if end.Kind != "step.handed_off" || h.Step != step || h.Round != round || h.Session != start.Session || h.Status != "done" || ledger[3].Kind != "decision" || ledger[3].Action != map[string]string{"fix": "next", "review": "done"}[step] {
+		if end.Kind != "step.handed_off" || h.Step != step || h.Round != round || h.Session != start.Session || h.Status != "done" || ledger[3].Kind != "decision" || ledger[3].Action != map[string]string{"fix": "next", "review": "accept"}[step] {
 			t.Fatalf("unexpected %s settlement: %+v, %+v", step, ledger, h)
 		}
 		round++

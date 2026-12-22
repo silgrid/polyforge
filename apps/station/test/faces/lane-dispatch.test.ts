@@ -35,7 +35,7 @@ async function productionFace(t: TestContext) {
     },
   };
   const rows = new Map([[project, { pair: { workspace, profile, project }, source: { lanes } }]]);
-  const services = { hubs: new Map([[profile, { projects: { rows } }]]) } as unknown as StationServices;
+  const services = { hubs: new Map([[profile, { projects: { rows, rowFor: (project: string, wi?: string) => wi === undefined ? rows.get(project) : undefined } }]]) } as unknown as StationServices;
   const pages = executionPages(services, join(root, 'factory'), name => name === workspace);
   const served = await serveRoute(t, signedIn(pages));
   return { served, query: new URLSearchParams({ workspace, project, profile }).toString() };
