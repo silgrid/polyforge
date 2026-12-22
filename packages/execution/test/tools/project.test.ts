@@ -157,6 +157,25 @@ test('wrap refuses while a step is running and keeps the closing session conclus
   assert.equal(result.conclusion, 'closing session conclusion');
 });
 
+test('wrap refuses while a tool is running', async t => {
+  const lane: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [
+    { id: 'merge', run: 'tool:merge' },
+  ] };
+  const w = world(t, lane, { attrs: async () => {} });
+  await w.start();
+  await w.guard.apply(w.wi, { kind: 'tool.started', tool: 'merge' });
+  save(w.dir, 'artifacts/wrap.md', 'tool wrap');
+  await assert.rejects(w.tools.call(w.owner, '/run/wrap', { wi: w.wi }), /while a step or tool is running/);
+});
+
+test('wrap refuses while a woken step is still live', async t => {
+  const w = world(t, header, { attrs: async () => {} });
+  await w.start();
+  await w.guard.setWoken(w.wi, 'finish', { session: 'woken-session' });
+  save(w.dir, 'artifacts/wrap.md', 'woken wrap');
+  await assert.rejects(w.tools.call(w.owner, '/run/wrap', { wi: w.wi }), /while a step or tool is running/);
+});
+
 test('wrap reports follow-ups and claims a repeated one for an encoded check', async t => {
   const reports: unknown[] = [];
   const w = world(t, header, { attrs: async (_, value) => { reports.push(value); }, followups: {
