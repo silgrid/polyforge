@@ -209,75 +209,111 @@ type LocalAgent = {
   address: string; role: string; channel: string; member?: string; title?: string; workspace: string; harness: string;
   model?: string; state: string;
 };
-type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; replyTo?: string; source?: string; notice?: boolean };
+type LocalMail = {
+  id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; replyTo?: string; source?: string; notice?: boolean;
+  workItem?: string; step?: string; ref?: { wi?: string; step?: string }; dispatch?: { step?: string };
+};
 type LocalSend = { id: string; state: string; from: string; to: string };
 const localAgentId = (value: string) => value.startsWith('agent:') ? value.slice(6).split('@')[0]! :
   value.startsWith('session:') ? value.slice(8) : '';
 const localAgentTitle = (agent: LocalAgent) => agent.title || agent.member || agent.address.slice(6, 14);
+const localNotice = (message: LocalMail) => message.notice === true || message.source === 'system';
+const localOwner = 'user:owner@localhost';
+/** Who wrote a letter that no listed Agent sent: steps and ticket butlers are not in the Agent list. */
+function letterSender({ source, step, ref, dispatch, from }: LocalMail) {
+  const from8 = localAgentId(from).slice(0, 8);
+  if (source === 'butler') return '票管家';
+  if (source === 'step') return `步骤 ${step ?? ref?.step ?? dispatch?.step ?? from8}`;
+  return from8 ? `会话 ${from8}` : from;
+}
+const letters = 'letters';
 
-function LocalMessages({ open }: { open: boolean }) {
-  const [agents, setAgents] = useState<LocalAgent[]>([]);
-  const [self, setSelf] = useState('user:owner@localhost');
-  const [mail, setMail] = useState<LocalMail[]>([]);
+type LocalRead = { agents: LocalAgent[]; self: string; mail: LocalMail[] };
+/** The local Agent list and the owner's local mail, read again every 15 s as the team inbox is, so its unread count shows on a closed panel too. */
+function useLocalMail(enabled: boolean) {
+  const [data, setData] = useState<LocalRead>({ agents: [], self: localOwner, mail: [] });
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(enabled);
+  const [refresh, setRefresh] = useState(0);
+  const again = useRef(refresh);
+  const lost = useReadAgain(() => setRefresh(value => value + 1));
+  usePoll(async signal => {
+    // A failed repeat keeps what is shown; the first read and 刷新 say what went wrong.
+    const asked = loading || again.current !== refresh;
+    again.current = refresh;
+    if (asked) { setLoading(true); setError(undefined); }
+    try {
+      const [{ agents, self }, { messages }] = await Promise.all([
+        hostJson('/api/local-agents', { signal, timeoutMs: 30_000 }), hostJson('/api/local-messages', { signal, timeoutMs: 30_000 })]);
+      if (signal.aborted) return;
+      const own = (self as { address?: unknown } | undefined)?.address;
+      setData({ agents: Array.isArray(agents) ? agents as LocalAgent[] : [], self: nonempty(own) ? own : localOwner,
+        mail: Array.isArray(messages) ? messages as LocalMail[] : [] });
+    } catch (caught) {
+      if (signal.aborted) return;
+      if (connectionLost(caught)) { lost(); return; }
+      if (asked) setError(errorText(caught));
+    }
+    if (!signal.aborted) setLoading(false);
+  }, enabled ? 15_000 : undefined, [enabled, refresh], enabled);
+  const listed = new Set(data.agents.map(agent => localAgentId(agent.address)));
+  const outside = data.mail.filter(message => !localNotice(message) && message.from !== localOwner && !listed.has(localAgentId(message.from)));
+  return { ...data, letters: outside, unread: outside.filter(message => !message.read).length, error, loading,
+    reload: () => setRefresh(value => value + 1),
+    read: (ids: string[]) => setData(current => ({ ...current, mail: current.mail.map(message => ids.includes(message.id) ? { ...message, read: true } : message) })) };
+}
+
+function LocalMessages({ open, local, onOpenWorkItem }: { open: boolean; local: ReturnType<typeof useLocalMail>; onOpenWorkItem?: (id: string) => void }) {
+  const { agents, self, mail, loading } = local;
   const [sent, setSent] = useState<LocalMail[]>([]);
   const [selected, setSelected] = useState<string>();
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<LocalMail>();
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setError(undefined);
-    void Promise.all([
-      hostJson('/api/local-agents', { signal: controller.signal, timeoutMs: 30_000 }),
-      hostJson('/api/local-messages', { signal: controller.signal, timeoutMs: 30_000 }),
-    ]).then(([agentsAnswer, mailAnswer]) => {
-      if (controller.signal.aborted) return;
-      const list = Array.isArray(agentsAnswer.agents) ? agentsAnswer.agents as LocalAgent[] : [];
-      const own = agentsAnswer.self && typeof agentsAnswer.self === 'object' &&
-        typeof (agentsAnswer.self as { address?: unknown }).address === 'string'
-        ? (agentsAnswer.self as { address: string }).address : 'user:owner@localhost';
-      setAgents(list);
-      setSelf(own);
-      setMail(Array.isArray(mailAnswer.messages) ? mailAnswer.messages as LocalMail[] : []);
-      setLoading(false);
-    }).catch(caught => {
-      if (controller.signal.aborted) return;
-      setLoading(false);
-      setError(errorText(caught));
-    });
-    return () => controller.abort();
-  }, [open, refresh]);
-
-  useEffect(() => {
-    if (selected !== undefined && !agents.some(agent => agent.address === selected)) setSelected(undefined);
+    if (selected !== undefined && selected !== letters && !agents.some(agent => agent.address === selected)) setSelected(undefined);
   }, [agents, selected]);
 
-  const active = agents.find(agent => agent.address === selected);
-  const activeId = active ? localAgentId(active.address) : '';
-  const notices = mail.filter(message => message.notice === true || message.source === 'system');
-  const thread = active ? [...mail.filter(m => !notices.includes(m) && localAgentId(m.from) === activeId),
-    ...sent.filter(m => localAgentId(m.to) === activeId || m.to === active.address)]
-    .sort((a, b) => a.at.localeCompare(b.at)) : [];
+  // The letters are on screen: acknowledge them. One that fails stays unread and is tried again with the next read.
+  const reading = open && selected === letters;
+  const unseen = local.letters.filter(message => !message.read).map(message => message.id).join('\n');
+  useEffect(() => {
+    if (!reading || !unseen) return;
+    const controller = new AbortController();
+    const ids = unseen.split('\n');
+    void Promise.allSettled(ids.map(id => hostJson('/api/inbox/ack', { method: 'POST', body: { id }, signal: controller.signal, timeoutMs: 30_000 })))
+      .then(results => {
+        const done = ids.filter((_, index) => results[index]!.status === 'fulfilled');
+        if (done.length && !controller.signal.aborted) local.read(done);
+      });
+    return () => controller.abort();
+  }, [reading, unseen, mail]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const agent = agents.find(row => row.address === selected);
+  const active = agent ? { title: localAgentTitle(agent) }
+    : selected === letters ? { title: '其他来信' } : undefined;
+  const activeId = agent ? localAgentId(agent.address) : '';
+  const notices = mail.filter(localNotice);
+  const thread = agent ? [...mail.filter(m => !localNotice(m) && localAgentId(m.from) === activeId),
+    ...sent.filter(m => localAgentId(m.to) === activeId || m.to === agent.address)]
+    .sort((a, b) => a.at.localeCompare(b.at))
+    : active ? [...local.letters, ...sent.filter(m => local.letters.some(letter => letter.id === m.replyTo))].sort((a, b) => a.at.localeCompare(b.at)) : [];
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!active || !draft.trim() || sending) return;
+    if (!(agent || replyTo) || !draft.trim() || sending) return;
     setSending(true);
     setError(undefined);
     try {
       const answer = await hostJson(replyTo ? '/api/local-messages/reply' : '/api/local-messages', {
-        method: 'POST', body: replyTo ? { id: replyTo.id, text: draft } : { to: active.address, text: draft },
+        method: 'POST', body: replyTo ? { id: replyTo.id, text: draft } : { to: agent!.address, text: draft },
         signal: new AbortController().signal, timeoutMs: 30_000, requestId: randomUuid(),
       }) as unknown as LocalSend;
       if (!nonempty(answer.id) || !nonempty(answer.state)) throw new CommandOutcomeUnknown('主机返回的本机发送回执不完整。');
-      setSent(current => [...current, { id: answer.id, from: answer.from || self, to: answer.to || active.address,
-        text: draft, at: new Date().toISOString(), read: false, status: answer.state }]);
+      setSent(current => [...current, { id: answer.id, from: answer.from || self, to: answer.to || agent?.address || '',
+        text: draft, at: new Date().toISOString(), read: false, status: answer.state, ...(replyTo && { replyTo: replyTo.id }) }]);
       setDraft('');
       setReplyTo(undefined);
     } catch (caught) {
@@ -291,9 +327,9 @@ function LocalMessages({ open }: { open: boolean }) {
     <div className="team-messages-local-toolbar">
       <span className="team-messages-count">本机 {self}</span>
       <button type="button" className="shell-button team-messages-link team-messages-refresh" disabled={loading}
-        aria-label="刷新本机消息" onClick={() => setRefresh(value => value + 1)}>刷新</button>
+        aria-label="刷新本机消息" onClick={() => { setError(undefined); local.reload(); }}>刷新</button>
     </div>
-    {error && <p className="team-messages-note" role="alert">{error}</p>}
+    {(error ?? local.error) && <p className="team-messages-note" role="alert">{error ?? local.error}</p>}
     {notices.length > 0 && <section className="team-messages-local-notices" aria-label="本机系统提示">
       <ul>{notices.map(message => <li key={message.id} className="team-messages-note" role="status">
         <p>{message.text}</p><small title={message.id}>{message.id} · {timeLabel(message.at)}</small></li>)}</ul>
@@ -303,16 +339,18 @@ function LocalMessages({ open }: { open: boolean }) {
         <section className="team-messages-conversation" aria-label="本机消息">
           {active ? <>
             <div className="team-messages-thread-head">
-              <Avatar name={localAgentTitle(active)} tone={0} /><h3>{localAgentTitle(active)}</h3>
-              <small title={active.address}>{active.address}</small>
+              <Avatar name={active.title} tone={0} /><h3>{active.title}</h3>
+              {agent && <small title={agent.address}>{agent.address}</small>}
             </div>
             <div className="team-messages-stream">
               {thread.length > 0 && <ol aria-label="本机消息记录">{thread.map(message => {
-                const mine = message.from === 'user:owner@localhost' || message.from === self;
+                const mine = message.from === localOwner || message.from === self;
+                const wi = agent || mine ? undefined : message.workItem ?? message.ref?.wi;
                 return <li key={message.id} className="team-messages-bubble" data-mine={mine} data-state={message.status}>
-                  <div className="team-messages-meta"><strong>{mine ? '你' : localAgentTitle(active)}</strong>
+                  <div className="team-messages-meta"><strong>{mine ? '你' : agent ? active.title : letterSender(message)}</strong>
                     <time dateTime={message.at} title={message.at}>{timeLabel(message.at)}</time>
-                    {!mine && <span className="team-messages-human-mail">人类来信</span>}
+                    {!mine && agent && <span className="team-messages-human-mail">人类来信</span>}
+                    {wi && (onOpenWorkItem ? <WorkItemLink id={wi} open={onOpenWorkItem} /> : <small>{wi}</small>)}
                     <small className="team-messages-local-id" title={`${message.from} · ${message.id}`}>{message.id}</small></div>
                   <p>{message.text}</p>
                   <div className="team-messages-actions">
@@ -324,18 +362,29 @@ function LocalMessages({ open }: { open: boolean }) {
               })}</ol>}
               {!thread.length && <p className="team-messages-note">暂无本机消息</p>}
             </div>
-            <form className="team-messages-reply" onSubmit={event => void send(event)}>
+            {(agent || replyTo) && <form className="team-messages-reply" onSubmit={event => void send(event)}>
               {replyTo && <p className="team-messages-note" role="status">回复来信 {replyTo.id}
                 <button type="button" className="shell-button team-messages-link" onClick={() => setReplyTo(undefined)}>取消</button></p>}
-              <textarea rows={2} aria-label={`给 ${localAgentTitle(active)} 的本机消息`} placeholder="写一条本机消息…"
+              <textarea rows={2} aria-label={`给 ${agent ? active.title : letterSender(replyTo!)} 的本机消息`} placeholder="写一条本机消息…"
                 value={draft} onChange={event => setDraft(event.target.value)} />
               <Button kind="primary" type="submit" disabled={!draft.trim() || sending}>{sending ? '发送中…' : '发送'}</Button>
-            </form>
-          </> : <p className="team-messages-placeholder">{agents.length ? '从右侧选择本机 Agent' : '暂无本机 Agent'}</p>}
+            </form>}
+          </> : <p className="team-messages-placeholder">{local.letters.length ? '从右侧选择来信或本机 Agent' : agents.length ? '从右侧选择本机 Agent' : '暂无本机 Agent'}</p>}
         </section>
         <section className="team-messages-contacts" aria-label="本机 Agent">
           <div className="team-messages-contacts-head"><h3>本机 Agent</h3></div>
           <div className="team-messages-contact-list">
+            {local.letters.length > 0 && <section className="team-messages-list" aria-label="来信"><h3>来信</h3>
+              <button type="button" className="shell-button team-messages-row" aria-label="其他来信" aria-pressed={selected === letters}
+                aria-description={local.unread ? `${local.unread} 条未读` : undefined}
+                onClick={() => { setSelected(letters); setReplyTo(undefined); }}>
+                <Avatar name="信" tone={1} />
+                <span className="team-messages-row-text">
+                  <span className="team-messages-row-head"><strong>其他来信</strong></span><small>步骤、票管家等</small>
+                </span>
+                {local.unread > 0 && <Unread count={local.unread} />}
+              </button>
+            </section>}
             {agents.length > 0 ? <section className="team-messages-list" aria-label="本机实例"><h3>实例</h3>
               {agents.map((agent, index) => {
                 const title = localAgentTitle(agent);
@@ -363,19 +412,25 @@ export function TeamMessages({ scope, workspaceRevision, local = true, ...props 
   const ready = !blocked && status.kind === 'ready';
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<'team' | 'local'>('team');
-  useEffect(() => { if (!ready && tab === 'team') onUnread(0); }, [ready, tab, onUnread]);
+  const [teamUnread, setTeamUnread] = useState(0);
+  const localMail = useLocalMail(local && !blocked);
+  useEffect(() => { if (!ready && tab === 'team') setTeamUnread(0); }, [ready, tab]);
+  const unread = blocked ? 0 : teamUnread + localMail.unread;
+  useEffect(() => { onUnread(unread); }, [onUnread, unread]);
   return <aside className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
     <header><h2>团队消息</h2><button type="button" className="shell-button shell-icon-button" aria-label="关闭团队消息栏"
       title="关闭团队消息栏" onClick={onClose}><Icon name="close" /></button></header>
     {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
       <div className="team-messages-tabs" role="tablist" aria-label="消息类型">
         <button type="button" role="tab" aria-selected={tab === 'team'} onClick={() => setTab('team')}>团队</button>
-        {local && <button type="button" role="tab" aria-selected={tab === 'local'} onClick={() => setTab('local')}>本机</button>}
+        {local && <button type="button" role="tab" aria-selected={tab === 'local'} 
+          aria-description={localMail.unread ? `${localMail.unread} 条未读` : undefined} onClick={() => setTab('local')}>
+          本机{localMail.unread > 0 && <Unread count={localMail.unread} />}</button>}
       </div>
-      {tab === 'local' && local ? <LocalMessages open={open} /> : <>
+      {tab === 'local' && local ? <LocalMessages open={open} local={localMail} onOpenWorkItem={props.onOpenWorkItem} /> : <>
         <div ref={setToolbar} className="team-messages-toolbar"><ScopePicker scope={range} className="team-messages-scope" /></div>
         {/* One inbox per Cell: another workspace of the same Cell (or a refreshed scope) keeps drafts and the open conversation. */}
-        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} toolbar={toolbar} {...props} />
+        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} toolbar={toolbar} {...props} onUnread={setTeamUnread} />
           : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
             : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
               <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
