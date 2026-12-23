@@ -109,11 +109,11 @@ test('busy project work drains as one later event batch and a failed delivery re
     if (x.turns.length === 2) throw new Error('offline');
   };
   await x.start();
-  const accept = (wi: string) => x.notify(`run/local/${wi}`, 'run.decided', { wi, status: 'active', awaiting: 'acceptance', step: '', round: 1 });
-  accept('a');
+  const failed = (wi: string) => x.notify('wi/local/toy', 'ticket.start_failed', { wi, error: 'no model' });
+  failed('a');
   await tick(t);
   assert.equal(x.turns.length, 1);
-  accept('b');
+  failed('b');
   await tick(t, 10_000);
   gate.resolve();
   await setImmediate();
@@ -122,7 +122,7 @@ test('busy project work drains as one later event batch and a failed delivery re
   await tick(t, 20_000);
   assert.equal(x.turns.length, 3);
   assert.equal(x.turns[2].events.length, 1);
-  assert.equal(x.turns[2].events[0].kind, 'ticket.accept_requested');
+  assert.equal(x.turns[2].events[0].kind, 'ticket.start_failed');
   assert.equal(x.turns[2].events[0].wi, 'b');
   assert.equal(x.errors.length, 1);
 });
@@ -263,19 +263,17 @@ test('ready discovery revisits only tickets explicitly returned for a new plan',
   assert.deepEqual(x.turns.flatMap(turn => turn.events.map(e => [e.kind, e.wi])), [['wi.submitted', 'draft']]);
 });
 
-test('project restart wakes acceptance checks and unclaimed work without handbook or lane text', async t => {
+test('project restart wakes unclaimed work, not tickets their own butler runs, without handbook or lane text', async t => {
   const x = setup(t);
-  for (const wi of ['idle', 'running', 'accept']) await x.open(wi);
+  for (const wi of ['idle', 'running']) await x.open(wi);
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
-  await x.guard.apply('accept', { kind: 'decision', action: 'accept', why: 'ready' }, x.guard.get('accept'));
-  x.set(row('idle'), row('running'), row('accept'), row('new'));
+  x.set(row('idle'), row('running'), row('new'));
   x.options.settings = { auto_run: true };
   const b = await x.start();
   await tick(t);
   assert.equal(x.turns[0].autoStart, true);
   assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
-  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['ticket.accept_requested', 'wi.ready']);
-  assert.match(x.turns[0].prompt, /# accept — .*accept\/lane\/LANE\.md/);
+  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['wi.ready']);
   assert.doesNotMatch(x.turns[0].prompt, /# new — |new\/lane\/LANE\.md/);
   assert.doesNotMatch(x.turns[0].prompt, /idle needs xyz|running|lane\/LANE\.md.*idle|local handbook|factory handbook/);
   b.stop();

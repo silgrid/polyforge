@@ -409,7 +409,7 @@ test('cards derive host statuses, merge analysis tasks and skip version and old 
     awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
   const facts: LocalCardFacts = {
     runs: [run('wi_draft', { status: 'needs_owner', awaiting: null, returnedToDraft: true }), run('wi_done', { status: 'done', awaiting: null, claimed: false }),
-      run('wi_accept', { awaiting: 'acceptance' }), run('wi_pause', { status: 'needs_owner', awaiting: 'owner', ownerPaused: true }),
+      run('wi_pause', { status: 'needs_owner', awaiting: 'owner', ownerPaused: true }),
       run('wi_error', { status: 'needs_owner', awaiting: 'owner', parkWhy: 'engine: boom' }), run('wi_answer', {}), run('wi_analyze', {})],
     manual: [{ wi: 'wi_manual', project: p, slug: 'polyforge#50', state: 'held' }, { wi: 'wi_manual_p', project: p, slug: 'polyforge#51', state: 'paused' }],
     submitted: [{ wi: 'wi_sub', project: p, slug: 'polyforge#52', waiting: true }],
@@ -419,7 +419,7 @@ test('cards derive host statuses, merge analysis tasks and skip version and old 
   const item = (id: string, status: string, extra: Record<string, unknown> = {}) =>
     ({ ...row, id, slug: `polyforge#${id.slice(3).length}`, status, goal: `目标 ${id}`, created_at: rowCreated, ...extra });
   const items = [
-    item('wi_draft', 'draft'), item('wi_done', 'done'), item('wi_accept', 'running'), item('wi_pause', 'paused'),
+    item('wi_draft', 'draft'), item('wi_done', 'done'), item('wi_pause', 'paused'),
     item('wi_error', 'running'), item('wi_answer', 'running'), item('wi_manual', 'running'), item('wi_manual_p', 'paused'),
     item('wi_sub', 'ready'), item('wi_needs', 'needs_owner', { bundle_name: 'quick-fix' }),
     item('wi_version', 'needs_owner', { bundle_name: 'quick-fix', attrs: { release: { milestone: 'v1' } } }),
@@ -439,7 +439,7 @@ test('cards derive host statuses, merge analysis tasks and skip version and old 
   assert.deepEqual(failures, []);
   const byWi = new Map<string, any>(cards.filter((entry: any) => entry.wi).map((entry: any) => [entry.wi, entry]));
   assert.deepEqual(Object.fromEntries([...byWi].map(([wi, e]) => [wi, [e.status, e.group, e.reason ?? '']])), {
-    wi_accept: ['awaiting_acceptance', 'running', ''], wi_pause: ['paused', 'running', ''], wi_error: ['parked', 'waiting', 'engine: boom'],
+    wi_pause: ['paused', 'running', ''], wi_error: ['parked', 'waiting', 'engine: boom'],
     wi_answer: ['awaiting_answer', 'waiting', ''], wi_analyze: ['running', 'running', ''], wi_manual: ['running', 'running', ''],
     wi_manual_p: ['paused', 'running', ''], wi_sub: ['queued', 'queued', ''], wi_needs: ['awaiting_analysis', 'waiting', ''],
     wi_parked: ['parked', 'waiting', ''], wi_anadraft: ['analyzing', 'running', ''],

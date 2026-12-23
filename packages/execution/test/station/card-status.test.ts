@@ -25,12 +25,12 @@ test('a question wins over leave-waiting but a finished run wins over the questi
   assert.deepEqual([state(history(started()), {}, { hasQuestion: true }), state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), {}, { hasQuestion: true })?.status],
     [{ status: 'awaiting_answer', group: 'waiting' }, 'wrapping']);
 });
-test('a manual pause, rework exhaustion, acceptance and executing runs map from the ledger', () => {
+test('a manual pause, rework exhaustion, an old accept and executing runs map from the ledger', () => {
   assert.deepEqual([state(history(started(), ended(), parked('owner 暂停'))),
     state(history(started(), ended(), { kind: 'decision', action: 'rework', target: 'build', why: '测试没过' })),
-    state(history(started(), ended(), { kind: 'decision', action: 'accept', why: '等验收' })), state(history(started()))],
+    state(history(started(), ended(), { kind: 'decision', action: 'accept', why: '送验' })), state(history(started()))],
   [{ status: 'paused', group: 'running' }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数已用完：测试没过' },
-    { status: 'awaiting_acceptance', group: 'running' }, { status: 'running', group: 'running' }]);
+    { status: 'running', group: 'running' }, { status: 'running', group: 'running' }]);
 });
 test('a resumed run that starts a step again is running, not still parked', () => {
   const h = history(started(), ended(), parked('engine: exit 1'), { kind: 'run.resumed' }, started('sess_2'));

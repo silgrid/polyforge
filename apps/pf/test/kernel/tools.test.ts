@@ -30,6 +30,15 @@ test('run tools carry the actor, project and decision cursor on the station sock
   assert.equal(st.seen.length, 3);
 });
 
+test('a refused completion prints the station lines as they are', async t => {
+  const detail = '完成检查没过，缺 1 项\n- 缺 evidence:plan-light：最后一次跑在 3f2a91c，现在是 8c07d5e\n- 有 wrap_report';
+  const st = await fakeStation(() => ({ status: 409, body: JSON.stringify({ code: 'DAEMON-409', detail }) }));
+  t.after(() => st.close());
+  const r = await runPf(['run', 'decide', 'w', '--done', '--expect', 'a@2', '--why', 'ok', '--per-owner', 'reply:q1'], { ...butler, PF_DAEMON_SOCKET: st.sock });
+  assert.deepEqual(r, { code: 1, stdout: '', stderr: `pf: DAEMON-409: ${detail}\n` });
+  assert.deepEqual(JSON.parse(st.seen[0]!.body), { wi: 'w', action: 'done', why: 'ok', expect: { step: 'a', round: 2 }, perOwner: 'reply:q1' });
+});
+
 test('step plan and command lease use only the dispatch identity and report the actual exit', async t => {
   const st = await fakeStation(r => ({ body: JSON.parse(r.body).phase === 'begin' ? JSON.stringify({ id: 'e', cwd: dirname(st.sock), path: st.sock + '.log' }) : '{}' }));
   t.after(() => st.close());
