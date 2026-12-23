@@ -3,7 +3,7 @@ import { buildSync } from 'esbuild';
 
 test('inline settings use the displayed revision and clear secret drafts on success', async ({ page }) => {
   const bundle = buildSync({
-    write: false, bundle: true, jsx: 'automatic',
+    write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
     stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
       import { createRoot } from 'react-dom/client';
       import { HostEditor, HubEditor } from '../src/settings/config-editors.tsx';

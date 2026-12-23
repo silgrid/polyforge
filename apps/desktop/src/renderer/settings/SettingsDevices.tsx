@@ -38,7 +38,7 @@ type Failure = { message: string };
 /** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
-export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLElement>; connected: boolean; addressQr?: ReactNode }) {
+export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLDivElement>; connected: boolean; addressQr?: ReactNode }) {
   const [list, setList] = useState<DeviceList>();
   const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
