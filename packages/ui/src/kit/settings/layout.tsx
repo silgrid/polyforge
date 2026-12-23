@@ -7,8 +7,9 @@ import type { ReactNode } from 'react';
  * Styles are in apps/desktop/src/renderer/settings-view.css (.pf-set-*), on the client's theme tokens.
  */
 
-/** The control id a SettingRow gives its control: an Inline control inside the row uses it when it has no id of its own. */
-export const SettingControlId = createContext<string | undefined>(undefined);
+/** The ids a SettingRow gives its controls: its label's control id and its explanation id (for aria-describedby). */
+export type SettingRowContextValue = { controlId?: string; helpId?: string };
+export const SettingRowContext = createContext<SettingRowContextValue>({});
 
 /** The centered column a settings page writes in. */
 export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
@@ -51,21 +52,22 @@ export function SettingsSection({ title, help, actions, id, className, children 
 /**
  * A 「?」 trigger and its explanation. A click toggles the explanation, the pointer hovering shows it, and the open
  * state is held here rather than by `:focus`. The trigger sits outside the control's `<label>`, so the control's
- * readable name stays its label; `controlId` links the explanation to the control with aria-describedby, and
- * `controlRoot` links it to the controls inside that box (SettingRow's control column when no id is given).
+ * readable name stays its label; `controlId` links the explanation to the control with aria-describedby; without it,
+ * it links to the controls in the `.pf-set-row` it sits in (the row's control column).
  * The explanation is a top-layer popover, placed above the trigger when it fits and below otherwise, and kept inside
  * `.pf-settings-content` so the scrolling content cannot clip it or let it pass the screen edges.
  */
-export function HelpTip({ children, controlId, controlRoot, label, className }: {
+export function HelpTip({ children, controlId, label, className, id: providedId }: {
   children: ReactNode;
   controlId?: string;
-  /** The box whose controls receive the explanation's id when no `controlId` names one control. */
-  controlRoot?: { readonly current: HTMLElement | null };
+  /** The explanation's element id; SettingRow passes its help id so controls can list it in aria-describedby. */
+  id?: string;
   /** Accessible name of the trigger; the wording is 「说明：<text>」 when the explanation is a string. */
   label?: string;
   className?: string;
 }) {
-  const id = useId();
+  const autoId = useId();
+  const id = providedId ?? autoId;
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -77,9 +79,15 @@ export function HelpTip({ children, controlId, controlRoot, label, className }: 
   const name = label ?? (text === undefined ? '说明' : `说明：${text}`);
 
   useEffect(() => {
-    const controls = controlId ? [document.getElementById(controlId)].filter((node): node is HTMLElement => node !== null)
-      : controlRoot?.current ? [...controlRoot.current.querySelectorAll<HTMLElement>(
-        'input:not([type="hidden"]), select, textarea, button, a[href], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [role="slider"]')] : [];
+    const controls: HTMLElement[] = [];
+    if (controlId) {
+      const control = document.getElementById(controlId);
+      if (control) controls.push(control);
+    } else {
+      const right = trigger.current?.closest('.pf-set-row')?.querySelector<HTMLElement>('.pf-set-row-control');
+      if (right) controls.push(...right.querySelectorAll<HTMLElement>(
+        'input:not([type="hidden"]), select, textarea, button, a[href], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [role="slider"]'));
+    }
     if (!controls.length) return;
     const linked: HTMLElement[] = [];
     for (const control of controls) {
@@ -224,19 +232,19 @@ export function SettingRow({ label, help, htmlFor, controlId, error, children, c
 }) {
   const hasHelp = help !== undefined && help !== null && help !== false && help !== '';
   const autoId = useId();
+  const helpId = useId();
   const labelFor = htmlFor ?? (controlId ? undefined : autoId);
-  const controlRef = useRef<HTMLDivElement>(null);
   return <div className={className ? `pf-set-row ${className}` : 'pf-set-row'}>
     <div className="pf-set-row-label">
       {labelFor ? <label htmlFor={labelFor} onMouseDown={event => event.preventDefault()}>{label}</label> : <span>{label}</span>}
-      {hasHelp && <HelpTip controlId={controlId ?? htmlFor} controlRoot={controlId || htmlFor ? undefined : controlRef}>{help}</HelpTip>}
+      {hasHelp && <HelpTip id={helpId} controlId={controlId ?? htmlFor}>{help}</HelpTip>}
     </div>
-    <SettingControlId.Provider value={labelFor}>
-      <div className="pf-set-row-control" ref={controlRef}>
+    <SettingRowContext.Provider value={{ controlId: labelFor, helpId: hasHelp ? helpId : undefined }}>
+      <div className="pf-set-row-control">
         {children}
         {error && <span className="pf-set-row-error" role="alert">{error}</span>}
       </div>
-    </SettingControlId.Provider>
+    </SettingRowContext.Provider>
   </div>;
 }
 
