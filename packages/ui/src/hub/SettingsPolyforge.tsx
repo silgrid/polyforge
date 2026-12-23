@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import { hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
@@ -7,7 +7,8 @@ import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlin
 import type {
   SettingsCell, SettingsHostTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
 } from '../kit/settings/types.ts';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
+import { Button, Empty, failureDetail, Icon, PageHead, PageTabs, useDetailLevel } from '@polyforge/ui/kit/components';
+import { PageBody, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
 import { HubProjects, ProjectsView, SettingsProjects } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
@@ -182,14 +183,14 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
       }}>刷新</Button>} />
     {!connected && <p className="pf-settings-muted" role="status">未连接主机</p>}
   </>;
-  if (empty) return <>
+  if (empty) return <PageBody>
     {head}
     <AihubEmpty connected={connected} addBlocked={reason} onAdd={phone ? undefined : () => setAdding(true)} />
     {(adding || menu === 'add-cell') && <span key={adding ? 'adding' : 'menu'}>{cellAdd(true)}</span>}
-  </>;
-  return <>
+  </PageBody>;
+  return <PageBody>
     {!level.detail && head}
-    {!phone && reason && <Help>{reason}</Help>}
+    {!phone && reason && <p className="pf-settings-muted" role="note">{reason}</p>}
     {!level.detail && added && <p className="pf-settings-muted" role="status">已添加 AIHub {added}。</p>}
     <div className={phone ? 'pf-settings-split' : undefined}>
       {phone && <div hidden={level.detail}>
@@ -222,7 +223,7 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
             workflow: merged.target.workflow }} />
         : merged && profile && tab === 'users' ? <SettingsUsers props={props} target={merged.target} only={profile} />
         : builtinSelected
-        ? <BuiltinDetails state={builtinState}
+        ? <BuiltinDetails state={builtinState} projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size}
           config={defaultCell?.identity === 'builtin' && <CellConfig cell={defaultCell}
             readOnly={builtinWritable ? undefined : readOnlyReason(connected, defaultCell)}
             onSave={builtinWritable ? onSetCellLimit : undefined} host={props} />} />
@@ -245,7 +246,7 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
         </>}
       </section>
     </div>
-  </>;
+  </PageBody>;
 }
 
 /** An AIHub's title over its details (and a phone's head a level deeper). */
@@ -353,36 +354,39 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rot
   // A phone offers no way to 工作空间, a page it does not list.
   const phone = usePhone();
   const mappings = cellMappings(index, cell.id);
+  const projectCount = mappings ? new Set([...mappings.values()].flat()).size : undefined;
   // pf's directories for this Cell and the ones the workspace index maps to it, once each.
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
   const name = cellTitle(cell);
   return <>
     <PageHead object title={name} badge={{ label: <>{cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</>,
       tone: cell.state ? stateTones[cell.state] : undefined }} description={cell.description} />
-    <Section title="连接" scope="host">
-      {move ? <MoveServer cell={cell} run={move.run} /> : <Row label="AIHub 地址"><code>{cell.server ?? '未提供'}</code></Row>}
-      <Row label="机器 ID"><code>{cell.machineId ?? '未知'}</code></Row>
-      <Row label="最近心跳">{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</Row>
-      <Row label="工单执行" help={executionHelp(cell)}>{executionText(cell)}
+    <SettingsSection title="连接">
+      {move ? <MoveServer cell={cell} run={move.run} /> : <SettingRow label="AIHub 地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code></SettingRow>}
+      <SettingRow label="机器 ID"><code className="pf-set-mono">{cell.machineId ?? '未知'}</code></SettingRow>
+      <SettingRow label="最近心跳"><span className="pf-set-value">{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</span></SettingRow>
+      <SettingRow label="已映射项目"><span className="pf-set-value">{projectCount === undefined ? '未知' : `${projectCount} 个`}</span></SettingRow>
+      <SettingRow label="工单执行" help={executionHelp(cell)}>
+        <span className="pf-set-value">{executionText(cell)}</span>
         {!phone && cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
-          <Button size="small" onClick={() => navigate('workspaces', { section: 'bindings' })}>去工作空间映射 ›</Button>}</Row>
-      <Row label="有效并发上限">{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</Row>
-      {cell.configPath && <Row label="配置文件"><code className="pf-settings-path">{cell.configPath}</code></Row>}
+          <Button size="small" onClick={() => navigate('workspaces', { section: 'bindings' })}>去工作空间映射 ›</Button>}</SettingRow>
+      <SettingRow label="有效并发上限"><span className="pf-set-value">{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</span></SettingRow>
+      {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono">{cell.configPath}</code></SettingRow>}
       {rotate && <RotateKey cell={cell} run={rotate.run} />}
-    </Section>
+    </SettingsSection>
     {versionSection?.({ server: cell.server, admin })}
     <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} host={host} />
     {butler?.({ cell: cell.id })}
-    <Section title="工作空间映射">
+    <SettingsSection title="工作空间映射">
       {paths?.length ? paths.map(path => {
         const projects = mappings?.get(path);
         const registered = index?.workspaces.find(workspace => workspace.path === path);
-        return <Row key={path} label={registered?.name ?? path}>
-          <span className="pf-settings-grow">{projects?.length ? projects.join('、') : projects ? '未配置项目' : '未知'}</span>
+        return <SettingRow key={path} label={registered?.name ?? path}>
+          <span className="pf-set-value">{projects?.length ? projects.join('、') : projects ? '未配置项目' : '未知'}</span>
           {registered && !phone && <Button size="small" onClick={() => navigate('workspaces', { workspace: path, section: 'bindings' })}>编辑 ›</Button>}
-        </Row>;
-      }) : <Empty>{paths ? '暂无工作空间' : '工作空间未知'}</Empty>}
-    </Section>
+        </SettingRow>;
+      }) : <SettingBlock><Empty>{paths ? '暂无工作空间' : '工作空间未知'}</Empty></SettingBlock>}
+    </SettingsSection>
     {remove && <RemoveCell cell={cell} run={remove.run} onRemoved={remove.onRemoved} />}
   </>;
 }
@@ -410,15 +414,25 @@ function CellConfig({ cell, readOnly, onSave, host }: {
     return { ...field, current, save };
   });
   const unreported = limit === undefined && timeouts.every(field => field.current === undefined);
-  return <Section title="运行参数" scope="host" className="pf-settings-cell-config" id="config">
-    {readOnly ? <Help>{readOnly}</Help> : unreported && <Help>主机未报告这些设置。</Help>}
-    <InlineField label="并发上限" value={limit === undefined ? '' : String(limit)} placeholder="未知" inputMode="numeric"
-      description={limit === undefined ? '主机未报告此设置。' : '0 表示沿用主机上限。'} onSave={saveLimit}
-      validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : '并发上限须为非负整数。'} />
-    {timeouts.map(({ key, label, hint, current, save }) => <InlineField key={key} label={label} mono
-      value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
-      description={current === undefined ? '主机未报告此设置。' : `主机所有 AIHub 共用。${hint}`} onSave={save} validate={value => timeoutProblem(key, value)} />)}
-  </Section>;
+  return <SettingsSection title="运行参数" className="pf-settings-cell-config" id="config">
+    {(readOnly || unreported) && <SettingBlock>
+      <p className="pf-settings-muted" role="note">{readOnly ?? '主机未报告这些设置。'}</p>
+    </SettingBlock>}
+    <SettingRow label="并发上限" htmlFor="cell-limit" help={limit === undefined ? undefined : '0 表示沿用主机上限。'}>
+      <InlineField layout="bare" label="并发上限" value={limit === undefined ? '' : String(limit)} placeholder="未知" inputMode="numeric"
+        onSave={saveLimit}
+        validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : '并发上限须为非负整数。'} />
+    </SettingRow>
+    {!unreported && limit === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
+    {timeouts.map(({ key, label, hint, current, save }) => <Fragment key={key}>
+      <SettingRow label={label} htmlFor={`cell-${key}`} help={current === undefined ? undefined : `主机所有 AIHub 共用。${hint}`}>
+        <InlineField layout="bare" label={label} mono
+          value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
+          onSave={save} validate={value => timeoutProblem(key, value)} />
+      </SettingRow>
+      {!unreported && current === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
+    </Fragment>)}
+  </SettingsSection>;
 }
 
 const timeoutFields = [
@@ -440,14 +454,14 @@ function sameDuration(next: string | null, current: string | null) {
 function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: SettingsViewProps['onRemoveCell']; onRemoved: () => void }) {
   const confirm = useConfirmAction();
   const result = `已移除 AIHub ${cell.id}，本机历史保留。`;
-  return <DangerZone>
-    <Row label="移除此连接" help="停止并删除此连接及映射，本机历史保留。">
-      <Button size="small" disabled={!run} onClick={() => confirm.ask(true)}>移除 AIHub</Button>
-    </Row>
+  return <SettingsSection title="危险操作">
+    <SettingRow label="移除此连接" controlId="cell-remove" help="停止并删除此连接及映射，本机历史保留。">
+      <Button id="cell-remove" size="small" disabled={!run} onClick={() => confirm.ask(true)}>移除 AIHub</Button>
+    </SettingRow>
     {run && <ConfirmActionDialog action={confirm} title={`移除 AIHub ${cell.id}？`} confirmLabel="移除" result={result}
       onConfirm={() => run({ id: cell.id })} done={onRemoved}
       points={['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留。', '有工单或任务时会被拒绝，不做更改。']} />}
-  </DangerZone>;
+  </SettingsSection>;
 }
 
 const moveText: Record<SettingsServerStatus, string> = {
@@ -464,29 +478,32 @@ function MoveServer({ cell, run }: { cell: SettingsCell; run: SettingsViewProps[
   const [detail, setDetail] = useState('');
   if (!editing) {
     return <>
-      <Row label="AIHub 地址"><code>{cell.server ?? '未提供'}</code>
-        <Button size="small" disabled={!run} onClick={() => { setMoved(undefined); setDetail(''); setEditing(true); }}>修改</Button></Row>
-      {moved && <p className="pf-settings-muted" role="status">{moveText[moved]}</p>}
+      <SettingRow label="AIHub 地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code>
+        <Button size="small" disabled={!run} onClick={() => { setMoved(undefined); setDetail(''); setEditing(true); }}>修改</Button></SettingRow>
+      {moved && <SettingBlock><p className="pf-settings-muted" role="status">{moveText[moved]}</p></SettingBlock>}
     </>;
   }
-  return <div className="pf-settings-move" data-settings-target="server">
-    <InlineField label="AIHub 地址" value={cell.server ?? ''} mono inputMode="url" autoFocus placeholder="https://hub.example.com"
-      description="须是同一 AIHub、同一用户；有工单时等空闲后切换。"
-      validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'}
-      onSave={run && (async server => {
-        setDetail('');
-        try {
-          const status = (await run({ id: cell.id, server })).status;
-          setMoved(status);
-          setEditing(false);
-        } catch (failure) {
-          setDetail(failureDetail(failure));
-          throw failure;
-        }
-      })} />
-    <Button size="small" onClick={() => { setDetail(''); setEditing(false); }}>取消</Button>
-    {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details>}
-  </div>;
+  return <>
+    <SettingRow label="AIHub 地址" htmlFor="cell-server" help="须是同一 AIHub、同一用户；有工单时等空闲后切换。">
+      <div className="pf-settings-move" data-settings-target="server">
+        <InlineField layout="bare" label="AIHub 地址" value={cell.server ?? ''} mono inputMode="url" autoFocus placeholder="https://hub.example.com"
+          validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'}
+          onSave={run && (async server => {
+            setDetail('');
+            try {
+              const status = (await run({ id: cell.id, server })).status;
+              setMoved(status);
+              setEditing(false);
+            } catch (failure) {
+              setDetail(failureDetail(failure));
+              throw failure;
+            }
+          })} />
+        <Button size="small" onClick={() => { setDetail(''); setEditing(false); }}>取消</Button>
+      </div>
+    </SettingRow>
+    {detail && <SettingBlock><details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details></SettingBlock>}
+  </>;
 }
 
 const rotateText: Record<SettingsRotateStatus, string> = {
@@ -508,23 +525,27 @@ function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['
     const box = event.currentTarget;
     if (!box.contains(event.relatedTarget)) setTimeout(() => { if (!box.contains(document.activeElement)) clear(); });
   }
-  return <div className="pf-settings-rotate" data-settings-target="key" onChange={clear} onBlur={leave}
-    onKeyDownCapture={event => { if (event.key === 'Escape') clear(); }}
-    onClick={event => { if (event.target instanceof Element && event.target.closest('button')) clear(); }}>
-    <InlineSecret label="AIHub 密钥" configured description="须属同一用户；AIHub 校验后替换旧密钥。"
-      validate={apiKey => apiKey && apiKey.length <= 512 && !/\s/.test(apiKey) ? undefined : '请输入新的 AIHub 密钥。'}
-      onSave={run && (async apiKey => {
-        setRotated(undefined);
-        clear();
-        try { setRotated(await run({ id: cell.id, apiKey })); }
-        catch (failure) {
-          setDetail(failureDetail(failure));
-          throw failure;
-        }
-      })} />
-    {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details>}
-    {rotated && <p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p>}
-  </div>;
+  return <>
+    <SettingRow label="AIHub 密钥" htmlFor="cell-key" help="须属同一用户；AIHub 校验后替换旧密钥。">
+      <div className="pf-settings-rotate" data-settings-target="key" onChange={clear} onBlur={leave}
+        onKeyDownCapture={event => { if (event.key === 'Escape') clear(); }}
+        onClick={event => { if (event.target instanceof Element && event.target.closest('button')) clear(); }}>
+        <InlineSecret layout="bare" label="AIHub 密钥" configured
+          validate={apiKey => apiKey && apiKey.length <= 512 && !/\s/.test(apiKey) ? undefined : '请输入新的 AIHub 密钥。'}
+          onSave={run && (async apiKey => {
+            setRotated(undefined);
+            clear();
+            try { setRotated(await run({ id: cell.id, apiKey })); }
+            catch (failure) {
+              setDetail(failureDetail(failure));
+              throw failure;
+            }
+          })} />
+        {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary onMouseDown={event => event.preventDefault()}>详情</summary><pre>{detail}</pre></details>}
+      </div>
+    </SettingRow>
+    {rotated && <SettingBlock><p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p></SettingBlock>}
+  </>;
 }
 
 const goDuration = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;

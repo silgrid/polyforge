@@ -11,8 +11,9 @@ import { aihubName, builtinBadge, cellName, suggestedProject } from '@polyforge/
 import { InitResults, takenText } from './WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from '@polyforge/ui/kit/components';
-import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
+import { Button, Empty, failureDetail, Icon, PageHead, PageTabs, ReadState, SectionHead, StatusBadge, useDetailLevel,
   usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
+import { HelpTip, PageBody, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 import './aihub-intro.css';
 import { connectionLost, usePhone } from '@polyforge/ui/kit/browser';
@@ -78,8 +79,8 @@ export function WorkspacesTab({ props, selected, onSelect, navigate, section, cr
   // On a phone the workspaces are a list; the one picked shows a level deeper under its name (ui.tsx useDetailLevel).
   const level = useDetailLevel(shown === 'unregistered' ? unregisteredTitle : listed.find(item => item.path === shown)?.name);
   const phone = usePhone();
-  return <>
-    {!level.detail && <PageHead title="工作空间" description="此主机的工作空间，及其映射的 AIHub · 项目。" actions={props.onRefreshWorkspaces &&
+  return <PageBody>
+    {!level.detail && <PageHead title="工作空间" actions={props.onRefreshWorkspaces &&
       <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />}
     <div className={phone ? 'pf-settings-split' : undefined}>
       {phone && <WorkspaceNav props={props} selected={shown} hidden={level.detail} onSelect={selection => { onSelect(selection); level.open(); }} />}
@@ -90,7 +91,7 @@ export function WorkspacesTab({ props, selected, onSelect, navigate, section, cr
             onDeleted={() => { onSelect(undefined); level.close(); }} />}
       </section>
     </div>
-  </>;
+  </PageBody>;
 }
 
 /** The list: the enabled workspaces, 「＋ 添加工作空间」, then 「已停用」 and the unregistered mappings, each apart. */
@@ -151,39 +152,41 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, cre
       description={`主机位置：${workspace.path}`} />
     <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'basics'}>
-    <Section title="基本信息" scope="host" className="pf-settings-workspace-basics">
-      <div data-settings-target="name">
-        <InlineField label="名称" value={workspace.name} maxLength={64} validate={nameProblem} description="只改显示的名称，目录不变。"
-          onSave={onRenameWorkspace && (name => onRenameWorkspace(workspace.path, name))} />
-      </div>
-      <div data-settings-target="enabled">
-        <InlineSwitch label="启用" checked={!workspace.disabled}
-          description={workspace.disabled ? '已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}
-          onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
-      </div>
-    </Section>
+    <SettingsSection title="基本信息" className="pf-settings-workspace-basics">
+      <SettingRow label="名称" htmlFor="workspace-name" help="只改显示的名称，目录不变。">
+        <span data-settings-target="name">
+          <InlineField layout="bare" label="名称" value={workspace.name} maxLength={64} validate={nameProblem}
+            onSave={onRenameWorkspace && (name => onRenameWorkspace(workspace.path, name))} />
+        </span>
+      </SettingRow>
+      <SettingRow label="启用" htmlFor="workspace-enabled" help={workspace.disabled ? '已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}>
+        <span data-settings-target="enabled">
+          <InlineSwitch layout="bare" label="启用" checked={!workspace.disabled}
+            onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
+        </span>
+      </SettingRow>
+    </SettingsSection>
     </div>
     <div role="tabpanel" hidden={tab !== 'bindings'}>
-    <Section id="bindings" title="项目绑定" scope="host">
-      {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}
-      {cells.length ? <>
-        <Help>勾选即保存；一个项目在同一 AIHub 只能绑一个工作空间。</Help>
-        {cells.map(cell => <CellBinding key={cell.profile} props={props} index={index} workspace={workspace} cell={cell}
+    <SettingsSection id="bindings" title="项目绑定" help="勾选即保存；一个项目在同一 AIHub 只能绑一个工作空间。">
+      {index.unavailable && <SettingBlock>
+        <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>
+      </SettingBlock>}
+      {cells.length ? cells.map(cell => <CellBinding key={cell.profile} props={props} index={index} workspace={workspace} cell={cell}
           builtin={cell.builtin} readOnly={Boolean(index.unavailable || cell.unreadable)} createProject={createProject}
-          onOpenProject={name => navigate('projects', { cell: cell.profile, project: name })} />)}
-      </> : <>
+          onOpenProject={name => navigate('projects', { cell: cell.profile, project: name })} />) : <SettingBlock>
         <Empty>暂无可用的 AIHub。</Empty>
         <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>
-      </>}
-    </Section>
+      </SettingBlock>}
+    </SettingsSection>
     </div>
     <div role="tabpanel" hidden={tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
-    {props.onDeregisterWorkspace && <Section title="注销">
-      <Row label="注销工作空间" help="移除登记和项目映射；目录和文件保留，会话变为只读历史。">
-        <Button size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
-      </Row>
-    </Section>}
+    {props.onDeregisterWorkspace && <SettingsSection title="注销">
+      <SettingRow label="注销工作空间" controlId="workspace-deregister" help="移除登记和项目映射；目录和文件保留，会话变为只读历史。">
+        <Button id="workspace-deregister" size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
+      </SettingRow>
+    </SettingsSection>}
     </div>
     {removing && props.onDeregisterWorkspace && <DeregisterWorkspace workspace={workspace} deregister={props.onDeregisterWorkspace}
       onClose={() => setRemoving(false)} onRemoved={() => { setRemoving(false); onDeleted?.(); }} />}
@@ -213,17 +216,17 @@ function Maintenance({ props, workspace }: { props: WorkspacesPageProps; workspa
     }
     setRunning(undefined);
   }
-  return <Section title="维护" id="maintenance">
-    <Row label="重新初始化" help="重建工作空间说明。">
-      <Button size="small" disabled={!onInitWorkspace || running !== undefined} onClick={() => void run()}>
+  return <SettingsSection title="维护" id="maintenance">
+    <SettingRow label="重新初始化" controlId="workspace-reinit" help="重建工作空间说明。">
+      <Button id="workspace-reinit" size="small" disabled={!onInitWorkspace || running !== undefined} onClick={() => void run()}>
         {running !== undefined ? `正在初始化（${running + 1}/${profiles.length}）…` : '重新初始化'}</Button>
-    </Row>
-    {results && results.length > 0 && <InitResults results={results} cells={props.workspaces?.cells}
+    </SettingRow>
+    {results && results.length > 0 && <SettingBlock><InitResults results={results} cells={props.workspaces?.cells}
       onRetry={running === undefined && onInitWorkspace ? async at => {
         const result = await init(results[at].profile);
         setResults(current => current?.map((item, i) => i === at ? result : item));
-      } : undefined} />}
-  </Section>;
+      } : undefined} /></SettingBlock>}
+  </SettingsSection>;
 }
 
 const reasonText = {
@@ -350,7 +353,7 @@ function CellBinding({ props, index, workspace, cell, builtin, readOnly, createP
   });
   const name = cellName(cell);
   const badge = builtin ? builtinBadge(builtin) : cell.state === 'degraded' ? { text: '降级', tone: 'amber' as const } : undefined;
-  return <section className="pf-settings-card pf-settings-binding" aria-label={name} data-builtin-down={down ? true : undefined}>
+  return <section className="pf-set-block pf-settings-binding" aria-label={name} data-builtin-down={down ? true : undefined}>
     <h4 className="pf-settings-binding-head">{name}{badge && <StatusBadge label={badge.text} tone={badge.tone} />}</h4>
     {cell.unreadable && <p className="pf-settings-error" role="note">无法读取此 AIHub 的配置，暂不能保存项目。</p>}
     {down ? <>
@@ -363,16 +366,18 @@ function CellBinding({ props, index, workspace, cell, builtin, readOnly, createP
       : <>
         {'error' in candidates ? <ErrorDetail className="pf-settings-muted" role="status" detail={candidates.error}>无法读取项目列表，请手动填写。</ErrorDetail>
           : <p className="pf-settings-muted">{'reason' in candidates ? reasonText[candidates.reason] : ''}</p>}
-        <InlineField key={typedKey} label="项目名（逗号或空格分隔）" value={bound.join(', ')} mono placeholder="例如 polyforge, sandbox"
-          description="清空并按 Enter 会解除此 AIHub 的映射。" validate={typedProblem}
-          onSave={readOnly || !onBindWorkspace ? undefined : text => save([...new Set(typedNames(text))])} />
+        <SettingRow label="项目名（逗号或空格分隔）" htmlFor={`workspace-projects-${cell.profile}`} help="清空并按 Enter 会解除此 AIHub 的映射。">
+          <InlineField key={typedKey} layout="bare" label="项目名（逗号或空格分隔）" value={bound.join(', ')} mono placeholder="例如 polyforge, sandbox"
+            validate={typedProblem}
+            onSave={readOnly || !onBindWorkspace ? undefined : text => save([...new Set(typedNames(text))])} />
+        </SettingRow>
       </>}
     {builtin && !down && candidates && !readOnly && onBindWorkspace && createProject && <CreateAndBind workspace={workspace}
       taken={new Set([...listed?.map(item => item.name) ?? [], ...bound, ...taken.keys()])} action={creating} done={created}
       onCreate={async name => { await creating.run(() => createAndBind(name)); }} />}
     {conflict && <div className="pf-settings-conflict" role="group" aria-label="绑定冲突">
       <Button size="small" disabled={releasing.pending} onClick={releaseAll}>{releasing.pending ? '正在解绑并绑定…' : `从 ${places} 解绑后绑到这里`}</Button>
-      <Help>先在 {places} 解除，再绑到这里；中途失败可直接重试。</Help>
+      <HelpTip>{`先在 ${places} 解除，再绑到这里；中途失败可直接重试。`}</HelpTip>
       {releasing.error && <ErrorDetail className="pf-settings-error" detail={releasing.detail}>{releasing.error}</ErrorDetail>}
     </div>}
     {init && <InitBlock path={workspace.path} props={props} result={init} onRetried={result => setInit(result.ok ? undefined : result)} />}
@@ -400,8 +405,8 @@ function CreateAndBind({ workspace, taken, action, done, onCreate }: {
         await onCreate(name);
         // The refusal shows below the form's button; the form closes either way (the name is kept in the sentence).
       }}>
-      <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project" validate={newProjectProblem} />
-      <Help>在内置 AIHub 新建这个项目（你是维护者）并绑定到这里。</Help>
+      <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project" validate={newProjectProblem}
+        description={<HelpTip>在内置 AIHub 新建这个项目（你是维护者）并绑定到这里。</HelpTip>} />
     </InlineAdd>
     {action.error ? <ErrorDetail className="pf-settings-error" role="alert" detail={action.detail}>{action.error}</ErrorDetail>
       : done && <p className="pf-settings-muted" role="status">{done}</p>}
@@ -469,11 +474,15 @@ export function UnregisteredMappings({ props }: { props: WorkspacesPageProps }) 
   const pending = new Map<string, Mapping[]>();
   for (const { path, ...binding } of props.workspaces?.unregistered ?? []) pending.set(path, [...pending.get(path) ?? [], binding]);
   return <>
-    <PageHead object title={unregisteredTitle} description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
-    {pending.size ? [...pending].map(([path, bindings]) => <Section key={path} title={path} className="pf-settings-unregistered">
-      <Help>{bindings.map(binding => `${aihubName(props.workspaces?.cells, binding.profile)}·${binding.projects.join(', ') || '无项目'}`).join('；')}</Help>
-      {props.onChooseWorkspacePath && <Button size="small" onClick={() => props.onChooseWorkspacePath?.(path)}>登记此目录</Button>}
-    </Section>) : <Empty>暂无未登记的映射</Empty>}
+    <PageHead object title={unregisteredTitle} />
+    {pending.size ? [...pending].map(([path, bindings]) => <SettingsSection key={path} title={path} className="pf-settings-unregistered">
+      <SettingRow label="映射"><span className="pf-set-value">
+        {bindings.map(binding => `${aihubName(props.workspaces?.cells, binding.profile)}·${binding.projects.join(', ') || '无项目'}`).join('；')}
+      </span></SettingRow>
+      {props.onChooseWorkspacePath && <SettingRow label="登记此目录">
+        <Button size="small" onClick={() => props.onChooseWorkspacePath?.(path)}>登记此目录</Button>
+      </SettingRow>}
+    </SettingsSection>) : <Empty>暂无未登记的映射</Empty>}
   </>;
 }
 

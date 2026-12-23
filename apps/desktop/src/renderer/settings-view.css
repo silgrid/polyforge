@@ -178,12 +178,13 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
 /* A part of a section under its own small title (提交身份's 默认身份 and 按远程地址, 手机's 已添加的手机). */
-.pf-settings-subhead { margin: 16px 0 4px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
+.pf-settings-subhead { margin: 16px 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 /* The two boxes (rule 6): a card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
 .pf-settings-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .pf-settings-panel { padding: 10px 12px; border-radius: 8px; background: var(--sub); }
 .pf-settings-theme-options { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 14px; padding: 0 0 8px; min-width: 0; border: 0; }
-.pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0; }
+.pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0;
+  font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings-theme-options > .pf-inline-error { flex: 1 0 100%; }
 /* Four swatches share a row, a phone's too: a quarter of the row less its share of the three gaps. The column may be
    narrower than the swatch's content-sized minimum (its aspect ratio over its content's height): on a phone the swatch
@@ -561,7 +562,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
 .pf-settings .pf-set-row + .pf-set-row,
 .pf-settings .pf-set-row + .pf-set-block,
-.pf-settings .pf-set-block + .pf-set-row {
+.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-row,
+.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-block,
+.pf-settings .pf-settings-pi-authorizations + .pf-set-block,
+.pf-settings .pf-set-block + .pf-settings-pi-authorization > .pf-set-row,
+.pf-settings .pf-settings-pi-authorization + .pf-settings-pi-authorization > .pf-set-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 .pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) { gap: 0; padding: 0; }
@@ -613,6 +618,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-number { width: 84px; text-align: right; }
 .pf-settings .pf-set-row-control .pf-inline-input { width: 260px; max-width: 100%; }
 .pf-settings .pf-set-row-control .pf-inline-select { width: 260px; max-width: 100%; }
+.pf-settings .pf-set-row-control .pf-inline[data-readonly] :is(.pf-inline-input, .pf-inline-select) {
+  width: auto;
+  padding-right: 0;
+  text-align: right;
+}
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-input,
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
 .pf-settings .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 84px; text-align: right; }
@@ -711,7 +721,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 .pf-settings .pf-set-advanced[open] > summary::after { transform: rotate(90deg); }
-.pf-settings .pf-set-advanced-title { font-weight: var(--pf-ui-medium, 600); }
+.pf-settings .pf-set-advanced-title { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
 .pf-settings .pf-set-advanced-changed { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .pf-settings[data-phone] .pf-set-page { max-width: none; }
@@ -721,6 +731,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
 .pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
+.pf-settings[data-phone] .pf-settings-harness-detail > [role='tabpanel'] + [role='tabpanel'] { margin-top: 26px; }
 .pf-settings[data-phone] .pf-set-link { min-height: 44px; }
 .pf-settings[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }
 

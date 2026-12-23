@@ -60,12 +60,13 @@ test('the selected hub lists key metadata, revokes by id and changes the primary
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
   await settings(page).getByText('主主机', { exact: true }).click();
-  await expect(settings(page).locator('p', { hasText: '当前主主机：' })).toHaveText('当前主主机：station-a（本机 · build-box）');
-  await expect(settings(page).getByText('station-a（本机 · build-box）', { exact: true })).toBeVisible();
+  const current = settings(page).locator('.pf-set-row').filter({ hasText: '当前主主机' });
+  await expect(current).toContainText('station-a（本机 · build-box）');
+  await expect(settings(page).locator('.pf-set-row').filter({ hasText: /^station-a（本机 · build-box）$/ })).toBeVisible();
   await expect(settings(page).getByText('station-b', { exact: true })).toBeVisible();
   await settings(page).getByRole('button', { name: '将 station-b 设为主主机' }).click();
-  await expect(settings(page).locator('p', { hasText: '当前主主机：' })).toHaveText('当前主主机：station-b');
-  await expect(settings(page).getByText('station-b', { exact: true })).toHaveCount(1);
+  await expect(current).toContainText('station-b');
+  await expect(settings(page).getByRole('button', { name: '将 station-b 设为主主机' })).toHaveCount(0);
   await aihubTab(page, '用户').click();
   await settings(page).getByText('API 密钥', { exact: true }).click();
   const revoke = settings(page).getByRole('button', { name: '吊销 key-fixture' });
