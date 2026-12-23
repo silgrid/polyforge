@@ -110,6 +110,24 @@ test('exact workspace exports resolve to their tracked files without granting ac
   ]);
 });
 
+test('model subpath exports open only the declared model index', t => {
+  const { run } = repo(t, {
+    'packages/execution/package.json': JSON.stringify({ name: '@polyforge/execution', exports: {
+      '.': './src/index.ts', './model': './src/model/index.ts', './secret': './src/model/other.ts',
+    } }),
+    'packages/execution/src/index.ts': 'export const entry = 1;',
+    'packages/execution/src/model/index.ts': 'export const model = 1;',
+    'packages/execution/src/model/other.ts': 'export const other = 1;',
+    'packages/ui/src/execution/allowed.ts': `import '@polyforge/execution/model'; export const allowed = 1;`,
+    'packages/ui/src/execution/other.ts': `import '@polyforge/execution/secret'; export const other = 1;`,
+    'packages/ui/src/workflow/disallowed.ts': `import '@polyforge/execution/model'; export const disallowed = 1;`,
+  });
+  const rows = run(lint, '--list');
+  assert.doesNotMatch(rows, /execution\/allowed\.ts/);
+  assert.match(rows, /deep\tpackages\/ui\/src\/execution\/other\.ts\tpackages\/execution\/src\/model\/other\.ts/);
+  assert.match(rows, /edge\tui-workflow\tpackages\/ui\/src\/workflow\/disallowed\.ts\texecution\tpackages\/execution\/src\/model\/index\.ts/);
+});
+
 test('desktop consumes UI through explicit workspace indexes only', t => {
   const { run } = repo(t, {
     'packages/ui/package.json': JSON.stringify({ name: '@polyforge/ui', exports: {
