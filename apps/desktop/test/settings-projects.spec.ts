@@ -25,10 +25,10 @@ async function pickProject(page: Page, name: string, profile = 'default') {
 const memberList = (page: Page) => detail(page).getByRole('list', { name: '成员列表', exact: true });
 const member = (page: Page, name: string) => memberList(page).getByRole('listitem', { name, exact: true });
 const roleSelect = (page: Page, name: string) => member(page, name).getByRole('combobox', { name: `${name} 的角色`, exact: true });
-const membersSection = (page: Page) => detail(page).getByRole('region', { name: /^成员（\d+）$/ });
-const reposSection = (page: Page) => detail(page).getByRole('region', { name: /^仓库（\d+）$/ });
+const membersSection = (page: Page) => detail(page).getByRole('region', { name: /^成员（\d+）/ });
+const reposSection = (page: Page) => detail(page).getByRole('region', { name: /^仓库（\d+）/ });
 /** A section's one help line (ui.tsx Help): a note under its head. */
-const sectionNote = (section: Locator) => section.locator('.pf-settings-help');
+const sectionNote = (section: Locator) => section.locator('.pf-set-tip-button').first();
 const repoList = (page: Page) => reposSection(page).getByRole('list', { name: '仓库列表', exact: true });
 const repo = (page: Page, name: string) => repoList(page).getByRole('listitem', { name, exact: true });
 const repoUrl = (page: Page, name: string) => repo(page, name).getByRole('textbox', { name: `${name} 的地址`, exact: true });
@@ -110,14 +110,14 @@ test('lists each AIHub\'s projects under its AIHub in the menu and shows a proje
   await expect(member(page, '张三')).toContainText('usr_me · 人');
   await expect(member(page, 'build-bot')).toContainText('usr_bot · 机器');
   await expectRole(roleSelect(page, '李四'), '可写');
-  await expect(detail(page).getByText('成员变动最多两分钟后同步到团队消息的联系人。')).toBeVisible();
+  await expect(sectionNote(membersSection(page))).toHaveAccessibleName('说明：成员变动最多两分钟后同步到团队消息的联系人。');
 });
 
 test('a plain member reads the member list only: no role menus, no remove, no add', async ({ page }) => {
   await openProjects(page);
   await projectRow(page, 'workbench').click();
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
-  await expect(sectionNote(membersSection(page))).toHaveText('你是「可写」成员，只能查看成员。');
+  await expect(sectionNote(membersSection(page))).toHaveAccessibleName('说明：你是「可写」成员，只能查看成员。');
   await expect(member(page, '王五').locator('.pf-settings-badge')).toHaveText('维护者');
   await expect(member(page, '赵六').locator('.pf-settings-badge')).toHaveText('只读');
   await expect(memberList(page).getByRole('combobox')).toHaveCount(0);
@@ -331,7 +331,7 @@ for (const width of [1280, 390]) {
       repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干代码' }] } });
     await refresh(page);
     await expect(repoNote(page, 'polyforge')).toHaveValue('主干代码');
-    await expect(sectionNote(reposSection(page))).toHaveText('认领工单时用主机自己的 git 凭据克隆这些仓库。');
+    await expect(sectionNote(reposSection(page))).toHaveAccessibleName('说明：认领工单时用主机自己的 git 凭据克隆这些仓库，克隆到工单目录下的 repos/<仓库名>。');
     await expect(repoUrl(page, 'polyforge')).toBeEditable();
     await expect(reposSection(page).getByRole('button', { name: '添加仓库', exact: true })).toBeVisible();
 
@@ -383,7 +383,7 @@ test('a plain member reads the repos and their descriptions only; a name or addr
     repos: [{ name: 'workbench', url: 'git@git.example.test:team/workbench.git', description: '团队工作台' }] } });
   await projectRow(page, 'workbench').click();
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
-  await expect(sectionNote(reposSection(page))).toHaveText('你是「可写」成员，只能查看仓库。');
+  await expect(sectionNote(reposSection(page))).toHaveAccessibleName('说明：你是「可写」成员，只能查看仓库。');
   await expect(repo(page, 'workbench')).toContainText('git@git.example.test:team/workbench.git');
   await expect(repo(page, 'workbench')).toContainText('团队工作台');
   await expect(repoList(page).getByRole('textbox')).toHaveCount(0);
@@ -395,7 +395,7 @@ test('a plain member reads the repos and their descriptions only; a name or addr
     repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git ', description: '主干代码' }] } });
   await projectRow(page, 'polyforge').click();
   await expect(repo(page, 'polyforge')).toContainText('主干代码');
-  await expect(sectionNote(reposSection(page))).toHaveText('此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。');
+  await expect(sectionNote(reposSection(page))).toHaveAccessibleName('说明：此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。');
   await reposSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('repo-unwritable.png') });
   await expect(repoList(page).getByRole('textbox')).toHaveCount(0);
@@ -456,7 +456,7 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
       description: '一段较长的仓库说明，'.repeat(12) },
   ] } });
   await projectRow(page, 'workbench').click();
-  await expect(sectionNote(reposSection(page))).toHaveText('你是「可写」成员，只能查看仓库。');
+  await expect(sectionNote(reposSection(page))).toHaveAccessibleName('说明：你是「可写」成员，只能查看仓库。');
   await expectFits(page, 'read-only repos');
   await reposSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('repos-390-readonly.png') });
@@ -513,7 +513,7 @@ const boundWork = { list: [{ path: '/fixture/work', name: 'work', bindings: [{ p
   cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }],
   candidates: { default: [{ name: 'polyforge' }, { name: 'sandbox' }] } };
 const projectSettingsTabs = (page: Page, name = 'polyforge') => detail(page).getByRole('tablist', { name: `${name} 设置`, exact: true });
-const section = (page: Page, name: string) => detail(page).getByRole('region', { name, exact: true });
+const section = (page: Page, name: string) => detail(page).getByRole('region', { name: new RegExp(`^${name}(?:$|\\s)`) });
 const settingsPuts = (page: Page) => {
   const puts: Record<string, unknown>[] = [];
   page.on('request', request => {
@@ -554,7 +554,7 @@ test('overview maximum concurrency saves through the project write route', async
   await expect(concurrency).toHaveValue('6');
 });
 
-test('project and ticket butler chains save under their own keys and show the fallback when empty', async ({ page }) => {
+test('project and ticket butler chains save under their own keys and follow the layer above when unset', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
   expect((await seedProject(page, { butler: { auto_run: true,
     project: { models: ['pi:gateway-fixture/swift'] } } }, 2)).ok()).toBe(true);
@@ -564,26 +564,23 @@ test('project and ticket butler chains save under their own keys and show the fa
   const project = section(page, '项目管家');
   const ticket = section(page, '票管家');
   await expect(project.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^PiGateway Modelgateway-fixture首选删除$/]);
-  await expect(project).not.toContainText('留空时回退到');
-  await expect(ticket.getByText(/未配置；留空时回退到 项目管家链/)).toBeVisible();
-  // The ticket chain saves beside the project chain and the other butler keys.
-  await ticket.getByRole('button', { name: '添加票管家模型', exact: true }).click();
-  const picker = ticket.getByRole('group', { name: '添加票管家模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
-  await picker.getByRole('checkbox', { name: /^Fast Model/ }).check();
-  await picker.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect(project.locator('[data-follow]')).toHaveCount(0);
+  await expect(ticket.locator('[data-follow]')).toHaveText('跟随项目管家链 · Gateway Model · gateway-fixture');
+  // 单独设置 writes a copy of the layer above; removing the last model goes back to following and deletes the key.
+  await ticket.getByRole('button', { name: '单独设置', exact: true }).click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0]).toEqual({ settings: { butler: { auto_run: true,
-    project: { models: ['pi:gateway-fixture/swift'] }, ticket: { models: ['pi:fixture/swift'] } } }, expected_rev: 2 });
-  await expect(ticket.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^PiFast Modelfixture首选删除$/]);
-  await expect(ticket).not.toContainText('留空时回退到');
-  // Removing the last ticket model clears only that chain, and the empty state names the next chain.
+    project: { models: ['pi:gateway-fixture/swift'] },
+    ticket: { models: ['pi:gateway-fixture/swift'] } } }, expected_rev: 2 });
+  await expect(ticket.locator('.pf-settings-candidates').getByRole('listitem')).toHaveText([/^PiGateway Modelgateway-fixture首选删除$/]);
+  await expect(ticket.getByRole('button', { name: '改回跟随', exact: true })).toBeVisible();
   await ticket.getByRole('button', { name: /^删除 / }).click();
   const confirm = page.getByRole('dialog', { name: '从票管家模型链删除模型？' });
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect.poll(() => puts.length).toBe(2);
   expect(puts[1]).toEqual({ settings: { butler: { auto_run: true,
     project: { models: ['pi:gateway-fixture/swift'] } } }, expected_rev: 3 });
-  await expect(ticket.getByText(/未配置；留空时回退到 项目管家链/)).toBeVisible();
+  await expect(ticket.locator('[data-follow]')).toHaveText('跟随项目管家链 · Gateway Model · gateway-fixture');
 });
 
 test('project workflows, butler rules and memory edit structured settings; 409 rereads without merging', async ({ page }) => {
@@ -599,9 +596,9 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   await expect(detail(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true })).toHaveValue('demo');
   await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: /^步骤 / })).toHaveCount(1);
-  await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  await expect(build.getByRole('switch', { name: '跳过这一步', exact: true })).toBeChecked();
   await expect(build.getByRole('switch', { name: '人工合并', exact: true })).not.toBeChecked();
-  await expect(build.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue(JSON.stringify({ mode: 'fast' }, null, 2));
+  await expect(build.getByLabel('mode', { exact: true })).toHaveValue('fast');
   // 管家: a structured rule form (no raw JSON field) writes the settings with expected_rev.
   await projectSettingsTabs(page).getByRole('tab', { name: '管家', exact: true }).click();
   await expect(section(page, '项目管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeChecked();
@@ -629,6 +626,7 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings: {}, settings_rev: 5 } });
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
   const step = detail(page).getByRole('region', { name: '步骤 work', exact: true });
+  await step.getByRole('button', { name: '单独设置', exact: true }).click();
   await step.getByRole('button', { name: '添加步骤模型', exact: true }).click();
   const addStep = step.getByRole('group', { name: '添加步骤模型', exact: true });
   await addStep.getByRole('checkbox', { name: /^Gateway Model/ }).check();
@@ -639,10 +637,11 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   // The reread shows the server's settings: nothing of the refused write was merged.
   const reread = detail(page).getByRole('region', { name: '步骤 work', exact: true });
   await expect(reread.locator('.pf-settings-candidates').getByRole('listitem')).toHaveCount(0);
-  await expect(reread.getByText('未配置；都没配置时步骤用 Pi 默认模型。')).toBeVisible();
+  const back = reread.getByRole('button', { name: '改回跟随', exact: true });
+  if (await back.count()) await back.click();
+  await expect(reread.locator('[data-follow]')).toHaveText('跟随主机默认链');
   // The conflict left editing enabled: another add succeeds against the reread revision.
-  const stale = reread.getByRole('group', { name: '添加步骤模型', exact: true });
-  if (await stale.count()) await stale.getByRole('button', { name: '撤销修改' }).click();
+  await reread.getByRole('button', { name: '单独设置', exact: true }).click();
   await reread.getByRole('button', { name: '添加步骤模型', exact: true }).click();
   const afterConflict = reread.getByRole('group', { name: '添加步骤模型', exact: true });
   await afterConflict.getByRole('checkbox', { name: /^Fast Model/ }).check();
@@ -652,10 +651,11 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   expect(puts[3]!.settings).toEqual({ workflows: { demo: { step: { work: { models: ['pi:fixture/swift'] } } } } });
 });
 
-const workflowLane = (name: string, source: 'factory' | 'workspace', steps: { id: string; run: string }[]) => ({
+const workflowLane = (name: string, source: 'factory' | 'workspace', steps: { id: string; run: string; brief?: string }[],
+  params?: Record<string, string>) => ({
   name, source, version: source === 'factory' ? 1 : 0, builtin: source === 'factory', readonly: source === 'factory',
   versionLabel: '1', hash: `sha256:${'a'.repeat(64)}`,
-  header: { format: 1, lane: name, summary: `${name} 流程`, steps },
+  header: { format: 1, lane: name, summary: `${name} 流程`, steps, ...(params ? { params } : {}) },
 });
 
 const effortCatalogs = {
@@ -933,6 +933,7 @@ test('workflow tab orders the default workflow select above a step card and save
   expect(boxes[1]!.top).toBeGreaterThan(boxes[0]!.bottom);
   await settings(page).screenshot({ path: info.outputPath('workflow-tab-order.png') });
 
+  await build.getByRole('button', { name: '单独设置', exact: true }).click();
   await build.getByRole('button', { name: '添加步骤模型', exact: true }).click();
   const addStep = build.getByRole('group', { name: '添加步骤模型', exact: true });
   await addStep.getByRole('checkbox', { name: /^Gateway Model/ }).check();
@@ -969,14 +970,110 @@ async function openEmptyStep(page: Page, extra: Record<string, unknown>, setting
   return detail(page).getByRole('region', { name: '步骤 build', exact: true });
 }
 
-test('a step without models falls back to the host default chain', async ({ page }) => {
+test('a step without models follows the host default chain, or says only where it comes from when unread', async ({ page }) => {
   const build = await openEmptyStep(page, { tiers: [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }] }, {});
-  await expect(build.getByText('未配置；留空时回退到 主机默认链（Gateway Model · gateway-fixture）。')).toBeVisible();
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
+  const unread = await openEmptyStep(page, {}, {});
+  await expect(unread.locator('[data-follow]')).toHaveText('跟随主机默认链');
 });
 
-test('a step without models falls back to the Pi default model when no chain is configured', async ({ page }) => {
-  const build = await openEmptyStep(page, {}, {});
-  await expect(build.getByText('未配置；都没配置时步骤用 Pi 默认模型。')).toBeVisible();
+test('a step without models falls back to the Pi default model when the host default chain is empty', async ({ page }) => {
+  const build = await openEmptyStep(page, { tiers: [{ id: 'default', name: 'default', candidates: [] }] }, {});
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链 · Pi 默认模型');
+});
+
+test('a step chain follows the host default, copies it on 单独设置, and deletes the key on 改回跟随', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openEmptyStep(page, { tiers: [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }] }, {});
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
+  await build.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    models: ['pi:gateway-fixture/swift'] } } } } }, expected_rev: 2 });
+  await expect(build.locator('.pf-settings-candidates > li').first()).toContainText('Gateway Model');
+  await build.getByRole('button', { name: '改回跟随', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: 3 });
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
+});
+
+test('a stored empty chain says 单独设置，没有模型 and its consequence instead of looking like follow', async ({ page }) => {
+  const build = await openEmptyStep(page, { tiers: [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }] },
+    { workflows: { develop: { step: { build: { models: [] } } } } });
+  await expect(build.getByText('单独设置，没有模型。不会回退到主机默认链，步骤会直接使用 Pi 默认模型。')).toBeVisible();
+  await expect(build.locator('[data-follow]')).toHaveCount(0);
+  await expect(build.getByRole('button', { name: '改回跟随', exact: true })).toBeVisible();
+});
+
+test('the model row shows only for session steps or steps with stored models, while params show for every step', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [
+    { id: 'build', run: 'session' }, { id: 'publish', run: 'tool:publish' },
+    { id: 'sync', run: 'tool:sync' }, { id: 'synced', run: 'tool:sync', brief: 'BRIEF.md' },
+  ], { audit: 'on' })];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { workflows: { develop: { step: { publish: { models: ['pi:fixture/swift'] } } } } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const step = (id: string) => detail(page).getByRole('region', { name: `步骤 ${id}`, exact: true });
+  await expect(step('build').locator('[data-follow]')).toHaveText('跟随主机默认链');
+  await expect(step('build').getByLabel('audit', { exact: true })).toHaveAttribute('placeholder', 'on');
+  await expect(step('build').getByText('on', { exact: true })).toBeVisible();
+  await detail(page).getByRole('button', { name: '步骤 publish', exact: true }).click();
+  await expect(step('publish').getByRole('button', { name: '改回跟随', exact: true })).toBeVisible();
+  await expect(step('publish').getByLabel('audit', { exact: true })).toHaveCount(1);
+  await detail(page).getByRole('button', { name: '步骤 sync', exact: true }).click();
+  await expect(step('sync').locator('[data-follow]')).toHaveCount(0);
+  await expect(step('sync').getByRole('button', { name: '单独设置', exact: true })).toHaveCount(0);
+  await expect(step('sync').getByLabel('audit', { exact: true })).toHaveCount(1);
+  await detail(page).getByRole('button', { name: '步骤 synced', exact: true }).click();
+  await expect(step('synced').locator('[data-follow]')).toHaveText('跟随主机默认链');
+});
+
+test('step params follow lane declarations: stored undeclared values stay, clearing deletes the key, stored empty strings stay', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on', mode: 'fast' })];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { workflows: { develop: { step: { build: { params: { audit: '', legacy: 'x' } } } } } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  const audit = build.getByLabel('audit', { exact: true });
+  const mode = build.getByLabel('mode', { exact: true });
+  const legacy = build.getByLabel('legacy', { exact: true });
+  await expect(audit).toHaveValue('');
+  await expect(mode).toHaveValue('');
+  await expect(mode).toHaveAttribute('placeholder', 'fast');
+  await expect(legacy).toHaveValue('x');
+  await mode.fill('slow');
+  await mode.press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { audit: '', legacy: 'x', mode: 'slow' } } } } } }, expected_rev: 2 });
+  await legacy.fill('');
+  await legacy.press('Enter');
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { audit: '', mode: 'slow' } } } } } }, expected_rev: 3 });
+  await audit.fill('off');
+  await audit.press('Enter');
+  await expect.poll(() => puts.length).toBe(3);
+  expect(puts[2]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { audit: 'off', mode: 'slow' } } } } } }, expected_rev: 4 });
+  await audit.fill('');
+  await audit.press('Enter');
+  await expect.poll(() => puts.length).toBe(4);
+  expect(puts[3]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { mode: 'slow' } } } } } }, expected_rev: 5 });
+});
+
+test('project and ticket butlers follow the host default chain when their own layer is unset', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork,
+    tiers: [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }] });
+  expect((await seedProject(page, {}, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '管家', exact: true }).click();
+  await expect(section(page, '项目管家').locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
+  await expect(section(page, '票管家').locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
 });
 
 test('a picked project is the only selected row; the AIHub row takes over when clicked or folded', async ({ page }, info) => {
@@ -1025,17 +1122,17 @@ test('two workflows keep same-named steps apart, the graph switches one card, an
   await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: '步骤 review', exact: true })).toHaveCount(0);
   const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
-  await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
-  await expect(build.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue('');
+  await expect(build.getByRole('switch', { name: '跳过这一步', exact: true })).toBeChecked();
+  await expect(build.getByLabel('mode', { exact: true })).toHaveCount(0);
   await detail(page).getByRole('button', { name: '步骤 review', exact: true }).click();
   await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toHaveCount(0);
   const review = detail(page).getByRole('region', { name: '步骤 review', exact: true });
   await expect(review.getByRole('switch', { name: '人工合并', exact: true })).toBeChecked();
   await select.selectOption('demo');
   const demoBuild = detail(page).getByRole('region', { name: '步骤 build', exact: true });
-  await expect(demoBuild.getByRole('switch', { name: '跳过', exact: true })).not.toBeChecked();
-  await expect(demoBuild.getByLabel('步骤参数（JSON 对象）', { exact: true })).toHaveValue(JSON.stringify({ mode: 'local' }, null, 2));
-  await demoBuild.getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect(demoBuild.getByRole('switch', { name: '跳过这一步', exact: true })).not.toBeChecked();
+  await expect(demoBuild.getByLabel('mode', { exact: true })).toHaveValue('local');
+  await demoBuild.getByRole('switch', { name: '跳过这一步', exact: true }).click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0]).toEqual({ settings: { workflows: {
     develop: { step: { build: { models: ['pi:gateway-fixture/swift'], skip: true }, review: { by: 'human' } } },
@@ -1100,7 +1197,7 @@ test('unavailable workflow overrides are listed across workflows, deleted with c
   expect(puts[1]!.settings).toEqual({ workflows: {
     develop: { step: { build: { skip: true } } },
   } });
-  await detail(page).getByRole('region', { name: '步骤 build', exact: true }).getByRole('switch', { name: '跳过', exact: true }).click();
+  await detail(page).getByRole('region', { name: '步骤 build', exact: true }).getByRole('switch', { name: '跳过这一步', exact: true }).click();
   await expect.poll(() => puts.length).toBe(3);
   expect(puts[2]!.settings).toEqual({});
   await expect(unavailable).toHaveCount(0);
@@ -1122,7 +1219,7 @@ test('a plain member reads default workflow and workflow overrides disabled, wit
   await expect(defaultSelect).toHaveValue('develop');
   await expect(defaultSelect).toBeDisabled();
   const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
-  await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeDisabled();
+  await expect(build.getByRole('switch', { name: '跳过这一步', exact: true })).toBeDisabled();
   await expect(build.getByText('只读：需要维护者（maintainer）权限才能修改项目设置。')).toBeVisible();
   const unavailable = detail(page).getByRole('list', { name: '本机不可用的设置', exact: true });
   await expect(unavailable.getByRole('listitem')).toHaveCount(1);
@@ -1143,7 +1240,7 @@ test('the default work order workflow select chooses and clears without touching
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
   await expectDefaultWorkflowControlFits(page);
   const select = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
-  await expect(detail(page).getByText('没指定工作流的工单用它。', { exact: true })).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '说明：没指定工作流的工单用它。', exact: true })).toBeVisible();
   await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装', 'epic · 已安装', 'demo · 本地']);
   await expect(select).toHaveValue('demo');
   await select.selectOption('');
@@ -1213,7 +1310,7 @@ test('the workflow tab stays usable at 390 wide: the graph scrolls inside the pa
 
 test('the project tabs sit one step below the project facts, with before and after screenshots', async ({ page }, info) => {
   await openProject(page);
-  const roleRow = detail(page).locator('.pf-settings-row', { hasText: '我的角色' });
+  const roleRow = detail(page).locator('.pf-set-row', { hasText: '我的角色' });
   const tabs = projectSettingsTabs(page);
   const [roleBox, tabBox] = await Promise.all([roleRow.boundingBox(), tabs.boundingBox()]);
   expect(Math.round(tabBox!.y - (roleBox!.y + roleBox!.height))).toBe(16);

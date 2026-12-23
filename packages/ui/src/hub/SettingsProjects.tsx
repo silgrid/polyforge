@@ -10,8 +10,9 @@ import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, ReadState, Row, Section, useDetailLevel, usePageTab, useSettingsAction } from '../kit/settings/ui.tsx';
-import { projectTabs, ProjectSettingsTab, useProjectSettings } from './ProjectSettings.tsx';
+import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, useDetailLevel, usePageTab } from '../kit/settings/ui.tsx';
+import { PageBody, SettingBlock, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
+import { PROJECT_READONLY_NOTE, projectTabs, ProjectSettingsTab, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
@@ -288,57 +289,60 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
   const hub = cellName(cell ?? { profile: data.profile });
   const canManage = project.canManage && !issue;
   const maxRunning = project.maxRunning;
-  return <>
+  return <PageBody className="pf-project-page">
     <PageHead object title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
       description={project.description} />
-    <Row label="AIHub">{hub}</Row>
-    <Row label="我的角色">{role}</Row>
+    <SettingRow label="AIHub"><span className="pf-set-value">{hub}</span></SettingRow>
+    <SettingRow label="我的角色"><span>{role}</span></SettingRow>
+    {!canManage && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
     <PageTabs className="pf-projects-tabs" label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'overview'}>
-      <Section title="运行" scope={{ aihub: hub }}>
-        <InlineField label="最大并发" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
-          placeholder={maxRunning === undefined ? '未知' : '默认 8'}
-          description={canManage ? '同时运行的工单上限（1–1000）。' : '只读：需要维护者（maintainer）权限才能修改项目设置。'}
-          onSave={canManage ? async value => {
-            const next = Number(value);
-            if (!/^\d+$/.test(value) || next < 1 || next > 1000) throw new Error('最大并发须为 1–1000 的整数。');
-            if (next === maxRunning) return;
-            await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: next });
-          } : undefined}
-          validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '最大并发须为 1–1000 的整数。'} />
-      </Section>
-      <Section title={`成员（${members.length}）`} scope={{ aihub: hub }}>
-        <Help>{!project.canManage && !issue
-          ? project.myRole ? `你是「${role}」成员，只能查看成员。` : '你不能管理此项目的成员。'
-          : '成员变动最多两分钟后同步到团队消息的联系人。'}</Help>
-        <ul className="pf-projects-members" aria-label="成员列表">
-          {members.map(member => <MemberRow key={member.id} member={member} canManage={project.canManage}
-            last={member.role === 'maintainer' && maintainers === 1}
-            onRole={next => onWrite({ action: 'member-role', profile: data.profile, project: project.name, user: member.id, role: next })}
-            onRemove={() => onWrite({ action: 'member-remove', profile: data.profile, project: project.name, user: member.id })} />)}
-        </ul>
-        {members.length === 0 && <Empty>暂无成员</Empty>}
-        {project.canManage && <InlineAdd label="添加成员" groupLabel={`添加成员到 ${project.name}`} hint="Enter 添加 · Esc 取消"
-          values={{ query: '', user: '', role: 'writer' }}
-          validate={draft => draft.user ? undefined : '请先按显示名搜索，并选择一名用户。'}
-          onSave={draft => onWrite({ action: 'member-add', profile: data.profile, project: project.name, user: draft.user,
-            role: draft.role as ProjectRole })}>
-          <UserPicker profile={data.profile} members={members} />
-          <GroupSelect name="role" label="角色" options={roleOptions} />
-        </InlineAdd>}
-      </Section>
-      <RepoSection data={data} role={role} hub={hub} onWrite={onWrite} />
+      <SettingsSection title="运行" id="overview">
+        <SettingRow label="最大并发" help="同时运行的工单上限（1–1000）。">
+          <InlineField label="最大并发" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
+            placeholder={maxRunning === undefined ? '未知' : '默认 8'}
+            onSave={canManage ? async value => {
+              const next = Number(value);
+              if (!/^\d+$/.test(value) || next < 1 || next > 1000) throw new Error('最大并发须为 1–1000 的整数。');
+              if (next === maxRunning) return;
+              await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: next });
+            } : undefined}
+            validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '最大并发须为 1–1000 的整数。'} />
+        </SettingRow>
+      </SettingsSection>
+      <SettingsSection title={`成员（${members.length}）`} help={!project.canManage && !issue
+        ? project.myRole ? `你是「${role}」成员，只能查看成员。` : '你不能管理此项目的成员。'
+        : '成员变动最多两分钟后同步到团队消息的联系人。'}>
+        <SettingBlock>
+          <ul className="pf-projects-members" aria-label="成员列表">
+            {members.map(member => <MemberRow key={member.id} member={member} canManage={project.canManage}
+              last={member.role === 'maintainer' && maintainers === 1}
+              onRole={next => onWrite({ action: 'member-role', profile: data.profile, project: project.name, user: member.id, role: next })}
+              onRemove={() => onWrite({ action: 'member-remove', profile: data.profile, project: project.name, user: member.id })} />)}
+          </ul>
+          {members.length === 0 && <Empty>暂无成员</Empty>}
+          {project.canManage && <InlineAdd label="添加成员" groupLabel={`添加成员到 ${project.name}`} hint="Enter 添加 · Esc 取消"
+            values={{ query: '', user: '', role: 'writer' }}
+            validate={draft => draft.user ? undefined : '请先按显示名搜索，并选择一名用户。'}
+            onSave={draft => onWrite({ action: 'member-add', profile: data.profile, project: project.name, user: draft.user,
+              role: draft.role as ProjectRole })}>
+            <UserPicker profile={data.profile} members={members} />
+            <GroupSelect name="role" label="角色" options={roleOptions} />
+          </InlineAdd>}
+        </SettingBlock>
+      </SettingsSection>
+      <RepoSection data={data} role={role} onWrite={onWrite} />
     </div>
     {tab !== 'overview' && <div role="tabpanel">
       <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
-        hub={hub} workspaces={props.workspaces} workspacesRead={props.workspacesRead} profile={data.profile} project={project.name}
+        workspaces={props.workspaces} workspacesRead={props.workspacesRead} profile={data.profile} project={project.name}
         initialWorkflow={workflow}
-        renderLaneGraph={props.renderLaneGraph}
+        renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
         hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={onOpenConnections} />
     </div>}
-  </>;
+  </PageBody>;
 }
 
 /**
@@ -346,8 +350,8 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
  * manager adds one (with a description or not), changes an address or a description in place and deletes one after a
  * confirmation; a list pf would not write back as it is (reposBlock) and a non-manager read it only.
  */
-function RepoSection({ data, role, hub, onWrite }: {
-  data: ProjectDetail; role: string; hub: string; onWrite: (input: ProjectWrite) => Promise<void>;
+function RepoSection({ data, role, onWrite }: {
+  data: ProjectDetail; role: string; onWrite: (input: ProjectWrite) => Promise<void>;
 }) {
   const { project, repos, reposBlock, issue } = data;
   const editable = project.canManage && !reposBlock;
@@ -362,29 +366,28 @@ function RepoSection({ data, role, hub, onWrite }: {
   const note = !project.canManage
     ? !issue && (project.myRole ? `你是「${role}」成员，只能查看仓库。` : '你不能管理此项目的仓库。')
     : reposBlock;
-  return <Section title={`仓库（${repos.length}）`} scope={{ aihub: hub }}>
-    {note ? <Help>{note}</Help> : <>
-      <Help>认领工单时用主机自己的 git 凭据克隆这些仓库。</Help>
-      <LearnMore>克隆到工单目录下的 <code>{'repos/<仓库名>'}</code>。</LearnMore>
-    </>}
-    <ul className="pf-projects-repos" aria-label="仓库列表">
-      {/* Two repos of one name (AIHub checks nothing): the host tells them apart by the address shown, the key by the index. */}
-      {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}
-        repo={repo} editable={editable}
-        onEdit={url => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, url })}
-        onDescribe={description => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, description,
-          wasDescription: repo.description ?? '' })}
-        onRemove={() => write({ action: 'repo-remove', ...target, name: repo.name, was: repo.url })} />)}
-    </ul>
-    {repos.length === 0 && <Empty>暂无仓库</Empty>}
-    {editable && <InlineAdd label="添加仓库" groupLabel={`添加仓库到 ${project.name}`} hint="Enter 添加 · Esc 取消"
-      values={{ name: '', url: '', description: '' }} onSave={draft => write({ action: 'repo-add', ...target, name: draft.name,
-        url: draft.url, ...(draft.description ? { description: draft.description } : {}) })}>
-      <GroupField name="name" label="仓库名" mono maxLength={64} placeholder="例如 my-repo" validate={repoNameProblem} />
-      <GroupField name="url" label="地址" mono maxLength={2048} placeholder="例如 https://github.com/org/repo.git" validate={repoUrlProblem} />
-      <GroupField name="description" label="说明" maxLength={500} placeholder="可不填，例如 主干代码" validate={repoDescriptionProblem} />
-    </InlineAdd>}
-  </Section>;
+  const help = note ?? '认领工单时用主机自己的 git 凭据克隆这些仓库，克隆到工单目录下的 repos/<仓库名>。';
+  return <SettingsSection title={`仓库（${repos.length}）`} help={help}>
+    <SettingBlock>
+      <ul className="pf-projects-repos" aria-label="仓库列表">
+        {/* Two repos of one name (AIHub checks nothing): the host tells them apart by the address shown, the key by the index. */}
+        {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}
+          repo={repo} editable={editable}
+          onEdit={url => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, url })}
+          onDescribe={description => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, description,
+            wasDescription: repo.description ?? '' })}
+          onRemove={() => write({ action: 'repo-remove', ...target, name: repo.name, was: repo.url })} />)}
+      </ul>
+      {repos.length === 0 && <Empty>暂无仓库</Empty>}
+      {editable && <InlineAdd label="添加仓库" groupLabel={`添加仓库到 ${project.name}`} hint="Enter 添加 · Esc 取消"
+        values={{ name: '', url: '', description: '' }} onSave={draft => write({ action: 'repo-add', ...target, name: draft.name,
+          url: draft.url, ...(draft.description ? { description: draft.description } : {}) })}>
+        <GroupField name="name" label="仓库名" mono maxLength={64} placeholder="例如 my-repo" validate={repoNameProblem} />
+        <GroupField name="url" label="地址" mono maxLength={2048} placeholder="例如 https://github.com/org/repo.git" validate={repoUrlProblem} />
+        <GroupField name="description" label="说明" maxLength={500} placeholder="可不填，例如 主干代码" validate={repoDescriptionProblem} />
+      </InlineAdd>}
+    </SettingBlock>
+  </SettingsSection>;
 }
 
 /** A row's 「删除」/「移除」 at its end, apart from the row's everyday controls (K18); it asks first. */
