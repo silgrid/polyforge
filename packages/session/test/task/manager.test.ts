@@ -131,9 +131,9 @@ test('TestManagerBudgetRefusalsAndResolve', opts, async (t) => {
   await assert.rejects(m.spawn({ project: ' ', prompt: 'x' }), { message: 'task spawn: --project is required' });
   await assert.rejects(m.spawn({ project: 'p', prompt: '\n' }), { message: 'task spawn: a prompt is required' });
   cands = async () => {
-    throw new Error('steps.p.task.models missing');
+    throw new Error('host.default_models missing');
   };
-  await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }), /steps\.p\.task\.models/);
+  await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }), /host\.default_models/);
   cands = async () => ['nonsense'];
   await assert.rejects(m.spawn({ project: 'p', prompt: 'x' }), /needs a harness prefix/);
   assert.deepEqual(await m.list(), []);

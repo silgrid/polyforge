@@ -5,10 +5,10 @@ import { freezeSettings, override, overrideView, paramsView, staleKeys, type Pro
 const header = { lane: 'small', format: 1 as const, summary: 'test', params: { count: '1', audit: 'on' },
   steps: ['build', 'review'].map(id => ({ id, run: 'session' as const })) };
 function fixture() {
-  const project = { models: ['pi:p/default'], workflows: { small: { step: {
+  const project = { workflows: { small: { step: {
     build: { models: ['pi:p/fast'], params: { count: '2' } }, review: { skip: true },
   } } } };
-  const settings = freezeSettings(project, 'small', ['pi:p/host']);
+  const settings = freezeSettings(project, 'small', ['pi:p/default']);
   project.workflows.small.step.build.models.length = 0;
   project.workflows.small.step.build.params.count = 'changed';
   return { wi: 'one', status: 'active', step: '', lane: { header }, settings };
@@ -16,7 +16,7 @@ function fixture() {
 
 test('freeze selects only the named project and workflow, copies step controls and defaults to host models', () => {
   const cfg: Record<string, ProjectSettings> = {
-    p: { models: ['pi:p/main'], task: { models: ['pi:p/task'] }, workflows: {
+    p: { workflows: {
       small: { step: {
         build: { params: { count: '4' }, models: ['pi:p/small'] }, review: { skip: true }, merge: { by: 'human' },
       } },
@@ -24,13 +24,13 @@ test('freeze selects only the named project and workflow, copies step controls a
     } },
     q: { workflows: { small: { step: { build: { skip: true } } } } },
   };
-  assert.deepEqual(freezeSettings(cfg.p, 'small'), { models: ['pi:p/main'], step: {
+  assert.deepEqual(freezeSettings(cfg.p, 'small', ['pi:p/main']), { models: ['pi:p/main'], step: {
     build: { models: ['pi:p/small'], params: { count: '4' } }, review: { skip: true }, merge: { by: 'human' },
   } });
-  assert.deepEqual(freezeSettings(cfg.p, 'other'), { models: ['pi:p/main'], step: {
+  assert.deepEqual(freezeSettings(cfg.p, 'other', ['pi:p/main']), { models: ['pi:p/main'], step: {
     build: { skip: true }, merge: { by: 'human' },
   } });
-  assert.deepEqual(freezeSettings(cfg.p, 'missing'), { models: ['pi:p/main'] });
+  assert.deepEqual(freezeSettings(cfg.p, 'missing', ['pi:p/main']), { models: ['pi:p/main'] });
   assert.deepEqual(freezeSettings(cfg.q, 'small', ['pi:p/host']), { models: ['pi:p/host'], step: { build: { skip: true } } });
   assert.deepEqual(staleKeys(cfg, [header]), [
     'project.p.workflows.other.step.build', 'project.p.workflows.other.step.merge', 'project.p.workflows.small.step.merge',
@@ -48,7 +48,7 @@ test('freeze selects only the named project and workflow, copies step controls a
 
 test('a claim keeps its own memory lists across overrides and restart; only a fresh claim sees edits', () => {
   const memory_policy = { record: ['design'], skip: [] as string[] };
-  const project = { task: { models: ['pi:task'] }, butler: { auto_run: true }, memory_policy,
+  const project = { butler: { auto_run: true }, memory_policy,
     workflows: { small: { step: { build: { models: ['pi:build'], params: { count: '2' } } } } } };
   const settings = freezeSettings(project, 'small', ['pi:host']);
   memory_policy.record[0] = 'summary';
@@ -71,7 +71,8 @@ test('a claim keeps its own memory lists across overrides and restart; only a fr
 test('ticket overrides beat frozen step, project and lane defaults; clears reveal the original, not live config', () => {
   const run = fixture();
   const rows = overrideView(run).steps!;
-  assert.deepEqual(rows.map(r => [r.id, r.effective]), [['build', ['pi:p/fast']], ['review', ['pi:p/default']]]);
+  assert.deepEqual(rows.map(r => [r.id, r.effective, r.source]),
+    [['build', ['pi:p/fast'], 'step'], ['review', ['pi:p/default'], 'host.default_models']]);
   const request = { step: 'build', operator: 'me', models: ['pi:provider/model', 'claude:opus'] };
   const first = override(run, request);
   assert.equal(first.result.changed, true);
@@ -87,7 +88,9 @@ test('ticket overrides beat frozen step, project and lane defaults; clears revea
   ]);
   const cleared = override(changed, { step: 'build', clear_param: 'count' });
   assert.equal(paramsView({ ...run, settings: cleared.settings }).steps![0]!.params![1]!.value, '2');
-  assert.deepEqual(override({ ...run, settings: cleared.settings }, { step: 'build', clear_models: true }).result.step.effective, ['pi:p/fast']);
+  const clearedStep = override({ ...run, settings: cleared.settings }, { step: 'build', clear_models: true }).result.step;
+  assert.deepEqual(clearedStep.effective, ['pi:p/fast']);
+  assert.equal(clearedStep.source, 'step');
   assert.deepEqual(overrideView(run).steps, rows);
   assert.equal(override(run, { step: 'build', clear_models: true }).result.changed, false);
 });

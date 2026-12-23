@@ -3,8 +3,6 @@ import { test } from 'node:test';
 import { configChecks, configFields, defaultWorkflow, parseProjectSettings, type ProjectSettings } from '../src/project-settings.ts';
 
 const sample: ProjectSettings = {
-  models: ['pi:example/model', 'claude:demo:high'],
-  task: { models: ['pi:task-model'] },
   memory_policy: { record: ['决定'], skip: [] },
   butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }],
     project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } },
@@ -33,27 +31,39 @@ test('project settings accept the closed settings shape without a hub binding', 
   assert.deepEqual(parseProjectSettings({}), {});
   const key = parseProjectSettings(sample, 'project');
   assert.equal(key, sample);
-  assert.deepEqual(parseProjectSettings({ task: { models: [] } }).task?.models, []);
 });
 
 test('project settings reject unknown keys and any hub binding', () => {
   assert.throws(() => parseProjectSettings({ hub: 'demo' }), (error: Error & { key?: string }) => {
     assert.equal(error.key, 'settings.hub');
-    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: models, task, memory_policy, butler, default_workflow, workflows\)/);
+    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: memory_policy, butler, default_workflow, workflows\)/);
     return true;
   });
-  refuses({ models: ['pi:demo'], extra: true }, 'settings.extra');
+  refuses({ default_workflow: 'develop', extra: true }, 'settings.extra');
 });
 
-test('project settings validate unique canonical model candidates and task harnesses', () => {
-  refuses({ models: ['demo'] }, 'settings.models[0]');
-  refuses({ models: ['codex:demo'] }, 'settings.models[0]');
-  refuses({ models: ['pi:'] }, 'settings.models[0]');
-  refuses({ models: 'pi:demo' }, 'settings.models');
-  refuses({ models: ['pi:demo', 'pi: demo'] }, 'settings.models[1]');
-  refuses({ task: { models: ['antigravity:gemini-4-neon-low'] } }, 'settings.task.models');
-  refuses({ task: [] }, 'settings.task');
-  assert.deepEqual(parseProjectSettings({ models: ['pi:demo', 'claude:demo'] }).models, ['pi:demo', 'claude:demo']);
+test('project settings reject the retired top-level model keys and name the key', () => {
+  for (const [key, value] of [
+    ['settings.models', { models: ['pi:demo', 'claude:demo'] }],
+    ['settings.task', { task: { models: ['pi:demo'] } }],
+  ] as const) {
+    assert.throws(() => parseProjectSettings(value), (error: Error & { key?: string }) => {
+      assert.equal(error.key, key);
+      assert.match(error.message, new RegExp(`Invalid project settings: ${key.replace('.', '\\.')} \\(allowed: memory_policy, butler, default_workflow, workflows\\)`));
+      return true;
+    });
+  }
+});
+
+test('project settings validate unique canonical model candidates on step and butler chains', () => {
+  const step = (models: unknown) => ({ workflows: { develop: { step: { build: { models } } } } });
+  refuses(step(['demo']), 'settings.workflows.develop.step.build.models[0]');
+  refuses(step(['codex:demo']), 'settings.workflows.develop.step.build.models[0]');
+  refuses(step(['pi:']), 'settings.workflows.develop.step.build.models[0]');
+  refuses(step('pi:demo'), 'settings.workflows.develop.step.build.models');
+  refuses(step(['pi:demo', 'pi: demo']), 'settings.workflows.develop.step.build.models[1]');
+  refuses({ butler: { project: { models: ['bad'] } } }, 'settings.butler.project.models[0]');
+  assert.deepEqual(parseProjectSettings(step(['pi:demo', 'claude:demo'])).workflows?.develop?.step?.build?.models, ['pi:demo', 'claude:demo']);
 });
 
 test('project settings validate memory policy lists and require one of them', () => {
@@ -116,7 +126,7 @@ test('project settings validate butler filing rules and step fields', () => {
 test('project settings reject the old top-level step key and keep same-named steps in workflows apart', () => {
   assert.throws(() => parseProjectSettings({ step: {} }), (error: Error & { key?: string }) => {
     assert.equal(error.key, 'settings.step');
-    assert.match(error.message, /Invalid project settings: settings\.step \(allowed: models, task, memory_policy, butler, default_workflow, workflows\)/);
+    assert.match(error.message, /Invalid project settings: settings\.step \(allowed: memory_policy, butler, default_workflow, workflows\)/);
     return true;
   });
   const two = parseProjectSettings({ workflows: {

@@ -2,7 +2,6 @@ import { PfError } from '@polyforge/kernel';
 import { normalizeCandidate, type protocol } from '@polyforge/contract/host';
 import type { ProjectSettings, StepSettings } from '@polyforge/settings';
 import { paramValueProblem } from './param.ts';
-import { projectModels } from './workspace-settings.ts';
 
 export type FrozenSettings = {
   models?: string[];
@@ -22,8 +21,7 @@ type Run = {
 export function freezeSettings(project: Partial<ProjectSettings>, lane: string, defaultModels?: string[]): FrozenSettings {
   const step = project.workflows?.[lane]?.step;
   const { memory_policy } = project;
-  const models = projectModels(project, defaultModels);
-  return structuredClone({ ...(models && { models }), ...(step && { step }), ...(memory_policy && { memory_policy }) });
+  return structuredClone({ ...(defaultModels && { models: defaultModels }), ...(step && { step }), ...(memory_policy && { memory_policy }) });
 }
 
 function terminal(run: Run) { return run.status === 'done' || run.status === 'fail'; }
@@ -38,7 +36,7 @@ function row(run: Run, step: Step): protocol.OverrideStepView {
   return {
     id, skippable: step.run === 'session', can_override_models: can,
     ...(can ? { model_effect_scope: 'next_dispatch' } : { model_override_reason: session ? `Run is ${run.status}` : 'Tool step' }),
-    ...(session && effective && { effective: [...effective], source: overlay?.models ? 'step override' : settings.step?.[id]?.models ? 'step' : 'project' }),
+    ...(session && effective && { effective: [...effective], source: overlay?.models ? 'step override' : settings.step?.[id]?.models ? 'step' : 'host.default_models' }),
     ...(overlay?.models && { models: [...overlay.models], models_by: overlay.models_by }),
     ...(overlay?.skip && { skip: true, skip_by: overlay.skip_by }),
     ...(overlay?.params && { params: Object.keys(overlay.params).sort().map(name => ({ name, ...overlay.params![name]! })) }),

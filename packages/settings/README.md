@@ -60,7 +60,7 @@ hub = "demo"
 `hubs(file)` and `workspaces(file)` are the section services. The caller owns
 live checks such as verifying a replacement key, checking in-flight work and
 resolving the selected directory. Project mappings use the **workspace**
-revision. Project settings (models, task models, steps, memory policy, butler)
+revision. Project settings (steps, memory policy, butler)
 live on the AIHub project and are parsed through `@polyforge/contract`; per-ticket
 overrides are not persisted here.
 

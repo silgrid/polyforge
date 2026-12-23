@@ -528,7 +528,7 @@ export class FakeManager implements AnalysisTasks {
   async spawn(spec: SpawnSpec): Promise<Task> {
     if (this.#closed) throw new ErrClosed();
     const cands = this.#p.candidates(spec.project);
-    if (cands.length === 0) throw new Error(`task spawn refused: no task models for project ${spec.project}: set task.models, project models or host.default_models in config.toml`);
+    if (cands.length === 0) throw new Error(`task spawn refused: no task models for project ${spec.project}: set host.default_models in config.toml`);
     const dir = await this.#p.hooks.workDir(spec.project);
     if (this.#closed) throw new ErrClosed();
     await this.#p.hooks.admit();

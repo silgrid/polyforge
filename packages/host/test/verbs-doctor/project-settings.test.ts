@@ -39,15 +39,27 @@ test('TestW78DoctorNamesAnUndeclaredParam', T, async () => {
   assert.ok(detail.includes('1 stale key(s) name no step of an installed lane') && detail.includes('project.polyforge.workflows.autopilot.step.gate'), detail);
 });
 
-test('doctor warns on placeholder first candidates unless workspace models override them', T, async () => {
+test('doctor warns on placeholder first candidates unless step models override them', T, async () => {
   const m = await settingsEnv('default_models = ["pi:example-gateway/model-a"]', {}, 'steps:\n  - { id: sync }\n  - { id: work }\n');
   let row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'warn', row.detail);
   assert.ok(row.detail.includes('placeholder model') && row.detail.includes('polyforge/autopilot/sync') && row.detail.includes('polyforge/autopilot/work'), row.detail);
-  m.settings.polyforge = { models: ['pi:prov/model-a'] };
+  m.settings.polyforge = { workflows: { autopilot: { step: {
+    sync: { models: ['pi:prov/model-a'] }, work: { models: ['pi:prov/model-a'] },
+  } } } };
   row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'pass', row.detail);
   assert.ok(!row.detail.includes('placeholder'));
+});
+
+test('doctor rejects a stored old project model key and names the key', T, async () => {
+  for (const [key, settings] of [['settings.models', { models: ['pi:covered'] }], ['settings.task', { task: { models: ['pi:covered'] } }]] as const) {
+    const m = await settingsEnv('', settings, 'steps:\n  - { id: fix }\n');
+    const row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
+    assert.equal(row.status, 'fail');
+    assert.match(row.detail, /invalid project settings/);
+    assert.ok(row.detail.includes(key), row.detail);
+  }
 });
 
 test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
