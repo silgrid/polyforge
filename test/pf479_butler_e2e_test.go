@@ -572,8 +572,9 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Fatal("restarted process is not live")
 	}
 	// A live PID alone does not establish that the subscription survived the restart.
-	if read := letter("confirm the ticket butler resumed"); read.PID != restart.PID {
-		t.Fatalf("read by process %d, want the restarted %d", read.PID, restart.PID)
+	if read := letter("confirm the ticket butler resumed"); read.PID != restart.PID ||
+		!strings.HasPrefix(read.Text, ticketHandbook) || strings.Count(read.Text, ticketHandbook) != 1 {
+		t.Fatalf("read by process %d, want the restarted %d with the handbook once: %.300q", read.PID, restart.PID, read.Text)
 	}
 	if err := os.Remove(filepath.Join(h.control, "fix-hold")); err != nil {
 		t.Fatal(err)
