@@ -19,8 +19,8 @@ const writer = { profile: 'default', state: 'serving', server: 'https://other.ex
 const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells: cells.map(({ profile, server }) => ({ id: profile,
   name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, workspaces: [] })) });
 
-async function signIn(page: Page, cells: { profile: string; server: string }[]) {
-  expect((await page.request.post('/__fixture/reset', { data: { settings: settingsCells(cells), projects: { cells } } })).ok()).toBe(true);
+async function signIn(page: Page, cells: { profile: string; server: string }[], extra: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: { settings: { ...settingsCells(cells), ...extra }, projects: { cells } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -62,7 +62,7 @@ test('the selected hub lists key metadata, revokes by id and changes the primary
   await settings(page).getByText('主主机', { exact: true }).click();
   const current = settings(page).locator('.pf-set-row').filter({ hasText: '当前主主机' });
   await expect(current).toContainText('station-a（本机 · build-box）');
-  await expect(settings(page).getByText('station-a（本机 · build-box）', { exact: true })).toBeVisible();
+  await expect(settings(page).locator('.pf-set-row').filter({ hasText: /^station-a（本机 · build-box）$/ })).toBeVisible();
   await expect(settings(page).getByText('station-b', { exact: true })).toBeVisible();
   await settings(page).getByRole('button', { name: '将 station-b 设为主主机' }).click();
   await expect(current).toContainText('station-b');
@@ -181,7 +181,7 @@ test('two administered AIHubs keep the one picked through its 详情 and 用户 
 
 test('from a project page, adding an AIHub and cancelling leaves its details and 用户 tab reachable', async ({ page }) => {
   const withProject = { ...admin, projects: [{ name: 'polyforge', members: [['usr_root', 'maintainer']], repos: [] }] };
-  await signIn(page, [writer, withProject]);
+  await signIn(page, [writer, withProject], { canAddCells: true, canWriteCells: true });
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();

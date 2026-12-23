@@ -10,8 +10,8 @@ import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, useDetailLevel, usePageTab } from '../kit/settings/ui.tsx';
-import { PageBody, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
+import { Button, Empty, failureDetail, Icon, PageHead, PageTabs, ReadState, useDetailLevel, usePageTab } from '../kit/settings/ui.tsx';
+import { HelpTip, PageBody, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { PROJECT_READONLY_NOTE, projectTabs, ProjectSettingsTab, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
@@ -216,11 +216,13 @@ export function HubProjects({ cell, navigate, onCreate }: {
   cell: ProjectsHub; navigate?: Navigate; onCreate: (draft: { name: string; description: string }) => Promise<void>;
 }) {
   return <section className="pf-projects-group" aria-label={cellName(cell)}>
-    <h3 className="pf-projects-group-head"><span className="pf-settings-grow">{cellName(cell)}
-      <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
+    <SettingsSection title={<span className="pf-projects-group-head">
+      <span className="pf-settings-grow">{cellName(cell)}
+        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
       {cell.me?.admin && <span className="pf-settings-badge" data-tone="blue">管理员</span>}
-    </h3>
-    <ProjectCreate cell={cell} navigate={navigate} onCreate={onCreate} />
+    </span>}>
+      <SettingBlock><ProjectCreate cell={cell} navigate={navigate} onCreate={onCreate} /></SettingBlock>
+    </SettingsSection>
   </section>;
 }
 
@@ -234,12 +236,12 @@ function ProjectCreate({ cell, navigate, onCreate }: {
     {!stopped && <InlineAdd label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} hint="Enter 新建 · Esc 取消" onSave={onCreate}>
       <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project"
+        description={<HelpTip>你将成为维护者；项目名建好后不能修改。</HelpTip>}
         validate={value => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。'} />
       <GroupField name="description" label="描述（可选）" maxLength={500}
         validate={value => value.length > 500 ? '描述最多 500 个字符。' : undefined} />
-      <Help>你将成为维护者；项目名建好后不能修改。</Help>
     </InlineAdd>}
-    {!cell.canCreate && block && <p className="pf-settings-muted pf-projects-create-block">{block}</p>}
+    {!cell.canCreate && block && <p className="pf-settings-muted pf-projects-create-block" role="note">{block}</p>}
   </>;
 }
 

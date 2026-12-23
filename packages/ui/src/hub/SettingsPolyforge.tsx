@@ -480,25 +480,27 @@ function MoveServer({ cell, run }: { cell: SettingsCell; run: SettingsViewProps[
       {moved && <SettingBlock><p className="pf-settings-muted" role="status">{moveText[moved]}</p></SettingBlock>}
     </>;
   }
-  return <div className="pf-settings-move" data-settings-target="server">
+  return <>
     <SettingRow label="AIHub 地址" help="须是同一 AIHub、同一用户；有工单时等空闲后切换。">
-      <InlineField layout="bare" label="AIHub 地址" value={cell.server ?? ''} mono inputMode="url" autoFocus placeholder="https://hub.example.com"
-        validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'}
-        onSave={run && (async server => {
-          setDetail('');
-          try {
-            const status = (await run({ id: cell.id, server })).status;
-            setMoved(status);
-            setEditing(false);
-          } catch (failure) {
-            setDetail(failureDetail(failure));
-            throw failure;
-          }
-        })} />
-      <Button size="small" onClick={() => { setDetail(''); setEditing(false); }}>取消</Button>
+      <div className="pf-settings-move" data-settings-target="server">
+        <InlineField layout="bare" label="AIHub 地址" value={cell.server ?? ''} mono inputMode="url" autoFocus placeholder="https://hub.example.com"
+          validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'}
+          onSave={run && (async server => {
+            setDetail('');
+            try {
+              const status = (await run({ id: cell.id, server })).status;
+              setMoved(status);
+              setEditing(false);
+            } catch (failure) {
+              setDetail(failureDetail(failure));
+              throw failure;
+            }
+          })} />
+        <Button size="small" onClick={() => { setDetail(''); setEditing(false); }}>取消</Button>
+      </div>
     </SettingRow>
     {detail && <SettingBlock><details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details></SettingBlock>}
-  </div>;
+  </>;
 }
 
 const rotateText: Record<SettingsRotateStatus, string> = {
@@ -520,25 +522,27 @@ function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['
     const box = event.currentTarget;
     if (!box.contains(event.relatedTarget)) setTimeout(() => { if (!box.contains(document.activeElement)) clear(); });
   }
-  return <div className="pf-settings-rotate" data-settings-target="key" onChange={clear} onBlur={leave}
-    onKeyDownCapture={event => { if (event.key === 'Escape') clear(); }}
-    onClick={event => { if (event.target instanceof Element && event.target.closest('button')) clear(); }}>
+  return <>
     <SettingRow label="AIHub 密钥" help="须属同一用户；AIHub 校验后替换旧密钥。">
-      <InlineSecret layout="bare" label="AIHub 密钥" configured
-        validate={apiKey => apiKey && apiKey.length <= 512 && !/\s/.test(apiKey) ? undefined : '请输入新的 AIHub 密钥。'}
-        onSave={run && (async apiKey => {
-          setRotated(undefined);
-          clear();
-          try { setRotated(await run({ id: cell.id, apiKey })); }
-          catch (failure) {
-            setDetail(failureDetail(failure));
-            throw failure;
-          }
-        })} />
+      <div className="pf-settings-rotate" data-settings-target="key" onChange={clear} onBlur={leave}
+        onKeyDownCapture={event => { if (event.key === 'Escape') clear(); }}
+        onClick={event => { if (event.target instanceof Element && event.target.closest('button')) clear(); }}>
+        <InlineSecret layout="bare" label="AIHub 密钥" configured
+          validate={apiKey => apiKey && apiKey.length <= 512 && !/\s/.test(apiKey) ? undefined : '请输入新的 AIHub 密钥。'}
+          onSave={run && (async apiKey => {
+            setRotated(undefined);
+            clear();
+            try { setRotated(await run({ id: cell.id, apiKey })); }
+            catch (failure) {
+              setDetail(failureDetail(failure));
+              throw failure;
+            }
+          })} />
+      </div>
     </SettingRow>
     {detail && <SettingBlock><details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details></SettingBlock>}
     {rotated && <SettingBlock><p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p></SettingBlock>}
-  </div>;
+  </>;
 }
 
 const goDuration = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;

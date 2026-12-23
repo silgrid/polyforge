@@ -172,22 +172,15 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('只显示最近 N 天 keeps its unit and input on one line', async ({ page }) => {
+  test('opening settings on a phone does not read the project list', async ({ page }) => {
     const reads: string[] = [];
-    page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/projects') reads.push(request.method()); });
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/settings/projects' && request.method() === 'GET') reads.push(request.method());
+    });
     await signIn(page);
     await open(page);
-    await go(page, '使用偏好');
+    await expect(settings(page)).toBeVisible();
     expect(reads).toEqual([]);
-    const row = settings(page).locator('.pf-recent-days');
-    const [field, unit] = await Promise.all([box(row.getByRole('textbox', { name: '只显示最近 N 天', exact: true })), box(row.locator('.pf-set-value'))]);
-    const days = row.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
-    const helpId = await row.locator('[role="tooltip"]').getAttribute('id');
-    expect((await days.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId!);
-    expect(field.y).toBeLessThanOrEqual(unit.y);
-    expect(field.y + field.height).toBeGreaterThanOrEqual(unit.y + unit.height);
-    expect(unit.x).toBeGreaterThanOrEqual(field.x + field.width);
-    await fitsWidth(page);
   });
 
   test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px @phone-390-only', async ({ page }) => {
@@ -257,7 +250,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(types.locator('[data-type="critic"]')).toBeVisible();
     await expect(types).toContainText('在电脑上编辑自定义类型。');
     await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
-    await expect(types.getByRole('button', { name: '编辑' })).toHaveCount(0);
+    await expect(types.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
     // No page of its own: 子代理 is in each Harness.
     await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();

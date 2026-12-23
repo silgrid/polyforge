@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useNow } from '../../kit/session-time.ts';
@@ -593,14 +593,20 @@ function HarnessDefaults({ values, disabled, onChange }: {
   ] as const;
   const [modelField, effortField] = fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];
-      if (!options?.length) return <SettingRow key={field} className="pf-settings-default-readonly" label={label} help={description ?? unavailable}>
-        {value && <span className="pf-set-value">{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
-      </SettingRow>;
+      if (!options?.length) return <Fragment key={field}>
+        <SettingRow className="pf-settings-default-readonly" label={label}>
+          {value && <span className="pf-set-value">{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
+        </SettingRow>
+        <SettingBlock><p className="pf-settings-muted" role="note">{description ?? unavailable}</p></SettingBlock>
+      </Fragment>;
       const hasAlternative = options.some(option => option.value !== value);
-      return <SettingRow key={field} label={label} help={description ?? (!hasAlternative && onChange ? '仅此一项可用。' : undefined)}>
-        <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled || !hasAlternative}
-          onChange={onChange && (next => onChange({ harness: values.harness, field, value: next }))} />
-      </SettingRow>;
+      return <Fragment key={field}>
+        <SettingRow label={label} htmlFor={`harness-default-${field}`} help={description}>
+          <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled || !hasAlternative}
+            onChange={onChange && (next => onChange({ harness: values.harness, field, value: next }))} />
+        </SettingRow>
+        {!hasAlternative && onChange && <SettingBlock><p className="pf-settings-muted" role="note">仅此一项可用。</p></SettingBlock>}
+      </Fragment>;
   });
   return <>
     {modelField}
@@ -644,16 +650,19 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
       disabled: !preset.available })),
   ];
   const refused = presets.filter(preset => !preset.available).map(preset => `${preset.label}：${preset.reason ?? '主机未说明原因。'}`);
-  const description = [requested.description, permission.description, ...(refused.length ? [`本机不可用——${refused.join(' ')}`] : [])]
-    .filter(Boolean).join(' ');
-  return <SettingRow label={label} help={description}>
-    <InlineSelect layout="bare" label={label} value={requested.id} options={options}
-      disabled={disabled || !presets.some(preset => preset.available && preset.id !== requested.id)}
-      onChange={onChange && (async id => {
-        const preset = presets.find(row => row.id === id);
-        if (preset?.available) await onChange({ harness, access: preset.access });
-      })} />
-  </SettingRow>;
+  const explanation = [requested.description, permission.description].filter(Boolean).join(' ');
+  const unavailable = refused.length ? `本机不可用——${refused.join(' ')}` : undefined;
+  return <>
+    <SettingRow label={label} htmlFor="harness-default-permission" help={explanation}>
+      <InlineSelect layout="bare" label={label} value={requested.id} options={options}
+        disabled={disabled || !presets.some(preset => preset.available && preset.id !== requested.id)}
+        onChange={onChange && (async id => {
+          const preset = presets.find(row => row.id === id);
+          if (preset?.available) await onChange({ harness, access: preset.access });
+        })} />
+    </SettingRow>
+    {unavailable && <SettingBlock><p className="pf-settings-muted" role="note">{unavailable}</p></SettingBlock>}
+  </>;
 }
 
 /**
