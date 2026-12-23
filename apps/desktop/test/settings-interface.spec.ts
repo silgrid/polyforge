@@ -133,6 +133,24 @@ test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harn
   await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'fixture-1');
 });
 
+test('at 390 wide 只显示最近 N 天 keeps its unit and input on one line', async ({ page }) => {
+  await signIn(page);
+  await open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go(page, '使用偏好');
+  const row = settings(page).locator('.pf-recent-days');
+  const [field, unit] = await Promise.all([(row.getByRole('textbox', { name: '只显示最近 N 天', exact: true }).boundingBox()),
+    row.locator('.pf-set-value').boundingBox()]);
+  expect(field!.y).toBeLessThanOrEqual(unit!.y);
+  expect(field!.y + field!.height).toBeGreaterThanOrEqual(unit!.y + unit!.height);
+  expect(unit!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
+  const days = row.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
+  const helpId = await row.locator('[role="tooltip"]').getAttribute('id');
+  expect((await days.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId!);
+  const content = settings(page).locator('.pf-settings-content');
+  expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ that saves on the host', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);

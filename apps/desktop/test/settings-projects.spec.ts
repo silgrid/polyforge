@@ -14,10 +14,24 @@ const projectsOf = (page: Page, profile = 'default') => nav(page).getByRole('gro
 const projectRow = (page: Page, name: string, profile = 'default') => projectsOf(page, profile).getByRole('button', { name: new RegExp(`^${name}`) });
 /** The project shown: on the AIHub's 项目 tab (a desktop's AIHub 详情), or a level deeper on a phone's 项目 page (项目详情). */
 const detail = (page: Page) => settings(page).getByRole('region', { name: /^(AIHub |项目)详情$/ });
+/** Opens the collapsed menu in a narrow window (mouse), where selecting a row closes it again. */
+async function showMenu(page: Page) {
+  const menu = settings(page).getByRole('navigation', { name: '设置分类', exact: true });
+  const toggle = menu.locator('.pf-settings-menu-toggle');
+  if (await toggle.isVisible() && await menu.getAttribute('data-open') !== 'true') await toggle.click();
+}
 /** Picks an AIHub in the list: its 项目 tab then lists its projects. */
-const showGroup = (page: Page, profile: string) => aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) }).click();
+async function showGroup(page: Page, profile: string) {
+  await showMenu(page);
+  await aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) }).click();
+}
+async function clickProject(page: Page, name: string) {
+  await showMenu(page);
+  await projectRow(page, name).click();
+}
 /** Picks a project under its AIHub's row, unfolding the row first when it is folded. */
 async function pickProject(page: Page, name: string, profile = 'default') {
+  await showMenu(page);
   const fold = nav(page).getByRole('button', { name: `AIHub ${profile} 的项目`, exact: true });
   if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
   await projectRow(page, name, profile).click();
@@ -101,7 +115,7 @@ test('lists each AIHub\'s projects under its AIHub in the menu and shows a proje
   await expect(projectRow(page, 'workbench')).toBeVisible();
 
   await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'false');
-  await projectRow(page, 'polyforge').click();
+  await clickProject(page, 'polyforge');
   await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
   await expect(detail(page).getByText('主仓库')).toBeVisible();
@@ -115,7 +129,7 @@ test('lists each AIHub\'s projects under its AIHub in the menu and shows a proje
 
 test('a plain member reads the member list only: no role menus, no remove, no add', async ({ page }) => {
   await openProjects(page);
-  await projectRow(page, 'workbench').click();
+  await clickProject(page, 'workbench');
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   await expect(sectionNote(membersSection(page))).toHaveText('你是「可写」成员，只能查看成员。');
   await expect(member(page, '王五').locator('.pf-settings-badge')).toHaveText('维护者');
@@ -381,7 +395,7 @@ test('a plain member reads the repos and their descriptions only; a name or addr
   await openProjects(page);
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'workbench',
     repos: [{ name: 'workbench', url: 'git@git.example.test:team/workbench.git', description: '团队工作台' }] } });
-  await projectRow(page, 'workbench').click();
+  await clickProject(page, 'workbench');
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   await expect(sectionNote(reposSection(page))).toHaveText('你是「可写」成员，只能查看仓库。');
   await expect(repo(page, 'workbench')).toContainText('git@git.example.test:team/workbench.git');
@@ -393,7 +407,7 @@ test('a plain member reads the repos and their descriptions only; a name or addr
   // The maintainer's project gets an address with a blank at its end behind the page's back.
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
     repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git ', description: '主干代码' }] } });
-  await projectRow(page, 'polyforge').click();
+  await clickProject(page, 'polyforge');
   await expect(repo(page, 'polyforge')).toContainText('主干代码');
   await expect(sectionNote(reposSection(page))).toHaveText('此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。');
   await reposSection(page).scrollIntoViewIfNeeded();
@@ -437,8 +451,8 @@ test('fits at 1280x800 with the new-project, add-member and add-repo groups open
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
     repos: [{ name: 'a-rather-long-repository-name-for-the-layout', url: `https://git.example.test/${'deeply/nested/'.repeat(8)}repo.git`,
       description: '一段较长的仓库说明，'.repeat(12) }] } });
-  await projectRow(page, 'workbench').click();
-  await projectRow(page, 'polyforge').click();
+  await clickProject(page, 'workbench');
+  await clickProject(page, 'polyforge');
   await expect(repo(page, 'a-rather-long-repository-name-for-the-layout')).toBeVisible();
   await reposSection(page).getByRole('button', { name: '添加仓库', exact: true }).click();
   await reposSection(page).getByLabel('地址', { exact: true }).fill(`https://git.example.test/${'x'.repeat(200)}.git`);
@@ -455,12 +469,12 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
     { name: 'a-rather-long-repository-name-for-the-layout', url: `https://git.example.test/${'deeply/nested/'.repeat(8)}repo.git`,
       description: '一段较长的仓库说明，'.repeat(12) },
   ] } });
-  await projectRow(page, 'workbench').click();
+  await clickProject(page, 'workbench');
   await expect(sectionNote(reposSection(page))).toHaveText('你是「可写」成员，只能查看仓库。');
   await expectFits(page, 'read-only repos');
   await reposSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('repos-390-readonly.png') });
-  await projectRow(page, 'polyforge').click();
+  await clickProject(page, 'polyforge');
   await expect(repo(page, 'a-rather-long-repository-name-for-the-layout')).toBeVisible();
   await reposSection(page).getByRole('button', { name: '添加仓库', exact: true }).click();
   const form = reposSection(page).getByRole('group', { name: '添加仓库到 polyforge' });
@@ -752,7 +766,7 @@ test('effort select follows the catalog and keeps an unread level', async ({ pag
 test('effort level read only', async ({ page }) => {
   await openProjects(page, undefined, { harnessCatalogs: effortCatalogs });
   expect((await seedProject(page, { butler: { project: { models: ['pi:fixture/swift:high'] } } }, 2, 4, 'workbench')).ok()).toBe(true);
-  await projectRow(page, 'workbench').click();
+  await clickProject(page, 'workbench');
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '管家', exact: true }).click();
   const models = section(page, '项目管家');
@@ -996,7 +1010,7 @@ test('a picked project is the only selected row; the AIHub row takes over when c
   await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'false');
   await expect(hubs.locator('[aria-pressed="true"]')).toHaveCount(1);
   await expect(hubs.locator('[aria-pressed="true"]')).toHaveText(/^default/);
-  await projectRow(page, 'polyforge').click();
+  await clickProject(page, 'polyforge');
   await expect(hubRow).toHaveAttribute('aria-pressed', 'false');
   await fold.click();
   await expect(projectsOf(page)).toHaveCount(0);
@@ -1114,7 +1128,7 @@ test('a plain member reads default workflow and workflow overrides disabled, wit
   expect((await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'workbench',
     settings: { default_workflow: 'develop', workflows: { develop: { step: { build: { skip: true }, ghost: { skip: true } } } } },
     settings_rev: 2, max_running: 4 } })).ok()).toBe(true);
-  await projectRow(page, 'workbench').click();
+  await clickProject(page, 'workbench');
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '工作流', exact: true }).click();
   const defaultSelect = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
@@ -1226,7 +1240,7 @@ test('the project tabs sit one step below the project facts, with before and aft
 
 test('a plain member reads project settings disabled with a maintainer note; workspace binding jumps to the project page', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
-  await projectRow(page, 'workbench').click();
+  await clickProject(page, 'workbench');
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   const concurrency = detail(page).getByRole('textbox', { name: '最大并发', exact: true });
   await expect(concurrency).toHaveAttribute('readonly', '');

@@ -19,8 +19,8 @@ const writer = { profile: 'default', state: 'serving', server: 'https://other.ex
 const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells: cells.map(({ profile, server }) => ({ id: profile,
   name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, workspaces: [] })) });
 
-async function signIn(page: Page, cells: { profile: string; server: string }[]) {
-  expect((await page.request.post('/__fixture/reset', { data: { settings: settingsCells(cells), projects: { cells } } })).ok()).toBe(true);
+async function signIn(page: Page, cells: { profile: string; server: string }[], extra: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: { settings: { ...settingsCells(cells), ...extra }, projects: { cells } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -181,7 +181,7 @@ test('two administered AIHubs keep the one picked through its 详情 and 用户 
 
 test('from a project page, adding an AIHub and cancelling leaves its details and 用户 tab reachable', async ({ page }) => {
   const withProject = { ...admin, projects: [{ name: 'polyforge', members: [['usr_root', 'maintainer']], repos: [] }] };
-  await signIn(page, [writer, withProject]);
+  await signIn(page, [writer, withProject], { canAddCells: true, canWriteCells: true });
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
