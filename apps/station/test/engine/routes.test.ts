@@ -25,6 +25,7 @@ const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url
 
 const user = (profile = ''): Identity => ({ kind: 'user', profile });
 const agent = (kind: 'step' | 'task', cell: string): Identity => ({ kind, claims: { cell, wi: 'wi_1', step: kind === 'task' ? 'tsk_1' : 'build', round: 1, spawnN: 1, kind } });
+const butler = (project: string, wi = ''): Identity => ({ kind: 'butler', claims: { kind: 'butler', cell: 'default', project, wi, step: '', round: 0, spawnN: 1 } });
 
 /**
  * The table (the Go mux as conformance/tables/uds-routes.json froze it), less its 17
@@ -792,4 +793,35 @@ test('a step token cannot call /agent/start and a project butler only starts tic
   const stepRole = await w.call('POST', '/agent/start', projectButler, JSON.stringify({ role: 'step', wi: 'wi_a', step: 'work' }));
   assert.equal(stepRole.status, 403);
   assert.match(stepRole.json().detail, /项目管家只能拉起票管家/);
+});
+
+test('a ticket butler files only its project’s draft with the butler source', T, async t => {
+  const hub = await recordingHub(t, ({ method, uri }) => {
+    const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
+    if (/\/ready-queue\?/.test(uri)) return json({ view: 'items', items: [] });
+    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(uri)?.[1];
+    if (project) return json({ id: project, name: project, status: 'active', settings: {}, settings_rev: 1 });
+    if (method === 'POST' && uri === '/api/v1/work-items') return json({ id: 'wi_new', project: 'p', status: 'draft' }, 201);
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const ticketButler = butler('p', 'wi_ticket');
+  const create = (id: Identity, body: Record<string, unknown>) => w.call('POST', '/aihub/api/v1/work-items', id, JSON.stringify(body));
+  const draft = { project: 'p', goal: '清理台账', source: 'butler', attrs: { followup_cleanup: 'yes' }, claims_followups: ['fu_1'] };
+  const made = await create(ticketButler, draft);
+  assert.equal(made.status, 201, made.text);
+  assert.equal((await create(ticketButler, { ...draft, status: 'ready', bundle_name: 'integrate' })).status, 403);
+  assert.equal((await create(ticketButler, { ...draft, project: 'q' })).status, 403);
+  assert.equal((await create(ticketButler, { ...draft, source: 'ai' })).status, 403);
+  assert.equal((await create(butler('p'), draft)).status, 201);
+  for (const body of [{ ...draft, source: 'butler' }, { ...draft, status: 'ready' }]) {
+    assert.equal((await create(user(), body)).status, 403);
+  }
+  const posted = hub.seen.filter(r => r.method === 'POST' && r.uri === '/api/v1/work-items').map(r => JSON.parse(r.body.toString()));
+  assert.equal(posted.length, 2);
+  assert.equal(posted[0].source, 'butler');
+  assert.equal(posted[0].status, undefined);
+  assert.deepEqual(posted[0].attrs, draft.attrs);
+  assert.deepEqual(posted[0].claims_followups, draft.claims_followups);
 });
