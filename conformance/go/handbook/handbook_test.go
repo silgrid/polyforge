@@ -186,7 +186,7 @@ func TestButlerHandbookFormat(t *testing.T) {
 				"attrs",
 				"followup_cleanup",
 				"不带 `bundle_name`",
-				"不加 `--suggest-lane`",
+				"票停在草稿",
 				"未核实",
 				"不逐条读代码核实",
 				"不分单元",

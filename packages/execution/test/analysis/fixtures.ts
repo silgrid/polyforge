@@ -54,7 +54,8 @@ export interface Ticket {
   repoInventory?: string[];
   /** who started it (human, ai, butler); absent = not on the wire */
   source?: string;
-  waitingFor?: { slug: string; status: string; via?: string }[];
+  /** its predecessors: listed on the dependencies at any status, as waiting_for on a ready ticket only */
+  blockers?: { slug: string; status: string; kind?: string }[];
   /** the status_changed events the fake records for every transition */
   events?: { type: string; payload: unknown }[];
   attrs?: Record<string, unknown>;
@@ -275,6 +276,10 @@ export class Hub {
       }
       return json(200, '{}');
     }
+    if ((m = /^\/api\/v1\/work-items\/([^/]+)\/dependencies$/.exec(p)) && x.method === 'GET') {
+      const edges = this.tickets.get(decodeURIComponent(m[1]!))?.blockers ?? [];
+      return json(200, JSON.stringify({ blocking: [], blocked_by: edges.map((e) => ({ wi_id: 'wi_' + e.slug, kind: 'blocks', ...e })) }));
+    }
     if ((m = /^\/api\/v1\/work-items\/([^/]+)\/comments$/.exec(p)) && x.method === 'POST') {
       const id = decodeURIComponent(m[1]!);
       const req = JSON.parse(body) as { body?: string };
@@ -372,7 +377,7 @@ function ticketJSON(t: Ticket): string {
     closed_at: t.closedAt ?? null,
     repo_inventory: t.repoInventory?.map((n) => ({ name: n })),
     ...(t.source !== undefined ? { source: t.source } : {}),
-    ...(t.waitingFor !== undefined ? { waiting_for: t.waitingFor } : {}),
+    ...(t.status === 'ready' && t.blockers !== undefined ? { waiting_for: t.blockers.filter((b) => (b.kind ?? 'blocks') === 'blocks' && b.status !== 'done') } : {}),
   });
 }
 

@@ -36,6 +36,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: Record<s
     'GET /profiles': noIndex,
     'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: lanes, jobs: [], queue: {} }) },
     'GET /aihub/api/v1/work-items/pf-42': () => ({ status: 200, body: JSON.stringify(now) }),
+    'GET /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{"blocking":[],"blocked_by":[]}' },
     'PATCH /aihub/api/v1/work-items/wi_abc': patch,
     'PATCH /aihub/api/v1/work-items/pf-42': patch,
     'POST /jobs/pf-42/claim': { status: 200, body: JSON.stringify({ accepted: true, work_item_id: 'wi_abc', state: 'claimed', machine_id: 'm1', capsule_path: '/capsules/wi_abc' }) },

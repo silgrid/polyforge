@@ -2,12 +2,12 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { confDeclared, deadPredecessors, laneFitProblems } from '../src/index.ts';
+import { confDeclared, laneFitProblems } from '../src/index.ts';
 import { parkedPredecessors } from '../../contract/index.ts';
 
 const T = { timeout: 10_000 };
 
-test('dead and parked predecessors: edge blockers only, a child never', T, () => {
+test('parked predecessors: edge blockers only, a child never', T, () => {
   const waiting = [
     { slug: 'p#9', status: 'failed' },
     { slug: 'p#8', status: 'canceled', via: 'child' },
@@ -15,7 +15,6 @@ test('dead and parked predecessors: edge blockers only, a child never', T, () =>
     { slug: 'p#6', status: 'running' },
     { slug: 'p#5', status: 'canceled' },
   ];
-  assert.deepEqual(deadPredecessors(waiting).map((w) => w.slug), ['p#9', 'p#5']);
   assert.deepEqual(parkedPredecessors(waiting).map((w) => w.slug), ['p#7']);
   assert.deepEqual(parkedPredecessors([{ slug: 'p#4', status: 'parked', via: 'child' }]), []);
 });

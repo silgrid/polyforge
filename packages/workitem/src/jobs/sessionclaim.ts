@@ -39,7 +39,7 @@ export interface SessionClaim {
 
 export type SessionHub = Pick<
   AihubClient,
-  'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'addDependency' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
+  'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'addDependency' | 'dependenciesRaw' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
 >;
 
 export interface SessionClaimsOpts {

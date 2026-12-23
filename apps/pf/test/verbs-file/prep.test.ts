@@ -7,6 +7,8 @@ import { runPf, scratch, startStation, writeDevelopLane, type Seen } from './hel
 
 const T = { timeout: 20_000 };
 const noIndex = { status: 200, body: '{"profiles":[],"index":[]}' };
+const depsRoute = 'GET /aihub/api/v1/work-items/wi_abc/dependencies';
+const dependencies = (...edges: object[]) => ({ status: 200, body: JSON.stringify({ blocking: [], blocked_by: edges }) });
 
 const analysis = '## 分析\n\n### 1. 改动范围\n\n组件：1 个（core）\n';
 
@@ -21,6 +23,7 @@ test('confirm moves a waiting ticket to ready in one PATCH, its body untouched, 
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
+    [depsRoute]: dependencies(),
     'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready') },
   });
   try {
@@ -40,6 +43,7 @@ test('confirm on an AI-started ticket: refused without --approve (nothing writte
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner', { source: 'ai' }) },
+    [depsRoute]: dependencies(),
     'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready', { source: 'ai' }) },
   });
   try {
@@ -63,7 +67,8 @@ test("confirm on the butler's ticket: refused without --approve, save its fix of
     const st = await startStation(sc.dir, {
       'GET /profiles': noIndex,
       'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner', { source: 'butler', attrs }) },
-      'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready', { source: 'butler', attrs }) },
+      [depsRoute]: dependencies(),
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready', { source: 'butler', attrs }) },
     });
     try {
       const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
@@ -139,10 +144,10 @@ test('file create and edit --bundle ask the host for nothing but its lanes: the 
   }
 });
 
-test('a decision the AIHub refuses says why: not the reporter, a maintainer or an admin (CORE-403); moved on meanwhile (STATUS_CHANGED, CONTENT_STALE)', T, async () => {
+test('a decision the AIHub refuses says why: not the reporter, a maintainer or an admin (AUTH-403); moved on meanwhile (STATUS_CHANGED, CONTENT_STALE)', T, async () => {
   const sc = await scratch();
   const refusals = [
-    [{ code: 'CORE-403', detail: 'only the reporter, a maintainer or an admin may move it on' }, 403, /only its reporter, a project maintainer or an admin may decide/],
+    [{ code: 'AUTH-403', detail: 'only the reporter, a maintainer or an admin may move it on' }, 403, /only its reporter, a project maintainer or an admin may decide/],
     [{ code: 'CORE-409', detail: 'work item wi_abc is ready, not needs_owner', extra: { reason: 'STATUS_CHANGED' } }, 409, /changed meanwhile — it was not moved/],
     [{ code: 'CORE-409', detail: 'changed since it was read', extra: { reason: 'CONTENT_STALE' } }, 409, /changed meanwhile — it was not moved/],
   ] as const;
@@ -150,7 +155,8 @@ test('a decision the AIHub refuses says why: not the reporter, a maintainer or a
     const st = await startStation(sc.dir, {
       'GET /profiles': noIndex,
       'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
-      'PATCH /aihub/api/v1/work-items/wi_abc': { status, body: JSON.stringify(envelope) },
+      [depsRoute]: dependencies(),
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status, body: JSON.stringify(envelope) },
     });
     try {
       const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
@@ -159,6 +165,25 @@ test('a decision the AIHub refuses says why: not the reporter, a maintainer or a
     } finally {
       await st.close();
     }
+  }
+  sc.cleanup();
+});
+
+test('confirm on a ticket whose predecessor was canceled is refused and says how to go on; the ticket is not moved', T, async () => {
+  const sc = await scratch();
+  const st = await startStation(sc.dir, {
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: ticket('needs_owner') },
+    [depsRoute]: dependencies({ wi_id: 'wi_7', slug: 'pf-7', status: 'canceled', kind: 'blocks' }),
+    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('needs_owner') },
+  });
+  try {
+    const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    assert.equal(r.code, 1, r.stdout);
+    assert.match(r.stderr, /CORE-409: pf-42 waits on pf-7 \(canceled\).*pf file dep rm pf-7 pf-42/);
+    assert.ok(!st.seen.some((s) => s.method === 'PATCH'), 'nothing written');
+  } finally {
+    await st.close();
   }
   sc.cleanup();
 });
@@ -188,6 +213,7 @@ test('confirm writes the blocks edges item 4\'s 依赖 line names before the rea
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: withDeps('needs_owner') },
     'POST /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{}' },
+    [depsRoute]: dependencies(),
     'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: withDeps('ready') },
   });
   try {

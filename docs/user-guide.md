@@ -116,7 +116,8 @@ The order the system actually runs:
 1. **Settle and file.** Talk a ticket through with the `ticket-talk` skill
    (聊票): it asks the open choices with a recommended answer, writes the
    three-line brief (what it does, why, what changes when done) and the
-   acceptance, and only turns the ticket ready after you say 「可以跑」. One
+   acceptance, has the plan reviewed, and submits only after you say
+   「可以跑」. One
    command makes an execution ticket:
    `pf file create --project <project> --goal "<one line>" --content @background.md --bundle <bundle>`;
    without `--bundle` it is a plain tracking ticket that never runs. Check the
@@ -138,11 +139,10 @@ The order the system actually runs:
 in the project's follow-up ledger, the ticket butler files one cleanup ticket
 (attr `followup_cleanup=yes`) during the ticket's wrap, after `pf run wrap`
 and before `--accept`. It claims the unclaimed items and leaves the ticket as
-a draft with no workflow and no automatic analysis. When you want to handle it,
-fill it in, bind a workflow (`pf file edit <id> --bundle <lane>`), and confirm
-it when it waits on you: binding a workflow starts its preparation (an
-analysis on a lane that needs one), and `pf file analysis confirm <id> --approve`
-(the butler filed it) makes it ready; `pf submit <id>` then starts it.
+a draft with no workflow. When you want to handle it, talk it through in a
+session: the session fills it in and has the plan reviewed (a passed review
+binds the project's default workflow), and `pf submit <id> --approve` (the
+butler filed it) starts it once you say so.
 Cancel it with `pf cancel <id>`: the items listed in its body no longer
 count toward the threshold, and a later cleanup ticket can still collect them.
 While a cleanup ticket waits in draft or for confirmation, new unclaimed items
@@ -160,47 +160,35 @@ A small fix in project `demo`: the login endpoint times out under load. Check
 the queue, then file it on the develop bundle (the default lane), its content
 carrying an `## Acceptance` section with one criterion per line — each
 criterion in the `Acceptance carrier` shape: its proof command and the
-directory it runs in, then `— carried by build` — and a `## 分析` section
-holding the pre-submit analysis:
+directory it runs in, the result to expect, then `— carried by build` — and a
+`## 分析` section saying what the change touches:
 
 ```
 pf queue --project demo
 pf file create --project demo --bundle develop --goal "Fix the login timeout under load" --content @login-timeout.md
 ```
 
-When the content carries no `## 分析` section, the daemon schedules the
-pre-submit analysis as soon as the ticket is filed: `pf file create` names
-the analysis task (or says it is queued), and that task writes its 9-item
-report into the ticket's `## 分析` section itself (`pf task analysis-write`).
-When it finishes, the ticket always waits on you in `needs_owner` — never
-directly ready: the comment first shows the ticket's three brief lines (what
-it does, why, what changes when it is done; the title when any is missing)
-and 「等你确认」, then any questions the report or the host added, and
-`pf queue` marks it 需要交互：分析待确认. The list and the confirm area on the
-page show the same three lines, and a person only confirms or answers: accept
-every recommendation with `pf file analysis confirm demo#7` (or the page's
-「可以跑」), or answer with
-`pf file analysis answer demo#7 --content @answers.md` (the answers go into
-`## 已定` and an update round revises the analysis, then waits for your
-confirmation again). A change touching more than 20 files or 3+ components
-runs an independent plan review task first, and still ends waiting for you.
-`pf submit demo#7` also counts as your confirmation when you say to run the
-ticket; it accepts the analysis and moves the ticket ready in one write. A
-ticket an AI started needs a maintainer's approval: the button on the work
-item page, or
-`--approve` on either command when the owner says so. If that analysis was written before the
-current report format, against a stale base, or the scope changed materially,
-re-schedule it for a ticket in preparation or parked with
-`pf file analysis redo demo#7`: the old `## 分析` text moves verbatim to
-`## 历次分析`, a new analysis task runs the current prompt, and the ticket is
-decided again when it finishes. When the create says 未安排分析 (no daemon
-reachable), the session runs it instead with its own sub-agents: a
-read-only pass over the ticket and the code it touches, its report written in with
-`pf file edit demo#7 --content @login-timeout.md` — or the owner explicitly
-waives it with one dated line 「免分析」 in that section. On the owner's
-instruction, `--allow-no-analysis` skips the CLI's analysis precheck, not
-the acceptance check. The station still checks the ticket before claim.
-Then submit and watch:
+The ticket is a draft: nothing on the host prepares it. The session that
+talked it through sends one read-only sub-agent to look for holes in the plan
+against the newest code, fixes them with you, and hands the conclusion in:
+
+```
+pf file review demo#7 --content @review.md
+```
+
+The command first checks the ticket (the three brief lines, a workflow that
+fits, a command and an expected result for each criterion, the change's scope
+in `## 分析`, no failed blocker), names everything missing and changes nothing
+until it all holds. 「通过」 then leaves the ticket waiting on you in
+`needs_owner`, with a comment showing what it does, why, and what changes when
+it is done, and 「等你确认」; 「改后通过」 or 「退回」 leaves it a draft, and the
+work item page shows what to change. For a small ticket you can say 「不用审」:
+the session records it with `pf file review demo#7 --skip '<your words>'`.
+
+When you say 「可以跑」, or click 「确认并开跑」 on the work item page, the ticket is
+confirmed and submitted in one go. A ticket an AI started also needs a
+maintainer's approval: the click is one, on the command line add `--approve`.
+`pf file analysis confirm demo#7` confirms now and leaves the run for later.
 
 ```
 pf submit demo#7

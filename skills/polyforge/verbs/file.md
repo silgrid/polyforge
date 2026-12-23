@@ -1,7 +1,8 @@
 # file — create, edit, comment on or show a work item; manage its dependencies; read and conclude its run notes
 
 Data-plane verb: the `pf` CLI talks HTTP direct to AIHub. The daemon is not
-involved.
+involved — except by `pf file review`, which the local station checks and
+writes: with no station answering it fails and the ticket is unchanged.
 
 ## Triggers
 
@@ -21,6 +22,8 @@ involved.
 pf file create --project P --goal G [flags]        # or --stdin for a full JSON body
 pf file edit <id> [flags]                           # or --stdin
 pf file comment <id> --body TEXT [--reply-to COMMENT]
+pf file review <id> --content TEXT                  # record the plan review; or --skip '<the owner's words>'
+pf file analysis confirm <id> [--approve]           # ready, not submitted
 pf file show <id> [--events]                        # --events: also AIHub's event history
 pf file dep add <blocking> <blocked> [--kind KIND]  # "A blocks B" = pf file dep add A B
 pf file dep rm <blocking> <blocked> [--kind KIND]
@@ -40,8 +43,7 @@ any `--project` is sent and AIHub decides),
 `--content` (markdown background; `-` reads stdin, `@file` reads a file),
 `--label` (repeatable), `--priority low|normal|high|urgent`, `--milestone`,
 `--bundle NAME` (non-empty makes an execution ticket; omit it for a
-registry ticket), `--suggest-lane` (no lane yet: the pre-submit analysis
-suggests one and a person confirms it; not with `--bundle`), `--parent ID`, `--attr <path>=json-value` (repeatable;
+registry ticket), `--parent ID`, `--attr <path>=json-value` (repeatable;
 a dotted path nests: `split.origin=X` stores `{"split":{"origin":"X"}}` —
 the same dot path `pf queue --attr` filters on; colliding paths or an
 empty segment refuse the whole create),
@@ -50,12 +52,9 @@ empty segment refuse the whole create),
 
 A new work item starts `draft`. Filed on a lane that needs no acceptance
 (or a lane bound later with `pf file edit --bundle`), the CLI moves it to
-`ready` in the same step; on any other lane the station schedules or reads its
-analysis and leaves the ticket in `needs_owner` (waiting on a person) until
-`pf file analysis confirm` (or `answer`) moves it on. Filed with
-`--suggest-lane`, it waits on a person once analyzed: the analysis names a
-lane in its item 9 and `pf file analysis confirm <id>` binds it
-(`--bundle <lane>` binds another) in the same write that makes it `ready`. A work item filed here is stamped `source: ai` (the page's own creates
+`ready` in the same step; on any other lane it stays `draft` until its plan
+is reviewed (`pf file review`, below) — filing or binding a lane asks the
+station for nothing. A work item filed here is stamped `source: ai` (the page's own creates
 are `human`), or `butler` when pf runs as the butler (`PF_ACTOR=butler`);
 one a workflow step files is `ai` (`pf queue --source`). Only the butler
 files a work item `ready` straight away: `--ready --idem <key> --bundle
@@ -90,29 +89,26 @@ The skill routes by intent only (`SKILL.md` §Project routing).
 | **the default** for development work — a feature, a fix, maintenance, a small change (`build` → `review` → `sync` → `verify` → `publish` → `merge`, closed by the ticket butler: build follows the execution table's units and sends each finished unit to review as it lands; `review` uses one session and blocks only on its five classes) | `develop` | `light` — also for a fix ticket; the integration lane's full gate runs over what landed |
 | gate what landed: one integration batch over a project's landed work items (`collect` → `land` → `full-gate` → `close`, closed by the ticket butler; on a repairable test or documentation failure add `repair` and `review`), filed by a person and run with `pf submit`; check for an existing batch on the branch before filing another | `integrate` | `full` (its `full-gate` runs the full gate on the pinned default branches) |
 | cut a release / deploy a published version | `release` | use the latest eligible integration batch and verify the published artifacts independently |
-| no execution at all — a design, decision or tracking ticket | omit `--bundle`: a registration ticket does not run until `pf submit` binds the project's default workflow (`develop` when unset); design, decision and tracking tickets must not be `pf submit`ted | not applicable |
+| no execution at all — a design, decision or tracking ticket | omit `--bundle`: a registration ticket never runs until a passed plan review binds the project's default workflow (`develop` when unset); design, decision and tracking tickets must not be `pf submit`ted | not applicable |
 
 The lane's step table is the `steps:` list in its `workflows/<lane>/LANE.md`:
 every acceptance criterion of an execution ticket must name the
 step of that table that carries it. A lane absent from the selected
 workspace cannot be claimed. Use `pf workflows list` to check it.
 
-A ticket filed without `--bundle` is a registration ticket. An ordinary
-`pf submit` binds it to the project's `default_workflow` setting (or the
-built-in `develop` when omitted) when it still names no workflow; use
-`--bundle` (or `pf file edit --bundle`) to fix another lane first. A
-`--suggest-lane` ticket waits for its person and keeps its existing
-confirmation flow.
+A ticket filed without `--bundle` is a registration ticket: `pf submit`
+refuses it. A passed `pf file review` binds it to the project's
+`default_workflow` setting (or the built-in `develop` when omitted); use
+`--bundle` (or `pf file edit --bundle`) to fix another lane first.
 
 **On `develop`** the ticket's `content` carries a `## Acceptance` section: one list
 item per criterion, its id the item's leading `AC<n>` token, else `AC<n>` by
 position. `build` pins each criterion with a test (or names the existing test or
 doc validator) and `review` judges that coverage criterion by criterion (`## 验收`
 counts the same). Filing does not grill: an idea may be filed as-is, and a ticket
-without the section is legal to file; `pf submit` refuses it without
-`--allow-no-acceptance` — the session settles its acceptance with the `ticket-talk`
-skill first (`skills/ticket-talk/SKILL.md`), and `pf submit` runs the acceptance
-check (`verbs/submit.md`). Submitted anyway, its build parks for
+without the section is legal to file; the plan review and `pf submit` refuse it —
+the session settles its acceptance with the `ticket-talk` skill first
+(`skills/ticket-talk/SKILL.md`; the checks are in `verbs/submit.md`). Submitted anyway (`--allow-no-acceptance`, the owner's explicit word), its build parks for
 the owner's list — the judged list is never self-written — proposed together
 with the plan; a content line `confirm_plan: true` parks the build after the
 plan as well, unless the ticket carries an approved plan. `build` does not grill
@@ -140,9 +136,9 @@ prose it may skip:
   `verbs/execute-intent.md`; custom bundles and their authoring are the
   authority of `docs/bundles.md` (do not restate it).
 - **Acceptance carrier** — every acceptance criterion is written
-  `<criterion> (proof: <command>, run in <dir>) — carried by <step id>`:
-  its proof — the command that shows the criterion holds and the
-  directory that command runs in — rides before the carrier, which stays
+  `<criterion> (proof: <command>, run in <dir>; expect: <result>) — carried by <step id>`:
+  its proof — the command that shows the criterion holds, the
+  directory that command runs in and the result to expect — rides before the carrier, which stays
   last; the step id is taken from the chosen
   lane's step table (the table is the authority; do not copy a step list into
   the proposal from memory). A criterion that names no step either drops to
@@ -155,10 +151,9 @@ Any read of `<workspace>/.repo/<name>` behind these slots (manifests, conf, code
 after the session clone sync: SKILL.md session rule 8.
 
 **Size and risk.** When the project carries lanes of its own, or you cannot
-tell which lane fits, file with `--suggest-lane` instead of stopping to ask:
-the analysis checks each lane's declared `fits` against the paths it expects
-and suggests one, and the owner confirms it with one click or `pf file
-analysis confirm`. Never choose a lane whose step table carries no step for the acceptance criteria:
+tell which lane fits, look at `pf workflows list` and `pf workflows show
+<lane>` (each lane's description and its `fits`), recommend one and let the
+owner decide in the talk; the plan review checks `fits` again. Never choose a lane whose step table carries no step for the acceptance criteria:
 a carrier-less lane is not a cheaper lane, it is the wrong one (see the `Acceptance carrier` slot). Work on
 `docs/concepts.md`'s "never unattended" list is filed `develop` with the
 content line `confirm_plan: true` (build parks before its first test unless
@@ -173,57 +168,28 @@ is a verifiable criterion written in the `Acceptance carrier` slot's shape
 (above): its proof — the command that shows the criterion holds and the
 directory that command runs in — before the carrier, for example
 `- AC1 the timeout is gone (proof: <the command that shows it>, run in <its
-directory>) — carried by build`, so the ticket passes the submit-time
-acceptance check. It is submitted once it passes both the acceptance and the
-analysis checks: the pre-submit analysis (below, `verbs/submit.md`) still has
-to be in the ticket — or the owner's dated 「免分析」 — before `pf submit`
-takes it. Otherwise file it as usual without the section and write no guessed
+directory>; expect: <the result>) — carried by build`, so the ticket passes the submit-time
+acceptance check. It is submitted once its plan is reviewed too (below,
+`verbs/submit.md`) and the owner has said to run it: `pf submit` refuses an
+unreviewed draft. Otherwise file it as usual without the section and write no guessed
 criteria: settle the acceptance through `skills/ticket-talk/SKILL.md` before
 `pf submit` (its acceptance check, `verbs/submit.md`). Claiming a follow-up
 item (`verbs/followup.md`, Claim) whose completion standard can be settled
 from the wrap's evidence is this case.
 
-### Pre-submit analysis
+### Plan review
 
-An execution ticket filed on a lane that requires acceptance also carries a
-pre-submit analysis before it is submitted. A ticket whose workflow is bound
-only at an ordinary `pf submit` and carries no `## 分析` has the analysis
-scheduled and the submit stops without claiming, instead of refusing as
-missing analysis; `--allow-no-analysis` submits it anyway. When `pf file create` files such
-a ticket with no `## 分析` section, the daemon schedules the analysis at
-once — an analysis task that writes its draft into the ticket's
-`## 分析` section itself (`pf task analysis-write`); the create's output
-names the task, says it is queued for a free slot, or says 未安排分析 (no daemon reachable —
-fall back to a session errand). A ticket a workflow step files
-(`pf step hub file`) gets no automatic analysis. When the analysis finishes the daemon
-leaves the ticket waiting on the owner in `needs_owner` (its questions in a comment,
-or an independent plan review first); a body that already carries its `## 分析` — a session's
-report, or the owner's dated 「免分析」 waiver — is decided at create the same way,
-waiting on the owner as well. A ticket waiting on the owner is answered with
-`pf file analysis confirm <id>` (accept every recommendation, ready) or
-`pf file analysis answer <id> --content <answers>` (back to draft, an update round); an AI-started ticket needs `--approve` on either, a maintainer's,
-only when the owner has said so. The analysis of an execution ticket in
-preparation or parked — in the old format, written against a stale base, or after
-a materially changed scope — is re-scheduled with `pf file analysis redo <id>`:
-the daemon keeps the old `## 分析` section verbatim in `## 历次分析`, schedules
-the same analysis prompt a create uses, and the new draft is decided again
-when it finishes. A claimed, running or
-terminal ticket, or one with a local execution job, a running analysis task
-or a pending analysis request, is refused with the reason. Across the
-machines sharing one AIHub a ticket has at most one analysis round: a redo
-or a create-time analysis registers it first, and a ticket another
-machine's round holds is refused (the redo) or not scheduled (the create's
-未安排分析) naming that machine and round — wait for that analysis, or for
-the round to lapse after 5 minutes when its machine is gone, then retry.
-An answer that the AIHub must be upgraded first means exactly that: upgrade
-the AIHub before the machines. `pf file analysis confirm` confirms
-the TICKET TEXT only and sets no override. The flow and the 9-item report
-format are defined once in `verbs/submit.md` (the analysis check); the chat
-and confirmation flow is `skills/ticket-talk/SKILL.md` — this fragment
-adds nothing to them.
+An execution ticket on a lane that requires acceptance stays `draft` until
+its plan is reviewed: the session's read-only sub-agent looks for holes, and
+`pf file review` records the conclusion. Passed, or waived in the owner's own
+words (`--skip`), it waits on the owner in `needs_owner`; otherwise it stays
+`draft` with the points to change. The steps are `skills/ticket-talk/SKILL.md`;
+the checks and the `## 分析` section's format are defined once in
+`verbs/submit.md`. A ticket a workflow step or the butler files is a `draft`
+like any other; an AI-started one needs a maintainer's `--approve` at confirm
+or submit, only when the owner has said so.
 
-When the draft is what you promised the owner to check ("I'll look at it when
-it is written"), how the session learns it is due is SKILL.md's follow-up rule
+When you promised the owner to come back to it, how the session learns it is due is SKILL.md's follow-up rule
 (`Rules for you`, rule 4): start the monitor, or say where the result appears.
 
 ### Deepening check
@@ -252,10 +218,10 @@ claimed (`PARENT_BUNDLE_FROZEN`). A refused edit names aihub's reason
 beside the code (`CORE-409 CHILD_RUNNING: …`).
 There is no `--attr` on `edit`: business attrs are set at create only (aihub
 does not accept `attrs` in a PATCH).
-Binding a lane to a draft starts its preparation as a create does (an
-analysis, or ready at once on a lane that needs none). Once a ticket names a workflow, changing the project's default does not change it. Changing a running
+Binding a lane that needs no acceptance to a draft makes it ready at once;
+any other lane leaves it `draft` until its plan is reviewed. Once a ticket names a workflow, changing the project's default does not change it. Changing a running
 work item's goal or acceptance sends it back to draft at its next step
-boundary (the edit says so on stderr): it is prepared again and its next
+boundary (the edit says so on stderr): its plan is reviewed again and its next
 run starts the lane over on the kept branch — tell the owner before such
 an edit; priority, labels and milestone take effect at once.
 
@@ -439,7 +405,7 @@ item with children may bind a bundle.
 
 ### Splitting a ticket into an epic (the owner-confirmed split)
 
-A ticket whose pre-submit analysis carries an upgrade recommendation
+A ticket whose `## 分析` section carries an upgrade recommendation
 (`### 升级 epic 建议`) is split only on the owner's confirmation — the
 recommendation files nothing by itself. A ticket that is merely large is
 not split: the size rule marks it at risk (at least one review rework
@@ -484,9 +450,9 @@ re-filed.
    From this create the original is held: a bundle-bound parent waits
    for its children — out of the ready queue, its claim refused
    `DEPENDENCY_BLOCKED` — so no machine can claim it until every child
-   wraps. The child itself is not claimable while its analysis awaits
-   the owner's confirmation (the auto-claim skips it); a child on a
-   lane without the analysis check is claimable at once — file it and
+   wraps. The child itself is not claimable until its plan is reviewed and
+   the owner confirms it (it is not `ready` before that); a child on a
+   lane that needs no acceptance is claimable at once — file it and
    move the original in the same sitting, and know that a child
    claimed before the move freezes the original's lane
    (`PARENT_BUNDLE_FROZEN`) loudly: stop and report, never guess.
@@ -517,9 +483,9 @@ re-filed.
 5. **Verify the checklist, then release.** One child per unit, the
    sibling order, the lanes and both split attrs — checked against the
    confirmed decomposition and shown to the owner. Each child's own
-   pre-submit checks (its analysis confirmation, `verbs/submit.md`)
-   and its `pf submit` follow the ordinary rules — until then the
-   unconfirmed analysis holds the auto-claim away; the epic runs when
+   pre-submit checks (its plan review, `verbs/submit.md`)
+   and its `pf submit` follow the ordinary rules — until then it
+   is not `ready` and no butler claims it; the epic runs when
    every child is done. A failed or canceled child is never
    silently re-filed — the owner decides.
 
@@ -555,6 +521,7 @@ it never changes the request, the exit code or the `--json` stdout.
 | `CORE-409` `CHILD_RUNNING` | `pf file edit <child> --parent ""` on a running child | A running child cannot be detached — wait for its session to end (or pause it), then detach. Nothing was changed. |
 | `CORE-409` `DEPENDENCY_CYCLE` | The new edge would close a loop (B already waits, directly or not, for the other side — a bound parent waits for its unwrapped children, so ordering a parent before its own child counts) | Refused — the order you asked for contradicts an existing one; `pf file dep list` shows the chain. |
 | `CORE-409` `OPEN_ON_BUNDLE` | `--bundle` names a lane declaring `exclusive: true` (the shipped `integrate`) and another work item of the project on it is not done, failed or canceled; `detail` names it and its status | One at a time: nothing was filed. Follow the open one (`pf watch`); one still in preparation that no machine ever claimed is yours to run (`pf submit <wi>`) or drop (`pf cancel <wi>`), as `detail` says. |
+| `DAEMON-409` `REVIEW_CHECKS` | `pf file review`: the ticket fails one or more machine checks; `detail` and `extra.problems` list every one | Nothing was written. Fix each point in the body (`verbs/submit.md`, the plan review) and run the same command again. |
 | `CORE-409` | Create-time conflict (e.g. duplicate) | The state machine refuses this write — read `detail`. |
 | `CORE-410` | PATCH of a terminal work item (done/failed/canceled) | This work item is closed and can no longer be edited — file a new one instead. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects): `show` / `edit` / `comment` / `dep` / `analysis` given a `wi_…` id (it names no project) or a slug whose project picks none of those Cells; `create` with a `--project` none of them maps — local refusal, exit 1, nothing sent | Nothing was sent. Name the work item as `<project>#<seq>` (on `create`, a `--project` the message lists); if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |

@@ -175,13 +175,13 @@ func TestHumanDecisionsAndCrossReferences(t *testing.T) {
 		t.Errorf("%s `## Human decisions` lacks the qualified \"Do not poll in the foreground\" — the foreground/background distinction is what reconciles the rules", pf232Skill)
 	}
 
-	// file.md: the pre-submit analysis section points at the rule.
-	fileSection := pf232Section(w68Flat(t, pf232File), "### Pre-submit analysis", " ### ")
+	// file.md: the plan review section points at the rule.
+	fileSection := pf232Section(w68Flat(t, pf232File), "### Plan review", " ### ")
 	if fileSection == "" {
-		t.Fatalf("%s lacks the `### Pre-submit analysis` section", pf232File)
+		t.Fatalf("%s lacks the `### Plan review` section", pf232File)
 	}
 	if !strings.Contains(fileSection, pf232RuleRef) {
-		t.Errorf("%s `### Pre-submit analysis` does not carry %q — a session that promised to check the draft must know how it learns the draft is written", pf232File, pf232RuleRef)
+		t.Errorf("%s `### Plan review` does not carry %q — a session that promised to come back to a ticket must know how it learns it is due", pf232File, pf232RuleRef)
 	}
 
 	// submit.md: the DEPENDENCY_BLOCKED row points at the rule. The row is

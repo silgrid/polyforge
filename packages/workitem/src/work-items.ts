@@ -1231,8 +1231,15 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
    * A person's decision on a work item waiting on them; approve is the maintainer's approval of an AI-started ticket
    * (the AIHub decides who may give it). A refused submit says whether the ticket was ready by then.
    */
-  async function prep(cell: Cell, { wi, action, approve }: PrepInput, verify: Verify) {
-    await writable(cell, wi, verify);
+  async function prep(input: Data, { wi, action, approve }: PrepInput, verify: Verify) {
+    let cell: Cell;
+    try {
+      cell = await cellFor(input.profile, workspaceParam(input.workspace), verify);
+      await writable(cell, wi, verify);
+    } catch (error) {
+      if (action !== 'submit' || !(error instanceof PfError)) throw error;
+      throw failure(error.httpStatus, error.detail, { ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: 'refused', stage: 'before_ready' satisfies SubmitStage });
+    }
     let ready = false;
     const result = await source.prep(at(cell, writeTimeout), { wi, action, approve, onReady: () => { ready = true; } });
     verifyWritten(verify);
@@ -1255,7 +1262,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
           (action !== 'confirm' && action !== 'submit') || (approve !== undefined && typeof approve !== 'boolean')) {
         throw refused(400, '工单 ID 或操作无效。');
       }
-      return prep(await cellFor(input.profile, workspaceParam(input.workspace), verify), { wi, action, approve }, verify);
+      return prep(input, { wi, action, approve }, verify);
     }
     if (kind === 'override') {
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'step', 'action', 'models'].includes(key)) ||

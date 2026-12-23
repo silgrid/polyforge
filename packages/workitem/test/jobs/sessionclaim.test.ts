@@ -25,6 +25,8 @@ class FakeHub {
   content = '';
   bundle: string | null = 'develop';
   updatedAt = '2026-12-07T09:00:00Z';
+  /** predecessors that failed or were canceled */
+  dead: string[] = [];
   deps: { blocking: string; blocked: string; kind: string }[] = [];
   /** the hash the hub holds the session under ('' = none) */
   held = '';
@@ -54,8 +56,12 @@ class FakeHub {
   async patchWorkItem(id: string, body: any): Promise<Buffer | null> {
     this.calls.push({ op: 'patch', arg: { id, ...body } });
     if (typeof body.content === 'string') this.content = body.content;
-    if (body.transition) this.status = body.transition.to;
+    // as the AIHub settles it: a dead predecessor sends a ticket just made ready to needs_owner
+    if (body.transition) this.status = body.transition.to === 'ready' && this.dead.length > 0 ? 'needs_owner' : body.transition.to;
     return null;
+  }
+  async dependenciesRaw(): Promise<Buffer> {
+    return Buffer.from(JSON.stringify({ blocking: [], blocked_by: this.dead.map((slug) => ({ slug, status: 'canceled', kind: 'blocks' })) }));
   }
   async addDependency(blocking: string, blocked: string, kind: string): Promise<any> {
     this.calls.push({ op: 'dependency', arg: { blocking, blocked, kind } });
@@ -222,6 +228,17 @@ test('a refused claim puts the ticket back where it was and keeps no session; on
     assert.equal(s.holds('wi_1'), false);
     assert.deepEqual(await onDisk(dir), []);
   }
+});
+
+test('a dead predecessor refuses the claim before the ticket moves: an unreviewed draft stays a draft', T, async (t) => {
+  const { hub, make } = await setup(t);
+  hub.status = 'draft';
+  hub.dead = ['alpha#7'];
+  const s = make();
+  await assert.rejects(s.claim('alpha#1'), /waits on alpha#7 \(canceled\)/);
+  assert.equal(hub.status, 'draft');
+  assert.deepEqual(new Set(hub.ops()), new Set(['get']));
+  assert.equal(s.holds('wi_1') || s.taking('wi_1'), false);
 });
 
 test('a ticket someone moved meanwhile keeps their status', T, async (t) => {

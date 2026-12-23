@@ -11,7 +11,7 @@ import type { AnalysisFace } from './face.ts';
 
 /** Task agents hold no AIHub credential: every call runs on the Cell's own client. */
 export type AnalysisHub = StepHub & Pick<AihubClient, 'patchWorkItem' | 'addComment' | 'listRunSummariesRaw' | 'getProjectSettings' |
-  'acquireLease' | 'releaseLease' | 'writeAnalysisFacts'>;
+  'acquireLease' | 'releaseLease' | 'writeAnalysisFacts' | 'dependenciesRaw'>;
 
 /** The task manager calls the scheduler and the routes make (E8 Manager satisfies it). */
 export type AnalysisTasks = Pick<Manager, 'spawn' | 'list' | 'show' | 'cancel' | 'close'>;

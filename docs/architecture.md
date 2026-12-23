@@ -69,7 +69,7 @@ services. Domain packages do not mount HTTP routes or import applications.
 | `files` | Workspace files, uploads and preview access. |
 | `session` | Harness driver, profiles, transcripts, task agents and session lifecycle. |
 | `messaging` | Agent mailbox, owner answers, team conversations and cross-machine delivery. |
-| `execution` | Preparation analysis, project butler, guard, step services and run tools. |
+| `execution` | Plan review checks, lane analysis, project butler, guard, step services and run tools. |
 | `host` | Health and resource probes, doctor, installation and release checks. |
 
 Cross-cutting packages: `kernel` supplies atomic writes and common utilities;

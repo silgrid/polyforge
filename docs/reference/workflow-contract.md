@@ -25,16 +25,15 @@ lane's version and of a host Bundle's release number.
 | `summary` | yes | Nonempty string describing the goal. |
 | `steps` | yes | Nonempty list of step mappings in main-path order. |
 | `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner. |
-| `acceptance` | no | `required` by default. `none` removes the acceptance and preparation-analysis requirement, as for an integration batch. |
+| `acceptance` | no | `required` by default. `none` removes the acceptance and plan-review requirement, as for an integration batch. |
 | `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. |
 | `branch` | no | Child branch template, e.g. `epic/{seq}`. |
 | `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
 | `params` | no | Parameter names to string defaults. Quote numbers and booleans; the step receives values as `PF_PARAM_*`. |
 
-For a stale analysis on a ticket in preparation or parked, use
-`pf file analysis redo <wi>`; the former report moves to `## 历次分析`.
-An owner can confirm recommendations or answer questions on the revised
-report before submission.
+A ticket's plan is reviewed in the session and recorded with
+`pf file review <wi>`; change the plan and review it again before the owner
+confirms. The review checks the lane's `fits`.
 
 ### Step keys
 
@@ -421,7 +420,7 @@ draft 交接正文给出说明。check 对照工单目标核对正文，列出�
 
 Run `pf workflows validate .polyforge/workflows/notes` from the workspace.
 File with `pf file create --project <project> --bundle notes --goal <goal>`;
-provide acceptance and analysis before `pf submit <wi>`. Expect two session
+provide acceptance and a passed `pf file review <wi>` before `pf submit <wi>`. Expect two session
 records on the normal path and a checked note in the work item.
 
 ## Installed lanes
