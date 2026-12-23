@@ -846,6 +846,7 @@ test('a chain row switches harness without saving half a candidate and restores 
   await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: /^Claude Code/ }).click();
   await expect(row.getByRole('button', { name: '选择模型', exact: true })).toHaveText('模型 —');
+  await expect(row).toContainText('选好模型后保存');
   await expect(row.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
   expect(puts).toEqual([]);
   await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
@@ -872,6 +873,42 @@ test('a chain row switches harness without saving half a candidate and restores 
   await expect(changedEffort).toHaveText('Effort 默认');
   await expect(changedEffort).toBeFocused();
   expect(puts.length).toBe(2);
+});
+test('a saved harness stays selectable when its catalog is unread and returns to its saved row', async ({ page }) => {
+  const catalogs = { pi: [{ id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] }], claude: [] };
+  const puts = settingsPuts(page);
+  const models = await openDefaultModels(page, catalogs, ['claude:opus:max']);
+  const row = models.locator('.pf-settings-candidates > li').first();
+  await expect(row).toContainText('思考 最高');
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const harnessOptions = page.getByRole('listbox').getByRole('option');
+  await expect(harnessOptions.filter({ hasText: 'Claude Code' })).toBeEnabled();
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(row.getByRole('button', { name: '选择模型', exact: true })).toHaveText('模型 —');
+  await expect(row).toContainText('选好模型后保存');
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const claudeOption = page.getByRole('listbox').getByRole('option').filter({ hasText: 'Claude Code' });
+  await expect(claudeOption).toBeEnabled();
+  await claudeOption.click();
+  await expect(row.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Claude Code');
+  await expect(row).toContainText('思考 最高');
+  expect(puts).toEqual([]);
+});
+test('clearing an effort falls back to the model picker and keeps later reorder focus', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openWorkflowStep(page, effortCatalogs, ['pi:fixture/unreported:high', 'pi:fixture/swift']);
+  const rows = build.locator('.pf-settings-candidates > li');
+  const unreported = rows.filter({ hasText: 'Unreported Model' });
+  await unreported.getByRole('button', { name: '选择 Effort', exact: true }).click();
+  await page.getByRole('listbox').getByRole('option', { name: /^默认/ }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  await expect(unreported.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  await expect(unreported.getByRole('button', { name: '选择模型', exact: true })).toBeFocused();
+  const handle = build.getByRole('button', { name: '调整候选顺序：Fast Model · fixture' });
+  await handle.focus();
+  await handle.press('Home');
+  await expect.poll(() => puts.length).toBe(2);
+  await expect(handle).toBeFocused();
 });
 test('old rows with the same model and different efforts stay separate until removed', async ({ page }) => {
   const puts = settingsPuts(page);

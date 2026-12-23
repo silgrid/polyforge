@@ -98,7 +98,8 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
 
   const { models: allModels } = connectionModels(catalogs);
   const connected = new Map(connectedModels(catalogs).map(row => [row.candidate, row]));
-  const activeHarness = draftHarness ?? saved.harness;
+  const savedHarness = saved.harness;
+  const activeHarness = draftHarness ?? savedHarness;
   const currentBase = candidateModel(candidate);
   const occupied = new Set(candidates.filter((_, at) => at !== index).map(candidateModel));
   occupied.delete(currentBase);
@@ -107,6 +108,7 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
   const available = (harness: Harness) => harnessModels(harness).filter(model =>
     accepted(model) && (!occupied.has(candidateModel(model.id)) || candidateModel(model.id) === currentBase));
   function blockedReason(harness: Harness) {
+    if (harness === savedHarness) return undefined;
     if (catalogs === undefined) return '模型目录未读取';
     const all = harnessModels(harness), allowed = all.filter(accepted);
     if (!all.length) return '没有可选模型';
@@ -114,7 +116,7 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
     if (!available(harness).length) return '模型已在当前链中';
   }
   let listed = available(activeHarness);
-  if (!draftHarness && activeHarness === saved.harness && !listed.some(model => model.id === currentBase)) {
+  if (!draftHarness && activeHarness === savedHarness && !listed.some(model => model.id === currentBase)) {
     listed = [...listed, { id: currentBase, name: shown.name }];
   }
   const catalogModels: CatalogModel[] = listed.flatMap(model => {
@@ -165,7 +167,7 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
       ...(blockedReason(id) ? { blocked: blockedReason(id) } : {}) })),
     choose: id => onHarness(index, id),
   };
-  const detail = draftHarness ? '未在已配置的模型中' : `${shown.detail}${showEffort || !shown.effort ? '' : ` · 思考 ${shown.effort}`}`;
+  const detail = draftHarness ? '选好模型后保存' : `${shown.detail}${showEffort || !shown.effort ? '' : ` · 思考 ${shown.effort}`}`;
   return <><ModelControls options={source} disabled={pending} harness={harnessFacts[activeHarness].displayName} harnessId={activeHarness}
     harnessChoice={harnessChoice} allowDefaultEffort offerEffort={showEffort} /><span className="pf-settings-grow pf-settings-muted">{detail}</span></>;
 }
@@ -293,11 +295,12 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
     if (active || !focusRequest) return;
     const frame = requestAnimationFrame(() => {
       const row = listRef.current?.children[focusRequest.index];
-      const button = row?.querySelector<HTMLButtonElement>(`[data-picker="${focusRequest.picker}"]`);
-      if (button && !button.disabled) {
-        button.focus();
-        setFocusRequest(undefined);
-      }
+      const pickerButton = (kind: 'model' | 'effort') => {
+        const button = row?.querySelector<HTMLButtonElement>(`[data-picker="${kind}"]`);
+        return button && !button.disabled ? button : undefined;
+      };
+      (pickerButton(focusRequest.picker) ?? pickerButton('model'))?.focus();
+      setFocusRequest(undefined);
     });
     return () => cancelAnimationFrame(frame);
   }, [active, focusRequest, candidateKey]);
