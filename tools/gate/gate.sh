@@ -27,7 +27,7 @@ GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM
 
-usage() { sed -n '2,14p' "$GATE/gate.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$GATE/gate.sh" >&2; exit 2; }
 release=0 reuse=1 base='' out='' only=''
 while (( $# )); do
   case $1 in
@@ -87,7 +87,7 @@ rm -rf -- "$out/results"; mkdir -p "$out/results"
 say "门禁 ${commit:0:12}（基准 ${base:0:12}）：prep ${groups[*]}；日志 $out"
 
 GATE_SELECTED[prep]=1
-gate_run_group prep
+gate_run_job gate_run_group prep
 GATE_DONE[prep]=1
 fp_tools=$(PLAYWRIGHT_BROWSERS_PATH=$release_browsers gate_fingerprint "$commit" "$REPO" | grep -v '^commit	')
 export GATE_RECORDS GATE_REUSE=$reuse GATE_TOOLS=$fp_tools
@@ -105,15 +105,7 @@ for g in "${groups[@]}"; do
 done
 gate_run_plan
 gate_merge_results
-for g in "${all[@]}"; do
-  [[ $g == prep ]] && continue
-  [[ -n ${GATE_SELECTED[$g]:-} ]] || continue
-  if [[ -n ${GATE_REUSE_FROM[$g]:-} ]]; then
-    printf '%s\t%s\t%s\n' "$g" "${GATE_GROUP_FP[$g]}" "${GATE_REUSE_FROM[$g]}" >> "$grouplines"
-  else
-    printf '%s\t%s\trun\n' "$g" "${GATE_GROUP_FP[$g]}" >> "$grouplines"
-  fi
-done
+gate_group_lines_write >> "$grouplines"
 
 if [[ $(git rev-parse HEAD) != "$commit" ]] || ! checkout_clean > /dev/null; then
   echo "gate.sh: HEAD or the tree changed during the run: no record" >&2

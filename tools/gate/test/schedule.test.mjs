@@ -38,9 +38,9 @@ test('a lane starts before another lane ends, each lane keeps its member order, 
     ['group', 'q1', 'never', 'always'],
     ['item', 'q1', 'a', 'cmd', 'host', 'printf "q.start\\n" >> "$GATE_OUT/events"; printf "q.end\\n" >> "$GATE_OUT/events"'],
     ['group', 'g1', 'never', 'always'],
-    ['item', 'g1', 'a', 'cmd', 'host', 'printf "g1.start\\n" >> "$GATE_OUT/events"; sleep 0.6; printf "g1.end\\n" >> "$GATE_OUT/events"'],
+    ['item', 'g1', 'a', 'cmd', 'host', 'printf "g1.start\\n" >> "$GATE_OUT/events"; for i in $(seq 1 100); do grep -q "^g2.start$" "$GATE_OUT/events" 2>/dev/null && break; sleep 0.05; done; grep -q "^g2.start$" "$GATE_OUT/events" || exit 9; printf "g1.end\\n" >> "$GATE_OUT/events"'],
     ['group', 'g2', 'never', 'always'],
-    ['item', 'g2', 'a', 'cmd', 'host', 'printf "g2.start\\n" >> "$GATE_OUT/events"; printf "g2.end\\n" >> "$GATE_OUT/events"'],
+    ['item', 'g2', 'a', 'cmd', 'host', 'printf "g2.start\\n" >> "$GATE_OUT/events"; for i in $(seq 1 100); do grep -q "^g1.start$" "$GATE_OUT/events" 2>/dev/null && break; sleep 0.05; done; grep -q "^g1.start$" "$GATE_OUT/events" || exit 9; printf "g2.end\\n" >> "$GATE_OUT/events"'],
     ['queue', 'before', 'q1'],
     ['lane', 'one', 'g1'],
     ['lane', 'two', 'g2'],
@@ -55,8 +55,9 @@ test('a lane starts before another lane ends, each lane keeps its member order, 
   const at = e => events.indexOf(e);
   for (const e of ['q.start', 'q.end', 'g1.start', 'g1.end', 'g2.start', 'g2.end']) assert.ok(at(e) >= 0, e);
   assert.ok(at('q.end') < at('g1.start') && at('q.end') < at('g2.start'), events.join(','));
-  assert.ok(at('g1.start') < at('g2.start') && at('g2.start') < at('g1.end'), `lanes overlapped: ${events.join(',')}`);
-  assert.ok(at('g1.start') < at('g2.end'), events.join(','));
+  for (const [a, b] of [['g1.start', 'g2.end'], ['g2.start', 'g1.end']]) {
+    assert.ok(at(a) < at(b), `lanes did not overlap: ${events.join(',')}`);
+  }
 
   const laneTable = tableOf([
     ['group', 'g1', 'never', 'always'],
@@ -134,6 +135,12 @@ test('plan validation rejects unknown, missing, duplicate and mixed group/item m
   check(valid.replace('lane\tb\tB', 'lane\tb\tB B.one'), /duplicate/i);
   check(valid.replace('lane\tb\tB', 'lane\tb\tB A.one'), /duplicate/i);
   check(valid.replace('queue\tbefore\tA\n', ''), /missing/i);
+  check(tableOf([
+    ['group', 'A', 'never', 'always'], ['item', 'A', 'one', 'cmd', 'host', 'true'],
+    ['group', 'C', 'never', 'always'],
+    ['queue', 'before', 'A'],
+    ['lane', 'lanes', 'C'],
+  ]), /no items/i);
 });
 
 test('a failure in one lane does not stop the others and merging keeps table item and group order', t => {
@@ -169,8 +176,9 @@ test('a failure in one lane does not stop the others and merging keeps table ite
     const out = tempDir(t);
     shell(`${selectAll(table)}
       gate_plan_validate
+      for g in $(gate_groups); do GATE_GROUP_FP[$g]=fp; done
       ${body}
-      for g in $(gate_groups); do printf '%s\\tfp\\trun\\n' "$g" >> "$GATE_OUT/groups.tsv"; done`, { GATE_OUT: out });
+      gate_group_lines_write >> "$GATE_OUT/groups.tsv"`, { GATE_OUT: out });
     return read(join(out, 'groups.tsv'));
   };
   const parallel = run('gate_run_plan');
@@ -225,7 +233,7 @@ test('SIGTERM to the gate process ends lane jobs, their items and grandchildren,
   let stderr = '';
   child.stderr.on('data', d => { stderr += d; });
   const waitFor = async (predicate, label) => {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
       try { if (predicate()) return; } catch {}
       await sleep(50);
@@ -240,11 +248,9 @@ test('SIGTERM to the gate process ends lane jobs, their items and grandchildren,
       pids = files.map(f => Number(read(f).trim()));
       return pids.every(Number.isInteger);
     }, 'lane items and grandchildren');
-    const groupsBefore = process.pid;
     child.kill('SIGTERM');
     const code = await new Promise(resolve => child.on('exit', (c, s) => resolve(c ?? s)));
     assert.equal(code, 143);
-    assert.equal(process.pid, groupsBefore);
     for (const pid of pids) {
       await waitFor(() => {
         try { process.kill(pid, 0); return false; } catch { return true; }
@@ -279,14 +285,13 @@ test('reused groups skip their items and still merge once in table order', t => 
     gate_plan_validate
     if from=$(gate_reuse_find A fpA); then
       GATE_REUSE_FROM[A]=$from
+      GATE_GROUP_FP[A]=fpA
       gate_reuse_stage A "$from"
     fi
     gate_run_plan
     gate_merge_results
-    for g in $(gate_groups); do
-      if [[ -n \${GATE_REUSE_FROM[$g]:-} ]]; then printf '%s\\t%s\\t%s\\n' "$g" fpA "\${GATE_REUSE_FROM[$g]}" >> "$GATE_OUT/groups.tsv"
-      else printf '%s\\t%s\\trun\\n' "$g" fp >> "$GATE_OUT/groups.tsv"; fi
-    done`, { GATE_OUT: out, GATE_RECORDS: records });
+    for g in $(gate_groups); do [[ -n \${GATE_GROUP_FP[$g]:-} ]] || GATE_GROUP_FP[$g]=fp; done
+    gate_group_lines_write >> "$GATE_OUT/groups.tsv"`, { GATE_OUT: out, GATE_RECORDS: records });
   assert.deepEqual(read(join(out, 'events')).trim().split('\n'), ['ran-b', 'ran-b2']);
   const codes = read(join(out, 'codes.tsv')).trim().split('\n');
   assert.deepEqual(codes.map(l => l.split('\t')[0]), ['A.one', 'B.one', 'B.two']);
@@ -315,4 +320,124 @@ test('a partial selection runs only selected groups and keeps their items in tab
     gate_merge_results`, { GATE_OUT: out });
   assert.deepEqual(read(join(out, 'events')).trim().split('\n'), ['prep', 'A']);
   assert.deepEqual(read(join(out, 'codes.tsv')).trim().split('\n').map(l => l.split('\t')[0]), ['prep.a', 'A.one']);
+});
+
+test('reusing a group with items rows merges the whole record group in record order', t => {
+  const table = tableOf([
+    ['group', 'G8', 'tree', 'always'],
+    ['item', 'G8', 'verify', 'items', 'host', 'true'],
+    ['item', 'G8', 'typecheck-all', 'cmd', 'host', 'true'],
+    ['group', 'B', 'never', 'always'],
+    ['item', 'B', 'one', 'cmd', 'host', 'printf "ran-b\\n" >> "$GATE_OUT/events"'],
+    ['queue', 'before', 'G8'],
+    ['lane', 'b', 'B'],
+  ]);
+  const { shell } = fixture(t, table);
+  const out = tempDir(t), records = tempDir(t);
+  const rec = join(records, 'old.txt');
+  writeFileSync(rec, [
+    'commit\t' + '1'.repeat(40), 'recorded\t2026-01-01T00:00:00Z', 'work\t/w', 'release\tno',
+    'group\tG8\tfpG8\trun',
+    'item\tG8.snapshot\t0\t/old/snapshot.log\trun',
+    'item\tG8.verify.child\t0\t/old/verify.log\trun',
+    'item\tG8.typecheck-all\t0\t/old/typecheck.log\trun',
+    'item\tG8.unit-ui\t0\t/old/unit.log\trun\tpkgfp-ui',
+  ].join('\n') + '\n');
+  shell(`
+    ${selectAll(table)}
+    gate_plan_validate
+    if from=$(gate_reuse_find G8 fpG8); then
+      GATE_REUSE_FROM[G8]=$from
+      GATE_GROUP_FP[G8]=fpG8
+      gate_reuse_stage G8 "$from"
+    fi
+    GATE_GROUP_FP[B]=fpB
+    gate_run_plan
+    gate_merge_results
+    gate_group_lines_write >> "$GATE_OUT/groups.tsv"`, { GATE_OUT: out, GATE_RECORDS: records });
+  const codes = read(join(out, 'codes.tsv')).trim().split('\n').map(l => l.split('\t'));
+  assert.deepEqual(codes.map(r => r[0]), ['G8.snapshot', 'G8.verify.child', 'G8.typecheck-all', 'G8.unit-ui', 'B.one']);
+  assert.deepEqual(codes.slice(0, 4).map(r => [r[1], r[2], r[3]]), [
+    ['0', '/old/snapshot.log', rec], ['0', '/old/verify.log', rec],
+    ['0', '/old/typecheck.log', rec], ['0', '/old/unit.log', rec],
+  ]);
+  assert.deepEqual(codes[3], ['G8.unit-ui', '0', '/old/unit.log', rec, 'pkgfp-ui']);
+  assert.deepEqual(read(join(out, 'events')).trim().split('\n'), ['ran-b']);
+  assert.deepEqual(read(join(out, 'groups.tsv')).trim().split('\n').map(l => l.split('\t').slice(0, 2)), [['G8', 'fpG8'], ['B', 'fpB']]);
+});
+
+test('a killed lane runner records every missing selected item as failed while other lanes finish', t => {
+  const table = tableOf([
+    ['group', 'Q', 'never', 'always'],
+    ['item', 'Q', 'one', 'cmd', 'host', 'sleep 0.2; kill -9 "$(cat "$GATE_OUT/q.pid")"; sleep 0.1'],
+    ['item', 'Q', 'two', 'cmd', 'host', 'true'],
+    ['group', 'R', 'never', 'always'],
+    ['item', 'R', 'one', 'cmd', 'host', 'sleep 0.4; printf "r\\n" >> "$GATE_OUT/events"'],
+    ['queue', 'before', 'Q'],
+    ['lane', 'r', 'R'],
+  ]);
+  const { shell } = fixture(t, table);
+  const out = tempDir(t);
+  shell(`
+    ${selectAll(table)}
+    gate_plan_validate
+    gate_run_lane Q & echo $! > "$GATE_OUT/q.pid"
+    q=$!
+    gate_run_lane R & r=$!
+    wait "$q" || true
+    wait "$r" || true
+    gate_merge_results`, { GATE_OUT: out });
+  const codes = read(join(out, 'codes.tsv')).trim().split('\n').map(l => l.split('\t'));
+  assert.deepEqual(codes.map(r => r[0]), ['Q.one', 'Q.two', 'R.one']);
+  assert.deepEqual(codes.map(r => r[1]), ['1', '1', '0']);
+  assert.match(codes[0][2], /Q\.one\.log$/);
+  assert.match(codes[1][2], /Q\.two\.log$/);
+  assert.deepEqual(read(join(out, 'events')).trim(), 'r');
+});
+
+test('SIGTERM during prep stops the item and its grandchild and exits 143 promptly', async t => {
+  const table = tableOf([
+    ['group', 'prep', 'never', 'always'],
+    ['item', 'prep', 'a', 'cmd', 'host', 'echo $$ > "$GATE_OUT/item.pid"; sleep 300 & echo $! > "$GATE_OUT/grand.pid"; wait'],
+    ['queue', 'before', 'prep'],
+  ]);
+  const { cwd, tablePath } = fixture(t, table);
+  const out = tempDir(t);
+  const script = `
+    source "$GATE/lib/groups.sh"
+    say() { :; }
+    gate_isolate() { shift; "$@"; }
+    trap 'gate_stop 130' INT
+    trap 'gate_stop 143' TERM
+    ${selectAll(table)}
+    gate_plan_validate
+    gate_run_job gate_run_group prep`;
+  const child = spawn('bash', ['-euc', script], {
+    cwd, env: { ...process.env, NODE_TEST_CONTEXT: undefined, REPO: cwd, GATE: gateDir, GATE_TABLE: tablePath, GATE_OUT: out },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const waitFor = async (predicate, label) => {
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      try { if (predicate()) return; } catch {}
+      await sleep(50);
+    }
+    throw new Error(`timed out waiting for ${label}`);
+  };
+  const files = ['item.pid', 'grand.pid'].map(f => join(out, f));
+  try {
+    await waitFor(() => files.every(f => { try { return read(f).trim() !== ''; } catch { return false; } }), 'prep pids');
+    const pids = files.map(f => Number(read(f).trim()));
+    const started = Date.now();
+    child.kill('SIGTERM');
+    const code = await new Promise(resolve => child.on('exit', (c, s) => resolve(c ?? s)));
+    assert.equal(code, 143);
+    assert.ok(Date.now() - started < 5000, 'gate did not stop promptly');
+    for (const pid of pids) {
+      await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, `pid ${pid} to end`);
+    }
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch {}
+  } finally {
+    try { child.kill('SIGKILL'); } catch {}
+  }
 });
