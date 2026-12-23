@@ -12,7 +12,7 @@ import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailu
 import { wistatus } from '../../contract/index.ts';
 import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePlanOf, renderGateSection, ticketReviewOf } from '../../contract/index.ts';
 import { errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
-import { fileAnalysisConfirm, fileCreate, fileReadyExempt } from './verbs/file/ops.ts';
+import { fileAnalysisConfirm, fileCreate, fileReadyExempt, pageWords } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
 import { submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
 
@@ -1266,7 +1266,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const result = await source.prep(at(cell, writeTimeout), { wi, action, approve, onReady: () => { ready = true; } });
     verifyWritten(verify);
     if (result instanceof PfRefusal) {
-      const message = pfMessage(result) ?? '准备期操作被拒绝。';
+      const message = pageWords(result.cause) ?? pfMessage(result) ?? '准备期操作被拒绝。';
       if (action !== 'submit' || result.timedOut || (!ready && !result.declined)) throw writeFailure(result, message);
       throw failure(pfStatus(result), message.slice(0, 2_000), { ...(result.code ? { code: result.code } : {}), ok: false, outcome: 'refused',
         stage: ready ? 'after_ready' : 'before_ready' satisfies SubmitStage });

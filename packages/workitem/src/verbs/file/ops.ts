@@ -23,6 +23,15 @@ function text(b: Uint8Array): string {
   return Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('utf8');
 }
 
+/** A refusal with the page's own words beside it: its message names pf commands, which a page cannot run. */
+export const worded = <E extends Error>(error: E, page: string): E => Object.assign(error, { page });
+
+/** The page's words for a refusal, its own or those of the one it wraps; undefined when it has none. */
+export function pageWords(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  return 'page' in error ? String(error.page) : pageWords(error.cause);
+}
+
 /** Go errorReason: a typed refusal's machine-readable sub-reason (extra.reason; "" when none or unreadable). */
 export function errorReason(ae: PfError): string {
   if (ae.extra === undefined || ae.extra.text.length === 0) return '';
@@ -234,8 +243,9 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
   const dead = await deadPredecessors(hub, wi.id);
   if (dead.length > 0) {
     const name = displayName(wi.slug, wi.id);
-    throw new PfError(ERROR_CODES.ErrCoreConflict, `${name} waits on ${dead.map((d) => `${d.slug} (${d.status})`).join(', ')}, which will never finish, so it was not moved to ready — ` +
-      `remove the edge (${dead.map((d) => `pf file dep rm ${d.slug} ${name}`).join('; ')}) or change the plan`);
+    throw worded(new PfError(ERROR_CODES.ErrCoreConflict, `${name} waits on ${dead.map((d) => `${d.slug} (${d.status})`).join(', ')}, which will never finish, so it was not moved to ready — ` +
+      `remove the edge (${dead.map((d) => `pf file dep rm ${d.slug} ${name}`).join('; ')}) or change the plan`),
+      `前置票 ${dead.map((d) => `${d.slug} ${d.status === wistatus.StatusFailed ? '已失败' : '已取消'}`).join('、')}，不会再完成；去掉这条依赖或改方案`);
   }
   const transition = { from: wi.status, to: wistatus.StatusReady, ...(note ? { note } : {}), ...(approve ? { approve: true } : {}) };
   return raw(await hub.patchWorkItem(wi.id, { expected_updated_at: wi.updated_at, transition }));
