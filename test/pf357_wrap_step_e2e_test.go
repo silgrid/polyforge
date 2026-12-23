@@ -190,6 +190,7 @@ func TestWrapStepFinishedOnAnotherHost(t *testing.T) {
 	dB.start()
 	pf468Primary(t, inst, "m-b")
 	runNotesDump(t, dB, wi)
+	dB.pf(t, "submit", wi)
 	inst.waitWIStatus(t, wi, "done", 150*time.Second)
 	wrapStepChecks(t, inst, wi)
 

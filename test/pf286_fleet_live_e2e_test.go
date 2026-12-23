@@ -1,7 +1,7 @@
 // carries: packages/hub/src/cells/heartbeat.ts, apps/station/src/engine/connect.ts, apps/station/src/engine/watch.ts, internal/aihub/server/fleet.go
 package test
 
-// Measure from the local transition, not from submission or the project wake:
+// Measure from the local transition, not from submission or the claim:
 // each change must reach the Hub in a debounced heartbeat.
 
 import (
