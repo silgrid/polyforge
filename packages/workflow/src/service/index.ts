@@ -3,7 +3,7 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneVersion, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
-import { formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
+import { authoringErrors, formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
 import {
   checkCopyId, copyDir, copyMetaExists, draftsRoot, listCopyMetas, newCopyId, parseCopyFiles, readCopyFilesRaw, readCopyMeta,
   removeCopyDir, removeCopyMeta, requireCopyMeta, writeCopyMeta, writeCopyTree, type LaneCopyMeta,
@@ -740,6 +740,8 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
       const files: LaneFiles = { 'LANE.md': md }; for (const { brief } of header.steps) if (brief && raw[brief] !== undefined) files[brief] = raw[brief]!;
       try { validateLaneFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
+      const errors = authoringErrors(header);
+      if (errors.length) throw new LaneError('lane-invalid', errors.join('；'));
       const doc = laneManifest ?? emptyLaneManifest();
       const staleKeys = findEntryKeys(doc, id);
       const oldNames = new Set<string>(staleKeys);

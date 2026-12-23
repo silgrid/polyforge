@@ -51,3 +51,21 @@ test('validate rejects invalid headers, unknown back targets and missing briefs 
     assert.match(lane.errors[0], /LANE.md/);
   }
 });
+
+test('validate names a misspelled key and a done entry no step owes, for a directory and for an installed lane; show still reads it', async t => {
+  const b = await startBench();
+  t.after(() => b.close());
+  const workspace = join(b.dir, 'ws');
+  const dir = join(workspace, '.polyforge/workflows/typo');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'LANE.md'), '---\nformat: 1\nlane: typo\nsummary: test\nmax_reworks: 1\ndone: [{evidence: green}]\nsteps: [{id: x, run: tool:sync, budgets: 1h, owes: ["file: a"]}]\n---\n');
+  for (const args of [[dir], ['--workspace', workspace]]) {
+    const r = await pf(b, ['--json', 'workflows', 'validate', ...args]);
+    assert.equal(r.code, 1, r.stderr);
+    const [lane] = JSON.parse(r.stdout).lanes;
+    assert.deepEqual([lane.name, lane.ok, lane.errors.length], ['typo', false, 3]);
+    for (const [i, want] of [/LANE\.md: .*max_reworks/, /LANE\.md: .*x 有不认识的键 budgets/, /LANE\.md: .*没有步骤会产出它：evidence:green/].entries()) assert.match(lane.errors[i], want);
+  }
+  const shown = await pf(b, ['workflows', 'show', dir]);
+  assert.equal(shown.code, 0, shown.stderr);
+});

@@ -3,6 +3,7 @@ lane: release
 format: 1
 summary: 从默认分支最新绿批次发版、独立核验、按项目约定部署。
 acceptance: none
+done: [{evidence: release}, {evidence: release-verify}]
 steps:
   - id: release
     run: session

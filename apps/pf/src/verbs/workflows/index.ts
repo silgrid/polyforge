@@ -3,8 +3,8 @@ import { statSync } from 'node:fs';
 import { LANE_FORMAT } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
-import { inspectLanes, lanesAt, readLaneDirectory } from '@polyforge/workflow';
-import type { LaneRead } from '@polyforge/contract';
+import { authoringErrors, inspectLanes, lanesAt, readLaneDirectory } from '@polyforge/workflow';
+import type { LaneHeader, LaneRead } from '@polyforge/contract';
 import { readHostFacts } from '@polyforge/execution';
 import { cwdWorkspace, onlyFlags, stringFlag } from './common.ts';
 
@@ -26,6 +26,10 @@ function shownLane(row: LaneRead) {
   return { files: row.files, header: row.header, pin: row.pin };
 }
 
+function authoring(dir: string, header: LaneHeader) {
+  return authoringErrors(header).map(error => `${join(dir, 'LANE.md')}: ${error}`);
+}
+
 async function validate(cli: CliContext, paths: string[], workspace: string) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
   if (!paths.length) {
@@ -35,7 +39,10 @@ async function validate(cli: CliContext, paths: string[], workspace: string) {
     const root = await rootOf(cli, 'workflows validate');
     const ws = workspace ? resolve(cli.cwd, workspace) : (await cwdWorkspace(cli, cli.cwd)).workspace;
     const inspected = await inspectLanes(root, ws ?? '');
-    for (const { name, dir, errors } of inspected) lanes.push({ name, dir, errors, ok: !errors.length });
+    for (const { name, dir, header, errors: unreadable } of inspected) {
+      const errors = header ? [...unreadable, ...authoring(dir, header)] : unreadable;
+      lanes.push({ name, dir, errors, ok: !errors.length });
+    }
     if (!lanes.length) {
       if (inspected.state === 'uninitialized') throw new Error(`workflows validate: workspace ${ws ?? '(current)'} has no initialized workflow manifest in ${root}`);
       if (inspected.state === 'empty') throw new Error(`workflows validate: no installed lanes in ${ws ?? '(current)'}`);
@@ -46,7 +53,11 @@ async function validate(cli: CliContext, paths: string[], workspace: string) {
     const dir = resolve(cli.cwd, path);
     const errors: string[] = [];
     let laneName = basename(dir);
-    try { laneName = (await readDir(dir)).header.lane; } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
+    try {
+      const { header } = await readDir(dir);
+      laneName = header.lane;
+      errors.push(...authoring(dir, header));
+    } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
     lanes.push({ name: laneName, dir, errors, ok: !errors.length });
   }
   const ok = lanes.every(l => l.ok);

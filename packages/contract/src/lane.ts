@@ -29,6 +29,8 @@ export type LaneHeader = {
   branch?: string;
   fits?: { conf_paths: string };
   params?: Record<string, string>;
+  /** What a finished run must have; each entry is one some step owes. */
+  done?: LaneOwe[];
   steps: LaneStep[];
 };
 

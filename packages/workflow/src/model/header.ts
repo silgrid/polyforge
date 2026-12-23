@@ -1,4 +1,4 @@
-import { LANE_FORMAT, type LaneHeader } from '@polyforge/contract';
+import { LANE_FORMAT, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
 import { parse, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
 
@@ -35,6 +35,12 @@ function owe(value: unknown) {
   return ['file', 'handoff', 'evidence'].includes(key) && text(name);
 }
 
+/** One owes or done entry as `kind:name`, whichever way the author wrote it. */
+export function oweKey(item: LaneOwe) {
+  const [kind, name] = typeof item === 'string' ? [item.slice(0, item.indexOf(':')), item.slice(item.indexOf(':') + 1)] : Object.entries(item)[0]!;
+  return `${kind}:${name.trim()}`;
+}
+
 export function laneName(name: string) {
   check(text(name) && !/[\\/]/.test(name) && !name.startsWith('.') && !name.startsWith('_'), 'lane');
   return name;
@@ -56,6 +62,7 @@ export function parseHeader(md: string, name?: string): LaneHeader {
   if ('acceptance' in h) check(h.acceptance === 'required' || h.acceptance === 'none', 'acceptance');
   if ('params' in h) check(record(h.params) && Object.values(h.params).every(v => typeof v === 'string'), 'params');
   if ('fits' in h) check(text(h.fits?.conf_paths), 'fits.conf_paths');
+  if ('done' in h) check(Array.isArray(h.done) && h.done.every(owe), 'done');
   check(Array.isArray(h.steps) && h.steps.length, 'steps');
   const ids = new Set<string>();
   for (const s of h.steps) {
@@ -89,4 +96,24 @@ export function validateHeader(md: string, files: Iterable<string>, name?: strin
     if (step.brief) check(paths.has(step.brief), `${step.id}.brief 缺少 ${step.brief}`);
   }
   return header;
+}
+
+const HEADER_KEYS = {
+  format: true, lane: true, summary: true, max_rework: true, acceptance: true, exclusive: true,
+  branch: true, fits: true, params: true, done: true, steps: true,
+} satisfies Record<keyof LaneHeader, true>;
+const STEP_KEYS = {
+  id: true, run: true, brief: true, budget: true, back: true, owes: true, access: true, metric: true, hub: true,
+} satisfies Record<keyof LaneStep, true>;
+
+/** What saving or validating a lane also refuses. Reading an installed lane does not ask, so older lanes keep working. */
+export function authoringErrors(header: LaneHeader): string[] {
+  const unknown = (where: string, value: object, known: object) => Object.keys(value).filter(key => !Object.hasOwn(known, key))
+    .map(key => `LANE.md 格式错误：${where}不认识的键 ${key}；可用的键：${Object.keys(known).join('、')}`);
+  const owed = new Set(header.steps.flatMap(step => step.owes ?? []).map(oweKey));
+  return [
+    ...unknown('', header, HEADER_KEYS),
+    ...header.steps.flatMap(step => unknown(`${step.id} 有`, step, STEP_KEYS)),
+    ...(header.done ?? []).map(oweKey).filter(key => !owed.has(key)).map(key => `LANE.md 格式错误：done 里有一项没有步骤会产出它：${key}`),
+  ];
 }
