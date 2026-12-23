@@ -170,23 +170,80 @@ test('ownership changes, rediscovery, submission, landing and terminal runs refr
   assert.equal(x.reads.length, end);
 });
 
-test('replacement rechecks queued submissions and never promotes other ready work', async t => {
+test('submission wakes at once without advancing the ready window', async t => {
   const x = setup(t);
-  x.options.pendingSubmissions = new Set();
-  x.set(row('a'), row('b'));
-  const first = await x.start();
+  x.set(row('a'));
+  await x.start();
   x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
-  await tick(t, 10_000);
+  await tick(t, 1);
+  assert.equal(x.turns.length, 1);
+  assert.deepEqual(x.turns[0].events.map(e => [e.wi, e.kind]), [['a', 'wi.submitted']]);
+});
+
+test('submission wakes at once and cancels the ready window, keeping both tickets once', async t => {
+  const x = setup(t);
+  x.set(row('a'), row('b'));
+  await x.start();
+  x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
+  await tick(t, 1);
+  assert.equal(x.turns.length, 1);
+  assert.deepEqual(x.turns[0].events.map(e => [e.wi, e.kind]).sort(), [['a', 'wi.submitted'], ['b', 'wi.ready']]);
+  await tick(t, 20_000);
+  assert.equal(x.turns.length, 1);
+});
+
+test('submission wakes at once after a busy butler turn without loss or duplicates', async t => {
+  const x = setup(t);
+  const gate = Promise.withResolvers<void>();
+  x.options.turn = async input => {
+    x.turns.push(input);
+    if (x.turns.length === 1) await gate.promise;
+  };
+  await x.start();
+  x.notify('wi/local/toy', 'ticket.start_failed', { wi: 'busy', error: 'no-model' });
+  await tick(t, 1);
+  assert.equal(x.turns.length, 1);
+  x.set(row('ticket'));
+  x.notify('wi/local/toy', 'wi.submitted', { wi: 'ticket' });
+  await tick(t, 1);
+  assert.equal(x.turns.length, 1);
+  gate.resolve();
+  await setImmediate();
+  await setImmediate();
+  assert.equal(x.turns.length, 2);
+  assert.deepEqual(x.turns[1].events.map(e => [e.wi, e.kind]), [['ticket', 'wi.submitted']]);
+  await tick(t, 20_000);
+  assert.equal(x.turns.length, 2);
+});
+
+test('replacement rechecks queued submissions while busy and never promotes other ready work', async t => {
+  const x = setup(t);
+  const gate = Promise.withResolvers<void>();
+  x.options.pendingSubmissions = new Set();
+  x.options.turn = async input => {
+    x.turns.push(input);
+    if (x.turns.length === 1) await gate.promise;
+  };
+  const first = await x.start();
+  x.notify('wi/local/toy', 'ticket.start_failed', { wi: 'busy', error: 'no-model' });
+  await tick(t, 1);
+  assert.equal(x.turns.length, 1);
+  x.set(row('a'), row('b'));
+  x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
+  await tick(t, 1);
+  assert.equal(x.turns.length, 1);
   first.stop();
+  gate.resolve();
+  await setImmediate();
   const next = await x.start();
   await tick(t);
-  assert.deepEqual(x.turns.flatMap(turn => turn.events.map(e => [e.wi, e.kind])), [
+  assert.deepEqual(x.turns.flatMap((turn, index) => index === 0 ? [] : turn.events.map(e => [e.wi, e.kind])), [
     ['a', 'wi.submitted'], ['b', 'wi.ready'],
   ]);
   next.stop();
   await x.start();
   await tick(t);
-  assert.deepEqual(x.turns[1].events.map(e => e.kind), ['wi.ready', 'wi.ready']);
+  assert.deepEqual(x.turns[2].events.map(e => e.kind), ['wi.ready', 'wi.ready']);
 });
 
 test('ready discovery revisits only tickets explicitly returned for a new plan', async t => {

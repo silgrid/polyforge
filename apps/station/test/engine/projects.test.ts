@@ -133,39 +133,51 @@ for (const repair of [true, false]) {
   test(repair ? 'submission after repairing a remapped workspace wakes only its new session' :
     'an explicit submission follows a remap before its first turn', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const { mapping, projects, station, settings, prompts, turns, cwd, row } = await setup(t, [], true, { auto_run: false });
+    const gate = Promise.withResolvers<void>();
+    const { mapping, projects, station, settings, prompts, turns, cwd, client } = await setup(t, [], false, { auto_run: false },
+      { beforeSettle: async (_text, count) => { if (count === 1) await gate.promise; } });
     t.mock.method(station.sessions, 'contextUsage', () => undefined);
     const next = join(cwd, 'next');
     mkdirSync(next);
+    station.bus.publish('wi/local/demo', 'ticket.start_failed', { wi: 'busy', error: 'no-model' });
+    t.mock.timers.tick(1);
+    await setImmediate();
+    await t.waitFor(() => assert.equal(prompts.length, 1));
+    t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
+      claim: { heldBy: '', capabilities: [] } }]);
     const submit = async () => {
-      await projects.ensure('demo', mapping.cwd, await settings());
       station.sources.submitted('local', 'demo', 'ticket');
       await projects.rows.get('demo')!.driver.refresh();
     };
+    await submit();
+    t.mock.timers.tick(1);
+    await setImmediate();
+    assert.equal(prompts.length, 1);
     if (repair) {
+      mapping.cwd = next;
       mapping.broken = true;
       await projects.reconcile();
-      assert.equal(projects.rows.get('demo'), row);
-    } else {
-      await submit();
-      t.mock.timers.tick(10_000);
-    }
-    mapping.cwd = next;
-    await projects.reconcile();
-    if (repair) {
+      assert.equal(projects.rows.get('demo'), undefined);
+      gate.resolve();
       mapping.broken = false;
-      await submit();
+      await projects.ensure('demo', mapping.cwd, await settings());
+    } else {
+      mapping.cwd = next;
+      await projects.reconcile();
+      gate.resolve();
     }
-    t.mock.timers.tick(20_000);
-    await t.waitFor(() => assert.equal(prompts.length, 1));
-    assert.deepEqual(turns, [next]);
-    assert.match(prompts[0], /"auto_run":false/);
-    assert.match(prompts[0], /"kind":"wi.submitted","wi":"ticket"/);
-    assert.doesNotMatch(prompts[0], /"kind":"wi.ready"/);
+    t.mock.timers.tick(1);
+    await t.waitFor(() => assert.equal(prompts.length, 2));
+    assert.deepEqual(turns, [cwd, next]);
+    assert.doesNotMatch(prompts[0], /"kind":"wi.submitted"/);
+    assert.match(prompts[1], /"auto_run":false/);
+    assert.match(prompts[1], /"kind":"wi.submitted","wi":"ticket"/);
+    assert.doesNotMatch(prompts[1], /"kind":"wi.ready"/);
+    assert.equal(prompts.join('\n').split('"kind":"wi.submitted","wi":"ticket"').length - 1, 1);
     await projects.reconcile();
     t.mock.timers.tick(20_000);
     await setImmediate();
-    assert.equal(prompts.length, 1);
+    assert.equal(prompts.length, 2);
   });
 }
 
