@@ -11,16 +11,16 @@ import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailu
 import { wistatus } from '../../contract/index.ts';
 import { briefOf, parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection, SuggestLaneAttr, SuggestLaneValue } from '../../contract/index.ts';
 import { errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
-import { fileAnalysisAnswer, fileAnalysisConfirm, fileCreate } from './verbs/file/ops.ts';
+import { fileAnalysisConfirm, fileCreate } from './verbs/file/ops.ts';
 import { scheduleAnalysis } from './verbs/file/analysis-notice.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { needsAnalysis(project: string, bundle: string): Promise<boolean> };
 type CreateInput = { project: string; goal: string; bundle?: string; content: string; suggest?: boolean };
-type PrepInput = { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean; bundle?: string };
+type PrepInput = { wi: string; action: 'confirm'; approve?: boolean; bundle?: string };
 export interface WorkSource extends WorkReads {
-  /** One Cell's local runs, manual claims, submitted tickets, questions and running analyses. */
+  /** One Cell's local runs, manual claims, submitted tickets and questions. */
   localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
@@ -560,9 +560,8 @@ export async function createWork(ctx: OpContext, cli: CliContext, input: CreateI
   return created;
 }
 
-export async function prepareWork(ctx: OpContext, { wi, action, text, approve, bundle }: PrepInput) {
+export async function prepareWork(ctx: OpContext, { wi, approve, bundle }: PrepInput) {
   const request = { ref: wi, approve: approve === true, ...(bundle ? { bundle } : {}) };
-  if (action === 'answer') return fileAnalysisAnswer(ctx, { ...request, answer: text ?? '' });
   if (!releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan) return fileAnalysisConfirm(ctx, request);
   const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
   if (r.raw !== null) return r.raw;
@@ -906,7 +905,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; suggestLane?: boolean },
-    facts: LocalCardFacts, analysisRunning = false): CardStatusFacts {
+    facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
     const submitted = facts.submitted.some(same);
@@ -916,7 +915,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(run.finishReason ? { finishReason: run.finishReason } : {}) };
     return {
       aiStatus: item.status, versionTicket: Boolean(item.version), hasWorkflow: Boolean(item.bundle_name || item.suggestLane),
-      analysisRunning: analysisRunning || facts.analysisRunning.includes(item.id), submitted, hasQuestion: facts.questions.includes(item.id),
+      submitted, hasQuestion: facts.questions.includes(item.id),
       ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
       ...(runFacts ? { run: runFacts } : {}),
     };
@@ -969,8 +968,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const rowByKey = new Map<string, WorkRow>();
     const pairPages = await mapLimited(pairs, pairConcurrency, async pair => {
       const hasLocal = factsList.some(facts => facts.runs.some(run => run.project === pair.project)
-        || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project))
-        || taskLists.some(list => (list.rows ?? []).some(task => task.project === pair.project && task.analysisOf));
+        || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project));
       const read = await Promise.all([
         summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
         summaryPage(pair, wistatus.StatusParked, wideLimit, '', verify, false),
@@ -987,8 +985,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
     type CardTask = NonNullable<ReturnType<typeof taskRow>>;
     const taskRowsByCell: CardTask[][] = taskLists.map(list => (list.rows ?? []).filter((row): row is CardTask => row !== undefined));
-    const analysisOfCell = new Map<string, CardTask>();
-    taskRowsByCell.forEach(rows => { for (const task of rows) if (task.analysisOf && (task.status === 'running' || task.status === 'in_progress')) analysisOfCell.set(`${task.profile}\n${task.analysisOf}`, task); });
     const out: Data[] = [];
     cells.forEach((cell, index) => {
       if (failedCells.has(index)) return;
@@ -1002,15 +998,14 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       for (const row of facts.manual) add(row.wi, row.project, row.slug);
       for (const row of facts.submitted) add(row.wi, row.project, row.slug);
       for (const row of rowByKey.values()) if (row.profile === cell.profile && (row.status === wistatus.StatusNeedsOwner || row.status === wistatus.StatusParked)) add(row.id, row.project, row.slug);
-      for (const task of taskRowsByCell[index]) if (task.analysisOf && (task.status === 'running' || task.status === 'in_progress')) add(task.analysisOf, task.project);
       for (const { wi, project, slug } of candidates) {
         const row = rowByKey.get(`${cell.profile}\n${wi}`);
         const run = facts.runs.find(entry => entry.wi === wi && entry.project === project);
         const manual = facts.manual.find(entry => entry.wi === wi && entry.project === project);
         const submitted = facts.submitted.find(entry => entry.wi === wi && entry.project === project);
-        if (!row && !run && !manual && !submitted && !analysisOfCell.has(`${cell.profile}\n${wi}`)) continue;
-        if (row && row.status !== wistatus.StatusNeedsOwner && row.status !== wistatus.StatusParked && !run && !manual && !submitted && !analysisOfCell.has(`${cell.profile}\n${wi}`)) continue;
-        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts, analysisOfCell.has(`${cell.profile}\n${wi}`)));
+        if (!row && !run && !manual && !submitted) continue;
+        if (row && row.status !== wistatus.StatusNeedsOwner && row.status !== wistatus.StatusParked && !run && !manual && !submitted) continue;
+        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
         if (!state) continue;
         const job = jobs.get(wi);
         const step = job?.currentStep ?? (run && !run.returnedToDraft && state.status !== 'queued' ? run.step : undefined);
@@ -1023,7 +1018,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         });
       }
       for (const task of taskRowsByCell[index]) {
-        if (task.analysisOf || (task.status !== 'running' && task.status !== 'in_progress')) continue;
+        if (task.status !== 'running' && task.status !== 'in_progress') continue;
         out.push({
           key: `task:${cell.profile}:${task.id}`, taskId: task.id, profile: cell.profile,
           workspace: workspaceOf.get(`${cell.profile}\n${task.project}`) ?? cell.cwd, project: task.project,
@@ -1244,9 +1239,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * A person's decision on a work item waiting on its answers (`pf file analysis confirm|answer` in process): confirm
-   * accepts every recommendation, answer records the text and starts an update round; approve is the maintainer's
-   * approval of an AI-started ticket (the AIHub decides who may give it).
+   * A person's confirmation of a work item waiting on them (`pf file analysis confirm` in process); approve is the
+   * maintainer's approval of an AI-started ticket (the AIHub decides who may give it).
    */
   async function prep(cell: Cell, input: Data, verify: Verify) {
     const { wi, action } = input as PrepInput;
@@ -1259,13 +1253,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
 
   async function write(kind: string, input: Data, verify: Verify) {
     if (kind === 'prep') {
-      const { wi, action, text, approve, bundle } = input;
-      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'text', 'approve', 'bundle'].includes(key)) || !matches(wi, workItemId) ||
+      const { wi, action, approve, bundle } = input;
+      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'approve', 'bundle'].includes(key)) || !matches(wi, workItemId) ||
           (bundle !== undefined && !matches(bundle, bundleName)) ||
-          (action !== 'confirm' && action !== 'answer') || (approve !== undefined && typeof approve !== 'boolean') ||
-          (action === 'answer' && (typeof text !== 'string' || text.length > 16_000 || !text.isWellFormed() || !text.trim() || textControls.test(text))) ||
-          (action === 'confirm' && text !== undefined)) {
-        throw refused(400, '工单 ID、操作或回答正文无效。');
+          action !== 'confirm' || (approve !== undefined && typeof approve !== 'boolean')) {
+        throw refused(400, '工单 ID 或操作无效。');
       }
       return prep(await cellFor(input.profile, workspaceParam(input.workspace), verify), input, verify);
     }

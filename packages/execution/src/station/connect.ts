@@ -290,8 +290,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
-    laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null,
-    lanesOf: p => headers.get(p) ?? [], log, roundHub: client });
+    laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null, log });
   const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
     operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
@@ -714,7 +713,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const projects = c.plan().projects();
     const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: projects[0] ?? '' }).inbox('owner', { unread: true });
     const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
-    const taskRows = await tasks.list().catch(() => []);
     return {
       runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
         claimed: claims.sessionID(run.wi) !== undefined,
@@ -724,8 +722,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
       submitted: submittedJobs().map(job => ({ wi: job.work_item_id, project: job.project, slug: job.slug, waiting: job.waiting_for_slot })),
       questions,
-      analysisRunning: [...new Set(taskRows.filter(t => t.state === 'running' && t.spec.analysis_of && projects.includes(t.spec.project))
-        .map(t => t.spec.analysis_of!))],
     };
   }
   function submittedJobs(): cli.SubmittedJob[] {

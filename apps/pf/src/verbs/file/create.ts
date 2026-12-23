@@ -156,11 +156,10 @@ export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof 
 }
 
 /**
- * The preparation of a ticket just bound to a lane: on a lane that requires acceptance the routed Cell's station
- * analyzes (or decides) it, and stderr says what came of it; on one that needs none the draft moves to ready (warn
- * only, either way). The rule itself is the workitem package's (scheduleAnalysis); this renders its result.
+ * The preparation of a ticket just bound to a lane: on a lane that needs none the draft moves to ready (warn only);
+ * on one that requires acceptance the draft waits for its review. The rule itself is the workitem package's (scheduleAnalysis); this renders its result.
  */
-export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<'scheduled' | 'queued' | 'other'> {
+export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<void> {
   const suggest = (req.attrs as Record<string, unknown> | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
   const project = req.project ?? '';
   const bundle = req.bundle_name ?? '';
@@ -172,49 +171,7 @@ export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, re
     butler: isButler(cli.env),
     needsAnalysis: () => cli.needsAnalysis(project, bundle),
   });
-  switch (r.kind) {
-    case 'none':
-    case 'readied':
-      return 'other';
-    case 'ready_failed':
-      cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${r.error}\n`);
-      return 'other';
-  }
-  const res = r.result;
-  let detail = res.detail;
-  switch (res.state) {
-    case 'scheduled':
-      cli.stderr.write(`${verb}: 分析已安排：${res.taskID}（daemon 的分析任务；结束后等你确认）\n`);
-      break;
-    case 'decided':
-      cli.stderr.write(`${verb}: 票里已有分析，主机判定：${decidedText(res.outcome ?? '')}\n`);
-      break;
-    case 'queued':
-      cli.stderr.write(`${verb}: 分析已排队（任务槽满或执行暂停中），daemon 会在有空位时自动派出\n`);
-      break;
-    case 'not_needed':
-      return 'other';
-    default:
-      if (detail === '') detail = 'the daemon refused';
-      cli.stderr.write(`${verb}: 未安排分析：${detail}\n`);
-  }
-  if (cli.json) {
-    const analysis = new OrderedObject([['state', res.state], ['task_id', res.taskID || undefined], ['detail', detail || undefined]]);
-    cli.stderr.write(encodeDocument({ analysis }) + '\n');
-  }
-  return res.state === 'scheduled' || res.state === 'queued' ? res.state : 'other';
-}
-
-/** What the station's decision over a ticket's own analysis came to, in words. */
-function decidedText(outcome: string): string {
-  switch (outcome) {
-    case 'needs_owner':
-      return '等你确认';
-    case 'plan_review':
-      return '先由独立审查代理审方案';
-    default:
-      return '未判定（票留在草稿；pf file analysis redo 可重新分析）';
-  }
+  if (r.kind === 'ready_failed') cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${r.error}\n`);
 }
 
 /** The created work item's id, decoded from the answer itself (--json runs no human renderer). */

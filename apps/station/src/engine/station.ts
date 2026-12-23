@@ -11,7 +11,7 @@ import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, 
 import { checkButlerReady } from '@polyforge/execution';
 import { errorText, PfError } from '@polyforge/kernel';
 import { CreateWorkItemRequest } from '@polyforge/hub';
-import { ANALYSIS_ROUTES, registerAnalysis, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
+import { ANALYSIS_ROUTES, registerAnalysis, REVIEW_ROUTES, registerReview, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
 import { TaskSlots } from '@polyforge/session/service';
 import { connect, activity, type Connection } from '@polyforge/execution';
 import { executionRoutes } from './routes.ts';
@@ -33,7 +33,7 @@ import { ENGINE_ROUTES, type HarnessProvider, type HostView } from './status.ts'
  * Every row the station serves: the modules' tables in registration order (Station#register attaches each with its
  * module's dependencies). The route set's one declaration; test/engine/routes.test.ts pins it.
  */
-export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_ROUTES, ...ANALYSIS_ROUTES, ...executionRoutes, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
+export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_ROUTES, ...ANALYSIS_ROUTES, ...REVIEW_ROUTES, ...executionRoutes, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
 
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
 export const hubStartBoundMs = 60_000;
@@ -149,6 +149,7 @@ class Station implements EngineHost {
       });
     }
     registerAnalysis(r, { face: c => this.#connection(c).analysis });
+    registerReview(r, { face: c => this.#connection(c).analysis });
     for (const row of executionRoutes) r.registerRoute(row.method, row.path, row.scope, row.handler({
       services: this.#services, connection: c => this.#connection(c),
     }));

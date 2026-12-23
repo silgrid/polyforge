@@ -14,7 +14,7 @@ import { diagnosticString } from '@polyforge/kernel';
 import type { RawJSON } from '@polyforge/execution';
 import { finishRead } from '../../render/index.ts';
 import {
-  cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList,
+  cutoffMilestone, fileAnalysisConfirm, fileComment, fileDepAdd, fileDepList,
   fileDepRm, fileEdit, fileShow, reasonErr,
 } from '@polyforge/workitem';
 import { runCreate, scheduleAnalysisNotice } from './create.ts';
@@ -110,45 +110,29 @@ function renderDetail(cli: CliContext, raw: RawJSON): void {
   });
 }
 
-/** `pf file analysis confirm|answer|redo <id>`. */
+/** `pf file analysis confirm <id>`. */
 async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   const action = args[0] ?? '';
   const f = subFlags(cli, 'file analysis ' + action);
-  const approve = action === 'redo' ? null : f.bool('approve', false, "a maintainer's approval of an AI-started ticket (only when the owner has said so)");
-  const content = new OptString();
-  if (action === 'answer') f.var(content, 'content', "the answers; '-' reads stdin, '@file' reads a file");
+  const approve = f.bool('approve', false, "a maintainer's approval of an AI-started ticket (only when the owner has said so)");
   const lane = new OptString();
-  if (action !== 'redo') f.var(lane, 'bundle', "bind this lane in the same write (default for confirm: the analysis's suggestion when the ticket has none)");
+  f.var(lane, 'bundle', "bind this lane in the same write (default for confirm: the analysis's suggestion when the ticket has none)");
   const rest = args.length === 0 ? [] : parseCommandArgs(f, args.slice(1));
   if (args.length === 0 || rest.length !== 1) {
-    throw new Error("file analysis: expected `confirm <id>`, `answer <id> --content …` or `redo <id>` — accept the analysis as it stands, answer its questions, or re-schedule a stale one (see `pf help file`)");
+    throw new Error("file analysis: expected `confirm <id>` — accept the ticket as it stands (see `pf help file`)");
   }
   const ref = rest[0]!;
   cli.bindRef(ref);
   switch (action) {
     case 'confirm': {
-      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
+      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
       finishRead(cli, raw, source => decode(clic.WIView, source), (v) => {
         cli.stdout.write(`已确认分析（按建议放行；推荐已写进 \`## 已定\`）：${displayName(v.slug, v.id)}\n`);
       });
       return;
     }
-    case 'answer': {
-      if (!content.isSet) throw new Error('file analysis answer: --content is required (text, @file or -)');
-      const answer = await readValueOrStdin(cli, content.val);
-      const r = await fileAnalysisAnswer(await cli.opContext(), { ref, answer, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
-      if (r.state === 'scheduled') cli.stdout.write(`已记下回答，票回到草稿；更新分析已安排：${r.taskID}\n`);
-      else cli.stdout.write(`已记下回答，票回到草稿；更新分析已排队（daemon 会在有空位时派出）\n`);
-      return;
-    }
-    case 'redo': {
-      const r = await fileAnalysisRedo(await cli.opContext(), { ref });
-      if (r.state === 'scheduled') cli.stdout.write(`已重新安排分析：${r.taskID}（旧分析已归档到 \`## 历次分析\`；分析结束后等你确认）\n`);
-      else cli.stdout.write(`分析重排已排队（${r.requestID}；daemon 会在有空位时自动派出）\n`);
-      return;
-    }
     default:
-      throw new Error(`file analysis: unknown action ${diagnosticString(action)} — expected \`confirm <id>\`, \`answer <id>\` or \`redo <id>\` (see \`pf help file\`)`);
+      throw new Error(`file analysis: unknown action ${diagnosticString(action)} — expected \`confirm <id>\` (see \`pf help file\`)`);
   }
 }
 

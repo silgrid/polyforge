@@ -46,11 +46,10 @@ export function stepAccessRefusal(verb: string, env: Env): PfError {
 /** Go taskAllowed: the read verbs a task agent may run. */
 const taskAllowed = new Set(['recall', 'memory', 'watch', 'version']);
 
-/** Go taskRefusal: DAEMON-403 for every verb but the task's reads, `task queue` and `task analysis-write`; null = allowed. args = the verb and its tail. */
+/** Go taskRefusal: DAEMON-403 for every verb but the task's reads; null = allowed. args = the verb and its tail. */
 export function taskRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (taskAllowed.has(cmd.name)) return null;
-  if (cmd.name === 'task' && args.length > 1 && (args[1] === 'analysis-write' || args[1] === 'queue')) return null;
-  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`), watch snapshots (\`pf watch <wi> --once\`), its project's work items (\`pf task queue\`) and, for a running analysis task, writes its own draft (\`pf task analysis-write\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
+  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) and watch snapshots (\`pf watch <wi> --once\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
 }
 
 /** DAEMON-403 for what the butler leaves to a person; null = allowed. args = the verb's tail. */

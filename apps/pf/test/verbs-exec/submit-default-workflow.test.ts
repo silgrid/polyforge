@@ -37,7 +37,6 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: string, 
     ...(settings ? { 'GET /aihub/api/v1/projects/polyforge': settings } : {}),
     'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: wi },
     'POST /aihub/api/v1/work-items/pf-42/transition': { status: 200, body: wi },
-    'POST /analysis/enqueue': { status: 200, body: '{"state":"scheduled","task_id":"task_7"}' },
     'POST /jobs/pf-42/claim': { status: 200, body: JSON.stringify({ accepted: true, work_item_id: 'wi_abc', state: 'claimed', machine_id: 'm1', capsule_path: '/capsules/wi_abc' }) },
     ...extra,
   });
@@ -107,47 +106,29 @@ test('submit refuses unreadable or invalid project settings without touching the
   }
 });
 
-test('submit missing analysis: draft and ready both bind, schedule analysis and stop before claiming', T, async (t) => {
+test('submit missing analysis: draft and ready both bind and stop before claiming', T, async (t) => {
   for (const status of ['draft', 'ready'] as const) {
     await t.test(status, async (st) => {
       const { st: station, env } = await fixture(st, ticket(status, {}, bodyOnlyAcceptance), project({ default_workflow: 'develop' }));
       const r = await runPf(['submit', 'pf-42'], env);
       assert.equal(r.code, 1);
       assert.equal(r.stdout, '');
-      assert.match(r.stderr, /分析已安排：task_7/);
-      assert.match(r.stderr, /已绑定 develop 并安排分析，本次没有提交/);
+      assert.match(r.stderr, /已绑定 develop，但票里没有 `## 分析`，本次没有提交/);
       const body = status === 'draft'
         ? { bundle_name: 'develop', expected_updated_at: 't1' }
         : { bundle_name: 'develop', expected_updated_at: 't1', transition: { from: 'ready', to: 'draft', note: 'pf submit' } };
       assert.deepEqual(patchBodies(station.seen), [body]);
-      const enqueue = station.seen.find((s) => s.path === '/analysis/enqueue');
-      assert.ok(enqueue);
-      assert.deepEqual(JSON.parse(enqueue.body), { work_item_id: 'wi_abc', project: 'polyforge' });
       assert.equal(station.seen.filter((s) => s.path.includes('/transition')).length, 0);
       assert.equal(station.seen.filter((s) => s.path === '/jobs/pf-42/claim').length, 0);
     });
   }
 });
 
-test('submit stops without claiming when the bound workflow could not schedule analysis', T, async (t) => {
-  const { st, env } = await fixture(t, ticket('draft', {}, bodyOnlyAcceptance), project({ default_workflow: 'develop' }), {
-    'POST /analysis/enqueue': { status: 200, body: '{"state":"failed","detail":"held elsewhere"}' },
-  });
-  const r = await runPf(['submit', 'pf-42'], env);
-  assert.equal(r.code, 1);
-  assert.match(r.stderr, /未安排分析：held elsewhere/);
-  assert.match(r.stderr, /已绑定 develop，但分析没有安排成功，本次没有提交/);
-  assert.match(r.stderr, /pf file analysis redo/);
-  assert.deepEqual(patchBodies(st.seen), [{ bundle_name: 'develop', expected_updated_at: 't1' }]);
-  assert.equal(st.seen.filter((s) => s.path === '/jobs/pf-42/claim').length, 0);
-});
-
-test('submit with --allow-no-analysis binds and claims without scheduling analysis', T, async (t) => {
+test('submit with --allow-no-analysis binds and claims', T, async (t) => {
   const { st, env } = await fixture(t, ticket('ready', {}, bodyOnlyAcceptance), project({ default_workflow: 'develop' }));
   const r = await runPf(['submit', 'pf-42', '--allow-no-analysis'], env);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(patchBodies(st.seen), [{ bundle_name: 'develop', expected_updated_at: 't1' }]);
-  assert.equal(st.seen.filter((s) => s.path === '/analysis/enqueue').length, 0);
   assert.ok(routes(st.seen).includes('POST /jobs/pf-42/claim'));
 });
 

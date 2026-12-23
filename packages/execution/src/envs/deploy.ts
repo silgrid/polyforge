@@ -24,12 +24,17 @@ import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kern
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../../../contract/index.ts';
 import { CheckEnvAllowlist } from '@polyforge/hub/host';
 import { readHostValues } from './hostconfig.ts';
-import { extraField } from '../analysis/rounds.ts';
 import { runGit } from '../taskrepo/index.ts';
 import {
   ResultFailed, ResultOK, ResultRunning, ResultTimeout, RunMarkerVar, envsRoot, readRecord, runDir, writeRecord, writeRecordSync,
   type DeployRecord,
 } from './state.ts';
+
+/** One text field of an AIHub refusal's extra ("" when absent). */
+function extraField(err: unknown, name: string): string {
+  const value = JSON.parse(asPfError(err)?.extra?.text ?? '{}')?.[name];
+  return typeof value === 'string' ? value : '';
+}
 
 /** The attrs key of a work item's deploy evidence, and how many entries it keeps (the newest last). */
 export const EnvDeployAttr = 'env_deploy';
