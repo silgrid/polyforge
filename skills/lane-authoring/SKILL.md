@@ -46,7 +46,7 @@ description: 在 Polyforge 工作空间新建、复制、修改、校验或恢�
   `done: [{handoff: verdict}, {evidence: plan-light}]`。票管家执行 `pf run decide --done` 时引擎逐项核对，
   缺一项就拒绝；不写只查通用三项：没有步骤或工具在跑、收尾已登记、合入的是验证过的提交。
   - 每一项都要有步骤在 `owes` 里写了它，否则保存和校验时报「没有步骤会产出它」。
-  - `file` 看文件在不在；`handoff` 看那一步最后一次 done 交接有没有这个字段，评审结论 `redo` 不算有；
+  - `file` 看文件在不在；`handoff` 看那一步最后一次交接是不是 done、有没有这个字段，评审结论 `redo` 不算有；
     `evidence` 要在最终提交上跑过并通过，同一项检查以最后一次为准。
   - 只写每条正常路都会产出的东西。`unit-red`、`unit-green` 这类证据跑在中途的提交上，
     不是最终代码，不要写进 `done`。
