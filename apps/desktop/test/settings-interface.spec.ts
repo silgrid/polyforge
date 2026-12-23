@@ -36,6 +36,11 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
   // The page says where it writes once, beside its title; a section only where it writes elsewhere (UI-COPY A22).
   await expect(shown(page).locator('.pf-settings-page-scope')).toHaveText('此主机');
   await expect(shown(page).locator('.pf-set-group-title')).toHaveText(sections.map(([title]) => title));
+  for (const [title, scope] of sections) {
+    const tag = section(page, title).locator('.pf-settings-scope-tag');
+    if (scope) await expect(tag, title).toHaveText(scope);
+    else await expect(tag, title).toHaveCount(0);
+  }
   await expect(shown(page).locator('.pf-set-tip-button').first()).toBeVisible();
   const help = await shown(page).locator('.pf-set-tip-button').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).ariaLabel ?? ''));
   expect(help.length).toBeGreaterThan(0);
@@ -47,6 +52,8 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);
 }
+
+test.use({ viewport: { width: 1280, height: 980 } });
 
 test('外观 has 主题, 字号 and 布局: the layout choices sit together, the sizes are sliders and their ↺ line up', async ({ page }) => {
   test.setTimeout(60_000);
@@ -74,6 +81,21 @@ test('外观 has 主题, 字号 and 布局: the layout choices sit together, the
   await expect.poll(async () => (await saved(page)).chatContentWidth).toBe('narrow');
   await layout.getByRole('switch', { name: '紧凑列表' }).check();
   await expect.poll(async () => (await saved(page)).compact).toBe(true);
+});
+
+test('Mac 应用更新频道 shows why 开发版 is fixed without opening ?', async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => {
+    (window as unknown as { polyforgeClient: unknown }).polyforgeClient = { updateChannel: {
+      get: () => Promise.resolve({ channel: 'dev', choices: ['dev'] }),
+      set: () => Promise.resolve({ ok: true }),
+    } };
+  });
+  await open(page);
+  await go(page, '使用偏好');
+  const app = section(page, 'Mac 应用');
+  await expect(app.getByRole('radio', { name: '开发', exact: true })).toBeDisabled();
+  await expect(app.getByText('开发版固定用开发频道。')).toBeVisible();
 });
 
 test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harness, and the last closes 设置 and starts a session', async ({ page }) => {

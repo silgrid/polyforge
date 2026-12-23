@@ -9,7 +9,7 @@ import type * as Workspace from '../src/workspace/workspace-editor.tsx';
 
 const bundle = (entry: string) => buildSync({
   entryPoints: [entry],
-  bundle: true, jsx: 'automatic', loader: { '.css': 'empty' }, external: ['react'], format: 'cjs', write: false,
+  bundle: true, jsx: 'automatic', external: ['react'], format: 'cjs', write: false, loader: { '.css': 'empty' },
 }).outputFiles[0].text;
 const exportsOf = (source: string) => {
   const module = { exports: {} };

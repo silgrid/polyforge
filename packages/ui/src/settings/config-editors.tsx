@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings';
 import { InlineField, InlineSecret } from '../kit/settings/inline.tsx';
 import { SettingRow } from '../kit/settings/layout.tsx';
+import { lines, number } from '../kit/settings/field.tsx';
 
 export type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
 
@@ -32,8 +33,8 @@ export function HostEditor({ snapshot, update, extraOnly }: {
       const [label, kind] = hostFields[key];
       const value = snapshot.value[key];
       return <SettingRow key={key} label={label}>
-        <InlineField label={label} layout="bare" multiline={kind === 'list'} placeholder={kind === 'list' ? '每行一项' : '默认'}
-          value={Array.isArray(value) ? value.join('\n') : String(value ?? '')}
+        <InlineField label={label} layout="bare" multiline={kind === 'list'} inputMode={kind === 'number' ? 'numeric' : undefined}
+          placeholder={kind === 'list' ? '每行一项' : '默认'} value={Array.isArray(value) ? value.join('\n') : String(value ?? '')}
           onSave={update && (async s => { await update({ [key]: !s.trim() ? null : kind === 'number' ? number(s) :
             kind === 'list' ? lines(s) : s.trim() }, { cas: snapshot.cas }); })} />
       </SettingRow>;
@@ -73,7 +74,7 @@ export function HubEditor({ snapshot, update, setServer, rotateKey, heartbeatOnl
       })} />
     </SettingRow>
     <SettingRow label="并发上限">
-      <InlineField label="并发上限" layout="bare" value={String(value.max_jobs ?? '')} placeholder="沿用主机上限"
+      <InlineField label="并发上限" layout="bare" inputMode="numeric" value={String(value.max_jobs ?? '')} placeholder="沿用主机上限"
         onSave={update && (async s => { await update({ max_jobs: number(s) }, { cas }); })} />
     </SettingRow>
     </>}
@@ -83,6 +84,3 @@ export function HubEditor({ snapshot, update, setServer, rotateKey, heartbeatOnl
     </SettingRow>
   </section>;
 }
-
-const lines = (value: string) => value.split('\n').map(s => s.trim()).filter(Boolean);
-const number = (value: string) => value.trim() ? Number(value) : null;

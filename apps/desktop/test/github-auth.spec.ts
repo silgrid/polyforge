@@ -157,6 +157,19 @@ test('installs gh on the host with progress, then offers the login', async ({ pa
   await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
 });
 
+test('an old gh says to update and a broken gh says why without opening ?', async ({ page }) => {
+  preinstall();
+  control('version', '2.80.0');
+  await openGitHub(page);
+  await expect(ghRow(page).getByRole('status')).toHaveText('版本过旧');
+  await expect(ghRow(page).getByText('gh 2.80.0 低于所需的 2.81.0，请更新。')).toBeVisible();
+  rmSync(join(home, '.local', 'bin', 'gh'));
+  mkdirSync(join(home, '.local', 'bin', 'gh'));
+  await region(page).getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(ghRow(page).getByRole('status')).toHaveText('不可用');
+  await expect(ghRow(page).getByRole('alert')).toHaveText('~/.local/bin/gh 不是可执行文件。');
+});
+
 test('shows the device code, then the account, and 「退出 GitHub」 signs out after asking @host30', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   preinstall();

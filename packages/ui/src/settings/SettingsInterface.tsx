@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import type { SettingsOnboardingStep, SettingsPage, SettingsSessionFilter, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
 import type { SettingsPreferences } from '@polyforge/ui/kit/state';
 import { hideRules, maxRecentDays, recentDays } from '@polyforge/ui/kit/browser';
@@ -13,7 +13,7 @@ import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
 import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from '@polyforge/ui/kit/components';
-import { Button, choices, Icon, PageBody, PageHead, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, choices, HelpTip, Icon, PageBody, PageHead, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
 // opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
@@ -21,8 +21,8 @@ import { Button, choices, Icon, PageBody, PageHead, SettingRow, SettingsSection,
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
-const SegmentedRow = ({ label, help, children }: { label: string; help?: string; children: ReactNode }) =>
-  <div role="group" aria-label={label}><SettingRow label={label} help={help}>{children}</SettingRow></div>;
+const SegmentedRow = ({ label, help, ...radio }: { label: string; help?: string } & Omit<ComponentProps<typeof InlineRadio>, 'label' | 'layout'>) =>
+  <SettingRow label={label} help={help}><InlineRadio label={label} layout="bare" {...radio} /></SettingRow>;
 const daysProblem = (value: string) =>
   /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
 
@@ -95,7 +95,7 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
   return <PageBody>
     <PageHead title="外观" />
     <SettingsSection title="主题">
-      <SettingRow label="主题"><ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} /></SettingRow>
+      <SettingBlock><ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} /></SettingBlock>
     </SettingsSection>
     <SettingsSection title="字号">
       {/* One value for each kind of screen: the one this window is on shows, and the slider follows it to another. */}
@@ -107,10 +107,8 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
     <SettingsSection title="布局">
       {/* A phone's session is the screen's width, and it has no split panes. */}
       {!phone && <>
-        <SegmentedRow label="会话宽度">
-          <InlineRadio label="" value={prefs?.chatContentWidth} options={widths}
-            onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
-        </SegmentedRow>
+        <SegmentedRow label="会话宽度" value={prefs?.chatContentWidth} options={widths}
+          onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
         <SettingRow label="窗格最小宽度" help="桌面分屏放不下时可左右滚动。">
           <InlineRange layout="bare" label="窗格最小宽度" {...range('paneMinWidth')} />
         </SettingRow>
@@ -141,12 +139,15 @@ function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: N
     session: onNewSession && (() => void onNewSession()),
   };
   return <SettingsSection title="入门">
-    {onboardingSteps.map(({ id, title, hint, action }, index) => <SettingRow key={id}
-      label={<>{index + 1}. {title}{done?.[id] && <> <StatusBadge label="已完成" tone="green" /></>}</>}
-      // Why the last step cannot start, when it cannot: there is no host to start it on yet.
-      help={go[id] || done?.workstation ? hint : '连接主机后才能新建会话。'}>
-      <Button size="small" icon={<Icon name="arrow" />} disabled={!go[id]} onClick={go[id]}>{action}</Button>
-    </SettingRow>)}
+    {onboardingSteps.map(({ id, title, hint, action }, index) => {
+      const disabledReason = go[id] || done?.workstation ? undefined : '连接主机后才能新建会话。';
+      return <SettingRow key={id}
+        label={<>{index + 1}. {title}{done?.[id] && <> <StatusBadge label="已完成" tone="green" /></>}</>}
+        help={hint}>
+        {disabledReason && <span className="pf-set-value">{disabledReason}</span>}
+        <Button size="small" icon={<Icon name="arrow" />} disabled={!go[id]} onClick={go[id]}>{action}</Button>
+      </SettingRow>;
+    })}
   </SettingsSection>;
 }
 
@@ -158,10 +159,8 @@ export function PreferencesPage({ props, navigate, updateChannel }: {
     <PageHead title="使用偏好" />
     <SettingsSection title="对话">
       {/* The desktop's: a phone always breaks the line on Enter and sends with the button (owner 2026-12-05). */}
-      <SegmentedRow label="发送快捷键" help="手机上回车总是换行，用发送按钮发送。">
-        <InlineRadio label="" value={prefs?.chatSendKey} options={shortcuts}
-          onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
-      </SegmentedRow>
+      <SegmentedRow label="发送快捷键" help="手机上回车总是换行，用发送按钮发送。" value={prefs?.chatSendKey} options={shortcuts}
+        onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
       <SettingRow label="显示思考过程" help="在回复上方显示模型的思考摘要；关闭后只显示「思考中」。">
         <InlineSwitch label="显示思考过程" layout="bare" checked={prefs?.chatShowThinking ?? true}
           onChange={when('chatShowThinking', (chatShowThinking: boolean) => save!({ chatShowThinking }))} />
@@ -181,13 +180,13 @@ const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underlin
  * 主题 in 终端面板: each palette as a small screen in its own colours — a prompt, a listing and its 16 ANSI colours —
  * applied to the running terminals on change. 跟随界面 shows the palette it takes on the page's theme now (`page`).
  */
-function TerminalThemeOptions({ value, page, onChange }: {
-  value?: TerminalThemeChoice; page: Theme; onChange?: (choice: TerminalThemeChoice) => void | Promise<void>;
+function TerminalThemeOptions({ value, page, onChange, id }: {
+  value?: TerminalThemeChoice; page: Theme; onChange?: (choice: TerminalThemeChoice) => void | Promise<void>; id?: string;
 }) {
   const instant = useInstant(value, onChange && ((next?: TerminalThemeChoice) => onChange(next ?? 'default')));
   const name = useId();
-  return <fieldset className="pf-inline-choice pf-terminal-themes" disabled={!instant.enabled}>
-    <legend className="pf-settings-sr">主题<InlineStatus phase={instant.phase} /></legend>
+  return <fieldset id={id} className="pf-inline-choice pf-terminal-themes" disabled={!instant.enabled}>
+    <legend className="pf-settings-sr">主题</legend>
     <div className="pf-terminal-theme-options">
       {terminalThemeChoices.map(([choice, label]) => {
         const { colors } = terminalTheme(choice, page);
@@ -204,6 +203,7 @@ function TerminalThemeOptions({ value, page, onChange }: {
         </label>;
       })}
     </div>
+    <InlineStatus phase={instant.phase} />
     {instant.error && <p className="pf-settings-error pf-inline-error" role="alert">{instant.error}</p>}
   </fieldset>;
 }
@@ -217,6 +217,7 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const { prefs, save } = usePreferences(props);
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
   const page = useResolvedTheme(prefs?.theme ?? 'system');
+  const themeId = useId();
   return <PageBody>
     <PageHead title="终端" />
     <SettingsSection title="终端面板">
@@ -224,10 +225,8 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
         <InlineField label="历史行数" layout="bare" value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
           onSave={write && (value => write({ terminalScrollback: Number(value) }))} />
       </SettingRow>
-      <SegmentedRow label="光标样式">
-        <InlineRadio label="" value={prefs?.terminalCursorStyle} options={cursorStyles}
-          onChange={write && (value => write({ terminalCursorStyle: value as SettingsPreferences['terminalCursorStyle'] }))} />
-      </SegmentedRow>
+      <SegmentedRow label="光标样式" value={prefs?.terminalCursorStyle} options={cursorStyles}
+        onChange={write && (value => write({ terminalCursorStyle: value as SettingsPreferences['terminalCursorStyle'] }))} />
       <SettingRow label="光标闪烁">
         <InlineSwitch label="光标闪烁" layout="bare" checked={prefs?.terminalCursorBlink ?? false}
           onChange={write && (terminalCursorBlink => write({ terminalCursorBlink }))} />
@@ -245,9 +244,10 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
         <InlineRange layout="bare" label="字号" {...terminalFontSizes} step={1} reset={defaultPreferences.terminalFontSize} value={prefs?.terminalFontSize}
           onChange={write && (value => write({ terminalFontSize: value }))} />
       </SettingRow>
-      <SettingRow label="主题" help="跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。">
-        <TerminalThemeOptions value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
-      </SettingRow>
+      <SettingBlock className="pf-terminal-themes-block">
+        <div className="pf-set-row-label"><span>主题</span><HelpTip controlId={themeId}>跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。</HelpTip></div>
+        <TerminalThemeOptions id={themeId} value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
+      </SettingBlock>
     </SettingsSection>
   </PageBody>;
 }

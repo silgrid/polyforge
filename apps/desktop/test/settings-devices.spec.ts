@@ -243,7 +243,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
     devices: [row('0011223344556677', 'iPhone · 主屏幕', { platform: 'web' }), row('8899aabbccddeeff', 'Pixel 7')] });
   const ways = block(page).getByRole('list', { name: '两种添加方式' });
   await expect(ways).toBeHidden();
-  await block(page).getByRole('button', { name: '添加手机说明', exact: true }).click();
+  await block(page).getByRole('button', { name: '两种方式说明', exact: true }).click();
   await expect(ways).toBeVisible();
   await expect(ways.getByRole('listitem')).toHaveText([
     'Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。',

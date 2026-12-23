@@ -16,7 +16,7 @@ import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, Inlin
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
 import { DefaultChainSection } from '@polyforge/ui/settings/models';
 import { HostAdvanced } from '../pages/ConfigSections.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, Empty, Icon, PageBody, PageHead, PageTabs, ScopeTag, SettingRow, SettingsSection, StatusBadge, usePageTab } from '@polyforge/ui/kit/components';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, Empty, Icon, PageBody, PageHead, PageTabs, ScopeTag, SettingBlock, SettingRow, SettingsSection, StatusBadge, usePageTab } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 
 const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;
@@ -105,8 +105,8 @@ function ShownHost({ props, target, navigate, hosts }: {
       {navigate && <SettingRow label={copy.harness} help={copy.harnessHelp}>
         <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>
       </SettingRow>}
-      <ActionFeedback action={refreshing} at="refresh" />
-      {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}
+      {(refreshing.slow || refreshing.error) && <SettingBlock><ActionFeedback action={refreshing} at="refresh" />
+      {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}</SettingBlock>}
     </SettingsSection>}
     {workstation && <HostCapacity props={props} />}
     {workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}
@@ -237,13 +237,15 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
     {!row.local && <SettingsSection title={copy.certificate} actions={<ScopeTag scope="device" />}>
       <SettingRow label={copy.certFingerprint}><code>{row.certificate?.fingerprint256 ?? copy.certUnpinned}</code></SettingRow>
       {row.certificate?.validTo && <SettingRow label={copy.certificate}>{copy.certExpiry(row.certificate.validTo)}</SettingRow>}
-      {repinDone && <p role="status">{copy.repinDone}</p>}
-      {repinOpen && ssh && native
-        ? <RepinHostPanel ssh={ssh} bridge={native} row={{ id: row.id, name: row.name }}
-          onClose={() => setRepinOpen(false)}
-          onDone={() => { setRepinOpen(false); setRepinDone(true); hosts.refresh(); }} />
-        : <div className="desktop-dialog-actions"><Button size="small" disabled={!ssh || !native || !native.action}
-          onClick={() => { setRepinDone(false); setRepinOpen(true); }}>{copy.repin}</Button></div>}
+      <SettingBlock>
+        {repinDone && <p role="status">{copy.repinDone}</p>}
+        {repinOpen && ssh && native
+          ? <RepinHostPanel ssh={ssh} bridge={native} row={{ id: row.id, name: row.name }}
+            onClose={() => setRepinOpen(false)}
+            onDone={() => { setRepinOpen(false); setRepinDone(true); hosts.refresh(); }} />
+          : <div className="desktop-dialog-actions"><Button size="small" disabled={!ssh || !native || !native.action}
+            onClick={() => { setRepinDone(false); setRepinOpen(true); }}>{copy.repin}</Button></div>}
+      </SettingBlock>
     </SettingsSection>}
     {!row.local && <SettingsSection title="危险操作" className="pf-settings-danger-zone">
       <SettingRow label={copy.remove} help={copy.removeHelp}>

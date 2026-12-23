@@ -99,8 +99,10 @@ test('card rows: a section\'s title above its card; the label and its 「?」 on
   const label = row.locator('.pf-set-row-label');
   const tip = row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true });
   await expect(tip).toBeVisible();
-  const [labelBox, controlBox, wholeBox] = await Promise.all([label.boundingBox(), row.locator('.pf-set-row-control').boundingBox(), row.boundingBox()]);
-  expect(Math.abs(controlBox!.x + controlBox!.width - (wholeBox!.x + wholeBox!.width))).toBeLessThanOrEqual(1);
+  const [labelBox, controlBox] = await Promise.all([label.boundingBox(), row.locator('.pf-set-row-control').boundingBox()]);
+  const contentRight = await row.evaluate(node => { const box = node.getBoundingClientRect(); const style = getComputedStyle(node);
+    return box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth); });
+  expect(Math.abs(controlBox!.x + controlBox!.width - contentRight)).toBeLessThanOrEqual(1);
   expect(labelBox!.x).toBeLessThan(controlBox!.x);
   expect(await row.evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('1px');
   // Every control of the page ends on one line: the rows' right edge.
