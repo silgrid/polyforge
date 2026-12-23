@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Content digests of the dev release artifacts: a series' build output reduced to its portable content, so a new
-// version with unchanged content has the same digest. Only paths, types, permission bits, symlink targets and file
-// bytes count; container metadata (tar order/mtime/owner/pax, DMG/HFS+ timestamps, gzip header) and the version stamps
+// version with unchanged content has the same digest. Only paths, types, whether a file's owner executable bit is set
+// (files 0755 or 0644, directories 0755), symlink targets and file bytes count; container metadata (tar order/mtime/owner/pax, DMG/HFS+ timestamps, gzip header) and the version stamps
 // (release.json, pf.mjs/station.mjs version and commit literals, Mach-O code signature tail, CodeResources) do not.
 // mac-app reuses client-package-check.mjs's extractDmg/walk so there is one DMG extraction. android digests the source
 // snapshot (from android_snapshot) plus the signing certificate, never the APK's manifest or dex (which embed version).
@@ -21,7 +21,7 @@ import { extractDmg, walk } from './client-package-check.mjs';
 const message = error => error instanceof Error ? error.message : String(error);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const byteOrder = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-const modeOf = st => (st.mode & 0o777).toString(8).padStart(4, '0');
+const modeOf = st => (st.isDirectory() || (st.mode & 0o100)) ? '0755' : '0644';
 
 /** Canonical JSON: object keys sorted at every level, no whitespace. */
 export function canonicalJson(value) {
