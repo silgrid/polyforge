@@ -11,7 +11,8 @@ import { recordingHub } from '../../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 
-test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 20_000 }, async t => {
+// Measured 8.5–19.5 s under the full unit suite (3.3 s alone); 20 s timed out under load.
+test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 40_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'owner-answer-'));
   const config = join(root, 'config.toml');
   const factory = join(root, 'lanes');

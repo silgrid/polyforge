@@ -42,6 +42,7 @@ async function fixture(saved = true, missing = false) {
   const { core, userData } = installer({ saved: () => savedRows, native: desktop });
   await new SshStore(userData).saveTarget(hostId, server.target);
   const id = await session(core, server);
+  assert.equal(await until(() => server.open === 0), true);
   return { server, core, id, savedRows };
 }
 

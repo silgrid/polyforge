@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { cli, marshal } from '../../contract/index.ts';
 import { claudeVersionAtLeast, createHarnesses, minimumHarnessVersions, type HarnessCell } from '../src/harnesses.ts';
+import { pathWithout } from '../../../test/ts/path.mts';
 
 const timeout = 60_000;
 const minimum = minimumHarnessVersions.claude;
@@ -40,7 +41,8 @@ async function tempHome(t: TestContext) {
 }
 
 async function harnessesFor(t: TestContext) {
-  const harnesses = createHarnesses({ workspace: await tempDir(t, 'pf-hf-ws-') });
+  const harnesses = createHarnesses({ workspace: await tempDir(t, 'pf-hf-ws-') }, undefined, undefined, undefined,
+    { env: { ...process.env, PATH: pathWithout('agy') } });
   t.after(() => harnesses.close());
   return harnesses;
 }

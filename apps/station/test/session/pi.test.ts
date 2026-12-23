@@ -20,14 +20,16 @@ async function fixture(t: TestContext) {
   await chmod(`${binary}.mjs`, 0o700);
   // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches. pf's data dir is the fixture's: the sessions'
   // NODE_COMPILE_CACHE lies under it.
-  const old = new Map<string, string | undefined>([['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
+  const old = new Map<string, string | undefined>([['POLYFORGE_CONFIG_DIR', process.env.POLYFORGE_CONFIG_DIR],
+    ['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
   for (const [key, value] of Object.entries({
     PF_STATION_PI: `${binary}.mjs`, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret',
-    POLYFORGE_DATA_DIR: join(dir, 'pf data'),
+    POLYFORGE_DATA_DIR: join(dir, 'pf data'), HOME: join(dir, 'home'), XDG_CONFIG_HOME: join(dir, 'home', '.config'),
   })) {
     old.set(key, process.env[key]);
     process.env[key] = value;
   }
+  delete process.env.POLYFORGE_CONFIG_DIR;
   later(t, async () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
@@ -40,6 +42,7 @@ async function fixture(t: TestContext) {
   const stateDir = join(dir, 'state');
   await mkdir(cwd);
   await mkdir(stateDir);
+  await mkdir(join(dir, 'home'));
   const events: Record<string, unknown>[] = [];
   const exit = Promise.withResolvers<Error | undefined>();
   const input = { id: randomUUID(), cwd, stateDir, access: undefined, onEvent: (event: Record<string, unknown>) => events.push(event), onExit: exit.resolve };
@@ -64,12 +67,6 @@ await import(${JSON.stringify(new URL('../../../../packages/session/src/adapters
 
 test('a Pi session\'s background work: the running list replays to a new watch; its log, its stop and a sub-agent\'s session', { timeout: 10_000 }, async t => {
   const { dir, input } = await fixture(t);
-  const oldHome = process.env.HOME;
-  process.env.HOME = join(dir, 'home');
-  later(t, () => {
-    if (oldHome === undefined) delete process.env.HOME;
-    else process.env.HOME = oldHome;
-  });
   const taskId = randomUUID();
   const agentId = randomUUID();
   // The extension reports its running command from session_start, before any turn.
