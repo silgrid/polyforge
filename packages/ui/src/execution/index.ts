@@ -1,7 +1,8 @@
-export { LiveRun, ProjectFeed, useInboxRefresh, useRunningJobs } from './LivePanels.tsx';
-export { RunDetail } from './RunDetail.tsx';
+export { LiveRun, ProjectFeed, useInboxRefresh, useRunningJobs, type RunProps } from './LivePanels.tsx';
+export { RunView, type RunSnapshot, type RunSettings, type RunSettingsHook, type RunSettingsTarget, type RunTicketButler, type RunViewProps } from './RunView.tsx';
+export * from './run-steps.ts';
 export { ButlerAsk, ButlerAskJump, clockTime, type AskJump, type WorkLabels } from './ButlerAsk.tsx';
-export { RunPane, TicketButler, useButlers, butlerCount, type ButlerRead, type RunPaneFocus } from './RunPane.tsx';
+export { RunPane, useButlers, butlerCount, type ButlerRead, type RunPaneFocus } from './RunPane.tsx';
 export { RunFlyout, cardKey, cardRef, type RunCard } from './RunFlyout.tsx';
 export { PrepDecision, prepFailure, prepRequest, ReadyButton, ReleaseDecision, type PrepTarget } from './PrepReady.tsx';
 export { ButlerHandbook } from './ButlerHandbook.tsx';

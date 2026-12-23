@@ -1,0 +1,439 @@
+// carries: packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workflow/**, packages/ui/src/session/**, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/work-execution.tsx, apps/desktop/test/butler-fixture.mjs
+// The shared run view: flow graph, selected step, ticket butler conversation, running-step row and composer, in the
+// 运行态 flyout and on the work page.
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+const catalogs = {
+  pi: [
+    { id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] },
+    { id: 'deepseek-flash', name: 'DeepSeek Flash', provider: 'deepseek', efforts: ['off'] },
+  ],
+  claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
+};
+const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
+const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
+const flyout = (page: Page) => page.getByRole('dialog', { name: /^运行详情/ });
+const ticketButler = (page: Page) => flyout(page).getByRole('region', { name: '票管家', exact: true });
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const header = (maxRework?: number) => ({
+  format: 1, lane: 'develop', summary: '开发', ...(maxRework === undefined ? {} : { max_rework: maxRework }),
+  steps: [
+    { id: 'build', run: 'session', budget: '60m' },
+    { id: 'review', run: 'session', budget: '30m', back: ['build'] },
+    { id: 'verification', run: 'session' },
+    { id: 'publish', run: 'tool:publish' },
+  ],
+});
+const opened = (seq: number, at: string, maxRework?: number) => ({
+  seq, at, change: { kind: 'run.opened', lane: { project: 'polyforge', header: header(maxRework) }, settings: {} },
+});
+const started = (seq: number, at: string, step: string, session: string, model?: string) => ({
+  seq, at, change: { kind: 'step.started', step, session, ...(model ? { model } : {}) },
+});
+const handed = (seq: number, at: string, session: string) => ({ seq, at, change: { kind: 'step.handed_off', session } });
+const decision = (seq: number, at: string, action: string, why: string, extra: Record<string, unknown> = {}) => ({
+  seq, at, change: { kind: 'decision', action, why, ...extra },
+});
+const ticket = (wi = 'wi_run473', project = 'polyforge') => ({
+  wi, cell: 'default', project, state: 'running', generation: 1, sessionId: 'ticket-butler-473', harness: 'claude', cwd: '/fixture/work',
+});
+const rowsWith = (pending: unknown[] = [], withTicket = true) => [
+  { cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-polyforge', harness: 'claude', generation: 1,
+    messages: ['项目管家已就绪'], pending, ...(withTicket ? { ticket: ticket() } : {}) },
+  { cell: 'default', project: 'sandbox', state: 'no-model', reason: '项目的模型链里没有可用的模型', generation: 0, pending: [] },
+];
+type LedgerRow = { seq: number; at: string; change: Record<string, unknown> };
+const defaultRun = (): { run: Record<string, unknown>; ledger: LedgerRow[]; hub: string; project: string } => ({
+  hub: 'default', project: 'polyforge',
+  run: { wi: 'wi_run473', step: 'review', round: 2, session: 'step-review', lane: { project: 'polyforge', header: header() }, status: 'active', awaiting: 'session' },
+  ledger: [
+    opened(1, ago(42)),
+    started(2, ago(40), 'build', 'step-build-1', 'claude:claude-opus-5-5:high'),
+    handed(3, ago(25), 'step-build-1'),
+    started(4, ago(24), 'review', 'step-review-1', 'pi:zai/glm-5.3:medium'),
+    handed(5, ago(14), 'step-review-1'),
+    decision(6, ago(13), 'rework', '3 个阻断问题', { target: 'build', evidence: ['review.md'] }),
+    started(7, ago(12), 'build', 'step-build-2', 'claude:claude-opus-5-5:high'),
+    handed(8, ago(11), 'step-build-2'),
+    started(9, ago(10), 'review', 'step-review', 'claude:claude-opus-5-5:high'),
+  ],
+});
+const workItem = () => ({ id: 'wi_run473', slug: 'polyforge#473', project: 'polyforge', profile: 'default', status: 'running',
+  goal: '车道改到本地', bundle_name: 'develop', currentStep: 'review', updatedAt: new Date().toISOString() });
+
+async function resetHost(page: Page, butler: Record<string, unknown> | true = true) {
+  const reset = {
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
+      cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] },
+    settings: { cells: [], harnessCatalogs: catalogs },
+    butler,
+  };
+  expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
+}
+async function connect(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('button', { name: '工单入口', exact: true })).toBeVisible({ timeout: 15_000 });
+}
+async function openPane(page: Page) {
+  if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
+  await expect(pane(page)).toBeVisible();
+}
+async function openFlyout(page: Page) {
+  await openPane(page);
+  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
+  const detail = flyout(page);
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  return detail;
+}
+async function routeWorkItem(page: Page, row = workItem()) {
+  await page.route('**/api/polyforge/work-items**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/polyforge/work-items') {
+      return route.fulfill({ json: { pairs: [{ profile: row.profile, project: row.project }], items: [row] } });
+    }
+    if (url.pathname === `/api/polyforge/work-items/${encodeURIComponent(row.id)}` || url.pathname === `/api/polyforge/work-items/${encodeURIComponent(row.slug)}`) {
+      return route.fulfill({ json: { item: { ...row, content: '# 工单\n\n正文。' } } });
+    }
+    return route.fulfill({ json: { pairs: [], items: [] } });
+  });
+}
+async function openWorkItem(page: Page) {
+  await page.getByRole('button', { name: '工单入口', exact: true }).click();
+  await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#473/ }).click();
+  const detail = page.getByRole('region', { name: '工单详情', exact: true });
+  await expect(detail.getByRole('region', { name: '执行步骤', exact: true }).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  return detail;
+}
+async function refreshRun(page: Page) {
+  const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+  for (const pageStream of streams) for (const [name, channel] of Object.entries(pageStream)) {
+    if (channel.topics?.some(topic => topic.startsWith('run/'))) {
+      expect((await page.request.post('/__fixture/broadcast', { data: { channel: name, event: { epoch: 'e', seq: Math.floor(Math.random() * 1e6) } } })).ok()).toBe(true);
+    }
+  }
+}
+const meter = (root: Locator) => root.locator('.session-context-meter');
+test.describe.configure({ timeout: 90_000 });
+test.use({ viewport: { width: 1440, height: 980 } });
+
+test('流程图: 默认选中正在跑的步骤并跟随前进，手动点选后不再跟随；五块从上到下', async ({ page }) => {
+  const initial = defaultRun();
+  const state = { current: initial };
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: state.current } });
+  await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: state.current.run, ledger: state.current.ledger } }));
+  await connect(page);
+  const detail = await openFlyout(page);
+  const graph = detail.getByRole('img', { name: '主路径与返工' });
+  const review = graph.getByRole('button', { name: '步骤 review' });
+  await expect(review).toHaveAttribute('aria-pressed', 'true');
+  await expect(review).toHaveAttribute('data-state', 'running');
+  await expect(review).toContainText(/用时 10 分/);
+  await expect(review).toContainText('Opus 5.5');
+  const build = graph.getByRole('button', { name: '步骤 build' });
+  await expect(build).toHaveAttribute('data-state', 'done');
+  await expect(build).toContainText('退回 1 次');
+  await expect(build).toContainText('Opus 5.5');
+  const pending = graph.getByRole('button', { name: '步骤 verification' });
+  await expect(pending).toHaveAttribute('data-state', 'pending');
+  await expect(pending).toContainText('未开始');
+  await expect(pending).not.toContainText('模型未知');
+
+  // Five blocks from top to bottom: graph, selected step, ticket butler output, running-step row, composer input.
+  const order = await Promise.all([
+    graph.boundingBox(), detail.getByRole('region', { name: '选中步骤' }).boundingBox(),
+    detail.locator('.ticket-butler-session').boundingBox(), detail.locator('button.run-running-row').boundingBox(),
+    ticketButler(page).getByLabel('消息', { exact: true }).boundingBox(),
+  ]);
+  for (let index = 1; index < order.length; index++) expect(order[index]!.y).toBeGreaterThan(order[index - 1]!.y + 10);
+
+  // The run advances to verification: the default follows.
+  state.current = {
+    ...initial,
+    run: { ...initial.run, step: 'verification', session: 'step-verification' },
+    ledger: [
+      ...initial.ledger,
+      handed(10, ago(9), 'step-review'),
+      decision(11, ago(8), 'next', '进入验证', { target: 'verification' }),
+      started(12, ago(7), 'verification', 'step-verification', 'pi:zai/glm-5.3:high'),
+    ],
+  };
+  await refreshRun(page);
+  const verification = graph.getByRole('button', { name: '步骤 verification' });
+  await expect(verification).toHaveAttribute('aria-pressed', 'true');
+  await expect(verification).toHaveAttribute('data-state', 'running');
+  await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('验证');
+
+  // Manual selection sticks when the run moves on to publish.
+  await build.click();
+  await expect(build).toHaveAttribute('aria-pressed', 'true');
+  state.current = {
+    ...state.current,
+    run: { ...state.current.run, step: 'publish', session: '' },
+    ledger: [
+      ...state.current.ledger,
+      handed(13, ago(6), 'step-verification'),
+      decision(14, ago(5), 'next', '进入发布', { target: 'publish' }),
+      { seq: 15, at: ago(4), change: { kind: 'tool.started', tool: 'publish' } },
+    ],
+  };
+  await refreshRun(page);
+  const publish = graph.getByRole('button', { name: '步骤 publish' });
+  await expect(publish).toHaveAttribute('data-state', 'running');
+  await expect(build).toHaveAttribute('aria-pressed', 'true');
+  await expect(publish).toHaveAttribute('aria-pressed', 'false');
+  await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('构建');
+});
+
+test('单步设置: 只显示选中步骤，四条 override 写入与原格式相同，Esc 只关内部层', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  const detail = await openFlyout(page);
+  const graph = detail.getByRole('img', { name: '主路径与返工' });
+  await graph.getByRole('button', { name: '步骤 verification' }).click();
+  const settings = detail.getByRole('region', { name: '步骤设置', exact: true });
+  await expect(settings.getByRole('table')).toHaveCount(0);
+  await expect(settings.locator('[data-step]')).toHaveCount(1);
+  const verification = settings.locator('[data-step="verification"]');
+  await expect(verification).toBeVisible();
+
+  // A half-chosen Harness draft is discarded when switching steps; menus and the add panel close on Esc without closing the detail.
+  await verification.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await expect(verification.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Claude Code');
+  await graph.getByRole('button', { name: '步骤 build' }).click();
+  await graph.getByRole('button', { name: '步骤 verification' }).click();
+  await expect(verification.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Pi');
+  await verification.getByRole('button', { name: '选择模型', exact: true }).click();
+  await expect(page.locator('.session-option-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.session-option-menu')).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await verification.getByRole('button', { name: '添加模型', exact: true }).click();
+  await expect(page.getByRole('group', { name: '添加模型', exact: true })).toBeVisible();
+  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-run-view-menu.png` });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('group', { name: '添加模型', exact: true })).toHaveCount(0);
+  await expect(detail).toBeVisible();
+
+  await verification.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await verification.getByRole('button', { name: '选择模型', exact: true }).click();
+  await page.getByRole('option', { name: /Opus 5\.5/ }).click();
+  await expect(verification.getByRole('status')).toHaveText('已保存，下一次派发起生效');
+  await verification.getByRole('button', { name: '选择 Effort', exact: true }).click();
+  await page.getByRole('option', { name: '高', exact: true }).click();
+  await verification.getByRole('button', { name: '添加模型', exact: true }).click();
+  await page.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
+  await page.keyboard.press('Enter');
+  await expect(verification).toContainText('回退 1');
+  await verification.getByRole('checkbox', { name: '跳过 验证' }).check();
+  const saved = (await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[])
+    .filter(write => write.wi === 'wi_run473');
+  expect(saved.map(({ step, action, models }) => ({ step, action, models }))).toEqual([
+    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] },
+    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }] },
+    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }, { harness: 'pi', model: 'zai/glm-5.3' }] },
+    { step: 'verification', action: 'skip', models: undefined },
+  ]);
+  // Deleting asks for confirmation; Esc closes only the confirmation.
+  await verification.getByRole('button', { name: /^删除 GLM 5\.3/ }).click();
+  await expect(page.getByRole('dialog', { name: '删除模型？' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '删除模型？' })).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  // The budgetless selected step says so.
+  await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('未设预算');
+});
+
+test('票管家输入框: 输入只发到票管家会话；步骤浮框只读，Esc 只关一层并归还焦点', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  const detail = await openFlyout(page);
+  const butler = ticketButler(page);
+  await expect(butler).toContainText('票管家正在推进。');
+  const input = butler.getByLabel('消息', { exact: true });
+  await expect(input).toBeVisible();
+  const sent: { id: string; message: string }[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'POST' && /^\/api\/agent\/[^/]+$/.test(url.pathname)) {
+      const body = request.postDataJSON() as { type?: string; message?: string };
+      if (body.type === 'prompt') sent.push({ id: decodeURIComponent(url.pathname.split('/').at(-1)!), message: body.message ?? '' });
+    }
+  });
+  await input.fill('先别合并');
+  await input.press('Enter');
+  await expect.poll(() => sent).toEqual([{ id: 'ticket-butler-473', message: '先别合并' }]);
+
+  const runningRow = detail.getByRole('button', { name: /正在运行的步骤/ });
+  await runningRow.click();
+  const popover = page.locator('.run-step-popover:visible');
+  await expect(popover).toBeVisible();
+  const record = popover.getByRole('region', { name: '步骤记录', exact: true });
+  await expect(record).toContainText('正在写 syncFactory 的测试。');
+  await expect(popover.locator('textarea')).toHaveCount(0);
+  // The usage detail inside the popover closes first; a second Esc closes the step popover and leaves the detail open.
+  await meter(record).click();
+  await expect(page.locator('.session-context-detail[popover]:popover-open')).toBeVisible();
+  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-run-view-popover.png` });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.session-context-detail[popover]:popover-open')).toHaveCount(0);
+  await expect(popover).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+  await expect(detail).toBeVisible();
+  await expect(runningRow).toBeFocused();
+});
+
+test('票管家输入框: 没有票管家会话时写明尚未开始且无输入框；工具步骤的运行行不可点', async ({ page }) => {
+  const runs = {
+    wi_run473: {
+      hub: 'default', project: 'polyforge',
+      run: { wi: 'wi_run473', step: 'publish', round: 1, lane: { project: 'polyforge', header: header() }, status: 'active', awaiting: 'tool' },
+      ledger: [
+        opened(1, ago(20)),
+        started(2, ago(19), 'build', 'step-build-1', 'claude:claude-opus-5-5:high'),
+        handed(3, ago(10), 'step-build-1'),
+        decision(4, ago(9), 'next', '进入发布', { target: 'publish' }),
+        { seq: 5, at: ago(8), change: { kind: 'tool.started', tool: 'publish' } },
+      ],
+    },
+  };
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith([], false), runs });
+  await connect(page);
+  const detail = await openFlyout(page);
+  const butler = ticketButler(page);
+  await expect(butler).toContainText('票管家会话还没开始');
+  await expect(butler.getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: /正在运行的步骤/ })).toHaveCount(0);
+  await expect(detail.locator('.run-running-row')).toContainText('正在运行的步骤 发布');
+});
+
+test('上下文用量: 未上报时三种嵌入会话都可见「用量未报告」', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  const detail = await openFlyout(page);
+  const project = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
+  const butler = ticketButler(page);
+  await expect(project.getByText('用量未报告')).toBeVisible();
+  await expect(butler.getByText('用量未报告')).toBeVisible();
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录', exact: true });
+  await expect(record.getByText('用量未报告')).toBeVisible();
+});
+
+test('上下文用量: 三种嵌入会话上报 1,200 / 100,000 时显示 1.2%', async ({ page }) => {
+  const usage = { usedTokens: 1200, contextWindow: 100000 };
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), usage: {
+    'butler-polyforge': usage, 'ticket-butler-473': usage, 'step-review': usage,
+  } });
+  await connect(page);
+  const detail = await openFlyout(page);
+  const project = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
+  const butler = ticketButler(page);
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录', exact: true });
+  for (const meter of [project.locator('.session-context-meter'), butler.locator('.session-composer .session-context-meter'), record.locator('.session-context-meter')]) {
+    await expect(meter).toContainText('1.2%');
+    await expect(meter).toContainText('1,200 / 100,000');
+  }
+});
+
+function rejectedRun() {
+  return {
+    hub: 'default', project: 'polyforge',
+    run: { wi: 'wi_run473', step: 'build', round: 1, lane: { project: 'polyforge', header: header(0) }, status: 'needs_owner', awaiting: 'owner' },
+    ledger: [
+      opened(1, ago(30), 0),
+      started(2, ago(28), 'build', 'step-review', 'claude:claude-opus-5-5:high'),
+      handed(3, ago(15), 'step-review'),
+      decision(4, ago(14), 'accept', '送验'),
+      decision(5, ago(13), 'rework', '缺证据', { target: 'build', evidence: ['report.txt'], perOwner: '再看一遍' }),
+    ],
+  };
+}
+const pendingAsk = [{ id: 'q473', at: new Date().toISOString(), slug: 'polyforge#473', step: 'build', title: '发布前要跑冒烟测试吗？',
+  body: '步骤搁置并留言。', options: [{ id: 'yes', label: '跑一遍', recommended: true }] }];
+
+async function preserved(detail: Locator, page: Page, openWorkItem = true) {
+  const selected = detail.getByRole('region', { name: '选中步骤' });
+  await expect(selected.getByRole('button', { name: '待你确认 · 去管家处回答' })).toBeVisible();
+  await expect(selected.getByText('验收不过：缺证据', { exact: true })).toBeVisible();
+  await expect(selected.getByRole('list', { name: '整票决定' })).toContainText('送验');
+  await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('缺证据');
+  await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('report.txt');
+  await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('再看一遍');
+  await expect(selected).toContainText('开始时间');
+  await expect(selected).toContainText('预算');
+  await expect(selected).toContainText('60m');
+  await expect(selected).toContainText('第 1 轮');
+  await expect(detail).toContainText('执行人 你 · 本机');
+  if (openWorkItem) await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+  else await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
+  // The historical session opens in the shared popover.
+  await selected.getByRole('button', { name: '第 1 轮会话' }).click();
+  const popover = page.locator('.run-step-popover:visible');
+  await expect(popover).toBeVisible();
+  await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+  // The removed old lines and labels do not come back.
+  await expect(detail.getByText('active', { exact: true })).toHaveCount(0);
+  await expect(detail.getByText(/· build · 第 1 轮$/)).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: /查看 .* 会话/ })).toHaveCount(0);
+}
+
+test('保留的信息: 运行面板显示待你确认跳转、验收不过原因、整票决定、时间预算与历次会话', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: rejectedRun() } });
+  await connect(page);
+  const detail = await openFlyout(page);
+  await preserved(detail, page);
+  await detail.getByRole('region', { name: '选中步骤' }).getByRole('button', { name: '待你确认 · 去管家处回答' }).click();
+  await expect(flyout(page)).toHaveCount(0);
+  await expect(pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认/ })).toBeFocused();
+});
+
+test('保留的信息: 工单页与运行面板共用同一运行视图并保留全部信息', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: rejectedRun() } });
+  await connect(page);
+  const detail = await openWorkItem(page);
+  await preserved(detail, page, false);
+  await detail.getByRole('region', { name: '选中步骤' }).getByRole('button', { name: '待你确认 · 去管家处回答' }).click();
+  await expect(pane(page)).toBeVisible();
+  await expect(pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认/ })).toBeFocused();
+});
+
+test('接手中的票在共享运行视图里写管家正在接手或排队中，并可打开工单', async ({ page }) => {
+  const cards = [
+    { job: { wi: 'wi_take', slug: 'polyforge#474', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'taking' }, goal: '接手票' },
+    { job: { wi: 'wi_wait', slug: 'polyforge#476', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'waiting' }, goal: '等空位票' },
+  ];
+  await resetHost(page, { rows: rowsWith(), cards });
+  await page.route('**/api/polyforge/runs/wi_take?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_take' } }));
+  await page.route('**/api/polyforge/runs/wi_wait?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_wait' } }));
+  await connect(page);
+  await openPane(page);
+  await pane(page).getByRole('button', { name: /^polyforge#474/ }).click();
+  let detail = flyout(page);
+  await expect(detail.getByText('管家正在接手', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('alert')).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+  await pane(page).getByRole('button', { name: /^polyforge#476/ }).click();
+  detail = flyout(page);
+  await expect(detail.getByText('排队中，等空位', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+});

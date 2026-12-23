@@ -8,8 +8,9 @@ import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
 import type { PrepLanes } from './PrepReady.tsx';
+import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import { LiveRun, ProjectFeed, useInboxRefresh, useRunningJobs } from './LivePanels.tsx';
-import { answerButler, butlerAttention, butlerStateLabels, kilo, readAwaitingAcceptance, readButlers, readTicketButler, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerTicketRead, type ButlerView } from './butler-client.ts';
+import { answerButler, butlerAttention, butlerStateLabels, kilo, readAwaitingAcceptance, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerView } from './butler-client.ts';
 import { ButlerAsk, clockTime, type AskJump, type WorkLabels } from './ButlerAsk.tsx';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import './jobs-pane.css';
@@ -154,8 +155,10 @@ type Props = {
   onOpenTask?: (task: TaskRow) => void;
   /** The host's connected-model catalogs, which name a job's model in the flyout's detail. */
   catalogs?: SettingsHarnessCatalogs;
-  /** The per-step dispatch table of a job's detail (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
-  stepSettings?: (row: JobRow, phone: boolean) => ReactNode;
+  /** The per-step dispatch settings hook of a job's detail (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
+  useSettings?: RunSettingsHook;
+  /** The ticket butler's session renderer and connection, injected by the shell. */
+  ticketButler?: RunTicketButler;
   closeIcon: ReactNode;
   workspaceRevision?: number;
   onOpenAIHubSettings?: () => void;
@@ -175,7 +178,7 @@ type Props = {
 /**
  * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
-export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, stepSettings,
+export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, useSettings, ticketButler,
   closeIcon, workspaceRevision = 0, onOpenAIHubSettings, onOpenModelSettings, workspaces = [], labels, lanes, renderButler, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
@@ -351,70 +354,11 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
         </section>
       </>}
     </div>
-    {open && card && <RunFlyout card={card} anchor={pane} phone={phone} catalogs={catalogs} stepSettings={stepSettings} renderStep={renderStep} lanes={lanes} onClose={() => setSelected(undefined)}
+    {open && card && <RunFlyout card={card} anchor={pane} phone={phone} catalogs={catalogs} useSettings={useSettings} ticketButler={ticketButler} renderStep={renderStep} lanes={lanes} onClose={() => setSelected(undefined)}
       onDecided={() => setRevision(value => value + 1)}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
       asks={card.kind === 'job' ? runAsks(butlers.view?.rows, card.row.profile, projectOf(card), [card.row.wi, card.row.slug]) : undefined}
       onAskJump={focusAsk} />}
     {handbook && <ButlerHandbook cell={handbook.cell} project={handbook.project} onClose={() => setHandbook(undefined)} />}
   </aside>;
-}
-
-/**
- * One work item's ticket butler: its state (running or archived), opening its session and restarting it. An ended ticket
- * opens its latest archived session read-only; the renderer decides the session component from `session.archived`.
- */
-export function TicketButler({ cell, project, wi, transport, connectionKey, renderSession }: {
-  cell: string; project: string; wi: string; transport: Transport; connectionKey: string;
-  renderSession: (session: Session) => ReactNode;
-}) {
-  const [read, setRead] = useState<ButlerTicketRead>();
-  const [again, setAgain] = useState(0);
-  const [error, setError] = useState<string>();
-  const [session, setSession] = useState<Session>();
-  const [busy, setBusy] = useState<'open' | 'restart'>();
-  useEffect(() => {
-    const controller = new AbortController();
-    readTicketButler(cell, project, wi, controller.signal).then(
-      value => { if (!controller.signal.aborted) { setRead(value); setError(undefined); } },
-      reason => { if (!controller.signal.aborted) setError(errorText(reason)); });
-    return () => controller.abort();
-  }, [cell, project, wi, again]);
-  const running = read?.running;
-  const ended = read?.ended;
-  if (!running && !ended) return error
-    ? <section className="work-card ticket-butler" aria-label="票管家"><p className="run-error" role="alert">无法读取票管家：{error}</p></section>
-    : null;
-  const open = async () => {
-    if (session) { setSession(undefined); return; }
-    setBusy('open'); setError(undefined);
-    try { setSession(await call(transport, 'butlerSession', { key: connectionKey, cell, project, wi })); }
-    catch (reason) { setError(errorText(reason)); }
-    finally { setBusy(undefined); }
-  };
-  const restart = async () => {
-    setBusy('restart'); setError(undefined);
-    try {
-      await restartButler(cell, project, wi);
-      setSession(undefined);
-      setAgain(value => value + 1);
-    } catch (reason) { setError(errorText(reason)); }
-    finally { setBusy(undefined); }
-  };
-  const state = running ? stateLabels[running.state] : '已归档';
-  return <section className="work-card ticket-butler" aria-label="票管家">
-    <header className="ticket-butler-head">
-      <h2>票管家</h2>
-      <span className="ticket-butler-state" data-state={running?.state ?? 'archived'}>● {state}
-        {running?.reason && (running.state === 'stopped' || running.state === 'no-model') ? `：${running.reason}` : ''}</span>
-      <span className="ticket-butler-actions">
-        <button type="button" className="shell-button" disabled={Boolean(busy)} onClick={() => void open()}>
-          {busy === 'open' ? '正在打开…' : session ? '收起会话' : '打开会话'}</button>
-        {running && <button type="button" className="shell-button" disabled={Boolean(busy)} onClick={() => void restart()}>
-          {busy === 'restart' ? '正在重启…' : '重启'}</button>}
-      </span>
-    </header>
-    {error && <p className="run-error" role="alert">{error}</p>}
-    {session && <div className="ticket-butler-session">{renderSession(session)}</div>}
-  </section>;
 }

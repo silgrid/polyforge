@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/feedback/context.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/jobs-pane.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/scope-picker.css, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/kit/read-failure.css, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/workitem/WorkItemParts.tsx
+// carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/feedback/context.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/jobs-pane.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/scope-picker.css, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/kit/read-failure.css, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
@@ -33,6 +33,9 @@ const report = '已核对 Client App 与 AIHub 的边界，实施范围已整理
 const at = '2026-11-29T09:39:00Z';
 const longBody = `# 实施范围\n${'逐项核对服务边界和验收范围。\n'.repeat(60)}\n工单正文末尾。`;
 const workflow = ['build', 'review', 'sync', 'verification', 'publish', 'merge'].map(id => ({ id }));
+const runHeader = { format: 1, lane: 'develop', summary: '开发', steps: workflow.map(({ id }) => ({ id,
+  run: id === 'publish' ? 'tool:publish' : id === 'merge' ? 'tool:merge' : id === 'sync' ? 'tool:sync' : 'session',
+  ...(['build', 'review', 'verification'].includes(id) ? { budget: '60m' } : {}) })) };
 // The workstation's connected models, as its Settings read them; `sonnet[1m]` is no pf candidate and never offered.
 const catalogs = {
   pi: [{ id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol', provider: 'gateway', reasoning: true, efforts: ['off', 'low', 'medium', 'high'] },
@@ -304,9 +307,13 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/web-auth') return send({ enabled: true, authenticated: true });
     if (pathname === '/api/inbox') return send(inbox);
-    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{header:{steps:workflow}},step:'review',round:1,
+    if (pathname === '/api/polyforge/run') return send({ run: { wi: searchParams.get('wi'), executor: '你', local: true, overrides: {} } });
+    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{project:'polyforge',header:runHeader},step:'review',round:1,
       status: options.ownerAsk ? 'needs_owner' : 'active', ...(options.ownerAsk ? { awaiting: 'owner' } : {})},
-      ledger:[{seq:1,change:{kind:'step.started',session:'step-review',step:'review'}}]});
+      ledger:[
+        {seq:1,at,change:{kind:'run.opened',lane:{project:'polyforge',header:runHeader},settings:{}}},
+        {seq:2,at,change:{kind:'step.started',session:'step-review',step:'review',model:'claude:claude-opus-5-5:high'}},
+      ]});
     if (pathname === '/api/sessions/step-review') return send({sessionId:'step-review',context:{entryIds:['msg'],messages:[{role:'assistant',content:[{type:'text',text:'步骤正在审查'}]}]}});
     if (pathname === '/api/agent/step-review/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
     if (pathname === '/api/sessions/ticket-archive') return send({ sessionId: 'ticket-archive',
@@ -542,8 +549,8 @@ test('待人确认的运行只在管家区答复：步骤视图只给跳转，�
   await expect(jump).toBeVisible();
   await expect(execution.getByRole('article', { name: /^待你确认/ })).toHaveCount(0);
   await expect(execution.getByRole('button', { name: /按建议|跑一遍|直接发布|已读/ })).toHaveCount(0);
-  await execution.getByRole('button', { name: '查看 review 会话' }).click();
-  await expect(execution.getByRole('region', { name: '步骤记录' })).toContainText('步骤正在审查');
+  await execution.getByRole('button', { name: '第 1 轮会话' }).click();
+  await expect(page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' })).toContainText('步骤正在审查');
   await expect(jump).toBeVisible();
   await jump.click();
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
@@ -784,6 +791,12 @@ test('运行详情把旧 Codex 模型标识只读显示为 gpt · Codex，不恢
   await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { pfPresent: true, cards: [
     { job: { wi: 'wi_old', slug: 'polyforge#999', profile: 'public', status: 'running' }, currentStep: 'review',
       goal: '旧模型记录', model: 'codex:gpt' }] } }));
+  await page.route('**/api/polyforge/runs/wi_old?*', route => route.fulfill({ json: { run: { wi: 'wi_old', step: 'review', round: 1,
+    session: 'step-review', status: 'active', awaiting: 'session', lane: { project: 'polyforge', header: runHeader } },
+    ledger: [
+      { seq: 1, at, change: { kind: 'run.opened', lane: { project: 'polyforge', header: runHeader }, settings: {} } },
+      { seq: 2, at, change: { kind: 'step.started', session: 'step-review', step: 'review', model: 'codex:gpt' } },
+    ] } }));
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /^polyforge#999/ }).click();
@@ -1359,7 +1372,7 @@ test('运行态的票卡：编号、当前步骤与目标；点开详情读派�
   await card.click();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
   await expect(flyout.getByRole('heading', { name: /新 App 首期架构与最小闭环/ })).toBeVisible();
-  await expect(flyout).toContainText('当前步骤审查');
+  await expect(flyout.getByRole('region', { name: '选中步骤' })).toContainText('审查');
   const settings = flyout.getByRole('region', { name: '步骤设置' });
   await expect(settings.getByRole('table')).toHaveCount(0);
   await expect(settings.locator('[data-step]')).toHaveCount(1);
@@ -1451,7 +1464,9 @@ test('运行详情的步骤设置经主机连接读写', async ({ page }) => {
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
-  const settings = page.getByRole('dialog', { name: '运行详情 polyforge#286' }).getByRole('region', { name: '步骤设置' });
+  const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
+  await flyout.getByRole('img', { name: '主路径与返工' }).getByRole('button', { name: '步骤 merge' }).click();
+  const settings = flyout.getByRole('region', { name: '步骤设置' });
   await expect(settings.locator('[data-step="merge"]')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('client-running-job-dispatch.png') });
   await settings.getByRole('checkbox', { name: '跳过 合并', exact: true }).check();
@@ -2063,10 +2078,10 @@ test('运行态是全局视图：读取不带工作空间，步骤对话也按 A
   await expect.poll(pane).toEqual(expect.arrayContaining(['GET /api/polyforge/cards', 'GET /api/polyforge/runs/wi_286?hub=public&project=polyforge',
     'GET /api/polyforge/override?wi=wi_286&profile=public']));
   expect(pane().some(request => request.includes('workspace='))).toBe(false);
-  await flyout.getByRole('button', {name:'查看 review 会话'}).click();
-  await expect(flyout.getByText('步骤正在审查')).toBeVisible();
+  await flyout.getByRole('button', { name: '第 1 轮会话' }).click();
+  await expect(page.locator('.run-step-popover:visible').getByText('步骤正在审查')).toBeVisible();
   expect(requests).toContain('GET /api/sessions/step-review?tail=20');
-  const record = flyout.getByRole('region', { name: '步骤记录' });
+  const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' });
   await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
   await expect(record.getByRole('button', { name: /会话权限|选择模型|选择 Harness|发送/ })).toHaveCount(0);
   expect(transcripts).toHaveLength(0);
@@ -2884,19 +2899,19 @@ test('工单详情显示票管家状态并能重启运行中的票管家', async
   await openRunningItem(page);
   const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
   await expect(butler).toContainText('管家运行中');
-  await butler.getByRole('button', { name: '打开会话', exact: true }).click();
+  await expect(butler.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0);
   await expect(butler.getByRole('region', { name: '票管家会话', exact: true })).toContainText('票管家正在推进。');
   await butler.getByRole('button', { name: '重启', exact: true }).click();
   await expect.poll(() => restarts).toEqual([{ wi: 'wi_286' }]);
 });
 
-test('已结束的票只读打开最新一代归档票管家会话', async ({ page }) => {
+test('已结束的票只读显示最新一代归档票管家会话', async ({ page }) => {
   await mock(page, { ticketButler: 'ended' });
   await openRunningItem(page);
   const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
   await expect(butler).toContainText('已归档');
   await expect(butler.getByRole('button', { name: '重启', exact: true })).toHaveCount(0);
-  await butler.getByRole('button', { name: '打开会话', exact: true }).click();
+  await expect(butler.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0);
   const record = butler.getByRole('region', { name: '票管家记录', exact: true });
   await expect(record).toContainText('票管家已经收尾。');
   await expect(record.getByText('只读', { exact: true })).toBeVisible();

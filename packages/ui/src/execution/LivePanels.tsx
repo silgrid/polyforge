@@ -1,14 +1,11 @@
-import { useState, type ComponentProps, type DependencyList } from 'react';
-import { errorText, type LaneHeader } from '@polyforge/contract';
-import { LaneGraph } from '../workflow/index.ts';
+import { useState, type DependencyList } from 'react';
+import { errorText } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { useTopic } from '../kit/index.ts';
-import { RunDetail } from './RunDetail.tsx';
-import type { ButlerPending } from './butler-client.ts';
-import type { AskJump } from './ButlerAsk.tsx';
+import { RunView, type RunSnapshot, type RunViewProps } from './RunView.tsx';
 
-export type RunProps = ComponentProps<typeof RunDetail>;
-type Snapshot = Pick<RunProps, 'run' | 'ledger'> & { header: LaneHeader };
+export type RunProps = RunViewProps;
+type Snapshot = RunSnapshot;
 
 export function ProjectFeed({ hub, project, read, refreshButler }: {
   refreshButler?: () => void;
@@ -19,15 +16,9 @@ export function ProjectFeed({ hub, project, read, refreshButler }: {
   return null;
 }
 
-export function LiveRun({ hub, wi, read, renderStep, asks, onAskJump, stepLabel, absent }: {
-  hub: string; wi: string; renderStep: RunProps['renderStep'];
+export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot' | 'hub' | 'wi'> & {
+  hub: string; wi: string;
   read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot | undefined>;
-  /** The owner's unanswered questions of this run, and how they jump to their cards: see RunDetail. */
-  asks?: readonly ButlerPending[];
-  onAskJump?: (target: AskJump) => void;
-  stepLabel?: (name: string) => string;
-  /** What to show when this host holds no run of the work item (undefined from `read`: the 工单 page's merged view). */
-  absent?: string;
 }) {
   const [state, setState] = useState<{ snapshot?: Snapshot }>();
   const [error, report] = useState('');
@@ -42,12 +33,9 @@ export function LiveRun({ hub, wi, read, renderStep, asks, onAskJump, stepLabel,
   if (!known) return <p role="status">正在读取运行详情…</p>;
   const snapshot = state?.snapshot;
   return snapshot === undefined
-    ? <p role="status">{absent ?? '正在读取运行详情…'}</p>
-    : snapshot.run.wi === wi ? <>
-      <LaneGraph steps={snapshot.header.steps} />
-      <RunDetail run={snapshot.run} ledger={snapshot.ledger} renderStep={renderStep}
-        asks={asks} onAskJump={onAskJump} stepLabel={stepLabel} />
-    </> : <p role="status">正在读取运行详情…</p>;
+    ? <RunView {...view} hub={hub} wi={wi} />
+    : snapshot.run.wi === wi ? <RunView {...view} hub={hub} wi={wi} snapshot={snapshot} />
+    : <p role="status">正在读取运行详情…</p>;
 }
 
 export function useInboxRefresh(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, deps: DependencyList) {

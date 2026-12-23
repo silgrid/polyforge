@@ -1,5 +1,12 @@
-const minutes = n => new Date(Date.parse('2026-12-08T10:00:00Z') + n * 60_000).toISOString();
-const developHeader = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session' }, { id: 'review', run: 'session', back: ['build'] }] };
+const minutes = n => new Date(Date.now() - 10 * 60_000 + n * 60_000).toISOString();
+const ago = ms => new Date(Date.now() - ms).toISOString();
+const developHeader = { format: 1, lane: 'develop', summary: '开发', steps: [
+  { id: 'build', run: 'session', budget: '60m' },
+  { id: 'review', run: 'session', budget: '30m', back: ['build'] },
+  { id: 'verification', run: 'session' },
+  { id: 'publish', run: 'tool:publish', budget: '10m' },
+  { id: 'merge', run: 'tool:merge', budget: '10m' },
+] };
 
 export function butlerDefaults() {
   return {
@@ -7,6 +14,8 @@ export function butlerDefaults() {
     rows: [
       { cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-polyforge', harness: 'claude', model: 'claude-opus-5-5',
         generation: 3, context: { used: 312_000, threshold: 600_000 }, lastHandoverAt: minutes(-58),
+        ticket: { wi: 'wi_run473', cell: 'default', project: 'polyforge', state: 'running', generation: 1,
+          sessionId: 'ticket-butler-473', harness: 'claude', model: 'claude-opus-5-5', cwd: '/fixture/work' },
         messages: ['#437 已合入，已领取 #473（执行人是你，主主机是本机）。'],
         pending: [
           { id: 'q1', at: minutes(-8), slug: 'polyforge#475', step: 'build', title: '新动词叫 pf ops pull 还是并进 pf ops auto？',
@@ -50,10 +59,17 @@ export function butlerDefaults() {
     runs: {
       wi_run473: {
         hub: 'default', project: 'polyforge',
-        run: { wi: 'wi_run473', step: 'review', round: 2, session: 'step-review', lane: { header: developHeader }, status: 'active', awaiting: 'session' },
+        run: { wi: 'wi_run473', step: 'review', round: 2, session: 'step-review', lane: { project: 'polyforge', header: developHeader }, status: 'active', awaiting: 'session' },
         ledger: [
-          { seq: 1, at: minutes(0), change: { kind: 'decision', action: 'rework', target: 'build', why: '3 个阻断问题', evidence: ['review.md'] } },
-          { seq: 2, at: minutes(1), change: { kind: 'step.started', session: 'step-review', step: 'review' } },
+          { seq: 1, at: ago(52 * 60_000), change: { kind: 'run.opened', lane: { project: 'polyforge', header: developHeader }, settings: {} } },
+          { seq: 2, at: ago(50 * 60_000), change: { kind: 'step.started', session: 'step-build-1', step: 'build', model: 'claude:claude-opus-5-5:high' } },
+          { seq: 3, at: ago(35 * 60_000), change: { kind: 'step.handed_off', session: 'step-build-1' } },
+          { seq: 4, at: ago(34 * 60_000), change: { kind: 'step.started', session: 'step-review-1', step: 'review', model: 'pi:zai/glm-5.3:medium' } },
+          { seq: 5, at: ago(24 * 60_000), change: { kind: 'step.handed_off', session: 'step-review-1' } },
+          { seq: 6, at: ago(23 * 60_000), change: { kind: 'decision', action: 'rework', target: 'build', why: '3 个阻断问题', evidence: ['review.md'] } },
+          { seq: 7, at: ago(22 * 60_000), change: { kind: 'step.started', session: 'step-build-2', step: 'build', model: 'claude:claude-opus-5-5:high' } },
+          { seq: 8, at: ago(12 * 60_000), change: { kind: 'step.handed_off', session: 'step-build-2' } },
+          { seq: 9, at: ago(10 * 60_000), change: { kind: 'step.started', session: 'step-review', step: 'review', model: 'claude:claude-opus-5-5:high' } },
         ],
       },
     },
@@ -65,18 +81,28 @@ const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }
 
 export function createButler(options, sessions) {
   const state = { ...butlerDefaults(), ...structuredClone(options ?? {}) };
+  const usage = state.usage ?? {};
   sessions.set('step-review', { id:'step-review', kind:'step', harness:'pi', cwd:'/fixture/work',
-    context:[assistant('正在写 syncFactory 的测试。')], older:[assistant('上一页的检查记录')], running:true });
+    context:[assistant('正在写 syncFactory 的测试。')], older:[assistant('上一页的检查记录')], running:true,
+    ...(usage['step-review'] ? { contextUsage: usage['step-review'], usageStats: { model: 'fixture' } } : {}) });
+  sessions.set('step-review-1', { id:'step-review-1', kind:'step', harness:'pi', cwd:'/fixture/work',
+    context:[assistant('上一轮审查提出了 3 个阻断问题。')], running:false });
   const messages = state.rows.flatMap(row => row.pending.map(item => ({ ...item, hub:row.cell, project:row.project,
     from:`butler:${row.cell}/${row.project}`, text:item.title, ref:{wi:item.slug, step:item.step}, read:false })));
   const factory = Object.fromEntries(['common', 'project', 'ticket'].map(part => [part, state.handbook[part].text]));
   const writes = [];
   for (const row of state.rows) {
-    if (!row.sessionId) continue;
     const now = Date.now();
-    sessions.set(row.sessionId, { id: row.sessionId, kind: 'butler', harness: row.harness ?? 'pi', cwd: '/fixture/work',
-      context: [user('开场：读手册，起盯事件脚本。'), ...(row.messages ?? []).map(assistant)], running: false, lastMessageAt: now, counted: 0,
-      seenAt: now, archived: false });
+    if (row.sessionId) {
+      sessions.set(row.sessionId, { id: row.sessionId, kind: 'butler', harness: row.harness ?? 'pi', cwd: '/fixture/work',
+        context: [user('开场：读手册，起盯事件脚本。'), ...(row.messages ?? []).map(assistant)], running: false, lastMessageAt: now, counted: 0,
+        seenAt: now, archived: false, ...(usage[row.sessionId] ? { contextUsage: usage[row.sessionId], usageStats: { model: 'fixture' } } : {}) });
+    }
+    if (row.ticket?.sessionId) {
+      sessions.set(row.ticket.sessionId, { id: row.ticket.sessionId, kind: 'butler', harness: row.ticket.harness ?? 'pi', cwd: row.ticket.cwd ?? '/fixture/work',
+        context: [user('开场：读项目手册，接手这张票。'), assistant('票管家正在推进。')], running: false, lastMessageAt: now, counted: 0,
+        seenAt: now, archived: false, ...(usage[row.ticket.sessionId] ? { contextUsage: usage[row.ticket.sessionId], usageStats: { model: 'fixture' } } : {}) });
+    }
   }
   const view = ({ messages, ...row }) => ({ cwd: '/fixture/work', ...row });
   const send = (response, value, status = 200) => {
