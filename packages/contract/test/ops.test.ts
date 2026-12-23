@@ -18,9 +18,13 @@ test('lane operations are HTTP-only and absent from the socket route reference',
 });
 
 test('the operation inventory preserves the independent production matrix', () => {
-  assert.equal(OPS.length, expected.production.length);
+  // The two task-only rows are table-only: their routes stay unmounted.
+  const tableOnly = OPS.filter(o => o.face === 'socket' && (o.path === '/task/work-items' || o.path === '/task/analysis-write'));
+  assert.equal(tableOnly.length, 2);
+  const listed = OPS.filter(o => !tableOnly.includes(o));
+  assert.equal(listed.length, expected.production.length);
   for (const row of expected.production) {
-    const entry = OPS.find(o => o.face === row.face && o.method === row.method && o.path === row.path && o.variant === row.variant);
+    const entry = listed.find(o => o.face === row.face && o.method === row.method && o.path === row.path && o.variant === row.variant);
     assert.ok(entry, JSON.stringify(row));
     for (const kind of ['none', 'host', 'device', 'step', 'task', 'butler'] as const) {
       assert.equal(entry.allow.includes(kind === 'host' ? 'user' : kind), row.allow.includes(kind), JSON.stringify({ row, kind }));

@@ -94,7 +94,7 @@ func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 	d.start()
 	pf := func(args ...string) (string, string, int) {
 		t.Helper()
-		return w286FilePf(t, inst, d.sock, args...)
+		return v1FilePf(t, inst, d.sock, args...)
 	}
 
 	// the milestone: one ticket running, one done

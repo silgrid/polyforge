@@ -85,7 +85,7 @@ test('TaskListRowCarriesReporterAndReportTail: stored reporter (machine when emp
   }
 });
 
-test('TaskPeerIsRefusedEverythingButItsReadFace: a task token reads; every write but analysis-write is refused', T, async () => {
+test('TaskPeerIsRefusedEverythingButItsReadFace: a task token reads; every write is refused', T, async () => {
   const w = await new World().start();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'peer' });
@@ -164,21 +164,13 @@ test('task memory search forwards neither a browse cursor nor a sort order', T, 
 const drainText =
   'this Cell is draining for a pending connection rotation (server → key): new submits, automatic claims and task spawns are refused and nothing is queued — retry once the Cell switched; queries, answers, resume and cancel of existing work go on';
 
-test('a pending rotation refuses task admission but queues analysis until the switch', T, async () => {
+test('a pending rotation refuses task admission and holds nothing', T, async () => {
   const w = await new World().start();
   try {
     w.drain = new PfError('DAEMON-409', drainText);
     await assert.rejects(w.tasks.spawn({ project: 'proj', prompt: 'x' }), (e: Error) => e.message.includes('pending connection rotation') && e.message.includes('nothing is queued'));
     assert.equal((await w.tasks.list()).length, 0);
     assert.equal(w.face.tasksHeld(), 0, 'a refused admission holds nothing');
-    // the analysis request is the one the station retries on its own: queued, not refused
-    w.hub.ticket('wi_w350', '## 背景\n\nx\n');
-    assert.equal((await w.enqueue('wi_w350')).state, 'queued');
-    w.drain = null;
-    await waitFor('dispatched once the Cell switched', async () => {
-      await w.face.dispatch();
-      return (await w.tasksOf('wi_w350')).length === 1;
-    });
   } finally {
     await w.dispose();
   }

@@ -488,7 +488,7 @@ export class FakeSlots {
 
 /** What a manager the world builds gets: the face's hooks, the bound, the runner, the clock. */
 export interface ManagerParts {
-  hooks: TaskHooks;
+  hooks: TaskHooks & { onTerminal?: (t: Task) => void | Promise<void>; promptFor?: (t: Task) => Promise<string> };
   slots: FakeSlots;
   runner: Runner;
   dataDir: string;
@@ -572,7 +572,7 @@ export class FakeManager implements AnalysisTasks {
     const cands = t.spec.candidates ?? [];
     for (let i = 0; i < cands.length; i++) {
       if (e.ac.signal.aborted) break;
-      const pf = await this.#p.hooks.promptFor(structuredClone(t));
+      const pf = (await this.#p.hooks.promptFor?.(structuredClone(t))) ?? '';
       const out = await this.#p.runner.run(e.ac.signal, {
         candidate: parseCandidate(cands[i]!),
         prompt: pf !== '' ? pf : (t.spec.prompt ?? ''),
@@ -618,7 +618,7 @@ export class FakeManager implements AnalysisTasks {
     this.#p.slots.release();
     this.#p.hooks.done();
     this.#live.delete(final.id);
-    await this.#p.hooks.onTerminal(structuredClone(final));
+    await this.#p.hooks.onTerminal?.(structuredClone(final));
   }
 
   /** a finished record in the store (Go store.Save in a test) */

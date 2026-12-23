@@ -21,7 +21,7 @@ export type AnalysisTasks = Pick<Manager, 'spawn' | 'list' | 'show' | 'cancel' |
 export interface AnalysisPorts {
   /** Go d.hub: the Cell's own AIHub client */
   hub: AnalysisHub;
-  /** Go cfg.DataDir: the Cell's data dir, where analysis-queue.json lives */
+  /** Go cfg.DataDir: the Cell's data dir */
   dataDir: string;
   root: string;
   /** Go cfg.DrainInterval: a blocked queue's head is re-read (ruling 12's cleanup) at most once per this period */
@@ -56,10 +56,10 @@ export interface AnalysisPorts {
 }
 
 /**
- * The manager hooks the analysis face owns (Go newTaskManager's WorkDir, Admit, Done, OnTerminal, PromptFor), each
- * present: newTaskManager merges them into the manager's Config.
+ * The manager hooks the analysis face owns (Go newTaskManager's WorkDir, Admit, Done), each present: newTaskManager
+ * merges them into the manager's Config.
  */
-export type TaskHooks = { [K in 'workDir' | 'admit' | 'done' | 'onTerminal' | 'promptFor']-?: NonNullable<Config[K]> };
+export type TaskHooks = { [K in 'workDir' | 'admit' | 'done']-?: NonNullable<Config[K]> };
 
 /** newTaskManager's input: the manager's Config without the hooks the face owns and the Slots its ports carry. */
 export type TaskManagerBase = Omit<Config, keyof TaskHooks | 'slots'>;

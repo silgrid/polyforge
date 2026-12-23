@@ -112,7 +112,7 @@ test('unknown, revoked, malformed, empty and repeated tokens fail closed (DAEMON
   assert.equal(identify('GET', '/status', [live], undefined, reg).kind, 'step');
 });
 
-test('a task token: reads, /task/memories/* and POST /task/analysis-write only (Go wording)', T, () => {
+test('a task token: reads, /task/memories/*, no writes (Go wording)', T, () => {
   const reg = new TokenRegistry();
   const h = 'Bearer ' + reg.mint(task);
   assert.match(h, /^Bearer pftk_/);
@@ -124,7 +124,7 @@ test('a task token: reads, /task/memories/* and POST /task/analysis-write only (
   for (const p of ['/step/call', '/task/cancel/t1', '/jobs/wi_t/answer', '/analysis/enqueue']) {
     assert.equal(
       decide(reg, 'POST', p, h),
-      `POST ${p} refused: the caller belongs to the task process tree of task_7 — a task agent reads memories and watch snapshots only and never drives the daemon; its one write is POST /task/analysis-write, which binds its own ticket; only a human session may`,
+      `POST ${p} refused: the caller belongs to the task process tree of task_7 — a task agent reads memories and watch snapshots only and never drives the daemon; only a human session may`,
     );
   }
 });
@@ -172,7 +172,7 @@ test('the wording functions answer "" for a caller they do not concern', T, () =
   assert.equal(stepOriginRefusal('POST', '/jobs/wi_a/claim', user), '');
   assert.equal(stepOriginRefusal('POST', '/jobs/wi_a/claim', tk), '');
   assert.equal(taskOriginRefusal('POST', '/jobs/wi_a/claim', step), '');
-  assert.equal(taskOriginRefusal('POST', '/task/analysis-write', tk), '');
+  assert.match(taskOriginRefusal('POST', '/task/analysis-write', tk), /never drives the daemon; only a human session may$/);
   assert.equal(agentRefusal('GET', '/profiles', user), '');
   // transcript/artifact keep Go's step wording on a GET (the route calls stepOriginRefusal itself)
   assert.equal(

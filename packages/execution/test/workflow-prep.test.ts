@@ -1,9 +1,9 @@
-// workflow-prep.test.ts — the preparation's mechanical reading: the report's items, the plan threshold, checkable
-// acceptance, the plan review and the cascade.
+// workflow-prep.test.ts — the preparation's mechanical reading: the report's items, checkable acceptance and the
+// lane/waiver checks.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PlanComponentsAtLeast, PlanFilesOver, acceptanceProblems, analysisWaived, checkableCriterion, confDeclared, confirmPlanAsked, deadPredecessors, dropPlanReviewSection, laneFitProblems, planRequired, planReviewMarker, planReviewOf, replacePlanReviewSection } from '../src/index.ts';
+import { acceptanceProblems, analysisWaived, checkableCriterion, confDeclared, deadPredecessors, planReviewOf, laneFitProblems } from '../src/index.ts';
 import { appendDecided, parkedPredecessors, parsePrepReport, recommendationsAsDecided } from '../../contract/index.ts';
 
 const T = { timeout: 10_000 };
@@ -36,7 +36,6 @@ test('a clean report parses: items, size, no asks, no problems', T, () => {
   assert.equal(r.components, 1);
   assert.deepEqual(r.asks, []);
   assert.deepEqual(r.problems, []);
-  assert.equal(planRequired(r), false);
   assert.deepEqual(acceptanceProblems(report(), r), []);
 });
 
@@ -46,20 +45,6 @@ test('asks: each names one listed trigger; an unlisted or missing trigger is a p
   assert.equal(r.problems.length, 2, r.problems.join('|'));
   assert.ok(r.problems.some((p) => p.includes('「随便」')));
   assert.ok(r.problems.some((p) => p.includes('没有标注触发')));
-});
-
-test('the plan threshold: more than 20 files or at least 3 components', T, () => {
-  const at = (files: [number, number], comps: number): boolean =>
-    planRequired(parsePrepReport(report({ est: `估算：app 新增 ${files[0]} 个文件、修改 ${files[1]} 个文件、单元 3 个`, comp: `组件：${comps} 个（a）` })));
-  assert.equal(PlanFilesOver, 20);
-  assert.equal(PlanComponentsAtLeast, 3);
-  assert.equal(at([10, 10], 2), false, '20 files, 2 components');
-  assert.equal(at([10, 11], 2), true, '21 files');
-  assert.equal(at([1, 1], 3), true, '3 components');
-  // two repositories' estimate lines add up
-  const two = report({ est: '估算：a 新增 10 个文件、修改 5 个文件、单元 1 个\n估算：b 新增 3 个文件、修改 3 个文件、单元 1 个' });
-  assert.equal(parsePrepReport(two).files, 21);
-  assert.equal(planRequired(parsePrepReport(two)), true);
 });
 
 test('a report missing a required item, the estimate or the component line cannot be acted on', T, () => {
@@ -88,28 +73,6 @@ test('acceptanceProblems: the ticket criterion or its item 2 line must be checka
   const self = '## 验收\n\n- AC1 x (proof: `t`, run in r; expect: ok)\n';
   assert.deepEqual(acceptanceProblems(self, parsePrepReport(self)), []);
   assert.deepEqual(acceptanceProblems('## 背景\n\nx\n', parsePrepReport('')), ['票里没有验收条件']);
-});
-
-test('confirm_plan: true asks for the plan', T, () => {
-  assert.equal(confirmPlanAsked('## 背景\n\nconfirm_plan: true\n'), true);
-  assert.equal(confirmPlanAsked('## 背景\n\n- `confirm_plan: true`\n'), true);
-  assert.equal(confirmPlanAsked('## 背景\n\nconfirm_plan: false\n'), false);
-});
-
-test('the plan review section: write, read round and verdict, replace, drop', T, () => {
-  const c = report({ plan: 'do it' });
-  assert.deepEqual(planReviewOf(c), { round: 0, verdict: '', text: '' });
-  const once = replacePlanReviewSection(c, planReviewMarker('task_1', 1) + '\n\n结论：改后通过\n\n- 补一项');
-  assert.equal(planReviewOf(once).round, 1);
-  assert.equal(planReviewOf(once).verdict, 'revise');
-  const twice = replacePlanReviewSection(once, planReviewMarker('task_2', 2) + '\n结论：通过');
-  assert.equal(planReviewOf(twice).round, 2);
-  assert.equal(planReviewOf(twice).verdict, 'pass');
-  assert.equal(twice.split('## 方案审查').length, 2, 'one section');
-  assert.ok(twice.includes('## 分析'), 'the analysis survives');
-  assert.equal(planReviewOf(dropPlanReviewSection(twice)).round, 0);
-  assert.equal(parsePrepReport(twice).plan, 'do it', 'the plan subsection stays the analysis\'s');
-  assert.equal(planReviewOf(replacePlanReviewSection(c, '结论：退回')).verdict, 'reject');
 });
 
 test('appendDecided creates the section before the analysis, then appends to it', T, () => {

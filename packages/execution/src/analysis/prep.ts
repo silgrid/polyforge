@@ -1,29 +1,22 @@
-// prep.ts — the station's mechanical decision once an analysis round's task has finished: the ticket goes to
-// needs_owner waiting for a person's confirmation, or to an independent plan review first. The decision reads only
-// what the report and the ticket say; its one write carries the transition and the round's fence together, so a
-// ticket never shows a decision its content does not back.
+// prep.ts — the station's mechanical decision over a hand-written analysis: the ticket goes to needs_owner waiting
+// for a person's confirmation. The decision reads only what the report and the ticket say; its one write carries the
+// transition and the round's fence together, so a ticket never shows a decision its content does not back.
 //
-// Reach: no route of its own — the task manager's terminal hook runs it on the Cell's own client.
+// Reach: no route of its own — the enqueue route runs it on the Cell's own client.
 
 import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import type { LaneHeader as Lane } from '@polyforge/contract';
 import { analysisFactsOf } from '@polyforge/workitem';
-import { TriggerApproval, TriggerConfirmPlan, TriggerPlanReview, TriggerPredecessor, TriggerReport, acceptanceProblems, confDeclared, laneFitProblems, TriggerConfirmLane, TriggerLaneConflict, analysisWaived, confirmPlanAsked, deadPredecessors, planRequired, planReviewOf } from '../index.ts';
-import { type PrepReport, analysisText, confirmAnalysisSection, parsePrepReport, briefOf, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
+import { TriggerApproval, TriggerPredecessor, TriggerReport, acceptanceProblems, confDeclared, laneFitProblems, TriggerConfirmLane, TriggerLaneConflict, analysisWaived, deadPredecessors } from '../index.ts';
+import { type PrepReport, parsePrepReport, briefOf, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoCloneDir } from '@polyforge/workspace';
-import { reportTail, type TaskRecord as Task } from '@polyforge/session/service';
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';
 
 export const { StatusDraft, StatusNeedsOwner } = wistatus;
-
-/** The analysis modes a task's spec names. */
-export const ModeUpdate = 'update';
-export const ModeReplan = 'replan';
-export const ModePlanReview = 'plan_review';
 
 /** Whether the work item was filed for the analysis to suggest its lane (no lane yet; attrs prep_lane suggest). */
 export function suggestsLane(item: Pick<api.WorkItem, 'bundle_name' | 'attrs'>): boolean {
@@ -39,9 +32,6 @@ export function preparedByAnalysis(face: AnalysisFace, item: api.WorkItem): bool
   if (bundle === '') return suggestsLane(item);
   return face.ports.laneOf(item.project, bundle, item.lane_pin ?? null)?.acceptance !== 'none';
 }
-
-/** A plan review that has not passed by this round sends the ticket to a person. */
-export const PlanReviewRounds = 2;
 
 /** The ticket as the decision reads it: the fields the typed work item does not carry included. */
 export interface PrepTicket {
@@ -94,10 +84,6 @@ export async function approvedByPerson(face: AnalysisFace, wi: string): Promise<
 /** What the decision came to. */
 export type PrepOutcome =
   | { kind: 'needs_owner'; asks: string[] }
-  | { kind: 'plan_review'; round: number }
-  | { kind: 'update' }
-  | { kind: 'retry' }
-  | { kind: 'pass' }
   | { kind: 'skipped'; why: string };
 
 /** DecideTicket: the outcome for t's ticket as it stands — pure but for the approval read. */
@@ -112,17 +98,9 @@ export async function decideTicket(face: AnalysisFace, t: PrepTicket): Promise<P
     if (r.problems.length === 0) for (const p of acceptanceProblems(t.content, r)) asks.push(`[验收写不清] ${p}`);
   }
   for (const w of deadPredecessors(t.waiting_for)) asks.push(`[${TriggerPredecessor}] 前置票 ${w.slug} 是 ${w.status}，不会再完成：解除依赖继续、一起取消，还是改方案？`);
-  if (confirmPlanAsked(t.content)) asks.push(`[${TriggerConfirmPlan}] 票里写了 confirm_plan: true：请过目分析和方案后放行`);
   if (wistatus.approvalNeeded(t.source, t.attrs) && !(await approvedByPerson(face, t.id))) asks.push(`[${TriggerApproval}] 这张票由 AI 发起，需要维护者同意立项`);
   asks.push(...laneAsks(face, t, r, waived));
   if (asks.length > 0) return { kind: 'needs_owner', asks };
-  if (!waived && planRequired(r)) {
-    const rev = planReviewOf(t.content);
-    if (rev.verdict !== 'pass') {
-      if (r.plan === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 规模达到方案门槛（文件 ${r.files ?? 0} 个、组件 ${r.components ?? 0} 个），报告里没有 \`### 方案\``] };
-      return { kind: 'plan_review', round: rev.round + 1 };
-    }
-  }
   return { kind: 'needs_owner', asks: [] };
 }
 
@@ -174,15 +152,6 @@ export function confPathsOf(face: AnalysisFace, project: string, repo: string, k
   } catch {
     return [];
   }
-}
-
-/** After a plan review task: pass → the ticket's decision again; otherwise another analysis round or a person. */
-export function afterReview(t: PrepTicket): PrepOutcome {
-  const rev = planReviewOf(t.content);
-  if (rev.verdict === 'pass') return { kind: 'pass' };
-  if (rev.verdict === '') return { kind: 'needs_owner', asks: [`[${TriggerReport}] 方案审查没有写出结论`] };
-  if (rev.round >= PlanReviewRounds) return { kind: 'needs_owner', asks: [`[${TriggerPlanReview}] 第 ${rev.round} 轮方案审查仍是「${rev.verdict === 'revise' ? '改后通过' : '退回'}」，见 \`## 方案审查\``] };
-  return { kind: 'update' };
 }
 
 /** The comment that opens with the ticket's three-line brief (or its title), waits for a person, and lists the questions it has. */
@@ -244,23 +213,6 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
 }
 
 /**
- * Whether wi is still in draft and its task wrote nothing into the analysis section: no line but the unconfirmed
- * marker. Any draft, however incomplete, is the task's answer and is decided as it stands (a ticket that left draft
- * has no decision left to retry for).
- */
-async function endedWithoutReport(face: AnalysisFace, wi: string): Promise<boolean> {
-  let t: PrepTicket;
-  try {
-    t = await readPrepTicket(face, wi);
-  } catch {
-    return false;
-  }
-  if (t.status !== StatusDraft) return false;
-  const { text, found } = analysisText(confirmAnalysisSection(t.content).content);
-  return !found || text.trim() === '';
-}
-
-/**
  * Writes what the report states about the ticket — its components and whether it is foundational — under the round
  * this station holds. A report that does not state both, or a refused write, is logged and leaves the facts as they
  * were; the decision goes on either way.
@@ -287,56 +239,4 @@ export async function writeReportedFacts(face: AnalysisFace, wi: string): Promis
   } catch (err) {
     log(`daemon: analysis facts of ${wi}: the write failed: ${errorText(err)}`);
   }
-}
-
-/**
- * OnAnalysisCompleted: the decision after a completed analysis task (any mode). A plan review or another analysis
- * round is spawned under the same round, or queued when the task lane is full.
- */
-export async function onAnalysisCompleted(face: AnalysisFace, task: Task): Promise<PrepOutcome> {
-  const wi = task.spec.analysis_of ?? '';
-  const mode = task.spec.analysis_mode ?? '';
-  if (!face.rounds.has(wi)) {
-    face.ports.log(`daemon: prep decision of ${wi}: this station no longer holds its analysis round — no decision`);
-    return { kind: 'skipped', why: 'no round' };
-  }
-  let emptyTwice = false;
-  if (mode !== ModePlanReview) {
-    const empty = await endedWithoutReport(face, wi);
-    const key = wi + ' ' + face.rounds.requestID(wi);
-    if (empty && !face.emptyRetried.has(key)) {
-      // a model that ends with a narration instead of the report usually writes it on a second try
-      face.emptyRetried.add(key);
-      face.ports.log(`daemon: analysis ${task.id} of ${wi} ended without writing the report — retried once`);
-      try {
-        await face.continueRound(wi, task.spec.project, mode, task.spec.analysis_round ?? 0);
-        return { kind: 'retry' };
-      } catch (err) {
-        face.ports.log(`daemon: prep of ${wi}: the retry could not be scheduled: ${errorText(err)}`);
-      }
-    }
-    emptyTwice = empty;
-    face.emptyRetried.delete(key);
-    await writeReportedFacts(face, wi);
-  }
-  const emptyAsk = `[${TriggerReport}] 分析任务连续两次结束都没写出报告（已自动重试一次），最后一次的结尾是「${reportTail(task.report ?? '')}」`;
-  const decide = mode === ModePlanReview
-    ? async (t: PrepTicket): Promise<PrepOutcome> => {
-      const after = afterReview(t);
-      return after.kind === 'pass' ? decideTicket(face, t) : after;
-    }
-    : async (t: PrepTicket): Promise<PrepOutcome> => {
-      const out = await decideTicket(face, t);
-      if (!emptyTwice || out.kind !== 'needs_owner') return out;
-      return { kind: 'needs_owner', asks: [emptyAsk, ...out.asks.filter((a) => !a.startsWith(`[${TriggerReport}]`))] };
-    };
-  const out = await applyDecision(face, wi, decide);
-  if (out.kind === 'plan_review' || out.kind === 'update') {
-    const nextMode = out.kind === 'plan_review' ? ModePlanReview : ModeUpdate;
-    const round = out.kind === 'plan_review' ? out.round : 0;
-    await face.continueRound(wi, task.spec.project, nextMode, round).catch((err: unknown) => {
-      face.ports.log(`daemon: prep of ${wi}: the ${nextMode} task could not be scheduled: ${errorText(err)}`);
-    });
-  }
-  return out;
 }

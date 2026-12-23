@@ -1,7 +1,6 @@
 package test
 
-// The CLI recognizes task markers; the station checks the dispatch token
-// independently. A stale task and a live step must both be refused.
+// A live step agent must be refused at the daemon face; the probe helper is shared with w348.
 
 import (
 	"context"
@@ -10,10 +9,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -28,33 +25,7 @@ const (
 	// (Authorization: Bearer); empty = none (the Go engine's agents carry
 	// none: it classifies the peer by its process tree and markers).
 	w53ProbeTokenEnv = "W53_PROBE_TOKEN"
-	// w53StaleTaskToken is a task token in the station's shape (pftk_ +
-	// 43 base64url characters) that no dispatch was ever issued.
-	w53StaleTaskToken = "pftk_" + "w53w53w53w53w53w53w53w53w53w53w53w53w53w53w" // 43 base64url characters
 )
-
-// w53TaskEnv builds the environment of one fake task process: the ambient
-// env with every polyforge marker stripped (the test run itself may be a
-// step or a task), plus exactly the two task markers. The daemon's guard
-// walks the caller's own environ, so the markers must be on the probe
-// process itself.
-func w53TaskEnv(sock, daemonID string) []string {
-	out := make([]string, 0, len(os.Environ())+3)
-	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		switch name {
-		case "PF_WI_ID", "PF_TASK_ID", "PF_DAEMON_ID", "PF_DAEMON_SOCKET", "PF_STEP_TOKEN", "PF_TASK_TOKEN", w53ProbeSockEnv, w53ProbeTokenEnv:
-			continue
-		}
-		out = append(out, kv)
-	}
-	return append(out,
-		w53ProbeSockEnv+"="+sock,
-		"PF_TASK_ID="+w53TaskID,
-		"PF_DAEMON_ID="+daemonID,
-		w53ProbeTokenEnv+"="+w53StaleTaskToken,
-	)
-}
 
 // Only mounted writes exercise the intended boundary: the station can
 // reject an agent before it even looks up the route.
@@ -116,11 +87,9 @@ func w53Do(sock, method, path, body, token string) (int, string) {
 	return resp.StatusCode, strings.TrimSpace(string(raw))
 }
 
-// TestTaskPeerProbeHelper is not a test: re-executed as the agent
-// process — by TestTaskProcessRefusedAtDaemonFace with the task markers,
-// by a dispatched step of TestStepProcessRefusedAtDaemonFace — it
-// issues the probes, each carrying the token it was handed
-// (w53ProbeTokenEnv), and prints one machine-readable line each.
+// TestTaskPeerProbeHelper is not a test: re-executed as the agent process by
+// a dispatched step of TestStepProcessRefusedAtDaemonFace — it issues the probes,
+// each carrying the token it was handed (w53ProbeTokenEnv), and prints one line each.
 func TestTaskPeerProbeHelper(t *testing.T) {
 	sock := os.Getenv(w53ProbeSockEnv)
 	if sock == "" {
@@ -169,24 +138,6 @@ func w53AssertAllRefused(t *testing.T, who string, lines map[string]string) {
 	}
 }
 
-// TestTaskProcessRefusedAtDaemonFace is the gate: a process carrying
-// PF_TASK_ID + PF_DAEMON_ID (and nothing else) talks the daemon's UDS face
-// directly, bypassing the pf CLI entirely. Every mutating request must
-// answer 403 with the DAEMON-403 envelope. RED on the claim-base tree: no
-// task classification exists, so the same requests reach their handlers.
-func TestTaskProcessRefusedAtDaemonFace(t *testing.T) {
-	d, _ := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{v1Project}}})
-	d.start()
-
-	cmd := exec.Command(os.Args[0], "-test.run=^TestTaskPeerProbeHelper$", "-test.count=1")
-	cmd.Env = w53TaskEnv(d.sock, d.machineID)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("the marker-carrying probe process failed: %v\n%s", err, out)
-	}
-	w53AssertAllRefused(t, "task process", w53ProbeLines(string(out)))
-}
-
 // TestStepProcessRefusedAtDaemonFace is the step half of the face gate
 // (the step-identity assertion is
 // kept, only how a process becomes a step changes): the probe runs INSIDE a
@@ -230,72 +181,4 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 	w53AssertAllRefused(t, "step process", w53ProbeLines(out))
 	// the step itself is undisturbed: the work item runs to its end
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-}
-
-func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
-	// The CLI rejects tasks before parsing subcommands. The same argv in
-	// its intended context must reach the wire, without performing a write.
-	sock := filepath.Join(shortTmp(t, "guard"), "pf.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var calls atomic.Int32
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		if r.URL.Path == "/profiles" {
-			fmt.Fprint(w, `{"profiles":[],"index":[]}`)
-			return
-		}
-		http.Error(w, "control reached station", http.StatusServiceUnavailable)
-	})}
-	go srv.Serve(ln)
-	t.Cleanup(func() { _ = srv.Close() })
-	env := w113Env{noConn: true, socket: sock, extra: []string{
-		"PF_TASK_ID=" + w53TaskID,
-		"PF_DAEMON_ID=m-w53-e2e",
-	}}
-
-	verbs := [][]string{
-		{"file", "create", "--project", "e2e", "--goal", "x"},
-		{"file", "edit", "wi_x", "--goal", "y"},
-		{"file", "dep", "add", "wi_x", "wi_y"},
-		{"submit", "wi_x"},
-		{"answer", "wi_x", "--text", "yes", "--by", "usr_x"},
-		{"pause", "wi_x"},
-		{"resume", "wi_x"},
-		{"cancel", "wi_x"},
-		{"pause", "--host"},
-		{"resume", "--host"},
-		{"ops", "envs", "set", "dev", "MODE=test", "--project", "e2e"},
-		{"ops", "end-session", "wi_x", "--reason", "stuck"},
-		{"override", "wi_x", "--step", "fix", "--param", "mode=test", "--by", "usr_x"},
-		{"run", "stop", "wi_x"},
-		{"wrap", "wi_x"},
-		{"remember", "--project", "e2e", "--type", "fact.note", "--title", "t", "body"},
-		{"msg", "send", "--to", "usr_x", "--text", "hi"},
-		{"step", "handoff", "--status", "done", "--body", "-"},
-		{"task", "cancel", w53TaskID},
-		{"memory", "redact", "mem_x"},
-		// (AC3/AC6): an analysis task must never
-		// confirm its own draft past the owner's gate
-		{"file", "analysis", "confirm", "wi_x"},
-	}
-	for _, args := range verbs {
-		control := w113Env{noConn: true, socket: sock}
-		if args[0] == "step" {
-			control.extra = []string{"PF_WI_ID=wi_x", "PF_DAEMON_ID=m-w53-e2e"}
-		}
-		out, code := w3PF(t, nil, control, "{}", args...)
-		if calls.Swap(0) == 0 || code == 0 || !strings.Contains(out, "control reached station") {
-			t.Errorf("pf %s did not reach the control station: exit %d, %q", args, code, out)
-		}
-		out, code = w3PF(t, nil, env, "{}", args...)
-		if code != 1 || !strings.HasPrefix(out, "pf: DAEMON-403:") || !strings.Contains(out, "PF_TASK_ID="+w53TaskID) {
-			t.Errorf("pf %s from a task must exit 1 with DAEMON-403 and task id; exit %d, %q", args, code, out)
-		}
-		if n := calls.Swap(0); n != 0 {
-			t.Errorf("pf %s from a task sent %d requests before refusal", args, n)
-		}
-	}
 }

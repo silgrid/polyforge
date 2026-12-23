@@ -66,7 +66,6 @@ func TestConciseRuleSourceContract(t *testing.T) {
 func TestConciseRuleReferencedByEveryPromptSite(t *testing.T) {
 	for _, path := range []string{
 		"packages/session/src/task/manager.ts",
-		"packages/execution/src/analysis/analysis_queue.ts",
 		"packages/execution/src/analysis/lane_analysis.ts",
 		"packages/execution/src/tools/start.ts",
 	} {
