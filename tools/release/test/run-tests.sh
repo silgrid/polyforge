@@ -2432,6 +2432,7 @@ eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-
 eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/station/test/station.test.ts
 eq 'verify_hits：GitHub 夹具只供桌面类型检查和浏览器测试' 'typecheck test-browser' vh test/ts/github-fixture.mts
 eq 'verify_hits：记录请求的 hub 夹具只供 service 两项' 'service-typecheck service-test' vh test/ts/hub.mts
+eq 'verify_hits：找真实路径的公共文件只供 service 两项' 'service-typecheck service-test' vh test/ts/path.mts
 eq 'verify_hits：不把整个 test/ts 算作发布检查输入' '-' vh test/ts/http-hub.mts
 # What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
 # native host packer and host operator sources the client's unit tests read, the transcripts the
