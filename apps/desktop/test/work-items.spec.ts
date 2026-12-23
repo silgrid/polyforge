@@ -179,7 +179,7 @@ async function mock(page: Page, options: {
     ...(options.displayStatuses ? [
       { id: 'wi_301', slug: 'polyforge#301', project: 'polyforge', profile: 'public', status: 'paused', displayStatus: 'awaiting_answer', goal: '等你回答的票', bundle_name: 'develop' },
       { id: 'wi_302', slug: 'polyforge#302', project: 'polyforge', profile: 'public', status: 'paused', displayStatus: 'paused', goal: '手动暂停的票', bundle_name: 'develop' },
-      { id: 'wi_303', slug: 'polyforge#303', project: 'polyforge', profile: 'public', status: 'running', displayStatus: 'awaiting_acceptance', goal: '等管家验收的票', bundle_name: 'develop' },
+      { id: 'wi_303', slug: 'polyforge#303', project: 'polyforge', profile: 'public', status: 'running', displayStatus: 'wrapping', goal: '收尾中的票', bundle_name: 'develop' },
       { id: 'wi_304', slug: 'polyforge#304', project: 'polyforge', profile: 'public', status: 'wrapping', displayStatus: 'running', goal: '收尾中仍运行的票', bundle_name: 'develop' },
       { id: 'wi_306', slug: 'polyforge#306', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_analysis', goal: '等你确认的票', bundle_name: 'develop' },
       { id: 'wi_307', slug: 'polyforge#307', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_release', goal: '等确认发布的票', version: 'v3' },
@@ -357,16 +357,16 @@ async function mock(page: Page, options: {
     if (pathname === '/api/sessions/ticket-archive') return send({ sessionId: 'ticket-archive',
       context: { entryIds: ['msg'], messages: [{ role: 'assistant', content: [{ type: 'text', text: '票管家已经收尾。' }] }] } });
     if (pathname === '/api/agent/ticket-archive/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
-    if (pathname === '/api/sessions/ticket-butler') return send({ sessionId: 'ticket-butler',
+    if (pathname === '/api/sessions/butler-286') return send({ sessionId: 'butler-286',
       context: { entryIds: ['msg'], messages: [{ role: 'assistant', content: [{ type: 'text', text: '票管家正在推进。' }] }] } });
-    if (pathname === '/api/agent/ticket-butler/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
+    if (pathname === '/api/agent/butler-286/lease' && request.method() === 'POST') return send({ success: true, running: false, awaitingInput: false });
     if (pathname === '/api/butler') {
       const wanted = searchParams.get('wi');
       const butler = options.ticketButler && {
         cell: 'public', project: 'polyforge', state: 'running', generation: 2, pending: [], cwd: home,
         ...(wanted === 'wi_286' && options.ticketButler === 'running' && {
           ticket: { wi: 'wi_286', cell: 'public', project: 'polyforge', state: 'running', generation: 2,
-            sessionId: 'ticket-butler', harness: 'claude', cwd: home },
+            sessionId: 'butler-286', harness: 'claude', cwd: home },
           ended: [{ wi: 'wi_286', sessionId: 'ticket-archive', harness: 'claude', cwd: home }],
         }),
         ...(wanted === 'wi_286' && options.ticketButler === 'ended' && { ended: [
@@ -611,46 +611,20 @@ test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮 4
   await context.close();
 });
 
-test('待人确认的运行只在管家区答复：步骤视图只给跳转，答复后跳转同步消失', async ({ page }) => {
+test('待人确认的运行在工单页就地答复，答复后变灰并写明你的回答', async ({ page }) => {
   const { acks } = await mock(page, { ownerAsk: true, pane: true });
   await openRunningItem(page);
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
-  const jump = execution.getByRole('button', { name: '待你确认 · 去管家处回答' });
-  await expect(jump).toBeVisible();
-  await expect(execution.getByRole('article', { name: /^待你确认/ })).toHaveCount(0);
-  await expect(execution.getByRole('button', { name: /按建议|跑一遍|直接发布|已读/ })).toHaveCount(0);
+  const ask = execution.getByRole('article', { name: /^待你确认：发布前要跑冒烟测试吗/ });
+  await expect(ask).toBeVisible();
   await execution.getByRole('button', { name: '看会话', exact: true }).click();
   await expect(page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' })).toContainText('步骤正在审查');
-  await expect(jump).toBeVisible();
-  await jump.click();
-  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
-  await expect(jobs).toBeVisible();
-  const ask = jobs.getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认：发布前要跑冒烟测试吗/ });
-  await expect(ask).toBeVisible();
-  await expect(ask).toBeFocused();
+  await page.keyboard.press('Escape');
   expect(acks).toEqual([]);
   await ask.getByRole('button', { name: '按建议：跑一遍' }).click();
   await expect(ask).toHaveAttribute('data-done', 'true');
+  await expect(ask).toContainText('→ 你：跑一遍');
   expect(acks).toEqual([{ id: 'q1', reply: 'yes' }]);
-  await expect(jump).toHaveCount(0);
-});
-
-test('手机上的工单页跳转打开运行态并定位管家卡片', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const page = await context.newPage();
-  await mock(page, { ownerAsk: true, pane: true });
-  await openRunningItem(page);
-  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
-  const jump = execution.getByRole('button', { name: '待你确认 · 去管家处回答' });
-  await expect(jump).toBeVisible();
-  expect((await jump.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await jump.click();
-  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
-  await expect(jobs).toBeVisible();
-  const ask = jobs.getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认：发布前要跑冒烟测试吗/ });
-  await expect(ask).toBeVisible();
-  await expect(ask).toBeFocused();
-  await context.close();
 });
 
 test('运行态页的步骤设置也列出 Antigravity 目录与模型选项', async ({ page }) => {
@@ -1850,7 +1824,7 @@ async function pickStatuses(page: Page, labels: string[]) {
   }
   await page.keyboard.press('Escape');
 }
-const statusNames = ['等你回答', '等你确认', '出错搁置', '运行中', '等管家验收', '收尾中', '已暂停', '排队中',
+const statusNames = ['等你回答', '等你确认', '出错搁置', '运行中', '收尾中', '已暂停', '排队中',
   '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
 /** Picks a preset of the status dropdown (全部, 进行中) and closes it with Esc. */
 async function pickPreset(page: Page, name: '全部' | '进行中') {
@@ -1922,7 +1896,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/, /#284/]);
   // Without 草稿: the other unfinished statuses in one list.
   await group.getByRole('checkbox', { name: '草稿', exact: true }).uncheck();
-  await expect(button).toHaveText('10 项');
+  await expect(button).toHaveText('9 项');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/]);
   await pickStatuses(page, ['运行中']);
   await expect(button).toHaveText('运行中');
@@ -1951,7 +1925,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).not.toBeChecked();
-  await expect(button).toHaveText('13 项');
+  await expect(button).toHaveText('12 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   // A press outside closes it too.
@@ -1962,26 +1936,25 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
   // One read per distinct list.
   expect(statuses).toEqual(['all', 'active',
-    'awaiting_answer,awaiting_analysis,parked,running,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
-    'awaiting_analysis,parked,running,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
-    'parked,running,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
-    'running,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
+    'awaiting_answer,awaiting_analysis,parked,running,wrapping,paused,queued,ready,awaiting_release',
+    'awaiting_analysis,parked,running,wrapping,paused,queued,ready,awaiting_release',
+    'parked,running,wrapping,paused,queued,ready,awaiting_release',
     'running,wrapping,paused,queued,ready,awaiting_release', 'running,paused,queued,ready,awaiting_release',
     'running,queued,ready,awaiting_release', 'running,ready,awaiting_release', 'running,awaiting_release', 'running',
     'running,done', 'done', 'all',
-    'awaiting_analysis,parked,running,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release,draft,done,canceled,failed']);
+    'awaiting_analysis,parked,running,wrapping,paused,queued,ready,awaiting_release,draft,done,canceled,failed']);
 });
 
 test('工单行和详情显示主机给的显示状态，状态筛选项是新名字并按显示状态向主机读取', async ({ page }, testInfo) => {
   const { requests } = await mock(page, { displayStatuses: true });
   await page.goto(url);
   const expected = new Map([
-    ['301', 'awaiting_answer'], ['302', 'paused'], ['303', 'awaiting_acceptance'],
+    ['301', 'awaiting_answer'], ['302', 'paused'], ['303', 'wrapping'],
     ['306', 'awaiting_analysis'], ['307', 'awaiting_release'], ['308', 'queued'], ['309', 'ready'],
     ['310', 'parked'], ['311', 'draft'], ['312', 'done'], ['313', 'canceled'], ['314', 'failed'],
   ]);
   const labels = new Map([
-    ['awaiting_answer', '等你回答'], ['paused', '已暂停'], ['awaiting_acceptance', '等管家验收'],
+    ['awaiting_answer', '等你回答'], ['paused', '已暂停'], ['wrapping', '收尾中'],
     ['awaiting_analysis', '等你确认'], ['awaiting_release', '等确认发布'], ['queued', '排队中'], ['ready', '就绪'],
     ['parked', '出错搁置'], ['draft', '草稿'], ['done', '已完成'], ['canceled', '已取消'], ['failed', '失败'],
   ]);

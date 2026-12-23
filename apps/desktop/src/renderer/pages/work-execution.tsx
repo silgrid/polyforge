@@ -4,7 +4,7 @@
 import { useMemo, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { HostError } from '@polyforge/ui/kit/browser';
-import { LiveRun, runClient, type AskJump, type ButlerPending, type RunSettings, type RunSettingsTarget, type RunTicketButler, type WorkLabels } from '@polyforge/ui/execution';
+import { LiveRun, runClient, type ButlerPending, type RunSettings, type RunSettingsTarget, type RunTicketButler, type WorkLabels } from '@polyforge/ui/execution';
 import { StepSettings, useStepSettingsRead } from '@polyforge/ui/workspace';
 import type { StepModels } from '@polyforge/ui/workspace';
 import { candidateLabel, dispatchClient, stepLabel, WorkStatus } from '@polyforge/ui';
@@ -46,12 +46,12 @@ export function useJobRunSettings(target: RunSettingsTarget & { workspace?: stri
  * The 工单 page's run view: one shared RunView with the work item's run ledger, selected-step settings and ticket butler.
  * A work item this host holds no run of says so instead of the run.
  */
-export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep, ticketButler, labels, takingOver }: {
+export function WorkExecution({ item, models, phone, asks, onAnswered, renderStep, ticketButler, labels, takingOver }: {
   item: { id: string; profile: string; project: string; workspace?: string; currentStep?: string };
   models?: StepModels;
   phone: boolean;
   asks?: readonly ButlerPending[];
-  onAskJump?: (target: AskJump) => void;
+  onAnswered?: () => void;
   renderStep: (session: string) => ReactNode;
   ticketButler?: RunTicketButler;
   labels?: WorkLabels;
@@ -67,7 +67,7 @@ export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep
     }
   }, [runs]);
   return <LiveRun hub={item.profile} wi={item.id} project={item.project} read={read} renderStep={renderStep}
-    labels={labels ?? workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAskJump={onAskJump}
+    labels={labels ?? workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAnswered={onAnswered}
     useSettings={target => useJobRunSettings({ ...target, workspace: item.workspace }, models)}
     ticketButler={ticketButler} takingOver={takingOver} />;
 }

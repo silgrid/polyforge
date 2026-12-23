@@ -92,14 +92,14 @@ test('whole-ticket decisions stay out of steps, including a targeted park', () =
   }
 });
 
-test('an acceptance rejection exposes its reason, evidence and quoted owner words', () => {
+test('a rework shows its reason, evidence and quoted owner words on the step it goes back to', () => {
   const view = viewOf([
     ['10:00:00', start('s1', 'build')],
     ['10:01:00', end('s1')],
     ['10:01:00', { kind: 'decision', action: 'accept', why: '送验' }],
     ['10:02:00', { kind: 'decision', action: 'rework', target: 'build', why: '缺证据', evidence: ['report.txt'], perOwner: '再看一遍' }],
   ], '10:03:00');
-  assert.deepEqual([view.rejected, view.steps[0]!.state, view.steps[0]!.reworks], ['缺证据', 'pending', 1]);
+  assert.deepEqual([view.steps[0]!.state, view.steps[0]!.reworks], ['pending', 1]);
   const last = view.steps[0]!.decisions.at(-1)!;
   assert.deepEqual([last.action, last.why, last.evidence, last.perOwner, view.whole.map(row => row.action)],
     ['rework', '缺证据', ['report.txt'], '再看一遍', ['accept']]);

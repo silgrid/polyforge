@@ -45,7 +45,7 @@ function domain(file: string) {
   if (/^(aihub|login)/.test(name)) return 'hub';
   if (/^(host|native|workstation|connection|debug)/.test(name)) return 'host';
   if (/^(work-item|task|actions-chips|rail-cards)/.test(name)) return 'workitem';
-  if (/^(run-pane|engine)/.test(name)) return 'execution';
+  if (/^(run-pane|ticket-answer|engine)/.test(name)) return 'execution';
   if (name.startsWith('team-messages')) return 'messaging';
   if (name.startsWith('workspace')) return 'workspace';
   if (name.startsWith('workflow')) return 'workflow';

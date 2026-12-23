@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { DEFAULT_WORKFLOW, errorText } from '@polyforge/contract';
 import type { FilingRule, LaneEntry, LaneHeader, LaneStep, ProjectSettings, StepSettings } from '@polyforge/contract';
 import { ChainField, chainText } from '../kit/model-chain.tsx';
-import { ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
+import { Button, ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
 import { GroupField, InlineAdd, InlineField, InlineGroup, InlineSelect, InlineSwitch, useInlineGroup } from '../kit/settings/inline.tsx';
 import { PageBody, SettingBlock, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { Empty, failureDetail, ReadState } from '../kit/settings/ui.tsx';
@@ -419,12 +419,13 @@ function RuleEditor({ index, rule, canManage, saving, onSave, onRemove }: {
     </InlineGroup>
     {canManage && <button type="button" className="pf-set-link" disabled={saving} onClick={() => setRemoving(true)}>删除规则</button>}
     {removing && <ConfirmDialog danger busy={saving} confirmLabel="删除" title={`删除建票规则 ${index + 1}？`}
-      message={<p>删除后管家不再按这条规则建票。</p>} onConfirm={() => { void onRemove().then(() => setRemoving(false), () => undefined); }}
+      message={<p>删除后主机不再按这条规则建票。</p>} onConfirm={() => { void onRemove().then(() => setRemoving(false), () => undefined); }}
       onCancel={() => setRemoving(false)} />}
   </section>;
 }
 
-function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }: {
+function ButlerTab({ state, canManage, catalogs, hostModels, profile, project, renderHandbook, onOpenConnections }: {
+  profile: string; project: string; renderHandbook?: SettingsViewProps['renderHandbook'];
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
   hostModels?: readonly string[]; onOpenConnections?: () => void;
 }) {
@@ -437,6 +438,7 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
     return state.save({ ...settings, butler: next });
   };
   const hostSource: FollowSource = { label: '主机默认链', ...(hostModels !== undefined ? { models: hostModels } : {}) };
+  const [handbook, setHandbook] = useState(false);
   return <PageBody>
     <SettingsSection title="自动开跑">
       <SettingRow label="就绪工单自动开跑" help="有就绪工单时，主机自动启动它们。">
@@ -449,8 +451,10 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
         emptyNote="不会回退到主机默认链，票管家会直接使用 Pi 默认模型。"
         addLabel="添加票管家模型" removeTitle="从票管家模型链删除模型？"
         onWrite={next => save({ ticket: next ? { models: [...next] } : undefined })} onOpenConnections={onOpenConnections} />
+      {renderHandbook && <SettingRow label="手册" help="票管家每次启动时读的三份手册：项目手册、通用手册、票管家手册。">
+        <Button size="small" onClick={() => setHandbook(true)}>手册</Button></SettingRow>}
     </SettingsSection>
-    <SettingsSection title="建票规则" help="管家按这些规则把发现建成工单。Enter 保存一条规则。">
+    <SettingsSection title="建票规则" help="主机按这些规则定时建工单。Enter 保存一条规则。">
       {rules.map((rule, index) => <SettingBlock key={index}>
         <RuleEditor index={index} rule={rule} canManage={canManage} saving={state.saving}
           onSave={async next => { await save({ file: rules.map((row, at) => at === index ? next : row) }); }}
@@ -463,6 +467,7 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
         <RuleFields />
       </InlineAdd></SettingBlock>}
     </SettingsSection>
+    {handbook && renderHandbook?.({ cell: profile, project, onClose: () => setHandbook(false) })}
   </PageBody>;
 }
 
@@ -493,7 +498,8 @@ function MemoryTab({ state, canManage }: { state: ProjectSettingsState; canManag
 
 /** The four project settings tabs, sharing one read of the project's AIHub settings. */
 export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces, workspacesRead, profile, project, hostModels,
-  initialWorkflow, renderLaneGraph, stepUsesSession, onOpenConnections }: {
+  initialWorkflow, renderHandbook, renderLaneGraph, stepUsesSession, onOpenConnections }: {
+  renderHandbook?: SettingsViewProps['renderHandbook'];
   tab: Exclude<ProjectTab, 'overview'>;
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
   workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
@@ -508,7 +514,7 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces
     {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}
       workspaces={workspaces} workspacesRead={workspacesRead} profile={profile} project={project} initialWorkflow={initialWorkflow}
       renderLaneGraph={renderLaneGraph} stepUsesSession={stepUsesSession} onOpenConnections={onOpenConnections} />}
-    {tab === 'butler' && <ButlerTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
+    {tab === 'butler' && <ButlerTab profile={profile} project={project} renderHandbook={renderHandbook} state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
     {tab === 'memory' && <MemoryTab state={state} canManage={canManage} />}
   </div>;
 }
