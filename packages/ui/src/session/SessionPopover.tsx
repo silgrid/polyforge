@@ -69,8 +69,9 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
   }, [open, maxWidth, maxHeight]);
   const close = () => setOpen(false);
   const focusToggle = () => toggle.current?.focus();
-  // Esc on the popover or its trigger closes only this layer: it must not reach an enclosing flyout.
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+  // Esc closes this layer while it is open: it must not reach an enclosing flyout. A closed trigger lets Esc
+  // continue to the page, as an ordinary button does.
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
@@ -79,13 +80,14 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
   };
   return <>
     <button ref={toggle} type="button" className={buttonClassName} aria-label={label}
-      aria-expanded={open} aria-controls={popupId} popoverTarget={popupId} onKeyDown={onKeyDown}
+      aria-expanded={open} aria-controls={popupId} popoverTarget={popupId}
+      onKeyDown={event => { if (open) closeOnEscape(event); }}
       onClick={event => { event.preventDefault(); setOpen(!open); }}>
       {buttonContent}
     </button>
     <div ref={popup} id={popupId} className={popoverClassName} popover="auto"
       onToggle={event => { if (event.newState === 'closed') close(); }}
-      onKeyDown={onKeyDown}>
+      onKeyDown={closeOnEscape}>
       {open && children({ close, focusToggle })}
     </div>
   </>;

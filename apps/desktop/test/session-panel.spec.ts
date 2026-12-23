@@ -154,6 +154,9 @@ test('the background popover closes on Esc from its trigger without reaching the
   await expect(toggle).toBeFocused();
   const events = page.getByRole('list', { name: '组件事件' });
   await expect(events.getByRole('listitem').filter({ hasText: 'escape' })).toHaveCount(0);
+  // With the popover closed, Esc on the same button reaches the enclosing page.
+  await page.keyboard.press('Escape');
+  await expect(events.getByRole('listitem').filter({ hasText: 'escape' })).toHaveCount(1);
   // The enclosing page does hear Esc when it is not stopped by the popover.
   await page.getByRole('button', { name: '换到 Claude 会话' }).focus();
   await page.keyboard.press('Escape');
