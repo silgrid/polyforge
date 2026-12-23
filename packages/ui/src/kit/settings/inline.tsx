@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from 'r
 import type { FocusEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import { Icon } from './ui.tsx';
-import { SettingControlId } from './layout.tsx';
+import { SettingRowContext } from './layout.tsx';
 
 /** A select's choice; `disabled` lists it without letting it be picked (a preset this host cannot start). */
 export type SettingsChoice = { value: string; label: string; disabled?: boolean };
@@ -48,9 +48,17 @@ type Refusal = { message: string; field?: string };
 /** A field control's id: its own, else its SettingRow's, else a generated one. */
 export function useRowControlId(id?: string) {
   const auto = useId();
-  const row = useContext(SettingControlId);
+  const row = useContext(SettingRowContext).controlId;
   return id ?? row ?? auto;
 }
+
+/** The SettingRow's explanation id, for a control to list in aria-describedby beside its own error id. */
+export function useRowHelpId() {
+  return useContext(SettingRowContext).helpId;
+}
+
+/** The control's aria-describedby: the row's explanation id and its own error id, when either exists. */
+const describedBy = (...ids: (string | undefined)[]) => ids.filter(Boolean).join(' ') || undefined;
 
 /** One save at a time: its phase (a spinner, then a check that fades) and its refusal. */
 function useCommit() {
@@ -357,21 +365,22 @@ function useField(name: string, entry: FieldEntry, ownId?: string) {
   const { check, secret, trim } = entry;
   useEffect(() => register(name, { check, secret, trim }), [register, name, check, secret, trim]);
   const id = useRowControlId(ownId);
+  const helpId = useRowHelpId();
   const error = group.fieldError(name) ?? group.single?.error;
   const layout = group.single?.layout;
-  return { group, id, error, layout, status: group.single?.status };
+  return { group, id, helpId, error, layout, status: group.single?.status };
 }
 
 /** A text field of an InlineGroup; `name` is its key in the group's values. */
 export function GroupField({ id: ownId, name, validate, label, description, placeholder, multiline, mono, type = 'text', inputMode, maxLength,
   autoComplete = 'off', trim, layout: own }: TextOptions & { name: string; validate?: InlineCheck }) {
   const check = validate && ((value: unknown) => validate(typeof value === 'string' ? value : ''));
-  const { group, id, error, layout = own ?? 'stack', status } = useField(name, { check, trim }, ownId);
+  const { group, id, helpId, error, layout = own ?? 'stack', status } = useField(name, { check, trim }, ownId);
   const value = String(group.draft[name] ?? '');
   const common = {
     id, value, placeholder, maxLength, spellCheck: false, autoComplete, 'data-inline-name': name,
     readOnly: group.readOnly || group.saving, 'aria-invalid': error ? true : undefined,
-    'aria-label': layout === 'bare' ? label : undefined, 'aria-describedby': error ? `${id}-error` : undefined,
+    'aria-label': layout === 'bare' ? label : undefined, 'aria-describedby': describedBy(helpId, error ? `${id}-error` : undefined),
     className: mono ? 'pf-inline-input pf-inline-mono' : 'pf-inline-input',
   };
   const control = multiline
@@ -390,11 +399,11 @@ export function GroupSecret({ id: ownId, name, configured, validate, label, desc
   trim?: boolean;
 }) {
   const check = validate && ((value: unknown) => validate(typeof value === 'string' ? value : ''));
-  const { group, id, error, layout = own ?? 'stack', status } = useField(name, { check, secret: true, trim }, ownId);
+  const { group, id, helpId, error, layout = own ?? 'stack', status } = useField(name, { check, secret: true, trim }, ownId);
   const control = <input id={id} type="password" autoComplete="new-password" spellCheck={false} data-inline-name={name}
     className="pf-inline-input" value={String(group.draft[name] ?? '')} readOnly={group.readOnly || group.saving}
     placeholder={placeholder ?? (configured ? '已配置' : '未配置')} aria-invalid={error ? true : undefined}
-    aria-label={layout === 'bare' ? label : undefined} aria-describedby={error ? `${id}-error` : undefined}
+    aria-label={layout === 'bare' ? label : undefined} aria-describedby={describedBy(helpId, error ? `${id}-error` : undefined)}
     onChange={event => group.set(name, event.target.value)} />;
   return <FieldShell id={id} label={label} description={description} layout={layout} control={control} error={error} status={status} />;
 }
@@ -405,11 +414,12 @@ export function GroupSelect({ name, label, options, description, placeholder = '
   validate?: InlineCheck;
 }) {
   const check = validate && ((value: unknown) => validate(typeof value === 'string' ? value : ''));
-  const { group, id, error, layout = own ?? 'stack', status } = useField(name, { check, trim: false });
+  const { group, id, helpId, error, layout = own ?? 'stack', status } = useField(name, { check, trim: false });
   const value = String(group.draft[name] ?? '');
   const known = options.some(option => option.value === value);
   const control = <select id={id} className="pf-inline-select" data-inline-name={name} value={known ? value : ''}
     disabled={group.readOnly} aria-invalid={error ? true : undefined} aria-label={layout === 'bare' ? label : undefined}
+    aria-describedby={describedBy(helpId, error ? `${id}-error` : undefined)}
     onChange={event => { if (!group.saving) group.set(name, event.target.value); }}>
     {!known && <option value="" disabled>{value || placeholder}</option>}
     {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -476,11 +486,11 @@ export function useInstant<T>(value: T, onChange?: (next: T) => InstantWork) {
 
 type InstantRow = { id?: string; label: string; description?: ReactNode; disabled?: boolean; layout?: 'row' | 'bare'; className?: string };
 
-function InstantShell({ label, description, layout, className, phase, error, children }: InstantRow & {
-  phase: InlinePhase; error: string; children: ReactNode;
+function InstantShell({ label, description, layout, className, phase, error, errorId, children }: InstantRow & {
+  phase: InlinePhase; error: string; errorId?: string; children: ReactNode;
 }) {
   const control = <span className="pf-inline-control pf-inline-instant">{children}<InlineStatus phase={phase} /></span>;
-  if (layout === 'bare') return <>{control}<InlineError message={error} /></>;
+  if (layout === 'bare') return <>{control}<InlineError id={errorId} message={error} /></>;
   // The row's help runs under the label and the control (settings-view.css .pf-settings-row); a refusal under the row.
   return <>
     <label className={className ? `pf-settings-row pf-inline-row ${className}` : 'pf-settings-row pf-inline-row'}>
@@ -488,7 +498,7 @@ function InstantShell({ label, description, layout, className, phase, error, chi
       {control}
       {description && <small className="pf-settings-help">{description}</small>}
     </label>
-    <InlineError message={error} />
+    <InlineError id={errorId} message={error} />
   </>;
 }
 
@@ -496,9 +506,13 @@ function InstantShell({ label, description, layout, className, phase, error, chi
 export function InlineSwitch({ checked, onChange, id: ownId, ...row }: InstantRow & { checked: boolean; onChange?: (checked: boolean) => Work }) {
   const instant = useInstant(checked, onChange);
   const id = useRowControlId(ownId);
-  return <InstantShell {...row} phase={instant.phase} error={instant.error}>
+  const helpId = useRowHelpId();
+  const errorId = `${id}-error`;
+  return <InstantShell {...row} phase={instant.phase} error={instant.error} errorId={errorId}>
     <input id={id} className="pf-settings-switch" type="checkbox" role="switch" checked={instant.value} disabled={row.disabled || !instant.enabled}
-      aria-label={row.layout === 'bare' ? row.label : undefined} onChange={event => instant.change(event.target.checked)} />
+      aria-label={row.layout === 'bare' ? row.label : undefined} aria-invalid={instant.error ? true : undefined}
+      aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)}
+      onChange={event => instant.change(event.target.checked)} />
   </InstantShell>;
 }
 
@@ -508,9 +522,12 @@ export function InlineSelect({ value, options, onChange, placeholder = '未配�
 }) {
   const instant = useInstant(value, onChange && ((next?: string) => onChange(next ?? '')));
   const id = useRowControlId(ownId);
+  const helpId = useRowHelpId();
+  const errorId = `${id}-error`;
   const known = options.some(option => option.value === instant.value);
-  return <InstantShell {...row} phase={instant.phase} error={instant.error}>
+  return <InstantShell {...row} phase={instant.phase} error={instant.error} errorId={errorId}>
     <select id={id} className="pf-inline-select" aria-label={row.label} value={known ? instant.value : ''}
+      aria-invalid={instant.error ? true : undefined} aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)}
       disabled={row.disabled || !instant.enabled || !options.length} onChange={event => instant.change(event.target.value)}>
       {!known && <option value="" disabled>{instant.value || placeholder}</option>}
       {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
@@ -532,6 +549,8 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
 }) {
   const instant = useInstant(value, onChange && ((next?: number) => onChange(next ?? min)));
   const id = useRowControlId(ownId);
+  const helpId = useRowHelpId();
+  const errorId = `${id}-error`;
   // The value while the slider has not come to rest, and the write waiting for it.
   const [moving, setMoving] = useState<number>();
   const rest = useRef<{ timer: ReturnType<typeof setTimeout>; value: number }>(undefined);
@@ -559,9 +578,10 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
   }
   const shown = moving ?? instant.value ?? min;
   const off = row.disabled || !instant.enabled || instant.value === undefined;
-  return <InstantShell {...row} phase={instant.phase} error={instant.error}>
+  return <InstantShell {...row} phase={instant.phase} error={instant.error} errorId={errorId}>
     <input id={id} className="pf-inline-range" type="range" min={min} max={max} step={step} value={shown}
-      aria-label={row.label} aria-valuetext={`${shown} px`} disabled={off}
+      aria-label={row.label} aria-valuetext={`${shown} px`} aria-invalid={instant.error ? true : undefined}
+      aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)} disabled={off}
       onChange={event => settle(Number(event.target.value), rangeRest)} />
     <output className="pf-inline-range-value" htmlFor={id}>{instant.value === undefined ? '—' : `${shown} px`}</output>
     <button type="button" className="pf-inline-range-reset" aria-label={`重置${row.label}`} title={`恢复默认 ${reset} px`}
@@ -576,6 +596,9 @@ export function InlineRadio({ label, value, options, onChange, disabled, descrip
 }) {
   const instant = useInstant(value, onChange && ((next?: string) => onChange(next ?? '')));
   const name = useId();
+  const helpId = useRowHelpId();
+  const errorId = `${name}-error`;
+  const described = describedBy(helpId, instant.error ? errorId : undefined);
   const segments = <div className="pf-inline-segments">
     {options.map(option => <label key={option.value} data-checked={option.value === instant.value || undefined}>
       <input type="radio" name={name} value={option.value} checked={option.value === instant.value}
@@ -584,19 +607,21 @@ export function InlineRadio({ label, value, options, onChange, disabled, descrip
     </label>)}
   </div>;
   if (layout === 'bare') return <fieldset className={className ? `pf-inline-choice ${className}` : 'pf-inline-choice'}
-    aria-label={label} disabled={disabled || !instant.enabled}>
+    aria-label={label} aria-invalid={instant.error ? true : undefined} aria-describedby={described}
+    disabled={disabled || !instant.enabled}>
     <span className="pf-inline-control pf-inline-instant">
       {segments}
       <InlineStatus phase={instant.phase} />
     </span>
     {description && <small className="pf-inline-description">{description}</small>}
-    <InlineError message={instant.error} />
+    <InlineError id={errorId} message={instant.error} />
   </fieldset>;
-  return <fieldset className={className ? `pf-inline-choice ${className}` : 'pf-inline-choice'} disabled={disabled || !instant.enabled}>
+  return <fieldset className={className ? `pf-inline-choice ${className}` : 'pf-inline-choice'}
+    aria-invalid={instant.error ? true : undefined} aria-describedby={described} disabled={disabled || !instant.enabled}>
     <legend>{label}<InlineStatus phase={instant.phase} /></legend>
     {segments}
     {description && <small className="pf-inline-description">{description}</small>}
-    <InlineError message={instant.error} />
+    <InlineError id={errorId} message={instant.error} />
   </fieldset>;
 }
 
@@ -610,8 +635,11 @@ export function InlineChecks({ label, values, options, onChange, disabled, descr
   onChange?: (values: readonly string[]) => Work; disabled?: boolean; description?: ReactNode; className?: string; empty?: ReactNode;
 }) {
   const instant = useInstant<readonly string[]>(values, onChange);
+  const helpId = useRowHelpId();
+  const errorId = `${useId()}-error`;
   const locked = disabled || !instant.enabled;
-  return <fieldset className={className ? `pf-inline-checks ${className}` : 'pf-inline-checks'}>
+  return <fieldset className={className ? `pf-inline-checks ${className}` : 'pf-inline-checks'}
+    aria-invalid={instant.error ? true : undefined} aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)}>
     <legend>{label}<InlineStatus phase={instant.phase} /></legend>
     <div className="pf-inline-check-options">
       {options.map(option => <div key={option.value} className="pf-inline-check-row">
@@ -626,7 +654,7 @@ export function InlineChecks({ label, values, options, onChange, disabled, descr
     </div>
     {!options.length && empty}
     {description && <small className="pf-inline-description">{description}</small>}
-    <InlineError message={instant.error} />
+    <InlineError id={errorId} message={instant.error} />
   </fieldset>;
 }
 
