@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
@@ -229,6 +229,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         frozen = JSON.parse(readFileSync(file, 'utf8'));
         await options.pin(wi, frozen.lane.lane_pin);
       } else {
+        // A stop can cut a clone off, and its half stays unusable. No step has run before the ledger's first entry.
+        if (!guard.ledger(wi).length) rmSync(join(dir, 'repos'), { recursive: true, force: true });
         const claim = await options.claim(wi, signal);
         const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
         const checkout = await guard.checkout(wi, signal);

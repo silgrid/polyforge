@@ -21,7 +21,7 @@ export interface ProgramOptions {
   /** The ready queue as this machine may claim it; undefined: this connection may not read it. */
   queue: { ready(project: string, machine: string): Promise<Row[] | undefined> };
   capabilities(): CapabilityFacts;
-  starts: Pick<TicketStarts, 'submission' | 'kept' | 'claimedOf' | 'launch' | 'wait' | 'reason' | 'failure' | 'settle'>;
+  starts: Pick<TicketStarts, 'submission' | 'kept' | 'claimedOf' | 'launch' | 'leave' | 'wait' | 'reason' | 'failure' | 'settle'>;
   /** Tells the owner, once per wait, why a ready ticket has not started for half an hour. */
   remind(item: Row['item'], reason: string): void;
   filing?: {
@@ -35,7 +35,7 @@ export interface ButlerTurn { hub: string; project: string; events: Wake[]; prom
 export interface TicketButlerOptions {
   hub: string; project: string; wi: string; root: string;
   bus: Pick<Bus, 'subscribe'>;
-  guard: Pick<Guard, 'list' | 'ledger' | 'members'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
   /** Parks the run it was judged on, with its one question to the owner. */
   park(run: Run, why: string, question: string): Promise<unknown>;
   /** Resolve only when the session has finished this entire turn. */
@@ -165,6 +165,7 @@ export function projectProgram(options: ProgramOptions) {
         if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', { wi, lane: item.bundle_name });
         if (submitted || autoRun) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
       } else if (submitted) starts.wait(wi, judgement.reason);
+      if (!submitted && !autoRun) starts.leave(wi);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
         const failure = starts.failure(wi);
@@ -365,6 +366,8 @@ export function ticketButler(options: TicketButlerOptions) {
   let stuckAt: string | undefined;
   /** The minute check: a run that waits on its idle butler with nothing under way wakes it once, then parks. */
   async function checkStuck() {
+    // A paused host opens no step, so standing still says nothing; the count starts over when it goes on.
+    if (guard.slots.snapshot().paused) { stuckAt = undefined; return; }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
         Object.values(guard.members(wi).woken).some(woken => woken.live)) return;

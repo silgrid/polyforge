@@ -104,6 +104,19 @@ test('a bare decision for the same step is no progress', async t => {
   assert.equal(x.guard.get(wi).status, 'needs_owner');
 });
 
+test('a paused host wakes and parks nobody; the count starts over when it goes on', async t => {
+  const x = await setup(t);
+  await x.check();
+  x.guard.slots.pause();
+  for (let i = 0; i < 3; i++) await x.check();
+  assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [1, 'active']);
+  x.guard.slots.resume();
+  await x.check();
+  assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [2, 'active']);
+  await x.check();
+  assert.equal(x.guard.get(wi).status, 'needs_owner');
+});
+
 test('nothing is stuck while a step runs, a woken step is live or a wake is queued', async t => {
   const x = await setup(t);
   await x.guard.setWoken(wi, 'build', { session: 'w1', live: true });
