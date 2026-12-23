@@ -60,7 +60,10 @@ test('Claude Code\'s AGENTS.md: its own file, who reads it, and a save carrying 
   await openTab(page, 'Claude Code');
   const tab = section(page);
   await expect(tab).toContainText('~/.claude/CLAUDE.md');
-  await expect(tab).toContainText('Claude Code 的所有会话都会读到，工单步骤不读；保存后对新会话生效。');
+  const help = tab.getByRole('button', { name: '说明：Claude Code 的所有会话都会读到，工单步骤不读；保存后对新会话生效。', exact: true });
+  await help.click();
+  await expect(tab.getByRole('tooltip')).toHaveText('Claude Code 的所有会话都会读到，工单步骤不读；保存后对新会话生效。');
+  await page.keyboard.press('Escape');
   const editor = tab.getByRole('textbox', { name: 'Claude Code 的 AGENTS.md', exact: true });
   await expect(editor).toHaveValue('# 我的规则\n');
   const save = tab.getByRole('button', { name: '保存', exact: true });

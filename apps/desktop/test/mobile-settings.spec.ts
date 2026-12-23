@@ -244,7 +244,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(types.locator('[data-type="critic"]')).toBeVisible();
     await expect(types).toContainText('在电脑上编辑自定义类型。');
     await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
-    await expect(types.getByRole('button', { name: '编辑' })).toHaveCount(0);
+    await expect(types.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
     // No page of its own: 子代理 is in each Harness.
     await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
