@@ -92,8 +92,7 @@ test('TaskPeerIsRefusedEverythingButItsReadFace: a task token reads; every write
     const as = w.taskIdentity(tk.id);
     for (const [method, path] of [
       ['POST', '/task/cancel/task_0123456789abcdef'],
-      ['POST', '/analysis/enqueue'],
-      ['POST', '/analysis/redo'],
+      ['POST', '/ticket/review'],
       ['POST', '/step/call'],
       ['POST', '/task/spawn'],
     ] as const) {

@@ -73,7 +73,7 @@ test('a step token may read shared rows and POST /step/call, nothing else (Go wo
     assert.equal(decide(reg, m, p, h), '', `${m} ${p}`);
   }
   assert.equal(decide(reg, 'GET', '/status', h, hostRow('GET', '/status')), '');
-  for (const [m, p] of [['POST', '/jobs/wi_a/claim'], ['POST', '/jobs/wi_a/pause'], ['DELETE', '/jobs/wi_a'], ['POST', '/task/analysis-write'], ['PUT', '/step/call']] as const) {
+  for (const [m, p] of [['POST', '/jobs/wi_a/claim'], ['POST', '/jobs/wi_a/pause'], ['DELETE', '/jobs/wi_a'], ['POST', '/ticket/review'], ['PUT', '/step/call']] as const) {
     assert.equal(
       decide(reg, m, p, h),
       `${m} ${p} refused: the caller (step s1, spawn 1) belongs to the step process tree of work item wi_a — a step agent must never drive the daemon; only a human session may`,
@@ -118,10 +118,8 @@ test('a task token: reads, /task/memories/*, no writes (Go wording)', T, () => {
   assert.match(h, /^Bearer pftk_/);
   assert.equal(decide(reg, 'GET', '/task/memories/search', h), '');
   assert.equal(decide(reg, 'GET', '/task/memories/mem_1', h), '');
-  assert.equal(decide(reg, 'GET', '/task/work-items', h), '');
   assert.equal(decide(reg, 'GET', '/jobs/wi_t/watch', h), '');
-  assert.equal(decide(reg, 'POST', '/task/analysis-write', h), '');
-  for (const p of ['/step/call', '/task/cancel/t1', '/jobs/wi_t/answer', '/analysis/enqueue']) {
+  for (const p of ['/step/call', '/task/cancel/t1', '/jobs/wi_t/answer', '/ticket/review']) {
     assert.equal(
       decide(reg, 'POST', p, h),
       `POST ${p} refused: the caller belongs to the task process tree of task_7 — a task agent reads memories and watch snapshots only and never drives the daemon; only a human session may`,
@@ -172,7 +170,7 @@ test('the wording functions answer "" for a caller they do not concern', T, () =
   assert.equal(stepOriginRefusal('POST', '/jobs/wi_a/claim', user), '');
   assert.equal(stepOriginRefusal('POST', '/jobs/wi_a/claim', tk), '');
   assert.equal(taskOriginRefusal('POST', '/jobs/wi_a/claim', step), '');
-  assert.match(taskOriginRefusal('POST', '/task/analysis-write', tk), /never drives the daemon; only a human session may$/);
+  assert.match(taskOriginRefusal('POST', '/ticket/review', tk), /never drives the daemon; only a human session may$/);
   assert.equal(agentRefusal('GET', '/profiles', user), '');
   // transcript/artifact keep Go's step wording on a GET (the route calls stepOriginRefusal itself)
   assert.equal(

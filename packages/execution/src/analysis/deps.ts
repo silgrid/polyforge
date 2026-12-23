@@ -3,16 +3,15 @@
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
 import type { LaneHeader } from '@polyforge/contract';
-import type { api } from '../../../contract/index.ts';
 import type { TaskConfig as Config, Manager, TaskSlots as Slots } from '@polyforge/session/service';
 import type { Hub } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import type { StepHub } from '../step/index.ts';
 import type { AnalysisFace } from './face.ts';
-import type { RoundHub } from './rounds.ts';
 
 /** Task agents hold no AIHub credential: every call runs on the Cell's own client. */
-export type AnalysisHub = StepHub & Pick<AihubClient, 'patchWorkItem' | 'addComment' | 'addDependency' | 'listRunSummariesRaw'>;
+export type AnalysisHub = StepHub & Pick<AihubClient, 'patchWorkItem' | 'addComment' | 'listRunSummariesRaw' | 'getProjectSettings' |
+  'acquireLease' | 'releaseLease' | 'writeAnalysisFacts'>;
 
 /** The task manager calls the scheduler and the routes make (E8 Manager satisfies it). */
 export type AnalysisTasks = Pick<Manager, 'spawn' | 'list' | 'show' | 'cancel' | 'close'>;
@@ -34,19 +33,12 @@ export interface AnalysisPorts {
   drainRefusal(): Error | null;
   /** Go d.plan().WorkspaceFor: the project's mapped workspace; throws for an unmapped project */
   workspaceFor(project: string): string;
-  /** Go d.laneOf: the lane bundle of project's lane set; null when there is no workflows dir or it does not load */
-  /** the lane of project's work item on bundle — by its pin when it has one */
-  laneOf(project: string, bundle: string, pin?: api.LanePin | null): LaneHeader | null;
-  /** the lanes a work item of project may be bound to; absent = none listed */
-  lanesOf?(project: string): LaneHeader[];
+  /** project's lane by name; null when this host has none of that name */
+  laneOf(project: string, bundle: string): LaneHeader | null;
   /** the station log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
   /** the clock; default new Date() */
   now?: (() => Date) | null;
-  /** the Cell's machine-signed AIHub client the analysis rounds register on (null = none: every round is refused) */
-  roundHub: RoundHub | null;
-  /** the analysis rounds' renewal period — a test seam (default analysisRoundRenewEveryMs) */
-  roundRenewEveryMs?: number | null;
 }
 
 /**

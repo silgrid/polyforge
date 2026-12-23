@@ -42,8 +42,7 @@ export const socket = {
   postJobsSessionNote: op('socket', 'POST /jobs/{wi}/session-note', user),
   postJobsOverrides: op('socket', 'POST /jobs/{wi}/overrides', user),
   postTaskCancel: op('socket', 'POST /task/cancel/{id}', user),
-  postAnalysisEnqueue: op('socket', 'POST /analysis/enqueue', owner),
-  postAnalysisRedo: op('socket', 'POST /analysis/redo', user),
+  postTicketReview: op('socket', 'POST /ticket/review', user),
   getLaneAnalysis: op('socket', 'GET /lane-analysis', user),
   postLaneAnalysis: op('socket', 'POST /lane-analysis', user),
   getLaneAnalysisById: op('socket', 'GET /lane-analysis/{id}', user),
@@ -59,7 +58,5 @@ export const socket = {
   postStepCall: op('socket', 'POST /step/call', ['step']),
   getTaskMemoriesSearch: op('socket', 'GET /task/memories/search', ['task']),
   getTaskMemoryById: op('socket', 'GET /task/memories/{id}', ['task']),
-  getTaskWorkItems: op('socket', 'GET /task/work-items', ['task']),
-  postTaskAnalysisWrite: op('socket', 'POST /task/analysis-write', ['task']),
 } as const;
 export const socketOps = [...Object.values(socket), ...toolOps];

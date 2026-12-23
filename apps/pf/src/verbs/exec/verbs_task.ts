@@ -1,8 +1,6 @@
 // verbs_task.ts — `pf task` (Go:
 // internal/polyforge/cli/verbs_task.go): the one-shot task agents on the
-// station — list, show, cancel, and the running analysis task's one write
-// (`pf task analysis-write`).
-// A running task's one project read: `pf task queue`.
+// station — list, show, cancel.
 //
 // Not ported: `task spawn` and its six flags (cut-list D10, TS-SPLIT §9.1
 // C-3): the session's own sub-agents run read-only errands; task.ParseDuration
@@ -10,18 +8,15 @@
 // with the station (F1 calls them directly).
 
 import { cli as cliT, decode, encodeDocument, marshal, quote } from '@polyforge/contract/host';
-import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';
-import { diagnosticString } from '@polyforge/kernel';
-import { trimSpace } from '@polyforge/contract/host';
+import { WrappedError, diagnosticString } from '@polyforge/kernel';
 import { durationText as formatDuration } from '../../kernel/duration.ts';
 import { taskList, taskShow } from '@polyforge/execution';
 import type { Op, RawJSON } from '@polyforge/execution';
 import { finish, finishRead, printTable } from '../../render/index.ts';
-import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute, taskWorkItems } from '../../transport/daemon.ts';
-import { readValueOrStdin } from '../../shared/input.ts';
+import { taskCancel, taskListRoute, taskShowRoute } from '../../transport/daemon.ts';
 import { formatRFC3339, isZeroTime, replyFields, text, timeMs } from '../../shared/response.ts';
 
 /** The GET /task/list answer. */
@@ -41,13 +36,8 @@ const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string
 export const taskVerb: Verb = {
   usage: 'pf task list [--json]\n' +
     '       pf task show <id> [--json]\n' +
-    '       pf task cancel <id>\n' +
-    '       pf task analysis-write --content <text|@file|->   (a running analysis task only)\n' +
-    '       pf task queue [--q <keyword>] [--json]   (a running task only)',
+    '       pf task cancel <id>',
   setup(fs) {
-    // the analysis task's one write: the current draft of its ticket's `## 分析` section
-    fs.string('content', '', "analysis-write: the current draft of the analyzed ticket's `## 分析` section (<text|@file|->; each write replaces the section with the latest draft)");
-    fs.string('q', '', 'queue: search the work items finished before the listed window for this keyword instead');
     // --json also works after the verb (`pf task show <id> --json`): mirrored into the invocation before dispatch
     fs.bool('json', false, 'machine-readable output');
   },
@@ -67,76 +57,10 @@ export const taskVerb: Verb = {
         finish(cli, raw, () => cli.stdout.write(`cancelling ${args[1]!}\n`));
         return;
       }
-      case 'analysis-write':
-        return taskAnalysisWrite(cli, fs, args.slice(1));
-      case 'queue':
-        if (args.length !== 1) throw new Error('task queue takes flags only (--q <keyword>, --json)');
-        return taskQueueVerb(cli, trimSpace(str(fs, 'q')));
     }
-    throw new Error(`task: unknown action ${diagnosticString(args[0]!)} (expected list|show|cancel|analysis-write|queue)`);
+    throw new Error(`task: unknown action ${diagnosticString(args[0]!)} (expected list|show|cancel)`);
   },
 };
-
-/**
- * Go taskAnalysisWrite: the running analysis task's one
- * write — its current draft of the analyzed ticket's `## 分析` section; the
- * station binds the ticket from the task's own record.
- */
-async function taskAnalysisWrite(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
-  if (args.length !== 0) throw new Error('task analysis-write takes flags only (--content <text|@file|->)');
-  const content = trimSpace(str(fs, 'content'));
-  if (content === '') throw new Error('task analysis-write: --content <text|@file|-> is required (the current draft of the `## 分析` section — each write replaces the section with your latest draft)');
-  let draft: string;
-  try {
-    draft = readValueOrStdin(cli, content);
-  } catch (e) {
-    throw new WrappedError('task analysis-write: ', e);
-  }
-  const raw = await analysisWriteRoute(await cli.engine(), draft);
-  finish(cli, raw, () => cli.stdout.write('已写入 ## 分析（整节替换为最新草稿）\n'));
-}
-
-/** One GET /task/work-items row. */
-interface WorkItemRow {
-  slug?: string;
-  status?: string;
-  goal?: string;
-  closed_at?: string;
-  components?: string[] | null;
-  foundational?: boolean | null;
-  paths?: string[] | null;
-  local?: { current_step?: string; changed?: string[] | null } | null;
-}
-interface WorkItemsDoc {
-  since?: string;
-  last_release_at?: string;
-  q?: string;
-  items?: WorkItemRow[] | null;
-}
-
-/**
- * `pf task queue`: the work items of the running task's project — unfinished ones and those finished since the
- * window's start, or with --q the older finished ones matching a keyword. --json re-emits the station's answer.
- */
-async function taskQueueVerb(cli: CliContext, q: string): Promise<void> {
-  const raw = await taskWorkItems(await cli.engine(), q);
-  finish(cli, raw, () => {
-    const doc = JSON.parse(text(raw)) as WorkItemsDoc;
-    const items = doc.items ?? [];
-    let b = q === ''
-      ? `${items.length} work item(s): unfinished, and finished since ${doc.since ?? ''} (older: pf task queue --q <keyword>)\n`
-      : `${items.length} work item(s) finished before ${doc.since ?? ''} matching ${diagnosticString(q)}\n`;
-    for (const w of items) {
-      const found = w.foundational === true ? 'foundational' : w.foundational === false ? 'not foundational' : 'foundational unknown';
-      const comps = w.components === null || w.components === undefined ? 'components unknown' : w.components.length === 0 ? 'no components' : w.components.join(', ');
-      b += `\n${w.slug ?? ''}  ${w.status ?? ''}${(w.closed_at ?? '') !== '' ? ' ' + w.closed_at : ''}  ${found}  ${comps}\n`;
-      b += `  goal: ${w.goal ?? ''}\n`;
-      if ((w.paths ?? []).length > 0) b += `  paths: ${w.paths!.join(', ')}\n`;
-      if (w.local) b += `  running here: step ${w.local.current_step || '-'}; changed: ${(w.local.changed ?? []).join(', ') || 'nothing yet'}\n`;
-    }
-    cli.stdout.write(b);
-  });
-}
 
 /** task.Task.Age, truncated to the second (time.Duration.Truncate(time.Second).String()). */
 function ageText(createdAt: string | Date | undefined, now: Date): string {

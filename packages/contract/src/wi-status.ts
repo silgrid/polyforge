@@ -4,7 +4,7 @@
 /** Every status in display order, with its label. */
 export const workItemStatuses = [
   { value: 'draft', label: '草稿' },
-  { value: 'needs_owner', label: '待人回答' },
+  { value: 'needs_owner', label: '等你确认' },
   { value: 'ready', label: '就绪' },
   { value: 'running', label: '运行中' },
   { value: 'paused', label: '已暂停' },

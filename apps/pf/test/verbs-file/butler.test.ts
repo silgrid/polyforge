@@ -31,7 +31,6 @@ async function station(dir: string, primary: string) {
       filed.push(body);
       return req.status === 'ready' ? created : { ...created, body: JSON.stringify({ ...JSON.parse(created.body), status: 'draft' }) };
     },
-    'POST /analysis/enqueue': { status: 200, body: '{"state":"not_needed"}' },
   });
   return { ...st, filed };
 }
@@ -120,14 +119,14 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
   }
 });
 
-test('the butler asks the project station to analyze drafts without reading host facts', T, async () => {
+test('the butler files a draft without reading host facts', T, async () => {
   const sc = await scratch();
   const st = await station(sc.dir, 'm-here');
   try {
     const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'develop'],
       { ...sc.env, PF_ACTOR: 'butler', PF_PROFILE: 'default', PF_BUTLER_PROJECT: 'polyforge', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: st.socket });
     assert.equal(r.code, 0, r.stderr);
-    assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items', '/analysis/enqueue']);
+    assert.deepEqual(st.seen.map(s => s.path), ['/aihub/api/v1/work-items']);
     assert.equal(createBody(st).source, 'butler');
   } finally {
     await st.close();

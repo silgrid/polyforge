@@ -13,51 +13,27 @@ export interface PrepAsk {
   text: string;
 }
 
-/** What a report says, as far as the station acts on it. */
+/** What the page and the confirm verb still read of a report. */
 export interface PrepReport {
-  /** the numbered items present (1–9) */
-  items: number[];
-  /** new plus modified files over every estimate line; null when the report has none */
-  files: number | null;
-  components: number | null;
   asks: PrepAsk[];
-  /** item 2's acceptance lines by criterion id */
-  acceptance: Map<string, string>;
-  /** the `### 方案` subsection ('' = none) */
-  plan: string;
-  /** item 1's 涉及路径 lines: each expected path with its repository */
-  paths: { repo: string; path: string }[];
   /** item 9's suggested lane ('' = none) */
   lane: string;
-  /** item 9's reason for it */
-  laneReason: string;
-  /** why the report cannot be acted on mechanically (empty = it can) */
-  problems: string[];
 }
 
 const itemHeadingRe = /^###[\t ]+([1-9])\.[\t ]*\S/;
-const subHeadingRe = /^###[\t ]+(.*)$/;
-const estimateRe = /^估算：\S.*? 新增 ([0-9]+) 个文件、修改 ([0-9]+) 个文件、单元 ([0-9]+) 个$/;
-const componentsRe = /^组件：([0-9]+) 个/;
+const subHeadingRe = /^###[\t ]/;
 const askRe = /^\[([^\]]+)\][\t ]*(\S.*)$/;
-const pathsRe = /^涉及路径[:：][\t ]*(.*)$/;
 const laneRe = /^建议车道[:：][\t ]*([a-z][a-z0-9-]{0,39})[\t ]*$/;
-const acIdRe = /^[*_`]*[aA][cC]([0-9]+)\b/;
 
-/** The report items the station needs before it can act (the others are for the people and the build). */
-const requiredItems = [1, 2, 7, 8, 9];
-
-/** Splits an analysis section into its `###` subsections (title → body lines). */
-function subsections(text: string): { title: string; item: number; lines: string[] }[] {
-  const out: { title: string; item: number; lines: string[] }[] = [];
+/** Splits an analysis section into its `###` subsections (item number, 0 = none, and body lines). */
+function subsections(text: string): { item: number; lines: string[] }[] {
+  const out: { item: number; lines: string[] }[] = [];
   let fenced = false;
   for (const raw of text.split('\n')) {
     const t = trimSpace(raw);
     if (t.startsWith('```') || t.startsWith('~~~')) fenced = !fenced;
-    const h = fenced ? null : subHeadingRe.exec(t);
-    if (h !== null && !t.startsWith('####')) {
-      const m = itemHeadingRe.exec(t);
-      out.push({ title: trimSpace(h[1]!), item: m === null ? 0 : Number(m[1]), lines: [] });
+    if (!fenced && subHeadingRe.test(t)) {
+      out.push({ item: Number(itemHeadingRe.exec(t)?.[1] ?? 0), lines: [] });
       continue;
     }
     if (out.length > 0) out[out.length - 1]!.lines.push(raw);
@@ -82,69 +58,14 @@ function listItems(lines: string[]): string[] {
   return out;
 }
 
-/** ParsePrepReport: content's analysis section read as the fixed report. */
+/** ParsePrepReport: the questions (item 8) and the suggested lane (item 9) of content's analysis section. */
 export function parsePrepReport(content: string): PrepReport {
-  const r: PrepReport = { items: [], files: null, components: null, asks: [], acceptance: new Map(), plan: '', paths: [], lane: '', laneReason: '', problems: [] };
-  const { text, found } = analysisText(content);
-  if (!found || text === '') {
-    r.problems.push('没有 `## 分析` 一节');
-    return r;
-  }
-  const subs = subsections(text);
-  for (const s of subs) {
-    if (s.item > 0 && !r.items.includes(s.item)) r.items.push(s.item);
-    if (s.item === 0 && s.title === '方案') r.plan = trimSpace(s.lines.join('\n'));
-  }
-  r.items.sort((a, b) => a - b);
-  for (const n of requiredItems) if (!r.items.includes(n)) r.problems.push(`缺第 ${n} 项`);
-  const body = (n: number): string[] => subs.filter((s) => s.item === n).flatMap((s) => s.lines);
-  for (const l of body(1)) {
-    const t = trimSpace(l);
-    const e = estimateRe.exec(t);
-    if (e !== null) r.files = (r.files ?? 0) + Number(e[1]) + Number(e[2]);
-    const c = componentsRe.exec(t);
-    if (c !== null) r.components = Math.max(r.components ?? 0, Number(c[1]));
-    const pm = pathsRe.exec(t);
-    if (pm !== null) {
-      for (const one of pm[1]!.split(/[,，、]/)) {
-        const v = trimSpace(one).replace(/^`|`$/g, '');
-        if (v === '') continue;
-        const at = v.indexOf(':');
-        if (at <= 0 || at === v.length - 1) r.problems.push(`第 1 项的涉及路径「${v}」不是 <仓库>:<路径>`);
-        else r.paths.push({ repo: v.slice(0, at), path: v.slice(at + 1) });
-      }
-    }
-  }
-  if (r.items.includes(1)) {
-    if (r.files === null) r.problems.push('第 1 项缺估算行');
-    if (r.components === null) r.problems.push('第 1 项缺「组件：N 个」一行');
-    if (r.paths.length === 0) r.problems.push('第 1 项缺「涉及路径：」一行');
-  }
-  if (r.items.includes(9)) {
-    const lines = body(9).map((l) => trimSpace(l)).filter((l) => l !== '');
-    for (const l of lines) {
-      const m = laneRe.exec(l);
-      if (m !== null && r.lane === '') r.lane = m[1]!;
-    }
-    if (r.lane === '') r.problems.push('第 9 项缺「建议车道：<车道名>」一行');
-    else r.laneReason = trimSpace(lines.filter((l) => !laneRe.test(l)).join(' '));
-  }
-  for (const it of listItems(body(2))) {
-    const m = acIdRe.exec(it);
-    if (m !== null) r.acceptance.set('AC' + (m[1]!.replace(/^0+/, '') || '0'), it);
-  }
-  for (const it of listItems(body(8))) {
+  const r: PrepReport = { asks: [], lane: '' };
+  for (const l of reportItemLines(content, 9)) if (r.lane === '') r.lane = laneRe.exec(trimSpace(l))?.[1] ?? '';
+  for (const it of listItems(reportItemLines(content, 8))) {
     const m = askRe.exec(it);
-    if (m === null) {
-      r.problems.push(`第 8 项的问题没有标注触发：${it}`);
-      continue;
-    }
-    const trigger = trimSpace(m[1]!);
-    if (!PrepTriggers.includes(trigger)) {
-      r.problems.push(`第 8 项的触发「${trigger}」不在清单里`);
-      continue;
-    }
-    r.asks.push({ trigger, text: trimSpace(m[2]!) });
+    const trigger = trimSpace(m?.[1] ?? '');
+    if (m !== null && PrepTriggers.includes(trigger)) r.asks.push({ trigger, text: trimSpace(m[2]!) });
   }
   return r;
 }
@@ -153,9 +74,13 @@ export function parsePrepReport(content: string): PrepReport {
 export const SuggestLaneAttr = 'prep_lane';
 export const SuggestLaneValue = 'suggest';
 
+/** The first section under heading; a line inside a code block is no heading. */
 export function sectionSpan(lines: string[], heading: string): { start: number; end: number } | null {
+  let fenced = false;
   for (let i = 0; i < lines.length; i++) {
-    if (trimSpace(lines[i]!) !== heading) continue;
+    const t = trimSpace(lines[i]!);
+    if (/^(```|~~~)/.test(t)) fenced = !fenced;
+    if (fenced || t !== heading) continue;
     let j = i + 1;
     while (j < lines.length && !/^#{1,2} /.test(trimSpace(lines[j]!))) j++;
     return { start: i, end: j };

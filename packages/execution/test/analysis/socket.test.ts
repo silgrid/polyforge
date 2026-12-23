@@ -46,23 +46,22 @@ function rawExchange(sock: string, method: string, path: string, body: string, b
   });
 }
 
-test('enqueue from the user face answers failed without an analysis; task and dead tokens are refused', T, async (t) => {
+test('the user face reaches the review route; task and dead tokens are refused', T, async (t) => {
   const w = await new World().start();
   t.after(() => w.dispose());
   const tokens = new TokenRegistry();
   const server = await fixtureSocket(t, { socket: join(w.root, 'daemon.sock'), router: w.router, tokens });
-  w.hub.ticket('wi_sock', '## 背景\n\nthe body before the write\n\n## Acceptance\n\n- AC1 x — carried by build\n', { status: 'draft' });
-  let a = await rawExchange(server.socket, 'POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_sock', project: 'proj' }), null);
-  assert.equal(a.status, 200, a.body);
-  const res = JSON.parse(a.body) as { state: string; detail: string };
-  assert.equal(res.state, 'failed');
-  assert.match(res.detail, /先在会话里写好分析/);
+  w.hub.ticket('wi_sock', '## 背景\n\nx\n', { status: 'draft' });
+  const review = (bearer: string | null) => rawExchange(server.socket, 'POST', '/ticket/review', JSON.stringify({ work_item_id: 'wi_sock', content: '结论：通过' }), bearer);
+  let a = await review(null);
+  assert.equal(a.status, 409, a.body);
+  assert.equal(JSON.parse(a.body).extra.reason, 'REVIEW_CHECKS');
   const secret = tokens.mint({ cell: DEFAULT_PROFILE, wi: 'wi_sock', step: 'task_0123456789abcdef', round: 0, spawnN: 1, kind: 'task' });
-  a = await rawExchange(server.socket, 'POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_sock', project: 'proj' }), secret);
+  a = await review(secret);
   assert.equal(a.status, 403, a.body);
   assert.match(a.body, /belongs to the task process tree of task_0123456789abcdef/);
   tokens.revokeDispatch('wi_sock', 'task_0123456789abcdef', 1);
-  a = await rawExchange(server.socket, 'POST', '/analysis/enqueue', JSON.stringify({ work_item_id: 'wi_sock', project: 'proj' }), secret);
+  a = await review(secret);
   assert.equal(a.status, 403, a.body);
   assert.match(a.body, /names no live dispatch/);
   assert.equal(w.hub.tickets.get('wi_sock')!.status, 'draft');

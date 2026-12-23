@@ -403,17 +403,17 @@ test('cards carry submitted rows with their marker, dedupe ids and read submitte
   ]);
 });
 
-test('cards derive host statuses, merge analysis tasks and skip version and old runs; work rows agree with cards', async t => {
+test('cards derive host statuses, list background tasks and skip version and old runs; work rows agree with cards', async t => {
   const p = 'polyforge';
   const run = (id: string, over: Record<string, unknown>) => ({ wi: id, project: p, slug: `polyforge#${id.length}`, status: 'active' as const,
     awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
   const facts: LocalCardFacts = {
     runs: [run('wi_draft', { status: 'needs_owner', awaiting: null, returnedToDraft: true }), run('wi_done', { status: 'done', awaiting: null, claimed: false }),
       run('wi_accept', { awaiting: 'acceptance' }), run('wi_pause', { status: 'needs_owner', awaiting: 'owner', ownerPaused: true }),
-      run('wi_error', { status: 'needs_owner', awaiting: 'owner', parkWhy: 'engine: boom' }), run('wi_answer', {}), run('wi_analyze', {})],
+      run('wi_error', { status: 'needs_owner', awaiting: 'owner', parkWhy: 'engine: boom' }), run('wi_answer', {})],
     manual: [{ wi: 'wi_manual', project: p, slug: 'polyforge#50', state: 'held' }, { wi: 'wi_manual_p', project: p, slug: 'polyforge#51', state: 'paused' }],
     submitted: [{ wi: 'wi_sub', project: p, slug: 'polyforge#52', waiting: true }],
-    questions: ['wi_answer'], analysisRunning: ['wi_analyze', 'wi_anadraft'],
+    questions: ['wi_answer'],
   };
   const f = await fixture(t, { facts });
   const item = (id: string, status: string, extra: Record<string, unknown> = {}) =>
@@ -423,16 +423,14 @@ test('cards derive host statuses, merge analysis tasks and skip version and old 
     item('wi_error', 'running'), item('wi_answer', 'running'), item('wi_manual', 'running'), item('wi_manual_p', 'paused'),
     item('wi_sub', 'ready'), item('wi_needs', 'needs_owner', { bundle_name: 'quick-fix' }),
     item('wi_version', 'needs_owner', { bundle_name: 'quick-fix', attrs: { release: { milestone: 'v1' } } }),
-    item('wi_parked', 'parked'), item('wi_analyze', 'needs_owner', { bundle_name: 'quick-fix' }), item('wi_anadraft', 'draft'),
+    item('wi_parked', 'parked'),
   ];
   await f.replies({
     queue: { json: { items, total: items.length, next_cursor: '' } },
     'ops status': { json: { queue: {}, jobs: [] } },
     'task list': { json: { tasks: [
-      { id: 'task_1111111111111111', spec: { project: p, analysis_of: 'wi_analyze', title: '分析' }, state: 'running' },
       { id: 'task_2222222222222222', spec: { project: p, title: '后台任务' }, state: 'running', candidate: 'pi:m' },
       { id: 'task_3333333333333333', spec: { project: p, title: '已完成' }, state: 'completed' },
-      { id: 'task_4444444444444444', spec: { project: p, analysis_of: 'wi_anadraft', title: '分析草稿' }, state: 'running' },
     ] } },
   });
   const { cards, failures } = (await f.raw(`${prefix}/cards`)).body;
@@ -440,9 +438,9 @@ test('cards derive host statuses, merge analysis tasks and skip version and old 
   const byWi = new Map<string, any>(cards.filter((entry: any) => entry.wi).map((entry: any) => [entry.wi, entry]));
   assert.deepEqual(Object.fromEntries([...byWi].map(([wi, e]) => [wi, [e.status, e.group, e.reason ?? '']])), {
     wi_accept: ['awaiting_acceptance', 'running', ''], wi_pause: ['paused', 'running', ''], wi_error: ['parked', 'waiting', 'engine: boom'],
-    wi_answer: ['awaiting_answer', 'waiting', ''], wi_analyze: ['running', 'running', ''], wi_manual: ['running', 'running', ''],
+    wi_answer: ['awaiting_answer', 'waiting', ''], wi_manual: ['running', 'running', ''],
     wi_manual_p: ['paused', 'running', ''], wi_sub: ['queued', 'queued', ''], wi_needs: ['awaiting_analysis', 'waiting', ''],
-    wi_parked: ['parked', 'waiting', ''], wi_anadraft: ['analyzing', 'running', ''],
+    wi_parked: ['parked', 'waiting', ''],
   });
   assert.deepEqual([byWi.get('wi_sub').waiting, byWi.has('wi_version'), byWi.has('wi_draft'), byWi.has('wi_done')], ['waiting', false, false, false]);
   assert.deepEqual(cards.filter((entry: any) => entry.taskId), [{
@@ -1037,7 +1035,7 @@ test('creating a work item names its workspace Pair, passes the title as one fla
   assert.ok((await f.fullCalls()).every(({ argv: [verb] }) => verb !== 'submit'));
 });
 
-test('a create on a lane that needs no preparation moves its draft to ready without scheduling analysis', async t => {
+test('a create on a lane that needs no preparation moves its draft to ready', async t => {
   const f = await fixture(t);
   f.station.cell('fixture-cell', { userId: 'usr_owner', workspaces: { [f.a]: ['polyforge'] } });
   await initializeWorkspace(builtinLanes, f.a);
@@ -1053,10 +1051,9 @@ test('a create on a lane that needs no preparation moves its draft to ready with
   const transition = f.station.seen.find(line => line.includes('POST /aihub/api/v1/work-items/wi_created1/transition'));
   assert.ok(transition, f.station.seen.join('\n'));
   assert.deepEqual(JSON.parse(transition.slice(transition.indexOf(' {') + 1)), { from: 'draft', to: 'ready', note: 'the lane needs no preparation' });
-  assert.ok(!f.station.seen.some(line => line.includes('POST /analysis/enqueue')), 'a lane needing no preparation schedules no analysis');
 });
 
-test('a create asking the analysis to suggest its lane schedules the analysis and leaves the draft alone', async t => {
+test('a create asking for a lane suggestion leaves the draft alone', async t => {
   const f = await fixture(t);
   const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
   const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '修一个按钮', bundle_name: null, updated_at: at };
@@ -1064,10 +1061,7 @@ test('a create asking the analysis to suggest its lane schedules the analysis an
   const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '修一个按钮', content: '按钮点了没反应。', suggest: true, ...pair } });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=修一个按钮', '--suggest-lane', '--content=-']]);
-  const enqueue = f.station.seen.find(line => line.includes('POST /analysis/enqueue'));
-  assert.ok(enqueue, f.station.seen.join('\n'));
-  assert.deepEqual(JSON.parse(enqueue.slice(enqueue.indexOf(' {') + 1)), { work_item_id: 'wi_created1', project: 'polyforge' });
-  assert.ok(!f.station.seen.some(line => line.includes('/transition')), 'a lane suggestion waits for the analysis instead of moving the draft');
+  assert.ok(!f.station.seen.some(line => line.includes('/transition')), 'the draft is not moved');
 });
 
 test('a create that both asks for a lane suggestion and names a lane is refused before any file is created', async t => {
@@ -1077,7 +1071,7 @@ test('a create that both asks for a lane suggestion and names a lane is refused 
   assert.equal(res.status, 400);
   assert.equal(res.body.outcome, 'refused');
   assert.deepEqual(await f.fullCalls(), []);
-  assert.ok(!f.station.seen.some(line => line.includes('/aihub/api/v1/work-items') || line.includes('POST /analysis/enqueue')), f.station.seen.join('\n'));
+  assert.ok(!f.station.seen.some(line => line.includes('/aihub/api/v1/work-items')), f.station.seen.join('\n'));
 });
 
 test('a Cell\'s ops status read in flight is shared by the cards build; a failure is never shared', async t => {
@@ -1493,14 +1487,12 @@ test('a list request that ends while its pf reads wait for a slot runs none of t
   assert.equal((await f.raw(`${prefix}/work-items?project=polyforge`)).status, 200);
 });
 
-test('a work item filed for the analysis to suggest its lane: no lane, the attrs say so, the analysis is asked; its detail names the suggestion and confirm binds a lane', async t => {
+test('a work item filed for the analysis to suggest its lane: no lane, the attrs say so; its detail names the suggestion and confirm binds a lane', async t => {
   const f = await fixture(t);
   const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
   const make = (body: Record<string, unknown>) => f.raw(`${prefix}/work-items`, { method: 'POST', body });
   assert.equal((await make({ goal: '修一个按钮', content: '按钮点了没反应。', suggest: true, ...pair })).status, 200);
   assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=修一个按钮', '--suggest-lane', '--content=-']]);
-  assert.ok(f.station.seen.some(line => line.startsWith('fixture-cell|POST /analysis/enqueue') && line.includes('"work_item_id":"wi_created1"')),
-    'the analysis is asked for the new work item');
   for (const invalid of [{ suggest: true, bundle: 'develop' }, { suggest: 'yes' }]) {
     assert.equal((await make({ goal: 'g', content: 'c', ...pair, ...invalid })).status, 400, JSON.stringify(invalid));
   }

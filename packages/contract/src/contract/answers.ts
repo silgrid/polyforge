@@ -39,8 +39,3 @@ export function pageItems<T>(page: unknown, name: string, read: (row: unknown) =
   }
   return rows;
 }
-
-export function analysisAnswer(text: string, action: 'redo' | 'enqueue') {
-  const doc = parseOrdered(text);
-  return answerStrings(doc, ['state', 'task_id', 'detail', action === 'redo' ? 'request_id' : 'outcome'], `${action}Answer`);
-}

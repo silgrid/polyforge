@@ -42,7 +42,7 @@ test('an analysis route: a wrong-kind body is DAEMON-400 with Go\'s text, a JSON
   const engine = await createEngine(launch, { home, cwd: home, env: { HOME: home, PATH: process.env.PATH }, log() {} });
   try {
     await engine.start();
-    const post = async (body: string) => answer(await engine.router.dispatch({ method: 'POST', path: '/analysis/enqueue',
+    const post = async (body: string) => answer(await engine.router.dispatch({ method: 'POST', path: '/ticket/review',
       body: Buffer.from(body) }, { kind: 'user', profile: '' }));
     const bad = await post('{"work_item_id":5}');
     assert.deepEqual([bad.status, bad.json], [400, { code: 'DAEMON-400', detail: 'body: json: cannot unmarshal number into Go struct field .work_item_id of type string' }]);
