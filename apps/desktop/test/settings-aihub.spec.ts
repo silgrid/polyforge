@@ -11,8 +11,8 @@ import { scopeChoices } from './scope-picker.ts';
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
 /** A row's value on the details (ui.tsx Row), by its label. */
-const fact = (page: Page, label: string) => detail(page).locator('.pf-settings-row')
-  .filter({ has: page.locator('.pf-settings-row-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.pf-settings-row-control');
+const fact = (page: Page, label: string) => detail(page).locator('.pf-set-row')
+  .filter({ has: page.locator('.pf-set-row-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.pf-set-row-control');
 /** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 
@@ -119,8 +119,8 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.nth(1)).toContainText('public');
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ })).toBeVisible();
-  const facts = detail(page).getByRole('region', { name: /^概况/ }).locator('.pf-settings-row-control');
-  await expect(facts).toHaveText(['仅主机内部']);
+  const facts = detail(page).getByRole('region', { name: /^概况/ }).locator('.pf-set-row-control');
+  await expect(facts).toHaveText(['仅主机内部', '0 个']);
   // Its section names what it holds, the AIHub being the page's (UI-COPY A23); the list has no title of its own.
   const config = detail(page).getByRole('region', { name: /^运行参数/ });
   await expect(config.getByRole('textbox', { name: '并发上限', exact: true })).toBeVisible();
@@ -150,8 +150,8 @@ for (const { reason, disabled = true, value, fix } of executionCases) {
       ...(reason && { executionDisabledReason: reason }) })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
     await aihubRows(page).filter({ hasText: 'team' }).click();
     await expect(fact(page, '工单执行')).toContainText(value);
-    const row = detail(page).locator('.pf-settings-row').filter({ has: page.locator('.pf-settings-row-label', { hasText: '工单执行' }) });
-    await expect(row.locator('.pf-settings-help')).toHaveCount(0);
+    const row = detail(page).locator('.pf-set-row').filter({ has: page.locator('.pf-set-row-label', { hasText: '工单执行' }) });
+    await expect(row.locator('.pf-set-tip')).toHaveCount(0);
     await expect(detail(page).getByText(/pf --profile/)).toHaveCount(0);
     await expect(detail(page).getByText(/模型凭据来源|重启主机/)).toHaveCount(0);
     if (reason === 'no-workspace') {
@@ -243,6 +243,7 @@ test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s wo
   await aihubRows(page).filter({ hasText: 'public' }).click();
   await expect(detail(page).getByRole('heading', { name: /^AIHub public/ })).toContainText('运行中');
   await expect(fact(page, '配置文件')).toHaveText('/home/pf/.config/polyforge/config.toml');
+  await expect(fact(page, '项目数')).toHaveText('1 个');
   await expect(detail(page).getByText('查看配置位置')).toHaveCount(0);
   await expect(detail(page).getByText(/运行 · .* 排队/)).toHaveCount(0);
   const danger = detail(page).getByRole('region', { name: '危险操作', exact: true });

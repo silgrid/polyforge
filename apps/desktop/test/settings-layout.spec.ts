@@ -296,8 +296,8 @@ test('a workspace shows in three tabs: 基本信息, 项目绑定 and 维护; it
   await expect(tabs.getByRole('tab')).toHaveText(['基本信息', '项目绑定', '维护']);
   const basics = detail.getByRole('region', { name: '基本信息', exact: true });
   await expect(basics.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
-  expect((await detail.getByRole('heading', { name: '基本信息', level: 3 }).boundingBox())!.width).toBeLessThanOrEqual(1);
-  expect((await basics.locator('.pf-settings-section-head').boundingBox())!.height).toBeLessThanOrEqual(1);
+  await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeVisible();
+  await expect(basics.locator('.pf-set-group-head')).toBeVisible();
   await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeHidden();
   await expect(settings(page).getByRole('navigation', { name: '工作空间列表', exact: true })).toHaveCount(0);
   await expect(nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: 'work', exact: true }))

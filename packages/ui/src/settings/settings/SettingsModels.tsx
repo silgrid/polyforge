@@ -17,7 +17,8 @@ import { SETTINGS_TERMS } from '../../kit/settings/terms.ts';
 import type { SettingsCatalogModel, SettingsModel } from '../../kit/model-label.ts';
 import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelConnection,
   SettingsModelMetadata, SettingsViewProps } from '../../kit/settings/types.ts';
-import { Button, Empty, Help, Icon, PageHead, PageTabs, Row, Section, StatusBadge, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
+import { Button, Empty, Icon, PageHead, PageTabs, StatusBadge, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
+import { HelpTip, PageBody, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import type { PageTab } from '../../kit/settings/ui.tsx';
 import { invalidateSessionOptions } from '../../kit/useSessionOptions.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
@@ -171,7 +172,7 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
     </span>,
     below: <>
       {/* A phone has no hover: the select's hint is a line under it. */}
-      {phone && <Help>{hint}</Help>}
+      {phone && <p className="pf-settings-muted" role="note">{hint}</p>}
       {open && <InlineField adding autoFocus label="自定义 npm 源地址" value={registry.choice === 'custom' ? registry.url : ''}
         type="url" inputMode="url" mono placeholder="https://npm.example.com/"
         validate={value => /^https:\/\/\S+$/i.test(value) ? undefined : '请填写 https 开头的 npm 源地址（不含用户名和密码）。'}
@@ -336,10 +337,11 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   const editConnection = saved(onEditConnection);
   const removeConnection = saved(onRemoveConnection);
   const setProviderKey = saved(onSetProviderKey);
-  return <div ref={page}>
-    {!level.detail && <PageHead title="Harness" description="改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。"
-      actions={onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
-        aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />}
+  return <div ref={page}><PageBody>
+    {!level.detail && <PageHead title="Harness"
+      actions={<><HelpTip>改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。</HelpTip>
+        {onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
+          aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>}</>} />}
     {!level.detail && props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}
     {/* Pi and Claude Code listed on the left, the one picked on the right. */}
     <div className={phone ? 'pf-settings-split pf-settings-harness-split' : 'pf-settings-harness-detail-only'}>
@@ -360,41 +362,53 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
     <div id={detailId} role="region" className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness} hidden={level.list}>
       {!phone && <PageTabs label={`${label} 设置`} tabs={tabs} value={tab} onChange={setTab} />}
       <div role="tabpanel" hidden={!shows('setup')}>
-      <Section id="install" title="安装状态" scope="host">
-        <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
-          device={Boolean(props.device)} extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
-      </Section>
-      <Section id="auth" title="授权状态（登录）" scope="host">
-        {claudeReady && claudePanel(refreshModels, harness === 'claude', revision)}
-        {agyReady && agyPanel?.(refreshModels, anti, revision)}
-        {blocked ? <Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty> : <>
+      <SettingsSection id="install" title="安装状态">
+        <SettingBlock>
+          <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
+            device={Boolean(props.device)} extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
+        </SettingBlock>
+      </SettingsSection>
+      <SettingsSection id="auth" title="授权状态（登录）">
+        {claudeReady && <SettingBlock>{claudePanel(refreshModels, harness === 'claude', revision)}</SettingBlock>}
+        {agyReady && agyPanel && <SettingBlock>{agyPanel(refreshModels, anti, revision)}</SettingBlock>}
+        {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty></SettingBlock> : <>
           {harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading}
             onUpdate={!disabled ? setProviderKey : undefined} />}
-          {harness === 'pi' && <AddProviderKey disabled={disabled} authorizations={props.piAuthorizations} onSave={setProviderKey} />}
-          {!anti && authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled}
+          {harness === 'pi' && <SettingBlock><AddProviderKey disabled={disabled} authorizations={props.piAuthorizations} onSave={setProviderKey} /></SettingBlock>}
+          {!anti && authRows.map(connection => <SettingBlock key={connection.id}>
+            <ConnectionCard connection={connection} harness={harness} disabled={disabled}
             badge={connection.status && <StatusBadge label={connection.status.label} tone={connection.status.tone} />} onEdit={editConnection}
             onRemove={removeConnection && (() => removeConnection({ id: connection.id, version: connection.version }))} links={links} test={{
               pending: test.pending && testing === connection.id, error: testing === connection.id ? test.error : undefined,
-              detail: testing === connection.id ? test.detail : undefined, run: onTestConnection && (() => runTest(connection)) }} />)}
-          {!anti && !hasGateway && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels} />}
+              detail: testing === connection.id ? test.detail : undefined, run: onTestConnection && (() => runTest(connection)) }} />
+          </SettingBlock>)}
+          {!anti && !hasGateway && <SettingBlock><AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels} /></SettingBlock>}
         </>}
-      </Section>
+      </SettingsSection>
       </div>
       <div role="tabpanel" hidden={!shows('models')}>
-      <Section id="models" title="模型列表管理" scope="host">
-        {blocked ? <Empty>{waiting ? '正在检查安装状态…' : '安装后可管理模型'}</Empty> : <>
-          {(catalog || configuredGroups.length > 0) && <Help>{modelCount} 个模型 · {configuredGroups.length} 个已配置连接</Help>}
-          {modelsLoading && <p className="pf-settings-muted" role="status">正在读取模型目录…</p>}
-          {props.modelConnectionsError && <ErrorDetail className="pf-settings-error" detail={props.modelConnectionsError}>无法读取已配置连接。</ErrorDetail>}
-          {!modelsLoading && (modelsError ? <ErrorDetail className="pf-settings-error" detail={modelsError}>无法读取 {label} 模型目录。</ErrorDetail> : <>
-            {modelsIssue && <p className="pf-settings-muted">{modelsIssue}</p>}
-            {harness === 'claude' && Boolean(catalog?.length) && <Help>Claude Code 的模型参数只读；默认{SETTINGS_TERMS.effort}在「默认值」设。</Help>}
-            {catalog?.length === 0 && (!modelsIssue || harness === 'pi') && <Empty>暂无 {label} 原生模型</Empty>}
-            {!catalog && !modelsIssue && <Empty>主机未返回 {label} 原生模型目录。</Empty>}
+      <SettingsSection id="models" title="模型列表管理">
+        {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : '安装后可管理模型'}</Empty></SettingBlock> : <>
+          {(catalog || configuredGroups.length > 0) && <SettingBlock>
+            <p className="pf-settings-muted" role="note">{modelCount} 个模型 · {configuredGroups.length} 个已配置连接</p>
+          </SettingBlock>}
+          {modelsLoading && <SettingBlock><p className="pf-settings-muted" role="status">正在读取模型目录…</p></SettingBlock>}
+          {props.modelConnectionsError && <SettingBlock>
+            <ErrorDetail className="pf-settings-error" detail={props.modelConnectionsError}>无法读取已配置连接。</ErrorDetail>
+          </SettingBlock>}
+          {!modelsLoading && (modelsError ? <SettingBlock>
+              <ErrorDetail className="pf-settings-error" detail={modelsError}>无法读取 {label} 模型目录。</ErrorDetail>
+            </SettingBlock> : <>
+            {modelsIssue && <SettingBlock><p className="pf-settings-muted" role="note">{modelsIssue}</p></SettingBlock>}
+            {harness === 'claude' && Boolean(catalog?.length) && <SettingBlock>
+              <p className="pf-settings-muted" role="note">Claude Code 的模型参数只读；默认{SETTINGS_TERMS.effort}在「默认值」设。</p>
+            </SettingBlock>}
+            {catalog?.length === 0 && (!modelsIssue || harness === 'pi') && <SettingBlock><Empty>暂无 {label} 原生模型</Empty></SettingBlock>}
+            {!catalog && !modelsIssue && <SettingBlock><Empty>主机未返回 {label} 原生模型目录。</Empty></SettingBlock>}
           </>)}
           {configuredGroups.map(({ connection, managedPi, models }) => {
             const open = Boolean(managedPi) && picking === connection.id;
-            return <section key={connection.id} className="pf-settings-card pf-settings-model-group" aria-label={`已配置连接 · ${connection.name}`}>
+            return <section key={connection.id} className="pf-set-block pf-settings-model-group" aria-label={`已配置连接 · ${connection.name}`}>
               <div className="pf-settings-model-group-head">
                 <strong className="pf-settings-grow">{connection.name}</strong>
                 <small>{models.length} 个模型</small>
@@ -414,31 +428,33 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
             </section>;
           })}
           {/* The native catalog only reads (it may list every provider Pi knows): folded until asked for (owner Q8). */}
-          {nativeGroups.length > 0 && <details className="pf-settings-native-catalog">
+          {nativeGroups.length > 0 && <SettingBlock><details className="pf-settings-native-catalog">
             <summary><Icon name="chevron" />{label} 原生目录 · {nativeCount} 个模型</summary>
             {nativeGroups.map(({ provider, title, models }) => <section key={provider ?? ''} className="pf-settings-native-group"
               aria-label={`${label} 原生目录 · ${title ?? label}`}>
               <div className="pf-settings-model-group-head"><span className="pf-settings-grow">{title ?? label}</span><small>{models.length} 个模型</small></div>
               {models.map(model => <ModelRow key={model.id} model={model} harness={harness} disabled={disabled} />)}
             </section>)}
-          </details>}
+          </details></SettingBlock>}
         </>}
-      </Section>
+      </SettingsSection>
       </div>
       <div role="tabpanel" hidden={!shows('defaults')}>
-      <Section id="defaults" title="默认值" scope="host" className="pf-settings-harness-defaults">
-        {blocked ? <Empty>{waiting ? '正在检查安装状态…' : '安装后可设置新会话默认值'}</Empty> : <>
-          {sessionDefaultsRead?.loading && <p className="pf-settings-muted" role="status">正在读取会话默认值…</p>}
-          {sessionDefaultsRead?.error && <ErrorDetail className="pf-settings-error" detail={sessionDefaultsRead.error}>无法读取会话默认值。</ErrorDetail>}
+      <SettingsSection id="defaults" title="默认值" className="pf-settings-harness-defaults">
+        {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : '安装后可设置新会话默认值'}</Empty></SettingBlock> : <>
+          {sessionDefaultsRead?.loading && <SettingBlock><p className="pf-settings-muted" role="status">正在读取会话默认值…</p></SettingBlock>}
+          {sessionDefaultsRead?.error && <SettingBlock>
+            <ErrorDetail className="pf-settings-error" detail={sessionDefaultsRead.error}>无法读取会话默认值。</ErrorDetail>
+          </SettingBlock>}
           {defaults ? <HarnessDefaults values={defaults}
             disabled={disabled || Boolean(sessionDefaultsRead?.loading || sessionDefaultsRead?.error)}
             onChange={onChangeHarnessDefault && (async change => {
               await onChangeHarnessDefault(change);
               invalidateSessionOptions();
             })} /> :
-            !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
+            !sessionDefaultsRead?.loading && <SettingBlock><Empty>默认值未加载</Empty></SettingBlock>}
         </>}
-      </Section>
+      </SettingsSection>
       </div>
       {subagents && <div role="tabpanel" hidden={!shows('subagents')}>
         <HarnessSubagents props={props} harness={harness} active={active && (phone ? !level.list : tab === 'subagents')}
@@ -452,7 +468,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
       </div>
     </div>
     </div>
-  </div>;
+  </PageBody></div>;
 }
 
 const extensionStates = { enabled: '已启用', pending: '尚未检测（第一个 Pi 会话启动时检测）' };
@@ -533,14 +549,16 @@ function PiAuthorizations({ authorizations, loading, onUpdate }: {
   onUpdate?: (input: { provider: string; apiKey: string }) => Promise<void>;
 }) {
   return <div className="pf-settings-pi-authorizations">
-    <Help>OAuth 登录在 Pi 中管理。</Help>
+    <SettingBlock><p className="pf-settings-muted" role="note">OAuth 登录在 Pi 中管理。</p></SettingBlock>
     {authorizations?.length ? authorizations.map(({ provider, method }) => <div key={provider} className="pf-settings-pi-authorization"
       data-provider={provider}>
-      {method === 'api-key' ? <InlineSecret label={`${providerLabel(provider)} API Key`} configured
-        validate={value => !value ? '请输入新的 API Key。' : /\s/.test(value) ? '请输入有效的 API Key。' : undefined}
-        onSave={onUpdate && (apiKey => onUpdate({ provider, apiKey }))} />
-        : <Row label={providerLabel(provider)}><StatusBadge label={piAuthMethods[method]} /></Row>}
-    </div>) : !loading && <Empty>{authorizations ? '暂无服务商授权' : '主机未返回 Pi 原生授权状态。'}</Empty>}
+      {method === 'api-key' ? <SettingRow label={`${providerLabel(provider)} API Key`}>
+        <InlineSecret layout="bare" label={`${providerLabel(provider)} API Key`} configured
+          validate={value => !value ? '请输入新的 API Key。' : /\s/.test(value) ? '请输入有效的 API Key。' : undefined}
+          onSave={onUpdate && (apiKey => onUpdate({ provider, apiKey }))} />
+      </SettingRow>
+        : <SettingRow label={providerLabel(provider)}><StatusBadge label={piAuthMethods[method]} /></SettingRow>}
+    </div>) : !loading && <SettingBlock><Empty>{authorizations ? '暂无服务商授权' : '主机未返回 Pi 原生授权状态。'}</Empty></SettingBlock>}
   </div>;
 }
 
@@ -575,21 +593,24 @@ function HarnessDefaults({ values, disabled, onChange }: {
   ] as const;
   const [modelField, effortField] = fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];
-      if (!options?.length) return <Row key={field} className="pf-settings-default-readonly" label={label} help={description ?? unavailable}>
-        {value && <span>{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
-      </Row>;
+      if (!options?.length) return <SettingRow key={field} className="pf-settings-default-readonly" label={label} help={description ?? unavailable}>
+        {value && <span className="pf-set-value">{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
+      </SettingRow>;
       const hasAlternative = options.some(option => option.value !== value);
-      return <InlineSelect key={field} label={label} description={description ?? (!hasAlternative && onChange ? '仅此一项可用。' : undefined)}
-        value={value} options={options} disabled={disabled || !hasAlternative}
-        onChange={onChange && (next => onChange({ harness: values.harness, field, value: next }))} />;
+      return <SettingRow key={field} label={label} help={description ?? (!hasAlternative && onChange ? '仅此一项可用。' : undefined)}>
+        <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled || !hasAlternative}
+          onChange={onChange && (next => onChange({ harness: values.harness, field, value: next }))} />
+      </SettingRow>;
   });
-  return <div className="pf-settings-default-fields">
+  return <>
     {modelField}
     <DefaultPermission harness={values.harness} permission={values.permission} disabled={disabled} onChange={onChange} />
     {effortField}
     {/* An older host reads its defaults with the settings and has no route to write them (App's harnessDefaults). */}
-    {!onChange && !disabled && <Help>只读：此主机版本不支持在这里修改默认值。</Help>}
-  </div>;
+    {!onChange && !disabled && <SettingBlock>
+      <p className="pf-settings-muted" role="note">只读：此主机版本不支持在这里修改默认值。</p>
+    </SettingBlock>}
+  </>;
 }
 
 /** A point's name as the host words it: its label, then its strength tag (none on 全部放行). */
@@ -607,9 +628,14 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
   onChange?: (change: SettingsHarnessChange) => Promise<void>;
 }) {
   const label = '新会话默认权限';
-  if (!permission?.presets.length) return <Row className="pf-settings-default-readonly" label={label} help={permission?.description ?? '当前运行时未报告可选的权限。'}>
-    {permission && <span>{permissionCaption(permission.requested)}</span>}
-  </Row>;
+  if (!permission?.presets.length) return <>
+    <SettingRow className="pf-settings-default-readonly" label={label} help={permission?.description}>
+      {permission && <span className="pf-set-value">{permissionCaption(permission.requested)}</span>}
+    </SettingRow>
+    {!permission?.description && <SettingBlock>
+      <p className="pf-settings-muted" role="note">当前运行时未报告可选的权限。</p>
+    </SettingBlock>}
+  </>;
   const { requested, presets } = permission;
   const listed = presets.some(preset => preset.id === requested.id);
   const options = [
@@ -620,12 +646,14 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
   const refused = presets.filter(preset => !preset.available).map(preset => `${preset.label}：${preset.reason ?? '主机未说明原因。'}`);
   const description = [requested.description, permission.description, ...(refused.length ? [`本机不可用——${refused.join(' ')}`] : [])]
     .filter(Boolean).join(' ');
-  return <InlineSelect label={label} description={description} value={requested.id} options={options}
-    disabled={disabled || !presets.some(preset => preset.available && preset.id !== requested.id)}
-    onChange={onChange && (async id => {
-      const preset = presets.find(row => row.id === id);
-      if (preset?.available) await onChange({ harness, access: preset.access });
-    })} />;
+  return <SettingRow label={label} help={description}>
+    <InlineSelect layout="bare" label={label} value={requested.id} options={options}
+      disabled={disabled || !presets.some(preset => preset.available && preset.id !== requested.id)}
+      onChange={onChange && (async id => {
+        const preset = presets.find(row => row.id === id);
+        if (preset?.available) await onChange({ harness, access: preset.access });
+      })} />
+  </SettingRow>;
 }
 
 /**

@@ -48,7 +48,7 @@ const openNativeCatalog = (page: Page) => harnessSection(page, '模型列表管�
 /** 此主机's 版本 section. */
 const versions = (page: Page) => settings(page).getByRole('region', { name: '版本', exact: true });
 /** The check a row shows once its value is saved (another row's may still be fading). */
-const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " pf-settings-row ")][1]')
+const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " pf-settings-row ") or contains(concat(" ", @class, " "), " pf-set-row ")][1]')
   .getByRole('status', { name: '已保存' });
 /** The Profile a Cell's details show (its first key-value pair). */
 /** The selected AIHub's title on 连接 (its name, then its state badge). */
@@ -64,7 +64,7 @@ const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值'
 
 async function expectHarnessSections(page: Page) {
   await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']);
-  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理', '环境变量', 'AGENTS.md']);
+  await expect(harnessDetail(page).locator('h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理', '环境变量', 'AGENTS.md']);
 }
 
 function json(response: ServerResponse, body: unknown, status = 200) {
@@ -416,7 +416,7 @@ test('a default model given without options never shows a managed connection\'s 
     await goToSettings(page, 'Harness');
     await harnessTab(page, '默认值').click();
     const line = harnessSection(page, '默认值').locator('.pf-settings-default-readonly').filter({ hasText: '新会话默认模型' });
-    await expect(line.locator('.pf-settings-row-control > span'), next).toHaveText(shown);
+    await expect(line.locator('.pf-set-row-control > span'), next).toHaveText(shown);
     expect(await settings(page).evaluate(dialog => dialog.textContent), next).not.toMatch(/polyforge-[0-9a-f]{8}-/);
   }
 });
@@ -1001,7 +1001,7 @@ test('groups models by provider and keeps confirmed capabilities and defaults ac
   const builtin = models.getByRole('region', { name: 'Pi 原生目录 · native-provider', exact: true });
   await expect(models.getByText('4 个模型 · 1 个已配置连接')).toBeVisible();
   // The configured connection is one card, open; the native catalog folds with its count, its providers inside.
-  await expect(managed).toHaveClass(/pf-settings-card/);
+  await expect(managed).toHaveClass(/pf-set-block/);
   await expect(builtin).toBeHidden();
   await expect(models.locator('.pf-settings-native-catalog > summary')).toHaveText('Pi 原生目录 · 2 个模型');
   await openNativeCatalog(page);
@@ -1090,7 +1090,9 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   const stepTimeout = cellConfig.getByRole('textbox', { name: '单步超时', exact: true });
   const stall = cellConfig.getByRole('textbox', { name: '停滞／空闲超时', exact: true });
   await expect(limit).toHaveValue('2');
-  await expect(cellConfig.getByText('0 表示沿用主机上限。')).toBeVisible();
+  await cellConfig.getByRole('button', { name: '说明：0 表示沿用主机上限。', exact: true }).click();
+  await expect(cellConfig.getByText('0 表示沿用主机上限。', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   for (const field of [stepTimeout, stall]) {
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('placeholder', '沿用默认值');
@@ -1760,7 +1762,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   const limit = settingsSection.getByRole('textbox', { name: '并发上限', exact: true });
   await expect(limit).toHaveAttribute('readonly', '');
   await expect(limit).toHaveAttribute('placeholder', '未知');
-  await expect(settingsSection.locator('.pf-settings-help').first()).toHaveText('主机未报告这些设置。');
+  await expect(settingsSection.getByText('主机未报告这些设置。', { exact: true })).toBeVisible();
   await expect(secret).toHaveAttribute('type', 'password');
   await expect(secret).toHaveAttribute('placeholder', '已配置');
   await expect(secret).toHaveValue('');
@@ -1827,7 +1829,9 @@ test('moves a named Cell to another address of its AIHub behind 修改 and shows
   await connection.getByRole('button', { name: '修改', exact: true }).click();
   const address = connection.getByRole('textbox', { name: 'AIHub 地址', exact: true });
   await expect(address).toHaveValue('http://10.0.0.1:8080/');
-  await expect(connection.getByText('须是同一 AIHub、同一用户；有工单时等空闲后切换。')).toBeVisible();
+  await connection.getByRole('button', { name: '说明：须是同一 AIHub、同一用户；有工单时等空闲后切换。', exact: true }).click();
+  await expect(connection.getByText('须是同一 AIHub、同一用户；有工单时等空闲后切换。', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   replies.push({ status: 409, json: { error: 'prepare-server: https://other.example.test:443 answers this Cell\'s api_key for another Hub user', source: 'pf', code: 'DAEMON-409' } });
   await address.fill('https://other.example.test');
   await address.press('Enter');
@@ -1885,7 +1889,7 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   const confirm = page.getByRole('dialog', { name: '移除 AIHub team-dev？' });
   const before = configFile(file).read({ hub: 'team-dev' });
   expect(before.value).toBeDefined();
-  await expect(details.locator('.pf-settings-row').filter({ hasText: '配置文件' })).toContainText(file);
+  await expect(details.locator('.pf-set-row').filter({ hasText: '配置文件' })).toContainText(file);
   await remove.click();
   // Focus starts on cancel; the confirm button is the danger kind.
   await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
@@ -1946,8 +1950,10 @@ test('a page says once where its changes are written; a section only where it wr
   await expect(sectionScopes.filter({ hasText: '此主机' })).toHaveCount(0);
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
   await goToSettings(page, 'Harness');
-  await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true }).locator('xpath=..').getByRole('paragraph'))
-    .toHaveText('改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。');
+  await harnessPanel(page).getByRole('button', { name: '说明：改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。', exact: true }).click();
+  await expect(harnessPanel(page).getByText('改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。', { exact: true }))
+    .toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 // SETFIX C3: a preference's ✓ means the host stored it. One the host did not store says why under it, with no ✓.

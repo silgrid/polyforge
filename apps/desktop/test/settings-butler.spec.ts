@@ -31,7 +31,7 @@ test.describe.configure({ timeout: 60_000 });
 
 test('a row per project with its state, model, context and last handover; restart and the threshold write to the host', async ({ page }, info) => {
   const section = await open(page, true);
-  const rows = section.locator('.pf-settings-row').filter({ has: page.locator('.pf-butler-line') });
+  const rows = section.locator('.pf-set-row').filter({ has: page.locator('.pf-butler-line') });
   await expect(rows).toHaveCount(2);
   const polyforge = rows.filter({ hasText: 'polyforge' });
   await expect(polyforge).toContainText('● 在跑');
@@ -67,7 +67,7 @@ test('a failed read says why', async ({ page }) => {
 
 test('a project whose name has capitals, dots or underscores keeps its row, as the host allows such names', async ({ page }) => {
   const section = await open(page, { rows: [{ cell: 'default', project: 'Shop_v2.web', state: 'running', generation: 1, pending: [] }] });
-  const row = section.locator('.pf-settings-row').filter({ has: page.locator('.pf-butler-line') });
+  const row = section.locator('.pf-set-row').filter({ has: page.locator('.pf-butler-line') });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('Shop_v2.web');
 });

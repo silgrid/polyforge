@@ -6,7 +6,9 @@ import { GroupField, GroupSelect, InlineAdd, useInlineGroup } from '../kit/setti
 import { createUser, displayNameProblem, emailProblem, issueKey, readUsers } from './users-client.ts';
 import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '@polyforge/contract';
 import type { SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Help, Icon, PageHead, ReadState, Section, useSettingsAction } from '../kit/settings/ui.tsx';
+import { Button, Empty, failureDetail, Icon, PageHead, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
+import { HelpTip, PageBody, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
+import { settingsScopeText } from '../kit/settings/terms.ts';
 import './settings-aihub.css';
 import { HubManagement } from './HubManagement.tsx';
 import { connectionLost } from '../kit/host-login.ts';
@@ -36,8 +38,8 @@ export function SettingsUsers({ props, target, only }: { props: SettingsViewProp
   const cell = cells.find(item => item.profile === (only ?? chosen)) ?? (only === undefined ? cells[0] : undefined);
   if (only !== undefined) return cell ? <UserList key={cell.profile} cell={cell} />
     : <ReadState loading={access?.loading} error={access?.error ?? '你不是此 AIHub 的管理员。'} what="AIHub 账号" onRetry={access?.refresh} />;
-  return <>
-    <PageHead title="用户" description="AIHub 的账号：新增用户，给用户发 AIHub 密钥。" />
+  return <PageBody>
+    <PageHead title="用户" />
     {!cells.length ? <ReadState loading={access?.loading} error={access?.error ?? (access?.data ? '没有你能管理用户的 AIHub。' : undefined)}
       what="AIHub 账号" onRetry={access?.refresh} />
       : <>
@@ -47,7 +49,7 @@ export function SettingsUsers({ props, target, only }: { props: SettingsViewProp
         </div>}
         {cell && <UserList key={cell.profile} cell={cell} />}
       </>}
-  </>;
+  </PageBody>;
 }
 
 type Read = { loading: boolean; users?: AihubUser[]; error?: string; detail?: string };
@@ -78,39 +80,48 @@ function UserList({ cell }: { cell: UsersCell }) {
     return () => abort.current?.abort();
   }, [load]);
   const users = read.users ?? [];
-  return <Section title={read.users ? `用户（${users.length}）` : '用户'} scope={{ aihub: cellName(cell) }}
-    actions={<Button icon={<Icon name="refresh" />} disabled={read.loading} onClick={() => void load()}>刷新</Button>}>
-    <ReadState loading={read.loading && !read.users} error={read.error} detail={read.detail} what="用户" onRetry={() => void load()} />
-    {read.users && <ul className="pf-users-list" aria-label="用户列表">
-      {users.map(user => <UserRow key={user.id} cell={cell} user={user} me={user.id === cell.me?.id} onIssued={() => void load()} />)}
-    </ul>}
-    {read.users && !users.length && <Empty>暂无用户</Empty>}
+  return <>
+    <SettingsSection title={read.users ? `用户（${users.length}）` : '用户'}
+      actions={<><small className="pf-settings-scope-tag">{settingsScopeText({ aihub: cellName(cell) })}</small>
+        <Button icon={<Icon name="refresh" />} disabled={read.loading} onClick={() => void load()}>刷新</Button></>}>
+      {(read.loading && !read.users) || read.error ? <SettingBlock>
+        <ReadState loading={read.loading && !read.users} error={read.error} detail={read.detail} what="用户" onRetry={() => void load()} />
+      </SettingBlock> : null}
+      {read.users && Boolean(users.length) && <SettingBlock>
+        <ul className="pf-users-list" aria-label="用户列表">
+          {users.map(user => <UserRow key={user.id} cell={cell} user={user} me={user.id === cell.me?.id} onIssued={() => void load()} />)}
+        </ul>
+      </SettingBlock>}
+      {read.users && !users.length && <SettingBlock><Empty>暂无用户</Empty></SettingBlock>}
+      {read.users && <SettingBlock>
+        <InlineAdd label="新增用户" groupLabel={`在 ${cellName(cell)} 新增用户`} hint="Enter 新增 · Esc 取消"
+          values={{ displayName: '', kind: 'human', email: '', role: 'writer' }}
+          validate={draft => emailProblem(draft.email.trim(), draft.kind)}
+          onOpenChange={open => { if (open) setAdded(undefined); }}
+          onSave={async draft => {
+            const user = await createUser({ profile: cell.profile, displayName: draft.displayName.trim(), kind: draft.kind as UserKind,
+              role: draft.role as UserRole, ...(draft.email.trim() ? { email: draft.email.trim() } : {}) });
+            setAdded(user.displayName);
+            setRead(previous => ({ ...previous, users: [...previous.users ?? [], user] }));
+          }}>
+          <NewUserFields />
+        </InlineAdd>
+      </SettingBlock>}
+      {added && <SettingBlock><p className="pf-settings-muted" role="status">已新增用户 {added}，可在其行内发密钥。</p></SettingBlock>}
+    </SettingsSection>
     {read.users && <HubManagement profile={cell.profile} onKeysChanged={() => void load()} />}
-    {read.users && <InlineAdd label="新增用户" groupLabel={`在 ${cellName(cell)} 新增用户`} hint="Enter 新增 · Esc 取消"
-      values={{ displayName: '', kind: 'human', email: '', role: 'writer' }}
-      validate={draft => emailProblem(draft.email.trim(), draft.kind)}
-      onOpenChange={open => { if (open) setAdded(undefined); }}
-      onSave={async draft => {
-        const user = await createUser({ profile: cell.profile, displayName: draft.displayName.trim(), kind: draft.kind as UserKind,
-          role: draft.role as UserRole, ...(draft.email.trim() ? { email: draft.email.trim() } : {}) });
-        setAdded(user.displayName);
-        setRead(previous => ({ ...previous, users: [...previous.users ?? [], user] }));
-      }}>
-      <NewUserFields />
-    </InlineAdd>}
-    {added && <p className="pf-settings-muted" role="status">已新增用户 {added}，可在其行内发密钥。</p>}
-  </Section>;
+  </>;
 }
 
 function NewUserFields() {
   const { draft } = useInlineGroup<{ displayName: string; kind: string; email: string; role: string }>();
   return <>
     <GroupField name="displayName" label="显示名" maxLength={64} placeholder="例如 张三" validate={displayNameProblem} />
-    <GroupSelect name="kind" label="类型" options={kindOptions} />
+    <GroupSelect name="kind" label="类型" options={kindOptions}
+      description={<HelpTip>机器用户给另一台主机连接 AIHub 用；管理员可管理全部用户和项目。</HelpTip>} />
     <GroupField name="email" label={draft.kind === 'human' ? '邮箱' : '邮箱（可选）'} type="email" maxLength={254} placeholder="name@example.com"
       validate={value => emailProblem(value, draft.kind)} />
     <GroupSelect name="role" label="角色" options={roleOptions} />
-    <Help>机器用户给另一台主机连接 AIHub 用；管理员可管理全部用户和项目。</Help>
   </>;
 }
 

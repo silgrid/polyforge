@@ -4,7 +4,7 @@
 import type { ReactNode } from 'react';
 import type { BuiltinState } from '@polyforge/contract';
 import { EmptyState } from '@polyforge/ui/kit/components';
-import { Button, Help, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, Icon, PageHead, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import { builtinBadge, builtinName } from '../kit/aihub-label.ts';
 import './settings-aihub.css';
 
@@ -27,14 +27,14 @@ export function BuiltinRow({ state, current, projects, onSelect }: {
 }
 
 /** The built-in AIHub's details; `config` is the default Cell's concurrency and timeouts, when pf lists it. */
-export function BuiltinDetails({ state, config }: { state?: BuiltinState; config?: ReactNode }) {
+export function BuiltinDetails({ state, projects, config }: { state?: BuiltinState; projects?: number; config?: ReactNode }) {
   const badge = builtinBadge(state);
   return <>
-    <PageHead object title={builtinName} badge={badge && { label: badge.text, tone: badge.tone }}
-      description="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。" />
-    <Section title="概况" scope="host">
-      <Row label="地址">{builtinAddress}</Row>
-    </Section>
+    <PageHead object title={builtinName} badge={badge && { label: badge.text, tone: badge.tone }} />
+    <SettingsSection title="概况" help="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。">
+      <SettingRow label="地址"><span className="pf-set-value">{builtinAddress}</span></SettingRow>
+      <SettingRow label="项目数"><span className="pf-set-value">{projects === undefined ? '未知' : `${projects} 个`}</span></SettingRow>
+    </SettingsSection>
     {config}
   </>;
 }
@@ -50,6 +50,6 @@ export function AihubEmpty({ connected, addBlocked, onAdd }: {
       <Button disabled={!connected || Boolean(addBlocked)} onClick={onAdd}>添加外部 AIHub</Button>}>
       添加团队的外部 AIHub 后，就能在此主机领取工单。
     </EmptyState>
-    {addBlocked && connected && <Help>{addBlocked}</Help>}
+    {addBlocked && connected && <p className="pf-settings-muted" role="note">{addBlocked}</p>}
   </section>;
 }
