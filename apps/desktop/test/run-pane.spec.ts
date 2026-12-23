@@ -93,7 +93,7 @@ test('the running cards, a tab per project with its questions and session; an an
   const title = running.getByRole('button', { name: /^polyforge#473/ }).locator('.run-card-title');
   await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
   expect.soft(await title.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-  const waitingCard = waiting.getByRole('button', { name: /^分析 polyforge#480/ });
+  const waitingCard = waiting.getByRole('button', { name: /^polyforge#480/ });
   await expect.soft(waitingCard.locator('.work-status')).toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
   await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
 
@@ -331,21 +331,20 @@ test('an acknowledged question keeps its answer and no longer counts', async ({ 
   expect(await writes(page)).toContainEqual({ action: 'ack', id: 'q1', reply: 'pull' });
 });
 
-test('an analysis waiting for the owner is a 分析 card; its detail shows the conclusion and releases or answers it', async ({ page }, info) => {
+test('a ticket waiting for its confirmation is a card like any other; its detail shows the brief, the review and the folded analysis, and one click submits it', async ({ page }, info) => {
   await openPane(page);
-  const card = pane(page).getByRole('button', { name: /^分析 polyforge#480/ });
-  await expect(card).toContainText('分析');
+  const card = pane(page).getByRole('button', { name: /^polyforge#480/ });
+  await expect(card.locator('.run-card-tag')).toHaveText('工单');
   await expect(card).toContainText('删掉旧的任务页');
   await expect(card.locator('.run-card-brief')).toHaveCount(0);
-  await expect(card).toContainText('等确认分析');
+  await expect(card).toContainText('等你确认');
   await card.click();
-  const detail = page.getByRole('dialog', { name: '分析详情 polyforge#480' });
-  const box = detail.getByRole('group', { name: '待人回答' });
+  const detail = page.getByRole('dialog', { name: '确认详情 polyforge#480' });
+  const box = detail.getByRole('group', { name: '等你确认' });
   await expect(detail.locator('.work-prep-decision + details.run-analysis-fold')).toHaveCount(1);
   await expect(box.locator('.work-prep-brief')).toHaveText('做什么：删掉旧的任务页为什么：任务页并入了运行态做完后：界面只剩一套入口');
-  await expect(box).toContainText('等你确认');
-  await expect(box.getByText('会接受上面每条推荐')).toBeVisible();
-  await expect(box.getByRole('list', { name: '问人清单' })).toContainText('旧入口直接删，不留跳转？');
+  await expect(box.getByRole('region', { name: '审查结论' })).toContainText('旧入口直接删，不留跳转。');
+  await expect(box.getByRole('textbox')).toHaveCount(0);
   const conclusion = detail.locator('details.run-analysis-fold');
   await expect(conclusion).not.toHaveAttribute('open', '');
   await expect(conclusion.locator('summary')).toHaveText('分析结论');
@@ -353,35 +352,21 @@ test('an analysis waiting for the owner is a 分析 card; its detail shows the c
   await conclusion.locator('summary').click();
   await expect(conclusion.locator('.run-analysis')).toContainText('建议：任务页的分析卡片挪进运行态。');
   await expect(conclusion.locator('.run-analysis')).not.toContainText('页面里没有旧入口');
-  // 回答 needs words; 可以跑 accepts every recommendation, and the card leaves once the cards are read again.
-  await expect(box.getByRole('button', { name: '回答并重新分析' })).toBeDisabled();
-  await box.getByRole('button', { name: '可以跑' }).click();
-  await expect(page.getByRole('dialog', { name: '分析详情 polyforge#480' })).toHaveCount(0);
+  // The card leaves once the cards are read again.
+  await box.getByRole('button', { name: '确认并开跑' }).click();
+  await expect(page.getByRole('dialog', { name: '确认详情 polyforge#480' })).toHaveCount(0);
   await expect(card).toHaveCount(0);
   expect((await writes(page)).flatMap(write => write.prep ? [write.prep] : []))
-    .toEqual([{ wi: 'wi_ana480', profile: 'default', workspace: '/fixture/work', action: 'confirm' }]);
+    .toEqual([{ wi: 'wi_ana480', profile: 'default', workspace: '/fixture/work', action: 'submit' }]);
 });
 
-test('an analysis with no lane or suggestion lists the host lanes in the run detail and binds the chosen one', async ({ page }) => {
-  await openPane(page, { analyses: [{ id: 'wi_ana481', slug: 'polyforge#481', project: 'polyforge', profile: 'default', status: 'needs_owner',
-    goal: '整理运行态入口', source: 'human', suggestLane: true,
-    brief: { what: '整理运行态入口', why: '旧入口重复', after: '只留一个入口' },
-    content: '# 整理运行态入口\n\n## 分析\n\n- 改一处。' }] });
-  const card = pane(page).getByRole('button', { name: /^分析 polyforge#481/ });
-  await card.click();
-  const detail = page.getByRole('dialog', { name: '分析详情 polyforge#481' });
-  const box = detail.getByRole('group', { name: '待人回答' });
-  const choice = box.getByRole('combobox', { name: '工作流' });
-  await expect(choice).toHaveValue('');
-  await expect(choice.locator('option')).toHaveText(['分析没有建议，请选一个', 'demo']);
-  const confirm = box.getByRole('button', { name: '绑定工作流并放行' });
-  await expect(confirm).toBeDisabled();
-  await choice.selectOption('demo');
-  await expect(confirm).toBeEnabled();
-  await confirm.click();
-  await expect(page.getByRole('dialog', { name: '分析详情 polyforge#481' })).toHaveCount(0);
-  expect((await writes(page)).flatMap(write => write.prep ? [write.prep] : []))
-    .toEqual([{ wi: 'wi_ana481', profile: 'default', workspace: '/fixture/work', action: 'confirm', bundle: 'demo' }]);
+test('a submit refused after the ticket turned ready closes the card\'s detail and keeps the reason in a toast', async ({ page }) => {
+  await openPane(page, { prepRefusal: '前置票 polyforge#479 还没完成' });
+  await pane(page).getByRole('button', { name: /^polyforge#480/ }).click();
+  await page.getByRole('dialog', { name: '确认详情 polyforge#480' }).getByRole('button', { name: '确认并开跑' }).click();
+  await expect(page.getByText('polyforge#480 没有跑起来，可到工单页查看并重试：前置票 polyforge#479 还没完成')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '确认详情 polyforge#480' })).toHaveCount(0);
+  await expect(pane(page).getByRole('button', { name: /^polyforge#480/ })).toHaveCount(0);
 });
 
 test('手册: both project books and this host\'s three copies are edited; each copy goes back to the shipped one', async ({ page }) => {
@@ -685,9 +670,9 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
     reads++;
     return route.fulfill({ json: { cards: [phase === 'waiting'
       ? { key: 'wi:default:wi_ana', wi: 'wi_ana', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-        slug: 'polyforge#480', goal: '等确认分析', status: 'awaiting_analysis', group: 'waiting' }
+        slug: 'polyforge#480', goal: '等你确认', status: 'awaiting_analysis', group: 'waiting' }
       : { key: 'wi:default:wi_ana', wi: 'wi_ana', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-        slug: 'polyforge#480', goal: '等确认分析', status: 'running', group: 'running' }], failures: [] } });
+        slug: 'polyforge#480', goal: '等你确认', status: 'running', group: 'running' }], failures: [] } });
   });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await page.goto('/');
@@ -726,25 +711,16 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
 });
 
 
-test('分析中与没有本机运行记录的出错搁置卡都说明情况并可打开工单', async ({ page }) => {
+test('没有本机运行记录的出错搁置卡说明情况并可打开工单', async ({ page }) => {
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
-    { key: 'wi:default:wi_ana9', wi: 'wi_ana9', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#490', goal: '正在分析的票', status: 'analyzing', group: 'running' },
     { key: 'wi:default:wi_far9', wi: 'wi_far9', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
       slug: 'polyforge#491', goal: '别处搁置的票', status: 'parked', group: 'waiting', reason: '项目映射已去掉' },
   ], failures: [] } }));
-  for (const wi of ['wi_ana9', 'wi_far9']) {
-    await page.route(`**/api/polyforge/runs/${wi}?*`, route => route.fulfill({ status: 404, json: { error: `Run not open: ${wi}` } }));
-  }
+  await page.route('**/api/polyforge/runs/wi_far9?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_far9' } }));
   const butler = { rows: [{ cell: 'default', project: 'polyforge', state: 'running', generation: 1, pending: [] }], cards: [], analyses: [] };
   await openPane(page, butler, 1);
-  await pane(page).getByRole('button', { name: /polyforge#490/ }).click();
-  let detail = flyout(page);
-  await expect(detail.getByText('正在分析，还没有开始运行。', { exact: true })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
-  await detail.getByRole('button', { name: '关闭运行详情' }).click();
   await pane(page).getByRole('button', { name: /polyforge#491/ }).click();
-  detail = flyout(page);
+  const detail = flyout(page);
   await expect(detail.getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
 });
