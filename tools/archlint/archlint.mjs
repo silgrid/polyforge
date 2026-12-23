@@ -37,7 +37,8 @@ function checkEdge(file, path, go = false, spec = '') {
   const sub = /^@polyforge\/ui\/([a-z-]+(?:\/[a-z-]+)*)$/.exec(spec)?.[1];
   const uiEntry = sub && b === `ui-${sub.split('/')[0]}` && names.get(spec) === `./src/${sub}/index.ts`
     && to === `packages/ui/src/${sub}/index.ts` && files.has(to);
-  if (!go && !uiEntry && root(from) !== root(to) && to.startsWith('packages/') && !/^packages\/[^/]+\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(to)) {
+  const modelEntry = rules.get(a).allowed.includes(`${b}/model`) && part(to) === 'model';
+  if (!go && !uiEntry && !modelEntry && root(from) !== root(to) && to.startsWith('packages/') && !/^packages\/[^/]+\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(to)) {
     note('deep', from, to);
   }
   // Apps assemble; an application's production code (its src tree) imports

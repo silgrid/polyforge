@@ -1,0 +1,131 @@
+// carries: packages/ui/src/execution/run-steps.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { LaneStep } from '@polyforge/contract';
+import { runSteps, type RunStepsInput } from '../src/execution/run-steps.ts';
+
+type LedgerEntry = RunStepsInput['ledger'][number];
+type Change = LedgerEntry['change'];
+type Options = { max_rework?: number; steps?: LaneStep[]; skip?: string[] };
+const steps: LaneStep[] = [
+  { id: 'build', run: 'session', budget: '60m' },
+  { id: 'review', run: 'session', budget: '30m' },
+  { id: 'verify', run: 'session' },
+];
+const t = (hms: string) => `2026-12-23T${hms}Z`;
+const start = (session: string, step: string, model?: string): Change =>
+  ({ kind: 'step.started', session, step, ...(model === undefined ? {} : { model }) });
+const end = (session: string): Change => ({ kind: 'step.handed_off', session });
+const trace = (rows: [string, Change][], options: Options = {}): LedgerEntry[] => [
+  { seq: 1, at: t('09:59:00'), change: { kind: 'run.opened', lane: { project: 'polyforge',
+    header: { lane: 'develop', ...(options.max_rework === undefined ? {} : { max_rework: options.max_rework }), steps: options.steps ?? steps } },
+  settings: {} } },
+  ...rows.map(([hms, change], index) => ({ seq: index + 2, at: t(hms), change })),
+];
+const viewOf = (rows: [string, Change][], now: string, options: Options = {}) =>
+  runSteps({ header: { steps: options.steps ?? steps }, ledger: trace(rows, options), now: Date.parse(t(now)), ...(options.skip ? { skip: options.skip } : {}) });
+
+test('a reworked step runs its second round while later steps return to pending', () => {
+  const view = viewOf([
+    ['10:00:00', start('s1', 'build', 'claude:claude-opus-5-5:high')],
+    ['10:30:00', end('s1')],
+    ['10:30:00', start('s2', 'review', 'pi:zai/glm-5.3:medium')],
+    ['10:40:00', end('s2')],
+    ['10:40:00', { kind: 'decision', action: 'rework', target: 'build', why: '3 个阻断问题', evidence: ['review.md'] }],
+    ['10:41:00', start('s3', 'build', 'claude:claude-opus-5-5:high')],
+  ], '10:51:00');
+  const [build, review, verify] = view.steps;
+  assert.deepEqual([build!.state, build!.durationMs, build!.reworks, build!.round, build!.model],
+    ['running', 10 * 60_000, 1, 2, 'claude:claude-opus-5-5:high']);
+  assert.deepEqual(build!.sessions.map(row => [row.session, row.round]), [['s1', 1], ['s3', 2]]);
+  assert.deepEqual([review!.state, review!.sessions.length, verify!.state, view.defaultStep, view.running],
+    ['pending', 1, 'pending', 'build', 'build']);
+});
+
+test('an unstarted step is skipped when configured or when a later step has started', () => {
+  const configured = viewOf([['10:00:00', start('s1', 'build')]], '10:01:00', { skip: ['verify'] });
+  assert.deepEqual([configured.steps[2]!.state, configured.steps[2]!.skipped, configured.steps[1]!.state], ['skipped', true, 'pending']);
+  assert.equal(viewOf([['10:00:00', start('s1', 'build')]], '10:01:00', { skip: ['build'] }).steps[0]!.state, 'running');
+  const jumped = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:01:00', { kind: 'decision', action: 'next', target: 'verify', why: '跳过审查' }],
+    ['10:02:00', start('s2', 'verify')],
+  ], '10:03:00');
+  assert.deepEqual([jumped.steps[1]!.state, jumped.steps[0]!.state], ['skipped', 'done']);
+});
+
+test('a step without a recorded model leaves the value absent for the caller to word as 模型未知', () => {
+  const view = viewOf([['10:00:00', start('s1', 'build')]], '10:01:00');
+  assert.deepEqual([view.steps[0]!.state, view.steps[0]!.model], ['running', undefined]);
+});
+
+test('a rework stopped at the rework limit is not counted', () => {
+  const view = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:01:00', { kind: 'decision', action: 'rework', target: 'build', why: '第一轮返工' }],
+    ['10:02:00', start('s2', 'build')],
+    ['10:03:00', end('s2')],
+    ['10:03:00', { kind: 'decision', action: 'rework', target: 'build', why: '已到上限' }],
+  ], '10:04:00', { max_rework: 1 });
+  assert.deepEqual([view.steps[0]!.reworks, view.steps[0]!.round, view.status, view.awaiting], [1, 2, 'needs_owner', 'owner']);
+});
+
+test('an empty ledger selects the first step', () => {
+  const view = runSteps({ header: { steps }, ledger: [], now: Date.parse(t('10:00:00')) });
+  assert.deepEqual([view.defaultStep, view.current, view.running], ['build', undefined, undefined]);
+  assert.deepEqual(view.steps.map(row => [row.id, row.state, row.round, row.reworks]),
+    [['build', 'pending', 1, 0], ['review', 'pending', 1, 0], ['verify', 'pending', 1, 0]]);
+  assert.equal(runSteps({ header: { steps }, ledger: trace([]), now: Date.parse(t('10:00:00')) }).defaultStep, 'build');
+});
+
+test('whole-ticket decisions stay out of steps, including a targeted park', () => {
+  for (const action of ['accept', 'done', 'fail', 'park'] as const) {
+    const view = viewOf([
+      ['10:00:00', start('s1', 'build')],
+      ['10:01:00', end('s1')],
+      ['10:01:00', { kind: 'decision', action, why: '整票决定', ...(action === 'park' ? { target: 'build' } : {}) }],
+    ], '10:02:00');
+    assert.deepEqual(view.whole.map(row => [row.action, row.target]), [[action, action === 'park' ? 'build' : undefined]]);
+    assert.ok(view.steps.every(row => row.decisions.length === 0));
+  }
+});
+
+test('an acceptance rejection exposes its reason, evidence and quoted owner words', () => {
+  const view = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:01:00', { kind: 'decision', action: 'accept', why: '送验' }],
+    ['10:02:00', { kind: 'decision', action: 'rework', target: 'build', why: '缺证据', evidence: ['report.txt'], perOwner: '再看一遍' }],
+  ], '10:03:00');
+  assert.deepEqual([view.rejected, view.steps[0]!.state, view.steps[0]!.reworks], ['缺证据', 'pending', 1]);
+  const last = view.steps[0]!.decisions.at(-1)!;
+  assert.deepEqual([last.action, last.why, last.evidence, last.perOwner, view.whole.map(row => row.action)],
+    ['rework', '缺证据', ['report.txt'], '再看一遍', ['accept']]);
+});
+
+test('a ledger that breaks the guard sequence is rejected', () => {
+  const broken = trace([['10:00:00', { kind: 'decision', action: 'next', target: 'nowhere', why: '坏序列' }]]);
+  assert.throws(() => runSteps({ header: { steps }, ledger: broken, now: Date.parse(t('10:01:00')) }), /Unknown target/);
+});
+
+test('an abnormally ended step stays stopped until it starts again, and tools record no session', () => {
+  const stopped = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }],
+  ], '10:02:00');
+  assert.deepEqual([stopped.steps[0]!.state, stopped.steps[0]!.durationMs], ['stopped', 60_000]);
+  const resumed = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }],
+    ['10:02:00', start('s2', 'build')],
+  ], '10:05:00');
+  assert.deepEqual([resumed.steps[0]!.state, resumed.steps[0]!.durationMs], ['running', 3 * 60_000]);
+  const tools: LaneStep[] = [{ id: 'sync', run: 'tool:sync' }];
+  const toolView = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'sync' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'sync' }],
+  ], '10:02:00', { steps: tools });
+  assert.deepEqual([toolView.steps[0]!.state, toolView.steps[0]!.durationMs, toolView.steps[0]!.sessions.length], ['done', 60_000, 0]);
+});
