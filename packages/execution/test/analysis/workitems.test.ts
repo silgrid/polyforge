@@ -5,9 +5,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { T, World, waitFor } from './fixtures.ts';
+import { prepareHeadClones } from '../../src/analysis/head_clone.ts';
 
 const day = 24 * 3600_000;
 const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
@@ -291,6 +293,123 @@ test('fallback head: a failed refresh keeps the cached default-branch head and m
     assert.equal(failures.length, 1, w.logs.join('\n'));
     assert.ok(!w.logs.some((l) => l.includes(id) && l.includes('no head clone of app')), w.logs.join('\n'));
   } finally {
+    await w.dispose();
+  }
+});
+
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Runs one clone preparation bounded by the test's own race, unblocking the pending old-code call before failing. */
+async function stalledClone(w: World, taskID: string, timeoutMs: number, unblock: () => void) {
+  mkdirSync(join(w.ws, 'scratch', 'tasks', taskID), { recursive: true });
+  const task = { id: taskID, spec: { project: 'proj', analysis_of: 'wi_self' } } as unknown as Parameters<typeof prepareHeadClones>[1];
+  const pending = prepareHeadClones(w.face, task, timeoutMs);
+  const result = await Promise.race([pending, delay(2_000).then(() => 'blocked' as const)]);
+  if (result === 'blocked') {
+    unblock();
+    await pending;
+  }
+  return result;
+}
+
+test('stalled remote: default-branch query is bounded and keeps the cached head', { timeout: 30_000 }, async () => {
+  const w = await new World().start();
+  const sockets: Socket[] = [];
+  const stall = createServer((s) => {
+    sockets.push(s);
+    s.on('error', () => {});
+  });
+  let closed = false;
+  const unblock = () => {
+    if (closed) return;
+    closed = true;
+    for (const s of sockets) s.destroy();
+    stall.close();
+  };
+  try {
+    const up = join(w.root, 'upstream');
+    mkdirSync(up);
+    git(up, 'init', '-q');
+    writeFileSync(join(up, 'f.txt'), 'main A\n');
+    git(up, 'add', '.');
+    git(up, 'commit', '-qm', 'main A');
+    const a = git(up, 'rev-parse', 'HEAD');
+    mkdirSync(join(w.ws, '.repo'), { recursive: true });
+    git(join(w.ws, '.repo'), 'clone', '-q', up, 'app');
+    const local = join(w.ws, '.repo', 'app');
+    git(local, 'checkout', '-qb', 'feature');
+    writeFileSync(join(local, 'f.txt'), 'feature F\n');
+    git(local, 'commit', '-qam', 'feature F');
+    await new Promise<void>((r) => stall.listen(0, '127.0.0.1', () => r()));
+    const port = (stall.address() as AddressInfo).port;
+    git(local, 'remote', 'set-url', 'origin', `http://127.0.0.1:${port}/app.git`);
+    w.hub.projectRepos.set('proj', ['app']);
+    const result = await stalledClone(w, 'task_query_stall', 300, unblock);
+    assert.notEqual(result, 'blocked', 'the query must finish within the injected limit');
+    assert.equal(result.length, 1);
+    assert.equal(result[0].stale, true);
+    assert.equal(result[0].commit, a);
+    assert.equal(result[0].branch, 'main');
+    const line = w.logs.find((l) => l.includes('task_query_stall') && l.includes('app: default branch refresh failed'));
+    assert.ok(line?.includes('git ls-remote timed out'), w.logs.join('\n'));
+    await delay(50);
+    const ps = execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' });
+    assert.ok(!ps.includes(`127.0.0.1:${port}`), ps);
+  } finally {
+    unblock();
+    await w.dispose();
+  }
+});
+
+test('stalled remote: default-branch fetch is bounded and keeps the cached head', { timeout: 30_000 }, async () => {
+  const w = await new World().start();
+  const oldPath = process.env.PATH ?? '';
+  try {
+    const up = join(w.root, 'upstream');
+    mkdirSync(up);
+    git(up, 'init', '-q');
+    writeFileSync(join(up, 'f.txt'), 'main A\n');
+    git(up, 'add', '.');
+    git(up, 'commit', '-qm', 'main A');
+    const a = git(up, 'rev-parse', 'HEAD');
+    mkdirSync(join(w.ws, '.repo'), { recursive: true });
+    git(join(w.ws, '.repo'), 'clone', '-q', up, 'app');
+    const local = join(w.ws, '.repo', 'app');
+    git(local, 'checkout', '-qb', 'feature');
+    writeFileSync(join(local, 'f.txt'), 'feature F\n');
+    git(local, 'commit', '-qam', 'feature F');
+    const bin = join(w.root, 'fakebin');
+    mkdirSync(bin);
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const wrapper = join(bin, 'git');
+    writeFileSync(wrapper, [
+      '#!/bin/sh',
+      'for arg in "$@"; do',
+      '  if [ "$arg" = fetch ]; then',
+      '    sleep 3.14159 &',
+      '    wait',
+      '    exit 0',
+      '  fi',
+      'done',
+      `exec '${realGit}' "$@"`,
+      '',
+    ].join('\n'));
+    chmodSync(wrapper, 0o755);
+    w.hub.projectRepos.set('proj', ['app']);
+    process.env.PATH = bin + ':' + oldPath;
+    const result = await stalledClone(w, 'task_fetch_stall', 300, () => {});
+    assert.notEqual(result, 'blocked', 'the fetch must finish within the injected limit');
+    assert.equal(result.length, 1);
+    assert.equal(result[0].stale, true);
+    assert.equal(result[0].commit, a);
+    assert.equal(result[0].branch, 'main');
+    const line = w.logs.find((l) => l.includes('task_fetch_stall') && l.includes('app: default branch refresh failed'));
+    assert.ok(line?.includes('git fetch timed out'), w.logs.join('\n'));
+    await delay(50);
+    const ps = execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' });
+    assert.ok(!ps.includes('sleep 3.14159'), ps);
+  } finally {
+    process.env.PATH = oldPath;
     await w.dispose();
   }
 });
