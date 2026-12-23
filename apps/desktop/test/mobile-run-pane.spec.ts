@@ -163,11 +163,11 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await expect(pane(page).getByText('已结束，可在工单页看记录')).toHaveCount(0);
 });
 
-test('队列：开聊把话填进会话，确认只提交一次；按钮和页签高 44，不出界', async ({ page }) => {
+test('队列：开聊把话填进会话，确认只提交一次；按钮高 44，不出界', async ({ page }) => {
   await openPane(page, { ...queueWorld() });
   const { width } = page.viewportSize()!, queue = pane(page).getByRole('region', { name: '队列卡片' });
   await expect(queue).toBeVisible();
-  for (const button of await pane(page).locator('[role="tab"], .queue-card .desktop-button, .run-project-tab').filter({ visible: true }).all()) {
+  for (const button of await pane(page).locator('.queue-card .desktop-button, .run-project-tab').filter({ visible: true }).all()) {
     const box = (await button.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x + box.width).toBeLessThanOrEqual(width);

@@ -79,8 +79,6 @@
 .butler-handbook-parts { display: flex; gap: 16px; margin-bottom: 6px; }
 .butler-handbook-text { width: 100%; min-height: 280px; font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); resize: vertical; }
 /* A phone: the cards in a grid, then the conversation over the whole panel; touch targets are 44 px. */
-/* 44 px of tab between its own line above and the header's below. */
-.run-pane[data-phone] > .side-tabs-head { height: 47px; }
 .run-pane[data-inside] > .side-tabs-head { display: none; }
 .run-pane[data-phone] .run-cards { flex: 1; max-height: none; }
 .run-pane[data-phone] .run-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); margin: 0; padding: 8px 0; overflow: visible; }
