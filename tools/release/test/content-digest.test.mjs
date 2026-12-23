@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -247,16 +247,17 @@ test('android digest tracks the source snapshot and certificate but not snapshot
   assert.equal(cliRun.stdout, `${dirDigest}\n`);
 });
 
-function aihubSource(root, name, { dockerfile = 'FROM debian:bookworm-slim\nCOPY aihub /aihub\n', source = 'package main\n' } = {}) {
+function aihubSource(root, name, { dockerfile = 'FROM debian:bookworm-slim\nCOPY aihub /aihub\n', source = 'package main\n', goMod = 'module fixture\n\ngo 1.26.12\n' } = {}) {
   const src = makeDir(root, `aihub-src-${name}`);
   makeDir(src, 'cmd/aihub'); makeDir(src, 'deploy');
   put(src, 'cmd/aihub/main.go', source);
   put(src, 'deploy/Dockerfile', dockerfile);
+  if (goMod !== null) put(src, 'go.mod', goMod);
   return src;
 }
 
 function fakeAihubGo(root) {
-  return put(makeDir(root, 'aihub-bin'), 'go', '#!/bin/sh\nout=; while [ $# -gt 0 ]; do if [ "$1" = -o ]; then out=$2; shift 2; else shift; fi; done\ncat cmd/aihub/main.go > "$out"\nprintf "%s\\n" "$GOOS/$GOARCH" >> "$out"\n', 0o755);
+  return put(makeDir(root, 'aihub-bin'), 'go', '#!/bin/sh\nout=; while [ $# -gt 0 ]; do if [ "$1" = -o ]; then out=$2; shift 2; else shift; fi; done\ncat cmd/aihub/main.go > "$out"\nprintf "%s %s\\n" "$GOOS/$GOARCH" "${GOTOOLCHAIN:-}" >> "$out"\n', 0o755);
 }
 
 function aihubDeploy(root, name, { released = 'v0.3.0-rc.5\n', sql = 'select 1;\n', extra = '' } = {}) {
@@ -325,4 +326,110 @@ test('CLI prints the digest, overlaps the module API and refuses bad input', t =
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /content-digest:/);
   assert.equal(canonicalJson({ b: 1, a: [{ d: 2, c: 3 }] }), '{"a":[{"c":3,"d":2}],"b":1}');
+});
+
+test('aihub digest ignores umask: the same commit checked out at 022 and 077 matches', t => {
+  const root = temp(t), go = fakeAihubGo(root);
+  const repo = makeDir(root, 'umask-repo');
+  makeDir(repo, 'cmd/aihub'); makeDir(repo, 'deploy');
+  put(repo, 'cmd/aihub/main.go', 'package main\n');
+  put(repo, 'deploy/Dockerfile', 'FROM debian:bookworm-slim\n');
+  put(repo, 'go.mod', 'module fixture\n\ngo 1.26.12\n');
+  execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+  execFileSync('git', ['-C', repo, 'config', 'user.email', 't@t']);
+  execFileSync('git', ['-C', repo, 'config', 'user.name', 't']);
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'fixture']);
+  const clone = (name, umask) => {
+    const dir = join(root, name);
+    execFileSync('bash', ['-c', `umask ${umask}; git clone -q "$1" "$2"`, '_', repo, dir]);
+    return dir;
+  };
+  const c022 = clone('clone-022', '022');
+  const c077 = clone('clone-077', '077');
+  assert.equal(statSync(join(c022, 'deploy/Dockerfile')).mode & 0o777, 0o644);
+  assert.equal(statSync(join(c077, 'deploy/Dockerfile')).mode & 0o777, 0o600);
+  const pkg = aihubDeploy(root, 'umask');
+  makeDir(root, 'out');
+  const base = aihubDigest(pkg, { source: c022, go });
+  assert.match(base, hex64);
+  assert.equal(aihubDigest(pkg, { source: c077, go }), base);
+  chmodSync(join(c077, 'deploy/Dockerfile'), 0o700);
+  const executable = aihubDigest(pkg, { source: c077, go });
+  assert.notEqual(executable, base);
+  chmodSync(join(c077, 'deploy/Dockerfile'), 0o755);
+  assert.equal(aihubDigest(pkg, { source: c077, go }), executable);
+});
+
+test('host, linux, mac and android digests ignore read/write bits', t => {
+  const root = temp(t);
+  makeDir(root, 'out');
+  const hostDigest = (name, strip) => {
+    const tree = makeDir(root, name);
+    makeDir(tree, 'bin'); makeDir(tree, 'station');
+    hostTree(tree);
+    if (strip) execFileSync('chmod', ['-R', 'go-rwx', tree]);
+    const tar = tarOf(root, tree, join(root, 'out', `${name}.tar`),
+      { order: ['.release.json', 'bin', 'bin/pf.mjs', 'station', 'station/station.mjs', 'data.txt', 'link'] });
+    return hostTarDigest(tar);
+  };
+  assert.equal(hostDigest('host-strip', true), hostDigest('host-base', false));
+
+  const linuxDigest = (name, strip) => {
+    const tree = makeDir(root, name);
+    linuxTree(tree);
+    if (strip) execFileSync('chmod', ['-R', 'go-rwx', tree]);
+    const tar = join(root, 'out', `${name}.tar`);
+    tarOf(root, tree, tar, { order: ['0.3.0-dev', '0.3.0-dev/resources', '0.3.0-dev/resources/app.asar',
+      '0.3.0-dev/resources/release.json', '0.3.0-dev/polyforge-client', '0.3.0-dev/polyforge-client-link'] });
+    const gz = `${tar}.gz`;
+    execFileSync('bash', ['-c', 'gzip -n -c "$1" > "$2"', '_', tar, gz]);
+    return linuxClientDigest(gz);
+  };
+  assert.equal(linuxDigest('linux-strip', true), linuxDigest('linux-base', false));
+
+  const tools = fakeDmgTools(root);
+  const macDigest = (name, strip) => {
+    const tree = makeDir(root, name);
+    macTree(tree);
+    if (strip) execFileSync('chmod', ['-R', 'go-rwx', tree]);
+    const dmg = join(root, 'out', `${name}.dmg`);
+    dmgOf(root, tree, dmg);
+    return macAppDigest(dmg, { dmgTools: tools });
+  };
+  assert.equal(macDigest('mac-strip', true), macDigest('mac-base', false));
+
+  const apkTools = fakeApksigner(root);
+  const oldTools = process.env.ANDROID_BUILD_TOOLS;
+  t.after(() => { if (oldTools === undefined) delete process.env.ANDROID_BUILD_TOOLS; else process.env.ANDROID_BUILD_TOOLS = oldTools; });
+  process.env.ANDROID_BUILD_TOOLS = apkTools;
+  const apk = put(root, 'rw.apk', `cert=${'c'.repeat(64)}\n`);
+  const androidDigestOf = (name, strip) => {
+    const base = join(root, name);
+    const tree = androidTree(base);
+    if (strip) execFileSync('chmod', ['-R', 'go-rwx', base]);
+    return androidDigest(apk, tree);
+  };
+  assert.equal(androidDigestOf('android-strip', true), androidDigestOf('android-base', false));
+});
+
+test('aihub digest builds with the toolchain go.mod pins, not PATH or GOTOOLCHAIN', t => {
+  const root = temp(t), go = fakeAihubGo(root), pkg = aihubDeploy(root, 'toolchain');
+  const pinned = aihubSource(root, 'pinned', { goMod: 'module fixture\n\ngo 1.26\n\ntoolchain go1.26.12\n' });
+  const goOnly = aihubSource(root, 'go-only', { goMod: 'module fixture\n\ngo 1.26.12\n' });
+  const older = aihubSource(root, 'older', { goMod: 'module fixture\n\ngo 1.26\n\ntoolchain go1.26.11\n' });
+  const missing = aihubSource(root, 'missing-mod', { goMod: null });
+  const partial = aihubSource(root, 'partial-go', { goMod: 'module fixture\n\ngo 1.26\n' });
+  const old = process.env.GOTOOLCHAIN;
+  t.after(() => { if (old === undefined) delete process.env.GOTOOLCHAIN; else process.env.GOTOOLCHAIN = old; });
+  delete process.env.GOTOOLCHAIN;
+  const fromToolchain = aihubDigest(pkg, { source: pinned, go });
+  assert.match(fromToolchain, hex64);
+  process.env.GOTOOLCHAIN = 'local';
+  assert.equal(aihubDigest(pkg, { source: pinned, go }), fromToolchain);
+  delete process.env.GOTOOLCHAIN;
+  assert.equal(aihubDigest(pkg, { source: goOnly, go }), fromToolchain);
+  assert.notEqual(aihubDigest(pkg, { source: older, go }), fromToolchain);
+  assert.throws(() => aihubDigest(pkg, { source: missing, go }), /go\.mod/);
+  assert.throws(() => aihubDigest(pkg, { source: partial, go }), /go\.mod|toolchain|version/i);
 });

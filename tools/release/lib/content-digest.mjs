@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Content digests of the dev release artifacts: a series' build output reduced to its portable content, so a new
-// version with unchanged content has the same digest. Only paths, types, permission bits, symlink targets and file
-// bytes count; container metadata (tar order/mtime/owner/pax, DMG/HFS+ timestamps, gzip header) and the version stamps
+// version with unchanged content has the same digest. Only paths, types, whether a file's owner executable bit is set
+// (files 0755 or 0644, directories 0755), symlink targets and file bytes count; container metadata (tar order/mtime/owner/pax, DMG/HFS+ timestamps, gzip header) and the version stamps
 // (release.json, pf.mjs/station.mjs version and commit literals, Mach-O code signature tail, CodeResources) do not.
 // mac-app reuses client-package-check.mjs's extractDmg/walk so there is one DMG extraction. android digests the source
 // snapshot (from android_snapshot) plus the signing certificate, never the APK's manifest or dex (which embed version).
-// aihub digests both architectures' unstamped cmd/aihub builds (-buildvcs=false, from the checkout source),
-// deploy/Dockerfile and the deploy package's file list without released-versions, so version stamps stay out.
+// aihub digests both architectures' unstamped cmd/aihub builds (-buildvcs=false, from the checkout source, with the
+// Go toolchain pinned by source/go.mod), deploy/Dockerfile and the deploy package's file list without released-versions,
+// so version stamps stay out.
 // CLI: node content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] |
 //                              android APK SNAPSHOT | aihub FILE [--source DIR]
 import { execFileSync } from 'node:child_process';
@@ -21,7 +22,7 @@ import { extractDmg, walk } from './client-package-check.mjs';
 const message = error => error instanceof Error ? error.message : String(error);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const byteOrder = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-const modeOf = st => (st.mode & 0o777).toString(8).padStart(4, '0');
+const modeOf = st => (st.isDirectory() || (st.mode & 0o100)) ? '0755' : '0644';
 
 /** Canonical JSON: object keys sorted at every level, no whitespace. */
 export function canonicalJson(value) {
@@ -267,10 +268,33 @@ function aihubDeployPackage(file) {
   return deploy;
 }
 
+function aihubToolchain(source) {
+  const file = join(source, 'go.mod');
+  let text;
+  try { text = readFileSync(file, 'utf8'); }
+  catch (error) { throw new Error(`aihub: cannot read go.mod: ${message(error)}`); }
+  let go = '', toolchain = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (!go) { const match = /^go\s+(\S+)$/.exec(line); if (match) go = match[1]; }
+    if (!toolchain) { const match = /^toolchain\s+(\S+)$/.exec(line); if (match) toolchain = match[1]; }
+  }
+  if (toolchain) {
+    if (!/^go\d+\.\d+\.\d+$/.test(toolchain)) throw new Error(`aihub: go.mod toolchain must pin a full Go version: ${toolchain}`);
+    return toolchain;
+  }
+  if (go) {
+    if (!/^\d+\.\d+\.\d+$/.test(go)) throw new Error(`aihub: go.mod go directive has no full Go version: go ${go}`);
+    return `go${go}`;
+  }
+  throw new Error('aihub: go.mod pins no Go toolchain');
+}
+
 /** Content digest of the AIHub series: unstamped cmd/aihub builds per arch, deploy/Dockerfile, deploy package minus released-versions. */
 export function aihubDigest(file, { source = defaultAihubSource(), go = 'go' } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'pf-digest-aihub-'));
   try {
+    const toolchain = aihubToolchain(source);
     const deploy = aihubDeployPackage(file);
     const binaries = [];
     for (const arch of ['arm64', 'amd64']) {
@@ -278,7 +302,7 @@ export function aihubDigest(file, { source = defaultAihubSource(), go = 'go' } =
       try {
         execFileSync(go, ['build', '-trimpath', '-buildvcs=false', '-o', out, './cmd/aihub'], {
           cwd: source,
-          env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '0', GOOS: 'linux', GOARCH: arch },
+          env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '0', GOOS: 'linux', GOARCH: arch, GOTOOLCHAIN: toolchain },
           stdio: ['ignore', 'ignore', 'pipe'],
         });
       } catch (error) { throw new Error(`cannot build unstamped cmd/aihub for linux/${arch}: ${message(error)}`); }
