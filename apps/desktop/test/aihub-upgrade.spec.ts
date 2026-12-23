@@ -106,19 +106,19 @@ async function openAihubs(page: Page, cells: { profile: string; server: string }
     .some(call => call.pathname === '/api/settings/users')).toBe(true);
 }
 
-const aihubRow = (page: Page, profile: string) => settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true })
-  .getByRole('button', { name: new RegExp(`^${profile}`) });
+const aihubRow = (page: Page, profile: string) => settings(page).getByRole('navigation', { name: '设置分类', exact: true })
+  .getByRole('group', { name: 'AIHub', exact: true }).locator('.pf-menu-aihub-row').filter({ hasText: new RegExp(`^${profile}`) });
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
 test('shown only in the Mac app with the AIHub members, and only on an AIHub whose key is an admin\'s', async ({ page }) => {
   await fakeApp(page);
   await openAihubs(page, [writer, admin]);
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目']);
-  await expect(settings(page).getByRole('heading', { name: '连接', exact: true })).toBeVisible();
+  await expect(aihubTabs(page)).toHaveCount(0);
+  await expect(settings(page).getByRole('heading', { name: /^AIHub default/, level: 2 })).toBeVisible();
   await expect(section(page)).toHaveCount(0);
   await aihubRow(page, 'team').click();
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目', '用户']);
+  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
   await expect(section(page)).toBeVisible();
   await expect(section(page)).toContainText('这台 Mac 上还没有这台 AIHub 的 SSH 登录，检查和升级都要用它。');
   await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();
@@ -129,12 +129,12 @@ test('shown only in the Mac app with the AIHub members, and only on an AIHub who
 test('an app before rc.1 (no AIHub members) and a browser show no 「版本与升级」', async ({ page, browser }) => {
   await fakeApp(page, { aihub: false });
   await openAihubs(page, [admin]);
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目', '用户']);
+  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
   await expect(section(page)).toHaveCount(0);
   const plain = await browser.newPage();
   try {
     await openAihubs(plain, [admin]);
-    await expect(aihubTabs(plain).getByRole('tab')).toHaveText(['详情', '项目', '用户']);
+    await expect(aihubTabs(plain).getByRole('tab')).toHaveText(['详情', '用户']);
     await expect(section(plain)).toHaveCount(0);
   } finally { await plain.close(); }
 });

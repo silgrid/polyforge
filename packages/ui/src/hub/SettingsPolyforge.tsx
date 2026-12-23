@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import { hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
@@ -9,8 +9,9 @@ import type {
 } from '../kit/settings/types.ts';
 import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, Row, Section, useDetailLevel } from '@polyforge/ui/kit/components';
 import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
-import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from './SettingsProjects.tsx';
+import { HubProjects, ProjectsView, projectMeta, SettingsProjects } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
+import { writeProject } from './projects-client.ts';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
 import { HubManagement } from './HubManagement.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
@@ -35,27 +36,37 @@ export type PolyforgeExtras = {
   hubSection?: (input: { profile: string; writable: boolean }) => ReactNode;
 };
 
-export function SettingsPolyforge({ props, tab, target, navigate, workspacesTab, versionSection, butler, hubSection }: {
+export function SettingsPolyforge({ props, tab, target, navigate, workspacesTab, versionSection, butler, hubSection, projects, menu, setMenu, selectPage }: {
   props: SettingsViewProps;
   tab: PolyforgeTab;
   /** Where 设置 opened: the AIHub (`cell`), its project and the workspace these pages start on. */
   target: SettingsTarget;
   navigate: Navigate;
+  /** The project list read once by the settings shell. */
+  projects: ProjectList;
+  /** The desktop menu view adding an AIHub. */
+  menu?: string;
+  setMenu?: (menu?: string) => void;
+  selectPage?: (page: SettingsPage, target?: SettingsTarget) => void;
 } & PolyforgeExtras) {
   // The selections outlive a switch between these pages.
   const [cell, selectCell] = useState(target.cell);
   const [project, selectProject] = useState(target.project);
   const [workspace, selectWorkspace] = useState(target.workspace);
+  // A desktop menu row changes the selected object in place, without remounting this page.
+  useEffect(() => { if ('cell' in target) selectCell(target.cell); }, [target.cell]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if ('project' in target) selectProject(target.project); }, [target.project]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if ('workspace' in target) selectWorkspace(target.workspace); }, [target.workspace]); // eslint-disable-line react-hooks/exhaustive-deps
   // A desktop shows 连接, 项目 and 用户 as one page, the tabs of the AIHub picked; a phone as three pages.
   const phone = usePhone();
   const merged = !phone && tab !== 'workspaces';
-  const projects = useProjectList(Boolean(props.workstation?.connected) && merged);
   return <>
     {tab === 'projects' && !merged ? <SettingsProjects props={props} target={target} navigate={navigate} />
       : tab === 'users' && !merged ? <SettingsUsers props={props} target={target} />
-      : tab === 'workspaces' ? workspacesTab?.({ props, selected: workspace, onSelect: selectWorkspace, navigate, section: target.section })
+      : tab === 'workspaces' ? workspacesTab?.({ props, selected: workspace, onSelect: selectWorkspace, navigate, section: target.section, projects })
       : <Cells props={props} id={cell} select={selectCell} navigate={navigate}
         merged={merged ? { tab, project, selectProject, projects, target } : undefined}
+        menu={menu} setMenu={setMenu} selectPage={selectPage}
         versionSection={versionSection} butler={butler} hubSection={hubSection} />}
   </>;
 }
@@ -104,10 +115,11 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
  * row in the list, a project picked there shows on 项目.
  */
 type Merged = { tab: PolyforgeTab; project?: string; selectProject: (project?: string) => void; projects: ProjectList; target: SettingsTarget };
-const aihubTabs: readonly PageTab<PolyforgeTab>[] = [{ id: 'cells', label: '详情' }, { id: 'projects', label: '项目' }, { id: 'users', label: '用户' }];
+const aihubTabs: readonly PageTab<PolyforgeTab>[] = [{ id: 'cells', label: '详情' }, { id: 'users', label: '用户' }];
 
-function Cells({ props, id, select, navigate, merged, versionSection, butler, hubSection }: {
+function Cells({ props, id, select, navigate, merged, versionSection, butler, hubSection, menu, setMenu, selectPage }: {
   props: SettingsViewProps; id?: string; select: (id?: string) => void; navigate: Navigate; merged?: Merged;
+  menu?: string; setMenu?: (menu?: string) => void; selectPage?: (page: SettingsPage, target?: SettingsTarget) => void;
 } & Pick<PolyforgeExtras, 'versionSection' | 'butler' | 'hubSection'>) {
   const [added, setAdded] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -146,7 +158,13 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
   });
   const admin = adminCells(props).some(item => item.profile === profile);
   const tabs = aihubTabs.filter(item => item.id !== 'users' || admin);
-  const tab = merged && tabs.some(item => item.id === merged.tab) ? merged.tab : 'cells';
+  const tab = merged && (merged.tab === 'projects' || tabs.some(item => item.id === merged.tab)) ? merged.tab : 'cells';
+  async function createProject(cell: { profile: string; builtin?: boolean }, draft: { name: string; description: string }) {
+    await writeProject({ action: 'create', profile: cell.profile, name: draft.name,
+      ...(draft.description ? { description: draft.description } : {}) });
+    await merged?.projects.loadList(true);
+    if (merged) navigate('projects', { cell: merged.target.cell ?? (cell.builtin ? builtinRowId : cell.profile), project: draft.name });
+  }
   /** A row of the list picked: its AIHub on the tab shown (用户 only where the key is an admin's), no project picked. */
   const pick = (row: string) => {
     select(row);
@@ -185,8 +203,10 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
   // Adding an AIHub is a desktop's: a phone lists, checks and re-keys them only.
   const phone = usePhone();
   const cellAdd = (open?: boolean) => phone ? null : <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
-    onOpen={() => setAdded(undefined)} onClose={() => setAdding(false)}
-    onAdded={profile => { setAdding(false); select(profile); setAdded(profile); }} />;
+    onOpen={() => setAdded(undefined)} onClose={() => { setAdding(false); setMenu?.(undefined); }}
+    onAdded={profile => { setAdding(false); select(profile); setAdded(profile); setMenu?.(undefined);
+      selectPage?.('cells', { cell: profile, project: undefined });
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.pf-menu-add[data-settings-page="cells"]')?.focus()); }} />;
   const head = <>
     <PageHead title={merged ? 'AIHub' : '连接'}
       actions={connected && onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={read?.loading} onClick={() => {
@@ -199,12 +219,14 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
   if (empty) return <>
     {head}
     <AihubEmpty connected={connected} addBlocked={reason} onAdd={phone ? undefined : () => setAdding(true)} />
-    {adding && cellAdd(true)}
+    {(adding || menu === 'add-cell') && <span key={adding ? 'adding' : 'menu'}>{cellAdd(true)}</span>}
   </>;
   return <>
     {!level.detail && head}
-    <div className="pf-settings-split">
-      <div hidden={level.detail}>
+    {!phone && reason && <Help>{reason}</Help>}
+    {!level.detail && added && <p className="pf-settings-muted" role="status">已添加 AIHub {added}。</p>}
+    <div className={phone ? 'pf-settings-split' : undefined}>
+      {phone && <div hidden={level.detail}>
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
           {builtinShown && folded(builtinRowId, 'default', builtinName, <BuiltinRow state={builtinState}
             current={builtinSelected && (!merged?.project || !unfolded.has('default'))}
@@ -227,11 +249,13 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
           {cells && !listed.length && !builtinShown && <Empty>暂无 AIHub</Empty>}
         </nav>
         {cellAdd()}
-        {added && <p className="pf-settings-muted" role="status">已添加 AIHub {added}。</p>}
         {reason && !phone && <Help>{reason}</Help>}
-      </div>
+      </div>}
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
-        {merged && profile && !merged.project && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
+        {menu === 'add-cell' ? <><PageHead title="添加 AIHub" />
+          {cellAdd(true)}</>
+        : <>
+        {merged && profile && !merged.project && tabs.length > 1 && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
         {merged && profile && tab === 'projects' ? <ProjectsView props={props} navigate={navigate} projects={merged.projects}
           pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision, section: merged.target.section,
             workflow: merged.target.workflow }} />
@@ -248,11 +272,16 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
           move={connected && !phone && selected.id !== 'default' && selected.state !== 'invalid' && selected.state !== 'removed'
             ? { run: props.onSetCellServer } : undefined}
           remove={connected && selected.id !== 'default' && selected.state !== 'removed' ? {
-            run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); },
+            run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); selectPage?.('cells', { cell: undefined, project: undefined }); },
           } : undefined}
           versionSection={versionSection} butler={butler} />}
+        {merged && profile && tab === 'cells' && (() => {
+          const projectCell = merged.projects.list.data?.cells.find(item => item.profile === profile);
+          return projectCell ? <HubProjects cell={projectCell} navigate={navigate} onCreate={draft => createProject(projectCell, draft)} /> : null;
+        })()}
         {hubSection && profile && (!merged || tab === 'cells') && hubSection({ profile, writable: builtinSelected ? builtinWritable : writable })}
         {connected && profile && (!merged || tab === 'cells') && <HubManagement key={`machines:${profile}`} profile={profile} />}
+        </>}
       </section>
     </div>
   </>;
