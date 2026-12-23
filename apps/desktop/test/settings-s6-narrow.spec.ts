@@ -38,6 +38,9 @@ const subagents = {
     model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }, { value: 'default', label: '主机默认回退链' }],
       effective: { kind: 'chain', model: 'fixture/swift', label: 'Fast Model · fixture', thinking: 'high' } } } },
   types: { dir: '/home/station/.pi/agent/polyforge/agents', truncated: false, items: [
+    { file: '/home/station/.pi/agent/polyforge/agents/workbench.md', name: 'workbench', valid: true, errors: [],
+      fields: { name: 'workbench', description: '研究代码库并给出改动计划', piTools: ['read'], model: 'inherit' },
+      harnesses: { pi: { label: 'Pi', model: '主机默认回退链 → fixture/a-model-with-a-long-name' } } },
     { file: '/home/station/.pi/agent/polyforge/agents/broken.md', name: 'broken', valid: false,
       errors: ['pi-tools 里有不允许的工具：Agent。只能用 read, bash, edit, write, grep, find, ls（子代理不能再派子代理）。'],
       fields: { name: 'broken', description: '一段比较长的自定义类型说明，用来检查窄屏换行', piTools: ['read'], model: 'inherit' } }],

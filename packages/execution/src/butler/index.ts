@@ -309,7 +309,7 @@ export function ticketButler(options: TicketButlerOptions) {
     }
     listen(topics.run(hub, wi), event => {
       const { kind, data } = event;
-      const change = data as { status?: string; cause?: string; awaiting?: string };
+      const change = data as { status?: string; cause?: string };
       if (['step.started', 'step.handed_off', 'step.ended', 'step.overtime'].includes(kind)) session(event);
       if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
         unlisten(topics.run(hub, wi));

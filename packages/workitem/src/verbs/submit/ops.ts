@@ -7,7 +7,7 @@ import { socket as routes } from '@polyforge/contract';
 import { api, cli as cliT, decode, ERROR_CODES, hasAcceptance, hasAnalysis, releasePlanOf, trimSpace, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import type { WorkContext } from '../context.ts';
-import { approvalMissing, displayName, errorReason, moveToReady, reviewCommand } from '../file/ops.ts';
+import { approvalMissing, displayName, errorReason, moveToReady, reviewCommand, worded } from '../file/ops.ts';
 
 /** A body's text. */
 const text = (raw: Uint8Array | null | undefined): string =>
@@ -123,15 +123,15 @@ export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ 
 export async function submitRefusal(hub: AihubClient, name: string, err: unknown): Promise<unknown> {
   const ae = asPfError(err);
   if (ae === null || !ae.code.startsWith('CORE-')) return err;
-  let detail = `${name} was not submitted — aihub refused the claim; nothing stays queued: ${ae.detail}`;
-  if (ae.extra && errorReason(ae) === 'DEPENDENCY_BLOCKED') {
-    detail += '; ' + (await submitBlockedGuidance(hub, name));
-  }
-  return new PfError(ae.code, detail, ae.extra);
+  const detail = `${name} was not submitted — aihub refused the claim; nothing stays queued: ${ae.detail}`;
+  if (!ae.extra || errorReason(ae) !== 'DEPENDENCY_BLOCKED') return new PfError(ae.code, detail, ae.extra);
+  const { guidance, blockers } = await submitBlockedGuidance(hub, name);
+  const named = blockers.length > 0 ? ` ${blockers.join('、')} ` : '';
+  return worded(new PfError(ae.code, `${detail}; ${guidance}`, ae.extra), `前置票${named}还没完成，等它做完再开跑`);
 }
 
 /** Go submitBlockedGuidance: the unmerged blockers (the caller's read of waiting_for) and how to clear each kind. */
-async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<string> {
+async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<{ guidance: string; blockers: string[] }> {
   let waiting = '';
   let edges: string[] = [];
   let children: string[] = [];
@@ -148,7 +148,7 @@ async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<st
   const ways: string[] = [];
   if (edges.length > 0 || children.length === 0) ways.push(`remove the edge: pf file dep rm ${one(edges, '<blocker>')} ${name}`);
   if (children.length > 0) ways.push(`detach the child: pf file edit ${one(children, '<child>')} --parent ""`);
-  return `${waiting}wait until the blocker is merged (wrapped), then pf submit ${name} again, or ${ways.join(', or ')}`;
+  return { guidance: `${waiting}wait until the blocker is merged (wrapped), then pf submit ${name} again, or ${ways.join(', or ')}`, blockers: [...edges, ...children] };
 }
 
 /** waiting_for's via for a child of a bundle-bound parent (render.go waitingViaChild). */
@@ -175,11 +175,11 @@ export async function submitAcceptanceCheck(wi: api.WorkItem, name: string, lane
   const bundle = bundleOf(wi);
   if (bundle === '') return;
   if (hasAcceptance(wi.content ?? '') || !(await laneRequires(wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
-  throw new Error(`submit: ${name} has no acceptance section (no criterion listed under \`## Acceptance\` or \`## 验收\`), ` +
+  throw worded(new Error(`submit: ${name} has no acceptance section (no criterion listed under \`## Acceptance\` or \`## 验收\`), ` +
     'and its lane requires one (LANE.md `acceptance`, default required), so it was not submitted.\n' +
     'This ticket needs interaction first: settle its acceptance in the session and write it into the ticket ' +
     `(pf file edit ${name} --content @file), then submit.\n` +
-    `To submit it without acceptance anyway: pf submit ${name} --allow-no-acceptance`);
+    `To submit it without acceptance anyway: pf submit ${name} --allow-no-acceptance`), '票里没有验收，先在会话里补上');
 }
 
 /**

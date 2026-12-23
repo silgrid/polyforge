@@ -913,7 +913,8 @@ test('step identity, local self, cell send and bound mailbox use the fixed membe
     hub: { profile: 'demo' }, signal: new AbortController().signal } as never);
   const doc = JSON.parse(Buffer.from(res.body).toString());
   assert.ok(doc.id);
-  assert.equal((await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.from, `session:${fixed}`);
+  const letter = await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id);
+  assert.deepEqual([letter?.from, letter?.to], [`session:${fixed}`, doc.to]);
   await until(async () => (await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.status === 'delivered', 'route mail delivered');
 });
 
@@ -927,8 +928,10 @@ test('a letter to butler sent through the station follows the ticket it names, a
   const send = async (identity: object, headers: Record<string, string>, wi?: string, more = {}) => {
     const res = await handle({ params: {}, rawQuery: '', identity, headers, hub: { profile: 'demo' }, signal: new AbortController().signal,
       body: Buffer.from(JSON.stringify({ to: 'butler', text: 'q', project: 'demo', ...(wi && { ref: { wi } }), ...more })) } as never);
-    const { id } = JSON.parse(Buffer.from(res.body).toString());
-    return (await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))!;
+    const { id, to } = JSON.parse(Buffer.from(res.body).toString());
+    const message = (await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))!;
+    assert.equal(to, message.to, 'the answer names who really got it');
+    return message;
   };
   const person = { kind: 'user', profile: 'demo' }, marker = { 'x-pf-station-session': session.id };
   const own = { kind: 'butler', claims: { kind: 'butler', cell: 'demo', project: 'demo', wi: 'wi1', step: '', round: 0, session: butler.id, spawnN: 1 } };

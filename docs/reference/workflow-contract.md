@@ -26,7 +26,7 @@ lane's version and of a host Bundle's release number.
 | `steps` | yes | Nonempty list of step mappings in main-path order. |
 | `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner. |
 | `acceptance` | no | `required` by default. `none` removes the acceptance and plan-review requirement, as for an integration batch. |
-| `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. |
+| `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. A second one is claimed but does not start (「没跑起来」); click 「重试」 on its card when the first has ended. |
 | `branch` | no | Child branch template, e.g. `epic/{seq}`. |
 | `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
 | `params` | no | Parameter names to string defaults. Quote numbers and booleans; the step receives values as `PF_PARAM_*`. |
